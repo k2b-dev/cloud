@@ -54,7 +54,7 @@ export const subscribeAiConversationAccess = (input: {
     } catch (error) {
       if (abort.signal.aborted) return;
       logger("ai:stream").warn("Conversation access follower failed", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       input.failed();
     }

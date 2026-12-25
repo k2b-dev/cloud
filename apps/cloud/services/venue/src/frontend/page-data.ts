@@ -157,7 +157,7 @@ export const loadVenueWorkspace = async <T extends AuthContext>(
       const status = await venueService.preview(venue, resolvedPermissions.data.permissions, new Date(), getLocale(c));
       return status.ok ? await venueService.publicResources.projectPublicStatus(status.data) : null;
     } catch (error) {
-      log.error("Venue public page preview failed", { venueId: venue.id, error: error instanceof Error ? error.message : String(error) });
+      log.error("Venue public page preview failed", { venueId: venue.id, error });
       return null;
     }
   };

@@ -137,7 +137,7 @@ export const cleanupMailRuntimeHistory = async (
       if (["57014", "55P03"].includes(code ?? "")) {
         log.warn("Mail history cleanup statement budget exhausted", { index: source.index, deleted: totals[source.key] });
       } else {
-        log.error("Mail history cleanup failed", { index: source.index, error: String(error) });
+        log.error("Mail history cleanup failed", { index: source.index, error });
         errors.push(error);
       }
     }

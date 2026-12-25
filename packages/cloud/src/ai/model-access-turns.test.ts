@@ -198,7 +198,10 @@ test.each(Object.keys(paths))("a turn starts only with a model the person may us
   );
   expect(access).toHaveBeenCalledWith("restricted", path.subject);
   expect(finalized).toEqual([
-    { status: "failed", failure: expect.objectContaining({ error: { code: "not_allowed" }, detail: deniedText }) },
+    {
+      status: "failed",
+      failure: expect.objectContaining({ error: { code: "not_allowed" }, detail: expect.objectContaining({ message: deniedText }) }),
+    },
   ]);
   expect(counts()).toEqual({ providerCalls: 0, admissions: 0 });
 });
@@ -218,7 +221,10 @@ test("a compaction runs only with a model the person may use", async () => {
   await executor["runCompaction"]("chat", "turn", pipeline, config, new AbortController().signal);
   expect(access).toHaveBeenCalledWith("restricted", person);
   expect(finalized).toEqual([
-    { status: "failed", failure: expect.objectContaining({ error: { code: "not_allowed" }, detail: deniedText }) },
+    {
+      status: "failed",
+      failure: expect.objectContaining({ error: { code: "not_allowed" }, detail: expect.objectContaining({ message: deniedText }) }),
+    },
   ]);
   expect(counts().providerCalls).toBe(0);
 });
@@ -230,5 +236,7 @@ test("a permitted model passes the same check and reaches admission", async () =
   await executor["runChat"]("chat", "turn", claim(config), config, pipeline, new AbortController().signal);
   expect(access).toHaveBeenCalledWith("restricted", person);
   expect(counts()).toEqual({ providerCalls: 0, admissions: 1 });
-  expect(finalized).toEqual([{ status: "failed", failure: expect.objectContaining({ detail: "Stopped after admission" }) }]);
+  expect(finalized).toEqual([
+    { status: "failed", failure: expect.objectContaining({ detail: expect.objectContaining({ message: "Stopped after admission" }) }) },
+  ]);
 });

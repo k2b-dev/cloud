@@ -2203,7 +2203,7 @@ describe("Grids v2 retention foundations", () => {
           expect(warning.mock.calls).toContainEqual([
             "[grids:v2-retention-review]",
             "Reviewed destruction failed; no later item was started",
-            expect.objectContaining({ baseId: id, recordId: selected.items[1]!.recordId, name: "Error", message: "audit unavailable" }),
+            expect.objectContaining({ baseId: id, recordId: selected.items[1]!.recordId, name: "Error", error: "audit unavailable" }),
           ]);
           expect(await sql`SELECT id FROM audit.events WHERE target_id=${id} AND action='grids.record.purge'`).toHaveLength(1);
           expect(await sql`SELECT row_id FROM grids.record_purges WHERE base_id=${id}::uuid`).toHaveLength(1);

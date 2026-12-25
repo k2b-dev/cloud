@@ -204,7 +204,7 @@ const detectConversationSearchBackend = async (): Promise<ConversationSearchBack
 const getConversationSearchBackend = (): Promise<ConversationSearchBackend> => {
   conversationSearchBackendPromise ??= withoutRequestSql(detectConversationSearchBackend).catch((error) => {
     log.warn("Conversation search backend detection failed; using native PostgreSQL FTS", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return "native";
   });
@@ -545,7 +545,7 @@ const withConversationSearchBackend = async <T>(
   } catch (error) {
     if (backend !== "bm25" || !isSearchCapabilityError(error)) throw error;
     log.warn("Conversation BM25 query failed; falling back to native PostgreSQL FTS", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     conversationSearchBackendPromise = Promise.resolve("native");
     return run("native");

@@ -61,7 +61,7 @@ const logSourceScrapeRecordFailure = (params: { baseId: string; sourceId: string
   log.warn("Failed to record Pulse source scrape", {
     baseId: params.baseId,
     sourceId: params.sourceId,
-    error: params.error instanceof Error ? params.error.message : String(params.error),
+    error: params.error,
   });
 };
 

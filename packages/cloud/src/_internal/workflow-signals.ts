@@ -25,7 +25,7 @@ export const notifyWorkflowWorker = (appId: string): void => {
   void Promise.resolve()
     .then(() => workflowWakeTopic().publish({ tenantId: appId, data: { origin: workWakeOrigin } }))
     .catch((error) => {
-      log.warn("Workflow wake notification failed", { appId, error: String(error) });
+      log.warn("Workflow wake notification failed", { appId, error });
     });
 };
 

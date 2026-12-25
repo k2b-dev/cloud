@@ -13,7 +13,7 @@ export const startCodeRunRetention = (): (() => Promise<void>) => {
     },
     onError: (error) => {
       logger("core:code-pages").error("Code page backfill failed; the next batch will retry", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     },
   });
@@ -26,7 +26,7 @@ export const startCodeRunRetention = (): (() => Promise<void>) => {
     },
     onError: (error) => {
       logger("core:code-retention").error("Code run retention failed; the next sweep will retry", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     },
   });

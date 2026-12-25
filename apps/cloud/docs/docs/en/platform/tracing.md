@@ -5,7 +5,7 @@ section: Platform services
 order: 540
 description: Follow one request across application and platform boundaries.
 tags: [tracing, observability, operations]
-updated: 2026-11-02
+updated: 2026-12-25
 ---
 
 # Tracing
@@ -190,11 +190,17 @@ try {
   await trace.end({
     context: span,
     status: "error",
-    statusMessage: error instanceof Error ? error.message : "Export failed",
+    statusMessage: errorText(error),
   });
   throw error;
 }
 ```
+
+`errorText()` from `@k2b/cloud/services` names the code, table, and constraint of a
+database error without the values of the row. `trace.withSpan()` does this for you:
+it also adds an `exception` event with the attributes `db.code`, `db.schema`,
+`db.table`, `db.column`, and `db.constraint` when PostgreSQL supplies them. See
+[Log an error](/en/docs/platform/logging#log-an-error).
 
 `trace.complete()` stores a span whose start and end are already known. This
 avoids two writes on a hot path.

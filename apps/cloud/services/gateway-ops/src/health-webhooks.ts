@@ -256,14 +256,19 @@ export const deliverHealthWebhook = async (webhook: HealthWebhook, health: Gatew
     await markResult(webhook, health, true);
     log.info("Health webhook delivered", { webhookId: webhook.id, name: webhook.name, mode, status: health.status });
   } catch (error) {
-    const message =
+    const blocked =
       error instanceof NetworkTargetBlockedError
         ? "Webhook target is on an internal network. An operator can allow it with gateway.webhook_allowed_targets."
-        : error instanceof Error
-          ? error.message
-          : String(error);
+        : undefined;
+    const message = blocked ?? (error instanceof Error ? error.message : String(error));
     await markResult(webhook, health, false, message);
-    log.error("Health webhook failed", { webhookId: webhook.id, name: webhook.name, mode, status: health.status, error: message });
+    log.error("Health webhook failed", {
+      webhookId: webhook.id,
+      name: webhook.name,
+      mode,
+      status: health.status,
+      error: blocked ?? error,
+    });
     throw new HealthWebhookDeliveryError(message, { cause: error });
   } finally {
     clearTimeout(timeout);

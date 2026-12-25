@@ -124,7 +124,7 @@ const runPresenceChannel = async (channel: PresenceChannel): Promise<void> => {
       if (channel.abort.signal.aborted) break;
       log.error("Presence stream failed", {
         noteId: channel.noteId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       await Bun.sleep(500);
     }
@@ -201,7 +201,7 @@ const startPresenceHeartbeat = (ctx: WsContext) => {
         log.warn("Presence heartbeat failed", {
           noteId,
           peerId: ctx.peerId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       })
       .finally(() => {
@@ -448,7 +448,7 @@ const revalidateReaderAccessOnce = async (ctx: WsContext): Promise<boolean> => {
     if (!stillCurrent()) return false;
     log.error("Access refresh failed", {
       noteId: ctx.docId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     if (ctx.restoreRevision === null) await leaveReaderPresence(ctx);
     else await fatal(ctx, ERROR_CODE.internalError, ctx.messages.accessRefreshFailed, ctx.publicDocId ?? undefined);
@@ -497,7 +497,7 @@ const revalidateWorkspaceAccessOnce = async (ctx: WsContext): Promise<boolean> =
   } catch (error) {
     log.error("Workspace access refresh failed", {
       notebookId: ctx.workspaceNotebookId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     send(ctx, WORKSPACE_WS_TYPE.error, {
       notebookId: ctx.workspaceNotebookShortId,
@@ -579,7 +579,7 @@ const startWorkspaceStream = (ctx: WsContext, notebookId: string, notebookShortI
         }
         log.error("Workspace event stream failed", {
           notebookId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         send(ctx, WORKSPACE_WS_TYPE.error, {
           notebookId: notebookShortId,
@@ -672,7 +672,7 @@ const leavePresence = async (ctx: WsContext) => {
     await notebooksService.presence.leave({ noteId, peerId: ctx.peerId, reason: ctx.phase === "closing" ? "socket-close" : "note-leave" });
     await broadcastPresenceChanged(noteId);
   } catch (error) {
-    log.warn("Failed to leave presence", { noteId, peerId: ctx.peerId, error: String(error) });
+    log.warn("Failed to leave presence", { noteId, peerId: ctx.peerId, error });
   }
 };
 const room = createSharedTextRoom<User, Messages, WsContext>({

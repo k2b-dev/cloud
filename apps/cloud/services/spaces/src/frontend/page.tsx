@@ -47,7 +47,7 @@ export default ssr<AuthContext>(async (c) => {
       .then((ids) => spacesService.activity.list({ subject, limit: MY_WORK_ACTIVITY_PAGE, spaceIds: ids }))
       .then((page) => ({ page, error: null }))
       .catch((error: unknown) => {
-        log.warn("Failed to load Spaces activity", { error: error instanceof Error ? error.message : "Unknown error" });
+        log.warn("Failed to load Spaces activity", { error });
         return { page: { items: [], nextCursor: null }, error: t.activityLoadFailed };
       }),
   ]);

@@ -14,7 +14,7 @@ export const approvalDecisionHints = {
   publish(id: string): void {
     void Promise.resolve()
       .then(() => topic().publish({ tenantId: id, data: null }))
-      .catch((error) => logger("approvals").warn("Decision hint failed", { error: String(error) }));
+      .catch((error) => logger("approvals").warn("Decision hint failed", { error }));
   },
   async wait(id: string, signal: AbortSignal): Promise<void> {
     for await (const _event of topic().live({ tenantId: id, signal })) return;

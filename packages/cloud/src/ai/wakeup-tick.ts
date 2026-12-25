@@ -202,12 +202,12 @@ export async function tickAiWakeups(
           // A database outage cannot persist a fact. Keep the due time intact for recovery on the next tick.
           log.warn("Alarm failure state could not be saved", {
             wakeupId: candidate.id,
-            error: recoveryError instanceof Error ? recoveryError.message : String(recoveryError),
+            error: recoveryError,
           });
         });
       log.warn("Scheduled chat message could not be queued", {
         wakeupId: candidate.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
   }

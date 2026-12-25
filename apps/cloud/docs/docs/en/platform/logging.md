@@ -5,7 +5,7 @@ section: Platform services
 order: 520
 description: Write structured application logs with safe metadata.
 tags: [logging, observability, operations]
-updated: 2026-07-26
+updated: 2026-12-25
 ---
 
 # Structured logging
@@ -54,7 +54,7 @@ context.
 
 ## Add safe metadata
 
-Prefer IDs, counts, durations, state names, and bounded error messages:
+Prefer IDs, counts, durations, and state names. Pass a caught error itself:
 
 ```ts
 try {
@@ -63,7 +63,7 @@ try {
   log.error("Stock reservation failed", {
     itemId,
     quantity,
-    error: error instanceof Error ? error.message : "Unknown failure",
+    error,
   });
   throw error;
 }
@@ -100,8 +100,86 @@ request URL.
 Do not log request bodies, credentials, or personal records. Redaction is only
 a safety net.
 
-Metadata must be JSON-serializable. Do not pass circular objects, `BigInt`
-values, request objects, or full error objects.
+Metadata must be JSON-serializable, apart from errors. Do not pass circular
+objects, `BigInt` values, or request objects.
+
+## Log an error
+
+Pass the error itself, not its message. The log stores the message of an
+ordinary error. For a database error, it stores an object with these fields when
+PostgreSQL supplies them:
+
+| Field | Content |
+| --- | --- |
+| `code` | The SQLSTATE, such as `23505` |
+| `message` | PostgreSQL's message, or the name of the condition when the message can quote a value |
+| `severity`, `routine` | How PostgreSQL rated the error, and which of its functions reported it |
+| `schema`, `table`, `column`, `constraint` | What the statement ran into |
+
+The values of the row do not reach the log this way. PostgreSQL's `detail`, `hint`, and
+`where` quote them, so Cloud leaves these fields out. Some messages quote a value
+as well: a wrong UUID is stored as `invalid_text_representation` with the code
+`22P02`. The text of a `RAISE EXCEPTION` becomes the name of its condition too,
+because a trigger can write anything into it.
+
+The same applies to an error that has a database error as its `cause`, at any
+depth. The log then holds the fields of the database error, and not the message of
+the error around it.
+
+When you need text that only operators read, such as the reason of a dead letter,
+use `errorText(error)` from `@k2b/cloud/services`. It returns one line:
+
+```text
+duplicate key value violates unique constraint "items_sku_key" (23505, table inventory.items, constraint items_sku_key)
+```
+
+`errorStack(error)` returns the stack with that line in place of the message.
+
+Cloud applies the same rule to [traces](/en/docs/platform/tracing), to the dead
+letters and stored errors of [jobs](/en/docs/automation/jobs-and-queues), and to
+an error that you pass to `console.error()`, `warn()`, `log()`, `info()`, or
+`debug()`. A route without an error handler prints its error this way, so it needs
+no code for this, unless it answers with a stream.
+A message that you put into text yourself, such as `` `Failed: ${error.message}` ``,
+is out of Cloud's reach. When you wrap an error in one of your own, pass it on as
+the cause: `new ImportError("Import failed", { cause: error })`.
+
+The trace of a failed Sync pump is an exception. It holds the message of the error
+as it is, so it can quote a value and does not name the code. The pump keeps the
+same text in its state, where people can read it. Inside `pull` and `dispatch`,
+catch a database error, pass it to `logger()`, and throw an error with a message of your own.
+
+### Know what the process still prints
+
+Some errors never pass through Cloud. The runtime prints them by itself, with
+every field of the database error and the values of the row:
+
+- **A streamed answer that fails while it runs,** such as an export. This happens
+  when the process runs in development mode, with `NODE_ENV=development`. In
+  production mode, which the Cloud images use, the runtime prints nothing at all.
+- **An error thrown outside a promise,** such as in a timer, that ends the process.
+
+An error inside a printed array, or deeper than one level inside an object, keeps
+its values too. So does one that another thread or process prints. Therefore, do
+not treat the output of a container as free of personal data.
+
+When a route answers with a stream, catch the error, pass it to `logger()`, and
+then end the stream with it. Otherwise nobody learns in production why the answer
+broke off.
+
+### Keep the text for people apart
+
+A failure text that a person or an API client reads, such as the last error of an
+import, is not the place for codes and table names. Store the text that your
+application words for people, and write a log entry beside it.
+
+`databaseFailure(error)` returns `{ error }` for a database error, and nothing for
+any other failure. Use it when the entry must not repeat other messages, such as
+the answer of a mail server that names a recipient:
+
+```ts
+log.warn("Import failed", { importId, code, ...databaseFailure(error) });
+```
 
 ## Log delivery
 

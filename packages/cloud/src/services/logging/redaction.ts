@@ -1,3 +1,5 @@
+import { databaseErrorFacts, errorText } from "./database-error";
+
 /**
  * Keys whose values are scrubbed from log and trace metadata before storage.
  * Match is case-insensitive and substring-based on the key (e.g. `apiKey`,
@@ -14,6 +16,8 @@ export const isSensitiveMetadataKey = (key: string): boolean => SENSITIVE_KEY_PA
 
 export const redactMetadata = (input: unknown): unknown => {
   if (typeof input === "string") return redactLinkTokens(input);
+  // An error has no enumerable message; a database error has enumerable fields that quote the row.
+  if (input instanceof Error) return redactMetadata(databaseErrorFacts(input) ?? errorText(input));
   if (input === null || typeof input !== "object") return input;
   if (Array.isArray(input)) return input.map(redactMetadata);
   const out: Record<string, unknown> = {};

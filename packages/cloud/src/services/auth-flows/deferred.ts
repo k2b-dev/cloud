@@ -29,7 +29,7 @@ export const run = (label: string, work: () => Promise<void>): Promise<void> => 
     dropped = 0;
   }
   const task: Promise<void> = work()
-    .catch((error) => log.error(`${label} failed`, { error: error instanceof Error ? error.message : String(error) }))
+    .catch((error) => log.error(`${label} failed`, { error }))
     .finally(() => running.delete(task));
   running.add(task);
   return task;
