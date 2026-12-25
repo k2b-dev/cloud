@@ -7,7 +7,7 @@ import { name, Pace, Refusal, type Source, type SourcePage } from "./source";
 
 /** `inspect` rounds the size of a page, so a picture up to its edge may be this much larger. In points. */
 const SLACK = 0.001;
-const [SPACE, NEW_LINE] = [32, 10];
+const NEW_LINE = 10;
 const RESOURCES = name("Resources");
 const XOBJECT = name("XObject");
 const CONTENTS = name("Contents");
@@ -70,10 +70,7 @@ const readContent = async (source: Source, page: SourcePage, pace: Pace): Promis
   const open = await openEnd(bytes, pace);
   if (!open) throw source.damaged("The content of a page ends in the middle.");
   const end = `${open.text ? "ET " : ""}${"EMC ".repeat(open.marks)}${"Q ".repeat(open.states + 1)}`;
-  if (open.strayRestores.length === 0) return { end };
-  // The state is now saved before the content, so these would restore it.
-  for (const position of open.strayRestores) bytes[position] = SPACE;
-  return { end, cleaned: bytes };
+  return open.cleaned ? { end, cleaned: bytes } : { end };
 };
 
 /** Tells one picture from another in the ID of the file. */

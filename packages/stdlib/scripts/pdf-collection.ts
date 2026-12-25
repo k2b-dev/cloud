@@ -173,7 +173,8 @@ const pictureProblems = async (bytes: Uint8Array, read: ReadPdf, seen: PopplerPd
   if (!isDeepStrictEqual(rest(seen), rest(after))) problems.push("Poppler finds something else");
   const said = result.data.notices.flatMap((notice) => (notice.code === "signature_invalidated" ? [notice.field] : []));
   if (!isDeepStrictEqual(said, signatures)) problems.push(`signatures: ${signatures}, and the notices name ${said}`);
-  if (signatures.length > 0 && (await checkSignatures(result.data.bytes)).includes(VALID)) problems.push("pdfsig still finds a valid signature");
+  if (signatures.length > 0 && (await checkSignatures(result.data.bytes)).includes(VALID))
+    problems.push("pdfsig still finds a valid signature");
   return problems;
 };
 

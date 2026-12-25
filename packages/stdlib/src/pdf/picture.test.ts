@@ -141,6 +141,7 @@ describe("whatever the content of the page leaves behind", () => {
     "letters in texts, comments, names and lists": `BT /F1 12 Tf 20 60 Td (a Q \\) \\\\) Tj (q (Q q) Q) Tj <51> Tj ET % Q q Q\n/Q MP /q << /Q (q) /L [/q (Q)] >> DP 0.5 0 0 0.5 0 0 cm ${box}`,
     "numbers without a space behind them": `q 0.5 0 0 0.5 0 0cm ${box} 0Q ${box}`,
     "a picture in the content": `q 40 0 0 40 20 20 cm BI /W 4 /H 4 /BPC 8 /CS /G ID  Q EI\x80q Q\x00\x01EI\xff EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
+    "a picture packed twice in the content": `q 40 0 0 40 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /G /Filter [ /ASCIIHexDecode /AHx ] ID 3030\n EI Q 4646 383046463E> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
     "a packed picture in the content": `q 40 0 0 40 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /G /F [/AHx] ID 00FF\n80FF> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
     "several parts": ["q 0.5 0 0 0.5 0 0 cm", box, "Q q 2 0 0 2 0 0 cm", box],
     "several parts with a restore too many": ["0.5 0 0 0.5 0 0 cm Q", `${box} q`, "Q Q"],
@@ -164,6 +165,27 @@ describe("whatever the content of the page leaves behind", () => {
         code: "DAMAGED",
         document: 0,
       });
+  });
+  test("a long row of one letter: the time grows with its length, and the work can be cancelled", async () => {
+    for (const start of ["", "BI /F", "BI /F /A85 ID "])
+      for (const letters of [" ", "0", "(", "[", "<", "<<", "/", "/F ", "q ", "Q ", "BT ", "BI ID ", "E", "EI ", "%", "a"]) {
+        const run = async (count: number, signal?: AbortSignal) => {
+          const result = await pdf.placePicture(onePage(start + letters.repeat(count / letters.length)), png(), [PLACE], { signal });
+          return result.ok ? "ok" : result.error.code;
+        };
+        const time = async (count: number) => {
+          const from = performance.now();
+          expect(["ok", "DAMAGED"]).toContain(await run(count));
+          return performance.now() - from;
+        };
+        const [half, full] = [await time(300_000), await time(600_000)];
+        // With the square of the length it would take four times as long.
+        expect({ start, letters, quick: full < half * 3 + 300 }).toEqual({ start, letters, quick: true });
+      }
+    const control = new AbortController();
+    setTimeout(() => control.abort());
+    const work = pdf.placePicture(onePage("q ".repeat(5_000_000)), png(), [PLACE], { signal: control.signal });
+    expect(refused(await work).code).toBe("ABORTED");
   });
 });
 

@@ -8,8 +8,8 @@ export type OpenEnd = {
   text: boolean;
   /** Marked content that was not ended: `BDC` without `EMC`. It can belong to a layer that is not shown. */
   marks: number;
-  /** Positions of each `Q` that restores nothing. Readers skip them. */
-  strayRestores: number[];
+  /** Whether a `Q` that restores nothing was taken out. */
+  cleaned: boolean;
 };
 
 const code = (char: string) => char.charCodeAt(0);
@@ -24,12 +24,14 @@ const CLOSE = code(")");
 const LESS = code("<");
 const GREATER = code(">");
 
+/** Filters that turn the bytes of a picture into letters. */
+const TEXT_FILTERS = new Set(["A85", "ASCII85Decode", "AHx", "ASCIIHexDecode"]);
+
 /** Finds the end of a picture inside the content. Its bytes can be anything, also `EI` or `Q`. */
-const endOfPicture = (bytes: Uint8Array, start: number, dictionary: string): number => {
+const endOfPicture = (bytes: Uint8Array, start: number, filter: string): number => {
   let at = start;
   // Letters of packed text can look like the end mark, but such a text has an end mark of its own.
-  const packed = /\/(?:F|Filter)\s*\[?\s*\/(A85|ASCII85Decode|AHx|ASCIIHexDecode)\b/.exec(dictionary)?.[1];
-  if (packed) at = bytes.indexOf(GREATER, at);
+  if (TEXT_FILTERS.has(filter)) at = bytes.indexOf(GREATER, at);
   while (at >= 0) {
     at = bytes.indexOf(code("E"), at);
     if (at < 0) return -1;
@@ -43,12 +45,16 @@ const endOfPicture = (bytes: Uint8Array, start: number, dictionary: string): num
   return -1;
 };
 
-/** Reads the content of a page. Gives undefined when it ends inside a text, a list or a picture. */
+/**
+ * Reads the content of a page. Gives undefined when it ends inside a text, a list or a picture. A `Q` that restores
+ * nothing becomes a space in `bytes`: readers skip it now, but not when the state is saved before the content.
+ */
 export const openEnd = async (bytes: Uint8Array, pace: Pace): Promise<OpenEnd | undefined> => {
-  const end: OpenEnd = { states: 0, text: false, marks: 0, strayRestores: [] };
+  const end: OpenEnd = { states: 0, text: false, marks: 0, cleaned: false };
   const { length } = bytes;
   let lists = 0;
-  let picture = -1;
+  /** The last name between `BI` and `ID`, and the first filter there. */
+  let picture: { last: string; filter: string } | undefined;
   let next = 0;
   for (let at = 0; at < length; ) {
     if (at >= next) {
@@ -61,8 +67,13 @@ export const openEnd = async (bytes: Uint8Array, pace: Pace): Promise<OpenEnd | 
     else if (byte === code("%")) {
       while (at < length && bytes[at] !== 10 && bytes[at] !== 13) at++;
     } else if (byte === code("/")) {
-      at++;
+      const start = ++at;
       while (at < length && KINDS[bytes[at]!]! >= NUMERIC) at++;
+      if (picture) {
+        const last = String.fromCharCode(...bytes.subarray(start, Math.min(at, start + 20)));
+        if (picture.last === "F" || picture.last === "Filter") picture.filter = last;
+        picture.last = last;
+      }
     } else if (byte === OPEN) {
       let depth = 0;
       do {
@@ -86,7 +97,10 @@ export const openEnd = async (bytes: Uint8Array, pace: Pace): Promise<OpenEnd | 
       if (at - start === 1) {
         if (byte === code("q")) end.states++;
         else if (byte === code("Q") && end.states > 0) end.states--;
-        else if (byte === code("Q")) end.strayRestores.push(start);
+        else if (byte === code("Q")) {
+          bytes[start] = code(" ");
+          end.cleaned = true;
+        }
         continue;
       }
       const word = String.fromCharCode(...bytes.subarray(start, at));
@@ -94,11 +108,11 @@ export const openEnd = async (bytes: Uint8Array, pace: Pace): Promise<OpenEnd | 
       else if (word === "ET") end.text = false;
       else if (word === "BMC" || word === "BDC") end.marks++;
       else if (word === "EMC") end.marks = Math.max(0, end.marks - 1);
-      else if (word === "BI") picture = at;
-      else if (word === "ID" && picture >= 0) {
-        at = endOfPicture(bytes, at + 1, String.fromCharCode(...bytes.subarray(picture, Math.min(start, picture + 4096))));
+      else if (word === "BI") picture = { last: "", filter: "" };
+      else if (word === "ID" && picture) {
+        at = endOfPicture(bytes, at + 1, picture.filter);
         if (at < 0) return undefined;
-        picture = -1;
+        picture = undefined;
       }
     }
   }
