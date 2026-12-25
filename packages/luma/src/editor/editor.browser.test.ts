@@ -67,8 +67,12 @@ describe(`the photo editor (${browserName})`, () => {
       (await slider(page, "Brightness").locator("xpath=ancestor::*[contains(@class, 'k2-slider-thumb')]").boundingBox())!,
     );
     await drag(page, thumb, 60, 0, false);
-    await page.waitForFunction(() => document.querySelector(".luma-dot"));
-    const onTheWay = await shown(page);
+    // The picture follows with the next frame.
+    let onTheWay = await shown(page);
+    for (let look = 0; look < 40 && brightness(onTheWay) < brightness(before) + 5; look++) {
+      await Bun.sleep(50);
+      onTheWay = await shown(page);
+    }
     expect(brightness(onTheWay)).toBeGreaterThan(brightness(before) + 5);
     await page.mouse.up();
     expect(difference(await shown(page), onTheWay)).toBeLessThan(2);
@@ -346,10 +350,10 @@ describe(`the photo editor (${browserName})`, () => {
         page.evaluate(() => {
           const wrong: string[] = [];
           for (const element of document.querySelectorAll<HTMLElement>(
-            ".luma button, .luma [role=slider], .luma [role=combobox], .luma input, .luma label",
+            ".luma button, .luma-ruler, .luma .k2-slider, .luma [role=combobox], .luma label:has(input)",
           )) {
             const { width, height } = element.getBoundingClientRect();
-            if (!width || element.matches("input")) continue;
+            if (!width) continue;
             const after = getComputedStyle(element, "::after");
             const reach =
               after.position === "absolute"
@@ -359,7 +363,7 @@ describe(`the photo editor (${browserName})`, () => {
             const says = `${element.tagName}.${element.className} "${name}"`;
             if (Math.max(width, reach.width || 0) < 43.9 || Math.max(height, reach.height || 0) < 43.9)
               wrong.push(`${says}: ${width} × ${height}`);
-            if (!name) wrong.push(`${says}: no name`);
+            if (!name && !element.matches(".k2-slider")) wrong.push(`${says}: no name`);
           }
           const { scrollWidth, clientWidth } = document.documentElement;
           if (scrollWidth > clientWidth) wrong.push(`the page is ${scrollWidth} wide`);

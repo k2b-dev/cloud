@@ -1,12 +1,69 @@
 # @k2b/luma
 
-The calculation behind a photo editor: open a photo, describe the edits as plain
-data, draw a preview, go back and forth, and save a new file. It runs in the
-browser. It has no user interface, no texts for people, and no dependency on
-Cloud. It sends nothing, stores nothing, and never learns a file name. The
-caller passes a `File` or `Blob` and gets a `Blob` back.
+A photo editor for the browser. The package has two parts:
+
+- `@k2b/luma` is the calculation: open a photo, describe the edits as plain data,
+  draw a preview, go back and forth, and save a new file. It has no user
+  interface and no texts for people.
+- `@k2b/luma/editor` is the editor that a person uses, a Solid component. It
+  holds a state, shows it, and calls the calculation.
+
+Neither part knows accounts, addresses, or file paths. They send nothing and
+store nothing. The caller passes a `File` or `Blob` and gets a `Blob` back.
 
 This package is private and is not published on npm.
+
+## Use the editor
+
+```tsx
+import { Canvas } from "@k2b/ui/v2";
+import { lazy } from "solid-js";
+import "@k2b/luma/editor.css";
+
+const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor")).PhotoEditor }));
+
+<Canvas label="Photo editor" height="fill">
+  <PhotoEditor
+    source={file}
+    name={file.name}
+    onSave={async ({ blob }, { signal }) => {
+      const response = await fetch("/api/photos", { method: "POST", body: blob, signal });
+      if (!response.ok) throw new Error("The photo could not be uploaded.");
+    }}
+    onClose={() => setFile(undefined)}
+  />
+</Canvas>;
+```
+
+- **Load it when a person opens it.** With `import()` as above, a page that does
+  not open the editor loads none of its code.
+- **Give it a place with a height.** The editor fills its place and follows the
+  size of that place, not of the window. Up to 640 pixels of width, the tools
+  stand under the photo. The place needs the styles of `@k2b/ui/v2.css` and its
+  class `k2-ui`. A Cloud application has both.
+- **`onSave` stores the file.** The editor waits for the promise and says so. If
+  the promise rejects, the person reads the message of the error, keeps the edits,
+  and can try again. Write that message for people and in their language.
+  The `signal` ends when the editor goes away. Edits that a person makes in the
+  meantime are not marked as saved.
+- **`onClose` is called after the question about unsaved edits.** Without
+  `onClose`, the editor shows no way to close.
+- **Ask before you close the place yourself.** `ref` gives you a handle with
+  `mayLeave()`. It asks the person if there are unsaved edits, and resolves to
+  `false` if they stay. A page change inside the application and the browser's own
+  way out are covered without it.
+- **Another `source` replaces the photo.** If there are unsaved edits, the editor
+  asks first. If the person keeps them, it calls `onSourceKept` with the photo that
+  is still open. Set `source` back to that photo.
+
+The texts are in English and German, after the `LocaleProvider` of `@k2b/ui` or the
+language of the page.
+
+This version edits one picture: crop, rotate, straighten, adjust, compare, and
+save. Marks, redactions, and several pictures are part of the calculation or
+planned, but the editor does not offer them yet.
+
+## Use the calculation
 
 ```ts
 import { commit, currentStep, drawPreview, openPhoto, savePhoto, startHistory, undo } from "@k2b/luma";
@@ -83,7 +140,8 @@ everywhere, WebP does not.
 
 ## Errors
 
-Every failure is a `LumaError` with a `code`. The caller translates it.
+Every failure is a `LumaError` with a `code`. The editor has a sentence for each of
+them. Whoever uses the calculation alone translates the codes.
 
 | Code | Meaning |
 | --- | --- |
@@ -102,11 +160,13 @@ opening and saving early.
 
 ## Limits
 
-- The preview has at most about three million pixels (2048 × 1536). Only saving
-  reads the full photo, and only for as long as it takes.
-- The preview of a small crop therefore has few pixels. When a crop keeps an
-  eighth of the width of a photo with 48 megapixels, its preview is 256 pixels
-  wide. It is never enlarged; the saved file has all pixels.
+- The preview has at most about three million pixels (2048 × 1536). Of a photo with
+  48 megapixels, an eighth of the width is then 256 pixels wide. `sharpenPreview`
+  reads the photo once more and keeps a second copy of only the part that the crop
+  shows, again with at most three million pixels. Call it after a change of the
+  crop, and draw again when it resolves to `true`. The preview is never enlarged.
+- The full photo is in the memory only while it is opened, saved, or read for a
+  sharper crop, and never twice at the same time.
 - A file that was cut off and then closed with a correct end, or whose image data
   was overwritten in the middle, still looks complete from the outside. A JPEG
   like this opens with visible damage, as it does in any browser.

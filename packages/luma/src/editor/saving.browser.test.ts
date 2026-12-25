@@ -46,6 +46,7 @@ describe(`saving and leaving (${browserName})`, () => {
         // A browser that holds the page while it reads the photo, as WebKit does with a large one.
         const read = window.createImageBitmap.bind(window);
         window.createImageBitmap = ((file: Blob) => {
+          if (!seen.started) console.info("held");
           seen.started ||= performance.now();
           while (performance.now() < seen.started + 1200);
           seen.ended ||= performance.now();
@@ -56,9 +57,10 @@ describe(`saving and leaving (${browserName})`, () => {
       await save.focus();
       const place = (await save.boundingBox())!;
       const press = () => (by === "mouse" ? page.mouse.click(place.x + 20, place.y + 15) : page.keyboard.press("Enter"));
+      const held = page.waitForEvent("console", (message) => message.text() === "held");
       await press();
-      await Bun.sleep(400);
-      // Now the page is held. These presses wait in the browser until it answers again.
+      await held;
+      // These presses wait in the browser until the page answers again.
       await Promise.all([press(), press()]);
       await button(page, "Saved").waitFor();
       const seen = await page.evaluate(

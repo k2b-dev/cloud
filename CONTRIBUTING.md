@@ -15,7 +15,7 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | Folder | Contents |
 | --- | --- |
 | `packages/` | The npm libraries `cloud`, `ui`, `editor`, `ssr`, and `stdlib` |
-| `packages/luma/` | What a photo editor calculates. It is private and not released yet |
+| `packages/luma/` | The photo editor and what it calculates. It is private and not released yet |
 | `apps/cloud/services/` | The Cloud apps, the gateway, and other services, one folder each |
 | `apps/cloud/cli/`, `apps/cloud/pwas/` | The `cld` command and Cloud Login |
 | `apps/cloud/docs/` | The website and the documentation |

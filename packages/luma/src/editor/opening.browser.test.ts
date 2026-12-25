@@ -115,12 +115,14 @@ describe(`opening a photo (${browserName})`, () => {
   test("a strong crop becomes sharp, and when the photo cannot be read again, the editor says that the saved one is sharper", async () => {
     const { page, errors } = await host.open(browser, {});
     const pixels = () => page.evaluate(() => document.querySelector<HTMLCanvasElement>(".luma-picture canvas")!.width);
-    const crop = async () => {
+    /** Drags one corner of the whole photo so far that a quarter of each length is left at the opposite one. */
+    const crop = async (corner: "nw" | "se") => {
       await page.keyboard.press("1");
       const { x, y, width, height } = (await page.locator(".luma-crop").boundingBox())!;
-      await page.mouse.move(x + width, y + height);
+      const [from, to] = corner === "se" ? [1, 0.25] : [0, 0.75];
+      await page.mouse.move(x + width * from, y + height * from);
       await page.mouse.down();
-      await page.mouse.move(x + width / 4, y + height / 4);
+      await page.mouse.move(x + width * to, y + height * to);
       await page.mouse.up();
       await page.keyboard.press("2");
     };
@@ -138,7 +140,7 @@ describe(`opening a photo (${browserName})`, () => {
       await window.host.choose("large", blob!);
     });
     await page.locator(".luma-picture").waitFor();
-    await crop();
+    await crop("se");
     // The quarter has 1000 pixels in the photo and 512 in the copy.
     await page.waitForFunction(() => document.querySelector<HTMLCanvasElement>(".luma-picture canvas")!.width > 900);
     const notice = page.getByText("The saved picture is sharper than this preview.");
@@ -151,7 +153,9 @@ describe(`opening a photo (${browserName})`, () => {
         }
       } as unknown as typeof Worker;
     });
-    await crop();
+    // Another part, because the first one is there already.
+    await page.keyboard.press("Control+z");
+    await crop("nw");
     await notice.waitFor();
     expect(await pixels()).toBeGreaterThan(100);
     // A crop that the copies are good enough for needs no such sentence.
