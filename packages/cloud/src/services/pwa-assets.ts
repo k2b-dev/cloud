@@ -25,7 +25,7 @@ export async function pwaStaticAssets(): Promise<PwaStaticAsset[]> {
       if (!Array.isArray(manifest) || !manifest.every(isPwaStaticAsset)) throw new Error("invalid catalog");
       assets.push(...manifest);
     } catch (error) {
-      log.warn("Cloud app static asset catalog left out", { app: app.id, error: error instanceof Error ? error.message : "unknown" });
+      log.warn("Cloud app static asset catalog left out", { app: app.id, error });
     }
   }
   return assets.sort((a, b) => a.url.localeCompare(b.url));

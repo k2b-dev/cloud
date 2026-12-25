@@ -1,4 +1,4 @@
-import { logger } from "@k2b/cloud/services";
+import { errorStack, logger } from "@k2b/cloud/services";
 import {
   applySharedTextEvent,
   MalformedSharedTextEventError,
@@ -36,6 +36,7 @@ import { draftDocumentHistoryChecked } from "./draft-document-log-policy";
 import { DRAFT_REVISION_OPERATION_ORIGIN, draftRevisionOperationContent, findDraftRevisionOperation } from "./draft-document-operation";
 import { awaitDraftDocumentQuery, withDraftDocumentTransaction } from "./draft-document-socket-sql";
 import { queueDraftProjectionInTransaction } from "./draft-provider-projection";
+import { traceDraftText } from "./draft-text-trace";
 import { resolveDraftSignature, validateIdentity } from "./draft-validation";
 
 export { isDraftDocumentStreamFull, mailDraftDocumentLog } from "./draft-document-log";
@@ -48,6 +49,7 @@ type DraftRow = {
   state: string;
   edit_mode: "lock" | "shared";
   author_kind: string;
+  author_id: string | null;
   revision: string | number;
   doc_generation: string | number;
   doc_state: Uint8Array | null;
@@ -421,6 +423,19 @@ export const lockDraftDocumentInTransaction = async (
         VALUES (${draftId}::uuid, ${input.restoreRevision}::bigint, ${Number(updated.revision)}, ${Buffer.from(input.state)}, ${input.cursor})
       `;
       await queueDraftProjectionInTransaction({ db, draftId });
+      if (row.doc_state)
+        await traceDraftText(
+          db,
+          {
+            draftId,
+            state: row.doc_state,
+            cursor: row.doc_cursor,
+            docSeq: row.doc_seq,
+            generation: input.restoreRevision,
+            author: { kind: row.author_kind, id: row.author_id },
+          },
+          { cursor: input.cursor, revision: Number(updated.revision) },
+        );
       draftDocumentSnapshotWritten(db);
       row = {
         ...row,
@@ -746,8 +761,7 @@ export const readDraftDocument = async (params: Target): Promise<Result<DraftDoc
       requestId: params.context.requestId,
       error,
       errorName: error instanceof Error ? error.name : undefined,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      errorStack: error instanceof Error ? error.stack : undefined,
+      errorStack: errorStack(error),
     });
     if (isDraftDocumentStreamFull(error)) return draftDocumentStreamFull();
     if (error instanceof RetentionGapError || error instanceof CursorMismatchError)

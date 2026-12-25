@@ -210,7 +210,7 @@ export async function destroyReviewedRecords(baseId: string, input: DestroyRecor
           table: item.table,
           recordId: item.recordId,
           name: error instanceof Error ? error.name : typeof error,
-          message: error instanceof Error ? error.message : String(error),
+          error,
         });
         result = fail(err.unavailable("The destruction batch stopped. Retry the same selection to continue."));
       }

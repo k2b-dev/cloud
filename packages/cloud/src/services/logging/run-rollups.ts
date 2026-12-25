@@ -1,5 +1,6 @@
 import { sql } from "../../runtime/clients";
 import { withoutRequestSql } from "../../runtime/request-sql";
+import { errorText } from "./database-error";
 import { redactLinkTokens } from "./redaction";
 import type { TraceCategory } from "./trace";
 
@@ -83,7 +84,7 @@ export const createRunRollupBuffer = (write: (rows: RunMinute[]) => Promise<void
 };
 
 export const reportRunRollupError = (error: unknown): void => {
-  console.error("[logging:trace] minute aggregate write failed; counts lost:", error instanceof Error ? error.message : String(error));
+  console.error("[logging:trace] minute aggregate write failed; counts lost:", errorText(error));
 };
 
 export const runRollups = createRunRollupBuffer(async (rows) => {

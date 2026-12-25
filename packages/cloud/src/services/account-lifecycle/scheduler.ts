@@ -113,7 +113,7 @@ const processIpaSyncJob = async (ctx: JobContext<null>): Promise<void> => {
         try {
           await providers.ipa.sync.run({ signal: ctx.signal, heartbeat });
         } catch (error) {
-          ipaSyncLog.error("Sync step failed", { step: "sync", error: error instanceof Error ? error.message : String(error) });
+          ipaSyncLog.error("Sync step failed", { step: "sync", error });
           throw error;
         }
         await heartbeat();
@@ -124,7 +124,7 @@ const processIpaSyncJob = async (ctx: JobContext<null>): Promise<void> => {
         } catch (error) {
           ipaSyncLog.error("Expired IPA demotion step failed", {
             step: "demote-expired",
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
           throw error;
         }
@@ -133,7 +133,7 @@ const processIpaSyncJob = async (ctx: JobContext<null>): Promise<void> => {
           .release(lock)
           .catch((error) => {
             ipaSyncLog.error("Failed to release synchronization lock", {
-              error: error instanceof Error ? error.message : String(error),
+              error,
             });
           });
       }
@@ -370,7 +370,7 @@ const createScheduleWithFallback = async (config: {
       configuredCron: config.cron,
       fallbackCron: config.fallbackCron,
       timezone: config.tz,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     await createSchedule({
       id: config.id,

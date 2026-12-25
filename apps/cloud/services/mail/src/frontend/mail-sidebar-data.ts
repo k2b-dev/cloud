@@ -94,7 +94,7 @@ export const loadMailLanding = async (context: MailRequestContext, lastMailboxId
       }),
     );
   } catch (error) {
-    log.warn("Mail could not choose the mailbox to open", { error: error instanceof Error ? error.message : String(error) });
+    log.warn("Mail could not choose the mailbox to open", { error });
     return fail(err.internal("Mail could not read your mailboxes"));
   }
 };

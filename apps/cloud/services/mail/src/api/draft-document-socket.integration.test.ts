@@ -17,7 +17,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { useRegisteredMailTestApp } from "../../test/fixtures/registered-app.test-fixture";
 import { draftEditableContentInputSchema } from "../contracts";
-import { createDraftRevisionUpdate, DRAFT_BODY, readDraftDocument as readModel } from "../lib/draft-document";
+import { createDraftRevisionUpdate, DRAFT_BODY, DRAFT_SUBJECT, readDraftDocument as readModel } from "../lib/draft-document";
 import { spliceDraftText } from "../lib/draft-document-client";
 import { type MailDraftDocumentMessage, mailDraftDocumentMessageSchema } from "../lib/draft-document-protocol";
 import { newShortId } from "../lib/short-id";
@@ -26,6 +26,7 @@ import type { MailRequestContext } from "../service/auth";
 import { createActorCommand } from "../service/commands";
 import { reviewDraftComposeSafety } from "../service/compose-safety";
 import { pruneDraftDocumentLog } from "../service/draft-document-log";
+import { withDraftDocumentReplacement } from "../service/draft-document-replacement";
 import { mailDraftRoom } from "../service/draft-document-room";
 import {
   draftDocumentSnapshotStore,
@@ -35,6 +36,7 @@ import {
 } from "../service/draft-document-snapshots";
 import * as draftDocumentService from "../service/draft-documents";
 import { acceptDraftDocumentUpdate, mailDraftDocumentLog, readDraftDocument } from "../service/draft-documents";
+import type { DraftTextChange } from "../service/draft-text-trace";
 import { discardDraft, getDraft, MAX_DRAFT_RECOVERY_COPIES, recoverDraftDocumentRest } from "../service/drafts";
 import { localizeMailError } from "../service/error-messages";
 import { mailLive } from "../service/live";
@@ -379,6 +381,107 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       WHERE id = ${target.id}::uuid`;
     return { ...target, conversationId: conversation!.id, messageId: message!.id };
   };
+  /** What the log holds about this draft's text, oldest first. The logger writes in the background. */
+  const textTrace = async (draftId: string, entries: number) => {
+    const load = () => sql<{ message: string; metadata: { changes: DraftTextChange[] } & Record<string, unknown> }[]>`
+      SELECT message, metadata FROM logging.entries WHERE source = 'mail:draft-snapshots' AND metadata->>'draftId' = ${draftId}
+      ORDER BY created_at, id`;
+    for (const deadline = performance.now() + 5000; ; await Bun.sleep(20)) {
+      const rows = await load();
+      if (rows.length >= entries || performance.now() > deadline) return rows;
+    }
+  };
+
+  test("the log names who emptied a shared reply and how, and holds no part of the text", async () => {
+    const target = await replyDraft();
+    const base = await read();
+    const previous = activeSession;
+    if (!previous || context.actor.kind !== "user" || otherContext.actor.kind !== "user") throw new Error("Second session fixture missing");
+    const colleague = otherContext.actor.user;
+    const author = await connect();
+    await author.ready();
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, base.fresh.state);
+      const text = doc.getText(DRAFT_BODY);
+      let cursor = base.durable.cursor;
+      const change = async (source: string | undefined, edit: () => void, person = author) => {
+        const before = Y.encodeStateVector(doc);
+        doc.transact(edit);
+        // A pure deletion leaves the state vector unchanged; its update still carries the delete set.
+        const payload = toBase64(Y.encodeStateAsUpdate(doc, before));
+        person.send({
+          type: "syncPublish",
+          payload: { docId: target.short_id, generation: base.generation, baseCursor: cursor, payload, source },
+        });
+        const echo = await person.wait(
+          (packet) => packet.type === "syncPush" && !packet.payload.snapshot && packet.payload.updates.some((u) => u.payload === payload),
+        );
+        if (echo.type === "syncPush") cursor = echo.payload.updates.find((u) => u.payload === payload)?.cursor ?? cursor;
+        expect(JSON.stringify(echo)).not.toContain("source");
+      };
+      await change("typing", () => text.insert(text.length, " with secret words"));
+      requestContext = otherContext;
+      activeSession = { ...previous, user: colleague, data: { ...previous.data, userId: colleague.id } };
+      const other = await connect(`session_token=${token}`, colleague.id);
+      await other.ready();
+      await change("typing", () => text.insert(text.length, " of a colleague"), other);
+      other.socket.close();
+      requestContext = context;
+      activeSession = previous;
+      await change("replay", () => text.delete(0, text.length));
+      await flushDraftDocumentSnapshot(target.id);
+      expect(value(await getDraft(context, mailboxId, target.id)).body).toBe("");
+
+      const [entry] = await textTrace(target.id, 1);
+      expect(entry).toMatchObject({
+        message: "Draft text emptied",
+        metadata: { draftId: target.id, generation: base.generation, before: 8, after: 0 },
+      });
+      const userId = context.actor.user.id;
+      expect(entry?.metadata.changes).toMatchObject([
+        { source: "typing", by: "author", actorId: userId, inserted: 18, deleted: 0, before: 8, after: 26, emptied: false },
+        { source: "typing", by: "other", actorId: colleague.id, inserted: 15, deleted: 0, before: 26, after: 41, emptied: false },
+        { source: "replay", by: "author", actorId: userId, inserted: 0, deleted: 41, before: 41, after: 0, emptied: true },
+      ]);
+
+      // A save without a new change of the text adds nothing.
+      await change("page", () => doc.getText(DRAFT_SUBJECT).insert(0, "Next "));
+      await flushDraftDocumentSnapshot(target.id);
+      const all = await textTrace(target.id, 1);
+      expect(all).toHaveLength(1);
+      for (const word of ["Original", "secret", "words", "colleague"]) expect(JSON.stringify(all)).not.toContain(word);
+    } finally {
+      requestContext = context;
+      activeSession = previous;
+      doc.destroy();
+    }
+  });
+
+  test("a text the server replaces is logged as its own change, and one that was rolled back is not", async () => {
+    const target = await draft();
+    const base = await read();
+    const empty = (fails: boolean) =>
+      withDraftDocumentReplacement(target.id, async (db, replace) => {
+        await db`SELECT id FROM mail.drafts WHERE id = ${target.id}::uuid FOR UPDATE`;
+        if (!replace) throw new Error("Expected shared replacement admission");
+        const cursor = await replace(base.generation);
+        await db`UPDATE mail.drafts SET body_markdown = '', revision = revision + 1, doc_generation = doc_generation + 1,
+          doc_cursor = ${cursor}, doc_seq = ${mailDraftDocumentLog.topic().cursorSequence(cursor)}, doc_state = NULL
+          WHERE id = ${target.id}::uuid`;
+        if (fails) throw new Error("Rolled back");
+      });
+    await expect(empty(true)).rejects.toThrow("Rolled back");
+    await empty(false);
+
+    const entries = await textTrace(target.id, 1);
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({
+      message: "Draft text emptied",
+      metadata: { before: 8, after: 0, changes: [{ source: "server", connectionId: null, inserted: 0, deleted: 8, emptied: true }] },
+    });
+  });
+
   /** A device's whole state with one unsent body, offered to Rest for the draft's open generation. */
   const keepDeviceInput = async (target: { id: string }, body: string) => {
     const base = await read();

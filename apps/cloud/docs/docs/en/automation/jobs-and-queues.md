@@ -5,7 +5,7 @@ section: Automation
 order: 620
 description: Run asynchronous work and control how tasks wait for workers.
 tags: [jobs, queues, sync]
-updated: 2026-09-29
+updated: 2026-12-25
 ---
 
 # Jobs and queues
@@ -109,13 +109,16 @@ try {
       await importFile(delivery.data.fileId);
       await delivery.ack();
     } catch (error) {
-      await delivery.retry({ delayMs: 5_000, reason: String(error) });
+      await delivery.retry({ delayMs: 5_000, reason: errorText(error) });
     }
   }
 } finally {
   await reader.close();
 }
 ```
+
+`errorText()` from `@k2b/cloud/services` keeps the values of a database row out of
+the [stored reason](/en/docs/platform/logging#log-an-error).
 
 Use `queue.process()` for automatic acknowledgement and error retries. Manual
 readers support `ack()`, `retry()`, `deadLetter()`, and `heartbeat()`. A final

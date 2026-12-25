@@ -127,7 +127,7 @@ export const subscribeAppAccessChanged = (
       onError: ({ error }) => {
         notifyAll();
         logger("app-access").warn("App access invalidations failed; reconnecting", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       },
     }).finally(() => {

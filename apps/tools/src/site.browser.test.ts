@@ -9,8 +9,9 @@ import { staticFile } from "../scripts/static-files";
 import "./test-ssr";
 import { categories } from "./frame/categories";
 import { findTools } from "./frame/find-tools";
-import { siteMessages } from "./frame/messages";
+import { siteMessages, toolMessages } from "./frame/messages";
 import { type Locale, locales, pageHref, siteFor } from "./site";
+import { encryptionMessages } from "./tools/encryption/messages";
 
 const { tools } = await import("./tools");
 const { startMeasurementServer } = await import("./tools/speedtest/test-server");
@@ -331,6 +332,201 @@ test("a color goes from one field into the others, and an unreadable one says so
   });
 }, 60_000);
 
+/**
+ * Takes what the page copies, so a test can read it in every browser. WebKit knows no clipboard permission, so the
+ * real clipboard cannot be read there.
+ */
+const recordClipboard = (page: Page) =>
+  page.addInitScript(() => {
+    let text = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          text = value;
+        },
+        readText: async () => text,
+      },
+    });
+  });
+
+test("what the copy buttons of the color page give is one color the browser reads", async () => {
+  await visit({}, async (page) => {
+    await recordClipboard(page);
+    await open(page, "/en/color/");
+    const field = (name: string) => page.getByLabel(name);
+    const copyButton = (name: string) => page.locator(".k2-field", { has: field(name) }).getByRole("button", { name: "Copy" });
+    /** Copies a field and lets the browser read what came as a color. */
+    const copied = async (name: string) => {
+      await copyButton(name).click();
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      await settled(page);
+      const rgb = await page.evaluate((color) => {
+        if (!CSS.supports("color", color)) return null;
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = color;
+        const read = getComputedStyle(probe)
+          .color.match(/\d+(?:\.\d+)?/g)!
+          .map(Number);
+        probe.remove();
+        return read;
+      }, text);
+      return { text, rgb };
+    };
+    const hex = async () => (await field("HEX").inputValue()).match(/[0-9a-f]{2}/gi)!.map((pair) => Number.parseInt(pair, 16));
+    for (const [name, typed, text] of [
+      ["RGB", "rgb(12, 30, 40)", "rgb(12, 30, 40)"],
+      ["RGB", "12.5, 30, 40", "rgb(13, 30, 40)"],
+      ["RGB", "rgb(100% 0% 0% / 50%)", "rgb(255, 0, 0)"],
+      ["HSL", "hsl(217, 91%, 60%)", "hsl(217, 91%, 60%)"],
+      ["HSL", "217.2deg 91.2% 59.8%", "hsl(217.2, 91.2%, 59.8%)"],
+      ["HSL", "217.2, 91%, 60%", "hsl(217.2, 91%, 60%)"],
+    ] as const) {
+      await field(name).fill("");
+      await field(name).pressSequentially(typed);
+      expect(await field(name).inputValue(), typed).toBe(typed);
+      expect(await field(name).getAttribute("aria-invalid"), typed).toBeNull();
+      const made = await copied(name);
+      expect(made.text, typed).toBe(text);
+      // browsers round a color's channels their own way
+      for (const [channel, value] of (await hex()).entries()) expect(Math.abs(made.rgb![channel]! - value), typed).toBeLessThanOrEqual(1);
+    }
+    for (const [name, typed] of [
+      ["RGB", "255.6, 0, 0"],
+      ["HSL", "100, 100.1%, 50%"],
+    ] as const) {
+      await field(name).fill(typed);
+      expect(await field(name).getAttribute("aria-invalid"), typed).toBe("true");
+      expect(await copyButton(name).isDisabled(), typed).toBe(true);
+    }
+    await field("HEX").fill("#12");
+    expect(await copyButton("HEX").isDisabled()).toBe(true);
+    await field("HEX").fill("3b82f6");
+    expect((await copied("HEX")).text).toBe("#3b82f6");
+  });
+}, 60_000);
+
+test("between the strength of a password and its chips stands the room between two chips", async () => {
+  for (const width of [390, 1440])
+    await visit({ viewport: { width, height: 900 }, hasTouch: width === 390 }, async (page) => {
+      await open(page, "/de/password/");
+      await settled(page);
+      const measured = await page.evaluate(() => {
+        const strength = document.querySelector(".k2-progress")!.getBoundingClientRect();
+        const [first, second] = [...document.querySelectorAll(".k2-chip")].map((chip) => chip.getBoundingClientRect());
+        // the chips follow the strength under it where the line is full, else beside it
+        const below = first!.top >= strength.bottom;
+        return { below, from: below ? first!.top - strength.bottom : first!.left - strength.right, between: second!.left - first!.right };
+      });
+      expect(measured.below, `${width}`).toBe(width === 390);
+      expect(measured.between, `${width}`).toBeGreaterThan(0);
+      expect(Math.abs(measured.from - measured.between), `${width}`).toBeLessThanOrEqual(0.5);
+    });
+}, 60_000);
+
+test("a key pair is copied with its own buttons, the tabs underline their icon, and no word promises more", async () => {
+  for (const width of [390, 1440])
+    for (const locale of locales)
+      await visit({ viewport: { width, height: 900 }, hasTouch: width === 390 }, async (page) => {
+        await recordClipboard(page);
+        await open(page, `/${locale}/encryption/`);
+        const words = encryptionMessages.resolve([locale]).t;
+        await page.getByRole("button", { name: words.tabAsymmetric }).click();
+        // the underline is as wide as its tab, so the tab has to start where its icon starts
+        await settled(page);
+        const icons = await page.locator(".k2-tabs > .k2-tab").evaluateAll((tabs) =>
+          tabs.map((tab) => {
+            const icon = tab.querySelector(".ti")!;
+            const box = icon.getBoundingClientRect();
+            return {
+              offset: box.left - tab.getBoundingClientRect().left,
+              width: box.width,
+              glyph: getComputedStyle(icon, "::before").content,
+            };
+          }),
+        );
+        expect(icons).toHaveLength(2);
+        for (const icon of icons) {
+          expect(icon.glyph).not.toBe("none");
+          expect(icon.width).toBeGreaterThan(0);
+          expect(Math.abs(icon.offset)).toBeLessThanOrEqual(0.5);
+        }
+        const copyPublic = page.getByRole("button", { name: words.copyPublicKey });
+        const copyPrivate = page.getByRole("button", { name: words.copyPrivateKey });
+        expect(await copyPrivate.isDisabled()).toBe(true);
+        expect(await page.getByText(words.pressForResult).count()).toBe(1);
+        expect(await page.locator('[data-k2-part="Pane"]').innerText()).not.toMatch(/\bsign|signatur|signier/i);
+        await page.getByRole("button", { name: words.generateKeys }).click();
+        const value = (label: string) => page.getByRole("textbox", { name: label }).inputValue();
+        await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((area) => area.value.startsWith("S01:")));
+        await settled(page);
+        for (const button of [copyPublic, copyPrivate]) {
+          await button.scrollIntoViewIfNeeded();
+          const at = await button.evaluate((element) => {
+            const area = element.closest(".k2-input")!.querySelector("textarea")!;
+            const icon = element.querySelector(".ti")!.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+            const line = area.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(area).lineHeight) / 2;
+            return {
+              off: icon.top + icon.height / 2 - line,
+              // where a finger still reaches the button: 22 px from its middle, measured 1 px inside
+              reaches: [
+                [0, -21],
+                [0, 21],
+                [-21, 0],
+                [21, 0],
+              ].every(([dx, dy]) => element.contains(document.elementFromPoint(x + dx!, y + dy!))),
+            };
+          });
+          expect(Math.abs(at.off)).toBeLessThanOrEqual(0.5);
+          if (width === 390) expect(at.reaches).toBe(true);
+        }
+        for (const [button, label] of [
+          [copyPublic, words.publicKeyLabel],
+          [copyPrivate, words.privateKeyLabel],
+        ] as const) {
+          await button.click();
+          expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await value(label));
+          await page
+            .getByText(toolMessages.resolve([locale]).t.copied)
+            .last()
+            .waitFor();
+        }
+        const secret = await value(words.privateKeyLabel);
+        const shown = await page.evaluate(() =>
+          [...document.querySelectorAll("*")].flatMap((element) => [...element.attributes].map((attribute) => attribute.value)).join(" "),
+        );
+        expect(shown.includes(secret) || page.url().includes(secret)).toBe(false);
+        // the copied keys open what they closed
+        await page.getByRole("textbox", { name: words.payloadLabel }).fill("made up message");
+        await page.getByRole("button", { name: words.encrypt, exact: true }).click();
+        const result = page.locator('[data-k2-part="Facts"] .k2-fact-value');
+        await result.waitFor();
+        await page.getByRole("textbox", { name: words.payloadLabel }).fill((await result.innerText()).trim());
+        await page.getByRole("button", { name: words.decrypt, exact: true }).click();
+        await page.getByText("made up message").last().waitFor();
+      });
+}, 120_000);
+
+test("an email link keeps @ and commas plain and opens as Markdown and as HTML", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/en/mailto/");
+    await page.locator('input[type="email"]').first().fill('"Berg, Anna" <a@example.com>, 100%+x@example.com');
+    const values = page.locator('[data-k2-part="Facts"] .k2-fact-value');
+    await values.first().waitFor();
+    const [href, markdown, html] = (await values.allInnerTexts()) as [string, string, string];
+    expect(href).toBe("mailto:a@example.com,100%25%2Bx@example.com");
+    for (const form of [Bun.markdown.html(markdown), html]) {
+      const link = await page.evaluate((source) => {
+        const anchor = new DOMParser().parseFromString(source, "text/html").querySelector("a")!;
+        return { href: anchor.getAttribute("href"), words: anchor.textContent };
+      }, form);
+      expect(link).toEqual({ href, words: "Email a@example.com, 100%+x@example.com" });
+    }
+  });
+}, 60_000);
+
 test("a QR code downloads as SVG, and an event with an unreadable start says so and makes none", async () => {
   await visit({}, async (page) => {
     await open(page, "/de/qr/");
@@ -410,7 +606,7 @@ const inUse: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('[data-k2-part="Facts"]').waitFor();
   },
   hash: async (page) => {
-    await page.getByPlaceholder("Text zum Hashen...").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByPlaceholder("Text für die Prüfsumme...").fill("Grüße aus der Werkstatt 🌱");
     await page.getByText("Nicht kryptografisch").waitFor();
   },
 };
@@ -534,7 +730,7 @@ test("no address, password or text of a tool is in an address, a request, stored
     await noTrace();
 
     await open(page, "/de/hash/");
-    await page.getByPlaceholder("Text zum Hashen...").fill("summe-5401");
+    await page.getByPlaceholder("Text für die Prüfsumme...").fill("summe-5401");
     await page.getByText("Nicht kryptografisch").waitFor();
     values.push((await facts())[0]!);
     await noTrace();
@@ -663,7 +859,7 @@ test("without https a tool says what the browser does not do there", async () =>
       await alive(page);
       await page.getByText(words).waitFor();
     }
-    await page.getByPlaceholder("Text zum Hashen...").fill("abc");
+    await page.getByPlaceholder("Text für die Prüfsumme...").fill("abc");
     await page.getByText("1a47e90b").waitFor();
     // no clipboard either: the copy button at a value says so
     await page.getByRole("button", { name: "Kopieren: FNV-1a" }).click();

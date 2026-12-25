@@ -1623,7 +1623,7 @@ const searchFailure = (error: unknown): Result<never> => {
   if (ranOutOfTime(error)) return searchExceededLimit();
   log.error("Mail search failed", {
     code: searchErrorCode(error),
-    error: error instanceof Error ? error.message : String(error),
+    error,
   });
   return fail(err.internal("Mail search failed"));
 };

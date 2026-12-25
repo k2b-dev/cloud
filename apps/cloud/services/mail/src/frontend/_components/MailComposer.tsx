@@ -180,6 +180,8 @@ export type MailReplyBoxHost = {
   autofocus: boolean;
   /** A draft that started as a local seed now exists on the server. */
   materialized: (draft: MailDraft) => void;
+  /** The box closes before the server has the draft of its seed: `saved` resolves with that draft, null if it failed. */
+  closing: (saved: Promise<MailDraft | null>) => void;
   /**
    * "Open in a window" or "Write large": the draft is saved and released; the box hands it to a compose window. With
    * `large` that window is maximized with the conversation and preview beside it, and has all it needs to take the next
@@ -414,6 +416,7 @@ export default function MailComposer(props: {
     onRecovered: () => toast(t().unsavedChangesRestored, { title: t().draftRecovered }),
     // The draft already left the screen: the error says so, and opening the draft again brings back what is saved.
     onClosedUnsaved: () => toast.error(t().closedUnsaved, { title: t().draftNotSavedTitle }),
+    onSeedClosing: (saved) => props.host?.box?.closing(saved),
     holdCreate: () => props.host?.box?.holdCreate() ?? false,
     onMaterialized: (materialized) => {
       props.host?.box?.materialized(materialized);
