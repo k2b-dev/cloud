@@ -37,6 +37,8 @@ const LAST = name("Last");
 const COUNT = name("Count");
 const DEST = name("Dest");
 const RECT = name("Rect");
+const AP = name("AP");
+const NEED_APPEARANCES = name("NeedAppearances");
 const A = name("A");
 const D = name("D");
 
@@ -164,9 +166,18 @@ export const listFields = async (source: Source, pages: readonly SourcePage[], p
   (await fieldsOf(source, pages, pace)).nodes.flatMap(({ field }) => (field.name ? [field] : []));
 
 const fontName = (key: PDFName) => key.asString().slice(1);
-/** Renames fonts in the text that says how a field looks. */
-const renameFonts = (text: string, fonts: ReadonlyMap<string, string>) =>
-  text.replace(/\/([^\s()<>[\]{}/%]+)/g, (whole, font: string) => (fonts.has(font) ? `/${fonts.get(font)}` : whole));
+/** Goes over the fonts in the text that says how a field looks. A name may write some letters as numbers. */
+const eachFont = (text: string, visit: (font: string) => string | undefined) =>
+  text.replace(/\/([^\s()<>[\]{}/%]+)/g, (whole, written: string) => {
+    const font = visit(fontName(name(written)));
+    return font === undefined ? whole : `/${font}`;
+  });
+const styleOf = (source: Source, value: PDFObject | undefined) => {
+  const text = source.get(value);
+  return isText(text) ? (text instanceof PDFString ? text.asString() : text.decodeText()) : "";
+};
+/** The place of a field on a page without a stored look. Only a program that draws the field shows something there. */
+const isBare = (source: Source, { dict }: Node) => dict.has(RECT) && source.get(source.dict(dict.get(AP))?.get(name("N"))) === undefined;
 
 /** Two entries that name the same built-in font need no second name. */
 const sameFont = (a: PDFDict | undefined, b: PDFDict | undefined) => {
@@ -188,17 +199,33 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
   const freeFont = freeNames((font, number) => `${font}_${number}`);
   const freeField = freeNames((field, number) => `${field}_${number}`);
   let signed = false;
+  // A form has values for all fields that name none. They do not fit the fields of other files, so with several files
+  // each field gets those of its own form, and the form of the result has none.
+  const several = copiers.length > 1;
+  /** Files with fields. `redraws`: viewers draw all fields anew and do not use the stored looks. */
+  const drawn: { document: number; redraws: boolean; bare: boolean }[] = [];
   for (const [document, copier] of copiers.entries()) {
     const { source } = copier;
     const listed = formOf(source);
     const from = listed ?? PDFDict.withContext(out);
     const fonts = new Map<string, string>();
     const resources = source.dict(from.get(name("DR")));
-    const fontList = source.dict(resources?.get(name("Font")));
-    for (const [key, value] of fontList?.entries() ?? []) {
+    const all = await fieldsOf(source, copier.all, pace);
+    const fontList = new Map(
+      (source.dict(resources?.get(name("Font")))?.entries() ?? []).map(([key, font]) => [fontName(key), source.dict(font)]),
+    );
+    // A name that the list lacks must not find a font of another file.
+    for (const dict of [from, ...all.nodes.map((node) => node.dict)]) {
       if (pace.due) await pace.pause();
-      const [font, dict] = [fontName(key), source.dict(value)];
-      if (usedFonts.has(font) && !sameFont(usedFonts.get(font), dict))
+      eachFont(styleOf(source, dict.get(DA)), (font) => {
+        if (!fontList.has(font)) fontList.set(font, undefined);
+        return undefined;
+      });
+    }
+    for (const [font, dict] of fontList) {
+      if (pace.due) await pace.pause();
+      const used = usedFonts.get(font);
+      if (usedFonts.has(font) && (used || dict) && !sameFont(used, dict))
         fonts.set(
           font,
           freeFont(font, (candidate) => usedFonts.has(candidate)),
@@ -208,11 +235,16 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
     const restyle = (value: PDFObject | undefined) => {
       const text = source.get(value);
       if (!isText(text)) return undefined;
-      return fonts.size > 0 ? PDFString.of(renameFonts(text instanceof PDFString ? text.asString() : text.decodeText(), fonts)) : text;
+      return fonts.size > 0 ? PDFString.of(eachFont(styleOf(source, text), (font) => fonts.get(font))) : text;
     };
     /** Lists of fonts with the names of the result. Many fields can share one. */
     const ownLists = new Map<PDFDict, PDFDict>();
-    const all = await fieldsOf(source, copier.all, pace);
+    if (all.nodes.length > 0)
+      drawn.push({
+        document,
+        redraws: String(source.get(from.get(NEED_APPEARANCES))) === "true",
+        bare: all.nodes.some((node) => isBare(source, node)),
+      });
     for (const { dict, field, kids, whole } of all.nodes) {
       if (pace.due) await pace.pause();
       if (field.signed) {
@@ -261,8 +293,7 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
         }
         changes.push([T, PDFHexString.fromText(renamedTo + full.slice(root.length))]);
       } else if (root) roots.add(root);
-      if (form) {
-        // Values that a field takes from the form of its own file.
+      if (several) {
         if (!dict.has(DA) && from.has(DA)) changes.push([DA, restyle(from.get(DA))]);
         if (!dict.has(Q) && from.has(Q)) changes.push([Q, from.get(Q)]);
       }
@@ -278,8 +309,10 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
     }
     if (((source.number(from.get(name("SigFlags"))) ?? 0) & 1) === 1) signed = true;
     if (from.has(name("XFA"))) notify({ code: "xfa_removed", document });
-    if (!form) form = copier.dictionary(from, new Set(["Fields", "CO", "XFA", "SigFlags", "DR"].map(name)));
-    else if (String(source.get(from.get(name("NeedAppearances")))) === "true") form.set(name("NeedAppearances"), PDFBool.True);
+    form ??= copier.dictionary(
+      from,
+      new Set([...["Fields", "CO", "XFA", "SigFlags", "DR"].map(name), ...(several ? [DA, Q, NEED_APPEARANCES] : [])]),
+    );
     if (resources) {
       let target = form.get(name("DR"));
       if (!(target instanceof PDFDict)) {
@@ -307,6 +340,13 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
     }
   }
   if (!form) return undefined;
+  if (several) {
+    // This counts for the whole document. It stays when a field of such a file has nothing else that shows its value.
+    const redraws =
+      drawn.some((file) => file.redraws) && (drawn.every((file) => file.redraws) || drawn.some((file) => file.redraws && file.bare));
+    if (redraws) form.set(NEED_APPEARANCES, PDFBool.True);
+    for (const file of drawn) if (file.redraws !== redraws) notify({ code: "form_look_changed", document: file.document });
+  }
   form.set(name("Fields"), fields);
   if (order.size() > 0) form.set(name("CO"), order);
   // Without the mark that the file may only grow: it was written anew.

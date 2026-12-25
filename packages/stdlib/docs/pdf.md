@@ -82,6 +82,7 @@ An empty list means that nothing in the table below was lost.
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
 | `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name. Scripts still use the old one. |
+| `form_look_changed` | | The form fields of this file may look different, and a viewer may show less of them, such as no selected radio button. One file tells viewers to draw all fields anew (`NeedAppearances`), and another file with fields does not. A PDF can only say one of the two. The values stay. |
 | `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. An action that names several things keeps the rest. Actions that start after a lost one still run. |
@@ -100,6 +101,11 @@ When you append, the first file keeps its title, settings, scripts and tags. Pag
 fields with their values, attached files, bookmarks, links, layers and page labels come
 from all files.
 
+- Form fields keep the alignment, the font and the text color that the form of their own file
+  gives them. LibreOffice, WeasyPrint and LaTeX write forms that tell viewers to draw all
+  fields anew. The result only says so if one of their fields has no stored look. If files
+  differ in this, the notice `form_look_changed` names each file whose fields may look
+  different.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - Comments go with their page.
 
@@ -233,6 +239,10 @@ functions must give the same bytes as in Bun.
 One test makes long lists of eight kinds in two sizes. The time may only grow with the
 size, and an `AbortSignal` must stop the work in between.
 
+Small forms that differ in alignment, text style, fonts and `NeedAppearances` are appended in
+every pair. Each field must keep what the form of its own file gives it. Only the notice
+`form_look_changed` allows a page to look different.
+
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand, and appends the file. An action that lost its target must be
 reported.
@@ -244,6 +254,7 @@ compares a picture of every page at 96 dpi:
 - A page that turned is drawn anew, and the edges of small letters differ. The mean
   color of each square of 4 mm may differ by up to 20 %. The page turned back must be the
   same in every pixel.
+- A page with form fields may differ if the notice `form_look_changed` names its file.
 
 The script needs `pdfinfo`, `pdftotext`, `pdftoppm` and `pdfdetach`. `--help` lists its
 options. You can also pass your own files.

@@ -1,5 +1,6 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
+import { PDFArray, PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
 import { invoice as invoiceInput } from "../../examples/einvoice";
 import {
   ACTION_PLACES,
@@ -7,6 +8,7 @@ import {
   bomb,
   brokenTrailers,
   damaged,
+  formDefaults,
   invoice,
   LONG_LISTS,
   large,
@@ -20,7 +22,7 @@ import {
   withAction,
   withValue,
 } from "../../test/pdf/collection";
-import { changes, expected } from "../../test/pdf/compare";
+import { appending, changes, expected } from "../../test/pdf/compare";
 import { latin1, RawPdf } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs } from "../../test/pdf/readers";
 import { einvoice } from "../finance";
@@ -77,6 +79,58 @@ describe("every function on every file of the collection", async () => {
         }
         expect(file(name)).toEqual(before);
       });
+});
+
+describe("forms with different values for all their fields", async () => {
+  /** What a viewer needs to draw each field: from the field itself, from the levels above it, or from the form. */
+  const styles = async (bytes: Uint8Array) => {
+    const document = await PDFDocument.load(bytes, { updateMetadata: false });
+    const form = document.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
+    const fonts = form?.lookupMaybe(PDFName.of("DR"), PDFDict)?.lookupMaybe(PDFName.of("Font"), PDFDict);
+    return document.getPages().flatMap(({ node }) => {
+      const field = node.lookup(PDFName.of("Annots"), PDFArray).lookup(0, PDFDict);
+      const value = (key: string) => String(field.lookup(PDFName.of(key)) ?? form?.lookup(PDFName.of(key)) ?? "none");
+      const [, font = "", rest] = /^\(\/(\S+)(.*)\)$/.exec(value("DA")) ?? [];
+      return {
+        align: value("Q").replace("none", "0"),
+        rest,
+        font: String(font && fonts?.lookupMaybe(PDFName.of(font), PDFDict)?.lookup(PDFName.of("BaseFont"))),
+        redraws: String(form?.lookup(PDFName.of("NeedAppearances"))) === "true",
+      };
+    });
+  };
+  const forms = await Promise.all(
+    formDefaults().map(async ({ name, bytes }) => ({ name, bytes, read: await readPdfjs(bytes), style: (await styles(bytes))[0]! })),
+  );
+  for (const one of forms)
+    test(`${one.name}, with each of the others`, async () => {
+      for (const two of forms) {
+        const change = appending(`${one.name} + ${two.name}`, one, two);
+        const { bytes, notices } = await change.run();
+        const read = await readPdfjs(bytes);
+        expect({ change: change.name, ...read }).toEqual({ change: change.name, ...expected(change, notices, read) });
+        for (const [document, after] of (await styles(bytes)).entries()) {
+          const { redraws, ...before } = [one, two][document]!.style;
+          expect({ change: change.name, document, ...after }).toEqual({ change: change.name, document, ...before, redraws: after.redraws });
+          const said = notices.some((notice) => notice.code === "form_look_changed" && notice.document === document);
+          expect({ change: change.name, document, said }).toEqual({ change: change.name, document, said: after.redraws !== redraws });
+        }
+      }
+    });
+  test("viewers draw all fields anew only when a field has no other look", async () => {
+    const find = (name: string) => forms.find((form) => form.name === name)!.bytes;
+    const run = async (...names: string[]) => {
+      const { bytes, notices } = data(await pdf.append(names.map(find)));
+      return {
+        redraws: (await styles(bytes))[0]!.redraws,
+        files: notices.flatMap(({ code, document }) => (code === "form_look_changed" ? [document] : [])),
+      };
+    };
+    expect(await run("own values", "drawn anew")).toEqual({ redraws: false, files: [1] });
+    expect(await run("own values", "drawn anew without a look")).toEqual({ redraws: true, files: [0] });
+    expect(await run("drawn anew without a look", "drawn anew", "own values")).toEqual({ redraws: true, files: [2] });
+    expect(await run("drawn anew", "drawn anew")).toEqual({ redraws: true, files: [] });
+  });
 });
 
 describe("damaged and protected files", () => {

@@ -17,8 +17,8 @@ import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
 import { type PdfNotice, pdf } from "../src/pdf";
-import { invoice, large, readable, type Sample } from "../test/pdf/collection";
-import { type Change, changes, expected, remainingFiles } from "../test/pdf/compare";
+import { formDefaults, invoice, large, readable, type Sample } from "../test/pdf/collection";
+import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs } from "../test/pdf/readers";
 import sourceList from "./pdf-collection-sources.json";
@@ -125,6 +125,7 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
     if (before.size !== after.size) problems.push(`Poppler: page ${position + 1} size ${before.size} became ${after.size}`);
     if ((((before.rotation + turn) % 360) + 360) % 360 !== ((after.rotation % 360) + 360) % 360)
       problems.push(`Poppler: page ${position + 1} rotation`);
+    if (mayLookDifferent(change, notices, position)) continue;
     if (turn === 0 && before.words !== after.words)
       problems.push(`Poppler: page ${position + 1} text: ${before.words.slice(0, 150)} became ${after.words.slice(0, 150)}`);
     const far = distance(turned(before.picture, turn), after.picture);
@@ -202,6 +203,35 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
   if (own.length && performance.now() - start > 10_000) row.result += `, slow: ${Math.round((performance.now() - start) / 1000)} s`;
 };
 
+/** Appends every pair of files in both orders. */
+const checkPairs = async (name: string, samples: readonly Sample[]) => {
+  const row: Row = { name, pages: 0, result: "", problems: [], notices: [], distance: 0 };
+  rows.push(row);
+  const entries = await Promise.all(
+    samples.map(async ({ name, bytes }) => ({
+      name,
+      bytes,
+      read: await readPdfjs(bytes),
+      seen: quick ? undefined : await readPoppler(bytes),
+    })),
+  );
+  const codes = new Set<string>();
+  let results = 0;
+  for (const one of entries)
+    for (const two of entries) {
+      if (one === two) continue;
+      const change = appending(`${one.name} + ${two.name}`, one, two);
+      const { bytes, notices } = await change.run();
+      for (const { code } of notices) codes.add(code);
+      const seen = one.seen && two.seen && [one.seen, two.seen];
+      row.problems.push(...(await problemsOf(change, bytes, notices, seen, row)).map((problem) => `${change.name}: ${problem}`));
+      results++;
+    }
+  row.pages = entries.reduce((sum, { read }) => sum + read.pages.length, 0);
+  row.notices = [...codes].sort();
+  row.result = `${results} results`;
+};
+
 if (shard) {
   const [index, count] = shard as [number, number];
   const xml = einvoice.serialize(invoiceInput, { format: "zugferd-2.5-en16931" });
@@ -213,6 +243,15 @@ if (shard) {
         ...sources.map((source) => async () => check(await download(source), source.refused)),
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
+        () => checkPairs("pairs: made-up forms", formDefaults()),
+        // The first one keeps the stored looks of its fields. The programs of the others ask to draw them anew.
+        async () =>
+          checkPairs(
+            "pairs: public forms",
+            await Promise.all(
+              sources.filter(({ name }) => ["form-filled-by-acrobat", "pdflatex-forms", "libreoffice-form"].includes(name)).map(download),
+            ),
+          ),
       ];
   for (const [position, job] of jobs.entries()) if (position % count === index) await job();
   console.log(`\nROWS ${JSON.stringify(rows)}`);

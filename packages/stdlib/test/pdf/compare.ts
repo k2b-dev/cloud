@@ -17,23 +17,27 @@ const unwrap = async (result: ReturnType<typeof pdf.append>) => {
   return settled.data;
 };
 
+type Entry = { bytes: Uint8Array; read: ReadPdf };
+export const appending = (name: string, ...entries: [Entry, Entry]): Change => ({
+  name,
+  files: entries.map(({ bytes }) => bytes),
+  sources: entries.map(({ read }) => read),
+  picks: entries.flatMap(({ read }, document) => read.pages.map((_, index): [number, number, number] => [document, index, 0])),
+  run: () => unwrap(pdf.append(entries.map(({ bytes }) => bytes))),
+});
+
 /** Every function, applied to one file. `other` is appended behind it, and it is appended behind `other`. */
-export const changes = (file: { bytes: Uint8Array; read: ReadPdf }, other: { bytes: Uint8Array; read: ReadPdf }): Change[] => {
+export const changes = (file: Entry, other: Entry): Change[] => {
   const { bytes, read } = file;
   const all = read.pages.map((_, index) => index);
   const alone = { files: [bytes], sources: [read] };
-  const both = (a: typeof file, b: typeof file): Pick<Change, "files" | "sources" | "picks"> => ({
-    files: [a.bytes, b.bytes],
-    sources: [a.read, b.read],
-    picks: [a, b].flatMap((entry, document) => entry.read.pages.map((_, index): [number, number, number] => [document, index, 0])),
-  });
   const one = (list: number[], turn: (index: number) => number = () => 0) =>
     list.map((index): [number, number, number] => [0, index, turn(index)]);
   const back = all.toReversed();
   return [
-    { name: "append behind it", ...both(file, other), run: () => unwrap(pdf.append([bytes, other.bytes])) },
-    { name: "append it", ...both(other, file), run: () => unwrap(pdf.append([other.bytes, bytes])) },
-    { name: "append it to itself", ...both(file, file), run: () => unwrap(pdf.append([bytes, bytes])) },
+    appending("append behind it", file, other),
+    appending("append it", other, file),
+    appending("append it to itself", file, file),
     {
       name: "reverse the order",
       ...alone,
@@ -80,18 +84,29 @@ export const remainingFiles = (files: readonly string[], notices: readonly PdfNo
   });
 };
 
+/** True when the page has fields of a file for which a notice says that its fields may look different. */
+export const mayLookDifferent = ({ sources, picks }: Change, notices: readonly PdfNotice[], position: number) => {
+  const [file, index] = picks[position]!;
+  return (
+    notices.some((notice) => notice.code === "form_look_changed" && notice.document === file) &&
+    sources[file]!.pages[index]!.annotations.some(({ kind }) => kind === "Widget")
+  );
+};
+
 /** What a reader must find in the result, worked out from what it finds in the files that went in. */
-export const expected = ({ sources, picks }: Change, notices: readonly PdfNotice[], found: ReadPdf): ReadPdf => {
+export const expected = (change: Change, notices: readonly PdfNotice[], found: ReadPdf): ReadPdf => {
+  const { sources, picks } = change;
   const positions = new Map<string, number>();
   for (const [position, [file, page]] of picks.entries())
     if (!positions.has(`${file}:${page}`)) positions.set(`${file}:${page}`, position + 1);
   const move = (file: number, target: number) => positions.get(`${file}:${target - 1}`)!;
-  const pages = picks.map(([file, index, turn]): ReadPage => {
+  const pages = picks.map(([file, index, turn], position): ReadPage => {
     const page = sources[file]!.pages[index]!;
     const rename = renamer(notices, file);
     const sideways = turn % 180 !== 0;
     return {
       ...page,
+      drawn: mayLookDifferent(change, notices, position) ? (found.pages[position]?.drawn ?? "") : page.drawn,
       rotation: (page.rotation + turn) % 360,
       width: sideways ? page.height : page.width,
       height: sideways ? page.width : page.height,

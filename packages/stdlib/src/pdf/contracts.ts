@@ -49,6 +49,10 @@ export type PdfNotice = { document: number } & (
       field: string;
       renamedTo: string;
     }
+  | /**
+   * The fields of this file may look different, and a viewer may show less of them. One file tells viewers to draw all
+   * fields anew and another one does not, but a PDF can only say one of both. The values are kept.
+   */ { code: "form_look_changed" }
   | /** Files that belonged to something that is not in the result, for example to a tag of an appended file. */ {
       code: "attachments_removed";
       files: string[];

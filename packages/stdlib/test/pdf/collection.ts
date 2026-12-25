@@ -646,6 +646,33 @@ const oneField = (title: string, field: string, value: string, { above = "", lis
   const form = `/AcroForm << /Fields [${above ? level : place} 0 R] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`;
   return draft.build(listed ? form : "");
 };
+/** Small forms that differ in what a form says for all its fields. Every pair of them is appended in both orders. */
+export const formDefaults = (): Sample[] => {
+  type Options = { form?: string; field?: string; font?: string; key?: string; look?: boolean; listed?: boolean };
+  const one = (title: string, { form = "", field = "", font = "Helvetica", key = "", look = true, listed = true }: Options) => {
+    const draft = new Draft(title);
+    const { pdf } = draft;
+    const own = pdf.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`);
+    const text = pdf.add(
+      `<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 100 240 118] /FT /Tx /T (${title}) /V (${title}) ${field} ${look ? `/AP << /N ${draft.look(title, 220, 18, "Helv", own)} 0 R >>` : ""} >>`,
+    );
+    draft.page({ annotations: [`${text} 0 R`] });
+    const fonts = key && `/DR << /Font << /${key} ${own} 0 R >> >>`;
+    return { name: title, bytes: draft.build(listed ? `/AcroForm << /Fields [${text} 0 R] ${fonts} ${form} >>` : "") };
+  };
+  const style = "/DA (/Arial#2CBold 10 Tf 0 g)";
+  return [
+    one("own values", { field: `${style} /Q 1`, key: "Arial#2CBold" }),
+    one("values of the form", { form: `${style} /Q 2`, key: "Arial#2CBold", font: "Courier" }),
+    one("no values", { key: "Arial#2CBold", font: "Times-Roman" }),
+    one("number for a letter", { field: "/DA (/Arial#2cBol#64 10 Tf 0 g)", key: "Arial,Bold", font: "Times-Bold" }),
+    one("font that is missing", { field: style }),
+    one("drawn anew", { field: style, key: "Arial#2CBold", font: "Courier-Bold", form: "/NeedAppearances true" }),
+    one("drawn anew without a look", { form: `${style} /Q 2 /NeedAppearances true`, key: "Arial#2CBold", look: false }),
+    one("not listed", { listed: false }),
+    one("not listed, with a font", { field: style, listed: false }),
+  ];
+};
 /** A damaged form: the field on page 2 names the font of all pages as the level above it. */
 const fontAbove = () => {
   const draft = new Draft("font above");
