@@ -24,7 +24,7 @@ import {
   useToast,
   VirtualList,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import { categories } from "../../frame/categories";
 import ToolScreen from "../../frame/ToolScreen";
 import { IMAGE_ACCEPT } from "../../image-intake/formats";
@@ -57,6 +57,8 @@ export type ImageConverterEntry = {
   height: number;
   rotation: ImageConverterRotation;
   selected: boolean;
+  /** The last export could not convert it. */
+  leftOut?: boolean;
 };
 
 export type ImageConverterItem =
@@ -77,6 +79,8 @@ type ExportRequest = { scope: ExportScope; destination: ExportDestination };
 type ExportResult = { destination: ExportDestination; failed: string[] };
 
 const FORMATS: readonly ImageConverterFormat[] = ["jpeg", "png", "webp"];
+/** How many left-out pictures the notice names. */
+const NAMED_AT_MOST = 8;
 /** The longest side a WebP picture can have. */
 const WEBP_MAX_PIXELS = 16_383;
 /** A limit in pixels from a field: empty is no limit, a whole positive number a limit, anything else not valid. */
@@ -169,6 +173,28 @@ export function ImageConverterView(props: ImageConverterViewProps) {
   const selectedCount = createMemo(() => images().filter((image) => image.selected).length);
   const hasSelection = createMemo(() => selectedCount() > 0);
   const allSelected = createMemo(() => images().length > 0 && selectedCount() === images().length);
+
+  /** Names a few; each one also says it at its row, and more names would push the notice off a phone. */
+  const notConverted = (names: readonly string[]) => {
+    const more = names.length - NAMED_AT_MOST;
+    const named = names.slice(0, NAMED_AT_MOST).join(", ");
+    return t().notConverted({ names: more > 0 ? `${named} ${t().andMore({ count: more })}` : named });
+  };
+  // The notice stands with the settings, below the list on a phone: whoever pressed the button is taken to it.
+  createEffect(
+    on(error, (message) => {
+      if (!message) return;
+      requestAnimationFrame(() => {
+        const notice = document.querySelector<HTMLElement>('[data-k2-part="Notice"][data-tone="bad"]');
+        if (!notice) return;
+        notice.tabIndex = -1;
+        notice.focus({ preventScroll: true });
+        notice.scrollIntoView({ block: "center" });
+      });
+    }),
+  );
+  const markLeftOut = (ids: ReadonlySet<string>) =>
+    setItems((current) => current.map((item) => (item.status === "ready" ? { ...item, leftOut: ids.has(item.id) } : item)));
 
   const processQueue = async () => {
     if (processing) return;
@@ -325,7 +351,7 @@ export function ImageConverterView(props: ImageConverterViewProps) {
       );
       const blobs: { filename: string; source: Blob }[] = [];
       const tags: string[] = [];
-      const failed: string[] = [];
+      const failed: ImageConverterEntry[] = [];
 
       setProgress(0);
       for (let index = 0; index < targets.length; index += 1) {
@@ -342,14 +368,16 @@ export function ImageConverterView(props: ImageConverterViewProps) {
             blobs.push({ filename: outputNames[index]!, source: result.blob });
           }
         } catch {
-          failed.push(target.file.name);
+          failed.push(target);
         }
         setProgress(((index + 1) / targets.length) * (targets.length > 1 && destination === "download" ? 80 : 100));
         await new Promise<void>((resolve) => window.setTimeout(resolve, 0));
       }
 
       abortSignal.throwIfAborted();
-      if (failed.length === targets.length) throw new Error(t().notConverted({ names: failed.join(", ") }));
+      markLeftOut(new Set(failed.map((image) => image.id)));
+      const names = failed.map((image) => image.file.name);
+      if (failed.length === targets.length) throw new Error(notConverted(names));
       if (destination === "clipboard") {
         try {
           await browserClipboard.copy(tags.join("\n"));
@@ -360,20 +388,26 @@ export function ImageConverterView(props: ImageConverterViewProps) {
         const output = blobs[0]!;
         fileTools.downloadFileFromContent(output.source, output.filename, output.source.type);
       } else {
-        await fileTools.downloadAsZip(blobs, "converted-images.zip", {
-          onProgress: ({ percent }) => setProgress(80 + percent * 20),
-        });
+        try {
+          await fileTools.downloadAsZip(blobs, "converted-images.zip", {
+            onProgress: ({ percent }) => setProgress(80 + percent * 20),
+          });
+        } catch {
+          // the archive holds every picture in memory at once
+          throw new Error(t().zipFailed);
+        }
       }
       setProgress(100);
-      return { destination, failed };
+      return { destination, failed: names };
     },
     onBefore: () => {
       setExportLocked(true);
       setProgress(null);
       setError("");
+      markLeftOut(new Set());
     },
     onSuccess: ({ destination, failed }) => {
-      if (failed.length > 0) setError(t().notConverted({ names: failed.join(", ") }));
+      if (failed.length > 0) setError(notConverted(failed));
       else toast(destination === "clipboard" ? t().copiedShort : t().downloadedShort, { status: "ok" });
     },
     onError: (cause) => setError(cause.message),
@@ -619,6 +653,13 @@ export function ImageConverterView(props: ImageConverterViewProps) {
                           image: previewOf(current()),
                         }}
                         lines={[current().file.name, lineOf(current())]}
+                        states={
+                          readyOf(current())?.leftOut ? (
+                            <Text type="meta" tone="bad">
+                              {t().leftOut}
+                            </Text>
+                          ) : undefined
+                        }
                         select={
                           current().status === "ready"
                             ? {

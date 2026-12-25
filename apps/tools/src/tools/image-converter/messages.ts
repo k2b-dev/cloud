@@ -51,6 +51,9 @@ export const imageConverterMessages = i18n.define({
       notConverted: ({ names }: { names: string }) => `Not converted: ${names}. A smaller width or height may help.`,
       copyFailed: "The browser did not allow copying. Try again, or export the images instead.",
       noWebp: "This browser cannot save WebP.",
+      andMore: ({ count }: { count: number }) => `and ${count} more`,
+      leftOut: "Not converted",
+      zipFailed: "The ZIP file could not be made. Export fewer pictures at once, or a smaller width or height.",
     },
     de: {
       waitForExport: "Warte, bis der aktuelle Export abgeschlossen ist",
@@ -100,6 +103,10 @@ export const imageConverterMessages = i18n.define({
       notConverted: ({ names }) => `Nicht umgewandelt: ${names}. Eine kleinere Breite oder Höhe kann helfen.`,
       copyFailed: "Der Browser hat das Kopieren nicht erlaubt. Versuche es noch einmal oder exportiere die Bilder.",
       noWebp: "Dieser Browser kann kein WebP speichern.",
+      andMore: ({ count }) => `und ${count} weitere`,
+      leftOut: "Nicht umgewandelt",
+      zipFailed:
+        "Die ZIP-Datei konnte nicht erstellt werden. Exportiere weniger Bilder auf einmal oder wähle eine kleinere Breite oder Höhe.",
     },
   },
 });

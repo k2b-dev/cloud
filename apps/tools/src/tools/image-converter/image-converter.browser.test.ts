@@ -350,11 +350,80 @@ test("a picture the format cannot hold is named, and the others are exported", a
     await rowOf(page, "logo.png").filter({ hasText: "1 × 1" }).waitFor();
     const one = await downloaded(page, () => exportButton(page, "Export 2 images").click());
     expect(one.name).toBe("logo.webp");
-    await page.getByText("Not converted: panorama.png.").waitFor();
+    await page.locator('[data-k2-part="Pane"]').getByText("Not converted: panorama.png.").waitFor();
     // the progress of the finished export is gone
     await page.getByRole("progressbar").waitFor({ state: "detached" });
   });
 }, 90_000);
+
+/** The notice of the last export lies on the screen, on top of everything, and has the focus. */
+const noticeOnScreen = async (page: Page, words: string) => {
+  const notice = page.locator('[data-k2-part="Notice"]').filter({ hasText: words });
+  await notice.waitFor();
+  await waitInPage(page, "the notice has the focus", () => document.activeElement?.getAttribute("data-k2-part") === "Notice");
+  await settled(page);
+  const seen = await notice.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const covered = [box.top + 2, box.top + box.height / 2, box.bottom - 2].some(
+      (y) => !element.contains(document.elementFromPoint(box.left + box.width / 2, y)),
+    );
+    return { inside: box.top >= 0 && box.bottom <= innerHeight, covered };
+  });
+  expect(seen).toEqual({ inside: true, covered: false });
+};
+
+for (const width of [390, 1440])
+  test(`${width}: whoever presses Export sees what was left out, without scrolling`, async () => {
+    // how many pictures, and how many of them the format cannot hold
+    for (const [count, wide] of [
+      [14, 1],
+      [14, 14],
+      [1, 1],
+      [40, 40],
+    ] as const)
+      await visit({ viewport: { width, height: width === 390 ? 844 : 900 } }, async ({ page, add }) => {
+        const panorama = await drawnPng(page, 17_000, 8);
+        await add(
+          Array.from({ length: count }, (_, index) => ({
+            name: `picture-${index + 1}.png`,
+            mimeType: "image/png",
+            buffer: index < wide ? panorama : png,
+          })),
+        );
+        const button = exportButton(page, count === 1 ? "Export 1 image" : `Export ${count} images`);
+        const all = count === 1 ? "1 image ·" : `${count} images ·`;
+        await page.getByText(all).first().waitFor();
+        if (wide < count) await downloaded(page, () => button.click());
+        else await button.click();
+        await noticeOnScreen(page, "Not converted: picture-1.png");
+        if (wide > 8) await noticeOnScreen(page, `${wide - 8} more`);
+        if (process.env.SHOTS) await page.screenshot({ path: `tmp-out/left-out-${width}-${count}-${wide}.png` });
+        // each one says it at its row too, and no other does
+        // the list draws the rows near the screen, so go back up to them
+        await page.evaluate(() => {
+          for (const element of document.querySelectorAll("*")) element.scrollTop = 0;
+        });
+        await rowOf(page, "picture-1.png").first().getByText("Not converted").waitFor();
+        if (wide < count) expect(await rowOf(page, "picture-2.png").getByText("Not converted").count()).toBe(0);
+      });
+  }, 150_000);
+
+for (const width of [390, 1440])
+  test(`${width}: a ZIP that cannot be made says so on the screen`, async () => {
+    await visit({ viewport: { width, height: width === 390 ? 844 : 900 } }, async ({ page, add }) => {
+      await add(Array.from({ length: 14 }, (_, index) => ({ name: `picture-${index + 1}.png`, mimeType: "image/png", buffer: png })));
+      await waitInPage(page, "all pictures are ready", () => document.body.textContent?.includes("14 images ·") === true);
+      // as when the memory does not hold the archive
+      await page.evaluate(() => {
+        Blob.prototype.arrayBuffer = () => Promise.reject(new RangeError("Array buffer allocation failed"));
+        Blob.prototype.stream = () => {
+          throw new RangeError("Array buffer allocation failed");
+        };
+      });
+      await exportButton(page, "Export 14 images").click();
+      await noticeOnScreen(page, "The ZIP file could not be made.");
+    });
+  }, 90_000);
 
 test("a browser that cannot write WebP gets JPEG and PNG, and says why", async () => {
   const withoutWebp = () => {
