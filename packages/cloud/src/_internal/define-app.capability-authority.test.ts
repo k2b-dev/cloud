@@ -219,6 +219,7 @@ test("generated capability routes hand resolved invocation authority to execute,
     spyOn(registry, "capabilityRegistry").mockReturnValue({
       ready: unused,
       upsert: unused,
+      expire: unused,
       touch: unused,
       delete: unused,
       snapshot: unused,

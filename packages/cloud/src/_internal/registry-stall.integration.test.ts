@@ -20,7 +20,7 @@ const STALL_MS = 7_000;
 /** Docker kills a container 10 seconds after it asked it to stop. */
 const STOP_BUDGET_MS = 5_000;
 
-/** NATS behind a wire that can stop. Bytes wait in their order, as in the socket of a broker that hangs. */
+/** NATS behind a wire that can stop. Nobody reads the sockets meanwhile, as with a broker that hangs. */
 const stallableNats = async () => {
   const upstream = new URL(natsServers()[0]!);
   const sockets = new Set<Socket>();
@@ -31,12 +31,16 @@ const stallableNats = async () => {
     if (held) waiting.push(run);
     else run();
   };
+  const hold = () => {
+    held = true;
+    for (const socket of sockets) socket.pause();
+  };
   const server = createServer((client) => {
     const broker = tcpConnect(Number(upstream.port || 4222), upstream.hostname);
     client.on("data", (data) => {
       if (!holdAt || !data.includes(holdAt)) return;
       holdAt = undefined;
-      held = true;
+      hold();
     });
     for (const [from, to] of [
       [client, broker],
@@ -47,6 +51,7 @@ const stallableNats = async () => {
       from.on("end", () => forward(() => to.end()));
       from.on("error", () => forward(() => to.end()));
       from.on("close", () => sockets.delete(from));
+      if (held) from.pause();
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -61,9 +66,7 @@ const stallableNats = async () => {
     get held() {
       return held;
     },
-    hold: () => {
-      held = true;
-    },
+    hold,
     /** Holds from the first client data that contains `text`. */
     holdWhenSending: (text: string) => {
       holdAt = text;
@@ -72,6 +75,7 @@ const stallableNats = async () => {
     release: () => {
       held = false;
       for (const run of waiting.splice(0)) run();
+      for (const socket of sockets) socket.resume();
     },
     close: async () => {
       drop();
@@ -81,10 +85,13 @@ const stallableNats = async () => {
 };
 
 /** One application process behind its own wire, and a reader of its registry that never stalls. */
-const startApplication = async (id: string, prepare?: (nats: Awaited<ReturnType<typeof stallableNats>>) => void) => {
+const startApplication = async (
+  id: string,
+  prepare?: (nats: Awaited<ReturnType<typeof stallableNats>>) => void,
+  namespace = testSyncNamespace(id),
+) => {
   const nats = await stallableNats();
   prepare?.(nats);
-  const namespace = testSyncNamespace(id);
   // app.start writes a development island build under cwd. Keep it private to the child.
   const directory = mkdtempDisposableSync(new URL("../../node_modules/.registry-stall-", import.meta.url).pathname);
   const child = Bun.spawn({
@@ -118,11 +125,21 @@ const startApplication = async (id: string, prepare?: (nats: Awaited<ReturnType<
       await Bun.sleep(20);
     }
   };
+  /** Stops the start while the broker hangs, then lets the broker continue with what the ended process had sent. */
+  const stopThenRelease = async () => {
+    const signaled = performance.now();
+    child.kill("SIGTERM");
+    expect(await child.exited).toBe(0);
+    expect(performance.now() - signaled).toBeLessThan(STOP_BUDGET_MS);
+    nats.release();
+  };
   return {
     nats,
     child,
     lines,
+    namespace,
     until,
+    stopThenRelease,
     count: (text: string) => lines.filter((line) => line.includes(text)).length,
     /** Lets the start hook return, so the application registers next. */
     proceed: () => {
@@ -151,6 +168,16 @@ const startApplication = async (id: string, prepare?: (nats: Awaited<ReturnType<
 
 const RETRY = "The app registry did not answer; trying again";
 const registered = (id: string) => [`apps/${id}`, `capabilities/${id}`, "instances/*"];
+/** The first bytes that only the registry entry of the app, or of its capabilities, has. */
+const APP_ENTRY = '"baseUrl":"http';
+const CAPABILITY_ENTRY = '"manifest":{';
+
+/** The entries once no lease of a second is left; a lease that nobody ended lasts 180 seconds. */
+const settledKeys = async (app: Awaited<ReturnType<typeof startApplication>>, expected: string[]) => {
+  const deadline = performance.now() + 10_000;
+  while ((await app.keys()).join() !== expected.join() && performance.now() < deadline) await Bun.sleep(100);
+  return app.keys();
+};
 
 suiteFor(
   "database",
@@ -203,15 +230,38 @@ suiteFor(
     app.nats.hold();
     app.proceed();
     await app.until("failed attempt", () => app.count(RETRY) === 1);
-    const signaled = performance.now();
-    app.child.kill("SIGTERM");
-    expect(await app.child.exited).toBe(0);
-    expect(performance.now() - signaled).toBeLessThan(STOP_BUDGET_MS);
-    expect(await app.keys()).toEqual(["instances/*"]);
-    // The broker continues with what the ended process had sent.
-    app.nats.release();
-    const deadline = performance.now() + 10_000;
-    while ((await app.keys()).length > 0 && performance.now() < deadline) await Bun.sleep(100);
-    expect(await app.keys()).toEqual([]);
+    await app.stopThenRelease();
+    expect(await settledKeys(app, [])).toEqual([]);
+  }, 60_000);
+
+  for (const [what, text] of [
+    ["capabilities", CAPABILITY_ENTRY],
+    ["app", APP_ENTRY],
+  ] as const)
+    test.concurrent(`leaves no entry of an app that stops after it has sent its ${what} entry`, async () => {
+      const id = `stall-sent-${what}`;
+      await using app = await startApplication(id, (nats) => nats.holdWhenSending(text));
+      await app.until("start hook", () => app.count("before-registration") === 1);
+      app.proceed();
+      await app.until("held", () => app.nats.held);
+      expect(await app.keys()).toEqual(what === "app" ? [`capabilities/${id}`, "instances/*"] : ["instances/*"]);
+      await app.stopThenRelease();
+      expect(app.url()).toBeUndefined();
+      expect(await settledKeys(app, [])).toEqual([]);
+    }, 60_000);
+
+  test.concurrent("leaves the shared entries to another instance of the app that stops", async () => {
+    const id = "stall-replica";
+    await using running = await startApplication(id);
+    running.proceed();
+    await running.until("listening", () => running.url() !== undefined);
+    await using starting = await startApplication(id, (nats) => nats.holdWhenSending(APP_ENTRY), running.namespace);
+    starting.proceed();
+    await starting.until("held", () => starting.nats.held);
+    await starting.stopThenRelease();
+    expect(await settledKeys(running, registered(id))).toEqual(registered(id));
+    // fixed wait: nothing may happen, and a wrong farewell would end these entries within this time.
+    await Bun.sleep(3_000);
+    expect(await running.keys()).toEqual(registered(id));
   }, 60_000);
 });

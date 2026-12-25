@@ -261,8 +261,14 @@ restart policy starts it again, and the new process waits for NATS as described
 above.
 
 An application that gets `SIGTERM` during the wait exits with status 0 within
-about a second. Its instance key leaves the registry as soon as NATS answers
-again.
+about a second. Everything it had sent to the registry leaves about a second
+after NATS answers again. Two cases take until the 180-second lease ends:
+
+- Another instance of the application was registered when this one joined. The
+  shared entries `apps/<id>` and `capabilities/<id>` then stay for that
+  instance, which renews them.
+- The connection to NATS was lost, not only slow. The application cannot send
+  anything before it exits, so entries that it had already written stay.
 
 ### When NATS stops answering later
 

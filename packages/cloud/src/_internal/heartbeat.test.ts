@@ -504,9 +504,9 @@ describe("replica membership", () => {
         for (const [key, row] of records) if (row.expires <= Date.now()) records.delete(key);
       };
       return {
-        upsert: async ({ key, value }: { key: string; value: unknown }) => {
+        upsert: async ({ key, value, ttlMs = APP_REGISTRY_TTL_MS }: { key: string; value: unknown; ttlMs?: number }) => {
           assertName(key);
-          records.set(key, { value: JSON.stringify(value), expires: Date.now() + APP_REGISTRY_TTL_MS });
+          records.set(key, { value: JSON.stringify(value), expires: Date.now() + ttlMs });
         },
         touch: async ({ key }: { key: string }) => {
           assertName(key);
@@ -673,6 +673,66 @@ describe("replica membership", () => {
     // Whatever still runs for this process writes nothing after its farewell.
     await replica.membership.publish("apps/test");
     expect(writes).toHaveLength(1);
+  });
+
+  /** Everything the registries are asked to write from now on, without an answer. */
+  const unanswered = (f: ReturnType<typeof fixture>) => {
+    const writes: [key: string, ttlMs: number | undefined][] = [];
+    for (const registry of [f.instances, f.apps, f.capabilities])
+      registry.upsert = (input) => {
+        writes.push([input.key, input.ttlMs]);
+        return new Promise(() => {});
+      };
+    return writes;
+  };
+
+  test("a withdrawal without an answer ends the shared entries this process has sent, the routes first", async () => {
+    const f = fixture();
+    const replica = f.process("0123456789abcdef");
+    const instance = `${appInstancePrefix("test")}0123456789abcdef`;
+    await replica.capability.start();
+    const writes = unanswered(f);
+    void replica.app.start().catch(() => undefined);
+    await waitUntil(() => writes.length === 1);
+    expect(await replica.membership.withdraw()).toBe(false);
+    // The app entry was never sent, so the farewell must not advertise it.
+    expect(writes.slice(1)).toEqual([
+      [instance, 1_000],
+      ["capabilities/test", 1_000],
+    ]);
+
+    const g = fixture();
+    const registered = g.process("0123456789abcdef");
+    await registered.start();
+    const farewell = unanswered(g);
+    expect(await registered.membership.withdraw()).toBe(false);
+    expect(farewell).toEqual([
+      [instance, 1_000],
+      ["apps/test", 1_000],
+      ["capabilities/test", 1_000],
+    ]);
+  });
+
+  test("a withdrawal leaves the shared entries to another instance", async () => {
+    const f = fixture();
+    const running = f.process("0123456789abcdef");
+    const starting = f.process("fedcba9876543210");
+    await running.start();
+    await starting.start();
+    const writes = unanswered(f);
+    expect(await starting.membership.withdraw()).toBe(false);
+    expect(writes).toEqual([[`${appInstancePrefix("test")}fedcba9876543210`, 1_000]]);
+  });
+
+  test("an attempt that outlives a withdrawn start writes nothing", async () => {
+    const f = fixture();
+    const preparing = Promise.withResolvers<void>();
+    const replica = f.process("0123456789abcdef", 500, 3_600_000, "test", { beforeWrite: () => preparing.promise });
+    const start = replica.app.start();
+    expect(await replica.membership.withdraw()).toBe(true);
+    preparing.resolve();
+    await start;
+    expect(await f.keys(f.apps, "apps/")).toEqual([]);
   });
 
   test("capability repair gates both shared entries on app publication after registry recreation", async () => {
@@ -1086,6 +1146,7 @@ describe("replica membership", () => {
 
     await b.start();
     reads.length = 0;
+    instanceReads = 0;
     await a.membership.adopt("capabilities/test");
     expect(reads.sort()).toEqual(["apps/test", "capabilities/test"]);
     expect(instanceReads).toBe(1);
