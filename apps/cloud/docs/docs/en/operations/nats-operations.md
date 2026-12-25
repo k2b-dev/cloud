@@ -237,7 +237,8 @@ application tries again after about 2 seconds, then after longer pauses of up to
 15 seconds. The pauses are random, so applications that started together do not
 ask again together. Each failed attempt logs
 `The app registry did not answer; trying again` once, with the step and the
-reason.
+reason. When NATS answers but refuses the request, for example because
+`SYNC_REPLICAS` is higher than the number of NATS nodes, the start ends at once.
 
 All these steps together may wait for **120 seconds**. Then the process logs one
 line and exits with status 1:

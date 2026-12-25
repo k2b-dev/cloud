@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { ResourceDriftError, SyncLifecycleError } from "@k2b/sync";
+import { JetStreamApiError } from "@nats-io/jetstream";
 import * as logging from "../services/logging";
 import { createRegistryStartup, RegistrationRefusedError, RegistryStartupEndedError } from "./registry-startup";
 
@@ -21,6 +22,7 @@ afterEach(() => {
 });
 
 const quick = { baseMs: 1, maxMs: 1, jitter: 0 };
+const answer = (code: number, err_code: number, description: string) => new JetStreamApiError({ code, err_code, description });
 const noAnswer = () => Promise.reject(new Error("timeout"));
 const signalListeners = () => process.listenerCount("SIGTERM") + process.listenerCount("SIGINT");
 
@@ -67,7 +69,11 @@ test("an attempt that never settles still ends", async () => {
 });
 
 test("a refusal fails at once", async () => {
-  for (const refusal of [new RegistrationRefusedError("SDK export name collision"), new ResourceDriftError("KV_apps", [])]) {
+  for (const refusal of [
+    new RegistrationRefusedError("SDK export name collision"),
+    new ResourceDriftError("KV_apps", []),
+    answer(500, 10074, "replicas > 1 not supported in non-clustered mode"),
+  ]) {
     let attempts = 0;
     const failed = createRegistryStartup({ appId: "inventory" }).run("register the app", async () => {
       attempts++;
@@ -77,6 +83,16 @@ test("a refusal fails at once", async () => {
     expect(attempts).toBe(1);
   }
   expect(warnings).toEqual([]);
+});
+
+test("what JetStream answers only shortly after a stall is asked again", async () => {
+  const answers = [answer(503, 10008, "JetStream system temporarily unavailable"), answer(404, 10014, "consumer not found")];
+  await createRegistryStartup({ appId: "inventory", backoff: quick }).run("read the registered apps", async () => {
+    const failure = answers.shift();
+    if (failure) throw failure;
+  });
+  expect(answers).toEqual([]);
+  expect(warnings).toHaveLength(2);
 });
 
 test("a stop signal ends the wait between two attempts", async () => {

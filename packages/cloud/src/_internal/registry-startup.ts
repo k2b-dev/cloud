@@ -2,6 +2,7 @@
 
 import { SyncError, SyncLifecycleError } from "@k2b/sync";
 import { expBackoff } from "@k2b/sync/retry";
+import { JetStreamApiError } from "@nats-io/jetstream";
 import { logger } from "../services/logging";
 
 /**
@@ -29,9 +30,13 @@ export class RegistryStartupEndedError extends Error {
 }
 
 // `SyncLifecycleError` also bundles several timeouts of one `sync.ready()`; every other Sync error
-// describes the server or the declarations, which waiting does not change.
+// describes the server or the declarations, which waiting does not change. The same holds for a request that
+// JetStream refuses, such as more replicas than it has servers. After a stall it can also miss a consumer (404)
+// or be unavailable for a moment (503), and those pass.
 const isPermanent = (error: unknown): boolean =>
-  error instanceof RegistrationRefusedError || (error instanceof SyncError && !(error instanceof SyncLifecycleError));
+  error instanceof RegistrationRefusedError ||
+  (error instanceof SyncError && !(error instanceof SyncLifecycleError)) ||
+  (error instanceof JetStreamApiError && (error.status === 400 || error.status === 500));
 
 const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
