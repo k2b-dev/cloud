@@ -49,6 +49,11 @@
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
 }
+/* Blurring a picture that changes with every step of a slider costs a slow device most of its frames. */
+.luma-editor[data-moving] .luma-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
   .luma-glass {
     background: var(--k2-surface);

@@ -5,10 +5,13 @@ import { drawPreview, type Photo, sharpenPreview } from "../photo";
 import type { EditState } from "../state";
 
 /**
- * While something moves, a picture has at most this many pixels, so that it follows within a frame or two on any device.
- * A place on a usual screen has fewer anyway. The last picture has every pixel that the screen shows.
+ * While something moves, a picture has at most this many pixels, so that it follows the pointer. Where drawing still takes
+ * longer than two frames of the screen, it gets half as many, down to a limit at which a person still sees the effect. The
+ * last picture has every pixel that the screen shows.
  */
-const movingPixels = 1_000_000;
+const mostMoving = 1_000_000;
+const leastMoving = 250_000;
+const twoFrames = 33;
 
 export type Drawing = {
   photo: Photo;
@@ -33,6 +36,8 @@ export const createPreview = ({ photo, canvas, state, edge, format, moving = () 
   /** Why a crop could not be read once more; the preview then has fewer pixels than the saved photo. */
   const [coarse, setCoarse] = createSignal<LumaErrorCode>();
   let frame = 0;
+  let movingPixels = mostMoving;
+  let movingBefore = false;
   onCleanup(() => cancelAnimationFrame(frame));
 
   const draw = () => {
@@ -41,7 +46,9 @@ export const createPreview = ({ photo, canvas, state, edge, format, moving = () 
     untrack(() => {
       const next = state();
       const { width, height } = outputSize(photo, next, edge());
-      const factor = moving() ? Math.min(1, Math.sqrt(movingPixels / (width * height))) : 1;
+      const isMoving = moving();
+      const factor = isMoving ? Math.min(1, Math.sqrt(movingPixels / (width * height))) : 1;
+      const start = performance.now();
       try {
         drawPreview(photo, next, canvas, { maxEdge: Math.max(1, Math.round(Math.max(width, height) * factor)), format: format?.() });
         setFailure(undefined);
@@ -49,6 +56,11 @@ export const createPreview = ({ photo, canvas, state, edge, format, moving = () 
         if (!(error instanceof LumaError)) throw error;
         setFailure(error.code);
       }
+      // The first picture of a size also places the photo, so it says nothing about the next ones.
+      if (isMoving && movingBefore && performance.now() - start > twoFrames) {
+        movingPixels = Math.max(leastMoving, movingPixels / 2);
+        movingBefore = false;
+      } else movingBefore = isMoving;
     });
   };
   createEffect(

@@ -60,7 +60,13 @@ export const Editor = (props: {
 
   return (
     <ModelContext.Provider value={model}>
-      <div ref={root} class="luma-editor" data-narrow={model.view.narrow() ? "" : undefined} tabindex="-1">
+      <div
+        ref={root}
+        class="luma-editor"
+        data-narrow={model.view.narrow() ? "" : undefined}
+        data-moving={model.session.moving() ? "" : undefined}
+        tabindex="-1"
+      >
         <Stage onPreview={setPreview} />
         <TopBar name={props.name} />
         <Problems preview={preview()} />
