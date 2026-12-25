@@ -395,6 +395,9 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
   test("the log names who emptied a shared reply and how, and holds no part of the text", async () => {
     const target = await replyDraft();
     const base = await read();
+    const previous = activeSession;
+    if (!previous || context.actor.kind !== "user" || otherContext.actor.kind !== "user") throw new Error("Second session fixture missing");
+    const colleague = otherContext.actor.user;
     const author = await connect();
     await author.ready();
     const doc = new Y.Doc();
@@ -402,22 +405,30 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       Y.applyUpdate(doc, base.fresh.state);
       const text = doc.getText(DRAFT_BODY);
       let cursor = base.durable.cursor;
-      const change = async (source: string | undefined, edit: () => void) => {
+      const change = async (source: string | undefined, edit: () => void, person = author) => {
         const before = Y.encodeStateVector(doc);
         doc.transact(edit);
         // A pure deletion leaves the state vector unchanged; its update still carries the delete set.
         const payload = toBase64(Y.encodeStateAsUpdate(doc, before));
-        author.send({
+        person.send({
           type: "syncPublish",
           payload: { docId: target.short_id, generation: base.generation, baseCursor: cursor, payload, source },
         });
-        const echo = await author.wait(
+        const echo = await person.wait(
           (packet) => packet.type === "syncPush" && !packet.payload.snapshot && packet.payload.updates.some((u) => u.payload === payload),
         );
         if (echo.type === "syncPush") cursor = echo.payload.updates.find((u) => u.payload === payload)?.cursor ?? cursor;
         expect(JSON.stringify(echo)).not.toContain("source");
       };
       await change("typing", () => text.insert(text.length, " with secret words"));
+      requestContext = otherContext;
+      activeSession = { ...previous, user: colleague, data: { ...previous.data, userId: colleague.id } };
+      const other = await connect(`session_token=${token}`, colleague.id);
+      await other.ready();
+      await change("typing", () => text.insert(text.length, " of a colleague"), other);
+      other.socket.close();
+      requestContext = context;
+      activeSession = previous;
       await change("replay", () => text.delete(0, text.length));
       await flushDraftDocumentSnapshot(target.id);
       expect(value(await getDraft(context, mailboxId, target.id)).body).toBe("");
@@ -427,10 +438,11 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
         message: "Draft text emptied",
         metadata: { draftId: target.id, generation: base.generation, before: 8, after: 0 },
       });
-      const userId = context.actor.kind === "user" ? context.actor.user.id : "";
+      const userId = context.actor.user.id;
       expect(entry?.metadata.changes).toMatchObject([
         { source: "typing", by: "author", actorId: userId, inserted: 18, deleted: 0, before: 8, after: 26, emptied: false },
-        { source: "replay", by: "author", actorId: userId, inserted: 0, deleted: 26, before: 26, after: 0, emptied: true },
+        { source: "typing", by: "other", actorId: colleague.id, inserted: 15, deleted: 0, before: 26, after: 41, emptied: false },
+        { source: "replay", by: "author", actorId: userId, inserted: 0, deleted: 41, before: 41, after: 0, emptied: true },
       ]);
 
       // A save without a new change of the text adds nothing.
@@ -438,8 +450,10 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       await flushDraftDocumentSnapshot(target.id);
       const all = await textTrace(target.id, 1);
       expect(all).toHaveLength(1);
-      for (const word of ["Original", "secret", "words"]) expect(JSON.stringify(all)).not.toContain(word);
+      for (const word of ["Original", "secret", "words", "colleague"]) expect(JSON.stringify(all)).not.toContain(word);
     } finally {
+      requestContext = context;
+      activeSession = previous;
       doc.destroy();
     }
   });
