@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.99.2
+
+### Patch Changes
+
+- f419f0e: Administration, Apps: the section "More" of an app now says in a full sentence when you can remove the app from the list.
+- 9904d3f: Long lists and tables scroll faster again. Since 0.99.0 the browser checked at every scroll step whether a marked row follows each neighbor. Marked rows look the same as before.
+- 7baa48d: Grids: a date on a record that has only its day or only its time, or text that is no date, now counts as an unsaved change. The bar for unsaved changes shows it, and leaving the page asks first. "Discard" empties the field, and a change that someone else saves no longer removes the text.
+  
+  `createTypedFields` has `pending`, which says whether a typed date or time field shows text that the page does not hold yet. `Fields` takes a `name`, so that `pending` can speak of one field.
+- 641b12f: A small panel behind a button stays open, with everything you typed, while you answer a question, choose a file, or use a dialog that you opened from it. Escape and a click beside the dialog close only the dialog. Before, the panel closed as soon as the dialog opened, and your input was lost.
+- 95a6bd1: Spaces always says when someone else changed the title or the description you are saving, also when the item cannot be loaded again, in the form that edits an item, and in the mobile app. Saving again replaces only a text that the notice has shown you.
+- 15d19b3: When a mailbox's Code uses a personal reminder, the refusal now says that reminders are only for people, and the Code page no longer offers **Give access** for it. Acknowledging a draft consolidation is refused the same way.
+- f542799: `Facts`: when a value cannot be copied, the copy button now says so with a "Not copied" message. Before, a press did nothing on a page without `https` or when the browser refused.
+- 39262bc: In a form, a color field now ends at the same right edge as the fields above and below it. Before, it stopped at 320 px while the other fields were wider. A transparent color typed into it, such as `rgba(10, 20, 30, 0.4)`, now becomes the same color without transparency, because the picker cannot show or change transparency.
+- d0a55b7: A dialog stays open, with everything you typed, while you use what stands above it: a message, a menu, a floating window, a preview, or an open list. Escape closes only what is on top, and the next Escape closes the dialog. Before, a click or Escape there closed the dialog too. A floating window opened from a dialog now stands in front of it.
+- 25337f7: Mail: you can go on typing right after "Write large", also while the reply is being saved for the first time. The large window then shows the whole text with the caret behind your last character. Before, these keys were lost, and the space key opened the menu "More" again. On a phone, the open menu "More" of the reply box also keeps the keyboard focus while the draft opens.
+- 86e133b: While one replica of an app stops, a page no longer waits for it. If the address of the stopped replica does not answer at all, the gateway sends the reading request to another ready replica after 1.5 seconds. A slow app still gets each request only once.
+- e124f03: Saving the form that edits a task or an event in Spaces changes only what you changed in it. What someone else changed in the other fields meanwhile stays. If both of you changed the description, the form shows you the other text before you replace it, as it already does for the title.
+- 99dee43: Spaces: when someone else changed the title you are changing, **Discard** keeps their title also while the cursor is still in the title. Before, leaving the title for the button saved your text over theirs. The buttons of the notice can now be reached with Tab as well. A changed title is also saved when you leave the item with the browser's way back.
+- Updated dependencies [9904d3f]
+- Updated dependencies [7baa48d]
+- Updated dependencies [641b12f]
+- Updated dependencies [15d19b3]
+- Updated dependencies [f542799]
+- Updated dependencies [39262bc]
+- Updated dependencies [d0a55b7]
+- Updated dependencies [25337f7]
+  - @k2b/ui@0.81.0
+  - @k2b/cloud@0.90.2
+  - @k2b/editor@0.22.6
+
 ## 0.99.1
 
 ### Patch Changes
