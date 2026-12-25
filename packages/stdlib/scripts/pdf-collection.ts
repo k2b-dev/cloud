@@ -43,6 +43,7 @@ if (args.includes("--help")) {
   process.exit();
 }
 const quick = args.includes("--quick");
+/** Set by this script only: it starts itself once for each part of the collection. */
 const shard = args
   .find((arg) => arg.startsWith("--shard="))
   ?.slice(8)
