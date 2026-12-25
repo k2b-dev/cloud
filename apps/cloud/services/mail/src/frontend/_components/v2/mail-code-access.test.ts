@@ -29,6 +29,13 @@ test("reminders and comments, also changing and deleting one, propose View; ever
     expect(mailboxLevelFor({ operation, kind: "action" })).toBe(MAILBOX_VIEW_ACTIONS.includes(operation) ? "read" : "write");
 });
 
+// Code can no longer be refused a reminder as a missing right, but the page still shows such a refusal from a run before
+// that, until a newer run ends. Its "Give access" must not propose more than the service ever checked.
+test("a reminder refusal recorded before reminders were only for people proposes View", () => {
+  for (const operation of ["mail.conversation.reminder.set", "mail.conversation.reminder.cancel"])
+    expect(mailboxLevelFor({ operation, kind: "action" })).toBe("read");
+});
+
 test("an operation Core could not name proposes Edit", () => {
   expect(mailboxLevelFor({ operation: "mail.conversation.list", kind: null })).toBe("write");
 });

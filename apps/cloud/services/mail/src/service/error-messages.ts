@@ -88,6 +88,10 @@ const genericGermanMessage = (error: HumanFacingError): string => {
 /** Localizes a final API or capability error while preserving its stable code and status. */
 export const localizeMailError = <T extends HumanFacingError>(error: T, locale?: string | null): T => {
   if ("localized" in error && error.localized === true) return error;
+  if (error.code === "ONLY_FOR_PEOPLE" && "subject" in error) {
+    const t = mailErrorMessages.resolve([locale ?? "en"]).t;
+    return { ...error, message: error.subject === "reminders" ? t.remindersOnlyForPeople : t.acknowledgementOnlyForPeople };
+  }
   if (error.code === "ATTACHMENTS_BLOCKED") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsBlocked };
   if (error.code === "DRAFT_MOVE_NOT_ALLOWED")
     return {

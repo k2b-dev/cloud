@@ -2781,6 +2781,8 @@ const queryDefinitions = {
     run: async (input: z.output<typeof c.ReminderGetInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = reminders.requireReminderUser(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const t = mailCapabilityMessages(context.locale);
       const scope = await resolveMailboxScope(mailboxId, context);
@@ -2816,6 +2818,8 @@ const queryDefinitions = {
     openWorld: false,
     run: async (input: z.output<typeof c.ReminderReadInputSchema>, context: CapabilityExecutionContext) => {
       const t = mailCapabilityMessages(context.locale);
+      const person = reminders.requireReminderUser(requestContext(context));
+      if (!person.ok) return person;
       const reminderId = await resolvePublicResource("reminders", input.id);
       if (!reminderId.ok) return reminderId;
       const parent = await resourceParents.reminder(reminderId.data);
@@ -4092,6 +4096,8 @@ const actionDefinitions = {
     review: async (input: z.output<typeof c.DraftAcknowledgeConsolidationInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = drafts.requireConsolidationReader(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const current = await requireDraftForReview(mailboxId, input.draftId, context);
       if (!current.ok) return current;
@@ -4106,6 +4112,8 @@ const actionDefinitions = {
     run: async (input: z.output<typeof c.DraftAcknowledgeConsolidationInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = drafts.requireConsolidationReader(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const scope = await resolveDraftScope(mailboxId, input.draftId, context);
       if (!scope.ok) return scope;
@@ -5511,6 +5519,8 @@ const actionDefinitions = {
     review: async (input: z.output<typeof c.ReminderSetInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = reminders.requireReminderUser(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, "read");
       if (!conversation.ok) return conversation;
@@ -5525,6 +5535,8 @@ const actionDefinitions = {
     run: async (input: z.output<typeof c.ReminderSetInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = reminders.requireReminderUser(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const t = mailCapabilityMessages(context.locale);
       const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, "read");
@@ -5564,6 +5576,8 @@ const actionDefinitions = {
     review: async (input: z.output<typeof c.ReminderCancelInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = reminders.requireReminderUser(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, "read");
       if (!conversation.ok) return conversation;
@@ -5578,6 +5592,8 @@ const actionDefinitions = {
     run: async (input: z.output<typeof c.ReminderCancelInputSchema>, context: CapabilityExecutionContext) => {
       const target = requireMailboxTarget(context);
       if (!target.ok) return target;
+      const person = reminders.requireReminderUser(requestContext(context));
+      if (!person.ok) return person;
       const mailboxId = target.data;
       const t = mailCapabilityMessages(context.locale);
       const conversation = await requireConversationForReview(mailboxId, input.conversationId, context, "read");
