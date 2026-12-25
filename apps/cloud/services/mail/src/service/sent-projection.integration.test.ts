@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:test";
 import { Readable, Writable } from "node:stream";
-import { sql } from "@k2b/cloud";
+import { createSql, sql } from "@k2b/cloud";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { useRegisteredTestApp } from "@k2b/cloud/services/identity/application.test-fixture";
+import { toPgUuidArray } from "@k2b/cloud/services/postgres";
 import { SharedTextBoundaryError } from "@k2b/cloud/shared-text";
 import { ConflictError } from "@k2b/sync";
 import { type FetchMessageObject, ImapFlow, type MessageAddressObject } from "imapflow";
@@ -15,6 +16,7 @@ import { capabilityHttp } from "../../../../../../scripts/fixtures/capability-ht
 import { personalApiKeys } from "../../../../../../scripts/fixtures/personal-api-keys";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { bindTransactionPoolGuard } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { reviewedDraftContentHash } from "../../test/fixtures/send-content";
 import { logoPng } from "../../test/mailbox-logo-fixtures";
@@ -69,6 +71,7 @@ import { outboundDraftSnapshotSchema } from "./outbound-mime";
 import { createProviderConnection } from "./provider-connections";
 import * as replyBox from "./reply-draft-box";
 import { cancelScheduledSend, cancelSendCommand, getDraftDelivery, getScheduledSend } from "./scheduled-sends";
+import { verifySenderIdentity } from "./sender-identities";
 import { enqueueFolderReconciliation, hydrateMessageBatch, ingestEnvelope, syncFolderBatch } from "./sync-runtime";
 import { loadMailboxPageData, resolveWorkspaceRequest } from "./workspace";
 
@@ -1751,6 +1754,142 @@ suite("mail sent message projection", () => {
     await waitForDraftExport(draft.data.id, ["active"]);
     return draft.data;
   };
+
+  /**
+   * Runs `start` with `connections` database connections, all of them taken: the mailboxes are locked from outside the
+   * pool until each connection holds a transaction that waits for one of them. From there on, a transaction that needs
+   * another connection of the pool never ends (#3263).
+   */
+  const withFullPool = async (connections: number, mailboxes: Connected[], start: () => Promise<unknown>[]): Promise<void> => {
+    const pool = createSql({ max: connections });
+    const outside = createSql({ max: 2 });
+    const restore = bindTransactionPoolGuard(pool);
+    const ids = toPgUuidArray(mailboxes.map((mailbox) => mailbox.mailboxId));
+    let running: Promise<unknown>[] = [];
+    try {
+      await outside.begin(async (holder) => {
+        await holder`SELECT id FROM mail.mailboxes WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+        await holder`SELECT id FROM mail.remote_resources WHERE mailbox_id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+        const failures: unknown[] = [];
+        running = start();
+        for (const work of running) work.catch((error: unknown) => failures.push(error));
+        await waitFor(async () => {
+          if (failures.length > 0) throw failures[0];
+          // Not on `holder`: inside a transaction, Postgres keeps answering with the first picture.
+          const [activity] = await outside<{ waiting: number }[]>`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND pid <> pg_backend_pid() AND wait_event_type = 'Lock'
+          `;
+          return activity!.waiting >= connections;
+        }, "every connection to wait for a mailbox");
+      });
+      await Promise.all(running);
+    } finally {
+      await Promise.allSettled(running);
+      restore();
+      await Promise.all([pool.close(), outside.close()]);
+    }
+  };
+
+  test.each([2, 3])("syncs and sends at the same time all finish with %i database connections", async (connections) => {
+    const provider = createProvider("imap");
+    try {
+      const prepared: { mailbox: Connected; draft: Awaited<ReturnType<typeof newDraft>>; key: string }[] = [];
+      for (const key of ["first", "second", "third"]) {
+        const mailbox = await connect(provider);
+        const draft = await newDraft(mailbox, `Busy database ${key} ${connections}`);
+        await settleDraftImports(mailbox.mailboxId);
+        prepared.push({ mailbox, draft, key: `busy-${key}-${connections}` });
+      }
+      const mailboxes = prepared.map(({ mailbox }) => mailbox);
+      const inbound = `busy-${connections}-${suffix}`;
+      await provider.deliver(inboundSource(inbound, "Arrives while the database is busy"));
+
+      await withFullPool(connections, mailboxes, () =>
+        prepared.flatMap(({ mailbox, draft, key }) => [
+          whenProviderFree(() => syncFolderBatch(mailbox.folderId(INBOX), async () => undefined)),
+          send(mailbox, draft.id, draft.revision, key),
+        ]),
+      );
+
+      expect(provider.submissions()).toBe(prepared.length);
+      const imported = await sql<{ mailbox_id: string }[]>`
+        SELECT mailbox_id FROM mail.message_contents
+        WHERE message_id = ${`<inbound-${inbound}@example.test>`}
+      `;
+      expect(imported.map((row) => row.mailbox_id).sort()).toEqual(mailboxes.map((mailbox) => mailbox.mailboxId).sort());
+    } finally {
+      provider.restore();
+    }
+  });
+
+  test("two sender addresses checked at the same time both finish with two database connections", async () => {
+    const provider = createProvider("imap");
+    const deliver = spyOn(imapSmtpConnector, "send").mockImplementation(async (_connection, request) => ({
+      accepted: request.to.map((recipient) => recipient.address),
+      rejected: [],
+      response: "250 accepted",
+      messageId: request.messageId,
+    }));
+    try {
+      const mailboxes = [await connect(provider), await connect(provider)];
+      await withFullPool(2, mailboxes, () =>
+        mailboxes.map(async (mailbox) => {
+          const verified = await verifySenderIdentity({
+            context,
+            mailboxId: mailbox.mailboxId,
+            senderIdentityId: mailbox.identityId,
+            bindingId: mailbox.bindingId,
+            verificationRecipient: OWNER,
+            savesSentAutomatically: true,
+          });
+          if (!verified.ok) throw new Error(verified.error.message);
+        }),
+      );
+      expect(deliver).toHaveBeenCalledTimes(2);
+    } finally {
+      deliver.mockRestore();
+      provider.restore();
+    }
+  });
+
+  test("two forwards started at the same time both finish with two database connections", async () => {
+    const provider = createProvider("imap");
+    try {
+      const mailbox = await connect(provider);
+      const source = await receive(provider, mailbox, "busy-forward");
+
+      const drafts: string[] = [];
+      await withFullPool(2, [mailbox], () =>
+        ["Anna", "Ben"].map(async (name) => {
+          const draft = await createDraft({
+            context,
+            mailboxId: mailbox.mailboxId,
+            input: {
+              quoteSource: null,
+              conversationId: source.conversation_id,
+              intent: "forward",
+              sourceMessageId: source.id,
+              senderIdentityId: mailbox.identityId,
+              to: [{ name, address: CUSTOMER }],
+              cc: [],
+              bcc: [],
+              subject: "Fwd: Document request",
+              body: "For you.",
+              format: "plain",
+            },
+          });
+          if (!draft.ok) throw new Error(draft.error.message);
+          drafts.push(draft.data.id);
+        }),
+      );
+      expect(drafts).toHaveLength(2);
+      // The worker's exports would otherwise reach the mail server of the next test.
+      for (const id of drafts) await waitForDraftExport(id, ["active"]);
+    } finally {
+      provider.restore();
+    }
+  });
 
   test("a completed append counts as the Sent copy even before the server's search lists it", async () => {
     const provider = createProvider("imap");

@@ -447,8 +447,8 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
       props.onDone();
       return;
     }
-    const say = { changed: t().titleChangedUnread, failed: t().titleFailed };
-    const error = response && response.status < 500 ? await readSaveError(response, "TITLE_CONFLICT", say) : new Error(say.failed);
+    const say = { changed: { TITLE_CONFLICT: t().titleChangedUnread }, failed: t().titleFailed };
+    const error = response && response.status < 500 ? await readSaveError(response, say) : new Error(say.failed);
     const conflict = error instanceof ChangedMeanwhileError;
     // The lines below the field say that the title changed; without them, after Cancel, a notice does.
     if (!conflict || closed) toast.error(error.message, { title: t().titleNotSaved });

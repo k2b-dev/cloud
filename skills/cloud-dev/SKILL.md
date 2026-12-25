@@ -105,6 +105,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 - Keep features independent of other applications. Discover providers by contract. Never branch on application IDs or call another application's private routes. Use observed registry views such as `listApps()` instead of raw handles.
 - Publish a capability only for a stable, bounded operation useful to more than one machine client. Keep endpoint-specific operations in HTTP. Do not mirror the HTTP API. Keep changes additive. Accept unknown fields in local projections. Never import provider types.
 - Invoke through Core with `invokeCapabilityWithDataSchema()` from `@k2b/cloud/capabilities/server`. Send interactive credentials only to Core.
+- Refuse a caller that is not a person with status 400 and code `ONLY_FOR_PEOPLE`, never 403 or 404: those read as a missing grant.
 - Inside a handler guard `context.query` and fail closed. It allows one child Query, one hop and no retry. Application authority has no resource grants. Never invent a user.
 - `context.query` is absent under application authority.
 - Record `context.requestId` for audit. Persist and show `context.via` for visible content changes. Never authorize by origin. Declare `openWorld` on Queries.

@@ -885,14 +885,19 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
 
         const lines: string[] = [];
         const originalError = console.error;
+        // On Linux the close starts no process: each start blocks this process and counts against the hook (#6830).
+        const spawn = spyOn(Bun, "spawnSync");
         const closing = performance.now();
         try {
           console.error = (...args: unknown[]) => {
             lines.push(args.map(String).join(" "));
           };
           await hung.close();
+          // Before the restore, which also forgets the recorded calls.
+          if (process.platform === "linux") expect(spawn).not.toHaveBeenCalled();
         } finally {
           console.error = originalError;
+          spawn.mockRestore();
         }
         const closeMs = performance.now() - closing;
         // It waited the 2 s graceful budget, then killed, all inside Bun's 5 s hook timeout.

@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import { buildRuntimeHistoryIndexes, migrate } from "../migrate";
 import { cleanupMailRuntimeHistory, runtimeHistoryBatches } from "./runtime-history-retention";
 
@@ -92,7 +93,7 @@ suite("Mail runtime history retention", () => {
     await seedRuns(2);
     await sql.begin(async (locker) => {
       await locker`SELECT id FROM mail.sync_runs ORDER BY id LIMIT 1 FOR UPDATE`;
-      expect((await cleanupMailRuntimeHistory({ now })).syncRuns).toBe(1);
+      expect((await asAnotherRequest(() => cleanupMailRuntimeHistory({ now }))).syncRuns).toBe(1);
     });
     await sql`INSERT INTO mail.automation_log (mailbox_id, item, created_at)
       VALUES (${mailbox}::uuid, '{}'::jsonb, '2026-10-01T12:00:00Z')`;

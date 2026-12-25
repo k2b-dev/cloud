@@ -22,13 +22,13 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyVersions, isEntryFile, parseEntry, pendingEntries, type ReleaseEntry, run, writeRelease } from "./release";
-import { productPackage, type ReleaseUnit, releaseUnits, workspacePackages, workspaceRoot } from "./workspace";
+import { productPackage, type ReleaseUnit, releaseUnits, unreleasedWorkspaces, workspacePackages, workspaceRoot } from "./workspace";
 
 /** Tests, tooling and contributor text. A change here alters nothing that Cloud ships. */
 const notShipped = [
   /^(?:\.changeset|\.github|fixtures|scripts|tests)\//,
   /^apps\/cloud\/docs\/(?:docs\/en\/contributing|evals)\//,
-  /^(?:biome\.json|factory\.json|\.gitignore|Dockerfile\.dev|compose\.(?:dev|scale-test|sync-test|test-s3)\.yml|[^/]+\.md)$/,
+  /^(?:biome\.json|factory\.json|\.gitignore|apps\/cloud\/(?:Dockerfile|compose)\.dev(?:\.yml)?|[^/]+\.md)$/,
   /(?:^|\/)(?:AGENTS|CHANGELOG|CLAUDE)\.md$/,
   /(?:^|\/)(?:test|tests|bench|evals|fixture|fixtures|__snapshots__)\//,
   /\.(?:test|spec|bench|(?:[\w-]+-)?(?:fixture|harness|suite))\.[jt]sx?$/,
@@ -48,6 +48,7 @@ export type Requirement = { file: string; owner: string } | { file: string; owne
 /** The package an entry must name for a changed file, no owner when any entry will do, or nothing. */
 export const requirement = (file: string, units: ReleaseUnit[], workspaces: string[]): Requirement | undefined => {
   if (notShipped.some((pattern) => pattern.test(file))) return undefined;
+  if (unreleasedWorkspaces.some((dir) => file.startsWith(`${dir}/`))) return undefined;
   const unit = units.find(({ dir, name }) => name !== productPackage && file.startsWith(`${dir}/`));
   if (unit) return { file, owner: unit.name };
   // The documentation site is a workspace too, but a text correction may wait for the next release.

@@ -539,7 +539,7 @@ suiteFor("database", "valkey")("hostile bundles through the real image and Core 
         "--security-opt",
         "no-new-privileges",
         "--security-opt",
-        `seccomp=${resolve(import.meta.dir, "../seccomp.json")}`,
+        `seccomp=${resolve(import.meta.dir, "../../../deploy/seccomp.json")}`,
         "--security-opt",
         "apparmor=cloud-code-runner",
         "--security-opt",

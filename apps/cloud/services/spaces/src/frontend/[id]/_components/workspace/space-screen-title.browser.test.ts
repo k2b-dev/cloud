@@ -428,6 +428,194 @@ test("a new title that arrives while the person types is not replaced unseen, al
   }
 }, 60_000);
 
+const HISTORY = `${PANE} .it-sec[aria-label="History"] h3`;
+/** Closes the item and opens it from the list, so that the browser's way back closes it. */
+const reopen = async (tab: Page) => {
+  // On the phone the item is a page of its own, with one way back.
+  await (tab.viewportSize()!.width < 600
+    ? tab.locator(`${PANE} a`).first()
+    : tab.getByRole("link", { name: "Close item details" })
+  ).click();
+  await tab.locator(PANE).waitFor({ state: "detached" });
+  await tab.getByRole("link", { name: /^Count stock on shelf B/ }).click();
+  await title(tab).waitFor();
+};
+/** Someone else changed the title, the notice names theirs, and the person writes on in the field. */
+const conflictInField = async (view: View, before?: (tab: Page) => Promise<void>) => {
+  const opened = await openItem(view, "Item05");
+  const { tab, detail, writes } = opened;
+  await before?.(tab);
+  detail.item = { ...detail.item, title: "Count stock at night" };
+  await rename(tab, "Count stock on Monday");
+  await says(said(tab), titleNamed("Count stock at night"));
+  await (view.touch ? title(tab).tap() : title(tab).click());
+  await tab.keyboard.press("End");
+  await tab.keyboard.type(" morning");
+  writes.length = 0;
+  return { ...opened, saved: { title: "Count stock on Monday morning", expectedTitle: "Count stock at night" } };
+};
+/** Presses Tab until the button has the focus. */
+const tabTo = async (tab: Page, button: Locator) => {
+  for (let presses = 0; presses < 4; presses++) {
+    await tab.keyboard.press("Tab");
+    if (await button.evaluate((element) => element === document.activeElement)) return;
+  }
+  throw new Error("Tab does not reach the button.");
+};
+const choose = async (tab: Page, how: "mouse" | "keyboard" | "touch", button: Locator) => {
+  if (how === "mouse") return button.click();
+  if (how === "touch") return button.tap();
+  await tabTo(tab, button);
+  await tab.keyboard.press("Enter");
+};
+const ways = [
+  [wide, "mouse"],
+  [wide, "keyboard"],
+  [phone, "touch"],
+] as const;
+
+for (const [view, how] of ways) {
+  test(`${view.name}: Discard by ${how} from inside the title keeps the other person's title`, async () => {
+    const { context, tab, detail, writes, errors } = await conflictInField(view);
+    try {
+      await choose(tab, how, said(tab).getByRole("button", { name: "Discard" }));
+      await said(tab).waitFor({ state: "detached" });
+      expect(await heading(tab).textContent()).toBe("Count stock at night");
+      expect(await holdsFocus(tab)).toBe(true);
+      await settled(tab);
+      if (how !== "keyboard") await shoot(tab, `space-title-discarded-${view.width}.png`);
+      // A look into the title and out again starts from their title, so it saves nothing either.
+      await title(tab).click();
+      await tab.locator(HISTORY).click();
+      await refresh(tab);
+      expect(writes).toEqual([]);
+      expect(detail.item.title).toBe("Count stock at night");
+      expect(await heading(tab).textContent()).toBe("Count stock at night");
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test(`${view.name}: Retry by ${how} from inside the title saves the words written there, once`, async () => {
+    const { context, tab, detail, writes, saved } = await conflictInField(view);
+    try {
+      await choose(tab, how, said(tab).getByRole("button", { name: "Retry" }));
+      await said(tab).waitFor({ state: "detached" });
+      expect(await heading(tab).textContent()).toBe(saved.title);
+      expect(await holdsFocus(tab)).toBe(true);
+      expect(writes).toEqual([saved]);
+      expect(detail.item.title).toBe(saved.title);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test(`${view.name}: Discard by ${how} from inside the description keeps the other person's text`, async () => {
+    const { context, tab, detail, writes } = await openItem(view, "Item05", "&description");
+    const section = tab.locator(`${PANE} .it-desc`);
+    const notice = section.locator('[data-k2-part="Notice"]');
+    try {
+      detail.item = { ...detail.item, description: "Domestic parcels 5.90 €" };
+      await section.getByRole("textbox").focus();
+      await section.locator(".cm-content").waitFor();
+      await tab.keyboard.press("ControlOrMeta+A");
+      await tab.keyboard.type("Parcels cost 6 €");
+      await tab.keyboard.press("Escape");
+      await says(notice, "Someone changed the description to “Domestic parcels 5.90 €”. Retry replaces it with yours.");
+      writes.length = 0;
+      await section.locator(".cm-content").click();
+      await tab.keyboard.type(" now");
+      await choose(tab, how, notice.getByRole("button", { name: "Discard" }));
+      await notice.waitFor({ state: "detached" });
+      await settled(tab);
+      expect(await section.getByRole("textbox").textContent()).toBe("Domestic parcels 5.90 €");
+      expect(writes).toEqual([]);
+      expect(detail.item.description).toBe("Domestic parcels 5.90 €");
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+}
+
+test("a press on Discard that ends elsewhere leaves the person in the title, and leaving it then saves", async () => {
+  const { context, tab, writes, saved } = await conflictInField(wide);
+  try {
+    // Safari gives a pressed button no focus, so the press itself must not take it out of the title.
+    await said(tab).getByRole("button", { name: "Discard" }).hover();
+    await tab.mouse.down();
+    expect(await title(tab).evaluate((field) => field === document.activeElement)).toBe(true);
+    await tab.mouse.move(0, 0);
+    await tab.mouse.up();
+    await settled(tab);
+    expect(writes).toEqual([]);
+    await tab.locator(HISTORY).click();
+    await said(tab).waitFor({ state: "detached" });
+    expect(writes).toEqual([saved]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("an emptied title is not saved by Retry either, and says so", async () => {
+  const { context, tab, writes } = await conflictInField(wide);
+  try {
+    await tab.keyboard.press("ControlOrMeta+A");
+    await tab.keyboard.press("Delete");
+    await choose(tab, "keyboard", said(tab).getByRole("button", { name: "Retry" }));
+    await says(said(tab), "An empty title is not saved.");
+    expect(await heading(tab).textContent()).toBe("Count stock at night");
+    expect(await holdsFocus(tab)).toBe(true);
+    expect(writes).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const [where, go] of [
+  ["Tab", (tab: Page) => tab.keyboard.press("Tab")],
+  ["a press elsewhere", (tab: Page) => tab.locator(HISTORY).click()],
+  ["the next item", (tab: Page) => tab.keyboard.press("j")],
+  ["the browser's way back", (tab: Page) => tab.evaluate(() => history.back())],
+] as const)
+  test(`going on from the notice by ${where} saves the title, going back into it does not`, async () => {
+    const { context, tab, detail, writes, saved, errors } = await conflictInField(wide, reopen);
+    const deed = said(tab).getByRole("button", { name: "Discard" });
+    try {
+      await tabTo(tab, deed);
+      // Another window takes the focus and gives it back: the button stays the active element.
+      await deed.evaluate((button) => button.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+      await title(tab).click();
+      await tabTo(tab, deed);
+      await settled(tab);
+      expect(writes).toEqual([]);
+      await Promise.all([tab.waitForResponse((answer) => answer.request().method() === "PATCH"), go(tab)]);
+      expect(writes).toEqual([saved]);
+      expect(detail.item.title).toBe(saved.title);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: the browser's way back from inside the title saves it, once`, async () => {
+    const { context, tab, writes, errors } = await openItem(view, "Item05");
+    try {
+      await reopen(tab);
+      await title(tab).click();
+      await tab.keyboard.press("ControlOrMeta+A");
+      await tab.keyboard.type("Count stock twice");
+      await Promise.all([tab.waitForResponse((answer) => answer.request().method() === "PATCH"), tab.evaluate(() => history.back())]);
+      await tab.locator(PANE).waitFor({ state: "detached" });
+      await settled(tab);
+      expect(writes).toEqual([{ title: "Count stock twice", expectedTitle: "Count stock on shelf B" }]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
 test("a title changed after a failed save is named before Retry replaces it", async () => {
   const { context, tab, detail, writes, refuse } = await openItem(wide, "Item05");
   try {
@@ -522,60 +710,70 @@ for (const view of [wide, phone])
   }, 60_000);
 
 for (const view of [wide, phone])
-  test(`${view.name}: the form that edits an item names a title someone else changed, and saves over it only then`, async () => {
-    const { context, tab, detail, writes, read, errors } = await openItem(view, "Item05");
-    const dialog = tab.locator('[data-k2-part="Dialog"]');
-    const status = dialog.locator(".k2-dialog-status");
-    const unread = `Not saved. ${TITLE_CHANGED}`;
-    const box = () => dialog.evaluate((element) => ["y", "height"].map((side) => element.getBoundingClientRect().toJSON()[side]));
-    try {
-      await tab.getByRole("button", { name: "More item actions" }).click();
-      await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
-      await dialog.getByRole("textbox", { name: "Title" }).fill("Count stock on Monday");
-      const reading = held();
-      read.gate = reading.gate;
-      detail.item = { ...detail.item, title: "Count stock at night" };
-      await dialog.getByRole("button", { name: "Save" }).click();
-      await says(status, unread);
-      await settled(tab);
-      await shoot(tab, `space-form-changed-${view.width}.png`);
-      const before = await box();
-      reading.release();
-      await says(status, `Not saved. ${titleNamed("Count stock at night")}`);
-      await settled(tab);
-      await shoot(tab, `space-form-changed-named-${view.width}.png`);
-      expect(await box()).toEqual(before);
-      // The sentence wraps in the dialog instead of running out of it.
-      const edges = await status.locator(".sp-if-changed").evaluate((text) => ({
-        cut: text.scrollWidth - text.clientWidth,
-        text: text.getBoundingClientRect().right,
-        dialog: text.closest('[data-k2-part="Dialog"]')?.getBoundingClientRect().right ?? 0,
-      }));
-      expect(edges.cut).toBe(0);
-      expect(edges.text).toBeLessThan(edges.dialog);
-      // A second change, unread at first, is named as well before it is replaced.
-      detail.item = { ...detail.item, title: "Count stock at noon" };
-      read.gate = unavailable;
-      await dialog.getByRole("button", { name: "Retry" }).click();
-      await says(status, unread);
-      read.gate = undefined;
-      await dialog.getByRole("button", { name: "Retry" }).click();
-      await says(status, `Not saved. ${titleNamed("Count stock at noon")}`);
-      expect(detail.item.title).toBe("Count stock at noon");
-      expect(await dialog.getByRole("textbox", { name: "Title" }).inputValue()).toBe("Count stock on Monday");
-      await dialog.getByRole("button", { name: "Retry" }).click();
-      await dialog.waitFor({ state: "detached" });
-      expect(writes.map((write) => (write as { expectedTitle: string }).expectedTitle)).toEqual([
-        "Count stock on shelf B",
-        "Count stock at night",
-        "Count stock at night",
-        "Count stock at noon",
-      ]);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+  for (const text of ["title", "description"] as const)
+    test(`${view.name}: the form that edits an item names a ${text} someone else changed, and saves over it only then`, async () => {
+      const { context, tab, detail, writes, read, errors } = await openItem(view, "Item05", "&description");
+      const original = detail.item[text];
+      const dialog = tab.locator('[data-k2-part="Dialog"]');
+      const status = dialog.locator(".k2-dialog-status");
+      const input = dialog.getByRole("textbox", { name: text === "title" ? "Title" : "Description", exact: true });
+      const unread = `Not saved. Someone changed the ${text}. Retry loads the new one first.`;
+      const named = (words: string) => `Not saved. Someone changed the ${text} to “${words}”. Retry replaces it with yours.`;
+      const box = () => dialog.evaluate((element) => ["y", "height"].map((side) => element.getBoundingClientRect().toJSON()[side]));
+      try {
+        await tab.getByRole("button", { name: "More item actions" }).click();
+        await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
+        await input.focus();
+        if (text === "description") await dialog.locator(".cm-content").waitFor();
+        await tab.keyboard.press("ControlOrMeta+A");
+        await tab.keyboard.type("Count stock on Monday");
+        const reading = held();
+        read.gate = reading.gate;
+        detail.item = { ...detail.item, [text]: "Count stock at night" };
+        await dialog.getByRole("button", { name: "Save" }).click();
+        await says(status, unread);
+        await settled(tab);
+        await shoot(tab, `space-form-${text}-changed-${view.width}.png`);
+        const before = await box();
+        reading.release();
+        await says(status, named("Count stock at night"));
+        await settled(tab);
+        await shoot(tab, `space-form-${text}-changed-named-${view.width}.png`);
+        expect(await box()).toEqual(before);
+        // The sentence wraps in the dialog instead of running out of it.
+        const edges = await status.locator(".sp-if-changed").evaluate((words) => ({
+          cut: words.scrollWidth - words.clientWidth,
+          text: words.getBoundingClientRect().right,
+          dialog: words.closest('[data-k2-part="Dialog"]')?.getBoundingClientRect().right ?? 0,
+        }));
+        expect(edges.cut).toBe(0);
+        expect(edges.text).toBeLessThan(edges.dialog);
+        // A second change, unread at first, is named as well before it is replaced.
+        detail.item = { ...detail.item, [text]: "Count stock at noon" };
+        read.gate = unavailable;
+        await dialog.getByRole("button", { name: "Retry" }).click();
+        await says(status, unread);
+        read.gate = undefined;
+        await dialog.getByRole("button", { name: "Retry" }).click();
+        await says(status, named("Count stock at noon"));
+        expect(detail.item[text]).toBe("Count stock at noon");
+        expect(await input.evaluate((field) => (field instanceof HTMLTextAreaElement ? field.value : field.textContent))).toBe(
+          "Count stock on Monday",
+        );
+        await dialog.getByRole("button", { name: "Retry" }).click();
+        await dialog.waitFor({ state: "detached" });
+        const expected = text === "title" ? "expectedTitle" : "expectedDescription";
+        expect(writes).toEqual(
+          [original, "Count stock at night", "Count stock at night", "Count stock at noon"].map((seen) => ({
+            [text]: "Count stock on Monday",
+            [expected]: seen,
+          })),
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
 test("a reader without the right to write reads the title as plain text", async () => {
   const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05&reader");

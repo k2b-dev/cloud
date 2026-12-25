@@ -18,13 +18,14 @@ import {
   Text,
 } from "@k2b/ui/v2";
 import { batch, createSignal, For, onMount, Show } from "solid-js";
+import { createStore } from "solid-js/store";
 import { apiClient } from "@/api/client";
-import type { SpaceItemAssignee } from "@/contracts";
+import type { SpaceItem, SpaceItemAssignee, UpdateItem } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
 import { ChangedMeanwhileError, changedMeanwhile, readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { assigneeChoice } from "./item-form/assignee-choice";
-import { createItemDraft } from "./item-form/draft";
+import { createItemDraft, type ItemText } from "./item-form/draft";
 import type { FormDateContext } from "./item-form/event-time";
 import { focusMainAction, focusProblem, focusTitle } from "./item-form/focus";
 import { ChangedText, FormBody, FormEnd, Pair } from "./item-form/ItemFormParts.port";
@@ -38,6 +39,9 @@ import { BLANK_TEMPLATE, browserTimeZone, MAX_TEMPLATE_CHIPS } from "./item-form
 import type { DateProposals, FieldErrors, ItemFormData, ItemFormProps } from "./item-form/types";
 
 export type { ItemFormData } from "./item-form/types";
+
+/** In the order the server checks them. */
+const TEXTS = ["title", "description"] as const satisfies readonly ItemText[];
 
 /**
  * The one dialog that creates and edits a task or an event. A new item chooses its kind; an existing one keeps it.
@@ -81,14 +85,15 @@ export default function ItemForm(props: ItemFormProps) {
     if (id && templates.offered().some((template) => template.id === id)) void templates.choose(id, true);
   });
 
-  /** The title a save replaces: the one the form opened with, or one its status has named since. */
-  const [replacedTitle, setReplacedTitle] = createSignal(props.item?.title ?? null);
-  /** How often the server refused the title because someone else changed it; each time the form reads the new one. */
-  const [titleRefusals, setTitleRefusals] = createSignal(0);
-  const [titleRefused, setTitleRefused] = createSignal(false);
-  const titleRead = query.create<number, string | null>({
-    source: titleRefusals,
-    enabled: () => titleRefusals() > 0,
+  /** The texts a save replaces: those the form opened with, or those its status has named since. */
+  const [replaced, setReplaced] = createStore({ title: props.item?.title ?? null, description: props.item?.description ?? null });
+  /** The text the server refused because someone else changed it. */
+  const [refused, setRefused] = createSignal<ItemText>();
+  /** How often it did; each time the form reads the new texts. */
+  const [refusals, setRefusals] = createSignal(0);
+  const textsRead = query.create<number, Pick<SpaceItem, ItemText> | null>({
+    source: refusals,
+    enabled: () => refusals() > 0,
     load: async (_, { abortSignal }) => {
       if (!props.item) return null;
       const response = await apiClient[":id"].items[":itemId"].$get(
@@ -96,15 +101,21 @@ export default function ItemForm(props: ItemFormProps) {
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(await readResponseError(response, spaces.loadItemFailed));
-      return (await response.json()).title;
+      return response.json();
     },
   });
-  const currentTitle = () => titleRead.data() ?? replacedTitle();
-  const titleChanged = () => changedMeanwhile(replacedTitle(), currentTitle(), titleRefused());
-  const titleNotice = () =>
-    t.notSaved({
-      reason: titleChanged() === "named" ? spaces.titleChangedMeanwhile({ title: currentTitle() ?? "" }) : spaces.titleChangedUnread,
-    });
+  const current = (text: ItemText) => (textsRead.data() ?? replaced)[text];
+  /** What the status says about a text; one the person did not change is not saved, so nothing replaces it. */
+  const textState = (text: ItemText) =>
+    draft.textChanged(text) ? changedMeanwhile(replaced[text], current(text), refused() === text) : undefined;
+  /** One text at a time: the status names it, and only then may the next save replace it. */
+  const changedText = () => TEXTS.find((text) => textState(text));
+  const changedNotice = (text: ItemText) => {
+    const named = textState(text) === "named";
+    const words = current(text) ?? "";
+    if (text === "title") return named ? spaces.titleChangedMeanwhile({ title: words }) : spaces.titleChangedUnread;
+    return named ? spaces.descriptionChangedMeanwhile({ description: words }) : spaces.descriptionChangedUnread;
+  };
 
   const failureText = (words: string) => (
     <Text tone="bad" weight="medium" icon="alert-circle">
@@ -117,11 +128,12 @@ export default function ItemForm(props: ItemFormProps) {
       setFailure(t.notSaved({ reason: error instanceof TypeError ? t.noConnection : error.message }));
       setAgain(true);
       if (!(error instanceof ChangedMeanwhileError)) return;
-      setTitleRefused(true);
-      setTitleRefusals((count) => count + 1);
+      setRefused(error.code === "TITLE_CONFLICT" ? "title" : "description");
+      setRefusals((count) => count + 1);
     });
   const save = mutation.create({
-    mutation: (data: ItemFormData, { abortSignal }) => Promise.resolve(props.onSubmit(data, abortSignal)),
+    mutation: ({ data, changes }: { data: ItemFormData; changes: UpdateItem }, { abortSignal }) =>
+      Promise.resolve(props.onSubmit(data, abortSignal, changes)),
     onError: failed,
   });
   let attempt: { input: string; key: string } | undefined;
@@ -129,9 +141,10 @@ export default function ItemForm(props: ItemFormProps) {
   const typed = createTypedFields();
   const submit = async () => {
     if (save.loading() || confirming) return;
-    // The person read this title in the status, so this save may replace it.
-    if (failure() && titleChanged() === "named") setReplacedTitle(currentTitle());
-    setTitleRefused(false);
+    // The person read this text in the status, so this save may replace it.
+    const read = failure() ? changedText() : undefined;
+    if (read && textState(read) === "named") setReplaced(read, current(read));
+    setRefused(undefined);
     setErrors({});
     setFailure("");
     // A date or time that is none, or a moment without its day or its time, says so at its field.
@@ -154,7 +167,9 @@ export default function ItemForm(props: ItemFormProps) {
       return;
     }
     const data = draft.data();
-    if (!isNew) data.expectedTitle = replacedTitle() ?? undefined;
+    const changes = draft.changes();
+    if (changes.title !== undefined) changes.expectedTitle = replaced.title ?? undefined;
+    if (changes.description !== undefined) changes.expectedDescription = replaced.description;
     if (isNew) {
       const input = JSON.stringify(data);
       if (attempt?.input !== input) attempt = { input, key: crypto.randomUUID() };
@@ -172,7 +187,7 @@ export default function ItemForm(props: ItemFormProps) {
       }
     }
     focusMainAction(form);
-    await save.mutate(data);
+    await save.mutate({ data, changes });
   };
 
   const peopleSeen: SpaceItemAssignee[] = [];
@@ -245,10 +260,12 @@ export default function ItemForm(props: ItemFormProps) {
       onOpenChange={(open) => !open && props.onCancel()}
       status={
         failure() ? (
-          <Show when={titleChanged()} fallback={failureText(failure())}>
-            <Canvas label={spaces.title}>
-              <ChangedText>{failureText(titleNotice())}</ChangedText>
-            </Canvas>
+          <Show when={changedText()} fallback={failureText(failure())}>
+            {(text) => (
+              <Canvas label={spaces[text()]}>
+                <ChangedText>{failureText(t.notSaved({ reason: changedNotice(text()) }))}</ChangedText>
+              </Canvas>
+            )}
           </Show>
         ) : undefined
       }

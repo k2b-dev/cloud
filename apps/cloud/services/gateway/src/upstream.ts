@@ -1,10 +1,14 @@
 import { isIP } from "node:net";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "@k2b/cloud/server/request-timeout.ts";
 import { withNetworkDeadline } from "@k2b/cloud/services/network-transport";
+import { kernelConnections } from "./kernel-connections";
 
 const IDEMPOTENT_METHODS = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"]);
+const READ_METHODS = new Set(["GET", "HEAD"]);
 const REFUSED_ERRORS = new Set(["ECONNREFUSED", "ConnectionRefused"]);
 const UNREACHABLE_ERRORS = new Set(["EHOSTUNREACH", "ENETUNREACH"]);
+/** Set by the gateway itself, so it never counts as an error that Bun reported. */
+const SILENT_CONNECT_ERROR = "GATEWAY_SILENT_CONNECT";
 
 // Docker DNS lists a replica from container start until its network detaches, so
 // it also returns addresses that do not listen yet or no longer. Keep every such
@@ -37,6 +41,58 @@ const mayTryAnotherAddress = (code: string | undefined, init: BunFetchRequestIni
   if (code === undefined) return false;
   if (REFUSED_ERRORS.has(code)) return !(init.body instanceof ReadableStream && init.body.locked);
   return UNREACHABLE_ERRORS.has(code) && !init.body && IDEMPOTENT_METHODS.has(init.method ?? "GET");
+};
+
+/**
+ * How long a GET or HEAD may wait before the gateway asks the kernel whether its
+ * connection exists. Bun's fetch has no limit for connecting.
+ *
+ * Linux repeats an unanswered connection request after 1 s, and then after 2 s
+ * (Linux 6.5 and newer) or 3 s. The limit lies between them: the first repetition
+ * gets its chance, and no answer is on its way when the gateway decides. Measured
+ * over 181 stops of a Docker replica: 273 connections got their answer from the
+ * repetition after 1 s, mostly from a container that was just starting. 7 stayed
+ * silent, and their requests were answered within 1.6 s. Before, 5 requests in the
+ * same stops waited until the client gave up.
+ */
+const SILENT_CONNECT_MS = 1_500;
+/** Repetitions happen on full seconds, so every later look stays half a second away from them. */
+const SILENT_CONNECT_REPEAT_MS = 1_000;
+
+/**
+ * Calls `giveUp` once the kernel proves that the waiting request never left.
+ *
+ * The time until the answer proves nothing: a slow page looks the same. Neither
+ * does a second connection to the address, because an app that is busy with this
+ * very request may have a full queue. The kernel does know: as long as no
+ * connection to the address exists, no request was sent there. It does not say
+ * which connection belongs to which request, so any existing one means waiting.
+ */
+const watchSilentConnect = (origin: string, address: string, port: number, giveUp: () => void): (() => void) => {
+  const begun = performance.now();
+  const second = () => Math.floor((performance.now() - begun) / 1000);
+  let stopped = false;
+  let timer: ReturnType<typeof setTimeout>;
+  const look = async () => {
+    const lookedAt = second();
+    const first = await kernelConnections(address, port);
+    // Every connection exists, this one too: the app has the request. Without a
+    // table the gateway knows nothing. In both cases it waits, however long it takes.
+    if (stopped || !first || (first.established && !first.connecting)) return;
+    if (first.unanswered) rememberFailure(origin, address);
+    // The table can miss a line that moves while it is read, so two readings have
+    // to agree, without a repeated connection request between them and the end.
+    const again = await kernelConnections(address, port);
+    if (stopped) return;
+    const neverConnected = [first, again].every((state) => state?.unanswered && !state.established);
+    if (neverConnected && lookedAt === second()) return giveUp();
+    timer = setTimeout(look, SILENT_CONNECT_REPEAT_MS - ((performance.now() - begun - SILENT_CONNECT_MS) % SILENT_CONNECT_REPEAT_MS));
+  };
+  timer = setTimeout(look, SILENT_CONNECT_MS);
+  return () => {
+    stopped = true;
+    clearTimeout(timer);
+  };
 };
 
 const pendingLookups = new Map<string, Promise<Bun.DNSLookup[]>>();
@@ -76,13 +132,22 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
     const candidates = healthy.length ? healthy : untried;
     return candidates.length ? candidates[requestIndex % candidates.length] : undefined;
   };
+  const mayLeaveSilentAddress = !init.body && READ_METHODS.has(init.method ?? "GET");
   const send = async (address: string) => {
     const pinned = new URL(target);
     pinned.hostname = isIP(address) === 6 ? `[${address}]` : address;
     tried.add(address);
+    // Watch only a request that has somewhere else to go.
+    const silent = mayLeaveSilentAddress && pick(addresses) !== undefined ? new AbortController() : undefined;
+    const stopWatching =
+      silent &&
+      watchSilentConnect(target.origin, address, Number(target.port) || (target.protocol === "https:" ? 443 : 80), () =>
+        silent.abort(Object.assign(new TypeError("Upstream did not answer the connection request"), { code: SILENT_CONNECT_ERROR })),
+      );
     try {
       return await fetch(pinned.href, {
         ...init,
+        ...(silent ? { signal: signal ? AbortSignal.any([signal, silent.signal]) : silent.signal } : {}),
         // Bun uses serverName for both SNI and certificate verification, rather
         // than the pinned IP or the HTTP Host field. Never disable verification.
         ...(target.protocol === "https:" ? { tls: { ...init.tls, serverName: hostname } } : {}),
@@ -91,20 +156,31 @@ export const fetchUpstream = async (target: URL, init: BunFetchRequestInit, requ
       const code = errorCode(error);
       if (code !== undefined && (REFUSED_ERRORS.has(code) || UNREACHABLE_ERRORS.has(code))) rememberFailure(target.origin, address);
       throw error;
+    } finally {
+      stopWatching?.();
     }
   };
 
   let addresses = await resolveAddresses(hostname, signal);
   let address = pick(addresses)!;
+  let silentAddress: string | undefined;
   for (;;) {
     try {
       return await send(address);
     } catch (error) {
-      if (signal?.aborted || !mayTryAnotherAddress(errorCode(error), init)) throw error;
+      const code = errorCode(error);
+      if (signal?.aborted || !(code === SILENT_CONNECT_ERROR || mayTryAnotherAddress(code, init))) throw error;
+      if (code === SILENT_CONNECT_ERROR) silentAddress = address;
       // One fresh lookup per request, then every other address at most once.
-      if (tried.size === 1) addresses = await resolveAddresses(hostname, signal);
-      const next = pick(addresses);
+      if (tried.size === 1) {
+        const fresh = await resolveAddresses(hostname, signal);
+        // The replicas known before stay an option if DNS meanwhile lists only the silent one.
+        if (code !== SILENT_CONNECT_ERROR || pick(fresh)) addresses = fresh;
+      }
+      // If every other address refused, wait at the silent one: it got nothing yet.
+      const next = pick(addresses) ?? silentAddress;
       if (!next) throw error;
+      if (next === silentAddress) silentAddress = undefined;
       address = next;
     }
   }

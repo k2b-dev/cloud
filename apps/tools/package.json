@@ -1,0 +1,24 @@
+{
+  "name": "@k2b/tools-site",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-or-later",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "dev": "bun scripts/dev.ts",
+    "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
+  },
+  "dependencies": {
+    "@k2b/ssr": "workspace:*",
+    "@k2b/stdlib": "workspace:*",
+    "@k2b/ui": "workspace:*",
+    "lean-qr": "catalog:",
+    "libheif-js": "catalog:",
+    "solid-js": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "playwright": "catalog:",
+    "typescript": "catalog:"
+  }
+}

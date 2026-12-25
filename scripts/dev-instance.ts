@@ -12,7 +12,17 @@ import { join } from "node:path";
 import { $ } from "bun";
 import { prepareDevNats } from "../apps/cloud/services/gateway-ops/scripts/dev-nats";
 import { prepareDevAppKeys } from "./dev-app-keys";
-import { COMPOSE_FILE, compose, composeUpAndWait, ensureInfra, helpFor, INFRA_COMPOSE_FILE, resolveApps, shortName } from "./dev-cli";
+import {
+  COMPOSE_FILE,
+  compose,
+  composeIn,
+  composeUpAndWait,
+  ensureInfra,
+  helpFor,
+  INFRA_COMPOSE_FILE,
+  resolveApps,
+  shortName,
+} from "./dev-cli";
 import { prepareDevClickhouse } from "./dev-clickhouse";
 import { prepareDevFilegate } from "./dev-filegate";
 import { prepareDevRsql } from "./dev-rsql";
@@ -142,8 +152,8 @@ const check = async () => {
 const remove = async () => {
   // Compose reads these files before it removes anything, also for a stack that never started.
   await Promise.all([prepareDevAppKeys(), prepareDevClickhouse(), prepareDevRsql(), prepareDevFilegate(), prepareDevNats()]);
-  await $`docker compose -f ${COMPOSE_FILE} --profile extra --profile runner down --volumes --rmi local`;
-  await $`docker compose -f ${INFRA_COMPOSE_FILE} down --volumes --remove-orphans`;
+  await $`docker ${composeIn(COMPOSE_FILE)} --profile extra --profile runner down --volumes --rmi local`;
+  await $`docker ${composeIn(INFRA_COMPOSE_FILE)} down --volumes --remove-orphans`;
   // Every rebuild leaves the image it replaced behind, without a name but with the project's label.
   await $`docker image prune --force --filter ${`label=com.docker.compose.project=${project}`}`.quiet();
   rmSync(envFile);

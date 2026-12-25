@@ -200,9 +200,10 @@ repeating event, use **… → Edit**.
 
 If another person changed the title since you opened it, the notice says so and
 names their title. Your text stays: **Retry** replaces their title with yours,
-**Discard** keeps theirs. If their title cannot be loaded yet, **Retry** loads
-it first and replaces nothing you have not seen. The form that edits an item
-does the same. In the mobile app, **Save** takes the place of **Retry**.
+**Discard** keeps theirs. Going to these buttons with the mouse or **Tab** saves
+nothing by itself. If their title cannot be loaded yet, **Retry** loads it first
+and replaces nothing you have not seen. The form that edits an item does the
+same. In the mobile app, **Save** takes the place of **Retry**.
 
 Select the description or the **Add description** placeholder and type
 Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and

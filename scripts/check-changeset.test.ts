@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { checkChangesets, entryFindings, requirement } from "./check-changeset";
 import { bumped, entry, releaseRepository } from "./fixtures/release-repository";
 import { parseEntry, writeRelease } from "./release";
-import { releaseUnits, workspacePackages } from "./workspace";
+import { releaseImages, releaseUnits, unreleasedWorkspaces, workspaceManifests, workspacePackages, workspaceRoot } from "./workspace";
 
 const product = "@k2b/cloud-product";
 let repository: ReturnType<typeof releaseRepository>;
@@ -110,11 +110,11 @@ describe("a pull request that releases nothing", () => {
   });
 
   test("a root or build file needs an entry, and an empty one with a reason is enough", async () => {
-    const files = { Dockerfile: "", "apps/cloud/services/runner/Dockerfile": "" };
+    const files = { "apps/cloud/Dockerfile": "", "apps/cloud/services/runner/Dockerfile": "" };
     const { findings } = await check(files);
     expect(findings).toHaveLength(1);
-    expect(findings[0]).toStartWith("Dockerfile can change what Cloud ships.");
-    expect(await check({ Dockerfile: "# comment", ".changeset/a.md": entry({}, "Only a comment.") })).toEqual({
+    expect(findings[0]).toStartWith("apps/cloud/Dockerfile can change what Cloud ships.");
+    expect(await check({ "apps/cloud/Dockerfile": "# comment", ".changeset/a.md": entry({}, "Only a comment.") })).toEqual({
       release: false,
       findings: [],
       notes: [],
@@ -150,7 +150,7 @@ describe("a pull request that deletes an entry", () => {
   });
 
   test("the deleted entry covers no other file either", async () => {
-    expect((await revert({ Dockerfile: "" }))[0]).toStartWith("Dockerfile can change what Cloud ships.");
+    expect((await revert({ "apps/cloud/Dockerfile": "" }))[0]).toStartWith("apps/cloud/Dockerfile can change what Cloud ships.");
   });
 
   test("a revert says in an empty entry that nothing is released", async () => {
@@ -293,13 +293,23 @@ test("every kind of path has one owner", () => {
     "apps/cloud/cli/src/index.ts": product,
     "apps/speedtest/src/index.ts": product,
     "apps/notes/src/main.tsx": product,
+    // nobody releases the tools site yet
+    "apps/tools/src/site.ts": undefined,
+    "apps/tools/package.json": undefined,
+    // nobody releases the photo editor yet
+    "packages/luma/src/render.ts": undefined,
+    "packages/luma/package.json": undefined,
     "skills/cloud-cli/SKILL.md": product,
     "skills/cloud-ui/SKILL.md": "any entry",
     "apps/cloud/docs/docs/en/operations/configuration.md": "any entry",
-    "compose.prod.yml": "any entry",
+    "apps/cloud/deploy/compose.prod.yml": "any entry",
+    "apps/cloud/deploy/seccomp.json": "any entry",
+    "apps/cloud/Dockerfile": "any entry",
     "bun.lock": "any entry",
     "patches/hucre@1.1.0.patch": "any entry",
-    "compose.dev.yml": undefined,
+    "apps/cloud/compose.dev.yml": undefined,
+    "apps/cloud/Dockerfile.dev": undefined,
+    "scripts/fixtures/compose.test-s3.yml": undefined,
     "factory.json": undefined,
     "tests/rail.test.ts": undefined,
     "packages/ui/test/select.entry.tsx": undefined,
@@ -308,6 +318,21 @@ test("every kind of path has one owner", () => {
     "packages/ui/CHANGELOG.md": undefined,
   };
   expect(Object.fromEntries(Object.keys(paths).map((file) => [file, owner(file)]))).toEqual(paths);
+});
+
+test("nothing that is released contains a workspace that nobody releases yet", () => {
+  const manifest = (dir: string) => JSON.parse(readFileSync(join(workspaceRoot, dir, "package.json"), "utf8"));
+  for (const dir of unreleasedWorkspaces) {
+    const { name, private: isPrivate } = manifest(dir);
+    expect(isPrivate, dir).toBe(true);
+    expect(releaseUnits().map((unit) => unit.dir)).not.toContain(dir);
+    expect(releaseImages().filter(({ dockerfile }) => dockerfile.startsWith(`${dir}/`))).toEqual([]);
+    const users = workspaceManifests().filter((other) => {
+      const { dependencies, devDependencies, peerDependencies, optionalDependencies } = manifest(other);
+      return name in { ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies };
+    });
+    expect(users.filter((other) => !unreleasedWorkspaces.includes(other))).toEqual([]);
+  }
 });
 
 test("an entry names a released package with a bump that fits its version", () => {

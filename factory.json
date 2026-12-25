@@ -40,7 +40,7 @@
     "apps/cloud/services/core/src/pages/auth/**",
     "apps/cloud/services/filesv2/src/share-access-cookie.ts",
     "apps/cloud/services/filesv2/src/service/collabora.ts",
-    "apps/cloud/services/gateway/src/{public-protections,request-boundary,trusted-proxies}.ts",
+    "apps/cloud/services/gateway/src/**",
     "apps/cloud/services/mail/src/service/attachment-links.ts",
     "apps/cloud/services/mail/src/frontend/public-attachments.ts",
     "apps/cloud/services/oauth/**",

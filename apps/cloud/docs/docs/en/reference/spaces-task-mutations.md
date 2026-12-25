@@ -5,7 +5,7 @@ section: Reference
 order: 1260
 description: Change assignees and titles safely and retry task creation without duplicates.
 tags: [spaces, api, cli, concurrency]
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Retry and concurrent Spaces task writes
@@ -56,8 +56,28 @@ Pass the exact Markdown you read, including `null` for a missing description.
 For example, `{"description":"Bring the plan","expectedDescription":null}`
 adds a description only if the item still has none. A mismatch under the
 write lock rejects the entire patch with HTTP 409 and `DESCRIPTION_CONFLICT`.
-Omitting the field skips this check. The detail view keeps the draft and
-shows the current description for comparison before a retry.
+Omitting the field skips this check. The detail view and the form that edits
+an item keep the draft and show the current description for comparison before
+a retry.
+
+## Send only what changed
+
+A field that the patch leaves out keeps its current value. The form that edits
+an item relies on this: it compares every field with the value it opened with
+and sends only those that differ, so a save keeps what someone else changed in
+the other fields meanwhile. An emptied field is sent as `null`, or as an empty
+list for tags. A save without a difference sends nothing.
+
+- **Time of an event:** `startsAt`, `endsAt`, `allDay`, and `recurrence` are one
+  entry. When one of them changed, the form sends all four. Sent one by one,
+  they could combine with someone else's change into an event that nobody
+  wanted. `deadline` and `estimatedDurationMinutes` are fields of their own.
+- **Title and description:** the form sends them with `expectedTitle` or
+  `expectedDescription`.
+- **Assignees:** the form sends `addAssigneeIds` and `removeAssigneeIds`.
+- **Tags:** `tagIds` replaces the whole list, and there is no way to add or
+  remove a single tag. When two people change the tags of an item at the same
+  time, the last save wins.
 
 ## Retry creation after an uncertain response
 
