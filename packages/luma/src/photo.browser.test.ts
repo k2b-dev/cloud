@@ -208,7 +208,7 @@ describe(`opening a photo (${browserName})`, () => {
       const { width, height } = draw(photo, { ...initialState(), rotation: 90 });
       const held = [photo.preview.image.width, photo.preview.image.height];
       photo.close();
-      return { size: [photo.width, photo.height], held, drawn: [width, height], closed: [photo.preview.image.width, photo.preview.placed] };
+      return { size: [photo.width, photo.height], held, drawn: [width, height], closed: [photo.preview.image.width, photo.part] };
     });
     expect(result).toEqual({ size: [8000, 6000], held: [2048, 1536], drawn: [1536, 2048], closed: [0, undefined] });
     await page.close();

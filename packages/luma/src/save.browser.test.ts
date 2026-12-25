@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser } from "playwright";
 import { browserName, launchBrowser } from "../../ui/test/browser";
-import { camera, gif, jpegWithExif, photo, png, webpWithExif } from "../test/files";
+import { avif, camera, gif, jpegWithExif, photo, png, webpWithExif } from "../test/files";
 import { openPage } from "../test/page";
 
 setDefaultTimeout(60_000);
@@ -78,19 +78,27 @@ describe(`saving a photo (${browserName})`, () => {
     await page.close();
   });
 
-  test("a photo keeps its format; one that cannot be saved becomes a PNG only when it is transparent", async () => {
-    const { page } = await openPage(browser, { gif });
+  test("a photo keeps its format; one that cannot be saved becomes a PNG when it is transparent, otherwise a JPEG", async () => {
+    const { page } = await openPage(browser, { gif, avif });
     const result = await page.evaluate(async () => {
-      const { initialState, open, savePhoto } = window.luma;
-      const saved = async (name: string, state = initialState()) => (await savePhoto(await open(name), state)).blob.type;
+      const { initialState, open, ownFormat, savePhoto } = window.luma;
+      // The format is known before saving, and it is the one of the file.
+      const saved = async (name: string, state = initialState()) => {
+        const photo = await open(name);
+        const named = await ownFormat(photo);
+        const { type } = (await savePhoto(photo, state)).blob;
+        return named === type ? type : `${named} was named, ${type} was saved`;
+      };
       return [
         await saved("photo"),
         await saved("logo"),
         await saved("gif"),
+        // This half of the photo has nothing transparent. The format is that of the photo, so a crop does not change it.
         await saved("gif", { ...initialState(), crop: { x: 0, y: 0, width: 0.5, height: 1 } }),
+        await saved("avif"),
       ];
     });
-    expect(result).toEqual(["image/jpeg", "image/png", "image/png", "image/jpeg"]);
+    expect(result).toEqual(["image/jpeg", "image/png", "image/png", "image/png", "image/jpeg"]);
     await page.close();
   });
 
