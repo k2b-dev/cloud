@@ -80,10 +80,14 @@ const server = Bun.serve({
 });
 console.log(`Tools site: ${server.url} (reload the page after a change)`);
 
+// Ctrl+C reaches this process and, from speedtest-dev.ts, a SIGTERM follows: one cleanup, which both wait for.
+let stopping = false;
 const stop = async () => {
+  if (stopping) return;
+  stopping = true;
   await server.stop(true);
   await rm(work, { recursive: true, force: true });
   process.exit(0);
 };
-process.once("SIGINT", stop);
-process.once("SIGTERM", stop);
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
