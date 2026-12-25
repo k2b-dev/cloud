@@ -167,7 +167,14 @@ export const assessComposeProject = (input: {
 
   if (!found) {
     const foreign = input.volumes.filter((entry) => entry.project !== project && !separate.has(entry.project));
-    if (known || configuredVolumes.length || !foreign.length) return {};
+    if (configuredVolumes.length || !foreign.length) return {};
+    // A healthy installation beside a Traefik with a volume looks like an empty one beside a removed one, so no stop.
+    if (known)
+      return input.named
+        ? {}
+        : {
+            note: `Compose project "${project}" has Cloud containers here, and these files name no volumes after the project. So this check cannot tell whether the volumes of ${names(foreign)} belong to an installation that was shut down. Name every Compose file that you start with --compose. If you did, compare the name yourself: if "${project}" is your installation, you can start it; otherwise set COMPOSE_PROJECT_NAME in ${envFile} to the name of your installation and run this check again.`,
+          };
     return {
       failure: `Compose project "${project}" has no Cloud containers yet, and these files name no volumes after the project. So this check cannot tell whether the volumes of ${names(foreign)} belong to an installation that was shut down. Name every Compose file that you start with --compose. If you did, compare the name yourself: if "${project}" is your installation or a new one, start it without this check; otherwise set COMPOSE_PROJECT_NAME in ${envFile} to the name of your installation and run this check again.`,
     };
