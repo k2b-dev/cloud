@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { checkChangesets, entryFindings, requirement } from "./check-changeset";
 import { bumped, entry, releaseRepository } from "./fixtures/release-repository";
 import { parseEntry, writeRelease } from "./release";
-import { releaseUnits, workspacePackages } from "./workspace";
+import { releaseImages, releaseUnits, unreleasedWorkspaces, workspaceManifests, workspacePackages, workspaceRoot } from "./workspace";
 
 const product = "@k2b/cloud-product";
 let repository: ReturnType<typeof releaseRepository>;
@@ -293,6 +293,9 @@ test("every kind of path has one owner", () => {
     "apps/cloud/cli/src/index.ts": product,
     "apps/speedtest/src/index.ts": product,
     "apps/notes/src/main.tsx": product,
+    // nobody releases the photo editor yet
+    "packages/luma/src/render.ts": undefined,
+    "packages/luma/package.json": undefined,
     "skills/cloud-cli/SKILL.md": product,
     "skills/cloud-ui/SKILL.md": "any entry",
     "apps/cloud/docs/docs/en/operations/configuration.md": "any entry",
@@ -308,6 +311,21 @@ test("every kind of path has one owner", () => {
     "packages/ui/CHANGELOG.md": undefined,
   };
   expect(Object.fromEntries(Object.keys(paths).map((file) => [file, owner(file)]))).toEqual(paths);
+});
+
+test("nothing that is released contains a workspace that nobody releases yet", () => {
+  const manifest = (dir: string) => JSON.parse(readFileSync(join(workspaceRoot, dir, "package.json"), "utf8"));
+  for (const dir of unreleasedWorkspaces) {
+    const { name, private: isPrivate } = manifest(dir);
+    expect(isPrivate, dir).toBe(true);
+    expect(releaseUnits().map((unit) => unit.dir)).not.toContain(dir);
+    expect(releaseImages().filter(({ dockerfile }) => dockerfile.startsWith(`${dir}/`))).toEqual([]);
+    const users = workspaceManifests().filter((other) => {
+      const { dependencies, devDependencies, peerDependencies, optionalDependencies } = manifest(other);
+      return name in { ...dependencies, ...devDependencies, ...peerDependencies, ...optionalDependencies };
+    });
+    expect(users.filter((other) => !unreleasedWorkspaces.includes(other))).toEqual([]);
+  }
 });
 
 test("an entry names a released package with a bump that fits its version", () => {
