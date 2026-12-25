@@ -65,8 +65,8 @@ peer). There is no partial result.
 | All parts of a `split` | 4 × `maxBytes` |
 | Unpacked structure of one file | 128 MiB, fixed |
 
-One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.5 s with
-53 MB. Run larger files in a worker. `terminate()` also cancels a step that blocks.
+One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.6 s with
+53 MB or 240,000 objects. Run larger files in a worker. `terminate()` also cancels a step that blocks.
 A harmful file can block for seconds and use several GB, so lower `maxBytes` for files
 from strangers.
 [Full documentation](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/pdf.md)

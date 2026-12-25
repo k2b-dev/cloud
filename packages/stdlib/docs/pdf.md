@@ -153,12 +153,15 @@ at the next pause. One step blocks its thread for this long:
 | 585 pages with many drawings, 8 MB | 0.2 s |
 | 585 pages with many drawings, 26 MB | 0.4 s |
 | Two such files, 53 MB together | 0.5 s |
+| 300 pages with 120,000 links, 2 MB | 0.3 s |
+| Two such files, 4 MB together | 0.6 s |
 
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
-slower.
+slower. The whole call takes longer than one step: 5 seconds for the 120,000 links, because
+the time grows with the number of objects in a file.
 
 A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
-objects blocked for 6 seconds and used several GB of memory. For files from strangers, set
+objects blocked for up to 6 seconds and used several GB of memory. For files from strangers, set
 a lower `maxBytes` and use a worker or a process of its own.
 
 ### Use a worker for long files
