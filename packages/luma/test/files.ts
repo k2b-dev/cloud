@@ -3,11 +3,11 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 
 const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", name)));
-/** 1600 × 1067 pixels with natural detail. */
+/** 1600 × 1067 pixels with fine detail like a camera picture, calculated by `fixtures/photo.ts`. */
 export const photo = fixture("photo.jpg");
 /** 1600 × 1067 pixels, transparent around the logo, with a half transparent square. */
 export const logo = fixture("logo.png");
-/** 160 × 120 pixels of a generated test pattern. */
+/** 160 × 120 pixels of the test pattern `testsrc2` of FFmpeg. */
 export const avif = fixture("picture.avif");
 
 /** Made-up picture files with exactly the parts a test needs. Nothing here comes from a real camera or a real place. */
