@@ -5,7 +5,7 @@ section: Contributing
 order: 1302
 description: How a change on a feature branch becomes a versioned Cloud release with images, CLI, website, PWA, and npm packages.
 tags: [contributing, release, versioning, ci]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Release process
@@ -19,7 +19,8 @@ Merging it publishes. Nobody edits version numbers or a changelog by hand.
 
 `main` is protected. Work on a feature branch, open a pull request, and let the
 `gate` check pass. An independent review then looks at exactly this commit, and a
-change to a path in `factory.json` also needs an approval from the project lead.
+change to a path in `factory.json` also needs a second, separate approval of this
+commit. The maintainers take care of it.
 [CONTRIBUTING.md](https://github.com/k2b-dev/cloud/blob/main/CONTRIBUTING.md#open-a-pull-request)
 lists the steps, and the
 [software factory](https://github.com/k2b-dev/software-factory) defines the

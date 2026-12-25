@@ -130,7 +130,8 @@ A change reaches `main` through a pull request:
 2. An independent review looks at exactly the commit that will land. New changes
    need a new review.
 3. A change to a path in [`factory.json`](factory.json), such as sign-in,
-   permissions, or a migration, also needs an approval from the project lead.
+   permissions, or a migration, also needs a second, separate approval of that
+   commit. The maintainers take care of it.
 4. The maintainers put the pull request into the merge queue. The queue tests the
    result once more and squash-merges it. Nobody pushes to `main` or merges by hand.
 
