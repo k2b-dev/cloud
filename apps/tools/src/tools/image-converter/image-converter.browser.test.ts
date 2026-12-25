@@ -250,12 +250,18 @@ test("a file that cannot be added keeps its reason and its removal, from a phone
         // the whole reason and the way out stand in the row: nothing is cut, and the button lies beside the words
         const found = await page.evaluate(() =>
           Array.from(document.querySelectorAll('[data-k2-part="VirtualList"] [data-k2-part="Row"]'), (row) => {
-            const words = row.querySelector('[data-k2-part="Text"]')!;
-            const [text, button] = [words.getBoundingClientRect(), row.querySelector("button")!.getBoundingClientRect()];
+            const button = row.querySelector("button")!.getBoundingClientRect();
             const box = row.getBoundingClientRect();
+            const words = Array.from(row.querySelectorAll<HTMLElement>('[data-k2-part="Text"]'), (word) => ({
+              word,
+              text: word.getBoundingClientRect(),
+            }));
             return {
-              cut: words.scrollWidth > words.clientWidth || words.scrollHeight > words.clientHeight || text.bottom > box.bottom,
-              covered: button.left < text.right && button.top < text.bottom && button.bottom > text.top,
+              cut: words.some(
+                ({ word, text }) =>
+                  word.scrollWidth > word.clientWidth || word.scrollHeight > word.clientHeight || text.bottom > box.bottom,
+              ),
+              covered: words.some(({ text }) => button.left < text.right && button.top < text.bottom && button.bottom > text.top),
             };
           }),
         );
@@ -272,6 +278,40 @@ test("a file that cannot be added keeps its reason and its removal, from a phone
         expect(second!.top).toBeGreaterThanOrEqual(first!.bottom - 1);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       });
+}, 90_000);
+
+test("a failed row is spaced like a good one, and a transparent picture shows no symbol through it", async () => {
+  for (const width of [390, 1440])
+    await visit({ viewport: { width, height: 900 } }, async ({ page, add }) => {
+      // one transparent pixel
+      const clear = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==";
+      await add([
+        { name: "clear.png", mimeType: "image/png", buffer: Buffer.from(clear, "base64") },
+        { name: "broken.png", mimeType: "image/png", buffer: Buffer.from("text") },
+        { name: "last.png", mimeType: "image/png", buffer: Buffer.from(clear, "base64") },
+      ]);
+      await waitInPage(
+        page,
+        "one picture shown and one failed",
+        () =>
+          document.querySelector('[data-k2-part="VirtualList"] .k2-mk[data-image="shown"]') !== null &&
+          document.querySelector('[data-k2-part="VirtualList"] button .ti-trash') !== null,
+      );
+      await settled(page);
+      const places = (name: string) =>
+        rowOf(page, name).evaluate((row) => {
+          const top = row.getBoundingClientRect().top;
+          return [".k2-mk", ".k2-row-title", "button"].map((part) => row.querySelector(part)!.getBoundingClientRect().top - top);
+        });
+      const [good, failed, last] = [await places("clear.png"), await places("broken.png"), await places("last.png")];
+      // Symbol and name within the half pixel by which a row of set height centres its lines. A button on its own is
+      // centred, one beside words stands on their baseline, and WebKit rounds that to the next pixel.
+      for (const row of [failed, last])
+        for (const [index, place] of good.entries())
+          expect(Math.abs(row[index]! - place), `${width}: ${row} ${good}`).toBeLessThanOrEqual(index === 2 ? 1 : 0.5);
+      const symbol = rowOf(page, "clear.png").locator(".k2-mk > .k2-icon");
+      expect(await symbol.evaluate((icon) => getComputedStyle(icon).visibility)).toBe("hidden");
+    });
 }, 90_000);
 
 test("several pictures go into one ZIP with unique names, turned and resized as set", async () => {

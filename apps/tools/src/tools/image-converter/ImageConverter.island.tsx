@@ -590,7 +590,8 @@ export function ImageConverterView(props: ImageConverterViewProps) {
                     fallback={
                       <Row
                         mark={{ icon: "photo-off", color: "var(--k2-bad)" }}
-                        lines={[current().file.name]}
+                        // two lines as in every row, so the symbol, the name and the button stand as far from the line above
+                        lines={[current().file.name, formatBytes(current().file.size, locale())]}
                         // `states` are words that are read whole: they wrap, and the row grows with them
                         states={
                           <Text type="meta" tone="bad">
