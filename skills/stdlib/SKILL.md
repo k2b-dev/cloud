@@ -1,6 +1,6 @@
 ---
 name: stdlib
-description: Use @k2b/stdlib for encoding, crypto, passwords, dates, holidays, i18n, money, decimals, text, search, streaming, caching, service results, QR codes, finance formats, browser files and storage, images, keyboard input, notifications and SolidJS state.
+description: Use @k2b/stdlib for encoding, crypto, passwords, dates, holidays, i18n, money, decimals, text, search, streaming, caching, service results, QR codes, finance formats, PDF pages (append, extract, reorder, rotate, split), browser files and storage, images, keyboard input, notifications and SolidJS state.
 ---
 
 # @k2b/stdlib
@@ -17,6 +17,7 @@ Check peers in the consuming package. Workspace dependencies can hide missing pe
 | `@k2b/stdlib/finance` | DATEV CSV, SEPA and shared errors | [Finance](references/finance.md) |
 | `@k2b/stdlib/finance` | `camt`, `einvoice` and `datevXml` | [CAMT](references/camt.md), [E-invoices](references/einvoice.md), [DATEV XML](references/datev-xml.md) |
 | `@k2b/stdlib/finance/validate` | Optional XSD checks and checked DATEV packages | [Finance](references/finance.md) |
+| `@k2b/stdlib/pdf` | `pdf`: check, append, extract, reorder, rotate and split PDF files. Requires `@cantoo/pdf-lib`. | [PDF](references/pdf.md) |
 | `@k2b/stdlib/bun` | `loadDatevXmlSchemas` from a local directory | [DATEV XML](references/datev-xml.md) |
 
 References use `name: (arguments) => returnType` for signatures.

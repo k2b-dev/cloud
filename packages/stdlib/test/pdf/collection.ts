@@ -431,6 +431,25 @@ const portfolio = () => {
   return draft.build(`/Collection << /Type /Collection /View /D >> /Names << /EmbeddedFiles << /Names [(inside.txt) ${file} 0 R] >> >>`);
 };
 
+/** Files that belong to pages, a tab order, and jumps to a name that only another file of the collection knows. */
+const pageFiles = () => {
+  const draft = new Draft("page files");
+  const { pdf } = draft;
+  const [shared, alone] = [draft.file("shared.txt", "for two pages"), draft.file("alone.txt", "for one page")];
+  const [link, root, item] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  pdf.set(link, "<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 300 140 315] /A << /S /GoTo /D (chapter two) >> >>");
+  pdf.set(root, `<< /Type /Outlines /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
+  pdf.set(item, `<< /Title (leads nowhere) /Parent ${root} 0 R /Dest (chapter two) >>`);
+  draft.page({ annotations: [`${link} 0 R`], entries: `/AF [${shared} 0 R] /Tabs /R` });
+  draft.page({ entries: `/AF [${shared} 0 R]` });
+  draft.page({ entries: `/AF [${alone} 0 R]` });
+  const metadata = pdf.stream(
+    "/Type /Metadata /Subtype /XML",
+    `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:pdfuaid="http://www.aiim.org/pdfua/ns/id/" pdfuaid:part="1"/></rdf:RDF></x:xmpmeta>`,
+  );
+  return draft.build(`/Outlines ${root} 0 R /Metadata ${metadata} 0 R`);
+};
+
 /** Files that can be read without a password. Every function must pass all of them or refuse with a named error. */
 export const readable = (): Sample[] => [
   { name: "plain", bytes: plain("plain", 5) },
@@ -448,6 +467,7 @@ export const readable = (): Sample[] => [
   { name: "attachments", bytes: attachments("files") },
   { name: "attachments-same-names", bytes: attachments("more files", { compressed: true }) },
   { name: "portfolio", bytes: portfolio() },
+  { name: "page-files", bytes: pageFiles() },
   { name: "signed", bytes: signed("signed") },
   { name: "certified", bytes: signed("certified", true) },
   { name: "bookmarks", bytes: bookmarks("book") },

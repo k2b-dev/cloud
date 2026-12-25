@@ -600,11 +600,17 @@ export const writeTags = (copier: Copier, out: PDFContext): PDFDict | undefined 
   return tree;
 };
 
-/** Attachments that lie on a page, with the object that holds the file. */
-export const pageFiles = (source: Source, page: SourcePage): { name: string; file: PDFDict | undefined }[] =>
-  source.array(page.dict.get(name("Annots"))).flatMap((value) => {
+/** Files that lie on a page or belong to it, each once, with their names. */
+export const pageFiles = (source: Source, page: SourcePage): ReadonlyMap<PDFDict, string> => {
+  const files = new Map<PDFDict, string>();
+  const add = (value: PDFObject | undefined) => {
+    const dict = source.dict(value);
+    if (dict) files.set(dict, fileName(source, dict) ?? "");
+  };
+  for (const value of source.array(page.dict.get(name("Annots")))) {
     const annotation = source.dict(value);
-    if (source.get(annotation?.get(name("Subtype"))) !== name("FileAttachment")) return [];
-    const file = annotation?.get(name("FS"));
-    return [{ name: fileName(source, file) ?? "", file: source.dict(file) }];
-  });
+    if (source.get(annotation?.get(name("Subtype"))) === name("FileAttachment")) add(annotation?.get(name("FS")));
+  }
+  for (const value of source.array(page.dict.get(name("AF")))) add(value);
+  return files;
+};

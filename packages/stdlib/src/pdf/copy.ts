@@ -27,6 +27,8 @@ export class Copier {
   dropTags = false;
   /** Names of places are resolved, because another file may use the same names. */
   resolveNames = false;
+  /** The result holds pages of other files as well. */
+  shared = false;
   lostLinks = 0;
   private readonly copies = new Map<PDFRef, PDFRef>();
   private readonly queue: PDFRef[] = [];
@@ -120,7 +122,8 @@ export class Copier {
     const named = isText(found) || found instanceof PDFName;
     if (isText(found) || found instanceof PDFName) found = this.source.get(this.named().get(found.decodeText()));
     if (found instanceof PDFDict) found = this.source.get(found.get(D));
-    if (!(found instanceof PDFArray) || found.size() === 0) return value;
+    // A name that this file does not know must not find the place of the same name in another file.
+    if (!(found instanceof PDFArray) || found.size() === 0) return named && this.shared ? PDFNull : value;
     let page = found.get(0);
     if (page instanceof PDFNumber) page = this.all[page.asNumber()]?.ref ?? page;
     if (page instanceof PDFRef && this.removed.has(page)) return undefined;

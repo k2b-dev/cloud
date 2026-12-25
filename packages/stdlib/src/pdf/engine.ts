@@ -122,12 +122,13 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
     if (!source) return { protection: "password" };
     const pages = source.pages(limits.maxPages);
     const fields = listFields(source);
+    const files = documentFiles(source);
     const info: PdfInfo = {
       protection: read.source ? "none" : "restricted",
       pages: [],
       fields: fields.map(({ name, kind }) => ({ name, kind })),
       signatures: fields.filter((field) => field.signed).map((field) => field.name),
-      attachments: listFiles(source).map((name) => ({ name })),
+      attachments: [...files.values()].map((name) => ({ name })),
       dynamicForm: isDynamicForm(source),
     };
     for (const [index, page] of pages.entries()) {
@@ -135,7 +136,7 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
       const { width, height } = visibleSize(source, page);
       const sideways = rotation === 90 || rotation === 270;
       info.pages.push({ number: index + 1, width: sideways ? height : width, height: sideways ? width : height, rotation });
-      for (const { name } of pageFiles(source, page)) info.attachments.push({ name, page: index + 1 });
+      for (const [file, name] of pageFiles(source, page)) if (!files.has(file)) info.attachments.push({ name, page: index + 1 });
       if (pace.due) await pace.pause();
     }
     return info;
@@ -213,6 +214,7 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
         const copier = new Copier(source, out, pages, kept[document]!);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
+        copier.shared = opened.length > 1;
         // What lies on a page goes with it, unless it lies on a page of the result as well.
         const annotations = (list: readonly SourcePage[]) => list.flatMap((page) => source.array(page.dict.get(name("Annots"))));
         // A field stays with all levels above it, even if one of them is also a place on a page that is left out.
@@ -286,9 +288,10 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
       const page = pages[pick.index]!;
       const copier = copiers[pick.document]!;
       const partial = pick.document > 0 || incomplete;
+      const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
       const dict = copier.dictionary(
         page.dict,
-        new Set(["Parent", "Annots", ...(partial ? ["B"] : []), ...(pick.document > 0 ? ["Tabs"] : [])].map(name)),
+        new Set(["Parent", "Annots", ...(partial ? ["B"] : []), ...(pick.document > 0 && byTags ? ["Tabs"] : [])].map(name)),
       );
       for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.copy(value));
       if (page.dict.has(name("Annots"))) dict.set(name("Annots"), copier.list(source.array(page.dict.get(name("Annots"))), true));
@@ -337,12 +340,13 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
     for (const [document, { source }] of opened.entries()) {
       const copier = copiers[document]!;
       if (copier.lostLinks > 0) notify({ code: "links_removed", document, count: copier.lostLinks });
-      const staying = new Set<PDFDict | undefined>(documentFiles(source).keys());
-      const [inside, outside] = [true, false].map((state) =>
-        opened[document]!.pages.filter((page) => kept[document]!.has(page.ref) === state).flatMap((page) => pageFiles(source, page)),
-      ) as [ReturnType<typeof pageFiles>, ReturnType<typeof pageFiles>];
-      for (const { file } of inside) staying.add(file);
-      const files = outside.filter(({ file }) => !staying.has(file)).map((entry) => entry.name);
+      const staying = new Set(documentFiles(source).keys());
+      const lost = new Map<PDFDict, string>();
+      for (const page of opened[document]!.pages)
+        for (const [file, name] of pageFiles(source, page))
+          if (kept[document]!.has(page.ref)) staying.add(file);
+          else lost.set(file, name);
+      const files = [...lost].filter(([file]) => !staying.has(file)).map(([, name]) => name);
       if (files.length > 0) notify({ code: "attachments_removed", document, files });
       const dropped = (entry: string) => notify({ code: "document_entry_removed", document, entry });
       if (source.catalog.has(name("Perms"))) dropped("Perms");
@@ -362,9 +366,10 @@ export const assemble = async (opened: readonly Opened[], picks: readonly Pick[]
       notify({ code: "reading_order_unchanged", document: 0 });
     if (opened.length > 1) {
       const xmp = readText(base, base.catalog.get(name("Metadata")));
-      const value = (key: string) => new RegExp(`pdfaid:${key}(?:>|\\s*=\\s*["'])\\s*([^<"'\\s]+)`).exec(xmp)?.[1];
-      const part = value("part");
-      if (part) notify({ code: "standard_unverified", document: 0, standard: `PDF/A-${part}${value("conformance") ?? ""}` });
+      const value = (key: string) => new RegExp(`${key}(?:>|\\s*=\\s*["'])\\s*([^<"'\\s]+)`).exec(xmp)?.[1];
+      const [archive, access] = [value("pdfaid:part"), value("pdfuaid:part")];
+      if (archive) notify({ code: "standard_unverified", document: 0, standard: `PDF/A-${archive}${value("pdfaid:conformance") ?? ""}` });
+      if (access) notify({ code: "standard_unverified", document: 0, standard: `PDF/UA-${access}` });
       const invoices = opened.flatMap(({ source }) => listFiles(source).filter((file) => INVOICES.has(file.toLowerCase())));
       if (invoices.length > 1)
         notify({

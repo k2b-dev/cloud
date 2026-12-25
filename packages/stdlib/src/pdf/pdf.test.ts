@@ -191,6 +191,25 @@ describe("what the result cannot keep", () => {
     expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([
       { code: "attachments_removed", document: 0, files: ["memo.txt"] },
     ]);
+    // One file belongs to the first two pages. It stays as long as one of them does.
+    expect(await notices(pdf.extractPages(file("page-files"), [2]))).toEqual([
+      { code: "attachments_removed", document: 0, files: ["alone.txt"] },
+    ]);
+    expect(data(await pdf.inspect(file("page-files")))).toMatchObject({
+      attachments: [
+        { name: "shared.txt", page: 1 },
+        { name: "shared.txt", page: 2 },
+        { name: "alone.txt", page: 3 },
+      ],
+    });
+  });
+  test("a name that leads nowhere does not find a place in another file", async () => {
+    const { bytes, notices } = data(await pdf.append([file("bookmarks"), file("page-files")]));
+    expect(notices).toEqual([{ code: "metadata_removed", document: 1 }]);
+    const read = await readPdfjs(bytes);
+    expect(read.bookmarks.at(-1)).toBe("0 leads nowhere -> undefined");
+    expect(read.pages[4]!.annotations[0]!.target).toBeUndefined();
+    expect(contents(bytes)).toContain("/Tabs /R");
   });
   test("one new name for a name that a file uses twice, also for a field that the form does not list", async () => {
     const { bytes, notices } = data(await pdf.append([file("form-odd"), file("form-odd-again")]));
@@ -232,6 +251,9 @@ describe("what the result cannot keep", () => {
     expect(both.notices).toContainEqual({ code: "multiple_invoices", document: 1, files: ["factur-x.xml", "factur-x.xml"] });
     expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
     expect(await notices(pdf.extractPages(one, [1]))).toEqual([]);
+    expect(await notices(pdf.append([file("page-files"), file("plain")]))).toEqual([
+      { code: "standard_unverified", document: 0, standard: "PDF/UA-1" },
+    ]);
   });
 });
 

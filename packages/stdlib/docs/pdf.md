@@ -1,0 +1,210 @@
+# Change PDF files
+
+`@k2b/stdlib/pdf` checks a PDF file and puts its pages together in a new way. It
+appends files, takes out pages, changes their order, rotates them and splits a file.
+Bytes go in and bytes come out. It uses no network and no file system, and it runs in
+Bun, browsers and Web Workers.
+
+```sh
+bun add @k2b/stdlib @cantoo/pdf-lib@2.11.1
+```
+
+`@cantoo/pdf-lib` is an optional peer. The first call loads it. No other entry point of
+stdlib loads it. Reading invoices with [`einvoice.parsePdf`](./einvoice.md) still uses
+`pdf-lib`.
+
+```ts
+import { pdf } from "@k2b/stdlib/pdf";
+
+const result = await pdf.append([letter, terms]); // Uint8Array each
+if (!result.ok) {
+  console.error(result.error.code, result.error.document); // "PASSWORD_REQUIRED", 1
+} else {
+  await save(result.data.bytes);
+  for (const notice of result.data.notices) console.log(notice.code, notice.document);
+}
+```
+
+| Function | What it does |
+|---|---|
+| `pdf.inspect(file)` | Tells protection, pages with size and rotation, form fields, signatures and attached files |
+| `pdf.append(files)` | Puts the files one after the other. The first file is the base. |
+| `pdf.extractPages(file, pages)` | Makes a file with only these pages, in this order |
+| `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
+| `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
+| `pdf.split(file, parts)` | Makes one file for each list of pages |
+
+Page numbers start at 1. To remove pages, pass the others to `extractPages`. A list may
+not name a page twice.
+
+No function changes the bytes that you pass in. The same call gives the same bytes.
+
+## Check a file first
+
+```ts
+const info = await pdf.inspect(file);
+if (info.ok && info.data.protection !== "password") {
+  info.data.pages[0]; // { number: 1, width: 842, height: 595, rotation: 90 }
+  info.data.fields; // [{ name: "address.city", kind: "text" }]
+  info.data.signatures; // ["Signature1"]
+  info.data.attachments; // [{ name: "factur-x.xml" }, { name: "note.txt", page: 2 }]
+}
+```
+
+`width` and `height` are the visible size in points (1/72 inch), as a person sees the
+page. The crop, the rotation and the unit of the page are already part of them.
+
+| `protection` | Meaning | `inspect` | Other functions |
+|---|---|---|---|
+| `none` | Not protected | Tells everything | Work |
+| `restricted` | Opens without a password, but its author forbids changes | Tells everything | `RESTRICTED` |
+| `password` | Opens only with a password | Tells only this | `PASSWORD_REQUIRED` |
+
+`signatures` lists the signed fields. `inspect` does not check whether a signature is
+valid. `inspect` also does not read what is drawn on the pages, so a file with a damaged
+page can pass here and end with `DAMAGED` in another function.
+
+## Find out what was not kept
+
+`notices` is data for your program. Your application writes the texts for people. Each
+notice has a `code` and `document`, the position of the file in the call, counted from 0.
+An empty list means that nothing in the table below was lost.
+
+| `code` | Further values | Meaning |
+|---|---|---|
+| `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
+| `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name. Both keep their values. Scripts in the form still use the old name. |
+| `form_fields_removed` | `fields` | These fields were only on pages that are not in the result. |
+| `attachments_removed` | `files` | These files belonged to a page that is not in the result. |
+| `bookmarks_removed` | `count` | The page of these bookmarks is not in the result. |
+| `links_removed` | `count` | The page of these links is not in the result. |
+| `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
+| `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
+| `tags_removed` | | The tags for screen readers of an appended file are gone. |
+| `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
+| `metadata_removed` | | Title, author and other data about an appended file are gone. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. |
+| `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
+| `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
+
+### What each file brings
+
+When you append, the first file keeps its title, settings, scripts and tags. Pages, form
+fields with their values, attached files, bookmarks, links, layers and page labels come
+from all files.
+
+- Files that belong to the document stay in every result, also in every part of a split.
+- If two attached files have the same name, both stay.
+- A field with several places keeps the places on the remaining pages.
+- Comments go with their page.
+- Nothing from a page that you leave out stays hidden in the result. A form field that
+  also has a place on a remaining page keeps its value.
+
+## Handle errors
+
+Every function returns a [`Result`](./core.md#result). An error has a stable `code`, a
+`status` for HTTP and, if one file is the reason, `document`. There is never a partial
+result.
+
+| `code` | `status` | Reason |
+|---|---|---|
+| `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
+| `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
+| `RESTRICTED` | 422 | The author forbids changes |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed in an unknown way |
+| `TOO_LARGE` | 413 | The files, the parts of a split or the unpacked data are over a limit |
+| `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
+| `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |
+| `ABORTED` | 408 | The signal stopped the work |
+| `UNAVAILABLE` | 503 | `@cantoo/pdf-lib` is not installed |
+
+These functions are stricter than a PDF viewer. A viewer guesses when the table of
+contents of a damaged file is wrong, and it may show too few pages. These functions
+refuse the file with `DAMAGED`. Opening it in a viewer and printing it to a new PDF often
+helps.
+
+## Limits
+
+| Limit | Value | Change it with |
+|---|---|---|
+| Size of all files of a call | 100 MiB | `maxBytes` |
+| Pages of all files of a call | 5000 | `maxPages` |
+| Size of all parts of a `split` | 4 × `maxBytes` | `maxBytes` |
+| Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
+
+```ts
+await pdf.append(files, { maxBytes: 20 * 1024 * 1024, maxPages: 200, signal: controller.signal });
+```
+
+The input and the result are in memory at the same time.
+
+The functions pause between steps, so other work can run. An `AbortSignal` takes effect
+at the next pause. One step blocks its thread for this long:
+
+| Input | Longest step |
+|---|---|
+| 500 pages of text, 0.2 MB | 0.05 s |
+| 585 pages with many drawings, 8 MB | 0.2 s |
+| 585 pages with many drawings, 26 MB | 0.4 s |
+| Two such files, 53 MB together | 0.5 s |
+
+These are the highest values from Bun, Chromium and WebKit on one server. A phone is
+slower.
+
+A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
+objects blocked for 6 seconds and used several GB of memory. For files from strangers, set
+a lower `maxBytes` and use a worker or a process of its own.
+
+### Use a worker for long files
+
+In a page, run long files in a worker, so that typing and scrolling stay smooth. On a
+server, a worker keeps other requests going.
+
+```ts
+// pdf-worker.ts
+import { pdf } from "@k2b/stdlib/pdf";
+
+self.onmessage = async ({ data: files }: MessageEvent<Uint8Array[]>) => {
+  const result = await pdf.append(files);
+  self.postMessage(result);
+};
+```
+
+```ts
+const worker = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
+worker.onmessage = ({ data: result }) => {
+  worker.terminate();
+  show(result);
+};
+worker.onerror = () => showError();
+worker.postMessage(files);
+```
+
+To cancel, call `worker.terminate()`. It also stops a step that blocks. Results and
+errors are plain data, so they pass between threads unchanged.
+
+## What it does not do
+
+- It adds and checks no signatures.
+- It does not remove passwords or repair damaged files.
+- It does not check whether a result meets PDF/A or is a valid electronic invoice.
+- It does not change the order of the tags when pages move.
+
+## How it is tested
+
+The tests build difficult files in code: forms, attached files, signatures, rotated and
+mixed pages, page boxes, bookmarks, layers, tags, passwords, damaged files and 500 pages.
+Every function runs on every file, and `pdfjs-dist` reads each result. Text, page size,
+rotation, fields, attached files, bookmarks, links, labels and layers must match the
+input. In Chromium and WebKit the functions must give the same bytes as in Bun.
+
+`bun run test:pdf-collection` adds 40 public files and Poppler as a second reader. It
+compares a picture of every page at 96 dpi:
+
+- A page that did not turn must be the same in every pixel.
+- A page that turned is drawn anew, and the edges of small letters differ. The mean
+  color of each square of 4 mm may differ by up to 20 %. The page turned back must be the
+  same in every pixel.
+
+The script needs `pdfinfo`, `pdftotext`, `pdftoppm` and `pdfdetach`. `--help` lists its
+options. You can also pass your own files.

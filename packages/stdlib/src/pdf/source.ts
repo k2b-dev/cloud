@@ -201,7 +201,8 @@ type Entry = { kind: "free" } | { kind: "plain"; offset: number; generation: num
 
 export type SourcePage = {
   ref: PDFRef;
-  dict: PDFDict /** Values that the page takes from the levels above it. */;
+  dict: PDFDict;
+  /** Values that the page takes from the levels above it. */
   inherited: Map<PDFName, PDFObject>;
 };
 
