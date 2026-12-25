@@ -211,6 +211,7 @@ for (const width of [1440, 390])
         expect({ scene, boxes: pressed.boxes }).toEqual({ scene, boxes: before.boxes });
         expect({ scene, lines: (await mark({ selected: ["b"] })).lines }).toEqual({ scene, lines: without(0, 1, 2) });
         await press(false);
+        await settled(page);
         const { x, y, width: wide, height } = (await row.boundingBox())!;
         await page.mouse.move(x + wide / 2, y + height / 2);
         const under = await mark({});
