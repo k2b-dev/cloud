@@ -721,6 +721,21 @@
         "typescript": "catalog:",
       },
     },
+    "apps/tools": {
+      "name": "@k2b/tools-site",
+      "dependencies": {
+        "@k2b/ssr": "workspace:*",
+        "@k2b/stdlib": "workspace:*",
+        "@k2b/ui": "workspace:*",
+        "lean-qr": "catalog:",
+        "solid-js": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "playwright": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "fixtures/ui-ssr": {
       "name": "@k2b/ui-ssr-fixture",
       "version": "0.0.0",
@@ -1435,6 +1450,8 @@
     "@k2b/stdlib": ["@k2b/stdlib@workspace:packages/stdlib"],
 
     "@k2b/sync": ["@k2b/sync@7.3.0", "", { "dependencies": { "@nats-io/jetstream": "3.4.0", "@nats-io/kv": "3.4.0", "@nats-io/nats-core": "3.4.0", "@nats-io/obj": "3.4.0" } }, "sha512-tQb8eqDfqjpcmIFvFt3HFnkWlL1gIvhJfApyOh5Rqrr0gcbJvcPJUYGcw3qKRNPOJ+wVNCgWQp3AKLb5LZl58Q=="],
+
+    "@k2b/tools-site": ["@k2b/tools-site@workspace:apps/tools"],
 
     "@k2b/ui": ["@k2b/ui@workspace:packages/ui"],
 
