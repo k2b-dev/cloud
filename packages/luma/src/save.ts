@@ -1,6 +1,6 @@
 import { LumaError } from "./error";
 import { outputSize, type Size } from "./geometry";
-import { backgroundFor, decode, type Photo } from "./photo";
+import { backgroundFor, canRead, decode, type Photo, previewRead } from "./photo";
 import { releaseCanvas, render } from "./render";
 import { type EditState, readState } from "./state";
 
@@ -104,6 +104,7 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
 
   const canvas = document.createElement("canvas");
   try {
+    await previewRead(photo);
     const bitmap = await decode(photo.file, signal);
     const work = render({ image: bitmap, width: photo.width, height: photo.height }, state, {
       canvas,
@@ -129,14 +130,7 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
     signal?.throwIfAborted();
     if (cause instanceof LumaError && cause.code !== "too-large") throw cause;
     // The file opened before. If it cannot even be read now, it is gone; otherwise the memory is not enough.
-    const readable = await photo.file
-      .slice(0, 1)
-      .arrayBuffer()
-      .then(
-        () => true,
-        () => false,
-      );
-    if (!readable) throw new LumaError("unreadable", { cause });
+    if (!(await canRead(photo.file))) throw new LumaError("unreadable", { cause });
     if (cause instanceof LumaError || cause instanceof RangeError || cause instanceof DOMException) throw tooLarge(size, cause);
     throw cause;
   } finally {

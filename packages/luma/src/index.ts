@@ -30,7 +30,7 @@ export {
   removeLayer,
   scaleLayer,
 } from "./layers";
-export { drawPreview, openPhoto, type Photo, type PreviewOptions } from "./photo";
+export { drawPreview, openPhoto, type Photo, type PreviewOptions, sharpenPreview } from "./photo";
 export { type SavedPhoto, type SaveFormat, type SaveOptions, savePhoto, supportedFormats } from "./save";
 export {
   type Adjustments,

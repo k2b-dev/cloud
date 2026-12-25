@@ -11,6 +11,8 @@ export const openPage = async (browser: Browser, files: Record<string, Uint8Arra
   const requests: string[] = [];
   const served: Record<string, Uint8Array> = { photo, logo, ...files };
   await page.route("**/*", (route) => {
+    // The worker that the page makes for itself. Only WebKit asks here for it.
+    if (route.request().url().startsWith("blob:")) return route.fallback();
     const name = new URL(route.request().url()).pathname.slice(1);
     requests.push(name);
     if (!name) return route.fulfill({ body: "<!doctype html><title>Luma</title>", contentType: "text/html" });
