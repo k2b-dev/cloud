@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.81.0
+
+### Minor Changes
+
+- 7baa48d: Grids: a date on a record that has only its day or only its time, or text that is no date, now counts as an unsaved change. The bar for unsaved changes shows it, and leaving the page asks first. "Discard" empties the field, and a change that someone else saves no longer removes the text.
+  
+  `createTypedFields` has `pending`, which says whether a typed date or time field shows text that the page does not hold yet. `Fields` takes a `name`, so that `pending` can speak of one field.
+
+### Patch Changes
+
+- 9904d3f: Long lists and tables scroll faster again. Since 0.99.0 the browser checked at every scroll step whether a marked row follows each neighbor. Marked rows look the same as before.
+- 641b12f: A small panel behind a button stays open, with everything you typed, while you answer a question, choose a file, or use a dialog that you opened from it. Escape and a click beside the dialog close only the dialog. Before, the panel closed as soon as the dialog opened, and your input was lost.
+- f542799: `Facts`: when a value cannot be copied, the copy button now says so with a "Not copied" message. Before, a press did nothing on a page without `https` or when the browser refused.
+- 39262bc: In a form, a color field now ends at the same right edge as the fields above and below it. Before, it stopped at 320 px while the other fields were wider. A transparent color typed into it, such as `rgba(10, 20, 30, 0.4)`, now becomes the same color without transparency, because the picker cannot show or change transparency.
+- d0a55b7: A dialog stays open, with everything you typed, while you use what stands above it: a message, a menu, a floating window, a preview, or an open list. Escape closes only what is on top, and the next Escape closes the dialog. Before, a click or Escape there closed the dialog too. A floating window opened from a dialog now stands in front of it.
+- 25337f7: Mail: you can go on typing right after "Write large", also while the reply is being saved for the first time. The large window then shows the whole text with the caret behind your last character. Before, these keys were lost, and the space key opened the menu "More" again. On a phone, the open menu "More" of the reply box also keeps the keyboard focus while the draft opens.
+
 ## 0.80.0
 
 ### Minor Changes
