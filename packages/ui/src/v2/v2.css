@@ -109,8 +109,6 @@
   --k2-h-dense: 32px;
   --k2-h-control: 36px;
   --k2-h-control-small: 28px;
-  /* between the things of an `Inline`, and between two of them that stand one under the other in a section */
-  --k2-inline-gap: 8px;
 
   /* default column widths */
   --k2-w-side: 248px;
@@ -7548,7 +7546,7 @@
 .k2-ui .k2-inline {
   display: flex;
   align-items: center;
-  gap: var(--k2-inline-gap);
+  gap: 8px;
   min-width: 0;
   /* It cuts what does not fit, but the focus ring of a control in it (3 px, a link's outline 4 px) still paints whole
      beyond its edges, also above and below a line as high as its tallest control; a clip path is no scroll box, so no
@@ -7574,11 +7572,7 @@
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-board-foot) > .k2-inline,
 .k2-ui .k2-inline[data-wrap] {
   flex-wrap: wrap;
-  row-gap: var(--k2-inline-gap);
-}
-/* two lines of things in a section, such as a bar with its word over chips, keep the distance of their things */
-.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-inline + .k2-inline {
-  margin-top: var(--k2-inline-gap);
+  row-gap: 8px;
 }
 /* A row of tiles can share the space. On narrow lines each one stands on its own. */
 .k2-ui .k2-inline[data-wrap] > .k2-tile-button {

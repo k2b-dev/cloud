@@ -384,13 +384,17 @@ test("between the strength of a password and its chips stands the room between t
   for (const width of [390, 1440])
     await visit({ viewport: { width, height: 900 }, hasTouch: width === 390 }, async (page) => {
       await open(page, "/de/password/");
+      await settled(page);
       const measured = await page.evaluate(() => {
-        const line = document.querySelector(".k2-progress")!.parentElement!.getBoundingClientRect();
+        const strength = document.querySelector(".k2-progress")!.getBoundingClientRect();
         const [first, second] = [...document.querySelectorAll(".k2-chip")].map((chip) => chip.getBoundingClientRect());
-        return { above: first!.top - line.bottom, between: second!.left - first!.right };
+        // the chips follow the strength under it where the line is full, else beside it
+        const below = first!.top >= strength.bottom;
+        return { below, from: below ? first!.top - strength.bottom : first!.left - strength.right, between: second!.left - first!.right };
       });
+      expect(measured.below, `${width}`).toBe(width === 390);
       expect(measured.between, `${width}`).toBeGreaterThan(0);
-      expect(Math.abs(measured.above - measured.between), `${width}`).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(measured.from - measured.between), `${width}`).toBeLessThanOrEqual(0.5);
     });
 }, 60_000);
 

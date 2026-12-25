@@ -157,8 +157,9 @@ export default function PasswordGenerator(props: { site: Site }) {
                   </span>
                 </div>
               </Canvas>
-              {/* the strength is a value with a limit: a bar and its word; 128 bits and more fill it */}
-              <Inline>
+              {/* the strength is a value with a limit: a bar and its word; 128 bits and more fill it. What the password
+                  is made of follows it, on the same line where there is room */}
+              <Inline wrap>
                 <Progress
                   value={Math.min(128, Math.round(strength().entropy))}
                   of={128}
@@ -169,12 +170,8 @@ export default function PasswordGenerator(props: { site: Site }) {
                       : t().strength
                   }
                 />
+                <For each={contents()}>{(kind) => <Chip>{kind}</Chip>}</For>
               </Inline>
-              <Show when={contents().length > 0}>
-                <Inline>
-                  <For each={contents()}>{(kind) => <Chip>{kind}</Chip>}</For>
-                </Inline>
-              </Show>
             </Section>
             <Show when={recent().length > 0}>
               <Section icon="history" title={t().recent} count={recent().length} summary={t().recentHint} measure>
