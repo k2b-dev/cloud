@@ -441,7 +441,9 @@ A resource keeps at least one manager: an `admin` entry for a user, a group,
 all signed-in people, or a standalone or agent service account. A group counts
 regardless of its current members. Public entries never count, and neither do
 resource-bound or user-delegated service accounts: they disappear with their
-key or their user without passing the resource's rules.
+key or their user without passing the resource's rules. An application may count
+fewer entries: it drops them from both lists before the check. Mail, for
+example, counts only entries with an active account behind them.
 
 `isManagerEntry(entry)` classifies grant rows for last-manager protection.
 An authenticated admin row always counts because it keeps the resource

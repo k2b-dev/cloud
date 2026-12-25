@@ -92,6 +92,8 @@ export const localizeMailError = <T extends HumanFacingError>(error: T, locale?:
     const t = mailErrorMessages.resolve([locale ?? "en"]).t;
     return { ...error, message: error.subject === "reminders" ? t.remindersOnlyForPeople : t.acknowledgementOnlyForPeople };
   }
+  // The shared guard's sentence does not say that only active accounts count, which Mail's rule does.
+  if (error.code === "LAST_MANAGER") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.lastAdministrator };
   if (error.code === "ATTACHMENTS_BLOCKED") return { ...error, message: mailErrorMessages.resolve([locale ?? "en"]).t.attachmentsBlocked };
   if (error.code === "DRAFT_MOVE_NOT_ALLOWED")
     return {
