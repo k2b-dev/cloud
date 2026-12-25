@@ -20,7 +20,7 @@ export type Tool = {
   connect?: string;
   /**
    * Its page may compile WebAssembly and start a worker from a `blob:` address, which no other page may. For a decoder
-   * that the site delivers as text; see `config.ts`.
+   * or a library that the site delivers as text and runs in such a worker; see `config.ts`.
    */
   wasmWorker?: boolean;
   /** Its page, an island. Only the page of this tool loads the code. */

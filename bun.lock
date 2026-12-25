@@ -724,12 +724,14 @@
     "apps/tools": {
       "name": "@k2b/tools-site",
       "dependencies": {
+        "@cantoo/pdf-lib": "2.11.1",
         "@k2b/speedtest": "workspace:*",
         "@k2b/ssr": "workspace:*",
         "@k2b/stdlib": "workspace:*",
         "@k2b/ui": "workspace:*",
         "lean-qr": "catalog:",
         "libheif-js": "catalog:",
+        "pdfjs-dist": "6.5.438",
         "solid-js": "catalog:",
       },
       "devDependencies": {

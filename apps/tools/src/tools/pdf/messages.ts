@@ -1,0 +1,266 @@
+import { i18n } from "@k2b/stdlib";
+import type { PdfErrorCode, PdfNotice } from "@k2b/stdlib/pdf";
+import type { Locale } from "../../site";
+
+export const pdfMessages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      staysLocal: "Your files stay in this browser",
+      add: "Add PDF",
+      addFirst: "Add PDF files",
+      dropHint: "Drag PDF files here, or choose them.",
+      undo: "Undo",
+      startOver: "Start over",
+      startOverTitle: "Start over",
+      startOverText: "The files leave this page, and your changes to the pages are lost. The files on your device stay as they are.",
+      save: "Save PDF",
+      cancel: "Cancel",
+      close: "Close",
+      download: "Download",
+      gridLabel: "Pages of the new PDF",
+      pageName: ({ number, file, page }: { number: number; file: string; page: number }) => `Page ${number}: page ${page} of ${file}`,
+      fileNumber: ({ number }: { number: number }) => `File ${number}`,
+      pageCount: ({ count }: { count: number }) => i18n.plural(count, "en", { one: `${count} page`, other: `${count} pages` }),
+      fileCount: ({ count }: { count: number }) => i18n.plural(count, "en", { one: `${count} file`, other: `${count} files` }),
+      filesTitle: "Files",
+      moveHint: "Choose pages, then drag them or press Alt and an arrow key. R turns them.",
+      rotateRight: "Turn right",
+      rotateLeft: "Turn left",
+      earlier: "Move earlier",
+      later: "Move later",
+      toStart: "Move to the start",
+      toEnd: "Move to the end",
+      selectAll: "Select all pages",
+      clearSelection: "Clear selection",
+      noPicture: "No preview",
+      moved: ({ count, position }: { count: number; position: number }) =>
+        i18n.plural(count, "en", {
+          one: `${count} page moved to position ${position}`,
+          other: `${count} pages moved to position ${position}`,
+        }),
+      turned: ({ count }: { count: number }) => i18n.plural(count, "en", { one: `${count} page turned`, other: `${count} pages turned` }),
+      dragging: ({ count }: { count: number }) => i18n.plural(count, "en", { one: `${count} page`, other: `${count} pages` }),
+      reading: "Reading the file",
+      readingProgress: ({ done, total }: { done: number; total: number }) => `Reading file ${done} of ${total}`,
+      formTitle: ({ file }: { file: string }) => `${file} has form fields`,
+      formText: "A PDF with form fields can only be the first file.",
+      putFirst: "Put it first",
+      leaveOut: "Leave it out",
+      twoForms: ({ file, first }: { file: string; first: string }) =>
+        `${file} and ${first} both have form fields, so they cannot be put into one PDF.`,
+      notAdded: "Not added",
+      remove: ({ file }: { file: string }) => `Remove the notice about ${file}`,
+      saveTitle: "Save PDF",
+      making: "Making the PDF",
+      makingProgress: ({ done, total }: { done: number; total: number }) => `Step ${Math.min(done + 1, total)} of ${total}`,
+      nameLabel: "Name of the new PDF",
+      nameInvalid: "Enter a file name that ends in .pdf.",
+      originalsStay: "The original files stay as they are.",
+      nothingLost: "Everything in your files is kept.",
+      decideTitle: "Look at this before you save",
+      lostTitle: "What the new PDF does not keep",
+      saveFailed: "The PDF was not made",
+      newPdf: "The new PDF",
+      workerFailed: "The PDF could not be processed. Your files are still open; try again.",
+      suffixEdited: "edited",
+      suffixCombined: "combined",
+      downloaded: "PDF downloaded",
+    },
+    de: {
+      staysLocal: "Deine Dateien bleiben in diesem Browser",
+      add: "PDF hinzufügen",
+      addFirst: "PDF-Dateien hinzufügen",
+      dropHint: "Zieh PDF-Dateien hierher oder wähle sie aus.",
+      undo: "Rückgängig",
+      startOver: "Neu beginnen",
+      startOverTitle: "Neu beginnen",
+      startOverText:
+        "Die Dateien verlassen diese Seite, und deine Änderungen an den Seiten gehen verloren. Die Dateien auf deinem Gerät bleiben, wie sie sind.",
+      save: "PDF speichern",
+      cancel: "Abbrechen",
+      close: "Schließen",
+      download: "Herunterladen",
+      gridLabel: "Seiten des neuen PDFs",
+      pageName: ({ number, file, page }) => `Seite ${number}: Seite ${page} von ${file}`,
+      fileNumber: ({ number }) => `Datei ${number}`,
+      pageCount: ({ count }) => i18n.plural(count, "de", { one: `${count} Seite`, other: `${count} Seiten` }),
+      fileCount: ({ count }) => i18n.plural(count, "de", { one: `${count} Datei`, other: `${count} Dateien` }),
+      filesTitle: "Dateien",
+      moveHint: "Wähle Seiten aus und zieh sie, oder drücke Alt und eine Pfeiltaste. R dreht sie.",
+      rotateRight: "Nach rechts drehen",
+      rotateLeft: "Nach links drehen",
+      earlier: "Nach vorn",
+      later: "Nach hinten",
+      toStart: "An den Anfang",
+      toEnd: "Ans Ende",
+      selectAll: "Alle Seiten auswählen",
+      clearSelection: "Auswahl aufheben",
+      noPicture: "Keine Vorschau",
+      moved: ({ count, position }) =>
+        i18n.plural(count, "de", {
+          one: `${count} Seite an Stelle ${position} verschoben`,
+          other: `${count} Seiten an Stelle ${position} verschoben`,
+        }),
+      turned: ({ count }) => i18n.plural(count, "de", { one: `${count} Seite gedreht`, other: `${count} Seiten gedreht` }),
+      dragging: ({ count }) => i18n.plural(count, "de", { one: `${count} Seite`, other: `${count} Seiten` }),
+      reading: "Datei wird gelesen",
+      readingProgress: ({ done, total }) => `Datei ${done} von ${total} wird gelesen`,
+      formTitle: ({ file }) => `${file} hat Formularfelder`,
+      formText: "Ein PDF mit Formularfeldern kann nur die erste Datei sein.",
+      putFirst: "An den Anfang stellen",
+      leaveOut: "Weglassen",
+      twoForms: ({ file, first }) =>
+        `${file} und ${first} haben beide Formularfelder und lassen sich deshalb nicht zu einem PDF zusammenfügen.`,
+      notAdded: "Nicht hinzugefügt",
+      remove: ({ file }) => `Hinweis zu ${file} entfernen`,
+      saveTitle: "PDF speichern",
+      making: "Das PDF wird erstellt",
+      makingProgress: ({ done, total }) => `Schritt ${Math.min(done + 1, total)} von ${total}`,
+      nameLabel: "Name des neuen PDFs",
+      nameInvalid: "Gib einen Dateinamen ein, der auf .pdf endet.",
+      originalsStay: "Die Originaldateien bleiben, wie sie sind.",
+      nothingLost: "Alles aus deinen Dateien bleibt erhalten.",
+      decideTitle: "Das solltest du vor dem Speichern wissen",
+      lostTitle: "Was das neue PDF nicht behält",
+      saveFailed: "Das PDF wurde nicht erstellt",
+      newPdf: "Das neue PDF",
+      workerFailed: "Das PDF konnte nicht verarbeitet werden. Deine Dateien sind noch offen; versuche es erneut.",
+      suffixEdited: "bearbeitet",
+      suffixCombined: "zusammengefügt",
+      downloaded: "PDF heruntergeladen",
+    },
+  },
+});
+
+/** Every code of `PdfError` has its sentence; a code without one fails the typecheck. */
+export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => string>> = {
+  en: {
+    DAMAGED: (file) =>
+      `${file} is damaged or cut off, so it cannot be changed. Opening it in a PDF viewer and printing it to a new PDF often helps.`,
+    PASSWORD_REQUIRED: (file) => `${file} opens only with a password. Save a copy without the password, then add that.`,
+    RESTRICTED: (file) => `${file} is protected against changes with an owner password.`,
+    UNSUPPORTED: (file) => `${file} is built by a form program or protected in a way that cannot be read here.`,
+    TOO_LARGE: (file) => `${file} is too large. All files together can be up to 100 MB.`,
+    TOO_MANY_PAGES: (file) => `${file} has too many pages. All files together can have up to 5000.`,
+    INVALID_INPUT: (file) => `${file} could not be processed.`,
+    ABORTED: (file) => `${file}: cancelled.`,
+    UNAVAILABLE: (file) => `${file} could not be processed because the PDF library is missing.`,
+  },
+  de: {
+    DAMAGED: (file) =>
+      `${file} ist beschädigt oder unvollständig und lässt sich nicht ändern. Oft hilft es, sie in einem PDF-Programm zu öffnen und in ein neues PDF zu drucken.`,
+    PASSWORD_REQUIRED: (file) => `${file} lässt sich nur mit Passwort öffnen. Speichere eine Kopie ohne Passwort und füge diese hinzu.`,
+    RESTRICTED: (file) => `${file} ist mit einem Besitzerpasswort gegen Änderungen geschützt.`,
+    UNSUPPORTED: (file) =>
+      `${file} wird von einem Formularprogramm aufgebaut oder ist so geschützt, dass sie hier nicht gelesen werden kann.`,
+    TOO_LARGE: (file) => `${file} ist zu groß. Alle Dateien zusammen dürfen höchstens 100 MB haben.`,
+    TOO_MANY_PAGES: (file) => `${file} hat zu viele Seiten. Alle Dateien zusammen dürfen höchstens 5000 haben.`,
+    INVALID_INPUT: (file) => `${file} konnte nicht verarbeitet werden.`,
+    ABORTED: (file) => `${file}: abgebrochen.`,
+    UNAVAILABLE: (file) => `${file} konnte nicht verarbeitet werden, weil die PDF-Bibliothek fehlt.`,
+  },
+};
+
+type Codes = PdfNotice["code"];
+/** Every code of `PdfNotice` has its sentence; a code without one fails the typecheck. `file` names the file it is about. */
+type NoticeTexts = { [C in Codes]: (notice: Extract<PdfNotice, { code: C }>, file: string) => string };
+
+const list = (names: readonly string[]) => names.join(", ");
+
+/** What a setting of the PDF standard does for a person, for the names that a person can notice. */
+const entryNames: Record<Locale, Record<string, string>> = {
+  en: {
+    Lang: "the language used to read it aloud",
+    MarkInfo: "the mark for screen readers",
+    OutputIntents: "the print colors",
+    ViewerPreferences: "the settings for viewing and printing",
+    JavaScript: "scripts",
+    "Names.JavaScript": "scripts",
+    OpenAction: "what happens when the PDF opens",
+    AA: "what happens when the PDF opens, closes, or prints",
+    Named: "buttons that act on the whole PDF",
+    ResetForm: "a button that resets the form",
+    SubmitForm: "a button that sends the form",
+    SigFieldLock: "which fields a signature locks",
+    SV: "what a signature closes",
+    Collection: "the list of files shown first",
+    Legal: "the statement about what the PDF does not contain",
+    "OCProperties.D.Intent": "which layers are shown",
+  },
+  de: {
+    Lang: "die Sprache zum Vorlesen",
+    MarkInfo: "die Kennzeichnung für Vorlesesoftware",
+    OutputIntents: "die Druckfarben",
+    ViewerPreferences: "die Einstellungen für Anzeige und Druck",
+    JavaScript: "Skripte",
+    "Names.JavaScript": "Skripte",
+    OpenAction: "was beim Öffnen passiert",
+    AA: "was beim Öffnen, Schließen oder Drucken passiert",
+    Named: "Schaltflächen, die auf das ganze PDF wirken",
+    ResetForm: "eine Schaltfläche, die das Formular leert",
+    SubmitForm: "eine Schaltfläche, die das Formular versendet",
+    SigFieldLock: "welche Felder eine Unterschrift sperrt",
+    SV: "was eine Unterschrift abschließt",
+    Collection: "die Dateiliste, die zuerst erscheint",
+    Legal: "die Angabe, was das PDF nicht enthält",
+    "OCProperties.D.Intent": "welche Ebenen angezeigt werden",
+  },
+};
+const entry = (locale: Locale, name: string) => {
+  const known = Object.entries(entryNames[locale]).find(([key]) => name === key || name.startsWith(`${key}.`));
+  return known ? `${known[1]} (${name})` : name;
+};
+
+export const noticeTexts: Record<Locale, NoticeTexts> = {
+  en: {
+    signature_invalidated: (notice, file) =>
+      `The signature “${notice.field}” in ${file} will no longer be valid. PDF programs will say that the file was changed.`,
+    form_field_renamed: (notice, file) =>
+      `The form field “${notice.field}” in ${file} gets the new name “${notice.renamedTo}”. Its value stays.`,
+    form_look_changed: (_, file) => `Form fields in ${file} may look different. Their values stay.`,
+    attachments_removed: (notice, file) => `Attached files from ${file} are missing: ${list(notice.files)}.`,
+    xfa_removed: (_, file) => `The second description of the form in ${file} (XFA) is gone. The normal form fields stay.`,
+    bookmarks_removed: (notice, file) => `${notice.count} bookmarks in ${file} are gone because they lead nowhere in the new PDF.`,
+    links_removed: (notice, file) => `${notice.count} links or buttons in ${file} no longer do anything.`,
+    destinations_removed: (notice, file) => `${notice.count} named places in ${file} are gone, so a link to them does not jump there.`,
+    tags_removed: (_, file) => `${file} loses its structure for screen readers.`,
+    reading_order_unchanged: () => "Screen readers still read the pages in their old order.",
+    metadata_removed: (_, file) => `The title, author, and other details of ${file} are not taken over.`,
+    document_entry_removed: (notice, file) => `A setting of ${file} is not taken over: ${entry("en", notice.entry)}.`,
+    document_entry_shared: (notice, file) =>
+      `A setting of ${file} now also applies to the pages of the other files: ${entry("en", notice.entry)}.`,
+    standard_unverified: (notice, file) => `${file} says it follows ${notice.standard}. Nobody checks whether the new PDF still does.`,
+    multiple_invoices: (notice) =>
+      `The new PDF holds more than one electronic invoice (${list(notice.files)}). Do not send it as an invoice.`,
+  },
+  de: {
+    signature_invalidated: (notice, file) =>
+      `Die Unterschrift „${notice.field}“ in ${file} wird ungültig. PDF-Programme melden, dass die Datei geändert wurde.`,
+    form_field_renamed: (notice, file) =>
+      `Das Formularfeld „${notice.field}“ in ${file} heißt danach „${notice.renamedTo}“. Sein Wert bleibt.`,
+    form_look_changed: (_, file) => `Formularfelder in ${file} sehen eventuell anders aus. Ihre Werte bleiben.`,
+    attachments_removed: (notice, file) => `Angehängte Dateien aus ${file} fehlen: ${list(notice.files)}.`,
+    xfa_removed: (_, file) => `Die zweite Formularbeschreibung in ${file} (XFA) entfällt. Die normalen Formularfelder bleiben.`,
+    bookmarks_removed: (notice, file) => `${notice.count} Lesezeichen in ${file} entfallen, weil sie im neuen PDF ins Leere führen.`,
+    links_removed: (notice, file) => `${notice.count} Links oder Schaltflächen in ${file} tun nichts mehr.`,
+    destinations_removed: (notice, file) => `${notice.count} benannte Stellen in ${file} entfallen; ein Link dorthin springt nicht mehr.`,
+    tags_removed: (_, file) => `${file} verliert die Struktur für Vorlesesoftware.`,
+    reading_order_unchanged: () => "Vorlesesoftware liest die Seiten noch in der alten Reihenfolge.",
+    metadata_removed: (_, file) => `Titel, Autor und weitere Angaben von ${file} werden nicht übernommen.`,
+    document_entry_removed: (notice, file) => `Eine Einstellung von ${file} wird nicht übernommen: ${entry("de", notice.entry)}.`,
+    document_entry_shared: (notice, file) =>
+      `Eine Einstellung von ${file} gilt jetzt auch für die Seiten der anderen Dateien: ${entry("de", notice.entry)}.`,
+    standard_unverified: (notice, file) => `${file} gibt an, ${notice.standard} zu erfüllen. Niemand prüft, ob das neue PDF das noch tut.`,
+    multiple_invoices: (notice) =>
+      `Das neue PDF enthält mehr als eine elektronische Rechnung (${list(notice.files)}). Versende es nicht als Rechnung.`,
+  },
+};
+
+/** The two findings a person may rather not save with. */
+export const standsOut = (code: Codes) => code === "document_entry_shared" || code === "signature_invalidated";
+
+const textOf = <C extends Codes>(locale: Locale, code: C, notice: Extract<PdfNotice, { code: C }>, file: string) =>
+  noticeTexts[locale][code](notice, file);
+
+export const noticeText = (locale: Locale, notice: PdfNotice, file: string) => textOf(locale, notice.code, notice, file);
