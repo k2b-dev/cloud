@@ -111,7 +111,7 @@ test("a color says in words that small text is hard to read on it, and shows one
 
 test("a transparent color typed into the color field is taken without its transparency", async () => {
   await visit(1440, "en", async (page) => {
-    const code = page.getByLabel("Color code");
+    const code = page.getByLabel(/Colou?r code/);
     await code.fill("rgba(255, 0, 0, 0.5)");
     await code.press("Enter");
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>("input[placeholder='#000000']")?.value === "#ff0000");
