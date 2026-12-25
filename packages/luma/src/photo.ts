@@ -22,8 +22,21 @@ const longestCanvas = 16_384;
 /** Above this, a complete picture that the browser refuses is too large rather than broken. */
 const manyPixels = 100_000_000;
 
-/** Formats that every browser opens. A complete file of another format that is refused is an unsupported one. */
-const common = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
+/**
+ * Whether this browser opens pictures of this type. `<picture>` answers it: the browser takes a source only if it knows
+ * the type. Nothing is requested, because the address is a `data:` one.
+ */
+const opensType = async (type: string): Promise<boolean> => {
+  const picture = document.createElement("picture");
+  const source = document.createElement("source");
+  const image = document.createElement("img");
+  source.type = type;
+  source.srcset = "data:,known";
+  picture.append(source, image);
+  // The browser may choose a moment later.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return image.currentSrc !== "";
+};
 
 /** The full picture, turned as the camera held it and in sRGB as soon as it is drawn. The caller must close it. */
 export const decode = async (file: Blob, signal?: AbortSignal): Promise<ImageBitmap> => {
@@ -51,11 +64,14 @@ export const openPhoto = async (file: Blob, signal?: AbortSignal): Promise<Photo
   const found = findPicture(new Uint8Array(bytes));
   if (!found) throw new LumaError("not-a-picture");
   if (!found.complete) throw new LumaError("damaged");
-  const refused = (found.pixels ?? 0) > manyPixels ? "too-large" : common.has(found.type) ? "damaged" : "unsupported";
-
-  const bitmap = await decode(file, signal).catch((cause: unknown) => {
+  const refused = async (cause?: unknown) => {
+    const code = (found.pixels ?? 0) > manyPixels ? "too-large" : (await opensType(found.type)) ? "damaged" : "unsupported";
     signal?.throwIfAborted();
-    throw new LumaError(refused, { cause });
+    return new LumaError(code, { cause });
+  };
+
+  const bitmap = await decode(file, signal).catch(async (cause: unknown) => {
+    throw await refused(cause);
   });
   const canvas = document.createElement("canvas");
   try {
@@ -65,7 +81,7 @@ export const openPhoto = async (file: Blob, signal?: AbortSignal): Promise<Photo
     const context = canvasContext(canvas, size);
     context.drawImage(bitmap, 0, 0, size.width, size.height);
     // WebKit hands over an empty picture for a file that it cannot decode.
-    if (isBlank(context, size)) throw new LumaError(refused);
+    if (isBlank(context, size)) throw await refused();
     const preview: Photo["preview"] = { image: canvas, width, height, placed: { key: "" } };
     const close = () => {
       releaseCanvas(canvas);

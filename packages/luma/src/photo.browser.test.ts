@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import type { Browser } from "playwright";
 import { browserName, launchBrowser } from "../../ui/test/browser";
-import { boxes, gif, huge, jpegWithExif, photo, png } from "../test/files";
+import { avif, bmp, boxes, gif, huge, jpegWithExif, photo, png } from "../test/files";
 import { openPage } from "../test/page";
 
 setDefaultTimeout(60_000);
@@ -18,6 +18,7 @@ describe(`opening a photo (${browserName})`, () => {
   test("a file that is no picture, not supported or damaged has its own error, never an empty or half picture", async () => {
     const scratched = gradient.slice();
     scratched[Math.floor(scratched.length / 2)]! ^= 255;
+    const garbled = avif.map((byte, at) => (at >= avif.length / 2 && at < avif.length / 2 + 40 ? byte ^ 0x5a : byte));
     const files: Record<string, [Uint8Array, string]> = {
       empty: [new Uint8Array(0), "not-a-picture"],
       text: [new TextEncoder().encode("This is a letter, not a photo."), "not-a-picture"],
@@ -35,6 +36,12 @@ describe(`opening a photo (${browserName})`, () => {
       "a PNG without its last part": [gradient.slice(0, -12), "damaged"],
       "a PNG with one wrong byte": [scratched, "damaged"],
       "half a GIF": [part(gif, 0.8), "damaged"],
+      "a complete BMP": [bmp(90, 60), "no error"],
+      "40 % of a BMP": [part(bmp(90, 60), 0.4), "damaged"],
+      "95 % of a BMP": [part(bmp(90, 60), 0.95), "damaged"],
+      "a complete AVIF": [avif, "no error"],
+      "half an AVIF": [part(avif, 0.5), "damaged"],
+      "an AVIF with wrong bytes in its image data": [garbled, "damaged"],
     };
     const { page } = await openPage(
       browser,

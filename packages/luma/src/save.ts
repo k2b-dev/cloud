@@ -55,17 +55,34 @@ export const supportedFormats = (): Promise<readonly SaveFormat[]> => {
   return supported;
 };
 
-const isTransparent = async (canvas: HTMLCanvasElement, signal?: AbortSignal): Promise<boolean> => {
+/** Whether some pixel has an opacity that fits. It reads the canvas in parts and stops at the first one. */
+const hasAlpha = async (canvas: HTMLCanvasElement, fits: (alpha: number) => boolean, signal?: AbortSignal): Promise<boolean> => {
   const { width, height } = canvas;
   const context = canvas.getContext("2d");
   const rows = Math.max(1, Math.floor(2_000_000 / width));
   for (let top = 0; context && top < height; top += rows) {
     const { data } = context.getImageData(0, top, width, Math.min(rows, height - top));
-    for (let index = 3; index < data.length; index += 4) if (data[index] !== 255) return true;
+    for (let index = 3; index < data.length; index += 4) if (fits(data[index]!)) return true;
     await pause();
     signal?.throwIfAborted();
   }
   return false;
+};
+const isVisible = (alpha: number) => alpha > 0;
+const isTransparent = (alpha: number) => alpha < 255;
+
+/**
+ * Makes sure that the photo reached the canvas. With too little memory, a browser may hand over an empty photo or ignore
+ * the drawing, both without an error. A crop can be empty for a good reason, but an opened photo never is as a whole. So
+ * an empty canvas gets the whole photo for a moment, and if that does not show either, the memory was not enough.
+ */
+const checkPlaced = async (canvas: HTMLCanvasElement, bitmap: ImageBitmap, signal?: AbortSignal) => {
+  if (await hasAlpha(canvas, isVisible, signal)) return;
+  const { width, height } = canvas;
+  const context = canvas.getContext("2d");
+  context?.drawImage(bitmap, 0, 0, width, height);
+  if (!(await hasAlpha(canvas, isVisible, signal))) throw tooLarge(canvas);
+  context?.clearRect(0, 0, width, height);
 };
 
 /**
@@ -95,6 +112,7 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
     });
     try {
       work.next();
+      await checkPlaced(canvas, bitmap, signal);
     } finally {
       bitmap.close();
     }
@@ -102,7 +120,7 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
       await pause();
       signal?.throwIfAborted();
     }
-    const format = known ?? ((await isTransparent(canvas, signal)) ? "image/png" : "image/jpeg");
+    const format = known ?? ((await hasAlpha(canvas, isTransparent, signal)) ? "image/png" : "image/jpeg");
     const blob = await encode(canvas, format, quality, signal);
     if (!blob?.size) throw tooLarge(size);
     if (blob.type !== format) throw new LumaError("cannot-encode");

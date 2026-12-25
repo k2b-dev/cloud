@@ -88,7 +88,7 @@ Every failure is a `LumaError` with a `code`. The caller translates it.
 | Code | Meaning |
 | --- | --- |
 | `not-a-picture` | The content is no picture, whatever the name says. SVG counts as this. |
-| `unsupported` | The browser cannot open this format, for example HEIC in Chromium. The caller may convert the file first. |
+| `unsupported` | The browser does not know this format, for example HEIC in Chromium. The caller may convert the file first. |
 | `damaged` | A part of the file is missing or broken. |
 | `unreadable` | The browser can no longer read the file, for example because it was moved. |
 | `too-large` | The memory or a limit of the browser is not enough. While saving, `maxEdge` is a smaller size to offer. |

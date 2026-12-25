@@ -7,6 +7,8 @@ const fixture = (name: string) => new Uint8Array(readFileSync(join(import.meta.d
 export const photo = fixture("photo.jpg");
 /** 1600 × 1067 pixels, transparent around the logo, with a half transparent square. */
 export const logo = fixture("logo.png");
+/** 160 × 120 pixels of a generated test pattern. */
+export const avif = fixture("picture.avif");
 
 /** Made-up picture files with exactly the parts a test needs. Nothing here comes from a real camera or a real place. */
 const ascii = (text: string) => new TextEncoder().encode(text);
@@ -161,6 +163,25 @@ export const gif = joined(
   new Uint8Array([0x21, 0xf9, 4, 1, 0, 0, 1, 0]),
   new Uint8Array([0x2c, 0, 0, 0, 0, 2, 0, 1, 0, 0, 2, 2, 0x44, 0x0a, 0, 0x3b]),
 );
+
+/** A gray BMP file without compression. */
+export const bmp = (width: number, height: number): Uint8Array => {
+  const row = Math.ceil((width * 3) / 4) * 4;
+  const bytes = new Uint8Array(54 + row * height).fill(120, 54);
+  const view = new DataView(bytes.buffer);
+  bytes.set(ascii("BM"));
+  for (const [at, value] of [
+    [2, bytes.length],
+    [10, 54],
+    [14, 40],
+    [18, width],
+    [22, height],
+    // One layer with 24 bits for each pixel.
+    [26, 1 + (24 << 16)],
+  ] as const)
+    view.setUint32(at, value, true);
+  return bytes;
+};
 
 /** The outline of an AVIF or HEIC file without a picture in it. */
 export const boxes = (brand: "avif" | "heic"): Uint8Array =>

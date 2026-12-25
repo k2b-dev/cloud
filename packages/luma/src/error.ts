@@ -2,7 +2,7 @@
  * Why something did not work. The package has no texts for people; an interface translates these codes.
  *
  * - `not-a-picture`: the file is no picture of a known kind.
- * - `unsupported`: the file is a picture, but this browser cannot open its format, such as HEIC in Chromium.
+ * - `unsupported`: the file is a picture, but this browser does not know its format, such as HEIC in Chromium.
  * - `damaged`: the file is a picture, but a part of it is missing or cannot be read.
  * - `unreadable`: the browser cannot read the file any more, for example because it was moved or changed on disk.
  * - `too-large`: the picture does not fit into the memory or the limits of this browser. `maxEdge` may offer a smaller size.

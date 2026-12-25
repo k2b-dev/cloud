@@ -94,6 +94,18 @@ describe(`saving a photo (${browserName})`, () => {
     await page.close();
   });
 
+  test("a crop of a transparent part is saved as it is, because only there nothing is visible", async () => {
+    const { page } = await openPage(browser);
+    const seen = await page.evaluate(async () => {
+      const { initialState, open, readBack, savePhoto } = window.luma;
+      const { blob } = await savePhoto(await open("logo"), { ...initialState(), crop: { x: 0, y: 0, width: 0.05, height: 0.05 } });
+      const { width, height, data } = await readBack(blob);
+      return { type: blob.type, size: [width, height], visible: data.some((value) => value > 0) };
+    });
+    expect(seen).toEqual({ type: "image/png", size: [80, 53], visible: false });
+    await page.close();
+  });
+
   test("a JPEG is white where the photo is transparent, and the preview for a JPEG shows it", async () => {
     const { page } = await openPage(browser);
     const result = await page.evaluate(async () => {
@@ -189,7 +201,7 @@ describe(`saving a photo (${browserName})`, () => {
       const canvas = HTMLCanvasElement.prototype;
       const context = CanvasRenderingContext2D.prototype;
       const { toBlob, getContext } = canvas;
-      const { getImageData, fillRect } = context;
+      const { getImageData, fillRect, drawImage } = context;
       const isLarge = ({ width, height }: { width: number; height: number }) => width * height > 1_000_000;
       const failures: Record<string, () => void> = {
         "the encoder gives nothing": () => {
@@ -207,6 +219,11 @@ describe(`saving a photo (${browserName})`, () => {
           context.fillRect = function (...rest) {
             if (!isLarge(this.canvas)) fillRect.apply(this, rest);
           };
+        },
+        "the canvas ignores the photo": () => {
+          context.drawImage = function (this: CanvasRenderingContext2D, ...rest: Parameters<typeof drawImage>) {
+            if (!isLarge(this.canvas)) drawImage.apply(this, rest);
+          } as typeof drawImage;
         },
         "the pixels cannot be read": () => {
           context.getImageData = function (x: number, y: number, width: number, height: number) {
@@ -230,13 +247,25 @@ describe(`saving a photo (${browserName})`, () => {
           sameEdits: JSON.stringify(state) === before,
         });
         Object.assign(canvas, { toBlob, getContext });
-        Object.assign(context, { getImageData, fillRect });
+        Object.assign(context, { getImageData, fillRect, drawImage });
       }
       window.createImageBitmap = async () => {
         throw new DOMException("no memory", "InvalidStateError");
       };
       const error = await savePhoto(photo, state).catch((error) => error);
       results.push({ title: "the photo cannot be decoded", code: error.code, offered: error.maxEdge });
+      window.createImageBitmap = () => track(new ImageData(photo.width, photo.height));
+      for (const format of ["image/jpeg", "image/png"] as const) {
+        const error = await savePhoto(photo, state, { format }).catch((error) => error);
+        // A smaller size is no way around the check: it fails again as long as there is no picture.
+        const next = await savePhoto(photo, state, { format, maxEdge: error.maxEdge }).catch((error) => error);
+        results.push({
+          title: `the decoder gives an empty picture for ${format}`,
+          code: error.code,
+          offered: error.maxEdge,
+          next: next.code,
+        });
+      }
       return {
         results,
         canvases: canvases.length,
@@ -253,12 +282,15 @@ describe(`saving a photo (${browserName})`, () => {
         { title: "the encoder gives nothing", ...next },
         { title: "there is no canvas of this size", ...next },
         { title: "the canvas ignores all drawing", ...next },
+        { title: "the canvas ignores the photo", ...next },
         { title: "the pixels cannot be read", ...next },
         { title: "the photo cannot be decoded", code: "too-large", offered: 1131 },
+        { title: "the decoder gives an empty picture for image/jpeg", code: "too-large", offered: 1131, next: "too-large" },
+        { title: "the decoder gives an empty picture for image/png", code: "too-large", offered: 1131, next: "too-large" },
       ],
-      canvases: 9,
+      canvases: 15,
       leftCanvases: 0,
-      bitmaps: 8,
+      bitmaps: 14,
       leftBitmaps: 0,
       urls: 0,
       preview: 1600,
