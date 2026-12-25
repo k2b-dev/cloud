@@ -1,6 +1,14 @@
 import { createHash } from "node:crypto";
 import { lazySync, sql } from "@k2b/cloud";
-import { errorText, isScheduleConfigurationError, type LogEntry, logger, get as settingsGet, settingsService } from "@k2b/cloud/services";
+import {
+  databaseFailure,
+  errorText,
+  isScheduleConfigurationError,
+  type LogEntry,
+  logger,
+  get as settingsGet,
+  settingsService,
+} from "@k2b/cloud/services";
 import { isNetworkTargetBlocked, NetworkTargetBlockedError } from "@k2b/cloud/services/network-security";
 import { parsePgJsonRecord } from "@k2b/cloud/services/postgres";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
@@ -178,11 +186,25 @@ const summarizeProviderText = (value: string): string => {
   return summary || stripHtml(text).slice(0, 400);
 };
 
+const DATABASE_ERROR_TEXT = "The database reported an error. The details are in the logs of Cloud.";
+
+/** Whether the database error behind `error` may quote a value. `errorText()` starts with its message when it does not. */
+const mayQuoteValue = (error: Error): boolean => {
+  if (!databaseFailure(error)) return false;
+  const text = errorText(error);
+  for (let current: unknown = error; current instanceof Error; current = current.cause) {
+    if (text.startsWith(`${current.message} (`)) return false;
+  }
+  return true;
+};
+
 const describeErrorObject = (error: Error, fallback: string): string => {
-  const text = summarizeProviderText(errorText(error));
+  const text = summarizeProviderText(error.message);
   const errorName = error.name && error.name !== "Error" ? `(${error.name})` : "";
   const cause = (error as { cause?: unknown }).cause;
   const causeText = cause ? describeSnapshotError(cause, "") : "";
+  // The administrators of the notebook read this text, and it is stored in the log, which never quotes a value.
+  if (mayQuoteValue(error)) return DATABASE_ERROR_TEXT;
   const message = [text, errorName, causeText ? `Cause: ${causeText}` : ""].filter(Boolean).join(" ").trim();
   return !message || message === "(S3Error)" ? fallback : message;
 };
@@ -554,6 +576,9 @@ export const defaultS3Uploader: NotebookBackupUploader = async (config, objects)
     return await uploadSnapshotObjects(config, objects, { allowlist: await snapshotAllowlist() });
   } catch (error) {
     if (error instanceof NetworkTargetBlockedError) throw error;
+    // For the operator only: `listLogs` does not select this message.
+    const failure = databaseFailure(error);
+    if (failure) log.error("Notebook S3 snapshot stopped by the database", { path: objects[0]?.path, ...failure });
     throw new Error(
       `Failed to upload snapshots to bucket ${config.bucket} (${config.endpoint || "provider default endpoint"}, region ${config.region}). ${describeSnapshotError(error, S3_PROVIDER_HINT)}`,
     );

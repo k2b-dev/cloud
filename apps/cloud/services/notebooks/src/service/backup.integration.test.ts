@@ -23,7 +23,7 @@ beforeEach(() => {
 afterEach(() => policy.mockRestore());
 
 suite("Notebook snapshot target policy", () => {
-  test("refuses saves without storing, accepts operator exceptions, and logs existing internal targets in English", async () => {
+  test("refuses saves without storing, accepts operator exceptions, logs existing internal targets in English, and leaves database codes to the operator", async () => {
     targets = [];
     const id = crypto.randomUUID();
     const uid = `snapshot-${crypto.randomUUID()}`;
@@ -99,8 +99,50 @@ suite("Notebook snapshot target policy", () => {
           });
         }
       }
+
+      const headers = { authorization: `Bearer ${credential.data.token}` };
+      const unknownNotebook = crypto.randomUUID();
+      const refusals = [
+        {
+          statement: () => sql`INSERT INTO notebooks.s3_snapshot_configs (notebook_id) VALUES (${unknownNotebook}::uuid)`,
+          text: 'insert or update on table "s3_snapshot_configs" violates foreign key constraint "s3_snapshot_configs_notebook_id_fkey" (PostgresError)',
+          facts: { code: "23503", table: "s3_snapshot_configs", constraint: "s3_snapshot_configs_notebook_id_fkey" },
+          value: unknownNotebook,
+        },
+        {
+          statement: () => sql`SELECT 'made-up value'::uuid`,
+          text: "The database reported an error. The details are in the logs of Cloud.",
+          facts: { code: "22P02", message: "invalid_text_representation" },
+          value: "made-up value",
+        },
+      ];
+      for (const { statement, text, facts, value } of refusals) {
+        policy.mockImplementation(async (key) => (key === "notebooks.snapshot_allowed_targets" ? await statement() : readSetting(key)));
+        const shown = `Failed to upload snapshots to bucket bucket (http://127.0.0.1:1, region us-east-1). ${text}`;
+        const run = await api.request(`/${shortId}/snapshots/run`, { method: "POST", headers });
+        expect(run.status).toBe(500);
+        expect(await run.json()).toEqual({ code: "INTERNAL", message: `S3 snapshot upload failed. ${shown}` });
+
+        const response = await api.request(`/${shortId}/snapshots/logs`, { headers });
+        const visible: { message: string; metadata: { error?: string } }[] = await response.json();
+        expect(visible[0]).toMatchObject({ message: "Notebook S3 snapshot upload failed", metadata: { error: shown } });
+        expect(JSON.stringify(visible)).not.toContain(facts.code);
+
+        const operatorEntries = () =>
+          sql<{ message: string; metadata: unknown }[]>`SELECT message, metadata FROM logging.entries
+            WHERE source = 'notebooks:snapshot:s3' AND metadata->>'path' = ${`notebooks/${shortId}/latest.zip`}
+              AND metadata->'error'->>'code' = ${facts.code}`;
+        for (let attempt = 0; attempt < 50 && (await operatorEntries()).length === 0; attempt++) await Bun.sleep(100);
+        const entries = await operatorEntries();
+        expect(entries).toHaveLength(1);
+        expect(entries[0]).toMatchObject({ message: "Notebook S3 snapshot stopped by the database", metadata: { error: facts } });
+        expect(visible.map((item) => item.message)).not.toContain(entries[0]?.message);
+        expect(JSON.stringify([entries, visible])).not.toContain(value);
+      }
+
       expect((await updateConfig({ notebookId: id, userId, data: { enabled: false } })).ok).toBe(true);
     } finally {
+      await sql`DELETE FROM logging.entries WHERE source = 'notebooks:snapshot:s3' AND metadata->>'path' = ${`notebooks/${shortId}/latest.zip`}`;
       await sql`DELETE FROM logging.entries WHERE source = 'notebooks:snapshot:s3' AND metadata->>'notebookId' = ${id}`;
       await sql`DELETE FROM notebooks.notebooks WHERE id = ${id}::uuid`;
       if (accessId) await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;
