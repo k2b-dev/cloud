@@ -17,7 +17,8 @@ export type Change = (state: EditState) => EditState;
 export const createSession = (photo: Photo) => {
   const [history, setHistory] = createSignal(startHistory());
   const [draft, setDraft] = createSignal<EditState>();
-  const [suggested, setSuggested] = createSignal<Partial<Adjustments>>({});
+  /** The state that "Auto" made last. */
+  const [automatic, setAutomatic] = createSignal<EditState>();
   const committed = createMemo(() => currentStep(history()).state);
   const state = () => draft() ?? committed();
   let animation: { frame: number; end: EditState } | undefined;
@@ -71,7 +72,8 @@ export const createSession = (photo: Photo) => {
       return { ...from, adjustments: { ...from.adjustments, brightness, contrast, saturation, warmth } };
     };
     const end = { ...from, adjustments: { ...from.adjustments, ...values } };
-    setSuggested(values);
+    if (JSON.stringify(end) === JSON.stringify(from)) return;
+    setAutomatic(end);
     if (reducedMotion()) return finish(end);
     const start = performance.now();
     const move = () => {
@@ -97,9 +99,16 @@ export const createSession = (photo: Photo) => {
     /** Forgets a drag that is on its way. */
     cancel: () => setDraft(undefined),
     auto,
-    /** Whether "Auto" chose the present value. */
-    isAuto: (key: keyof Adjustments) =>
-      suggested()[key] === state().adjustments[key] && neutralAdjustments[key] !== state().adjustments[key],
+    /** Whether "Auto" chose the present value. Once "Auto" is undone, the same value is one that the person chose. */
+    isAuto: (key: keyof Adjustments) => {
+      const { steps, index } = history();
+      const now = state().adjustments[key];
+      return (
+        now !== neutralAdjustments[key] &&
+        now === automatic()?.adjustments[key] &&
+        steps.some((step, place) => place <= index && step.state === automatic())
+      );
+    },
     undo: go(undo),
     redo: go(redo),
     canUndo: () => canUndo(history()) || draft() !== undefined,

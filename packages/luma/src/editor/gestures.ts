@@ -1,6 +1,6 @@
 import { onCleanup, onMount } from "solid-js";
 import type { Point } from "../state";
-import { isMouseWheel, minZoom } from "../viewport";
+import { isMouseWheel } from "../viewport";
 import type { EditorModel } from "./model";
 
 /** Marks what stands on the stage and has a drag of its own, such as the frame of the crop. */
@@ -64,7 +64,7 @@ export const createGestures = (stage: () => HTMLElement, { view }: EditorModel) 
       event.preventDefault();
       const { zoom } = view.view();
       if (event.ctrlKey || event.metaKey) view.zoomAt(zoom * Math.exp(-event.deltaY / 120), at(event));
-      else if (isMouseWheel(event)) view.zoomAt(Math.max(minZoom, zoom * (event.deltaY < 0 ? 1.12 : 1 / 1.12)), at(event));
+      else if (isMouseWheel(event)) view.zoomAt(zoom * (event.deltaY < 0 ? 1.12 : 1 / 1.12), at(event));
       else view.pan(-event.deltaX, -event.deltaY);
     };
     const doubleClick = (event: MouseEvent) => {

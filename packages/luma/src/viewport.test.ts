@@ -6,6 +6,10 @@ const area = { width: 1000, height: 800 };
 test("a picture fits between the covered parts and is never enlarged", () => {
   expect(fitView({ width: 4000, height: 2000 }, area, { top: 100, right: 200, bottom: 100, left: 0 })).toEqual({ zoom: 0.2, x: 0, y: 200 });
   expect(fitView({ width: 100, height: 100 }, area, { top: 0, right: 0, bottom: 0, left: 0 })).toEqual({ zoom: 1, x: 450, y: 350 });
+  const panorama = fitView({ width: 100_000, height: 2000 }, area, { top: 0, right: 0, bottom: 0, left: 0 });
+  expect(panorama).toEqual({ zoom: 0.01, x: 0, y: 390 });
+  // Zooming out from there does not enlarge it.
+  expect(zoomView(panorama, 0.005, { x: 0, y: 0 }).zoom).toBe(0.01);
 });
 
 test("zooming keeps the place under the pointer, and some of the picture always stays visible", () => {

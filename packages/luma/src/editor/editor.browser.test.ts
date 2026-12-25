@@ -66,7 +66,10 @@ describe(`the photo editor (${browserName})`, () => {
     const thumb = middle(
       (await slider(page, "Brightness").locator("xpath=ancestor::*[contains(@class, 'k2-slider-thumb')]").boundingBox())!,
     );
-    await drag(page, thumb, 60, 0, false);
+    // One movement, so that there is only one picture on the way.
+    await page.mouse.move(thumb.x, thumb.y);
+    await page.mouse.down();
+    await page.mouse.move(thumb.x + 60, thumb.y);
     // The picture follows with the next frame.
     let onTheWay = await shown(page);
     for (let look = 0; look < 40 && brightness(onTheWay) < brightness(before) + 5; look++) {
@@ -89,6 +92,7 @@ describe(`the photo editor (${browserName})`, () => {
 
   test("Auto moves the sliders, is one step, and a change on the way lets it arrive first", async () => {
     const { page, errors } = await open({ file: "photo" }, { reducedMotion: "no-preference" });
+    const tags = () => page.locator(".luma-tools").getByText("Auto", { exact: true }).count();
     const values = () =>
       page.evaluate(() =>
         [...document.querySelectorAll('.luma-tools [role="slider"], .luma-tools input[type="range"]')].map(
@@ -99,13 +103,19 @@ describe(`the photo editor (${browserName})`, () => {
     await button(page, "Auto: Light and color from the picture").click();
     await page.keyboard.press("Shift+A");
     await slider(page, "Vignette").press("ArrowRight");
-    const [changed, tags] = [await values(), await page.locator(".luma-tools").getByText("Auto", { exact: true }).count()];
-    expect(tags).toBeGreaterThan(1);
+    const changed = await values();
+    expect(await tags()).toBeGreaterThan(1);
     await page.keyboard.press("Control+z");
     const automatic = await values();
     expect(automatic.slice(0, 4)).toEqual(changed.slice(0, 4));
     await page.keyboard.press("Control+z");
     expect(await shown(page)).toEqual(before);
+    // Without "Auto", a person who chooses the same value chose it. Only the button is still called so.
+    const contrast = Number(automatic[1]?.match(/-?\d+/)?.[0]);
+    const step = contrast < 0 ? "ArrowLeft" : "ArrowRight";
+    for (let press = 0; press < Math.abs(contrast); press++) await slider(page, "Contrast").press(step);
+    expect((await values())[1]).toBe(automatic[1]!);
+    expect(await tags()).toBe(1);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -120,6 +130,14 @@ describe(`the photo editor (${browserName})`, () => {
     expect(await look("Vivid").evaluate((element) => element === document.activeElement)).toBe(true);
     const vivid = await shown(page);
     expect(difference(vivid, before)).toBeGreaterThan(1);
+    // A look at the end of the row is in sight when the row appears again.
+    await look("Vintage").check({ force: true });
+    await page.keyboard.press("1");
+    await page.keyboard.press("2");
+    const [row, chosen] = [await box(page, ".luma-looks"), await box(page, ".luma-look[data-chosen]")];
+    expect(chosen.x).toBeGreaterThanOrEqual(row.x);
+    expect(chosen.right).toBeLessThanOrEqual(row.right);
+    await page.keyboard.press("Control+z");
     await slider(page, "Strength").press("Home");
     expect(difference(await shown(page), before)).toBeLessThan(1);
     await page.keyboard.press("Control+z");
