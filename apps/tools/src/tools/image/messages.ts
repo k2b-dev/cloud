@@ -5,6 +5,7 @@ export const photoMessages = i18n.define({
   messages: {
     en: {
       title: "Edit photo",
+      dismiss: "OK",
       openPhoto: "Open photo",
       start: "Open a photo, drop it here, or paste it. It stays in your browser.",
       opening: ({ name }: { name: string }) => `Opening ${name}`,
@@ -20,6 +21,7 @@ export const photoMessages = i18n.define({
     },
     de: {
       title: "Foto bearbeiten",
+      dismiss: "OK",
       openPhoto: "Foto öffnen",
       start: "Öffne ein Foto, ziehe es hierher oder füge es ein. Es bleibt in deinem Browser.",
       opening: ({ name }) => `${name} wird geöffnet`,

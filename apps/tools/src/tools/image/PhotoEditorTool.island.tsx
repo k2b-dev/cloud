@@ -1,6 +1,6 @@
 import type { PhotoEditorHandle, PhotoEditorProps, SaveHandler } from "@k2b/luma/editor";
 import { files as fileTools } from "@k2b/stdlib/browser";
-import { announce, Button, Canvas, Empty, Pane, useLocale, useToast } from "@k2b/ui/v2";
+import { announce, Button, Canvas, Empty, Notice, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
 import ToolScreen from "../../frame/ToolScreen";
 import { IMAGE_ACCEPT } from "../../image-intake/formats";
@@ -20,7 +20,7 @@ export default function PhotoEditorTool(props: { site: Site }) {
   const toast = useToast();
   const [photo, setPhoto] = createSignal<OpenPhoto>();
   const [opening, setOpening] = createSignal<{ name: string; stage: ImageIntakeStage }>();
-  /** Why the last file did not open, while no photo is there to stand under a message. */
+  /** Why the last file did not open. It stands in the empty place, or above the editor, where it covers nothing. */
   const [failure, setFailure] = createSignal<string>();
   let editor: PhotoEditorHandle | undefined;
   let attempt = new AbortController();
@@ -31,6 +31,7 @@ export default function PhotoEditorTool(props: { site: Site }) {
 
   const close = () => {
     editor = undefined;
+    setFailure(undefined);
     setPhoto(undefined);
   };
 
@@ -74,9 +75,7 @@ export default function PhotoEditorTool(props: { site: Site }) {
       setPhoto({ ...loaded, name: file.name, Editor: PhotoEditor });
     } catch (error) {
       if (signal.aborted) return;
-      const text = failureText(error, file.name);
-      if (photo()) toast(text, { status: "bad" });
-      else setFailure(text);
+      setFailure(failureText(error, file.name));
     } finally {
       if (!signal.aborted) setOpening(undefined);
     }
@@ -167,18 +166,27 @@ export default function PhotoEditorTool(props: { site: Site }) {
           }
         >
           {(open) => (
-            <Canvas label={t().title} height="fill">
-              <open.Editor
-                source={open.source}
-                name={open.name}
-                originalType={open.originalType}
-                onSave={save(open.name)}
-                onClose={close}
-                ref={(handle) => {
-                  editor = handle;
-                }}
-              />
-            </Canvas>
+            <>
+              <Show when={failure()}>
+                {(text) => (
+                  <Notice tone="bad" actions={[{ label: t().dismiss, onClick: () => setFailure(undefined) }]}>
+                    {text()}
+                  </Notice>
+                )}
+              </Show>
+              <Canvas label={t().title} height="fill">
+                <open.Editor
+                  source={open.source}
+                  name={open.name}
+                  originalType={open.originalType}
+                  onSave={save(open.name)}
+                  onClose={close}
+                  ref={(handle) => {
+                    editor = handle;
+                  }}
+                />
+              </Canvas>
+            </>
           )}
         </Show>
       </Pane>
