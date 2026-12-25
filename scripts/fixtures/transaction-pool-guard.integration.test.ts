@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect } from "bun:test";
 import { closePlatformClients, sql } from "../../packages/cloud/src/runtime/clients";
 import { flushLogWrites, logger } from "../../packages/cloud/src/services/logging";
-import { testFor, testInfra, useMigratedDatabase } from "./test-infra";
+import { testFor, testInfra, useMigratedDatabase } from "../../scripts/fixtures/test-infra";
 import { asAnotherRequest, bindTransactionPoolGuard, expectNoSecondPoolConnection } from "./transaction-pool-guard";
 
 let database: Awaited<ReturnType<typeof useMigratedDatabase>> | undefined;
