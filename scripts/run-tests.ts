@@ -4,7 +4,8 @@
  *   bun run test                    every suite (integration files skip without CLOUD_TEST_*)
  *   bun run test --integration      bootstrap the CLOUD_TEST_ database, then only files that import scripts/fixtures/test-infra
  *   bun run test --browser          only non-integration files that start a browser through packages/ui/test/browser
- *   bun run test --filter gateway   suites whose name or path contains "gateway" (repeat for a union)
+ *   bun run test --filter gateway   suites whose name or path contains "gateway" (repeat for a union); a filter
+ *                                   without a suite of the selected kind ends the run before the first test
  *   bun run test --exclude grids    everything except suites matching "grids"
  *   bun run test --workspaces "apps/cloud/services/mail apps/cloud/services/chat"
  *                                   only these workspace directories and the workspace root suites; `all` selects every suite
@@ -39,8 +40,8 @@
  * namespaces that killed test processes left on the broker
  * (`scripts/fixtures/test-sync.ts`).
  */
-import { readFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
+import { basename, join, relative, resolve } from "node:path";
 import { describeDatabaseActivity } from "./fixtures/database-activity";
 import { closeMigratedDatabaseTemplate, integrationSchemaHash, retainMigratedDatabaseTemplate } from "./fixtures/test-database-template";
 import { applyTestRuntimeEnv, dotenvLeak, hasIntegrationTarget, noEnvFile, readTestTarget } from "./fixtures/test-infra-env";
@@ -264,6 +265,9 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   await add("workspace root tests", join(workspaceRoot, "tests"), null, null);
   await add("workspace root scripts", join(workspaceRoot, "scripts"), null, null);
 
+  const unmatched = (options.filters ?? []).filter((needle) => !suites.some((suite) => suiteMatches(suite, needle, workspaceRoot)));
+  if (unmatched.length > 0) throw new UnmatchedFilterError(await unmatchedFilterMessage(workspaceRoot, options, unmatched, suites));
+
   return selectSuites(suites, options, workspaceRoot);
 };
 
@@ -331,6 +335,81 @@ export const planShards = (
   return shards;
 };
 
+const suiteMatches = (suite: TestSuite, needle: string, workspaceRoot: string): boolean =>
+  suite.name.includes(needle) || relative(workspaceRoot, suite.cwd).includes(needle);
+
+/** A `--filter` without a suite, so a mistyped name never ends as a passed run (#6672). */
+export class UnmatchedFilterError extends Error {}
+
+/** Edits, a swap of neighbors counting as one, between `needle` and the closest part of `text`. */
+const distanceWithin = (needle: string, text: string): number => {
+  let before: number[] = [];
+  let row = Array.from({ length: needle.length + 1 }, (_, i) => i);
+  let best = needle.length;
+  for (let j = 0; j < text.length; j += 1) {
+    const next = [0];
+    for (let i = 1; i <= needle.length; i += 1) {
+      next[i] = Math.min(next[i - 1]! + 1, row[i]! + 1, row[i - 1]! + (needle[i - 1] === text[j] ? 0 : 1));
+      if (i > 1 && j > 0 && needle[i - 1] === text[j - 1] && needle[i - 2] === text[j]) next[i] = Math.min(next[i]!, before[i - 2]! + 1);
+    }
+    before = row;
+    row = next;
+    best = Math.min(best, row[needle.length]!);
+  }
+  return best;
+};
+
+/** All folders when they fit on a line, otherwise the names most like `needle`, also by its last path segment. */
+const namesFor = (needle: string, suites: TestSuite[], workspaceRoot: string): string => {
+  const dirs = [...new Set(suites.map((suite) => relative(workspaceRoot, suite.cwd)))];
+  if (dirs.length <= 8) return `Names: ${dirs.join(", ")}`;
+  // A suite name is a package name, followed by a part, "behavior" or a test file.
+  const words = suites.flatMap((suite) => suite.name.split(" ").filter((word) => word.startsWith("@") || word.includes(".")));
+  const last = basename(needle);
+  const closest = [...new Set([...dirs, ...words])]
+    .map((name) => ({
+      name,
+      edits: Math.min(distanceWithin(needle, name), distanceWithin(last, basename(name))),
+      extra: Math.abs(basename(name).length - last.length),
+    }))
+    .sort((a, b) => a.edits - b.edits || a.extra - b.extra || a.name.localeCompare(b.name))
+    .slice(0, 5);
+  return `Closest: ${closest.map(({ name }) => name).join(", ")}`;
+};
+
+/** One line per filter, telling a name that has no test of the selected kind apart from one that does not exist. */
+const unmatchedFilterMessage = async (
+  workspaceRoot: string,
+  options: Options,
+  unmatched: string[],
+  suites: TestSuite[],
+): Promise<string> => {
+  const kind = options.browser ? "browser" : options.integration ? "integration" : "unit";
+  // A workspace or root folder exists even when it has no test at all.
+  const folders: TestSuite[] = [...workspacePackages(workspaceRoot), "tests", "scripts"].map((dir) => {
+    const manifest = join(workspaceRoot, dir, "package.json");
+    return { name: (existsSync(manifest) && readPackageJson(manifest).name) || dir, cwd: join(workspaceRoot, dir), command: [] };
+  });
+  const others: { kind: string; suites: TestSuite[] }[] = [];
+  for (const other of [
+    { kind: "unit", options: { integration: false } },
+    { kind: "integration", options: { integration: true } },
+    { kind: "browser", options: { integration: false, browser: true } },
+  ]) {
+    if (other.kind !== kind) others.push({ kind: other.kind, suites: await discoverTestSuites(workspaceRoot, other.options) });
+  }
+  const lines = unmatched.map((needle) => {
+    const matching = (list: TestSuite[]) => list.some((suite) => suiteMatches(suite, needle, workspaceRoot));
+    const found = others.filter((other) => matching(other.suites)).map((other) => other.kind);
+    if (found.length === 0 && !matching(folders))
+      return `  "${needle}": no name or path contains it. ${namesFor(needle, suites, workspaceRoot)}`;
+    const elsewhere = found.length > 0 ? ` It has ${found.join(" and ")} tests.` : "";
+    return `  "${needle}": exists, but has no ${kind} test.${elsewhere}`;
+  });
+  if (kind === "unit") lines.push("  Without --integration or --browser a filter names a package or folder, not a test file.");
+  return [`No test ran: --filter matched no ${kind} test.`, ...lines].join("\n");
+};
+
 export const selectSuites = (
   suites: TestSuite[],
   options: Options,
@@ -338,15 +417,13 @@ export const selectSuites = (
   weights: TestWeights = committedWeights,
 ): TestSuite[] => {
   let selected = suites;
-  const matches = (suite: TestSuite, needle: string): boolean =>
-    suite.name.includes(needle) || relative(workspaceRoot, suite.cwd).includes(needle);
   const filters = options.filters;
   if (filters?.length) {
-    selected = selected.filter((suite) => filters.some((needle) => matches(suite, needle)));
+    selected = selected.filter((suite) => filters.some((needle) => suiteMatches(suite, needle, workspaceRoot)));
   }
   if (options.exclude) {
     const needle = options.exclude;
-    selected = selected.filter((suite) => !matches(suite, needle));
+    selected = selected.filter((suite) => !suiteMatches(suite, needle, workspaceRoot));
   }
   const workspaces = options.workspaces;
   if (workspaces) {
@@ -561,6 +638,7 @@ const run = async (): Promise<void> => {
 
   --filter <substring>  Keep suites whose name or workspace path contains the substring.
                         Repeat to run the union of all matches, each suite once.
+                        Each one has to match a suite of the selected kind.
   --exclude <substring> Remove matching suites after applying filters.
   --integration         Run only integration suites (requires CLOUD_TEST_*).
   --browser             Run only non-integration browser files.
@@ -581,7 +659,14 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
     process.exit(2);
   }
 
-  const suites = await discoverTestSuites(workspaceRoot, options);
+  let suites: TestSuite[];
+  try {
+    suites = await discoverTestSuites(workspaceRoot, options);
+  } catch (error) {
+    if (!(error instanceof UnmatchedFilterError)) throw error;
+    console.error(error.message);
+    process.exit(2);
+  }
   if (options.list) {
     for (const suite of suites) console.log(suite.name);
     return;
@@ -599,8 +684,13 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
     );
     if (notice) console.log(notice);
   }
-  // An empty browser run would pass while WebKit tested nothing, for example after the launcher moved.
-  if (options.browser && suites.length === 0) {
+  // Without any browser file the run would pass while WebKit tested nothing, for example after the launcher moved.
+  // A shard or --exclude may leave nothing of the files that exist.
+  if (
+    options.browser &&
+    suites.length === 0 &&
+    (await discoverTestSuites(workspaceRoot, { integration: false, browser: true })).length === 0
+  ) {
     console.error("--browser selected no test file that imports packages/ui/test/browser.");
     process.exit(2);
   }
@@ -654,7 +744,7 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
       }
     }
 
-    if (options.browser) {
+    if (options.browser && suites.length > 0) {
       console.log("\n=== browser warm-up ===");
       const warmup = await runTestCommand(
         { name: "browser warm-up", cwd: join(workspaceRoot, "packages", "ui"), command: ["bun", join("test", "browser-warmup.ts")] },

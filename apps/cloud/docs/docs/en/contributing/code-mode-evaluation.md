@@ -19,11 +19,12 @@ inspect/stop/export controls and the originating turn's authority.
 From the repository root:
 
 ```bash
-bun run test --filter src/chat-code/runner-code-host.test.ts
-bun run test --filter src/chat-code/view-route.test.ts
-bun run test --filter scripts/checks/retired-studio.test.ts
+bun run test --filter apps/cloud/services/assistant
+bun run test --filter scripts
 ```
 
+A run without `--integration` selects whole packages: Assistant holds the runner
+fixture and the native-view tests, and the root scripts hold the boundary guard.
 The runner fixture tests the generated SDK, exports, errors, approvals and signed
 chat routes. Native-view tests check file references and chat/Project access.
 The boundary guard rejects retired Studio imports and browser packaging.
