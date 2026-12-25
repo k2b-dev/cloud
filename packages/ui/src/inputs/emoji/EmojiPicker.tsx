@@ -15,6 +15,7 @@ import {
 } from "solid-js";
 import { Button } from "../../actions/Button";
 import { returnFocus, ringOnReturn } from "../../internal/focus-return";
+import { standAbovePopover } from "../../internal/open-layers";
 import { useLocale } from "../../intl/locale";
 import { useUiMessages } from "../../intl/messages";
 import {
@@ -670,7 +671,10 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
       previousExpanded = anchor.getAttribute("aria-expanded");
       anchor.setAttribute("aria-expanded", "true");
       setShown(anchor);
-      if (!surface.matches(":popover-open")) surface.showPopover();
+      if (!surface.matches(":popover-open")) {
+        surface.showPopover();
+        standAbovePopover(surface);
+      }
       place();
     });
   });

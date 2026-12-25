@@ -1,8 +1,9 @@
-import { createSignal, type JSX, onMount, Show } from "solid-js";
+import { createSignal, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import type { FileViewContent } from "../content/FileView";
 import type { FileViewFile } from "../content/file-view-preview";
 import type { LightboxRenderers } from "../content/lightbox-renderer-loader";
+import { standAbove } from "../internal/open-layers";
 import { Button } from "./button";
 import { Failed } from "./failed";
 import { useLightboxShellMessages } from "./lightbox-messages";
@@ -153,7 +154,13 @@ export const Lightbox = (props: LightboxProps): JSX.Element => {
         <dialog
           ref={(element) => {
             notice = element;
-            queueMicrotask(() => element.isConnected && !element.open && element.showModal());
+            let leave = () => {};
+            queueMicrotask(() => {
+              if (!element.isConnected || element.open) return;
+              element.showModal();
+              leave = standAbove(element, () => element.open);
+            });
+            onCleanup(() => leave());
           }}
           class="k2-lightbox-failed"
           onCancel={(event) => {

@@ -4,6 +4,7 @@ import { createEffect, For, Show } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { ButtonLink, IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
+import { standAbovePopover } from "../internal/open-layers";
 import { useUiMessages } from "../intl/messages";
 import { Avatar } from "../surfaces/Avatar";
 import type { CalendarEvent } from "./Calendar";
@@ -60,7 +61,10 @@ export const CalendarEventDetail = (props: {
       if (element.matches(":popover-open")) element.hidePopover();
       return;
     }
-    if (!element.matches(":popover-open")) element.showPopover();
+    if (!element.matches(":popover-open")) {
+      element.showPopover();
+      standAbovePopover(element);
+    }
     const sheet = window.matchMedia(PHONE).matches;
     element.toggleAttribute("data-sheet", sheet);
     queueMicrotask(() => {

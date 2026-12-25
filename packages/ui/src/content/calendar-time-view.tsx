@@ -2,6 +2,7 @@ import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { announce } from "../feedback/announce";
 import { cssColor } from "../internal/color";
+import { standAbovePopover } from "../internal/open-layers";
 import type { CalendarController, CalendarEvent, CalendarEventTimeChange, CalendarExternalDrag, CalendarLabels } from "./Calendar";
 import {
   addDayKeys,
@@ -1630,7 +1631,10 @@ export const TimeQuickCreate = (props: { view: TimeView }) => {
       return;
     }
     returnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    if (!element.matches(":popover-open")) element.showPopover();
+    if (!element.matches(":popover-open")) {
+      element.showPopover();
+      standAbovePopover(element);
+    }
     queueMicrotask(() => {
       if (view.quick() !== current || !element?.isConnected) return;
       placeCalendarPopover(current.anchor, element);

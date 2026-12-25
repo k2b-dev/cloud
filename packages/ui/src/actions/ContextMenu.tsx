@@ -2,6 +2,7 @@ import { createMemo, createSignal, createUniqueId, DEV, type JSX, onCleanup, onM
 import { Portal } from "solid-js/web";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { watchMenuGroups } from "../internal/menu-groups";
+import { standAbovePopover } from "../internal/open-layers";
 import { inheritUiScope } from "../internal/portal-scope";
 import { useUiMessages } from "../intl/messages";
 import { type DropdownItem, DropdownItems, type DropdownPosition, dropdownPosition } from "./Dropdown";
@@ -254,7 +255,9 @@ export function ContextMenuBase(
                 menu = element;
                 inheritUiScope(element, host);
                 queueMicrotask(() => {
-                  if (element.isConnected && typeof element.showPopover === "function") element.showPopover();
+                  if (!element.isConnected || typeof element.showPopover !== "function") return;
+                  element.showPopover();
+                  standAbovePopover(element);
                 });
               }}
               id={menuId}

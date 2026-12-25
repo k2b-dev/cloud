@@ -13,6 +13,7 @@ import {
 } from "solid-js";
 import { placeAtAnchor, SHEET_QUERY } from "../internal/anchor-placement";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 import { createScrollFade } from "../layout/scroll-fade";
 import { AnchorContext } from "./Tooltip";
 
@@ -176,7 +177,10 @@ function useHoverCard(
     setSheet(asSheet);
     // Without the popover API, as in test DOMs, the card stays in the flow instead of the top layer.
     try {
-      if (typeof surface.showPopover === "function") surface.showPopover();
+      if (typeof surface.showPopover === "function") {
+        surface.showPopover();
+        standAbovePopover(surface);
+      }
     } catch {
       return;
     }

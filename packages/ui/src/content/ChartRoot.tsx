@@ -456,7 +456,7 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
     }
   };
 
-  const handleKeyDown: JSX.EventHandlerUnion<HTMLDivElement, KeyboardEvent> = (event) => {
+  const handleKeyDown: JSX.EventHandler<HTMLDivElement, KeyboardEvent> = (event) => {
     if (inspection.key(event)) return;
     if (!draggable() || event.target !== containerRef) return;
     if (event.key === "+" || event.key === "=") {
@@ -665,6 +665,7 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
     >
       {/* CSS fits the server-rendered SVG to the caller's box. Only changes
           to chart data/options rebuild the SVG; resizing does not. */}
+      {/* biome-ignore lint/a11y/useKeyWithClickEvents: the chart hears its keys with `on:keydown`, which this rule does not know */}
       <div
         ref={containerRef}
         id={calendar() ? `${chartTooltipId}-scroll` : undefined}
@@ -688,7 +689,8 @@ export const renderChartRoot = (props: ChartProps, renderChartSvg: typeof import
         onFocusIn={inspection.focus}
         onFocusOut={closeChartTooltip}
         onWheel={handleWheel}
-        onKeyDown={handleKeyDown}
+        // on the element itself: Solid's own listener stands on the document, where a dialog around the chart has taken Escape already
+        on:keydown={handleKeyDown}
       >
         <Show when={topLegend()}>
           <div class="k2b-chart__legend" role="group" aria-label={chartMessages().chartLegend} tabIndex={0}>

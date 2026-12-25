@@ -60,6 +60,7 @@ export function ChartSnapshotView(props: {
   });
   onCleanup(inspection.close);
   return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: the chart hears its keys with `on:keydown`, which this rule does not know
     <div
       ref={container}
       class="k2b-chart"
@@ -77,7 +78,8 @@ export function ChartSnapshotView(props: {
       onPointerLeave={inspection.leave}
       onFocusIn={inspection.focus}
       onFocusOut={inspection.close}
-      onKeyDown={inspection.key}
+      // on the element itself: Solid's own listener stands on the document, where a dialog around the chart has taken Escape already
+      on:keydown={inspection.key}
     >
       <div
         class="k2b-chart__svg"

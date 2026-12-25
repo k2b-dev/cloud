@@ -17,6 +17,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { fileViewExtension, getFileViewPreviewKind, maxPreviewBytes } from "../content/file-view-preview";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbove } from "../internal/open-layers";
 import { createDelayedLoading } from "../surfaces/Skeleton";
 import { swipeDirection } from "./behavior/swipe";
 import { Button } from "./button";
@@ -301,12 +302,19 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
     point = undefined;
   };
   const zoomBy = (direction: 1 | -1) => zoomTo(direction > 0 ? zoom() * ZOOM_STEP : zoom() / ZOOM_STEP);
+  let leave = () => {};
+  /** Covers the page, above a dialog that is open below. */
+  const cover = () => {
+    dialog.showModal();
+    leave = standAbove(dialog, () => dialog.open);
+  };
   // The owner mounts and removes the Lightbox, so it learns at once and can open the next file right away. It fades in
   // like every large surface; it leaves without a fade, because a fade would keep the owner's state open meanwhile.
   const toggleSize = () => {
     const active = document.activeElement;
+    leave();
     dialog.close();
-    if (!expanded()) dialog.showModal();
+    if (!expanded()) cover();
     setExpanded(!expanded());
     if (active instanceof HTMLElement && dialog.contains(active)) active.focus({ preventScroll: true });
   };
@@ -315,6 +323,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       if (expanded()) toggleSize();
       return;
     }
+    leave();
     if (dialog.open) dialog.close();
     returnFocus(opener, openerRing);
     props.onClose();
@@ -516,7 +525,10 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
         paper.append(copy);
       }
     });
-    onCleanup(() => scope.abort());
+    onCleanup(() => {
+      scope.abort();
+      leave();
+    });
     setFull(views !== undefined && (fullSheet(document.body) || fullSheet(dialog)));
     // Only the mounted dialog can see a stylesheet scoped to a local .k2b-ui container.
     if (DEV)
@@ -533,7 +545,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       openerRing = ringOnReturn(opener);
       opener?.blur();
-      dialog.showModal();
+      cover();
       stage.focus({ preventScroll: true });
     }
     const size = new ResizeObserver(() => setWidth(dialog.clientWidth));

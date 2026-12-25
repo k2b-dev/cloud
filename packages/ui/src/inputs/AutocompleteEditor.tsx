@@ -2,6 +2,7 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onMount, Show, untrack } from "solid-js";
 import { isServer } from "solid-js/web";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
+import { standAbovePopover } from "../internal/open-layers";
 import { useUiMessages } from "../intl/messages";
 import {
   buildSuggestContext,
@@ -181,7 +182,10 @@ export function AutocompleteEditor(props: AutocompleteEditorProps): JSX.Element 
       dropdown.style.setProperty("top", `${rect.bottom + 4}px`, "important");
       dropdown.style.setProperty("bottom", "auto", "important");
     }
-    if (!dropdown.matches(":popover-open")) dropdown.showPopover();
+    if (!dropdown.matches(":popover-open")) {
+      dropdown.showPopover();
+      standAbovePopover(dropdown);
+    }
     // The list sizes to its suggestions in CSS; measured once shown, it is
     // clamped into the viewport before the next paint.
     const width = dropdown.getBoundingClientRect().width;

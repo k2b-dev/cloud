@@ -1,4 +1,5 @@
 import { createContext, createEffect, createUniqueId, type JSX, onCleanup, onMount, splitProps, useContext } from "solid-js";
+import { standAbovePopover } from "../internal/open-layers";
 import { positionTooltipSurface, type TooltipPlacement } from "./tooltip-position";
 
 export type TooltipProps = {
@@ -86,6 +87,7 @@ function TooltipSurface(props: TooltipProps): JSX.Element {
       if (props.disabled || !surface?.isConnected || !target) return;
       try {
         surface.showPopover();
+        standAbovePopover(surface);
       } catch {
         return;
       }
