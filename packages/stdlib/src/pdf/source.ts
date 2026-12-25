@@ -91,6 +91,8 @@ export const MAX_DECODED = 128 * 1024 * 1024;
 /** Rows of all cross-reference tables of a file, and list items that one call looks at. A small file can repeat both. */
 const MAX_ROWS = 10_000_000;
 const MAX_STEPS = 20_000_000;
+/** Letters and values that a result may have on top of twice the size of its file. Links can share one long text. */
+const MAX_GROWTH = 32 * 1024 * 1024;
 const PIECE = 256 * 1024;
 const SLASH = 47;
 const isSpace = (byte: number | undefined) => byte === 0 || byte === 9 || byte === 10 || byte === 12 || byte === 13 || byte === 32;
@@ -114,7 +116,7 @@ const KEYWORDS = new Map<string, PDFObject>([
   ["false", PDFBool.False],
   ["null", PDFNull],
 ]);
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const END = "endobj";
 /**
  * A number, a reference or a keyword. The library stops at the first character that does not fit and goes on from there,
@@ -459,6 +461,9 @@ export class Source {
   /** Objects that belong to the frame of the document, with their kind. Older states of the file count as well. */
   readonly frame = new Map<PDFRef, PDFName>();
   private steps = 0;
+  private growth = 0;
+  /** Bytes of the file and of what it unpacked to so far. */
+  private readonly size: () => number;
   /** The position of the file in the call, for errors that show up while several files are at work. */
   document?: number;
 
@@ -469,7 +474,9 @@ export class Source {
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
     unpack: (stream: PDFRawStream) => Uint8Array;
+    size: () => number;
   }) {
+    this.size = parts.size;
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
@@ -546,10 +553,19 @@ export class Source {
     /** Numbers of all objects that stand in the file, whether a table lists them or not. */
     const findWritten = () => {
       const numbers = new Set<number>();
-      const [step, overlap] = [1024 * 1024, 64];
-      for (let at = 0; at < bytes.length; at += step)
-        for (const match of text(at - overlap, at + step).matchAll(/(\d+)[\s\0]+\d+[\s\0]+obj(?![^\s\0()<>[\]{}/%])/g))
-          numbers.add(Number(match[1]));
+      const back = (at: number, fits: (byte: number | undefined) => boolean) => {
+        while (at > 0 && fits(bytes[at - 1])) at--;
+        return at;
+      };
+      // From each `obj` back to its two numbers. So no part of the file is read more than twice, whatever it holds.
+      for (let at = bytes.indexOf(111); at >= 0; at = bytes.indexOf(111, at + 1)) {
+        if (bytes[at + 1] !== 98 || bytes[at + 2] !== 106 || REGULAR[bytes[at + 3] ?? 0] === 1) continue;
+        const generation = back(at, isSpace);
+        const middle = back(generation, isDigit);
+        const end = back(middle, isSpace);
+        const start = back(end, isDigit);
+        if (generation < at && middle < generation && end < middle && start < end) numbers.add(Number(text(start, end)));
+      }
       return numbers;
     };
     const lookup = (ref: PDFRef): PDFObject | undefined => {
@@ -741,7 +757,8 @@ export class Source {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const parts = { trailer, packed, lookup, refs, unpack, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const size = () => bytes.length + unpackedSize;
+    const parts = { trailer, packed, lookup, refs, size, unpack, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but it also unpacks everything it finds, however large. It gets a copy in which the packed
@@ -815,11 +832,19 @@ export class Source {
   /** Counts again for the result. Reading the file and writing the result may take that many steps each. */
   begin() {
     this.steps = 0;
+    this.growth = 0;
   }
   /** Many pages can share one long list. Without a limit, a small file would then keep the thread busy for hours. */
   spend(steps: number) {
     this.steps += steps;
     if (this.steps > MAX_STEPS) throw new Refusal("TOO_LARGE", "The file repeats its parts too often.", this.document);
+  }
+
+  /** Counts what goes into the result. A small file can have thousands of links that all get the same long text. */
+  grow(size: number) {
+    this.growth += size;
+    if (this.growth > MAX_GROWTH + 2 * this.size())
+      throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.", this.document);
   }
 
   damaged(message: string) {
@@ -855,8 +880,19 @@ export class Source {
     return found.asArray();
   }
   text(value: PDFObject | undefined): string | undefined {
+    const found = this.letters(value);
+    return found && textOf(found);
+  }
+  /** The text as it stands in the file, for those that are no text for people. */
+  bytes(value: PDFObject | undefined): Uint8Array | undefined {
+    return this.letters(value)?.asBytes();
+  }
+  private letters(value: PDFObject | undefined) {
     const found = this.get(value);
-    return isText(found) ? textOf(found) : undefined;
+    if (!isText(found)) return undefined;
+    // Many entries can refer to one long text.
+    this.spend(found.asString().length >> 3);
+    return found;
   }
   number(value: PDFObject | undefined): number | undefined {
     const found = this.get(value);

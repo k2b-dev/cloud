@@ -1,5 +1,5 @@
 import { PDFArray, PDFDict, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
-import { eachPart, isText, name, type Pace, type Source, type SourcePage, textOf } from "./source";
+import { eachPart, name, type Pace, type Source, type SourcePage } from "./source";
 
 const EF = name("EF");
 const RF = name("RF");
@@ -44,7 +44,7 @@ export const listedFiles = (source: Source): Names => {
     if (dict?.has(EF)) files.set(dict, fileName(source, dict) ?? fallback);
   };
   const names = source.dict(source.catalog.get(name("Names")));
-  for (const [key, value] of source.tree(names?.get(name("EmbeddedFiles")), "Names")) add(value, isText(key) ? textOf(key) : "");
+  for (const [key, value] of source.tree(names?.get(name("EmbeddedFiles")), "Names")) add(value, source.text(key) ?? "");
   for (const value of source.array(source.catalog.get(name("AF")))) add(value);
   return files;
 };

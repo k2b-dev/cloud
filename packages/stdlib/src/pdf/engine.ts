@@ -16,7 +16,17 @@ import { altered, Copier } from "./copy";
 import { countsForAll, decisionOf, entriesOf, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
-import { listFields, nameFiles, writeBookmarks, writeForms, writeLabels, writeLayers, writeNames } from "./parts";
+import {
+  hasFields,
+  hasOpenComments,
+  listFields,
+  nameFiles,
+  writeBookmarks,
+  writeForm,
+  writeLabels,
+  writeLayers,
+  writeNames,
+} from "./parts";
 import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
@@ -180,16 +190,28 @@ const fileId = (source: Source, picks: readonly Pick[], objects: number, context
 };
 
 /**
- * Writes a new file with the picked pages. The first file is the base: its settings, metadata and scripts stay. Of the
- * other files come pages, fields, attached files, bookmarks, named places, layers and page numbers.
+ * Writes a new file with the picked pages. The first file is the base: its settings, metadata, scripts and form stay. Of
+ * the other files come pages, attached files, bookmarks, named places, layers and page numbers.
  */
 export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limits: Limits, drawing?: Drawing): Promise<PdfFile> =>
   step(opened.length === 1 ? 0 : undefined, () => build(opened, picks, limits, drawing));
+
+/** Only the first file can have fields. Those of another file would share names, fonts and settings with them. */
+const checkForms = async (opened: readonly Opened[], pace: Pace) => {
+  const has = (document: number) => step(document, () => hasFields(opened[document]!.source, opened[document]!.pages, pace));
+  const found: number[] = [];
+  for (let document = 1; document < opened.length; document++) if (await has(document)) found.push(document);
+  if (found.length === 0) return;
+  if (await has(0)) found.unshift(0);
+  if (found.length > 1) throw new Refusal("SEVERAL_FORMS", "Only one of the files can have form fields.", found[1]);
+  throw new Refusal("FORM_NOT_FIRST", "This file has form fields, so it must be the first one.", found[0]);
+};
 
 const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits, drawing?: Drawing): Promise<PdfFile> => {
   const pace = new Pace(limits.signal);
   await pace.pause();
   for (const { source } of opened) source.begin();
+  await checkForms(opened, pace);
   const out = PDFContext.create();
   const notices: PdfNotice[] = [];
   const notify = (notice: PdfNotice) => notices.push(notice);
@@ -216,19 +238,17 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       await step(document, async () => {
         const copier = new Copier(source, out, pages, kept[document]!, refs, placeOf, files);
         copier.frame = await frameOf(source, pages, document > 0, pace);
-        copier.dropTags = document > 0;
-        copier.resolveNames = document > 0;
+        copier.appended = document > 0;
         copier.shared = several;
-        copier.dropThreads = document > 0;
         return copier;
       }),
     );
   const first = copiers[0]!;
 
   const { catalog, set } = await step(undefined, async () => {
-    // Files and forms come first: they decide what gets another name.
+    // Attached files come first, because links name them by the keys that they get here.
     await nameFiles(copiers, pace);
-    const form = await writeForms(copiers, out, notify, pace);
+    const form = await writeForm(first, out, notify, pace);
     const tagTree = base.dict(base.catalog.get(name("StructTreeRoot")));
     const tags = tagTree && first.dictionary(tagTree);
     // The rest of what is for each file follows below.
@@ -372,20 +392,24 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       if (document > 0 && (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0) dropped("Metadata");
       for (const [entry, value] of entries[document]!) {
         const decision = decisionOf(entry, several);
-        // `writeForms` reports the first, and the notice about the tags of a file says the second.
-        if (decision === "each" || entry === "AcroForm.NeedAppearances" || (entry === "MarkInfo" && document > 0)) continue;
-        if (decision === "gone" || (document > 0 && !sameValue(value, entries[0]!.get(entry)))) dropped(entry);
+        // The notice about the tags of a file speaks for this as well.
+        if (decision === "each" || (entry === "MarkInfo" && document > 0)) continue;
+        if (decision === "gone" || (document > 0 && !sameValue(entry, value, entries[0]!.get(entry)))) dropped(entry);
         else if (
           document === 0 &&
           decision === "all" &&
-          entries.slice(1).some((other) => !sameValue(value, other.get(entry))) &&
+          entries.slice(1).some((other) => !sameValue(entry, value, other.get(entry))) &&
           countsForAll(source, entry, value)
         )
           copier.widened.add(entry);
       }
       for (const entry of copier.widened) notify({ code: "document_entry_shared", document, entry });
     });
-  await step(undefined, () => {
+  await step(undefined, async () => {
+    const forms = opened.map(({ source }) => source.catalog.has(name("AcroForm")));
+    for (const [document, { source, pages }] of opened.entries())
+      if (document > 0 && (forms[0] || forms[document]) && (await hasOpenComments(source, pages, pace)))
+        notify({ code: "comment_look_changed", document });
     const order = picks.filter((pick) => pick.document === 0).map((pick) => pick.index);
     if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
       notify({ code: "reading_order_unchanged", document: 0 });
