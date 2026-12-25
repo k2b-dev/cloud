@@ -60,7 +60,7 @@ const withPanel = async (run: (page: Page) => Promise<void>, phone = false) => {
 /** The panel is there with what was typed, though nobody reaches it under a dialog. */
 const kept = async (page: Page) => {
   await settled(page);
-  expect(await panel(page).isVisible()).toBe(true);
+  await panel(page).waitFor({ state: "visible" });
   expect(await panel(page).locator("input").inputValue()).toBe("Pallets");
 };
 const panelGone = async (page: Page) => {
