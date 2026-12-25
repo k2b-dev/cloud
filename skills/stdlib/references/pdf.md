@@ -54,7 +54,9 @@ The first file of `append` keeps its title, settings, scripts and tags. Fields, 
 files, bookmarks, links, layers and page labels come from all files.
 
 `extractPages` and `split` keep only what the remaining pages use. Title, metadata, scripts
-and attached files of the whole document stay. Entries that the PDF standard does not know are
+stay, and so do attached files that no page shows. A file that a page or a comment shows goes with its
+last page, even if the document lists it too. `links_removed` counts all actions that lost their target,
+not only jumps to a page. Entries that the PDF standard does not know are
 dropped from the pages and the document, with `document_entry_removed`. With `unused_content_kept` a damaged page kept
 everything that its file offers, so the result may hold content of the other pages. Tell the
 person before they pass the file on.

@@ -147,3 +147,18 @@ export const checkFrame = async (
   for (const [ref] of out.enumerateIndirectObjects()) if (!reached.has(ref)) out.delete(ref);
   return dicts;
 };
+
+/** False when the finished result has the content of an attached file that no description in it names. */
+export const hasOnlyShownFiles = (out: PDFContext, dicts: ReadonlySet<PDFDict>): boolean => {
+  const shown = new Set<PDFObject>();
+  const add = (value: PDFObject | undefined, depth = 0) => {
+    if (value) shown.add(value);
+    const found = value instanceof PDFRef ? out.lookup(value) : value;
+    const inside = found instanceof PDFDict ? found.values() : found instanceof PDFArray ? found.asArray() : [];
+    if (depth < 3) for (const item of inside) add(item, depth + 1);
+  };
+  for (const dict of dicts) if (dict.has(name("EF"))) for (const key of ["EF", "RF"]) add(dict.get(name(key)));
+  return out
+    .enumerateIndirectObjects()
+    .every(([ref, value]) => !(value instanceof PDFRawStream) || value.dict.get(TYPE) !== name("EmbeddedFile") || shown.has(ref));
+};

@@ -108,8 +108,22 @@ const renamer = (notices: readonly PdfNotice[], document: number) => {
   };
 };
 
+/**
+ * The attached files that must be in the result. The document may list a file that a comment shows, and such a file goes
+ * with its page. A notice then names it, but another file with the same name may still be there.
+ */
+export const remainingFiles = (files: readonly string[], notices: readonly PdfNotice[], found: readonly string[]) => {
+  const named = notices.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : []));
+  const left = [...found];
+  return files.filter((file) => {
+    const at = left.indexOf(file);
+    if (at >= 0) left.splice(at, 1);
+    return at >= 0 || !named.some((name) => file === name || file.startsWith(`${name}: `));
+  });
+};
+
 /** What a reader must find in the result, worked out from what it finds in the files that went in. */
-export const expected = ({ sources, picks }: Change, notices: readonly PdfNotice[]): ReadPdf => {
+export const expected = ({ sources, picks }: Change, notices: readonly PdfNotice[], found: ReadPdf): ReadPdf => {
   const positions = new Map<string, number>();
   for (const [position, [file, page]] of picks.entries())
     if (!positions.has(`${file}:${page}`)) positions.set(`${file}:${page}`, position + 1);
@@ -157,7 +171,7 @@ export const expected = ({ sources, picks }: Change, notices: readonly PdfNotice
   }
   return withoutIds({
     pages,
-    attachments: sources.flatMap((source) => source.attachments).sort(),
+    attachments: remainingFiles(sources.flatMap((source) => source.attachments).sort(), notices, found.attachments),
     bookmarks,
     labels: sources.some((source) => source.labels)
       ? picks.map(([file, index]) => sources[file]!.labels?.[index] ?? String(index + 1))

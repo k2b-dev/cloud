@@ -400,6 +400,19 @@ export const eachPart = (value: PDFObject | undefined, visit: (part: PDFDict | P
   }
 };
 
+/**
+ * Reads something from a file once. Every part of a split needs it, so a part must not cost as much as the whole file.
+ * The further arguments are the same for every call with one file.
+ */
+export const perSource = <Rest extends unknown[], T>(read: (source: Source, ...rest: Rest) => T) => {
+  const known = new WeakMap<Source, { value: T }>();
+  return (source: Source, ...rest: Rest): T => {
+    const entry = known.get(source) ?? { value: read(source, ...rest) };
+    known.set(source, entry);
+    return entry.value;
+  };
+};
+
 export type SourcePage = {
   ref: PDFRef;
   dict: PDFDict;
@@ -430,6 +443,9 @@ export class Source {
   private readonly unpack: Unpack;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
+  /** The content of attached files, also of those that nothing describes. */
+  readonly embedded = new Set<PDFRef>();
+  private readonly trees = new Map<PDFDict, readonly [key: PDFObject, value: PDFObject][]>();
   /** Objects that belong to the frame of the document, with their kind. Older states of the file count as well. */
   readonly frame = new Map<PDFRef, PDFName>();
   private readonly contents = new Map<PDFDict, Content | undefined>();
@@ -784,6 +800,7 @@ export class Source {
         if (part instanceof PDFDict && part.has(EF)) carries = true;
       });
       if (carries) this.carriers.push(ref);
+      if (value instanceof PDFRawStream && this.peekValue(value.dict.get(TYPE)) === name("EmbeddedFile")) this.embedded.add(ref);
       if (pace.due) await pace.pause();
     }
     // Readers also show a page that does not say what it is.
@@ -934,7 +951,10 @@ export class Source {
   }
 
   /** All pairs of a name tree or number tree, in their order. */
-  tree(value: PDFObject | undefined, list: "Names" | "Nums"): [key: PDFObject, value: PDFObject][] {
+  tree(value: PDFObject | undefined, list: "Names" | "Nums"): readonly [key: PDFObject, value: PDFObject][] {
+    const top = this.node(value);
+    const known = top && this.trees.get(top);
+    if (known) return known;
     const pairs: [PDFObject, PDFObject][] = [];
     const visited = new Set<PDFDict>();
     const walk = (node: PDFObject | undefined) => {
@@ -954,6 +974,7 @@ export class Source {
       for (const kid of kids) walk(kid);
     };
     walk(value);
+    if (top) this.trees.set(top, pairs);
     return pairs;
   }
 }

@@ -71,8 +71,10 @@ valid. `inspect` also does not read bookmarks, layers, page numbers and what the
 draw, so a damaged file can pass here and end with `DAMAGED` in another function.
 
 `attachments` also lists files that belong to a comment, a picture or a tag. A file that
-several pages use appears once for each `page`. A file without `page` belongs to the
-document, or the file does not tell the page.
+several pages use appears once for each `page`. It has a `page` also if the document lists
+it again, as PDF/A-3 files do. A file without `page` belongs to the document, or the PDF does
+not tell the page. Pages can share one list of pictures. A file on such a picture then appears
+for each of these pages, even if only one of them draws it.
 
 ## Find out what was not kept
 
@@ -85,11 +87,11 @@ An empty list means that nothing in the table below was lost.
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
 | `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name. Scripts still use the old one. |
 | `form_fields_removed` | `fields` | These fields were only on pages that are not in the result. |
-| `attachments_removed` | `files` | These files belonged to something that is not in the result: a page, a comment, a picture or a tag. |
+| `attachments_removed` | `files` | These files belonged to something that is not in the result: a page, a comment, a picture or a tag. They are gone even if the document lists them too. |
 | `layers_removed` | `layers` | Only pages that are not in the result use these layers. |
 | `unused_content_kept` | | The content of a page is damaged or over a limit, so nobody can tell which pictures and fonts it needs. The page keeps all that its file offers. The result may hold content of pages that you left out. |
-| `bookmarks_removed` | `count` | The page of these bookmarks is not in the result. |
-| `links_removed` | `count` | The page of these links is not in the result. |
+| `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
+| `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page, a comment, a video or a field. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
@@ -106,6 +108,8 @@ fields with their values, attached files, bookmarks, links, layers and page labe
 from all files.
 
 - Files that belong to the document stay in every result, also in every part of a split.
+- A file that something on a page shows belongs to that page, even if the document lists it
+  too. It stays as long as one of its pages does.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - A field with several places keeps the places on the remaining pages.
 - Comments go with their page.
@@ -122,8 +126,10 @@ What describes the whole document stays, even if it was made from a page that is
 
 - The title, the author and other metadata. A program may have put a small picture of the
   first page there.
-- Scripts and the settings of the document.
-- Attached files and tags that name no page.
+- The settings of the document.
+- Attached files that no page shows, and tags that name no page.
+- Scripts, also one that names a field or a comment of a page that is gone. The functions do
+  not read scripts.
 - An entry of a shared list that a remaining page names but does not draw.
 - An entry that the standard does not know, on something that stays, such as a picture or a
   comment.
@@ -179,7 +185,8 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Size of all parts of a `split` | 4 × `maxBytes` | `maxBytes` |
 | Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
 | Unpacked page content of one file, read only when you leave out pages | 512 MiB, and 128 MiB for one part | Fixed. Pages over the limit give the notice `unused_content_kept`. |
-| Levels of form fields below each other | 1000 | Fixed. A deeper form is `DAMAGED`. |
+| Names of lost fields, files and layers in all parts of a `split` | 100 million | Fixed. More are `TOO_LARGE`. |
+| Levels of form fields or of layer groups below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
 ```ts
 await pdf.append(files, { maxBytes: 20 * 1024 * 1024, maxPages: 200, signal: controller.signal });
@@ -202,6 +209,15 @@ at the next pause. One step blocks its thread for this long:
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
 slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
 because the time grows with the number of objects in a file.
+
+`split` reads the document once and then only what each part needs. On the same server, these
+files were split into single pages:
+
+| Input | 125 pages | 250 pages | 500 pages |
+|---|---|---|---|
+| Text only | 0.3 s | 0.5 s | 0.9 s |
+| 60 tags on every page | 0.7 s | 0.8 s | 1.6 s |
+| 60 form fields on every page | 0.7 s | 1.1 s | 2.2 s |
 
 A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
 objects blocked for up to 8 seconds and used several GB of memory. For files from strangers, set
@@ -256,7 +272,11 @@ One file carries a mark in everything that belongs to a page. The test takes out
 and searches the unpacked result for the marks of the others. A second copy of this file
 refers to the old document from many places that a result can keep. Another test makes long lists
 of nine kinds in two sizes. The time may only grow with the size, and an `AbortSignal` must
-stop the work in between.
+stop the work in between. Seven kinds of long documents, for example with tags or fields on every page, are
+split into single pages in two sizes. There, too, the time may only grow with the size.
+
+One test puts each kind of action that can name a page, or something on it, into every place
+where an action can stand. When its target is left out, the result must report it.
 
 `bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:

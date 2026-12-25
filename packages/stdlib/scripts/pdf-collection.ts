@@ -18,7 +18,7 @@ import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
 import { type PdfNotice, pdf } from "../src/pdf";
 import { invoice, large, readable, type Sample } from "../test/pdf/collection";
-import { type Change, changes, expected } from "../test/pdf/compare";
+import { type Change, changes, expected, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
 import sourceList from "./pdf-collection-sources.json";
@@ -74,7 +74,7 @@ const partner = invoice("companion", "<companion/>");
 const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[], seen: PopplerPdf[] | undefined, row: Row) => {
   const problems: string[] = [];
   const got = withoutIds(await readPdfjs(bytes));
-  const want = expected(change, notices);
+  const want = expected(change, notices, got);
   const compare = (label: string, a: unknown, b: unknown) => {
     if (!isDeepStrictEqual(a, b))
       problems.push(`pdf.js: ${label}: ${JSON.stringify(a)?.slice(0, 300)} became ${JSON.stringify(b)?.slice(0, 300)}`);
@@ -97,13 +97,14 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
     ...read.attachments.map((entry) => entry.replace(/: \w+$/, "")),
     ...pages.flatMap((index) => read.pages[index]!.annotations.flatMap(({ file }) => (file === undefined ? [] : [file]))),
   ];
-  const files = change.sources.flatMap((source, document) =>
+  const all = change.sources.flatMap((source, document) =>
     attached(
       source,
       change.picks.filter(([file]) => file === document).map(([, index]) => index),
     ),
   );
-  if (!isDeepStrictEqual(drawn.attachments, files.sort())) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
+  const files = remainingFiles(all.sort(), notices, drawn.attachments);
+  if (!isDeepStrictEqual(drawn.attachments, files)) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
   const named = new Set(notices.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : [])));
   for (const file of new Set(seen.flatMap((source) => source.attachments)))
     if (!drawn.attachments.includes(file) && !named.has(file)) problems.push(`${file} is gone without a notice`);

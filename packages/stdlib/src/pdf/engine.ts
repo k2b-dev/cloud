@@ -14,8 +14,8 @@ import {
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
-import { type Files, findFiles, listedFiles } from "./files";
-import { checkFrame, frameOf } from "./frame";
+import { type Files, findFiles, listedFiles, reachedFrom } from "./files";
+import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import {
   annotationsOf,
   isAnnotation,
@@ -27,10 +27,10 @@ import {
   writeLabels,
   writeLayers,
   writeNames,
-  writeTags,
 } from "./parts";
 import { Resources } from "./resources";
-import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
+import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
+import { writeTags } from "./tags";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -150,6 +150,22 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
   });
 };
 
+const frames = perSource((_: Source) => new Map<string, Copier["frame"]>());
+/** Comments and fields on all pages, and the videos among them by title. */
+const onPages = perSource((source: Source, pages: readonly SourcePage[]) => {
+  const places = new Set(annotationsOf(source, pages).filter((value) => isAnnotation(source, value)));
+  const videos = new Map<string, PDFObject[]>();
+  for (const value of places) {
+    const dict = source.dict(value);
+    const title = source.get(dict?.get(name("Subtype"))) === name("Movie") ? source.text(dict?.get(name("T"))) : undefined;
+    if (title === undefined) continue;
+    const list = videos.get(title);
+    if (list) list.push(value);
+    else videos.set(title, [value]);
+  }
+  return { places, videos };
+});
+
 /** What `writeCatalog` builds itself or reports in another way. */
 const HANDLED = [
   "Type",
@@ -232,18 +248,23 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     return ref;
   };
   const copiers: Copier[] = [];
-  for (const [document, { source, pages }] of opened.entries())
+  for (const [document, { source, pages, files }] of opened.entries())
     copiers.push(
       await step(document, async () => {
-        const copier = new Copier(source, out, pages, kept[document]!, refs, placeOf);
+        const copier = new Copier(source, out, pages, kept[document]!, refs, placeOf, files);
         const partial = document > 0 || incomplete;
         const dropNames = (key: string) => document > 0 || (incomplete ? key !== "JavaScript" : key === "Dests" || key === "EmbeddedFiles");
-        copier.frame = await frameOf(source, pages, { partial, dropTags: document > 0, dropNames }, pace);
+        const known = frames(source);
+        const kind = `${document > 0} ${incomplete}`;
+        copier.frame = known.get(kind) ?? (await frameOf(source, pages, { partial, dropTags: document > 0, dropNames }, pace));
+        known.set(kind, copier.frame);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
         copier.shared = opened.length > 1;
         copier.dropThreads = partial;
-        copier.annotations = annotationsOf(source, pages);
+        const { places, videos } = onPages(source, pages);
+        copier.onPages = places;
+        copier.lostVideo = (title) => videos.get(title)?.every((video) => copier.isGone(video)) === true;
         // What lies on a page goes with it, unless it lies on a page of the result as well.
         // A field stays with all levels above it, even if one of them is also a place on a page that is left out.
         const inside = new Set(
@@ -266,10 +287,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
               ),
             );
         }
-        for (const value of copier.annotations) {
-          if (pace.due) await pace.pause();
-          if (!copier.shown.has(value) && isAnnotation(source, value)) copier.removed.add(value);
-        }
         if (document === 0 && incomplete) {
           copier.resources = new Resources(copier, out);
           await copier.resources.form(copier.shown, [...inside], pages, pace);
@@ -279,7 +296,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     );
   const first = copiers[0]!;
 
-  const catalog = await step(undefined, async () => {
+  const { catalog, set } = await step(undefined, async () => {
     // Files, forms and tags come first: they decide what gets another name and which further objects stay out.
     await nameFiles(copiers, pace);
     const form = await writeForms(copiers, out, notify, pace);
@@ -303,15 +320,11 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     }
     const start = base.catalog.get(name("OpenAction"));
     if (start) {
-      const place = base.get(start) instanceof PDFArray ? first.place(start) : first.isLostJump(start) ? undefined : start;
+      const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start);
       if (place) set("OpenAction", first.copy(place));
-      else first.lostLinks++;
+      else if (base.get(start) instanceof PDFArray) first.lostLinks++;
     }
     set("Outlines", await writeBookmarks(copiers, out, notify, pace, () => placeOf("Outlines")));
-    const { names, places, files } = await writeNames(copiers, out, notify, pace);
-    set("Names", names);
-    set("Dests", places);
-    set("AF", files);
     set(
       "PageLabels",
       writeLabels(
@@ -321,7 +334,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     );
     const threads = base.catalog.get(name("Threads"));
     if (threads && !incomplete) set("Threads", first.copy(threads));
-    return catalog;
+    return { catalog, set };
   });
 
   const tree = out.nextRef();
@@ -390,24 +403,37 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     for (const [document, copier] of copiers.entries()) await step(document, () => copier.drain(pace));
   };
   await drain();
+  // A list of the document may name a file of a picture that the pages share but only one draws. Now it is clear which.
+  if (first.resources && opened[0]!.files.pages.size > 0) first.placed = await reachedFrom(out, refs, parts.get("StructTreeRoot"), pace);
+  await step(undefined, async () => {
+    const { names, places, files } = await writeNames(copiers, out, notify, pace);
+    set("Names", names);
+    set("Dests", places);
+    set("AF", files);
+  });
   const layers = await step(undefined, () => writeLayers(copiers, out, notify, pace));
   if (layers) {
     out.assign(placeOf("OCProperties"), layers);
     catalog.set(name("OCProperties"), placeOf("OCProperties"));
   }
   await drain();
+  for (const copier of copiers) copier.dropLostFiles();
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
   const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
+  // The copy leaves such files out. This looks at the result itself, in case one found another way.
+  const seen = copiers.flatMap((copier) =>
+    [...copier.files].filter(([copy]) => written.has(copy)).map(([, file]) => copier.isLostFile(file)),
+  );
+  if (seen.includes(true) || !hasOnlyShownFiles(out, written)) throw new Refusal("DAMAGED", "The file hides an attached file.");
 
   for (const [document, { source }] of opened.entries())
     await step(document, () => {
       const copier = copiers[document]!;
       if (copier.lostLinks > 0) notify({ code: "links_removed", document, count: copier.lostLinks });
       const { files } = opened[document]!;
-      const all = new Map([files.document, ...files.pages.values()].flatMap((list) => [...list]));
       const kept = new Set([...copier.files].flatMap(([copy, file]) => (written.has(copy) ? [file] : [])));
-      const lost = [...all].filter(([file]) => !kept.has(file)).map(([, name]) => name);
+      const lost = [...[...files.all].flatMap(([file, name]) => (kept.has(file) ? [] : [name])), ...copier.strayFiles];
       if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
       if (copier.resources?.unread) notify({ code: "unused_content_kept", document });
       const said = new Set<string>();

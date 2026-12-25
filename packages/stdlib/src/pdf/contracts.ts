@@ -50,7 +50,7 @@ export type PdfNotice = { document: number } & (
       renamedTo: string;
     }
   | /** These fields were only on pages that are not in the result. */ { code: "form_fields_removed"; fields: string[] }
-  | /** Files that belonged to something that is not in the result: a page, a comment, a picture or a tag. */ {
+  | /** Files that belonged to something that is not in the result: a page, a comment, a picture or a tag. The document may have listed them too. */ {
       code: "attachments_removed";
       files: string[];
     }
@@ -60,8 +60,11 @@ export type PdfNotice = { document: number } & (
    * pictures of pages that are not in the result.
    */ { code: "unused_content_kept" }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
-  | /** Bookmarks whose page is not in the result. */ { code: "bookmarks_removed"; count: number }
-  | /** Links and actions whose page is not in the result. */ { code: "links_removed"; count: number }
+  | /** Bookmarks whose page or other target is not in the result. */ { code: "bookmarks_removed"; count: number }
+  | /** Links and actions that lost what they name: a page, a comment, a video or a field, for example. */ {
+      code: "links_removed";
+      count: number;
+    }
   | /** Named places that another file already uses, or whose page is not in the result. */ { code: "destinations_removed"; count: number }
   | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
   | /** Screen readers still follow the order before the pages moved. */ { code: "reading_order_unchanged" }
@@ -94,7 +97,7 @@ export type PdfPageInfo = {
 export type PdfFieldInfo = { name: string; kind: "text" | "button" | "choice" | "signature" | "other" };
 export type PdfAttachmentInfo = {
   name: string;
-  /** The page that carries the attachment. Missing when it belongs to the whole file. */
+  /** The page that shows the attachment, also when the document lists it as well. Missing when no page shows it. */
   page?: number;
 };
 export type PdfInfo =

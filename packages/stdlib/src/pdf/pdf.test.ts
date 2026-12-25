@@ -2,6 +2,8 @@ import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
 import { invoice as invoiceInput } from "../../examples/einvoice";
 import {
+  ACTION_PLACES,
+  ACTIONS,
   bomb,
   brokenTrailers,
   damaged,
@@ -9,12 +11,15 @@ import {
   LONG_LISTS,
   large,
   longList,
+  MANY_PAGES,
   manyLinks,
+  manyPages,
   markOf,
   PASSWORD,
   protectedFiles,
   readable,
   repeating,
+  withAction,
   withValue,
 } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
@@ -66,9 +71,10 @@ describe("every function on every file of the collection", async () => {
             Catalog: 1,
             Page: change.picks.length,
           });
-          expect({ change: change.name, ...withoutIds(await readPdfjs(bytes)) }).toEqual({
+          const read = withoutIds(await readPdfjs(bytes));
+          expect({ change: change.name, ...read }).toEqual({
             change: change.name,
-            ...expected(change, notices),
+            ...expected(change, notices, read),
           });
         }
         expect(file(name)).toEqual(before);
@@ -267,6 +273,28 @@ describe("what the result cannot keep", () => {
       { code: "destinations_removed", document: 0, count: 2 },
     ]);
   });
+  test("a page that does not say what it is", async () => {
+    const draft = new RawPdf();
+    const [catalog, tree, outlines] = [draft.reserve(), draft.reserve(), draft.reserve()];
+    const one = draft.reserve();
+    const two = draft.add(`<< /Parent ${tree} 0 R >>`);
+    const link = `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest [${two} 0 R /Fit] >>`;
+    draft.set(one, `<< /Type /Page /Parent ${tree} 0 R /Annots [${link}] >>`);
+    const item = draft.add(`<< /Title (two) /Parent ${outlines} 0 R /Dest (two) >>`);
+    draft.set(outlines, `<< /Type /Outlines /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
+    draft.set(tree, `<< /Type /Pages /Count 2 /Kids [${one} 0 R ${two} 0 R] /MediaBox [0 0 99 99] >>`);
+    draft.set(
+      catalog,
+      `<< /Type /Catalog /Pages ${tree} 0 R /Outlines ${outlines} 0 R /Names << /Dests << /Names [(two) [${two} 0 R /Fit]] >> >> >>`,
+    );
+    const bytes = draft.build(catalog);
+    expect(await notices(pdf.extractPages(bytes, [1]))).toEqual([
+      { code: "bookmarks_removed", document: 0, count: 1 },
+      { code: "destinations_removed", document: 0, count: 1 },
+      { code: "links_removed", document: 0, count: 1 },
+    ]);
+    expect(await notices(pdf.extractPages(bytes, [2]))).toEqual([]);
+  });
   test("files attached to a page that is left out", async () => {
     expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([
       { code: "attachments_removed", document: 0, files: ["memo.txt"] },
@@ -282,6 +310,81 @@ describe("what the result cannot keep", () => {
         { name: "alone.txt", page: 3 },
       ],
     });
+  });
+  test("a file that a comment shows belongs to its page, although the document lists it", async () => {
+    const listed = file("page-files-listed");
+    const marks = [1, 2, 3].map((page) => `${markOf(page)}.txt`);
+    expect(data(await pdf.inspect(listed))).toMatchObject({
+      attachments: [
+        { name: "document.txt" },
+        { name: marks[0], page: 1 },
+        { name: "two pages.txt", page: 1 },
+        { name: marks[1], page: 2 },
+        { name: marks[2], page: 3 },
+        { name: "two pages.txt", page: 3 },
+      ],
+    });
+    const parts = data(await pdf.split(listed, [[1], [2], [3]]));
+    const names = [[marks[0]!, "two pages.txt"], [marks[1]!], [marks[2]!, "two pages.txt"]].map((own) => ["document.txt", ...own]);
+    for (const [index, { bytes, notices }] of parts.entries()) {
+      const info = data(await pdf.inspect(bytes));
+      expect(info.protection !== "password" && info.attachments.map(({ name }) => name)).toEqual(names[index]!);
+      const gone = [...marks, "two pages.txt"].filter((name) => !names[index]!.includes(name));
+      expect(notices).toEqual([{ code: "attachments_removed", document: 0, files: expect.any(Array) }]);
+      expect(notices.flatMap((notice) => ("files" in notice ? notice.files : [])).sort()).toEqual(gone.sort());
+      expect(contents(bytes)).toContain("a file of the document");
+      expect(contents(bytes).includes("a file of two pages")).toBe(index !== 1);
+    }
+    expect(await notices(pdf.append([file("plain"), listed]))).toEqual([
+      { code: "tags_removed", document: 1 },
+      { code: "metadata_removed", document: 1 },
+    ]);
+  });
+  test("a link that loses what it opens, plays or hides", async () => {
+    expect(await notices(pdf.extractPages(file("page-actions"), [1, 3]))).toEqual([{ code: "links_removed", document: 0, count: 3 }]);
+    expect(await notices(pdf.extractPages(file("page-actions"), [3]))).toEqual([]);
+  });
+  for (const [kind, action] of Object.entries(ACTIONS))
+    test(`an action that loses its target: ${kind}`, async () => {
+      for (const place of ACTION_PLACES)
+        for (const target of [2, 3] as const) {
+          const { bytes, notices } = data(await pdf.extractPages(withAction(action, place, target), [1, 3]));
+          const said = notices.filter(({ code }) => code === "links_removed" || code === "bookmarks_removed");
+          // No page of an article or of a mailing can be told apart, so these two parts go with any page.
+          const lost = target === 2 || kind === "Thread" || kind === "GoToDp";
+          expect({ place, target, said }).toEqual({
+            place,
+            target,
+            said: lost ? [{ code: place === "bookmark" ? "bookmarks_removed" : "links_removed", document: 0, count: 1 }] : [],
+          });
+          expect(contents(bytes)).not.toContain(markOf(2));
+          // What comes before the action still works.
+          if (place.startsWith("next")) expect(contents(bytes)).toContain("https://example.com");
+        }
+    });
+  test("an action with several targets keeps those that are left", async () => {
+    const run = async (action: string, place: "link" | "next" = "link") => {
+      const { bytes, notices } = data(
+        await pdf.extractPages(
+          withAction(() => action, place, 2),
+          [1, 3],
+        ),
+      );
+      return { text: contents(bytes), count: notices.flatMap((notice) => (notice.code === "links_removed" ? [notice.count] : []))[0] ?? 0 };
+    };
+    const [gone, kept] = [markOf(2), markOf(3)];
+    const both = await run(`/S /Hide /T [(${gone}) (${kept})]`);
+    expect(both.count).toBe(1);
+    expect(both.text).toContain(`/T [ (${kept}) ]`);
+    // These fields are the ones that the action spares. Without them it does the same.
+    const spared = await run(`/S /ResetForm /Flags 1 /Fields [(${gone})]`);
+    expect(spared.count).toBe(0);
+    expect(spared.text).toContain("/ResetForm");
+    // What a lost action starts afterwards still runs.
+    const chain = await run(`/S /Hide /T (${gone}) /Next << /S /URI /URI (https://example.org) >>`);
+    expect(chain.count).toBe(1);
+    expect(chain.text).toContain("https://example.org");
+    expect(chain.text).not.toContain("/Hide");
   });
   test("a name that leads nowhere does not find a place in another file", async () => {
     const { bytes, notices } = data(await pdf.append([file("bookmarks"), file("page-files")]));
@@ -673,6 +776,25 @@ describe("limits, page numbers and cancelling", () => {
       setTimeout(() => control.abort(), large.time / 20);
       expect(refused(await cancelled).code).toBe("ABORTED");
     });
+  for (const kind of MANY_PAGES)
+    test(`${kind} on many pages: the time to split them all grows with the file`, async () => {
+      const work = async (count: number) => {
+        const bytes = manyPages(kind, count, 60);
+        const start = performance.now();
+        const parts = data(
+          await pdf.split(
+            bytes,
+            Array.from({ length: count }, (_, index) => [index + 1]),
+          ),
+        );
+        expect(parts).toHaveLength(count);
+        return performance.now() - start;
+      };
+      const small = await work(125);
+      const large = await work(500);
+      // Four times as many. When every part reads the whole document again, it is sixteen times as long.
+      expect(large).toBeLessThan(small * 8 + 1000);
+    }, 120_000);
   test("a field below 15,000 levels", async () => {
     expect(refused(await pdf.inspect(longList("levels", 1000, 15_000)))).toMatchObject({ code: "DAMAGED" });
   });

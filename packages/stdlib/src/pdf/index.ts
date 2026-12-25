@@ -127,6 +127,8 @@ const rotatePages = (
     );
   });
 
+/** Every part names what it lost. With many fields and many parts, these lists need more memory than the parts. */
+const MAX_NAMES = 100_000_000;
 /**
  * Makes one file for each list of pages. Every part keeps the files attached to the document. All parts together may
  * have four times `maxBytes`.
@@ -143,10 +145,13 @@ const split = (file: Uint8Array, parts: readonly (readonly number[])[], options:
     }
     const results: PdfFile[] = [];
     let size = 0;
+    let names = 0;
     for (const list of lists) {
       const result = await engine.assemble(opened, picks(list), limits);
       size += result.bytes.length;
+      for (const notice of result.notices) for (const list of Object.values(notice)) if (Array.isArray(list)) names += list.length;
       if (size > limits.maxBytes * 4) return refuse("TOO_LARGE", `The parts are larger than ${limits.maxBytes * 4} bytes.`);
+      if (names > MAX_NAMES) return refuse("TOO_LARGE", "The parts lose more fields, files and layers than one result can name.");
       results.push(result);
     }
     return results;

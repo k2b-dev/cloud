@@ -462,6 +462,170 @@ const pageFiles = () => {
   return draft.build(`/Outlines ${root} 0 R /Metadata ${metadata} 0 R`);
 };
 
+/**
+ * A PDF/A-3 file. The standard asks the document for a list of all attached files, so it also names those that a comment
+ * shows: the same description, another one of the same content, or one that a tag has as well.
+ */
+const listedPageFiles = () => {
+  const draft = new Draft("listed files");
+  const { pdf } = draft;
+  const marks = [1, 2, 3].map(markOf);
+  const content = (text: string) => pdf.stream("/Type /EmbeddedFile /Subtype /text#2Fplain", text);
+  const describe = (file: string, stream: number) =>
+    `<< /Type /Filespec /AFRelationship /Data /F (${file}) /UF (${file}) /EF << /F ${stream} 0 R >> >>`;
+  const [one, two, three] = marks.map((mark) => content(`${mark} in a file`)) as [number, number, number];
+  const shared = pdf.add(describe("two pages.txt", content("a file of two pages")));
+  const whole = pdf.add(describe("document.txt", content("a file of the document")));
+  const same = pdf.add(describe(`${marks[0]}.txt`, one));
+  const again = pdf.add(describe(`${marks[1]}.txt`, two));
+  const tagged = pdf.add(describe(`${marks[2]}.txt`, three));
+  const pin = draft.look("pin", 20, 20);
+  const comment = (file: string, x: number) =>
+    pdf.add(`<< /Type /Annot /Subtype /FileAttachment /F 4 /Rect [${x} 200 ${x + 20} 220] /FS ${file} /AP << /N ${pin} 0 R >> >>`);
+  const shown = [`${same} 0 R`, describe(`${marks[1]}.txt`, two), `${tagged} 0 R`];
+  const pages = shown.map((file, index) =>
+    draft.page({
+      annotations: [comment(file, 50), ...(index === 1 ? [] : [comment(`${shared} 0 R`, 100)])].map((number) => `${number} 0 R`),
+      content: "/P << /MCID 0 >> BDC EMC",
+      entries: `/StructParents ${index}`,
+    }),
+  );
+  const root = pdf.reserve();
+  const tags = pages.map((page, index) =>
+    pdf.add(`<< /Type /StructElem /S /P /P ${root} 0 R /Pg ${page} 0 R /K 0 ${index === 2 ? `/AF [${tagged} 0 R]` : ""} >>`),
+  );
+  pdf.set(
+    root,
+    `<< /Type /StructTreeRoot /K [${tags.map((tag) => `${tag} 0 R`).join(" ")}] /ParentTree << /Nums [${tags.map((tag, index) => `${index} [${tag} 0 R]`).join(" ")}] >> >>`,
+  );
+  const metadata = pdf.stream("/Type /Metadata /Subtype /XML", invoiceXmp);
+  const all = [same, again, tagged, shared, whole];
+  return draft.build(
+    `/AF [${all.map((file) => `${file} 0 R`).join(" ")}] /Names << /EmbeddedFiles << /Names [(document) ${whole} 0 R (one) ${same} 0 R] >> >> /StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >> /Metadata ${metadata} 0 R`,
+    { version: "1.7" },
+  );
+};
+
+/** Links on page 1 that go to page 2, play the video there and hide the comment there. Page 3 has such links to itself. */
+const pageActions = () => {
+  const draft = new Draft("actions");
+  const { pdf } = draft;
+  const pages = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  const parts = [2, 3].map((page) => {
+    const look = draft.look(markOf(page), 120, 18);
+    const place = (y: number) => `/F 4 /P ${pages[page - 1]} 0 R /Rect [20 ${y} 140 ${y + 18}] /AP << /N ${look} 0 R >>`;
+    const video = pdf.add(`<< /Type /Annot /Subtype /Screen /T (${markOf(page)} video) ${place(300)} >>`);
+    const comment = pdf.add(`<< /Type /Annot /Subtype /Square /NM (${markOf(page)} comment) /C [1 0 0] ${place(270)} >>`);
+    const actions = [
+      `/S /GoTo /D [${pages[page - 1]} 0 R /Fit]`,
+      `/S /Rendition /OP 4 /AN ${video} 0 R`,
+      `/S /Hide /T ${comment} 0 R /H true`,
+    ];
+    const links = actions.map((action, index) =>
+      pdf.add(
+        `<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [160 ${300 - index * 30} 280 ${318 - index * 30}] /A << ${action} >> >>`,
+      ),
+    );
+    return { shown: [video, comment], links };
+  });
+  const list = (numbers: readonly number[]) => numbers.map((number) => `${number} 0 R`);
+  draft.page({ annotations: list(parts[0]!.links) }, pages[0]);
+  draft.page({ annotations: list(parts[0]!.shown) }, pages[1]);
+  draft.page({ annotations: list([...parts[1]!.shown, ...parts[1]!.links]) }, pages[2]);
+  return draft.build("", { version: "1.7" });
+};
+
+/** What page 2 and page 3 have, by object number or by name. */
+type Target = Record<"page" | "comment" | "media" | "field" | "tag" | "bead" | "letter" | "file", number> & { mark: string };
+/** Every kind of action that can name a page or something on it, and one that no standard knows. */
+export const ACTIONS: Record<string, (target: Target) => string> = {
+  "GoTo with a page": ({ page }) => `/S /GoTo /D [${page} 0 R /Fit]`,
+  "GoTo with a name": ({ mark }) => `/S /GoTo /D (${mark})`,
+  "GoTo with a tag": ({ tag }) => `/S /GoTo /SD [${tag} 0 R /Fit]`,
+  "GoToE with a file on a page": ({ mark }) => `/S /GoToE /D [0 /Fit] /T << /R /C /P (${mark}) /A 0 >>`,
+  GoToDp: ({ letter }) => `/S /GoToDp /Dp ${letter} 0 R`,
+  Thread: ({ bead }) => `/S /Thread /D ${bead} 0 R /B ${bead} 0 R`,
+  "Hide with a comment": ({ comment }) => `/S /Hide /T ${comment} 0 R`,
+  "Hide with a name": ({ mark }) => `/S /Hide /T (${mark})`,
+  "Hide with a list": ({ comment, mark }) => `/S /Hide /T [${comment} 0 R (${mark})]`,
+  "Movie with a comment": ({ media }) => `/S /Movie /Annotation ${media} 0 R /Operation /Play`,
+  "Movie with a title": ({ mark }) => `/S /Movie /T (${mark} video) /Operation /Play`,
+  Rendition: ({ media }) => `/S /Rendition /OP 4 /AN ${media} 0 R`,
+  GoTo3DView: ({ media }) => `/S /GoTo3DView /TA ${media} 0 R /V /F`,
+  RichMediaExecute: ({ media }) => `/S /RichMediaExecute /TA ${media} 0 R /CMD << /C (play) >>`,
+  "ResetForm with a field": ({ field }) => `/S /ResetForm /Fields [${field} 0 R]`,
+  "SubmitForm with a name": ({ mark }) => `/S /SubmitForm /F (https://example.com) /Fields [(${mark})]`,
+  "a kind that nobody knows": ({ comment }) => `/S /Example /What [<< /Shape ${comment} 0 R >>]`,
+};
+/** Where an action can stand. Each one puts it into page 1 or into the document. */
+export const ACTION_PLACES = [
+  "link",
+  "link, in an object",
+  "events of a comment",
+  "events of the page",
+  "events of a field",
+  "events of the document",
+  "start of the document",
+  "bookmark",
+  "next",
+  "next, in a list",
+  "next of next",
+] as const;
+/** Page 1 has an action that names something on page 2 or 3. */
+export const withAction = (action: (target: Target) => string, place: (typeof ACTION_PLACES)[number], page: 2 | 3): Uint8Array => {
+  const draft = new Draft("action");
+  const { pdf } = draft;
+  const pages = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  const [root, letters, threads] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  const targets = [2, 3].map((number): Target & { thread: number } => {
+    const mark = markOf(number);
+    const annotation = (entries: string) => pdf.add(`<< /Type /Annot ${entries} /Rect [20 20 40 40] >>`);
+    const at = pages[number - 1]!;
+    const thread = pdf.reserve();
+    const bead = pdf.add(`<< /Type /Bead /T ${thread} 0 R /P ${at} 0 R /R [0 0 9 9] >>`);
+    pdf.set(thread, `<< /Type /Thread /F ${bead} 0 R >>`);
+    return {
+      mark,
+      page: at,
+      thread,
+      bead,
+      comment: annotation(`/Subtype /Square /NM (${mark} comment)`),
+      media: annotation(`/Subtype /Movie /T (${mark} video)`),
+      field: annotation(`/Subtype /Widget /FT /Tx /T (${mark})`),
+      file: annotation(`/Subtype /FileAttachment /FS ${draft.file(`${mark}.txt`, mark)} 0 R`),
+      tag: pdf.add(`<< /Type /StructElem /S /P /P ${root} 0 R /Pg ${at} 0 R /K 0 >>`),
+      letter: pdf.add(`<< /Type /DPart /Parent ${letters} 0 R /Start ${at} 0 R >>`),
+    };
+  });
+  const all = (key: Exclude<keyof Target, "mark"> | "thread") => targets.map((target) => `${target[key]} 0 R`).join(" ");
+  pdf.set(root, `<< /Type /StructTreeRoot /K [${all("tag")}] >>`);
+  pdf.set(letters, `<< /Type /DPart /DParts [[${all("letter")}]] >>`);
+  pdf.set(threads, `[${all("thread")}]`);
+  const body = `<< ${action(targets[page - 2]!)} >>`;
+  const web = (next: string) => `<< /S /URI /URI (https://example.com) /Next ${next} >>`;
+  const inLink: Partial<Record<typeof place, string>> = {
+    link: body,
+    "link, in an object": `${pdf.add(body)} 0 R`,
+    next: web(body),
+    "next, in a list": web(`[<< /S /Named /N /NextPage >> ${pdf.add(body)} 0 R]`),
+    "next of next": web(web(body)),
+  };
+  const events = (where: typeof place, key: string) => (place === where ? `/AA << /${key} ${body} >>` : "");
+  const link = `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${inLink[place] ? `/A ${inLink[place]}` : ""} ${events("events of a comment", "E")} >>`;
+  const field = pdf.add(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (first) /Rect [0 0 9 9] ${events("events of a field", "F")} >>`);
+  draft.page({ annotations: [link, `${field} 0 R`], entries: events("events of the page", "O") }, pages[0]);
+  for (const target of targets)
+    draft.page({ annotations: [target.comment, target.media, target.field, target.file].map((number) => `${number} 0 R`) }, target.page);
+  const outlines = pdf.reserve();
+  const item = pdf.add(`<< /Title (bookmark) /Parent ${outlines} 0 R ${place === "bookmark" ? `/A ${body}` : ""} >>`);
+  pdf.set(outlines, `<< /Type /Outlines /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
+  const mailing = pdf.add(`<< /Type /DPartRoot /DPartRootNode ${letters} 0 R >>`);
+  return draft.build(
+    `/Outlines ${outlines} 0 R /StructTreeRoot ${root} 0 R /DPartRoot ${mailing} 0 R /Threads ${threads} 0 R /AcroForm << /Fields [${field} 0 R ${all("field")}] >> /Names << /Dests << /Names [${targets.map((target) => `(${target.mark}) [${target.page} 0 R /Fit]`).join(" ")}] >> >> ${place === "start of the document" ? `/OpenAction ${body}` : ""} ${events("events of the document", "WC")}`,
+    { version: "2.0" },
+  );
+};
+
 /** One field on a page. `listed` says whether the form knows it, `above` puts it below a level with that name. */
 const oneField = (title: string, field: string, value: string, { above = "", listed = true } = {}) => {
   const draft = new Draft(title);
@@ -846,6 +1010,88 @@ export const LONG_LISTS = [
 ] as const;
 type LongList = (typeof LONG_LISTS)[number];
 
+/** A long document with `each` parts of one kind on every page. */
+export const manyPages = (kind: ManyPages, count: number, each: number): Uint8Array => {
+  const draft = new Draft("many");
+  const { pdf } = draft;
+  const pages = Array.from({ length: count }, () => pdf.reserve());
+  const list = (numbers: readonly number[]) => numbers.map((number) => `${number} 0 R`).join(" ");
+  const onEach = <T>(write: (page: number, part: number, index: number) => T) =>
+    pages.map((page, index) => Array.from({ length: each }, (_, part) => write(page, part, index)));
+  const link = (target: string) => pdf.add(`<< /Type /Annot /Subtype /Link /Border [0 0 0] /Rect [0 0 9 9] /Dest ${target} >>`);
+  let catalog = "";
+  let annotations: number[][] = [];
+  let content = "";
+  if (kind === "tags") {
+    const [root, top] = [pdf.reserve(), pdf.reserve()];
+    // Rows of a table, each with a cell that has text and one that is empty.
+    const rows = onEach((page, part, index) => {
+      const row = pdf.reserve();
+      const full = pdf.add(
+        `<< /Type /StructElem /S /TD /P ${row} 0 R /Pg ${page} 0 R /K ${part} /ID (cell ${index} ${part}) /ActualText (${markOf(index + 1)} ${part}) >>`,
+      );
+      const empty = pdf.add(`<< /Type /StructElem /S /TD /P ${row} 0 R >>`);
+      return { row: pdf.set(row, `<< /Type /StructElem /S /TR /P ${top} 0 R /K [${list([full, empty])}] >>`), full };
+    });
+    const cells = rows.map((parts) => parts.map(({ full }) => full));
+    pdf.set(top, `<< /Type /StructElem /S /Table /P ${root} 0 R /K [${list(rows.flat().map(({ row }) => row))}] >>`);
+    pdf.set(
+      root,
+      `<< /Type /StructTreeRoot /K ${top} 0 R /ParentTree << /Nums [${cells.map((parts, index) => `${index} [${list(parts)}]`).join(" ")}] >> /IDTree << /Names [${cells.flatMap((parts, index) => parts.map((cell, part) => `(cell ${index} ${part}) ${cell} 0 R`)).join(" ")}] >> >>`,
+    );
+    catalog = `/StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >>`;
+    content = Array.from({ length: each }, (_, part) => `/TD << /MCID ${part} >> BDC EMC`).join(" ");
+  }
+  if (kind === "links") annotations = onEach((_, part, index) => link(`[${pages[(index + part) % count]} 0 R /Fit]`));
+  if (kind === "named places") {
+    annotations = onEach((_, part, index) => link(`(place ${index} ${part})`));
+    catalog = `/Names << /Dests << /Names [${onEach((page, part, index) => `(place ${index} ${part}) [${page} 0 R /XYZ 0 ${part} 0]`)
+      .flat()
+      .join(" ")}] >> >>`;
+  }
+  if (kind === "fields") {
+    annotations = onEach((page, part, index) =>
+      pdf.add(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (field ${index} ${part}) /V (a) /P ${page} 0 R /Rect [0 0 9 9] >>`),
+    );
+    catalog = `/AcroForm << /Fields [${list(annotations.flat())}] >>`;
+  }
+  if (kind === "bookmarks") {
+    const root = pdf.reserve();
+    const items = onEach(() => pdf.reserve()).flat();
+    for (const [index, item] of items.entries())
+      pdf.set(
+        item,
+        `<< /Title (bookmark ${index}) /Parent ${root} 0 R ${index > 0 ? `/Prev ${items[index - 1]} 0 R` : ""} ${items[index + 1] ? `/Next ${items[index + 1]} 0 R` : ""} /Dest [${pages[Math.floor(index / each)]} 0 R /Fit] >>`,
+      );
+    pdf.set(root, `<< /Type /Outlines /First ${items[0]} 0 R /Last ${items.at(-1)} 0 R /Count ${items.length} >>`);
+    catalog = `/Outlines ${root} 0 R`;
+  }
+  if (kind === "layers") {
+    const layers = onEach((_, part, index) => pdf.add(`<< /Type /OCG /Name (layer ${index} ${part}) >>`));
+    annotations = onEach((_, part, index) => pdf.add(`<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /OC ${layers[index]![part]} 0 R >>`));
+    catalog = `/OCProperties << /OCGs [${list(layers.flat())}] /D << /Order [${list(layers.flat())}] >> >>`;
+  }
+  if (kind === "attached files") {
+    const files = onEach((_, part, index) => draft.file(`file ${index} ${part}`, "a", { deflate: false }));
+    annotations = onEach((_, part, index) =>
+      pdf.add(`<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 9 9] /FS ${files[index]![part]} 0 R >>`),
+    );
+    catalog = `/AF [${list(files.flat())}]`;
+  }
+  for (const [index, page] of pages.entries())
+    draft.page(
+      {
+        annotations: annotations[index]?.map((number) => `${number} 0 R`),
+        content,
+        entries: kind === "tags" ? `/StructParents ${index}` : "",
+      },
+      page,
+    );
+  return draft.build(catalog, { compressed: true });
+};
+export const MANY_PAGES = ["tags", "links", "named places", "fields", "bookmarks", "layers", "attached files"] as const;
+type ManyPages = (typeof MANY_PAGES)[number];
+
 /** Small files that repeat one part so often that the result would not fit into the memory. */
 export const repeating = (): Sample[] => {
   const many = (write: (draft: Draft) => { list: string; page: string }) => {
@@ -906,6 +1152,8 @@ export const readable = (): Sample[] => [
   { name: "attachments-same-names", bytes: attachments("more files", { compressed: true }) },
   { name: "portfolio", bytes: portfolio() },
   { name: "page-files", bytes: pageFiles() },
+  { name: "page-files-listed", bytes: listedPageFiles() },
+  { name: "page-actions", bytes: pageActions() },
   { name: "signed", bytes: signed("signed") },
   { name: "certified", bytes: signed("certified", { certified: true }) },
   { name: "signed-unlisted", bytes: signed("signed unlisted", { listed: false }) },
@@ -929,6 +1177,7 @@ export const readable = (): Sample[] => [
   { name: "layers-more", bytes: layers("more layers") },
   { name: "tagged", bytes: tagged("tagged") },
   { name: "tagged-more", bytes: tagged("more tagged") },
+  { name: "tagged-many-pages", bytes: manyPages("tags", 40, 12) },
   { name: "notes-and-scripts", bytes: extras() },
   { name: "xfa-static", bytes: xfa(false) },
   { name: "same-page-twice", bytes: samePageTwice() },
