@@ -1,13 +1,16 @@
 import { dates } from "@k2b/stdlib";
 import { createSignal } from "solid-js";
 import { createStore } from "solid-js/store";
-import type { SpaceItemAssignee } from "@/contracts";
+import type { SpaceItemAssignee, UpdateItem } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { instantFromLocalDateTime } from "./date";
 import { createEventTime, type EventTime, type FormDateContext, nextFullHour } from "./event-time";
 import { useItemFormMessages } from "./messages";
-import { type RepeatDraft, repeatDraft, repeatRule, savedRepeat } from "./repeat";
+import { type RepeatDraft, repeatDraft, repeatRule, sameRepeat, savedRepeat } from "./repeat";
 import type { FieldErrors, ItemFormData, ItemFormProps, ItemType, Priority } from "./types";
+
+/** The texts of an item that a save never replaces unseen when someone else changed them. */
+export type ItemText = "title" | "description";
 
 const PRIORITIES: readonly Priority[] = ["low", "medium", "high", "urgent"];
 
@@ -42,7 +45,8 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
       ? { startsAt: given.startsAt, endsAt: given.endsAt, allDay: given.allDay ?? false }
       : nextFullHour(new Date(), dateConfig);
   const time = createEventTime(openedAt, dateConfig);
-  const [repeat, setRepeat] = createStore<RepeatDraft>(repeatDraft(given?.recurrence, dateConfig));
+  const openedRepeat = repeatDraft(given?.recurrence, dateConfig);
+  const [repeat, setRepeat] = createStore<RepeatDraft>({ ...openedRepeat });
 
   /** The first thing that keeps the item from being saved, in the order of the form. */
   const check = (): FieldErrors => {
@@ -65,20 +69,14 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     return fields.columnId ? {} : { status: t.needsStatus };
   };
 
-  const before = item?.assignees?.map((person) => person.id) ?? [];
-  /**
-   * People are sent only when they changed, so a change of the title never replaces a list that changed meanwhile, such
-   * as by someone claiming the task.
-   */
+  const sameIds = (one: readonly string[], other: readonly string[]) =>
+    one.length === other.length && one.every((id) => other.includes(id));
+  const peopleBefore = item?.assignees?.map((person) => person.id) ?? [];
+  const tagsBefore = item?.tags?.map((tag) => tag.id) ?? [];
+  /** The people, only when they changed. */
   const peopleData = (): Partial<ItemFormData> => {
     const ids = people().map((person) => person.id);
-    if (ids.length === before.length && ids.every((id) => before.includes(id))) return {};
-    if (!item) return { assigneeIds: ids };
-    return {
-      assigneeIds: ids,
-      addAssigneeIds: ids.filter((id) => !before.includes(id)),
-      removeAssigneeIds: before.filter((id) => !ids.includes(id)),
-    };
+    return sameIds(ids, peopleBefore) ? {} : { assigneeIds: ids };
   };
   // The form shows moments to the minute on the person's clock. What nobody changed is saved as it was, so another zone,
   // a second or the hour that comes twice in autumn never moves an item by opening it.
@@ -116,7 +114,45 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     ...(!item && fields.assignCreator ? { assignCreator: true } : {}),
   });
 
-  return { kind, setKind, fields, setFields, people, setPeople, time, repeat, setRepeat, dueOf, check, data };
+  /** Whether the person changed a text since the form opened; changed and changed back is not changed. */
+  const textChanged = (text: ItemText) => fields[text].trim() !== (item?.[text] ?? "").trim();
+  /**
+   * What the person changed since the form opened, as the server takes it: `null` for a field they emptied. Whatever is
+   * left out stays as it is by now, so a save never puts back what someone else changed meanwhile.
+   */
+  const changes = (): UpdateItem => {
+    if (!item) return {};
+    const now = data();
+    const changed: UpdateItem = {};
+    if (textChanged("title")) changed.title = now.title;
+    if (textChanged("description")) changed.description = now.description ?? null;
+    if (now.columnId !== item.columnId) changed.columnId = now.columnId;
+    if (now.priority !== item.priority) changed.priority = now.priority;
+    if (kind() === "event") {
+      if (fields.place.trim() !== (item.location ?? "").trim()) changed.location = now.location;
+      if (fields.link.trim() !== (item.url ?? "").trim()) changed.url = now.url;
+      // Start, end, whole days and repetition are one entry: sent one by one, they could combine with someone else's
+      // change into an event nobody wanted.
+      if (time.changed() || !sameRepeat(repeat, openedRepeat, dateConfig)) {
+        changed.startsAt = now.startsAt;
+        changed.endsAt = now.endsAt;
+        changed.allDay = now.allDay;
+        changed.recurrence = now.recurrence;
+      }
+    } else {
+      if (fields.due !== dueOf(item.deadline)) changed.deadline = now.deadline ?? null;
+      if (fields.estimate !== item.estimatedDurationMinutes) changed.estimatedDurationMinutes = fields.estimate;
+    }
+    if (now.assigneeIds) {
+      changed.addAssigneeIds = now.assigneeIds.filter((id) => !peopleBefore.includes(id));
+      changed.removeAssigneeIds = peopleBefore.filter((id) => !now.assigneeIds?.includes(id));
+    }
+    // The server knows no way to add or remove one tag, so a changed list replaces the one there.
+    if (!sameIds(fields.tagIds, tagsBefore)) changed.tagIds = now.tagIds;
+    return changed;
+  };
+
+  return { kind, setKind, fields, setFields, people, setPeople, time, repeat, setRepeat, dueOf, check, data, textChanged, changes };
 };
 
 export type ItemDraft = ReturnType<typeof createItemDraft>;

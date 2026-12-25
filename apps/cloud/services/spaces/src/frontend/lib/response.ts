@@ -16,20 +16,30 @@ const readRefusal = async (response: Answer, fallback: string): Promise<{ messag
 export const readResponseError = async (response: Answer, fallback: string): Promise<string> =>
   (await readRefusal(response, fallback)).message;
 
-/** The server kept a text because someone else changed it since it was read. */
-export class ChangedMeanwhileError extends Error {}
+type ConflictCode = "TITLE_CONFLICT" | "DESCRIPTION_CONFLICT";
+
+/** The server kept a text because someone else changed it since it was read; `code` says which one. */
+export class ChangedMeanwhileError extends Error {
+  constructor(
+    message: string,
+    readonly code: ConflictCode,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * What to throw for a refused save of a text. Only the server's code says that someone else changed it: a 409 has other
- * reasons too, and they keep the server's words.
+ * reasons too, and they keep the server's words. `say.changed` has the sentence of each text the save sent.
  */
 export const readSaveError = async (
   response: Answer,
-  code: "TITLE_CONFLICT" | "DESCRIPTION_CONFLICT",
-  say: { changed: string; failed: string },
+  say: { changed: Partial<Record<ConflictCode, string>>; failed: string },
 ): Promise<Error> => {
   const refusal = await readRefusal(response, say.failed);
-  return refusal.code === code ? new ChangedMeanwhileError(say.changed) : new Error(refusal.message);
+  const code = (["TITLE_CONFLICT", "DESCRIPTION_CONFLICT"] as const).find((known) => known === refusal.code);
+  const changed = code && say.changed[code];
+  return changed ? new ChangedMeanwhileError(changed, code) : new Error(refusal.message);
 };
 
 /**
