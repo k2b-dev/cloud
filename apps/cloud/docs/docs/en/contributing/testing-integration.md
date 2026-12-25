@@ -501,6 +501,25 @@ statements too. A fix lowers the number in the same pull request. Current budget
 (2 per signed-in request) and
 `apps/cloud/services/notebooks/src/ws-edit-budget.integration.test.ts` (8 per edit, target 0).
 
+### Transactions and the connection pool
+
+A transaction holds one connection. A query inside it that uses the global
+`sql` asks the pool for a second one (DATA-03). When the pool is full, a
+background job can wait for it forever, and a request fails after its time limit.
+With free connections nobody notices.
+`bindTransactionPoolGuard()` from `scripts/fixtures/transaction-pool-guard`
+refuses such a query at once with `TRANSACTION_POOL_GUARD`, whatever the size of
+the pool. Mail binds it in its integration preload, together with
+`afterEach(expectNoSecondPoolConnection)`, which fails the test also when the
+code catches the error.
+
+Fix the code by passing `tx` to the helper. For a setting, use
+`{ cacheMissDb: tx }`. A test that holds a transaction as one person and calls
+the service as another one wraps that call in `asAnotherRequest()`.
+
+The guard sees only the paths that a test runs. It does not cover a pool that
+code creates with `createSql()`.
+
 ### Denied requests, shared rules, and upgrades
 
 - **Denied requests:** send the denied request to a target that exists. A request

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";
 import { releaseDueSnoozes } from "./collaboration";
@@ -708,17 +709,20 @@ suite("mail conversation work-state projection", () => {
         await tx`SELECT id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid FOR UPDATE`;
         const [holder] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
         if (!holder) throw new Error("Lock holder backend was not found");
-        failing = failTooLarge(secondId);
+        failing = asAnotherRequest(() => failTooLarge(secondId));
         void failing.catch(() => undefined);
 
         const deadline = Date.now() + 5_000;
         let waiting = 0;
         while (Date.now() < deadline) {
-          const [activity] = await sql<{ waiting: number }[]>`
-            SELECT count(*)::int AS waiting FROM pg_stat_activity
-            WHERE datname = current_database()
-              AND ${holder.pid}::int = ANY(pg_blocking_pids(pid))
-          `;
+          const [activity] = await asAnotherRequest(
+            async () =>
+              await sql<{ waiting: number }[]>`
+              SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE datname = current_database()
+                AND ${holder.pid}::int = ANY(pg_blocking_pids(pid))
+            `,
+          );
           waiting = activity?.waiting ?? 0;
           if (waiting > 0) break;
           await Bun.sleep(20);
