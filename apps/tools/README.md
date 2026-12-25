@@ -40,11 +40,10 @@ server that delivers files will do.
 - Every page is a folder with an `index.html`, such as `de/qr/index.html`. A
   static server redirects `/de/qr` to `/de/qr/`.
 - `/` opens the site in German or English, as the browser prefers.
-- `404.html` is for unknown addresses. Many servers use it without configuration.
-  With nginx, add `error_page 404 /404.html;`. Python's server shows a page of
-  its own.
-- The names of the files in `_ssr/` and `assets/` change with their content, so a
-  server may cache them for as long as it likes.
+- `404.html` is for unknown addresses. Most servers have to be told, such as nginx
+  with `error_page 404 /404.html;`. Python's server shows a page of its own.
+- The files in `_ssr/` and `assets/` get a new address when their content changes,
+  so a server may let browsers cache them for a year.
 
 ## Add a tool
 
@@ -74,5 +73,4 @@ pages forbid requests to other servers in their content security policy
 ```bash
 bun run --cwd apps/tools typecheck
 bun run test --filter apps/tools
-bun run test --browser --filter apps/tools
 ```

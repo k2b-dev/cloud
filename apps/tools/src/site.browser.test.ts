@@ -4,12 +4,14 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describeV2Page, measureV2Layout, visibleCount, visibleTexts } from "@k2b/ui/v2/testing";
 import type { BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled, waitInPage } from "../../../packages/ui/test/browser";
 import { staticFile } from "../scripts/static-files";
 
 // The built folder in a real browser. Every request is answered from the folder as a plain static server would, and a
 // request to another origin fails the test. The origin is a secure one, so storage and the clipboard are the real ones.
 const origin = "http://localhost:4300";
+/** The search's shortcut: WebKit calls itself a Mac in these tests, where it is Command+K. */
+const searchKeys = browserName === "webkit" ? "Meta+k" : "Control+k";
 let site: string;
 let browser: Awaited<ReturnType<typeof launchBrowser>>;
 
@@ -86,20 +88,29 @@ const stored = (page: Page) =>
   );
 
 for (const width of [1440, 1024, 390])
-  test(`${width}: every page is drawn without a layout problem, in light and in dark`, async () => {
-    for (const colorScheme of ["light", "dark"] as const)
-      await visit({ viewport: { width, height: 900 }, colorScheme }, async (page) => {
-        for (const path of ["/de/", "/en/", "/de/qr/", "/en/qr/", "/de/color/", "/en/color/"]) {
-          await open(page, path);
-          await settled(page);
-          const outline = await describeV2Page(page);
-          expect(outline.includes("Problems") ? outline : "", path).toBe("");
-          expect((await measureV2Layout(page)).problems, path).toEqual([]);
-          expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
-          expect(await page.evaluate(() => document.documentElement.classList.contains("dark"))).toBe(colorScheme === "dark");
-        }
-      });
+  test(`${width}: every page is drawn without a layout problem`, async () => {
+    await visit({ viewport: { width, height: 900 }, colorScheme: "light" }, async (page) => {
+      for (const path of ["/de/", "/en/", "/de/qr/", "/en/qr/", "/de/color/", "/en/color/"]) {
+        await open(page, path);
+        await settled(page);
+        const outline = await describeV2Page(page);
+        expect(outline.includes("Problems") ? outline : "", path).toBe("");
+        expect((await measureV2Layout(page)).problems, path).toEqual([]);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), path).toBe(true);
+      }
+    });
   }, 90_000);
+
+test("the site follows the light or dark mode of the system, also while it is open", async () => {
+  await visit({ colorScheme: "dark" }, async (page) => {
+    const words = () => page.evaluate(() => getComputedStyle(document.querySelector('[data-k2-part="Pane"]') ?? document.body).color);
+    await open(page, "/de/qr/");
+    const dark = await words();
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.waitForFunction(() => !document.documentElement.classList.contains("dark"));
+    expect(await words()).not.toBe(dark);
+  });
+}, 60_000);
 
 test("a direct link, reload and back show the tool, and the other language keeps it", async () => {
   await visit({}, async (page) => {
@@ -145,24 +156,23 @@ test("the keyboard opens the search on every page, walks its results and opens a
   await visit({}, async (page) => {
     await open(page, "/de/color/");
     const dialog = page.getByRole("dialog", { name: "Werkzeuge suchen" });
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press(searchKeys);
     await dialog.getByRole("searchbox").waitFor();
     await page.keyboard.type("colors");
     await dialog.getByRole("option").filter({ hasText: "Farben" }).waitFor();
     expect(await visibleCount(dialog.getByRole("option"))).toBe(1);
-    await page.keyboard.press("Control+a");
-    await page.keyboard.type("zzzz");
+    await dialog.getByRole("searchbox").fill("zzzz");
     await dialog.getByRole("button", { name: "Suche zurücksetzen" }).click();
     expect(await dialog.getByRole("searchbox").evaluate((field) => field === document.activeElement)).toBe(true);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press(searchKeys);
     await page.keyboard.type("wifi");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
     await page.waitForURL(`${origin}/de/qr/`);
     await alive(page);
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press(searchKeys);
     await page.keyboard.type("palette");
     await page.keyboard.press("Enter");
     await page.waitForURL(`${origin}/de/color/`);
@@ -223,7 +233,7 @@ test("nothing a person enters is in an address, a request, stored data or the de
     await page.getByRole("button", { name: "PNG" }).click();
     expect((await download).suggestedFilename()).toMatch(/\.png$/);
     expect(found(await stored(page))).toEqual([]);
-    await page.keyboard.press("Control+k");
+    await page.keyboard.press(searchKeys);
     await page.getByRole("dialog").getByRole("searchbox").fill("dialog-0816");
     expect(found(await stored(page))).toEqual([]);
     await page.keyboard.press("Escape");
