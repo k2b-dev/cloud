@@ -5,6 +5,7 @@ import type { Point } from "./state";
 export type View = { zoom: number; x: number; y: number };
 export type Insets = { top: number; right: number; bottom: number; left: number };
 
+/** The smallest size to zoom out to. A photo that fits its area only when it is smaller still, such as a wide panorama, fits. */
 export const minZoom = 0.02;
 export const maxZoom = 8;
 /** At least this much of the picture stays inside the area, so that a person can always take hold of it. */
@@ -15,7 +16,7 @@ const clamp = (value: number, min: number, max: number) => Math.max(min, Math.mi
 export const fitView = (picture: Size, area: Size, insets: Insets): View => {
   const width = Math.max(40, area.width - insets.left - insets.right);
   const height = Math.max(40, area.height - insets.top - insets.bottom);
-  const zoom = clamp(Math.min(width / picture.width, height / picture.height), minZoom, 1);
+  const zoom = Math.min(width / picture.width, height / picture.height, 1);
   return { zoom, x: insets.left + (width - picture.width * zoom) / 2, y: insets.top + (height - picture.height * zoom) / 2 };
 };
 
@@ -29,7 +30,7 @@ export const clampView = ({ zoom, x, y }: View, picture: Size, area: Size): View
 
 /** Zooms so that the point of the area, such as the pointer, stays over the same place of the picture. */
 export const zoomView = (view: View, zoom: number, at: Point): View => {
-  const next = clamp(zoom, minZoom, maxZoom);
+  const next = clamp(zoom, Math.min(minZoom, view.zoom), maxZoom);
   return { zoom: next, x: at.x - ((at.x - view.x) * next) / view.zoom, y: at.y - ((at.y - view.y) * next) / view.zoom };
 };
 

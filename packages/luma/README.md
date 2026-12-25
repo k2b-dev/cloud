@@ -1,12 +1,72 @@
 # @k2b/luma
 
-The calculation behind a photo editor: open a photo, describe the edits as plain
-data, draw a preview, go back and forth, and save a new file. It runs in the
-browser. It has no user interface, no texts for people, and no dependency on
-Cloud. It sends nothing, stores nothing, and never learns a file name. The
-caller passes a `File` or `Blob` and gets a `Blob` back.
+A photo editor for the browser. The package has two parts:
+
+- `@k2b/luma` is the calculation: open a photo, describe the edits as plain data,
+  draw a preview, go back and forth, and save a new file. It has no user
+  interface and no texts for people.
+- `@k2b/luma/editor` is the editor that a person uses, a Solid component. It
+  holds a state, shows it, and calls the calculation.
+
+Neither part knows accounts, addresses, or file paths. They send nothing and
+store nothing. The caller passes a `File` or `Blob` and gets a `Blob` back.
 
 This package is private and is not published on npm.
+
+## Use the editor
+
+```tsx
+import { Canvas } from "@k2b/ui/v2";
+import { lazy } from "solid-js";
+import "@k2b/luma/editor.css";
+
+const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor")).PhotoEditor }));
+
+<Canvas label="Photo editor" height="fill">
+  <PhotoEditor
+    source={file}
+    name={file.name}
+    onSave={async ({ blob }, { signal }) => {
+      const response = await fetch("/api/photos", { method: "POST", body: blob, signal });
+      if (!response.ok) throw new Error("The photo could not be uploaded.");
+    }}
+    onClose={() => setFile(undefined)}
+  />
+</Canvas>;
+```
+
+- **Load it when a person opens it.** With `import()` as above, a page that does
+  not open the editor loads none of its code.
+- **Give it a place with a height.** The editor fills its place and follows the
+  size of that place, not of the window. It needs a width of at least 320 pixels.
+  Up to 640 pixels of width, the tools stand under the photo. In a low place, such
+  as a phone held sideways, they stand beside it from 560 pixels on. The place
+  needs the styles of `@k2b/ui/v2.css` and its class `k2-ui`. A Cloud application
+  has both.
+- **`onSave` stores the file.** The editor waits for the promise and says so. If
+  the promise rejects, the person reads the message of the error, keeps the edits,
+  and can try again. Write that message for people and in their language.
+  The `signal` ends when the editor goes away. Edits that a person makes in the
+  meantime are not marked as saved.
+- **`onClose` is called after the question.** The editor asks before a person
+  loses something: unsaved edits, or a file that is still being made or that your
+  `onSave` still stores. Without `onClose`, it shows no way to close.
+- **Ask before you close the place yourself.** `ref` gives you a handle with
+  `mayLeave()`. It asks the same question, and resolves to `false` if the person
+  stays. A page change inside the application and the browser's own
+  way out are covered without it.
+- **Another `source` replaces the photo.** Here too, the editor asks first if
+  something would be lost. If the person stays, it calls `onSourceKept` with the photo that
+  is still open. Set `source` back to that photo.
+
+The texts are in English and German, after the `LocaleProvider` of `@k2b/ui` or the
+language of the page.
+
+This version edits one picture: crop, rotate, straighten, adjust, compare, and
+save. Marks, redactions, and several pictures are part of the calculation or
+planned, but the editor does not offer them yet.
+
+## Use the calculation
 
 ```ts
 import { commit, currentStep, drawPreview, openPhoto, savePhoto, startHistory, undo } from "@k2b/luma";
@@ -79,11 +139,15 @@ The history holds states and never pictures. It reaches 50 edits back
 - Of an animation, only the first frame is saved.
 
 `supportedFormats()` says what this browser can save. JPEG and PNG work
-everywhere, WebP does not.
+everywhere, WebP does not. Without a `format`, `savePhoto` takes the one that
+`ownFormat(photo)` names: that of the photo, or, where the browser cannot save it,
+PNG for a photo with transparent parts and JPEG for every other one. A crop does
+not change it.
 
 ## Errors
 
-Every failure is a `LumaError` with a `code`. The caller translates it.
+Every failure is a `LumaError` with a `code`. The editor has a sentence for each of
+them. Whoever uses the calculation alone translates the codes.
 
 | Code | Meaning |
 | --- | --- |
@@ -102,11 +166,20 @@ opening and saving early.
 
 ## Limits
 
-- The preview has at most about three million pixels (2048 × 1536). Only saving
-  reads the full photo, and only for as long as it takes.
-- The preview of a small crop therefore has few pixels. When a crop keeps an
-  eighth of the width of a photo with 48 megapixels, its preview is 256 pixels
-  wide. It is never enlarged; the saved file has all pixels.
+- The preview has at most about three million pixels (2048 × 1536). Of a photo with
+  48 megapixels, an eighth of the width is then 256 pixels wide. `sharpenPreview`
+  reads the photo once more and keeps a second copy of only the part that the crop
+  shows, again with at most three million pixels. Call it after a change of the
+  crop, and draw again when it resolves to `true`. The preview is never enlarged.
+- To show every pixel of a large photo, pass a `section` to `sharpenPreview` and
+  `drawPreview`: the part of the picture that the person sees, in shares.
+  `previewEdge` says from which size on you need it. The section has the pixels of
+  the saved file. Its copy is a third one, with up to three million pixels, or as
+  many as the screen shows if that is more.
+- The full photo is in the memory only while it is opened, saved, or read for a
+  sharper preview. After opening, all this work on one photo waits in a line, so
+  the full photo is never there twice, whichever came first. A save that starts
+  during such a reading waits for it.
 - A file that was cut off and then closed with a correct end, or whose image data
   was overwritten in the middle, still looks complete from the outside. A JPEG
   like this opens with visible damage, as it does in any browser.
