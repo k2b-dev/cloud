@@ -50,18 +50,22 @@ const withPage = async (run: (page: Page, hydrate: () => Promise<void>) => Promi
   }
 };
 
-/** The blue part and the thumb's middle of one slider, as percent of the track from the side it starts on. */
-const read = (page: Page, name: string) =>
-  page.evaluate((name) => {
-    const host = document.querySelector(`[data-case="${name}"]`)!;
-    const track = host.querySelector(".k2-slider-track")!.getBoundingClientRect();
-    const fill = host.querySelector(".k2-slider-fill")!.getBoundingClientRect();
-    const thumb = host.querySelector(".k2-slider-thumb")!.getBoundingClientRect();
-    const rtl = host.getAttribute("dir") === "rtl";
-    const at = (x: number) => ((rtl ? track.right - x : x - track.left) / track.width) * 100;
-    const ends = [at(fill.left), at(fill.right)].sort((a, b) => a - b);
-    return { from: ends[0]!, to: ends[1]!, width: fill.width, thumb: at(thumb.left + thumb.width / 2), track: track.width };
-  }, name);
+/** The blue part and the thumb's middle of each named slider, as percent of the track from the side it starts on. */
+const read = (page: Page, names: string[]) =>
+  page.evaluate(
+    (names) =>
+      names.map((name) => {
+        const host = document.querySelector(`[data-case="${name}"]`)!;
+        const track = host.querySelector(".k2-slider-track")!.getBoundingClientRect();
+        const fill = host.querySelector(".k2-slider-fill")!.getBoundingClientRect();
+        const thumb = host.querySelector(".k2-slider-thumb")!.getBoundingClientRect();
+        const rtl = host.getAttribute("dir") === "rtl";
+        const at = (x: number) => ((rtl ? track.right - x : x - track.left) / track.width) * 100;
+        const ends = [at(fill.left), at(fill.right)].sort((a, b) => a - b);
+        return { from: ends[0]!, to: ends[1]!, width: fill.width, thumb: at(thumb.left + thumb.width / 2), track: track.width };
+      }),
+    names,
+  );
 
 /** Where the fill must lie for a value on a range. */
 const expected = (min: number, max: number, value: number) => {
@@ -70,33 +74,34 @@ const expected = (min: number, max: number, value: number) => {
   return { from: Math.min(start, percent(value)), to: Math.max(start, percent(value)) };
 };
 
-/** A fill within a quarter of a pixel of its place, under the middle of the thumb; at 0 nothing blue at all. */
-const check = async (page: Page, name: string, min: number, max: number, value: number) => {
+type Want = { name: string; min: number; max: number; value: number };
+
+/** Each fill within a quarter of a pixel of its place, under the middle of the thumb; at 0 nothing blue at all. */
+const check = async (page: Page, ...wanted: Want[]) => {
   await settled(page);
-  const found = await read(page, name);
-  const want = expected(min, max, value);
-  const near = (100 / found.track) * 0.25;
-  const off = { from: Math.abs(found.from - want.from), to: Math.abs(found.to - want.to) };
-  expect({ name, from: off.from < near, to: off.to < near, found: [found.from, found.to], want }).toEqual({
-    name,
-    from: true,
-    to: true,
-    found: [found.from, found.to],
-    want,
+  const measured = await read(
+    page,
+    wanted.map((one) => one.name),
+  );
+  wanted.forEach(({ name, min, max, value }, index) => {
+    const found = measured[index]!;
+    const want = expected(min, max, value);
+    const near = (100 / found.track) * 0.25;
+    const placed = Math.abs(found.from - want.from) < near && Math.abs(found.to - want.to) < near;
+    expect({ name, placed, found: [found.from, found.to], want }).toEqual({ name, placed: true, found: [found.from, found.to], want });
+    if (want.from === want.to) return void expect({ name, width: found.width }).toEqual({ name, width: 0 });
+    const offThumb = Math.min(Math.abs(found.thumb - found.from), Math.abs(found.thumb - found.to));
+    expect({ name, underThumb: offThumb < (100 / found.track) * 1.5 }).toEqual({ name, underThumb: true });
   });
-  if (want.from === want.to) expect({ name, width: found.width }).toEqual({ name, width: 0 });
-  const end = Math.abs(found.thumb - found.from) < Math.abs(found.thumb - found.to) ? found.from : found.to;
-  if (want.from !== want.to)
-    expect({ name, underThumb: Math.abs(end - found.thumb) < (100 / found.track) * 1.5 }).toEqual({ name, underThumb: true });
 };
 
-const all = async (page: Page) => {
-  for (const one of cases) {
-    // a step that does not hit 0 moves the value to its grid, which the fixture's values are on already
-    await check(page, one.name, one.min ?? 0, one.max ?? 100, one.value);
-  }
-  await check(page, "live", -100, 100, 40);
-};
+const all = (page: Page) =>
+  check(page, ...cases.map(({ name, min = 0, max = 100, value }) => ({ name, min, max, value })), {
+    name: "live",
+    min: -100,
+    max: 100,
+    value: 40,
+  });
 
 test("the server's first paint fills every slider from the right place, and nothing moves when the page is live", async () => {
   await withPage(async (page, hydrate) => {
@@ -118,23 +123,19 @@ test("the server's first paint fills every slider from the right place, and noth
 test("the fill follows the keyboard across 0 and a range changed while it is open; the spoken value is the number", async () => {
   await withPage(async (page, hydrate) => {
     await hydrate();
+    const at = (value: number) => ({ name: "full-zero", min: -100, max: 100, value });
     const thumb = page.locator('[data-case="full-zero"]').getByRole("slider");
     await thumb.press("ArrowLeft");
-    await settled(page);
-    await check(page, "full-zero", -100, 100, -1);
+    await check(page, at(-1));
     expect(await thumb.getAttribute("aria-valuetext")).toBe("-1");
     await thumb.press("ArrowRight");
-    await settled(page);
-    await check(page, "full-zero", -100, 100, 0);
+    await check(page, at(0));
     await thumb.press("PageUp");
-    await settled(page);
-    await check(page, "full-zero", -100, 100, 10);
+    await check(page, at(10));
     await thumb.press("Home");
-    await settled(page);
-    await check(page, "full-zero", -100, 100, -100);
+    await check(page, at(-100));
     await thumb.press("End");
-    await settled(page);
-    await check(page, "full-zero", -100, 100, 100);
+    await check(page, at(100));
     expect(await thumb.inputValue()).toBe("100");
     for (const [min, max] of [
       [0, 100],
@@ -143,8 +144,7 @@ test("the fill follows the keyboard across 0 and a range changed while it is ope
       [-50, 200],
     ] as const) {
       await page.evaluate(([min, max]) => window.__k2SliderRange!(min, max), [min, max] as const);
-      await settled(page);
-      await check(page, "live", min, max, 40);
+      await check(page, { name: "live", min, max, value: 40 });
     }
   });
 });

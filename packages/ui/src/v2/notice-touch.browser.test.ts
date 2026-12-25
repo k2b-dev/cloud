@@ -95,15 +95,28 @@ const names = [
 ];
 
 for (const width of [320, 390, 1440])
-  test(`${browserName}, ${width} px touch: every button takes a tap 19 px above and below its middle, and no tap reaches another`, async () => {
+  test(`${browserName}, ${width} px touch: every button takes taps 44 px high inside its message and keeps its own height`, async () => {
     await withPage(width, true, async (page) => {
       const found = await areas(page);
       expect(found.map((one) => one.name)).toEqual(names);
       for (const one of found) expect({ ...one, enough: one.area >= 44 }).toEqual({ ...one, enough: true, inside: true, sideways: 0 });
       // the buttons keep their own height
       expect(found.filter((one) => ["Save smaller", "Retry save"].includes(one.name)).map((one) => one.height < 44)).toEqual([true, true]);
-      for (const name of names)
-        for (const side of [0.1, 0.5, 0.9])
+    });
+  });
+
+for (const width of [320, 390, 1440])
+  test(`${browserName}, ${width} px touch: a finger 19 px above or below a button's middle takes that button`, async () => {
+    await withPage(width, true, async (page) => {
+      for (const name of names) expect({ name, taken: await tapAround(page, name) }).toEqual({ name, taken: [name, name] });
+    });
+  });
+
+for (const width of [320, 390, 1440])
+  test(`${browserName}, ${width} px touch: near the side of a button that has a neighbour, the finger still takes it`, async () => {
+    await withPage(width, true, async (page) => {
+      for (const name of ["Reload", "Keep mine", "Retry save", "Edit here", "Copy text", "Discard"])
+        for (const side of [0.1, 0.9])
           expect({ name, side, taken: await tapAround(page, name, side) }).toEqual({ name, side, taken: [name, name] });
     });
   });
