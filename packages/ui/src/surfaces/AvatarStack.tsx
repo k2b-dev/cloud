@@ -2,6 +2,7 @@ import { createMemo, createSignal, createUniqueId, For, type JSX, onCleanup, onM
 import { dropdownPosition } from "../actions/Dropdown";
 import { prefersMenuSheet } from "../actions/phone-sheet";
 import { dialogCore } from "../feedback/dialog-core";
+import { standAbovePopover } from "../internal/open-layers";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { withBottomSheet } from "../layout/bottom-sheet-load";
 import { Avatar, type AvatarShape, type AvatarTone } from "./Avatar";
@@ -256,6 +257,7 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
           // The sheet's code did not load: the same list opens beside the stack, and the next tap tries the sheet again.
           if (disposed.signal.aborted || !trigger.isConnected) return;
           popover.showPopover();
+          standAbovePopover(popover);
           place();
         },
       )
@@ -276,6 +278,7 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
       return;
     }
     popover.showPopover();
+    standAbovePopover(popover);
     place();
   };
 

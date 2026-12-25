@@ -2,6 +2,7 @@ import { type Accessor, createEffect, createMemo, createSignal, For, type JSX, o
 import { IconButton } from "../actions/Button";
 import { useChatMessages } from "../chat/chat-messages";
 import { positionTooltipSurface } from "../feedback/tooltip-position";
+import { standAbovePopover } from "../internal/open-layers";
 import { ScrollArea } from "../layout/ScrollArea";
 
 export type ReactionBarItem = {
@@ -125,6 +126,7 @@ export function ReactionBar(props: ReactionBarProps): JSX.Element {
       if (!tooltip.matches(":popover-open")) {
         try {
           tooltip.showPopover();
+          standAbovePopover(tooltip);
         } catch {
           return false;
         }

@@ -21,6 +21,7 @@ import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { KeyedFor } from "../internal/keyed-for";
 import { watchMenuGroups } from "../internal/menu-groups";
+import { standAbovePopover } from "../internal/open-layers";
 import { optionDescription } from "../internal/option-description";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -775,6 +776,7 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
     // A lazy menu's entries exist before it shows, so it places and focuses them as any other.
     setEntriesShown(true);
     menuRef.showPopover();
+    standAbovePopover(menuRef);
     shown = true;
     // The toggle event arrives a task later; expose the open state before focus moves into the menu.
     setInternalOpen(true);

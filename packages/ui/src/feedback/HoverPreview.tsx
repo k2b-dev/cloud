@@ -1,5 +1,6 @@
 import { type Accessor, createEffect, createSignal, createUniqueId, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 import { positionTooltipSurface } from "./tooltip-position";
 
 /** A resting pointer moving from one anchor to another swaps the card this fast. */
@@ -234,6 +235,7 @@ export function createHoverPreview<T>(options: HoverPreviewOptions<T> = {}): Hov
       if (!open()) {
         try {
           surface.showPopover();
+          standAbovePopover(surface);
         } catch {
           return false;
         }

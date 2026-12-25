@@ -80,10 +80,10 @@ services:
 
   gateway:
     <<: *app
-    container_name: gateway
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}gateway
     environment: { <<: *env, APP_ID: gateway }
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${CLOUD_DEV_PORT:-3000}:3000"
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -106,7 +106,7 @@ services:
       NATS_ADMIN_SERVERS: nats://ipa_nats_1:4222
       NATS_ADMIN_NKEY_SEED_FILE: /run/secrets/nats-admin.seed
     <<: *app
-    container_name: app-gateway-ops
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-gateway-ops
     volumes:
       - ../../.local/nats/admin.seed:/run/secrets/nats-admin.seed:ro
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -119,7 +119,7 @@ services:
   app-core:
     networks: [default, runner-core]
     <<: *app
-    container_name: app-core
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-core
     environment:
       <<: *env
       OUTGOING_MAIL_ALLOWED_TARGETS: ${OUTGOING_MAIL_ALLOWED_TARGETS:-}
@@ -150,7 +150,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/dashboard.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-dashboard
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-dashboard
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -171,7 +171,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/pwa.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-pwa
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-pwa
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -192,7 +192,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/accounts.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-accounts
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-accounts
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -216,7 +216,7 @@ services:
     user: bun
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    container_name: app-assistant
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-assistant
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -241,7 +241,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/notebooks.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-notebooks
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-notebooks
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -263,7 +263,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/chat.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-chat
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-chat
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -285,7 +285,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/contacts.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-contacts
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-contacts
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -307,7 +307,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/grids.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-grids
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-grids
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -329,7 +329,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/filesv2.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-filesv2
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-filesv2
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -351,7 +351,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/ipa-hosts.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-ipa-hosts
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-ipa-hosts
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -373,7 +373,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/mail.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-mail
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-mail
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -395,7 +395,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/oauth.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-oauth
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-oauth
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -417,7 +417,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/proxy-auth.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-proxy-auth
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-proxy-auth
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -439,7 +439,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/quotes.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-quotes
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-quotes
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -461,7 +461,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/pulse.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-pulse
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-pulse
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -483,7 +483,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/spaces.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-spaces
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-spaces
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -505,7 +505,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/tools.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-tools
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-tools
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -527,7 +527,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/venue.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-venue
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-venue
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -549,7 +549,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/weather.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-weather
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-weather
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -571,7 +571,7 @@ services:
       CLOUD_APP_KEY_FILE: /run/secrets/api-docs.key
       CLOUD_CORE_INTERNAL_ORIGIN: http://app-core:3000
     <<: *app
-    container_name: app-api-docs
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-api-docs
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src

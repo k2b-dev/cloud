@@ -21,6 +21,7 @@ import type { DropdownAction, DropdownChoice, DropdownItem, DropdownSection } fr
 import { GestureMenu } from "../actions/GestureMenu";
 import SegmentedControl from "../actions/SegmentedControl";
 import { cssColor } from "../internal/color";
+import { standAbovePopover } from "../internal/open-layers";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { isWeekendColumn, isWeekendKey } from "../intl/weekend";
@@ -728,6 +729,7 @@ const CalendarViewMenu = <V extends string>(props: {
           // once it shows, it has a width: a list wider than the room at its end moves back onto the screen
           element.addEventListener("toggle", (event) => {
             if (event.newState !== "open") return;
+            standAbovePopover(element);
             const box = element.getBoundingClientRect();
             if (box.left < 8) element.style.left = "8px";
             if (box.right > window.innerWidth - 8) element.style.left = `${Math.max(8, window.innerWidth - 8 - box.width)}px`;
@@ -2577,7 +2579,10 @@ const MonthView = (props: {
       setPopoverOpen(false);
       return;
     }
-    if (!element.matches(":popover-open")) element.showPopover();
+    if (!element.matches(":popover-open")) {
+      element.showPopover();
+      standAbovePopover(element);
+    }
     setPopoverOpen(element.matches(":popover-open"));
     const focus = untrack(createActive);
     queueMicrotask(() => {
@@ -3106,6 +3111,7 @@ const OverflowMenu = (props: { anchor: () => HTMLElement | undefined; onClose: (
   onMount(() => {
     if (!menu) return;
     menu.showPopover();
+    standAbovePopover(menu);
     place();
     const observer = new ResizeObserver(place);
     observer.observe(menu);

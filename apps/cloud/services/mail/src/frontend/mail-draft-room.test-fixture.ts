@@ -181,7 +181,10 @@ export const answerDraftRoom = async (
 
   return {
     calls: api.calls,
-    /** Holds the answer to `call`, such as `GET /document` or `GET /lease` of the draft, until `release`. */
+    /**
+     * Holds the answer to `call`, such as `GET /document` or `GET /lease` of the draft, until `release`. It keeps
+     * whoever asks next: where two composers make the same call, wait for the first one's before you hold the second's.
+     */
     hold: (call: string): Gate => {
       const reached = Promise.withResolvers<void>();
       const released = Promise.withResolvers<void>();

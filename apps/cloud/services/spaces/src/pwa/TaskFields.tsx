@@ -6,7 +6,7 @@ import { createEffect, createSignal, For, type JSX, on, onCleanup, Show } from "
 import type { SpaceItemAssignee } from "@/contracts";
 import { hexColor } from "@/frontend/lib/color";
 import { DEADLINE_DEFAULT_TIME, deadlinePresets } from "../frontend/[id]/_components/shared/item-form/date";
-import { readResponseError } from "../frontend/lib/response";
+import { ChangedMeanwhileError, changedMeanwhile, readResponseError, readSaveError } from "../frontend/lib/response";
 import { askTakeOver } from "./completion";
 import { createRetryToasts } from "./feedback";
 import { myTasksMessages } from "./messages";
@@ -414,7 +414,8 @@ export function TaskProps(props: Props) {
 /**
  * The title as a field: Enter or Save stores it with the title it started from, so a change made meanwhile is never
  * overwritten unseen. Two lines below the field always keep their place: the keys, or, once the title changed
- * elsewhere, the new title with "Use the new title". The typed text stays either way.
+ * elsewhere, that it did and, as soon as it is read, the new title with "Use the new title". The typed text stays either
+ * way.
  */
 export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefresh: () => Promise<void>; onChanged: () => void }) {
   const locale = useLocale();
@@ -423,19 +424,22 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
   /** The title the edit started from; a mismatch on the server means someone changed it meanwhile. */
   const [base, setBase] = createSignal(props.task.title);
   const [saving, setSaving] = createSignal(false);
-  const changed = () => (props.task.title !== base() ? props.task.title : undefined);
+  /** Whether the server refused the last save because someone else changed the title. */
+  const [refused, setRefused] = createSignal(false);
+  const changed = () => changedMeanwhile(base(), props.task.title, refused());
+  let closed = false;
+  onCleanup(() => {
+    closed = true;
+  });
 
-  const submit = () => {
-    // Saving after a change elsewhere replaces that title knowingly.
-    if (changed()) setBase(props.task.title);
-    void save();
-  };
   const save = async () => {
     const title = text().trim();
     if (!title || saving()) return;
     if (title === props.task.title) return props.onDone();
     setSaving(true);
-    const response = await patchTask(props.task, { title, expectedTitle: base() });
+    // The lines below the field name any other title than the one the edit started from, so saving replaces it knowingly.
+    const expectedTitle = props.task.title;
+    const response = await patchTask(props.task, { title, expectedTitle });
     setSaving(false);
     if (response?.ok) {
       await props.onRefresh().catch(() => undefined);
@@ -443,12 +447,16 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
       props.onDone();
       return;
     }
-    if (response?.status === 409) {
-      // The title changed elsewhere: the next read shows it under the field; saving again replaces it knowingly.
-      await props.onRefresh().catch(() => undefined);
-      return;
-    }
-    toast.error(response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed);
+    const say = { changed: t().titleChangedUnread, failed: t().titleFailed };
+    const error = response && response.status < 500 ? await readSaveError(response, "TITLE_CONFLICT", say) : new Error(say.failed);
+    const conflict = error instanceof ChangedMeanwhileError;
+    // The lines below the field say that the title changed; without them, after Cancel, a notice does.
+    if (!conflict || closed) toast.error(error.message, { title: t().titleNotSaved });
+    if (closed) return;
+    setBase(expectedTitle);
+    setRefused(conflict);
+    // The next read shows the new title. When it fails, saving again asks for it once more.
+    if (conflict) await props.onRefresh().catch(() => undefined);
   };
 
   return (
@@ -463,7 +471,7 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
         onKeyDown={(event) => {
           if (event.key === "Enter" && !event.shiftKey && !isComposingKey(event)) {
             event.preventDefault();
-            submit();
+            void save();
           }
           if (event.key === "Escape") props.onDone();
         }}
@@ -478,34 +486,35 @@ export function TitleEditor(props: { task: PwaTask; onDone: () => void; onRefres
             </>
           }
         >
-          {(title) => (
-            <>
-              <p>
-                <i class="ti ti-alert-triangle" aria-hidden="true" />
-                <span class="spaces-pwa-task__title-hint-text">{t().titleChanged({ title: title() })}</span>
-              </p>
-              <p>
-                {t().titleReplaces}
-                <button
-                  type="button"
-                  class="spaces-pwa-task__link"
-                  onClick={() => {
-                    setText(title());
-                    setBase(title());
-                  }}
-                >
-                  {t().takeNewTitle}
-                </button>
-              </p>
-            </>
-          )}
+          <p>
+            <i class="ti ti-alert-triangle" aria-hidden="true" />
+            <span class="spaces-pwa-task__title-hint-text">
+              {changed() === "named" ? t().titleChanged({ title: props.task.title }) : t().titleChangedUnread}
+            </span>
+          </p>
+          <p>
+            <Show when={changed() === "named"} fallback={t().titleLoads}>
+              {t().titleReplaces}
+              <button
+                type="button"
+                class="spaces-pwa-task__link"
+                onClick={() => {
+                  setText(props.task.title);
+                  setBase(props.task.title);
+                  setRefused(false);
+                }}
+              >
+                {t().takeNewTitle}
+              </button>
+            </Show>
+          </p>
         </Show>
       </div>
       <div class="spaces-pwa-task__title-actions">
         <Button variant="ghost" size="sm" onClick={() => props.onDone()}>
           {t().cancel}
         </Button>
-        <Button variant="primary" size="sm" loading={saving()} onClick={submit}>
+        <Button variant="primary" size="sm" loading={saving()} onClick={() => void save()}>
           {t().save}
         </Button>
       </div>

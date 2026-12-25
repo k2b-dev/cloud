@@ -24,7 +24,9 @@ change to a path in `factory.json` also needs an approval from the project lead.
 lists the steps, and the
 [software factory](https://github.com/k2b-dev/software-factory) defines the
 roles. The maintainers put the pull request into the merge queue, which runs the
-gate once more on the exact merge result and squash-merges it, so the PR title
+gate once more on the exact merge result, lets only
+[reviewed commits](/en/docs/contributing/testing-ci#only-reviewed-commits-land)
+pass, and squash-merges the pull request, so the PR title
 becomes the commit on `main`. `main` itself is not verified again; `main.yml`
 starts straight from the push.
 
@@ -219,7 +221,8 @@ again in the merge queue. Versions, pins, changelogs, and `bun.lock` must be
 exactly what these entries give. The job fails when a merge ahead of the pull
 request brought a new entry, when one of these files was edited by hand, or when
 the pull request holds any other change. Wait for the `release-pr` job of the
-latest `main.yml` run, then queue it again.
+latest `main.yml` run, then queue it again. It needs the status `approval` on its
+last commit. Every rewrite is a new commit and needs a new approval.
 In [#1221](https://github.com/k2b-dev/cloud/issues/1221), a stale release PR
 left `@k2b/ui` unbumped, so published Cloud code imported an export its pinned
 UI version did not have.

@@ -33,6 +33,7 @@ import { createDictation } from "../inputs/dictation/create-dictation";
 import { DictationBar, DictationButton, dictationBarShown } from "../inputs/dictation/Dictation";
 import type { DictationAlternative, DictationSource } from "../inputs/dictation/types";
 import { NumberInput } from "../inputs/NumberInput";
+import { standAbovePopover } from "../internal/open-layers";
 import { LocaleProvider, useLocale } from "../intl/locale";
 import { formatShortcut, type KeyboardPlatform, keyboardPlatform } from "../intl/shortcut";
 import BottomSheet, { bottomSheetAdaptiveOptions } from "../layout/BottomSheet";
@@ -132,6 +133,7 @@ export function TableSizePicker(props: TableSizePickerProps) {
     reset();
     if (!window.matchMedia("(max-width: 63.999rem)").matches) {
       popup.showPopover();
+      standAbovePopover(popup);
       const anchor = trigger.getBoundingClientRect(),
         box = popup.getBoundingClientRect();
       popup.style.left = `${Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8))}px`;

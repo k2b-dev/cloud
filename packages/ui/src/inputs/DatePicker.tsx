@@ -6,7 +6,8 @@ import { prefersMenuSheet } from "../actions/phone-sheet";
 import { readDialogCall } from "../feedback/dialog-call";
 import { createFieldMeta, Field, fieldControlAria } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
-import { reportValidity } from "../internal/typed-validity";
+import { standAbovePopover } from "../internal/open-layers";
+import { createHandover, reportValidity } from "../internal/typed-validity";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type DateInputResult, dateInputPattern, formatDateInput, parseDateInput } from "./date-input";
@@ -180,6 +181,7 @@ function PickerShell<T>(props: {
     props.onOpen?.();
     triggerRing = ringOnReturn(trigger);
     popover.showPopover();
+    standAbovePopover(popover);
     setOpen(true);
     void preloadDatePickerPanel().then(() => {
       place();
@@ -401,6 +403,7 @@ function createCalendarPopover(options: {
     if (!popover || popoverIsOpen(popover)) return;
     setOpen(true);
     popover.showPopover();
+    standAbovePopover(popover);
     place();
     // A calendar opened before its panel arrived places itself again around the days.
     void preloadDatePickerPanel().then(place);
@@ -584,8 +587,10 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
     setFailure(message);
     setAnnouncement(message);
   };
+  const handover = createHandover(() => interactive() && (dirty() || failure() !== undefined));
   /** Enter, leaving the field and a picked day commit; a refused text stays for correction and the value is kept. */
-  const commit = () => {
+  const commit = () => handover.now(read);
+  const read = () => {
     const result = parse(text());
     setDirty(false);
     if (result.kind === "empty") {
@@ -610,7 +615,7 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
   reportValidity(
     () => !interactive() || !failure(),
     () => props.owner.onValidityChange,
-    { input: () => input, settle: () => (dirty() || failure()) && commit() },
+    { input: () => input, settle: () => (dirty() || failure()) && commit(), pending: handover.pending },
   );
   // A form that validates does not submit a refused text.
   createEffect(() => input?.setCustomValidity(failure() ?? ""));
@@ -626,10 +631,12 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
     ),
   );
   const pick = (key: string | null) => {
-    setText(format(key));
-    setDirty(false);
-    setFailure(undefined);
-    save(key);
+    handover.now(() => {
+      setText(format(key));
+      setDirty(false);
+      setFailure(undefined);
+      save(key);
+    });
     calendar.close();
   };
 
@@ -988,7 +995,9 @@ function DateRangeTextField(props: {
     setFailure(message);
     setAnnouncement(message);
   };
-  const commitRange = (range: DateRangeValue) => {
+  const handover = createHandover(() => interactive() && (dirty() || failure() !== undefined));
+  const commitRange = (range: DateRangeValue) => handover.now(() => readRange(range));
+  const readRange = (range: DateRangeValue) => {
     setDirty(false);
     const limit = [range.start, range.end].map((key) => key && limitErrorText(key, limits(), locale(), t())).find(Boolean);
     if (limit) return fail(limit);
@@ -1001,7 +1010,8 @@ function DateRangeTextField(props: {
     setPicked(range);
     save(range);
   };
-  const commit = () => {
+  const commit = () => handover.now(read);
+  const read = () => {
     const [start, end] = [parse(startText()), parse(endText())];
     const mistake = [start, end].find((half): half is Extract<DateInputResult, { kind: "error" }> => half.kind === "error");
     if (mistake) {
@@ -1015,7 +1025,7 @@ function DateRangeTextField(props: {
   reportValidity(
     () => !interactive() || !failure(),
     () => props.owner.onValidityChange,
-    { input: wrongInput, settle: () => (dirty() || failure()) && commit() },
+    { input: wrongInput, settle: () => (dirty() || failure()) && commit(), pending: handover.pending },
   );
   createEffect(() => {
     startInput?.setCustomValidity("");

@@ -187,7 +187,6 @@ apps/cloud/services/spaces/src/pwa/TaskComment.tsx | untitled | t().commentChang
 apps/cloud/services/spaces/src/pwa/TaskDetail.tsx | untitled | response.status === 403 ? t().notAllowed({ space: current.spaceName }) : t().gone({ title: current.title })
 apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(response, t().assigneesFailed({ title: task.title }))
 apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | await readResponseError(response, t().dueFailed({ title: task.title }))
-apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | response && response.status < 500 ? await readResponseError(response, t().titleFailed) : t().titleFailed
 apps/cloud/services/spaces/src/pwa/TaskFields.tsx | untitled | t().movedTo({ title: task.title, status: next.name })
 apps/cloud/services/spaces/src/pwa/completion.ts | untitled | message
 apps/cloud/services/spaces/src/pwa/feedback.ts | untitled | message

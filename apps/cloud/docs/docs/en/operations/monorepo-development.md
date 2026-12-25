@@ -62,6 +62,8 @@ available for quick restarts. Stop the infrastructure too with
 | `bun run dev` | Start the infrastructure and the core services |
 | `bun run dev:full` | Start the infrastructure, core, and every optional application |
 | `bun run dev:down` | Remove the application stack, keep the infrastructure |
+| `bun run dev:instance start\|check\|remove` | Give the checkout a stack of its own, check the code it runs, or delete it |
+| `bun run dev:seed`, `dev:record` | Load made-up data, record a page of the running stack |
 | `bun run dev:start`, `dev:stop`, `dev:restart`, `dev:rebuild` | Manage individual applications |
 | `bun run dev:logs`, `dev:status`, `dev:help` | Inspect the stack and list commands |
 | `bun run dev:cld -- <args>` | Run the checkout's CLI against the local gateway |
@@ -114,6 +116,24 @@ CLOUD_DEV_CLICKHOUSE_PORT=58123
 The defaults are `5432`, `6379`, `6380`, `4222`, and `8123`. Containers still talk to each
 other on the default ports, so only host-side clients change: use the new ports
 in `DATABASE_URL`, `REDIS_URL`, `NATS_SERVERS`, and the `CLOUD_TEST_*` URLs.
+
+The other published ports move the same way: `CLOUD_DEV_PORT` (gateway, `3000`),
+`CLOUD_DEV_NATS_MONITOR_PORT` (`8222`), `CLOUD_DEV_FILEGATE_PORT` (`4000`),
+`CLOUD_DEV_GOTENBERG_PORT` (`3001`), and `CLOUD_DEV_COLLABORA_PORT` (`9980`).
+With another gateway port, also set `APP_URL` to `http://localhost:<port>`.
+Filegate uses its port inside the network too, such as `http://filegate:4100`.
+
+## Run a second stack beside the first
+
+```bash
+bun run dev:instance start notebooks   # with gateway, core and dashboard
+bun run dev:instance remove            # only this stack, with its volumes and images
+```
+
+`start` writes a project name, a prefix for the container names, and free ports to
+the checkout's `.env`, so each instance needs its own checkout. The
+[`verify-cloud`](https://github.com/k2b-dev/cloud/blob/main/.agents/skills/verify-cloud/SKILL.md)
+skill shows how to try a change on such a stack.
 
 ## Serve the stack under another address
 
@@ -281,7 +301,8 @@ bun run dev:status grids
 | `dev:down` | Removes the development stack |
 
 Run these commands in the checkout whose folders the running stack mounts. In
-another worktree, run the tests there and `docker build` for a changed image.
+another worktree, run the tests there and `docker build` for a changed image, or
+give it [a stack of its own](#run-a-second-stack-beside-the-first).
 
 Development containers do not watch the bind-mounted source tree. Refresh only
 the boundary changed by the task:
@@ -399,12 +420,12 @@ for root overrides and patches.
 
 ## Use one Compose network
 
-The development files use the implicit Compose project name. In the standard
-checkout, that name is `cloud`.
+The development files use the implicit Compose project name, the folder name of
+the checkout. In the standard checkout, that name is `cloud`.
 
-Applications resolve infrastructure by container name. Changing the Compose
-project name or passing a different `-p` value can put services on different
-networks.
+Applications resolve infrastructure by name inside the project's network. A
+`-p` value on a single Compose command can put services on different networks.
+Set the project name for the whole checkout, as `bun run dev:instance` does.
 
 Only the gateway publishes a host port. Do not publish each application.
 

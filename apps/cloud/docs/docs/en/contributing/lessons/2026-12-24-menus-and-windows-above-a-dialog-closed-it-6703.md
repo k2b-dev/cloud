@@ -1,0 +1,6 @@
+### A menu, a toast or a window above a dialog closed the dialog
+
+- **What happened:** A person opened a menu from a UI v2 dialog and pressed Escape. The menu and the dialog closed, and what they had typed was lost. A click in a toast, a context menu or a floating window above the dialog closed it as well ([#6703](https://github.com/k2b-dev/cloud/issues/6703)). A search through `packages/ui` found the same fault in the date and period pickers, every select, the hover cards and the tooltips.
+- **Root cause:** `@ui-sdk/core` keeps the open layers of the page in one stack. #6691 had added only the dialogs of `dialogCore` to it. Every other surface of `@k2b/ui` still opened without telling the stack, so the dialog below stayed the top layer.
+- **Error class:** A fix repairs the reported case of a class and leaves the other places with the same fault.
+- **Guard:** `popovers-above.test.ts` fails when a file in `packages/ui/src` opens a popover or a native dialog without `standAbove` or `standAbovePopover` from `internal/open-layers.ts`. Its list of exceptions gives a reason for each file. `surfaces-above-dialog.browser.test.ts` works each kind of surface above a dialog with a real mouse and Escape.

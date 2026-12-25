@@ -33,9 +33,10 @@ import the launcher directly as `.../test/browser`, without a file extension:
 Studio browser suites have been retired; Assistant tests use the shared launcher.
 
 `bun run test --browser` runs only these tests, each file in a process of its
-own, and fails when it finds none. Files that also need `CLOUD_TEST_*`
+own, and fails when the repository has none. Files that also need `CLOUD_TEST_*`
 targets, such as the OAuth consent test, run with `--integration` instead.
-`--filter` narrows the run to a package or a file name.
+`--filter` narrows the run to a package or a file name, and fails the run when
+it matches no browser test.
 
 In CI, WebKit runs in the Playwright container, and the tests connect to it
 through `TEST_BROWSER_ENDPOINT`. That browser sees none of the files of the

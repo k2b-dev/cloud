@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readResponseError } from "./response";
+import { ChangedMeanwhileError, changedMeanwhile, readResponseError, readSaveError } from "./response";
 
 describe("readResponseError", () => {
   test("returns an API message when present", async () => {
@@ -16,4 +16,29 @@ describe("readResponseError", () => {
 
     expect(await readResponseError(response, "Could not load workspace route")).toBe("Could not load workspace route");
   });
+});
+
+test("only the server's code says that someone else changed a text; other refusals keep their words", async () => {
+  const say = { changed: "Someone changed the title.", failed: "Failed to update" };
+  const read = (response: Response) => readSaveError(response, "TITLE_CONFLICT", say);
+  const refused = await read(Response.json({ code: "TITLE_CONFLICT", message: "Title changed" }, { status: 409 }));
+  expect(refused).toBeInstanceOf(ChangedMeanwhileError);
+  expect(refused.message).toBe("Someone changed the title.");
+  for (const [response, message] of [
+    [Response.json({ message: "Item moved to another Space" }, { status: 409 }), "Item moved to another Space"],
+    [Response.json({ code: "DESCRIPTION_CONFLICT", message: "Description changed" }, { status: 409 }), "Description changed"],
+    [new Response("Bad Gateway", { status: 502 }), "Failed to update"],
+  ] as const) {
+    const error = await read(response);
+    expect(error).not.toBeInstanceOf(ChangedMeanwhileError);
+    expect(error.message).toBe(message);
+  }
+});
+
+test("a notice names a text that is known to have changed, and says so when only the refusal is known", () => {
+  expect(changedMeanwhile("Old", "New", true)).toBe("named");
+  expect(changedMeanwhile("Old", "New", false)).toBe("named");
+  expect(changedMeanwhile("Old", null, false)).toBe("named");
+  expect(changedMeanwhile("Old", "Old", true)).toBe("unread");
+  expect(changedMeanwhile("Old", "Old", false)).toBeUndefined();
 });

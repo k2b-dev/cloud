@@ -560,7 +560,8 @@ export const documentedOnlyUiCatalogExports = {
   formatPeriodDays: "The preset day label the PeriodPicker trigger shows; documented on the PeriodPicker page.",
   formatPeriodRange: "The explicit range label the PeriodPicker trigger shows; documented on the PeriodPicker page.",
   isPeriodDay: "Real calendar day key check used by parsePeriodValue; documented on the PeriodPicker page.",
-  createTypedFields: "Asks typed dates and times before a button outside a form saves; documented on the DatePicker page.",
+  createTypedFields:
+    "Asks typed dates and times before a button outside a form saves or the page is left; documented on the DatePicker page.",
   filterRows: "Search helper for complete table rows; documented in Search, groups, and order on the DataTable page.",
   sortRows: "Order helper for complete table rows by a typed column; documented on the DataTable page.",
   DETAILS_ICON: "The one Details icon class that DetailsToggle and AppWorkspace.Detail show; documented on the AppWorkspace page.",

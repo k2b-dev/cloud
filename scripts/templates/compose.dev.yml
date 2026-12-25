@@ -79,10 +79,10 @@ services:
 
   gateway:
     <<: *app
-    container_name: gateway
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}gateway
     environment: { <<: *env, APP_ID: gateway }
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${CLOUD_DEV_PORT:-3000}:3000"
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -95,7 +95,7 @@ services:
       NATS_ADMIN_SERVERS: nats://ipa_nats_1:4222
       NATS_ADMIN_NKEY_SEED_FILE: /run/secrets/nats-admin.seed
     <<: *app
-    container_name: app-gateway-ops
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-gateway-ops
     volumes:
       - ../../.local/nats/admin.seed:/run/secrets/nats-admin.seed:ro
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -108,7 +108,7 @@ services:
   app-core:
     networks: [default, runner-core]
     <<: *app
-    container_name: app-core
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-core
     environment:
       <<: *env
       OUTGOING_MAIL_ALLOWED_TARGETS: ${OUTGOING_MAIL_ALLOWED_TARGETS:-}
@@ -127,7 +127,7 @@ services:
 
   app-dashboard:
     <<: *app
-    container_name: app-dashboard
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-dashboard
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -137,7 +137,7 @@ services:
 
   app-pwa:
     <<: *app
-    container_name: app-pwa
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-pwa
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -147,7 +147,7 @@ services:
 
   app-accounts:
     <<: *app
-    container_name: app-accounts
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-accounts
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -160,7 +160,7 @@ services:
     user: bun
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    container_name: app-assistant
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-assistant
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
@@ -174,7 +174,7 @@ services:
 
   app-notebooks:
     <<: *app
-    container_name: app-notebooks
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-notebooks
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -185,7 +185,7 @@ services:
 
   app-chat:
     <<: *app
-    container_name: app-chat
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-chat
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -196,7 +196,7 @@ services:
 
   app-contacts:
     <<: *app
-    container_name: app-contacts
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-contacts
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -207,7 +207,7 @@ services:
 
   app-grids:
     <<: *app
-    container_name: app-grids
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-grids
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -218,7 +218,7 @@ services:
 
   app-filesv2:
     <<: *app
-    container_name: app-filesv2
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-filesv2
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -229,7 +229,7 @@ services:
 
   app-ipa-hosts:
     <<: *app
-    container_name: app-ipa-hosts
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-ipa-hosts
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -240,7 +240,7 @@ services:
 
   app-mail:
     <<: *app
-    container_name: app-mail
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-mail
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -251,7 +251,7 @@ services:
 
   app-oauth:
     <<: *app
-    container_name: app-oauth
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-oauth
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -262,7 +262,7 @@ services:
 
   app-proxy-auth:
     <<: *app
-    container_name: app-proxy-auth
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-proxy-auth
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -273,7 +273,7 @@ services:
 
   app-quotes:
     <<: *app
-    container_name: app-quotes
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-quotes
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -284,7 +284,7 @@ services:
 
   app-pulse:
     <<: *app
-    container_name: app-pulse
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-pulse
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -295,7 +295,7 @@ services:
 
   app-spaces:
     <<: *app
-    container_name: app-spaces
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-spaces
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -306,7 +306,7 @@ services:
 
   app-tools:
     <<: *app
-    container_name: app-tools
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-tools
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -317,7 +317,7 @@ services:
 
   app-venue:
     <<: *app
-    container_name: app-venue
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-venue
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -328,7 +328,7 @@ services:
 
   app-weather:
     <<: *app
-    container_name: app-weather
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-weather
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src
@@ -339,7 +339,7 @@ services:
 
   app-api-docs:
     <<: *app
-    container_name: app-api-docs
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-api-docs
     profiles: [extra]
     volumes:
       - ../../packages/cloud/src:/app/packages/cloud/src

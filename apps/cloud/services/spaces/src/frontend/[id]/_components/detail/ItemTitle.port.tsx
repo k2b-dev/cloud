@@ -1,13 +1,17 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations } from "@k2b/stdlib/solid";
 import { Notice, useToast } from "@k2b/ui/v2";
-import { createEffect, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, createUniqueId, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { MAX_ITEM_TITLE_LENGTH } from "@/contracts";
+import { ChangedMeanwhileError, changedMeanwhile } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 
 type Save = { itemId: string; base: string; next: string };
-/** Why the title is not saved: what to say, and the person's own text while it waits in the title's place. */
-type Problem = { say: string; text?: string; retry?: boolean };
+/**
+ * Why the title is not saved: what to say, the person's own text while it waits in the title's place, and whether the
+ * server refused it because someone else changed the title.
+ */
+type Problem = { say: string; text?: string; retry?: boolean; refused?: boolean };
 
 /**
  * The name of the open item, changed where it stands: a press on it, or Enter while it has the focus. Enter and leaving
@@ -18,9 +22,9 @@ export default function ItemTitle(props: {
   itemId: string;
   value: string;
   canEdit: boolean;
-  /** Unsaved texts of the detail's items, as the description and the comments keep theirs. */
+  /** Unsaved texts of the detail's items with the names they started from, as the description keeps its own. */
   drafts: Map<string, string>;
-  /** Saves over the name the change started from; rejects with what to say when another one stands there by now. */
+  /** Saves over `expected`; rejects with a `ChangedMeanwhileError` when another name stands there by now. */
   save: (itemId: string, title: string, expected: string) => Promise<unknown>;
 }) {
   const t = useSpaceMessages();
@@ -34,6 +38,7 @@ export default function ItemTitle(props: {
   let field: HTMLSpanElement | undefined;
   let place: HTMLDivElement | undefined;
   const key = (itemId: string) => `title:${itemId}`;
+  const baseKey = (itemId: string) => `base:${key(itemId)}`;
   const waiting = (): Problem | undefined => {
     const text = props.drafts.get(key(props.itemId));
     return text === undefined ? undefined : { say: t.titleNotSaved, text, retry: true };
@@ -42,18 +47,35 @@ export default function ItemTitle(props: {
   const [shown, setShown] = createSignal(props.value);
   const [problem, setProblem] = createSignal<Problem | undefined>(waiting());
   const text = () => problem()?.text ?? shown();
-  /** The name the change started from. */
-  let base = props.value;
+  const startedFrom = () => props.drafts.get(baseKey(props.itemId)) ?? props.value;
+  /** The name the change started from, or the one the notice named when it was saved over. */
+  const [base, setBase] = createSignal(startedFrom());
+  const forget = () => {
+    props.drafts.delete(key(props.itemId));
+    props.drafts.delete(baseKey(props.itemId));
+  };
+  const changed = () => {
+    const kept = problem();
+    return kept?.retry ? changedMeanwhile(base(), shown(), kept.refused === true) : undefined;
+  };
+  const say = () => {
+    const state = changed();
+    return state === "named" ? t.titleChangedMeanwhile({ title: shown() }) : state === "unread" ? t.titleChangedUnread : problem()?.say;
+  };
+  /** The name a save may replace: another one than the change started from only when the notice names it. */
+  const replaced = () => (changed() === "named" ? shown() : base());
 
   // The browser owns the words while they are changed, so they are written into the field only from here.
   const write = () => {
     if (field && field.textContent !== text()) field.textContent = text();
   };
   createEffect(() => setShown(props.value));
+  // Only another item starts anew: a refresh of this one keeps the notice and what it says.
   createEffect(
     on(
-      () => props.itemId,
+      createMemo(() => props.itemId),
       () => {
+        setBase(startedFrom());
         setProblem(waiting());
         write();
       },
@@ -75,7 +97,7 @@ export default function ItemTitle(props: {
   const discard = () => {
     // A second press while the first one still saves changes nothing.
     if (saving.loading()) return;
-    props.drafts.delete(key(props.itemId));
+    forget();
     settle();
     write();
   };
@@ -85,7 +107,10 @@ export default function ItemTitle(props: {
     mutation: ({ itemId, base: expected, next }) => props.save(itemId, next, expected),
     onSuccess: (_, saved) => {
       if (!saved) return;
-      if (props.drafts.get(key(saved.itemId)) === saved.next) props.drafts.delete(key(saved.itemId));
+      if (props.drafts.get(key(saved.itemId)) === saved.next) {
+        props.drafts.delete(key(saved.itemId));
+        props.drafts.delete(baseKey(saved.itemId));
+      }
       if (closed || saved.itemId !== props.itemId) return;
       setShown(saved.next);
       settle();
@@ -93,20 +118,22 @@ export default function ItemTitle(props: {
     // When the item is no longer open, a toast names it; its text waits in the draft.
     onError: (failure, intent) => {
       if (!intent) return;
+      props.drafts.set(baseKey(intent.itemId), intent.base);
       if (closed || intent.itemId !== props.itemId)
         toast(t.textNotSaved({ title: intent.base, message: failure.message }), { status: "bad", keep: true });
-      else setProblem({ say: failure.message, text: intent.next, retry: true });
+      else
+        batch(() => {
+          setBase(intent.base);
+          setProblem({ say: failure.message, text: intent.next, retry: true, refused: failure instanceof ChangedMeanwhileError });
+        });
     },
   });
   const store = (next: string) => {
     props.drafts.set(key(props.itemId), next);
-    void saving.mutate({ itemId: props.itemId, base, next });
+    void saving.mutate({ itemId: props.itemId, base: replaced(), next });
   };
   const retry = () => {
-    if (saving.loading()) return;
-    // The notice named what stands there by now, so this replaces it knowingly.
-    base = shown();
-    store(text());
+    if (!saving.loading()) store(text());
   };
 
   /** One line, whatever was pasted. */
@@ -118,10 +145,10 @@ export default function ItemTitle(props: {
     if (!field || document.activeElement === field) return;
     const next = written();
     field.scrollLeft = 0;
-    if (next === base) return discard();
+    if (next === replaced()) return discard();
     const why = refused(next);
     if (why) {
-      if (!next) props.drafts.delete(key(props.itemId));
+      if (!next) forget();
       setProblem({ say: why, text: next || undefined });
       return write();
     }
@@ -147,9 +174,9 @@ export default function ItemTitle(props: {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      props.drafts.delete(key(props.itemId));
+      forget();
       setProblem(undefined);
-      base = shown();
+      setBase(shown());
       write();
       heading.focus({ preventScroll: true });
     }
@@ -185,9 +212,15 @@ export default function ItemTitle(props: {
             enterkeyhint="done"
             textContent={untrack(text)}
             onFocus={() => {
-              base = shown();
+              // Also when the window gets the focus back: words already written keep the name they started from.
+              if (props.drafts.has(key(props.itemId))) return;
+              setBase(shown());
+              write();
             }}
-            onInput={(event) => props.drafts.set(key(props.itemId), event.currentTarget.textContent ?? "")}
+            onInput={(event) => {
+              props.drafts.set(key(props.itemId), event.currentTarget.textContent ?? "");
+              props.drafts.set(baseKey(props.itemId), base());
+            }}
             onBlur={leave}
           />
         </Show>
@@ -208,7 +241,9 @@ export default function ItemTitle(props: {
                     : [{ label: t.discard, danger: true, onClick: discard }]
               }
             >
-              {kept().say}
+              <Show when={changed()} fallback={say()}>
+                <span class="it-changed">{say()}</span>
+              </Show>
             </Notice>
           </div>
         )}

@@ -18,6 +18,7 @@ export const workflowSchema = z.object({
         .array(
           z.object({
             if: z.string().optional(),
+            "continue-on-error": z.unknown().optional(),
             uses: z.string().optional(),
             env: z.record(z.string(), z.coerce.string()).optional(),
             run: z.string().optional(),
@@ -54,7 +55,7 @@ const isDraftFiltered = (job: Job) =>
  * fail early while the test shards still run. Pull requests run every job. The stop jobs alone may
  * write actions: they check out nothing and run one command.
  */
-export const stoppedJobs = ["check", "docs"];
+export const stoppedJobs = ["check", "docs", "changes"];
 export const stopJobId = (id: string) => `stop-after-${id}`;
 export const stopCondition = "failure() && github.event_name == 'merge_group'";
 export const stopCommand = 'gh run cancel "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY"';
@@ -71,6 +72,20 @@ const stopJobFindings = (id: string, job: Job | undefined, target: string): stri
       ? []
       : [`${id} must run one step, \`${stopCommand}\` with GH_TOKEN, and check out nothing`]),
   ];
+};
+
+/**
+ * The review lock (scripts/review-lock.ts) runs before any test and again before the gate turns green, in the merge
+ * queue only. This rule keeps a change from dropping it by accident: the queue runs the workflow of the entry itself.
+ * A revert of the lock takes this part back too, so it still lands.
+ */
+export const lockCondition = "github.event_name == 'merge_group'";
+export const lockCommands = { changes: "bun scripts/review-lock.ts", gate: "bun scripts/review-lock.ts --carried" };
+const lockFindings = (id: string, command: string, job: Job | undefined): string[] => {
+  const step = job?.steps.find(({ run }) => run === command);
+  return step?.if === lockCondition && step["continue-on-error"] === undefined && step.env?.GH_TOKEN === "${{ github.token }}"
+    ? []
+    : [`${id} must run \`${command}\` with GH_TOKEN and \`if: ${lockCondition}\`, and fail with it`];
 };
 
 const differences = (subject: string, expected: string[], actual: string[]): string[] => [
@@ -92,7 +107,7 @@ export const gateStep = (workflow: Workflow) => workflow.jobs.gate?.steps.find((
 export const rule: Rule = {
   name: "ci-gate",
   description:
-    "the CI gate needs every job, allows only path-filter skips outside draft PRs, and a failed merge group stops after check or docs",
+    "the CI gate needs every job and the review lock, allows only path-filter skips outside draft PRs, and a failed merge group stops early",
   run: async ({ workspaceRoot }) => {
     const file = join(workspaceRoot, ".github", "workflows", "ci.yml");
     const parsed = workflowSchema.safeParse(Bun.YAML.parse(readFileSync(file, "utf8")));
@@ -150,6 +165,11 @@ export const rule: Rule = {
             .filter((need) => maySkip.includes(need))
             .map((need) => `${id} needs ${need}, which may be skipped; a cascading skip would hide in the gate`),
         ),
+      ...Object.entries(lockCommands).flatMap(([id, command]) => lockFindings(id, command, workflow.jobs[id])),
+      // setup and check run no tests and mirror only copies images, so these may start early.
+      ...jobs
+        .filter(([id, job]) => ![...lightJobs, "mirror"].includes(id) && !job.needs.includes("changes"))
+        .map(([id]) => `${id} must need changes, so that no test starts before the review lock`),
       ...stoppedJobs.flatMap((target) => stopJobFindings(stopJobId(target), workflow.jobs[stopJobId(target)], target)),
       ...(workflow.permissions?.actions === "write"
         ? ["ci.yml may grant `actions: write` only to its stop jobs, not to the workflow"]

@@ -570,6 +570,8 @@ export function createChartInspector(options: {
   const key = (event: KeyboardEvent): boolean => {
     if (!options.enabled() || event.target !== options.container()) return false;
     if (event.key === "Escape") {
+      // One Escape closes the tooltip, the next one what is below it.
+      if (options.tooltip()?.matches(":popover-open")) event.preventDefault();
       close();
       return true;
     }

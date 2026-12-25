@@ -24,7 +24,13 @@ if (!existsSync(configFile)) {
 }
 
 const child = Bun.spawn(
-  [process.execPath, join(root, "apps/cloud/cli/src/index.ts"), "--server", "http://localhost:3000", ...process.argv.slice(2)],
+  [
+    process.execPath,
+    join(root, "apps/cloud/cli/src/index.ts"),
+    "--server",
+    `http://localhost:${process.env.CLOUD_DEV_PORT ?? 3000}`,
+    ...process.argv.slice(2),
+  ],
   {
     env: { ...process.env, CLD_CONFIG: configFile, XDG_CONFIG_HOME: stateDirectory },
     stdio: ["inherit", "inherit", "inherit"],

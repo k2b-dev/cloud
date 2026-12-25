@@ -126,7 +126,7 @@ MUST, MUST NOT, SHOULD and MAY have their RFC 2119 meanings.
 ## 9. Data and effects
 
 - Store domain records in the application's Postgres schema. Use the platform clients `sql`, `redis`, `lazySync` and `storage` from `@k2b/cloud`. Never import SQL or Redis clients from Bun.
-- Use typed environment definitions for infrastructure and Cloud settings for product configuration. Each administrator setting needs a CLI command using its owning setter. Invalidate changed settings after commit.
+- Use environment variables, with a typed definition, only for values a process needs before it can read settings from the database. Use Cloud settings for everything else an operator configures. Each administrator setting needs a CLI command using its owning setter. Invalidate changed settings after commit.
 - Put fixed credentials in `secret` settings. Encrypt growing credential collections in application tables. Keep secrets out of browsers and logs.
 - Use NATS JetStream via `@k2b/sync` for queues, topics, schedules and distributed locks. Use Valkey for bounded caches and rate limits.
 - Store files and public images in object storage through `storage`. Authorize each operation, including presigning.

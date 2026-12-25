@@ -1,0 +1,6 @@
+### A refused save was explained only by a second request
+
+- **What happened:** Someone who saved a title in Spaces that another person had changed meanwhile sometimes read "This title is not saved yet." or "Failed to update" instead. The browser test for the notice failed once in the merge queue. In the mobile app nothing was said when the task could not be read again.
+- **Root cause:** The page ignored the code in the server's answer, read everything again, and compared the titles. That read counted as failed as soon as any part of it failed, such as the comments. The title then arrived later, and an effect that ran on every refresh, not only for another item, took the notice away. Returning to the browser window or pressing Retry also made the title shown at that moment the one to replace, although no notice had named it.
+- **Error class:** A failure is explained from later state instead of from the answer that reported it.
+- **Guard:** `readSaveError` in `apps/cloud/services/spaces/src/frontend/lib/response.ts` reads the reason from the refused answer, and `changedMeanwhile` is the one rule for what a notice says and what saving again may replace. `space-screen-title.browser.test.ts` and `TaskDetail.behavior.test.tsx` hold back, refuse, or reorder the second read.

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { transform } from "../../../ssr/src/transform";
-import { transparentIslands } from "../../scripts/v2-island-css";
+import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled, storedCookie } from "../../test/browser";
 import { resolveSolidDev } from "../../test/solid-test-plugin";
 import type {} from "../../test/v2-behavior/frame.entry";
@@ -21,7 +21,7 @@ let live: string;
 let markup: string;
 let rail: string;
 let islandSplit: Split;
-const css = `${transparentIslands(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"))}\n[hidden]{display:none}`;
+const css = `${shippedV2Css(readFileSync(resolve(import.meta.dir, "v2.css"), "utf8"))}\n[hidden]{display:none}`;
 beforeAll(async () => {
   [bundle, live, markup, rail, split, islandSplit] = await Promise.all([
     demoBundle("frame"),

@@ -145,6 +145,10 @@ describe("transparentIslands", () => {
     // a part beside app content: only the app's side may be in a wrapper
     expect(transparentIslands(".k2-x ~ .k2-main{x:1}", parts)).toBe(`.k2-x~.k2-main,\n${W}:has(>.k2-x)~.k2-main{x:1}`);
     expect(transparentIslands(".k2-lead ~ .k2-x{x:1}", parts)).toBe(`.k2-lead~.k2-x,\n.k2-lead~${W}>.k2-x{x:1}`);
+    // so it may ask about its own content before a sibling relation; an app's part there still fails (above)
+    expect(transparentIslands("/* one primitive: slots */.k2-lead:has(> .k2-x) + .k2-main{x:1}", parts)).toBe(
+      `/* one primitive: slots */.k2-lead:has(>.k2-x,>${W}>.k2-x)+.k2-main{x:1}`,
+    );
     // its place among its siblings skips empty wrappers, but it never needs a wrapper's place
     expect(transparentIslands(".k2-row > .k2-lead:last-child{x:1}", parts)).toBe(`.k2-row>.k2-lead:nth-last-child(1 of :not(${E})){x:1}`);
     // a part in `:where()` (its weight kept out) is still the part; a list of selectors in `:where()` or `:is()` is not
@@ -170,6 +174,6 @@ describe("transparentIslands", () => {
   // The guard of the source: a new rule in v2.css that an island would break fails here and in the build.
   test("every rule of v2.css sees through a wrapper", () => {
     const source = readFileSync(resolve(import.meta.dir, "../src/v2/v2.css"), "utf8");
-    expect(() => transparentIslands(source)).not.toThrow();
+    expect(() => transparentIslands(source, v2Parts())).not.toThrow();
   });
 });

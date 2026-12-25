@@ -1,6 +1,7 @@
 import { createSignal, createUniqueId, type JSX, onCleanup, onMount, splitProps } from "solid-js";
 import { positionTooltipSurface } from "../feedback/tooltip-position";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 
 export type ChatContextPopupProps = Omit<
   JSX.ButtonHTMLAttributes<HTMLButtonElement>,
@@ -47,6 +48,7 @@ export function ChatContextPopup(props: ChatContextPopupProps): JSX.Element {
     if (!surface || open()) return;
     triggerRing = ringOnReturn(trigger);
     surface.showPopover();
+    standAbovePopover(surface);
     setOpen(true);
     position();
     local.onOpen?.();

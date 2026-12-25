@@ -42,6 +42,7 @@ apps/cloud/Dockerfile*
 .playwright-cli
 tests
 skills
+.agents
 
 # Notes server bundle is rebuilt inside its image.
 apps/notes/server-dist

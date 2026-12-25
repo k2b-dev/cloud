@@ -5,6 +5,7 @@ import { isServer } from "solid-js/web";
 import { dropdownPosition } from "../actions/Dropdown";
 import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 import { optionDescription } from "../internal/option-description";
 import { useUiMessages } from "../intl/messages";
 import { SidebarRailHint } from "./SidebarRailHint";
@@ -220,6 +221,7 @@ export function AppWorkspaceSidebarSwitcher(props: AppWorkspaceSidebarSwitcherPr
     keyboardOpened = ringOnReturn(trigger);
     setQuery("");
     panel.showPopover();
+    standAbovePopover(panel);
     setOpen(true);
     listen(true);
     place(true);

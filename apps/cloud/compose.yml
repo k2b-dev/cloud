@@ -54,7 +54,8 @@ services:
 
   postgres:
     image: postgres:15-alpine
-    container_name: ipa_postgres
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}ipa_postgres
+    networks: { default: { aliases: [ipa_postgres] } }
     restart: unless-stopped
     # Each running application holds a small pool and parallel agents run integration
     # suites against this server; 300 was exhausted with four agents working at once.
@@ -78,7 +79,8 @@ services:
 
   valkey:
     image: docker.io/valkey/valkey:8-alpine
-    container_name: ipa_valkey
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}ipa_valkey
+    networks: { default: { aliases: [ipa_valkey] } }
     restart: unless-stopped
     command: valkey-server --save 30 1 --loglevel warning
     ports:
@@ -97,7 +99,8 @@ services:
   # worth keeping, so this instance keeps no data across restarts.
   valkey-test:
     image: docker.io/valkey/valkey:8-alpine
-    container_name: ipa_valkey_test
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}ipa_valkey_test
+    networks: { default: { aliases: [ipa_valkey_test] } }
     restart: unless-stopped
     command: valkey-server --save "" --appendonly no --loglevel warning
     ports:
@@ -110,7 +113,8 @@ services:
 
   nats-1:
     <<: *nats
-    container_name: ipa_nats_1
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}ipa_nats_1
+    networks: { default: { aliases: [ipa_nats_1] } }
     # Application data lived in the global account until the TEST account made
     # DEV necessary. Once the prepared configuration defines DEV, move an
     # existing store into it before NATS starts.
@@ -126,14 +130,14 @@ services:
     command: --config /etc/nats/nats.conf --name ipa_nats_1
     ports:
       - "127.0.0.1:${CLOUD_DEV_NATS_PORT:-4222}:4222"
-      - "127.0.0.1:8222:8222"
+      - "127.0.0.1:${CLOUD_DEV_NATS_MONITOR_PORT:-8222}:8222"
     volumes:
       - ipa_nats_data:/data
 
   filegate:
     image: ghcr.io/k2b-dev/filegate:7.1.0
     platform: linux/amd64
-    container_name: filegate
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}filegate
     restart: unless-stopped
     # Local POSIX tests need arbitrary UID/GID and access to their test files.
     user: "0:0"
@@ -150,7 +154,8 @@ services:
       - source: filegate_token
         target: /etc/filegate/token
     ports:
-      - "127.0.0.1:4000:4000"
+      # One number inside and outside: `filegate status`, the health check, calls the public address.
+      - "127.0.0.1:${CLOUD_DEV_FILEGATE_PORT:-4000}:${CLOUD_DEV_FILEGATE_PORT:-4000}"
     volumes:
       - filegate_cloud:/data/cloud
       - filegate_freeipa:/data/freeipa
@@ -163,26 +168,26 @@ services:
 
   gotenberg:
     image: docker.io/gotenberg/gotenberg:8.36.0
-    container_name: gotenberg
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}gotenberg
     restart: unless-stopped
     ports:
-      - "127.0.0.1:3001:3000"
+      - "127.0.0.1:${CLOUD_DEV_GOTENBERG_PORT:-3001}:3000"
 
   # Collabora Online (CODE) for Filesv2 document editing. The browser loads the
   # editor from localhost:9980; Collabora itself reaches Cloud through the
   # gateway service name, which Filesv2 sends as the WOPI origin.
   collabora:
     image: collabora/code:26.04.4.1.1
-    container_name: collabora
+    container_name: ${CLOUD_DEV_NAME_PREFIX:-}collabora
     restart: unless-stopped
     cap_add: [MKNOD]
     environment:
       aliasgroup1: http://gateway:3000
       dictionaries: de_DE en_US
       DONT_GEN_SSL_CERT: "1"
-      extra_params: --o:ssl.enable=false --o:ssl.termination=false --o:net.frame_ancestors=localhost:3000 --o:admin_console.enable=false --o:ai.enabled=false --o:mount_jail_tree=false
+      extra_params: --o:ssl.enable=false --o:ssl.termination=false --o:net.frame_ancestors=localhost:${CLOUD_DEV_PORT:-3000} --o:admin_console.enable=false --o:ai.enabled=false --o:mount_jail_tree=false
     ports:
-      - "127.0.0.1:9980:9980"
+      - "127.0.0.1:${CLOUD_DEV_COLLABORA_PORT:-9980}:9980"
 
 configs:
   # Prepared by `bun run dev` from `scripts/dev-filegate.ts`; allows the configured APP_URL as a browser origin.

@@ -3,6 +3,7 @@ import { Portal, render } from "solid-js/web";
 import { Button, IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { openLayers, standAbove } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { inheritUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
@@ -78,14 +79,30 @@ export type FloatingWindowClose = () => void;
 
 const MOBILE_BREAKPOINT = 640;
 const FLOATING_WINDOW_LAYER_BASE = 80;
-type LayerOwner = { setLayer: (layer: number) => void };
+type LayerOwner = {
+  setLayer: (layer: number) => void;
+  /** Shows the window in the browser's top layer, in front of everything there now. */
+  raise: () => void;
+  /** Back among the windows of the page, which `z-index` orders. */
+  lower: () => void;
+};
 const activeLayers: LayerOwner[] = [];
+/** The element around a window that stands in the top layer. The toasts look for it too. */
+const RAISED = "k2b-floating-window-raised";
+/** Whether a layer of v2 is open, such as a dialog. It stands in the top layer, where no `z-index` of the page reaches. */
+const underLayers = () => openLayers()?.some((layer) => layer.active() && !layer.el?.classList.contains(RAISED)) ?? false;
 const syncLayers = () => {
   activeLayers.forEach((owner, index) => owner.setLayer(FLOATING_WINDOW_LAYER_BASE + index));
 };
+/** `owner` is the last of the windows now. Above a layer of v2 it goes to the top layer; without one all go by `z-index`. */
+const showInFront = (owner: LayerOwner) => {
+  syncLayers();
+  if (underLayers()) owner.raise();
+  else for (const other of activeLayers) other.lower();
+};
 const registerLayer = (owner: LayerOwner) => {
   activeLayers.push(owner);
-  syncLayers();
+  showInFront(owner);
 };
 const releaseLayer = (owner: LayerOwner) => {
   const index = activeLayers.indexOf(owner);
@@ -98,7 +115,7 @@ const bringLayerToFront = (owner: LayerOwner) => {
   if (index < 0 || index === activeLayers.length - 1) return;
   activeLayers.splice(index, 1);
   activeLayers.push(owner);
-  syncLayers();
+  showInFront(owner);
 };
 
 /** Every docked window of the page, in the order the windows opened, so a row never reorders when one restores. */
@@ -117,7 +134,31 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
   const minHeight = () => props.minHeight ?? 320;
   const [mobile, setMobile] = createSignal(false);
   const [layer, setLayer] = createSignal(FLOATING_WINDOW_LAYER_BASE);
-  const layerOwner: LayerOwner = { setLayer };
+  /** What the portal puts around the window. */
+  let host: HTMLElement | undefined;
+  let leave: (() => void) | undefined;
+  const lower = () => {
+    if (!host || !leave) return;
+    leave();
+    leave = undefined;
+    host.removeAttribute("popover");
+    host.classList.remove(RAISED);
+  };
+  const raise = () => {
+    if (!host || typeof host.showPopover !== "function") return;
+    const raised = host;
+    lower();
+    raised.classList.add(RAISED);
+    raised.popover = "manual";
+    raised.showPopover();
+    // Escape is the window's while the focus is in it, and the dialog's below otherwise.
+    leave = standAbove(
+      raised,
+      () => raised.isConnected,
+      () => state() !== "minimized" && !!focusInside(),
+    );
+  };
+  const layerOwner: LayerOwner = { setLayer, raise, lower };
   const [ownState, setOwnState] = createSignal<FloatingWindowState>(untrack(() => props.defaultState ?? "normal"));
   const state = () => props.state ?? ownState();
   const [areaElement, setAreaElement] = createSignal<HTMLElement>();
@@ -295,6 +336,7 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
       stopActivePointerInteraction();
       observer?.disconnect();
       releaseLayer(layerOwner);
+      leave?.();
       setDockMembers((members) => members.filter((member) => member !== dockMember));
       cancelAnimationFrame(focus);
       window.removeEventListener("resize", measure);
@@ -543,7 +585,16 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
       </section>
     </>
   );
-  return <Portal mount={typeof document === "undefined" ? undefined : getK2bPortalRoot(props.resolveScope?.())}>{view}</Portal>;
+  return (
+    <Portal
+      mount={typeof document === "undefined" ? undefined : getK2bPortalRoot(props.resolveScope?.())}
+      ref={(element) => {
+        host = element;
+      }}
+    >
+      {view}
+    </Portal>
+  );
 }
 
 export const openFloatingWindow = (

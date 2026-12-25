@@ -66,6 +66,11 @@ const places = (tab: Page) =>
       }),
     ),
   );
+/** Keeps a picture under SPACES_SCREENSHOTS (a path from the repository root) when it is set. */
+const shoot = async (tab: Page, name: string) => {
+  if (process.env.SPACES_SCREENSHOTS)
+    await tab.screenshot({ path: resolve(import.meta.dir, "../../../../../..", process.env.SPACES_SCREENSHOTS, name) });
+};
 /** A server answer the test lets through later than the input that asked for it, so the browser counts its shifts. */
 const gated = () => {
   let release = () => {};
@@ -220,6 +225,7 @@ describe("Spaces in the Cloud app keeps its places", () => {
 
     test(`${view.name}: a title saved against a change elsewhere keeps the field and its hint in place`, async () => {
       const saving = gated();
+      const reading = gated();
       let renamed = false;
       const read = answers();
       const { context, tab, errors } = await screen.open(view, "/pwa/spaces/Space1", {
@@ -229,9 +235,12 @@ describe("Spaces in the Cloud app keeps its places", () => {
           if (url.pathname === "/api/spaces/Space1/items/Item001" && route.request().method() === "PATCH") {
             await saving.wait();
             renamed = true;
-            return Response.json({ message: "The title changed meanwhile." }, { status: 409 });
+            return Response.json({ code: "TITLE_CONFLICT", message: "The title changed meanwhile." }, { status: 409 });
           }
-          if (url.pathname === "/pwa/spaces/Space1/Item001" && renamed) return { ...task(1), title: "Book the band" };
+          if (url.pathname === "/pwa/spaces/Space1/Item001" && renamed) {
+            await reading.wait();
+            return { ...task(1), title: "Book the band" };
+          }
           return read(url, route);
         },
       });
@@ -258,9 +267,16 @@ describe("Spaces in the Cloud app keeps its places", () => {
         await field.press("Enter");
         await tab.waitForTimeout(600);
         saving.release();
-        // the server refuses: the field keeps the text, and the hint names the title from elsewhere
+        // the server refuses: the field keeps the text, the hint says why, and names the title from elsewhere once it is read
+        await tab.getByText("Someone changed it meanwhile.", { exact: true }).waitFor();
+        await settled(tab);
+        expect(await editor()).toEqual(before);
+        await shoot(tab, `spaces-pwa-title-changed-${view.width}.png`);
+        await tab.waitForTimeout(600);
+        reading.release();
         await tab.getByText(/Changed meanwhile to “Book the band”/).waitFor();
         await settled(tab);
+        await shoot(tab, `spaces-pwa-title-changed-named-${view.width}.png`);
         expect(await shifts(tab)).toEqual([]);
         expect(await editor()).toEqual(before);
         expect(await field.inputValue()).toBe("Book the stage");

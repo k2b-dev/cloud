@@ -49,7 +49,7 @@ import { daysUntilDeadline, deadlineDayKey, formatDeadline, isDateOnlyDeadline }
 import { summarizeRecurrence } from "@/presentation/recurrence";
 import { spaceCommandMessages } from "../../../../commands";
 import { createRetryToasts } from "../../../lib/feedback";
-import { readResponseError } from "../../../lib/response";
+import { ChangedMeanwhileError, readResponseError, readSaveError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 import { openTemplateDialog } from "../edit/TemplateDialog";
 import { templateFromItem } from "../edit/template-from-item";
@@ -258,14 +258,17 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     if (!res.ok) throw new Error(await readResponseError(res, t.updateItemFailed));
     return (await res.json()) as SpaceItem;
   };
-  /** Never overwrites a name someone else gave meanwhile: it is read, and the notice at the title names it. */
+  /** Reads a text again that someone else changed. The notice at it says so at once, and names the new text once it is here. */
+  const readChanged = (error: Error) => {
+    // When this read fails, the notice goes on saying that the new text is missing, and its Retry reads again.
+    if (error instanceof ChangedMeanwhileError) void invalidateSpacesData().catch(() => undefined);
+    return error;
+  };
+  /** Never overwrites a name someone else gave meanwhile. */
   const saveTitle = async (itemId: string, title: string, expectedTitle: string) => {
     const res = await apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json: { title, expectedTitle } });
     if (res.ok) return reconcileAfterWrite();
-    if (res.status !== 409) throw new Error(await readResponseError(res, t.updateItemFailed));
-    await invalidateSpacesData().catch(() => undefined);
-    const current = item().id === itemId ? item().title : expectedTitle;
-    throw new Error(current === expectedTitle ? t.updateItemFailed : t.titleChangedMeanwhile({ title: current }));
+    throw readChanged(await readSaveError(res, "TITLE_CONFLICT", { changed: t.titleChanged, failed: t.updateItemFailed }));
   };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
     mutation: (data) => patchItem(item().id, data),
@@ -1509,11 +1512,8 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   { init: { signal } },
                 );
                 if (response.ok) return reconcileAfterWrite();
-                if (response.status === 409) {
-                  await invalidateSpacesData().catch(() => undefined);
-                  throw new Error(t.descriptionNotSaved);
-                }
-                throw new Error(await readResponseError(response, t.updateItemFailed));
+                const say = { changed: t.descriptionChanged, failed: t.updateItemFailed };
+                throw readChanged(await readSaveError(response, "DESCRIPTION_CONFLICT", say));
               }}
             />
           </Show>

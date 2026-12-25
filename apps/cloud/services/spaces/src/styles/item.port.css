@@ -78,6 +78,17 @@
   grid-column: 1 / -1;
   margin-top: 10px;
 }
+/* What someone else changed: room for three lines from the start, so the new text moves nothing when it is added. A
+   longer one scrolls there, and half a line more shows that it goes on. */
+.it-changed {
+  display: block;
+  height: 3.5lh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+.it-desc .it-changed {
+  height: 5.5lh;
+}
 .it-ometa {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);

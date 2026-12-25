@@ -1622,7 +1622,9 @@ For mutation outcomes follow [Changes](data.md#changes).
   leaving the page with changes asks first. No footer save `Bar` beside it.
   Changes that are not fields of one form (a list of grants saved as a
   whole) pass `changes={{ count, discard, save }}` instead of `draft` and
-  `onSave`; a `save` that throws keeps the bar with the reason. In a
+  `onSave`; a `save` that throws keeps the bar with the reason. With typed
+  dates or times pass `changes` too and add `pending()` of
+  `createTypedFields` to `count`: the draft does not hold refused text. In a
   `Dialog`'s `foot` the bar is docked as the foot's own line, without its
   card; the dialog shows its other foot buttons while nothing changed.
 - `Input`: `value`, `placeholder`, `type`, `icon`, `multiline` (shows

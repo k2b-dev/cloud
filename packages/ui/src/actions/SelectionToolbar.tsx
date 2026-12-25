@@ -1,5 +1,6 @@
 import { createEffect, type JSX, onCleanup } from "solid-js";
 import { isServer } from "solid-js/web";
+import { standAbovePopover } from "../internal/open-layers";
 import { Toolbar, ToolbarHintsContext } from "./Toolbar";
 
 export type SelectionToolbarProps = {
@@ -78,7 +79,11 @@ export function SelectionToolbar(props: SelectionToolbarProps): JSX.Element {
         if (root.matches(":popover-open")) root.hidePopover();
         return;
       }
-      if (!root.matches(":popover-open")) root.showPopover();
+      if (!root.matches(":popover-open")) {
+        root.showPopover();
+        // Selecting text leaves the focus in the text, where Escape is for what is below.
+        standAbovePopover(root, () => !!props.onEscape && root.contains(document.activeElement));
+      }
       place();
       let frame = 0;
       const follow = () => {

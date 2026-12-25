@@ -6,6 +6,7 @@ import { prefersMenuSheet } from "../actions/phone-sheet";
 import { readDialogCall } from "../feedback/dialog-call";
 import { createFieldMeta, Field, fieldDescribedBy } from "../internal/field";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
+import { standAbovePopover } from "../internal/open-layers";
 import { useDateConfigLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { DatePickerPanel, preloadDatePickerPanel } from "./DatePicker";
@@ -377,6 +378,7 @@ export function PeriodPicker(props: PeriodPickerProps): JSX.Element {
     if (prefersMenuSheet()) return void openSheet();
     setView(initialView());
     popover.showPopover();
+    standAbovePopover(popover);
     setOpen(true);
     queueMicrotask(() => {
       place();
