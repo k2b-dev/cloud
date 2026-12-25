@@ -109,7 +109,7 @@ describe("production v6 fleet preflight", () => {
     // Without the Core address the command stops right after the tag, before it touches Docker or the network.
     const connection = ["CLOUD_CORE_URL", "CLOUD_ADMIN_TOKEN", "SYNC_NAMESPACE"].map((name) => [name, process.env[name]] as const);
     try {
-      for (const [name] of connection) delete process.env[name];
+      for (const [name] of connection) process.env[name] = "";
       const answer = async (tag: string) => {
         process.env.CLOUD_IMAGE_TAG = tag;
         errors.length = 0;
@@ -295,89 +295,132 @@ describe("the Compose project of an installation", () => {
   });
 });
 
-// The real command and the real Compose decide which name counts; only what is on the host is made up.
+// The real command and the real Compose decide which values count; only what is on the host is made up.
 const composeCli =
   Boolean(process.env.CI) || Bun.spawnSync(["docker", "compose", "version"], { stdout: "ignore", stderr: "ignore" }).success;
-test.skipIf(!composeCli)(
-  "checks the project that Compose starts, for this checkout and for a copy in another folder",
-  async () => {
+describe.skipIf(!composeCli)("the command beside a real Compose", () => {
+  const cloud = "COMPOSE_PROJECT_NAME=cloud\n";
+  const own =
+    "services: { app-core: { image: ghcr.io/k2b-dev/cloud-core:v1.2.3, env_file: ./core.env, volumes: [postgres:/data] } }\nvolumes: { postgres: {} }\n";
+  type Case = {
+    top?: string;
+    deploy?: string;
+    copy?: string;
+    shell?: Record<string, string>;
+    projects: string;
+    file?: string;
+    args?: string[];
+  };
+
+  /** Runs the command in a checkout that has these `.env` files, next to a copy of the installation in another folder. */
+  const preflight = async (input: Case) => {
     const parent = await mkdtemp(join(tmpdir(), "cloud-preflight-"));
     try {
       const checkout = join(parent, "checkout");
       const deploy = join(checkout, "apps/cloud/deploy");
       const copy = join(parent, "copy");
-      for (const folder of [deploy, copy, join(parent, "bin")]) await mkdir(folder, { recursive: true });
+      const bin = join(parent, "bin");
+      for (const folder of [deploy, copy, bin]) await mkdir(folder, { recursive: true });
       const source = join(import.meta.dir, "..");
       await cp(import.meta.dir, join(checkout, "scripts"), { recursive: true });
       await cp(join(source, "package.json"), join(checkout, "package.json"));
       for (const path of ["packages", "node_modules", "apps/cloud/services"]) await symlink(join(source, path), join(checkout, path));
-      const compose =
-        "services: { app-core: { image: ghcr.io/k2b-dev/cloud-core:v1.2.3, env_file: ./core.env, volumes: [postgres:/data] } }\nvolumes: { postgres: {} }\n";
+      await writeFile(join(checkout, "shared.yml"), "services: { extra: { image: redis:8 } }\n");
       for (const folder of [deploy, copy]) {
-        await writeFile(join(folder, "compose.prod.yml"), compose);
+        await writeFile(join(folder, "compose.prod.yml"), input.file ?? own);
         await writeFile(join(folder, "core.env"), "A=b\n");
+        await writeFile(join(folder, "near.yml"), "services: { extra: { image: redis:8 } }\n");
       }
-      const docker = join(parent, "bin/docker");
+      for (const [folder, text] of [
+        [checkout, input.top],
+        [deploy, input.deploy],
+        [copy, input.copy],
+      ] as const)
+        if (text !== undefined) await writeFile(join(folder, ".env"), text);
       await writeFile(
-        docker,
+        join(bin, "docker"),
         `#!/bin/sh\ncase "$1" in\n  compose) exec "${Bun.which("docker")}" "$@" ;;\n  volume) for name in $PROJECTS; do printf '%s\\tpostgres\\n' "$name"; done ;;\nesac\n`,
       );
-      await chmod(docker, 0o755);
-
-      const { COMPOSE_PROJECT_NAME: _, ...shell } = process.env;
-      type Case = { top?: string; deploy?: string; copy?: string; shell?: string; projects: string };
-      const check = async (input: Case) => {
-        for (const [folder, text] of [
-          [checkout, input.top],
-          [deploy, input.deploy],
-          [copy, input.copy],
-        ] as const)
-          await (text === undefined ? rm(join(folder, ".env"), { force: true }) : writeFile(join(folder, ".env"), text));
-        const files = input.copy === undefined ? [] : ["--compose", join(copy, "compose.prod.yml")];
-        const child = Bun.spawnSync([process.execPath, "run", "release:preflight", "--project-only", ...files], {
-          cwd: checkout,
-          env: {
-            ...shell,
-            ...(input.shell === undefined ? {} : { COMPOSE_PROJECT_NAME: input.shell }),
-            PATH: `${join(parent, "bin")}:${process.env.PATH}`,
-            PROJECTS: input.projects,
-          },
-        });
-        const output = `${child.stdout}${child.stderr}`;
-        return {
-          project: /^Compose project: (.*)$/m.exec(output)?.[1],
-          passed: child.success,
-          unnamed: output.includes("Nothing sets the name"),
-        };
+      await chmod(join(bin, "docker"), 0o755);
+      const shell = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:COMPOSE_|CLOUD_|SYNC_NAMESPACE$)/.test(name)));
+      const files = input.copy === undefined ? [] : ["--compose", join(copy, "compose.prod.yml")];
+      const child = Bun.spawn([process.execPath, "run", "release:preflight", ...(input.args ?? ["--project-only"]), ...files], {
+        cwd: checkout,
+        env: { ...shell, ...input.shell, PATH: `${bin}:${process.env.PATH}`, PROJECTS: input.projects },
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [stdout, stderr, code] = await Promise.all([
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+        child.exited,
+      ]);
+      const output = `${stdout}${stderr}`;
+      return {
+        project: /^Compose project: (.*)$/m.exec(output)?.[1],
+        passed: code === 0,
+        unnamed: output.includes("Nothing sets the name"),
       };
-      const cloud = "COMPOSE_PROJECT_NAME=cloud\n";
-
-      // The name in the checkout's .env says nothing about a copy, for better or for worse.
-      expect(await check({ deploy: cloud, copy: "CLOUD_HOST=a.example\n", projects: "cloud staging" })).toEqual({
-        project: "copy",
-        passed: false,
-        unnamed: true,
-      });
-      expect(await check({ deploy: cloud, copy: "COMPOSE_PROJECT_NAME=staging\n", projects: "staging" })).toEqual({
-        project: "staging",
-        passed: true,
-        unnamed: false,
-      });
-      const named = { project: "cloud", passed: true, unnamed: false };
-      const fromFolder = { project: "deploy", passed: false, unnamed: true };
-      const projects = "cloud deploy";
-      expect(await check({ deploy: cloud, projects })).toEqual(named);
-      expect(await check({ shell: "cloud", projects })).toEqual(named);
-      expect(await check({ top: cloud, projects })).toEqual(fromFolder);
-      // Compose takes an empty value as none, whatever stands in the next line.
-      for (const empty of ["COMPOSE_PROJECT_NAME=\nCLOUD_HOST=a.example\n", 'COMPOSE_PROJECT_NAME=""\n'])
-        expect(await check({ deploy: empty, projects }), empty).toEqual(fromFolder);
-      expect(await check({ deploy: cloud, shell: "", projects })).toEqual(fromFolder);
-      await writeFile(join(deploy, "compose.prod.yml"), `name: cloud\n${compose}`);
-      expect(await check({ projects })).toEqual(named);
     } finally {
       await rm(parent, { recursive: true, force: true });
     }
-  },
-  60_000,
-);
+  };
+  const named = { project: "cloud", passed: true, unnamed: false };
+  const fromFolder = { project: "deploy", passed: false, unnamed: true };
+  const projects = "cloud deploy";
+
+  test.each<[string, Case, Awaited<ReturnType<typeof preflight>>]>([
+    [
+      "a copy without a name beside a checkout with one",
+      { deploy: cloud, copy: "CLOUD_HOST=a.example\n", projects: "cloud staging" },
+      { project: "copy", passed: false, unnamed: true },
+    ],
+    [
+      "a copy with a name of its own beside a checkout with another one",
+      { deploy: cloud, copy: "COMPOSE_PROJECT_NAME=staging\n", projects: "staging" },
+      { project: "staging", passed: true, unnamed: false },
+    ],
+    ["a name in the .env beside the files", { deploy: cloud, projects }, named],
+    ["a name with a variable", { deploy: "A=clo\nCOMPOSE_PROJECT_NAME=${A}ud\n", projects }, named],
+    ["a name in the shell", { shell: { COMPOSE_PROJECT_NAME: "cloud" }, projects }, named],
+    ["a name in the Compose file", { file: `name: cloud\n${own}`, projects }, named],
+    ["a name that is also the folder's", { file: `name: deploy\n${own}`, projects }, { project: "deploy", passed: true, unnamed: false }],
+    ["a name only in the .env of the top folder", { top: cloud, projects }, fromFolder],
+    ["an empty value before another line", { deploy: "COMPOSE_PROJECT_NAME=\nCLOUD_HOST=a.example\n", projects }, fromFolder],
+    ["an empty value in quotes", { deploy: 'COMPOSE_PROJECT_NAME=""\n', projects }, fromFolder],
+    ["an empty value in the shell", { deploy: cloud, shell: { COMPOSE_PROJECT_NAME: "" }, projects }, fromFolder],
+    ...(["../../../shared.yml", "./near.yml"] as const).flatMap((path): [string, Case, typeof named][] => [
+      [
+        `a file that extends ${path}`,
+        {
+          deploy: cloud,
+          file: `${own.replace("services: {", `services: { extra: { extends: { file: ${path}, service: extra } },`)}`,
+          projects,
+        },
+        named,
+      ],
+      [`a file that includes ${path}`, { deploy: cloud, file: `include: ["${path}"]\n${own}`, projects }, named],
+    ]),
+  ])("%s", async (_, input, expected) => {
+    expect(await preflight(input)).toEqual(expected);
+  });
+
+  test("replaces variables in the values of the .env, as Compose does", async () => {
+    const asked: string[] = [];
+    const core = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) => {
+        asked.push(`${new URL(request.url).pathname} ${request.headers.get("authorization")}`);
+        return new Response(null, { status: 503 });
+      },
+    });
+    try {
+      const values = `CLOUD_HOST=127.0.0.1:${core.port}\nCLOUD_CORE_URL=http://\${CLOUD_HOST}\nCLOUD_ADMIN_TOKEN='a$b"c'\nSYNC_NAMESPACE=prod\nCLOUD_IMAGE_TAG=v1.2.3\n`;
+      await preflight({ deploy: `${cloud}${values}`, projects: "cloud", args: [] });
+      expect(asked).toEqual(['/api/admin/sync Bearer a$b"c']);
+    } finally {
+      await core.stop(true);
+    }
+  });
+});
