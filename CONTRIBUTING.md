@@ -15,10 +15,12 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | Folder | Contents |
 | --- | --- |
 | `packages/` | The npm libraries `cloud`, `ui`, `editor`, `ssr`, and `stdlib` |
+| `packages/luma/` | What a photo editor calculates. It is private and not released yet |
 | `apps/cloud/services/` | The Cloud apps, the gateway, and other services, one folder each |
 | `apps/cloud/cli/`, `apps/cloud/pwas/` | The `cld` command and Cloud Login |
 | `apps/cloud/docs/` | The website and the documentation |
 | `apps/notes/`, `apps/speedtest/` | The standalone web apps |
+| `apps/tools/` | The tools website. It needs no Cloud and is not released yet |
 | `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer |
 | `scripts/checks/` | Repository rules, one file each. `bun scripts/check.ts --help` lists them |
 | `.github/workflows/` | The checks of a pull request (`ci.yml`), the nightly run (`nightly.yml`), and the release (`main.yml`, `release.yml`) |
@@ -41,9 +43,9 @@ bun run --cwd packages/ui build
 bun run dev
 ```
 
-Cloud then runs at `http://localhost:3000`. The libraries, Notes, and Speedtest do
-not need `bun run dev`. Run the first two commands in every new worktree, and the
-first one again whenever `bun.lock` changed. See
+Cloud then runs at `http://localhost:3000`. The libraries, Notes, Speedtest, and
+the tools website do not need `bun run dev`. Run the first two commands in every
+new worktree, and the first one again whenever `bun.lock` changed. See
 [Monorepo development](apps/cloud/docs/docs/en/operations/monorepo-development.md)
 for the sign-in and the commands for single apps.
 
@@ -130,7 +132,8 @@ A change reaches `main` through a pull request:
 2. An independent review looks at exactly the commit that will land. New changes
    need a new review.
 3. A change to a path in [`factory.json`](factory.json), such as sign-in,
-   permissions, or a migration, also needs an approval from the project lead.
+   permissions, or a migration, also needs a second, separate approval of that
+   commit. The maintainers take care of it.
 4. The maintainers put the pull request into the merge queue. The queue tests the
    result once more and squash-merges it. Nobody pushes to `main` or merges by hand.
 

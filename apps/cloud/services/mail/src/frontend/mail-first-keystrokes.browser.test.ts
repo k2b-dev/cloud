@@ -21,9 +21,9 @@ const opening = { lock: "GET /lease", shared: "GET /document" } as const;
 /** The answer that opens a reply's draft in its box, right after its first save created it. */
 const openingInBox = { lock: "POST /lease", shared: "GET /document" } as const;
 
-const openWith = async (path: string, options: Parameters<typeof answerDraftRoom>[1], prepare?: (room: Room) => void) => {
+const openWith = async (path: string, options: Parameters<typeof answerDraftRoom>[1], prepare?: (room: Room) => void, width = 1440) => {
   let room: Room | undefined;
-  const page = await open(`${MAIL_V2_PATH}${path}`, 1440, 900, async (page) => {
+  const page = await open(`${MAIL_V2_PATH}${path}`, width, undefined, async (page) => {
     room = await answerDraftRoom(page, options);
     prepare?.(room);
   });
@@ -103,6 +103,23 @@ const writeOpenReply = async (page: Page, room: Room, mode: keyof typeof opening
   }
   await untilStored(room, { body: WRITTEN });
 };
+/** Presses the entry of "More" that has the focus and goes on typing at once: no step here waits for the box or the window. */
+const writeLargeAndType = async (page: Page, ...keys: string[]) => {
+  await (await largeEntry(page)).focus();
+  await page.keyboard.press("Enter");
+  for (const key of keys) await (key.length === 1 || key.includes(" ") ? page.keyboard.type(key) : page.keyboard.press(key));
+};
+const caretOf = (page: Page) =>
+  page.evaluate(() => {
+    const selection = getSelection();
+    const line = selection?.focusNode?.parentElement?.closest(".cm-line");
+    if (!selection?.focusNode || !line) return null;
+    const before = document.createRange();
+    before.setStart(line, 0);
+    before.setEnd(selection.focusNode, selection.focusOffset);
+    return before.toString();
+  });
+const createdDrafts = (room: Room) => room.calls.filter((call) => call === "POST /draft-seeds/materialize").length;
 /** Opens "More" of the reply box and returns "Write large" there; a press waits until the draft lets the entry be chosen. */
 const largeEntry = async (page: Page) => {
   await page.locator(REPLY).getByRole("button", { name: "Mehr", exact: true }).click();
@@ -251,6 +268,64 @@ for (const mode of ["shared", "lock"] as const)
         await page.close();
       }
     }, 60_000);
+
+    for (const width of [1440, 390]) {
+      test(`keys typed right after "Write large" go on where the caret stood while the first save runs, ${width} px`, async () => {
+        const { page, room } = await openWith("?conversation=Demo01", { mode }, undefined, width);
+        const created = room.hold("POST /draft-seeds/materialize");
+        try {
+          await writeReply(page, () => created.reached);
+          // "Danke," is what the person pastes below.
+          await page.keyboard.press("Shift+Home");
+          await page.keyboard.press("ControlOrMeta+c");
+          await page.keyboard.press("ArrowRight");
+          await writeLargeAndType(page, " KW 48", "Backspace", "9", "Enter", "und 50 ", "ControlOrMeta+v", " ");
+          await page.getByRole("menu").waitFor({ state: "detached" });
+          expect(await page.locator(WINDOW).count()).toBe(0);
+          // Enter takes the space after the caret away, as everywhere in the editor.
+          expect(await written(page, REPLY)).toBe("Danke, KW 49\nund 50 Danke, passt uns.");
+          created.release();
+          // Whoever types on does not wait for the window either.
+          const typedOn = "oder 51, gern auch am Nachmittag oder am Abend ";
+          await page.keyboard.type(typedOn, { delay: 12 });
+          await caretInWindow(page);
+          expect(await written(page, WINDOW)).toBe(`Danke, KW 49\nund 50 Danke, ${typedOn}passt uns.`);
+          expect(await caretOf(page)).toBe(`und 50 Danke, ${typedOn}`);
+          await page.keyboard.type("sicher ");
+          await untilStored(room, { body: `Danke, KW 49\nund 50 Danke, ${typedOn}sicher passt uns.` });
+          expect(await written(page, WINDOW)).toBe(`Danke, KW 49\nund 50 Danke, ${typedOn}sicher passt uns.`);
+          expect(createdDrafts(room)).toBe(1);
+          expect(errorsOf.get(page)).toEqual([]);
+        } finally {
+          created.release();
+          await page.close();
+        }
+      }, 60_000);
+
+      test(`keys typed right after "Write large" stay in the reply box when the first save fails, ${width} px`, async () => {
+        const { page, room } = await openWith("?conversation=Demo01", { mode }, undefined, width);
+        const created = room.hold("POST /draft-seeds/materialize");
+        room.fail("POST /draft-seeds/materialize");
+        try {
+          await writeReply(page, () => created.reached);
+          await writeLargeAndType(page, " KW 49");
+          created.release();
+          const failed = page.locator(`${REPLY} [data-mail-write-large-failed]`);
+          await failed.waitFor();
+          await page.keyboard.type(" und 50");
+          expect(await written(page, REPLY)).toBe("Danke, KW 49 und 50 passt uns.");
+          expect(await page.locator(WINDOW).count()).toBe(0);
+          await failed.getByRole("button").click();
+          await caretInWindow(page);
+          await page.keyboard.type(" oder 51");
+          await untilStored(room, { body: "Danke, KW 49 und 50 oder 51 passt uns." });
+          expect(await written(page, WINDOW)).toBe("Danke, KW 49 und 50 oder 51 passt uns.");
+        } finally {
+          created.release();
+          await page.close();
+        }
+      }, 60_000);
+    }
 
     test("a reply written large has the caret, also when the menu gives the focus back after the window stands", async () => {
       const { page, room } = await openWith("?conversation=Demo01", { mode });
@@ -461,3 +536,66 @@ test.skipIf(browserName !== "chromium")(
   },
   60_000,
 );
+
+test('the open "More" menu keeps the focus while a shared draft opens, 390 px', async () => {
+  const { page, room } = await openWith("?conversation=Demo01", { mode: "shared" }, undefined, 390);
+  const ready = room.hold("GET /document");
+  try {
+    await writeReply(page, () => ready.reached);
+    await page.locator(REPLY).getByRole("button", { name: "Mehr", exact: true }).focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: "Groß schreiben" }).waitFor();
+    const entry = () => page.evaluate(() => document.activeElement?.closest('[role^="menuitem"]')?.textContent ?? null);
+    for (let step = 0; step < 30 && (await entry()) !== "Groß schreiben"; step++) await page.keyboard.press("ArrowDown");
+    expect(await entry()).toBe("Groß schreiben");
+    ready.release();
+    // The open draft brings its own entries into the menu, above the one with the focus.
+    await page.getByRole("menuitem", { name: "Entwurf kopieren" }).waitFor();
+    await settled(page);
+    expect(await entry()).toBe("Groß schreiben");
+    await page.keyboard.press("ArrowUp");
+    expect(await entry()).toBe("Mit KI schreiben");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await caretInWindow(page);
+    expect(errorsOf.get(page)).toEqual([]);
+  } finally {
+    ready.release();
+    await page.close();
+  }
+}, 60_000);
+
+// The keyboard of a phone keeps its last word open, and an accent waits for its letter: the window waits for both.
+for (const mode of ["shared", "lock"] as const)
+  test.skipIf(browserName !== "chromium")(
+    `a word composed right after "Write large" arrives whole in the large window, ${mode === "shared" ? "written together" : "one writer at a time"}, 390 px`,
+    async () => {
+      const { page, room } = await openWith("?conversation=Demo01", { mode }, undefined, 390);
+      const created = room.hold("POST /draft-seeds/materialize");
+      try {
+        await writeReply(page, () => created.reached);
+        const keyboard = await page.context().newCDPSession(page);
+        const compose = (text: string) =>
+          keyboard.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+        await writeLargeAndType(page, " Ren");
+        await compose("´");
+        created.release();
+        await untilStored(room, { body: "Danke, Ren´ passt uns." });
+        expect(await page.locator(WINDOW).count()).toBe(0);
+        await keyboard.send("Input.insertText", { text: "é" });
+        await page.keyboard.type(" ");
+        await compose("Mor");
+        await caretInWindow(page);
+        expect(await written(page, WINDOW)).toBe("Danke, René Mor passt uns.");
+        await page.keyboard.type("gen");
+        await untilStored(room, { body: "Danke, René Morgen passt uns." });
+        expect(await written(page, WINDOW)).toBe("Danke, René Morgen passt uns.");
+        expect(createdDrafts(room)).toBe(1);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        created.release();
+        await page.close();
+      }
+    },
+    60_000,
+  );

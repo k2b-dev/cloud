@@ -282,6 +282,9 @@ const lean = `import { Menu, Nav, Workspace } from ${v2Index};\nconsole.log(Menu
 // tip itself loads with the first hover). Measured 23.12.2026: 69 651 bytes, with it 70 718 (1 067 more). The reserve stays.
 // A long menu without named groups says so once in the console (448 B), and the menu hands it its entries. Measured
 // 23.12.2026: 70 718 bytes, with it 71 354 (636 more). The reserve stays.
+// A separator in a menu is keyed by the entry after it, so a section that arrives in an open menu moves no entry and the
+// focus stays (#6739). Every `Menu` draws its entries this way. Measured 25.12.2026 on main 99dee43cf3: 71 664 bytes,
+// with it 71 727 (63 more). The reserve stays.
 const leanBudget =
   Math.ceil(64_453 * 1.1) +
   305 /* head block, measured 28.11.2026 on 1574c0a269 */ +
@@ -320,7 +323,8 @@ const leanBudget =
   323 +
   1_067 +
   100 /* these changes with those of the task detail in one build, measured 23.12.2026: 71 046 bytes */ +
-  636;
+  636 +
+  63;
 
 test("an island with a Workspace, a Nav and a Menu loads no tree and no menu panel, and stays under its measure", async () => {
   const modules = await islandModules(lean);

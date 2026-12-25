@@ -181,10 +181,14 @@ export type MailReplyBoxHost = {
   /** A draft that started as a local seed now exists on the server. */
   materialized: (draft: MailDraft) => void;
   /**
-   * "Open in a window" or "Write large": the draft is saved and released; the box hands it to a compose window,
-   * maximized with the conversation and preview beside it when `large`, with the caret where it stood.
+   * "Open in a window" or "Write large": the draft is saved and released; the box hands it to a compose window. With
+   * `large` that window is maximized with the conversation and preview beside it, and has all it needs to take the next
+   * key where the caret stood.
    */
-  detach: (draftId: string, options?: { large?: boolean; selection?: DraftTextSelection }) => void;
+  detach: (
+    draftId: string,
+    large?: { draft: MailDraft; uploads: UnfinishedDraftUpload[]; selection: DraftTextSelection | undefined },
+  ) => void;
   /** The text typed while `holdCreate` is true, for the box to keep per conversation. */
   buffer: (text: string) => void;
   /** Another presentation of the open draft (the Mail v2), with the box's mode menu; without it the box draws v1. */
@@ -694,6 +698,10 @@ export default function MailComposer(props: {
    * focus, a phone keyboard, and their toolbar; only input waits.
    */
   const paused = createMemo(() => !writable() && (canEditDraft() || opening()));
+  /** "Write large" is on its way: the text alone takes input until the window stands, so no key gets lost before it. */
+  const [writingOn, setWritingOn] = createSignal(false);
+  const textWritable = () => writable() || (writingOn() && paused());
+  const textPaused = () => paused() && !writingOn();
   /** The draft cannot be edited here at all: read-only, without a sender, or ended. */
   const fieldsDisabled = () => !writable() && !paused();
   let editorController: TextEditorController | undefined;
@@ -2476,34 +2484,87 @@ export default function MailComposer(props: {
       /** A failed "Write large" keeps the box with its text and says so in place, with a way to try again. */
       const [largeFailed, setLargeFailed] = createSignal(false);
       /**
+       * Resolves once no input method composes a word in the text: cut off there, the word would be written twice or not
+       * at all. A phone's keyboard keeps its last word open, so a pause ends it.
+       */
+      const wordEnded = async () => {
+        const view = editorController?.view;
+        if (!view?.compositionStarted) return;
+        await new Promise<void>((resolve) => {
+          const text = view.contentDOM;
+          const ended = () => {
+            clearTimeout(pause);
+            text.removeEventListener("compositionupdate", composes);
+            text.removeEventListener("compositionend", ended);
+            // The editor takes the finished word over a moment later.
+            setTimeout(resolve, 50);
+          };
+          const end = () => {
+            text.blur();
+            view.focus();
+            ended();
+          };
+          let pause = setTimeout(end, 1000);
+          const composes = () => {
+            clearTimeout(pause);
+            pause = setTimeout(end, 1000);
+          };
+          text.addEventListener("compositionupdate", composes);
+          text.addEventListener("compositionend", ended);
+        });
+      };
+      /**
        * Saves the draft (creating it from the seed if needed), gives the lease back, and lets the box open its window;
-       * `large` opens it maximized with the conversation and preview beside it, the caret where it stood.
+       * `large` opens it maximized with the conversation and preview beside it, the caret where it stood. Until then the
+       * person writes on in the box: each round saves what came since, and the window opens once nothing is left.
        */
       const detachDraft = async (large = false) => {
         if (uploadsInProgress()) return void (await prompts.error(t().finishUploadsBeforeMove));
         const reservation = composerTransition.reserve("handoff");
         if (!reservation) return;
-        const main = editorController?.view.state.selection.main;
-        const selection = main ? { anchor: main.anchor, head: main.head } : undefined;
         stopScheduledSave();
+        if (large) {
+          setInlinePreview(false);
+          setWritingOn(true);
+          // Right after the menu this came from closed: a phone's sheet lets nothing beside it take the focus before.
+          queueMicrotask(() => editorController?.view.focus());
+        }
         try {
-          const saved = await persist();
-          if (!saved || disposed) throw new Error(statusMessage() || t().requestedWindowFailed);
-          try {
-            await releaseLease(saved);
-          } catch (error) {
-            // Large, the window takes the draft over at once: without a confirmed release the box keeps it.
-            if (large) throw error;
-            await releaseLeaseOnExit();
-          }
+          let saved: MailDraft | null;
+          do {
+            saved = await persist();
+            if (!saved || disposed) throw new Error(statusMessage() || t().requestedWindowFailed);
+            try {
+              await releaseLease(saved);
+            } catch (error) {
+              // Large, the window takes the draft over at once: without a confirmed release the box keeps it.
+              if (large) throw error;
+              await releaseLeaseOnExit();
+            }
+            if (large) await wordEnded();
+            if (disposed) return;
+          } while (large && (hasUnsavedChanges() || editorController?.view.compositionStarted));
           draftSession.allowNavigation();
           setLargeFailed(false);
-          box.detach(saved.id, large ? { large: true, selection } : undefined);
+          const main = editorController?.view.state.selection.main;
+          const open = new Set(uploads().map((upload) => upload.uploadId));
+          box.detach(
+            saved.id,
+            large
+              ? {
+                  // The text as it stands here: the server confirms a shared draft's keys before `saved` shows them.
+                  draft: { ...saved, ...content() },
+                  uploads: (props.unfinishedUploads ?? []).filter((upload) => open.has(upload.id)),
+                  selection: main && { anchor: main.anchor, head: main.head },
+                }
+              : undefined,
+          );
         } catch (error) {
           if (disposed) return;
           if (large) setLargeFailed(true);
           else await prompts.error(error instanceof Error ? error.message : t().requestedWindowFailed);
         } finally {
+          setWritingOn(false);
           composerTransition.release(reservation);
         }
       };
@@ -2891,8 +2952,8 @@ export default function MailComposer(props: {
                       format={format}
                       body={body}
                       onBodyInput={setBody}
-                      editable={writable}
-                      paused={paused}
+                      editable={textWritable}
+                      paused={textPaused}
                       completions={slashCompletion}
                       panes={currentComposerPanes}
                       onPanesChange={updateComposerPanes}
@@ -3214,8 +3275,8 @@ export default function MailComposer(props: {
                 format={format}
                 body={body}
                 onBodyInput={setBody}
-                editable={writable}
-                paused={paused}
+                editable={textWritable}
+                paused={textPaused}
                 completions={slashCompletion}
                 panes={currentComposerPanes}
                 onPanesChange={updateComposerPanes}

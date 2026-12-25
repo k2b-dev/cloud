@@ -721,6 +721,21 @@
         "typescript": "catalog:",
       },
     },
+    "apps/tools": {
+      "name": "@k2b/tools-site",
+      "dependencies": {
+        "@k2b/ssr": "workspace:*",
+        "@k2b/stdlib": "workspace:*",
+        "@k2b/ui": "workspace:*",
+        "lean-qr": "catalog:",
+        "solid-js": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "playwright": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
     "fixtures/ui-ssr": {
       "name": "@k2b/ui-ssr-fixture",
       "version": "0.0.0",
@@ -867,6 +882,14 @@
         "y-protocols",
         "yjs",
       ],
+    },
+    "packages/luma": {
+      "name": "@k2b/luma",
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "playwright": "catalog:",
+        "typescript": "catalog:",
+      },
     },
     "packages/ssr": {
       "name": "@k2b/ssr",
@@ -1420,6 +1443,8 @@
 
     "@k2b/filegate": ["@k2b/filegate@7.1.0", "", {}, "sha512-wezDCkenZ/s+V0hp4AacUjd4d1Dm+Pyr6+M100LiOeoEGLWp+gMoHE/mHQCsUpxnM+GjhOjn9cxYp2DFWNppqA=="],
 
+    "@k2b/luma": ["@k2b/luma@workspace:packages/luma"],
+
     "@k2b/nessi": ["@k2b/nessi@5.0.0", "", { "dependencies": { "zod": "^4.3.0" } }, "sha512-rXseHJEJ/LYXrEfWzbg4dC+XFwMLF1St8/2AejfgE3MO6fza+t8kMdfgZNZxS8M2s19WSx3F+TQp8l2d3NvVPg=="],
 
     "@k2b/notes-site": ["@k2b/notes-site@workspace:apps/notes"],
@@ -1435,6 +1460,8 @@
     "@k2b/stdlib": ["@k2b/stdlib@workspace:packages/stdlib"],
 
     "@k2b/sync": ["@k2b/sync@7.3.0", "", { "dependencies": { "@nats-io/jetstream": "3.4.0", "@nats-io/kv": "3.4.0", "@nats-io/nats-core": "3.4.0", "@nats-io/obj": "3.4.0" } }, "sha512-tQb8eqDfqjpcmIFvFt3HFnkWlL1gIvhJfApyOh5Rqrr0gcbJvcPJUYGcw3qKRNPOJ+wVNCgWQp3AKLb5LZl58Q=="],
+
+    "@k2b/tools-site": ["@k2b/tools-site@workspace:apps/tools"],
 
     "@k2b/ui": ["@k2b/ui@workspace:packages/ui"],
 

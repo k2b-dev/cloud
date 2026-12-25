@@ -563,6 +563,25 @@ test("`none` code without a colour: a colour written another way puts the caret 
   });
 }, 20_000);
 
+test("a colour with transparency typed into the code is taken without it: the picker is opaque", async () => {
+  await withPage(1440, async (page) => {
+    const code = page.getByRole("textbox", { name: "Farbcode" }).first();
+    const sent = () => page.evaluate(() => new FormData(document.getElementById("colours") as HTMLFormElement).getAll("hintergrund"));
+    const type = async (text: string) => {
+      await code.fill(text);
+      await page.keyboard.press("Enter");
+      await settled(page);
+    };
+    // first without a colour, then in core's own field, and once more with the colour it already holds
+    await type("rgba(10, 20, 30, 0.4)");
+    await type("#ff000080");
+    await type("#ff000080");
+    expect(await page.evaluate(() => window.__k2Background)).toEqual(["#0a141e", "#ff0000"]);
+    expect(await code.inputValue()).toBe("#ff0000");
+    expect(await sent()).toEqual(["#ff0000"]);
+  });
+}, 20_000);
+
 // `COLOR_SWATCHES_SHOTS=<dir>` saves the field without a colour and with a typed one, light, at 390 and 1440 px.
 const shots = process.env.COLOR_SWATCHES_SHOTS;
 if (shots)

@@ -1,0 +1,17 @@
+@import "@k2b/ui/fonts/onest.css";
+@import "@k2b/ui/icons/tabler.css";
+@import "@k2b/ui/v2.css";
+
+/* The page is one v2 workspace that fills the window, in the accent of the Tools app. */
+html { color-scheme: light dark; }
+html, body { margin: 0; height: 100%; }
+body { display: flex; background: Canvas; }
+body.k2-ui { --k2-app: #c2410c; }
+/* a decoded or decrypted text of several lines reads with its line breaks */
+.k2-ui .k2-fact-value[data-mono] { white-space: pre-wrap; }
+
+noscript p { margin: 1rem; font: 14px/20px "Onest", "Onest Fallback", system-ui, sans-serif; }
+
+/* 404.html holds both languages, because one file answers every unknown address. */
+[data-not-found] { display: none; }
+html[lang="de"] [data-not-found="de"], html[lang="en"] [data-not-found="en"] { display: contents; }
