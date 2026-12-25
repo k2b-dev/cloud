@@ -58,8 +58,13 @@ afterAll(async () => {
   if (outdir) await removeBuild(outdir);
 });
 
-/** The measurement's endpoints inside the page; `error` lets the first ping fail as an unreachable server does. */
-const network = (scenario: "run" | "error") => {
+type Scenario = "run" | "error" | "budget";
+
+/**
+ * The measurement's endpoints inside the page; `error` lets the first ping fail as an unreachable server does, `budget`
+ * lets the server report at the end that the test ran into its bandwidth limit.
+ */
+const network = (scenario: Scenario) => {
   const chunk = new Uint8Array(256 * 1024);
   const aborted = () => new DOMException("Aborted", "AbortError");
   const nativeFetch = globalThis.fetch;
@@ -69,7 +74,7 @@ const network = (scenario: "run" | "error") => {
       return nativeFetch(input, init);
     if (url.pathname === "/session" && init?.method === "POST")
       return Response.json({ token: "00000000-0000-4000-8000-000000000001" }, { status: 201 });
-    if (url.pathname === "/session") return Response.json({ limited: false });
+    if (url.pathname === "/session") return Response.json({ limited: scenario === "budget" });
     if (url.pathname === "/session/end") return new Response(null, { status: 204 });
     if (url.pathname.endsWith("/ping")) {
       if (scenario === "error") throw new TypeError("Fixture offline server");
@@ -122,7 +127,7 @@ const network = (scenario: "run" | "error") => {
   Object.defineProperty(globalThis, "XMLHttpRequest", { value: FixtureXhr });
 };
 
-const open = async (scenario: "run" | "error", width: number) => {
+const open = async (scenario: Scenario, width: number) => {
   const page = await browser.newPage({ viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion: "reduce" });
   await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
   await page.addInitScript(network, scenario);
@@ -217,3 +222,19 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 60_000);
+
+test("a measurement that failed keeps its reason, also after the server's wait is over", async () => {
+  const page = await open("budget", 1440);
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(15_000);
+    const reason = page.locator('[data-k2-part="Notice"]').filter({ hasText: "Bandbreitengrenze" });
+    await reason.waitFor();
+    // the server asks for one second; that ends the wait, not the failure
+    await page.clock.runFor(10_000);
+    expect(await reason.count()).toBe(1);
+    expect(await page.getByRole("button", { name: "Erneut testen", exact: true }).isEnabled()).toBe(true);
+  } finally {
+    await page.close();
+  }
+}, 60_000);

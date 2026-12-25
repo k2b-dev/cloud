@@ -20,13 +20,15 @@ const bundle = async (options: Bun.BuildConfig) => {
 };
 
 /** `@k2b/ui` is used in its built form, which a fresh checkout does not have yet. */
-const ensureUi = async () => {
+export const ensureUi = async (start: <Child extends Bun.Subprocess>(spawn: () => Child) => Promise<Child> = async (spawn) => spawn()) => {
   if (existsSync(join(repository, "packages/ui/dist/v2.css"))) return;
   console.log("Building @k2b/ui first, because this checkout has no build of it yet");
-  const build = Bun.spawn([process.execPath, "run", "build"], {
-    cwd: join(repository, "packages/ui"),
-    stdio: ["ignore", "ignore", "inherit"],
-  });
+  const build = await start(() =>
+    Bun.spawn([process.execPath, "run", "build"], {
+      cwd: join(repository, "packages/ui"),
+      stdio: ["ignore", "ignore", "inherit"],
+    }),
+  );
   if ((await build.exited) !== 0) throw new Error("The build of @k2b/ui failed");
 };
 
