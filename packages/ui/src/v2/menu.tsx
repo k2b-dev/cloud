@@ -397,18 +397,24 @@ const Entries = (props: { level: MenuLevelParts; entries: readonly MenuEntry[]; 
   // entries between them, which takes the focus out of the one that has it (#6739).
   const keyed = createMemo(() => {
     const seen = new Map<string, number>();
-    const all: { key: string; entry: MenuEntry }[] = menuEntries(props.entries).map((entry) => {
-      if (entry === "separator") return { key: "", entry };
-      const base = isSection(entry)
-        ? `${entry.choice === undefined ? "section" : "choice"}:${entry.title}`
-        : entry.value !== undefined
-          ? `${kindOf(entry)}:${entry.value}`
-          : kindOf(entry);
-      const count = seen.get(base) ?? 0;
-      seen.set(base, count + 1);
-      return { key: count ? `${base}#${count}` : base, entry };
+    let line: { key: string } | undefined;
+    return menuEntries(props.entries).map((entry) => {
+      const each = { key: "", entry };
+      if (entry === "separator") line = each;
+      else {
+        const base = isSection(entry)
+          ? `${entry.choice === undefined ? "section" : "choice"}:${entry.title}`
+          : entry.value !== undefined
+            ? `${kindOf(entry)}:${entry.value}`
+            : kindOf(entry);
+        const count = seen.get(base) ?? 0;
+        seen.set(base, count + 1);
+        each.key = count ? `${base}#${count}` : base;
+        if (line) line.key = `before ${each.key}`;
+        line = undefined;
+      }
+      return each;
     });
-    return all.map((each, at) => (each.entry === "separator" ? { ...each, key: `before ${all[at + 1]?.key}` } : each));
   });
   return (
     <For each={keyed().map((each) => each.key)}>
