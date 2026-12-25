@@ -5,7 +5,7 @@ import { apiClient } from "../../api/client";
 import type { MailDraft, SenderIdentity } from "../../contracts";
 import { readApiError } from "./api-response";
 import type { MailComposerHost, MailInlineDraftControls } from "./MailComposer";
-import MailInlineDraft from "./MailInlineDraft";
+import MailInlineDraft, { type InlineDraftData } from "./MailInlineDraft";
 import { mailComposeWindowMessages } from "./mail-compose-window-messages";
 import {
   type DraftTextSelection,
@@ -30,6 +30,7 @@ type ComposeWindow = {
   key: number;
   draftId: string;
   initialDraft?: MailDraft;
+  loaded?: InlineDraftData;
   fresh: boolean;
   /** Reopened from this tab's memory: a draft that is gone by now closes without a word. */
   restored: boolean;
@@ -91,6 +92,7 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
       key: nextKey++,
       draftId,
       initialDraft: options.initialDraft?.id === draftId ? options.initialDraft : undefined,
+      loaded: options.loaded,
       fresh: options.fresh ?? false,
       restored: Boolean(options.restored),
       returnFocus: options.returnFocus ?? (active instanceof HTMLElement && active !== document.body ? active : null),
@@ -292,6 +294,7 @@ export default function MailComposeWindows(props: MailComposeWindowsProps) {
                 mailboxId={props.mailboxId}
                 draftId={entry.draftId}
                 initialDraft={entry.initialDraft}
+                loaded={entry.loaded}
                 currentUserId={props.currentUserId}
                 currentUserEmail={props.currentUserEmail}
                 identities={props.identities}

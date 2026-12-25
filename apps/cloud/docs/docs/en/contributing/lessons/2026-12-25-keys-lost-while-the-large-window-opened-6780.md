@@ -1,0 +1,6 @@
+### Keys typed right after "Write large" were lost
+
+- **What happened:** A person wrote a reply, chose "Write large" in the menu "More", and typed on. Until the first save was answered, every key was lost, and the space key opened the menu again. On a phone, the open menu also lost the keyboard focus when the shared draft behind it opened ([#6738](https://github.com/k2b-dev/cloud/issues/6738), [#6739](https://github.com/k2b-dev/cloud/issues/6739)).
+- **Root cause:** "Write large" paused the whole reply box until the window stood, and the focus went back to the button "More". The window then loaded the draft again before its text took a key. In the menu, a separator was keyed by its place. A section that arrived in the open menu made the later separators anew, and Solid moved the entries between them, which takes the focus out of an entry.
+- **Error class:** While one surface hands over to another, neither takes input. And a list keyed by place moves the element that has the focus.
+- **Guard:** `mail-first-keystrokes.browser.test.ts` holds the first save back, types through it and through the change to the window, and compares every character and the caret, for a shared draft and with one writer at a time, at 1440 and 390 px. `menu-grows.browser.test.ts` lets a section arrive in an open menu with the focus on each entry in turn.

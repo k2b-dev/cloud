@@ -1043,14 +1043,20 @@ export default function MailReplyBox(props: {
         if (!disposed) setDraftId(draft.id);
       },
       buffer: (text) => storeText("pending", text),
-      detach: (id, options) => {
+      detach: (id, large) => {
         if (current.key !== untrack(mount)?.key) return;
         holdForWindow(id);
-        if (!options?.large) props.frame?.fold?.();
+        if (!large) props.frame?.fold?.();
         openDraftWindow(
           id,
-          options?.large
-            ? { mailboxId: props.mailboxId, large: true, origin: "reply-box", selection: options.selection }
+          large
+            ? {
+                mailboxId: props.mailboxId,
+                large: true,
+                origin: "reply-box",
+                selection: large.selection,
+                loaded: { ...current.parts, draft: large.draft, uploads: large.uploads },
+              }
             : { mailboxId: props.mailboxId },
         );
       },

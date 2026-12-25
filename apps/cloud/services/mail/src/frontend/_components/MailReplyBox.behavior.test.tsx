@@ -747,11 +747,14 @@ describe("MailReplyBox", () => {
       },
     });
     try {
-      host().box!.detach("Draft1", { large: true, selection: { anchor: 2, head: 5 } });
+      const written = draft({ body: "Written on" });
+      host().box!.detach("Draft1", { draft: written, uploads: [], selection: { anchor: 2, head: 5 } });
       await waitFor(() => Boolean(dom.root.querySelector("[data-mail-reply-box='detached']")));
-      expect(opened).toEqual([
+      expect(opened).toMatchObject([
         { draftId: "Draft1", options: { mailboxId: `Box${mailbox}`, large: true, origin: "reply-box", selection: { anchor: 2, head: 5 } } },
       ]);
+      // The window loads nothing: it takes the next key with what the box had.
+      expect(Reflect.get(opened[0]!.options, "loaded")).toMatchObject({ draft: written, uploads: [], signatures: { templates: [] } });
       // Making the large window smaller: the box takes the draft back, with the caret the window reports.
       expect(windows.returnDraftToReplyBox("Draft1", { anchor: 4, head: 4 })).toBe(true);
       await waitFor(() => mounts.length === 2);
@@ -776,7 +779,7 @@ describe("MailReplyBox", () => {
       recall: async () => false,
     });
     try {
-      host().box!.detach("Draft1", { large: true });
+      host().box!.detach("Draft1", { draft: draft(), uploads: [], selection: undefined });
       await waitFor(() => Boolean(dom.root.querySelector("[data-mail-reply-box='detached']")));
       expect(windows.returnDraftToReplyBox("Draft1", undefined)).toBe(true);
       await Bun.sleep(30);

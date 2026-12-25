@@ -952,13 +952,13 @@ describe("MailComposer robustness", () => {
   let hostControls: import("./MailComposer").MailInlineDraftControls | undefined;
   let materialized: string[] = [];
   let detached: string[] = [];
-  let detachOptions: unknown[] = [];
+  let handedLarge: unknown[] = [];
   let buffered: string[] = [];
 
   beforeEach(() => {
     materialized = [];
     detached = [];
-    detachOptions = [];
+    handedLarge = [];
     buffered = [];
     dom = createDomTestHarness();
     Object.defineProperty(globalThis, "localStorage", { configurable: true, value: dom.window.localStorage });
@@ -1082,9 +1082,9 @@ describe("MailComposer robustness", () => {
                             holdCreate: options.box.hold ?? (() => false),
                             autofocus: false,
                             materialized: (draft: MailDraft) => materialized.push(draft.id),
-                            detach: (draftId: string, options?: { large?: boolean; selection?: { anchor: number; head: number } }) => {
+                            detach: (draftId, large) => {
                               detached.push(draftId);
-                              detachOptions.push(options);
+                              handedLarge.push(large);
                             },
                             buffer: (text: string) => buffered.push(text),
                           },
@@ -1531,7 +1531,7 @@ describe("MailComposer robustness", () => {
     large.click();
     await waitFor(() => detached.length === 1);
     expect(detached).toEqual(["Draft1"]);
-    expect(detachOptions).toEqual([{ large: true, selection: { anchor: 2, head: 4 } }]);
+    expect(handedLarge).toMatchObject([{ draft: { id: "Draft1", body: "Hello More." }, uploads: [], selection: { anchor: 2, head: 4 } }]);
     expect(saves.at(-1)?.body).toBe("Hello More.");
     expect(requests.some((request) => request.includes("/lease"))).toBe(true);
   });
