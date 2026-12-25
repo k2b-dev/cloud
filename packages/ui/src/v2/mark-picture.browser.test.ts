@@ -19,14 +19,43 @@ afterAll(async () => {
   await browser?.close();
 });
 
-test("a shown picture has no symbol behind it; a failed one keeps the symbol", async () => {
+test("the symbol stays while a picture loads and when it fails, and leaves once it is shown", async () => {
   const page = await browser.newPage();
   const errors = pageErrors(page);
+  const arrive = Promise.withResolvers<void>();
   try {
     await page.setContent(
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
+    // a picture whose left half is transparent
+    const url = await page.evaluate(() => {
+      const canvas = Object.assign(document.createElement("canvas"), { width: 40, height: 40 });
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#dc2626";
+      context.fillRect(20, 0, 20, 40);
+      return canvas.toDataURL("image/png");
+    });
+    const half = Buffer.from(url.slice(url.indexOf(",") + 1), "base64");
+    await page.route("https://mark-picture.test/**", async (route) => {
+      await arrive.promise;
+      await route.fulfill({ contentType: "image/png", body: route.request().url().endsWith("/half.png") ? half : "no picture" });
+    });
     await page.addScriptTag({ content: client });
+    await page.waitForFunction(() => window.__k2Mounted === true);
+    const marks = (state: string) =>
+      page.locator(`[data-case="${state}"] > .k2-mk`).evaluateAll((elements) =>
+        elements.map((mark) => ({
+          image: mark.getAttribute("data-image"),
+          symbol: getComputedStyle(mark.querySelector(":scope > .k2-icon")!).visibility,
+        })),
+      );
+    const three = (image: string, symbol: string) => Array.from({ length: 3 }, () => ({ image, symbol }));
+
+    // held back: nothing has arrived
+    expect(await marks("shown")).toEqual(three("", "visible"));
+    expect(await marks("failed")).toEqual(three("", "visible"));
+
+    arrive.resolve();
     await waitInPage(
       page,
       "the pictures loaded or failed",
@@ -35,16 +64,13 @@ test("a shown picture has no symbol behind it; a failed one keeps the symbol", a
         document.querySelectorAll('[data-case="failed"] > [data-image="failed"]').length === 3,
     );
     await settled(page);
-    const symbols = (state: string) =>
-      page
-        .locator(`[data-case="${state}"] > .k2-mk > .k2-icon`)
-        .evaluateAll((icons) => icons.map((icon) => getComputedStyle(icon).visibility));
-    expect(await symbols("shown")).toEqual(["hidden", "hidden", "hidden"]);
-    expect(await symbols("failed")).toEqual(["visible", "visible", "visible"]);
+    expect(await marks("shown")).toEqual(three("shown", "hidden"));
+    expect(await marks("failed")).toEqual(three("failed", "visible"));
     // the type on the corner is not the symbol and stays
-    expect(await page.locator('[data-case="shown"] .k2-mk-kind').isVisible()).toBe(true);
+    await page.locator('[data-case="shown"] .k2-mk-kind').waitFor({ state: "visible" });
     expect(errors).toEqual([]);
   } finally {
+    arrive.resolve();
     await page.close();
   }
 }, 30_000);
