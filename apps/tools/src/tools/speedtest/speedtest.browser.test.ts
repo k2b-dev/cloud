@@ -100,7 +100,7 @@ test("a server that stops in a measurement is named as unreachable, and the next
   await restart();
   await visit(1440, speedtestPage(), async (page, _requests, errors) => {
     await page.evaluate(() =>
-      addEventListener("unhandledrejection", (event) => {
+      window.addEventListener("unhandledrejection", (event) => {
         document.documentElement.dataset.unhandled = String(event.reason);
       }),
     );
