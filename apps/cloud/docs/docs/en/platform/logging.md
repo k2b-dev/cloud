@@ -116,7 +116,7 @@ PostgreSQL supplies them:
 | `severity`, `routine` | How PostgreSQL rated the error, and which of its functions reported it |
 | `schema`, `table`, `column`, `constraint` | What the statement ran into |
 
-The values of the row never reach the log. PostgreSQL's `detail`, `hint`, and
+The values of the row do not reach the log this way. PostgreSQL's `detail`, `hint`, and
 `where` quote them, so Cloud leaves these fields out. Some messages quote a value
 as well: a wrong UUID is stored as `invalid_text_representation` with the code
 `22P02`. The text of a `RAISE EXCEPTION` becomes the name of its condition too,
@@ -137,10 +137,30 @@ duplicate key value violates unique constraint "items_sku_key" (23505, table inv
 
 Cloud applies the same rule to [traces](/en/docs/platform/tracing), to the dead
 letters and stored errors of [jobs](/en/docs/automation/jobs-and-queues), and to
-what the process prints. A route without an error handler needs no code for this.
+an error that you pass to `console.error()`, `warn()`, `log()`, `info()`, or
+`debug()`. A route without an error handler prints its error this way, so it needs
+no code for this, unless it answers with a stream.
 A message that you put into text yourself, such as `` `Failed: ${error.message}` ``,
 is out of Cloud's reach. When you wrap an error in one of your own, pass it on as
 the cause: `new ImportError("Import failed", { cause: error })`.
+
+### Know what the process still prints
+
+Some errors never pass through Cloud. The runtime prints them by itself, with
+every field of the database error and the values of the row:
+
+- **A streamed answer that fails while it runs,** such as an export. This happens
+  when the process runs in development mode, with `NODE_ENV=development`. In
+  production mode, which the Cloud images use, the runtime prints nothing at all.
+- **An error thrown outside a promise,** such as in a timer, that ends the process.
+
+An error inside a printed array, or deeper than one level inside an object, keeps
+its values too. So does one that another thread or process prints. Therefore, do
+not treat the output of a container as free of personal data.
+
+When a route answers with a stream, catch the error, pass it to `logger()`, and
+then end the stream with it. Otherwise nobody learns in production why the answer
+broke off.
 
 ### Keep the text for people apart
 

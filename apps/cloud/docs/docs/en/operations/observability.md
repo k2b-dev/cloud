@@ -61,12 +61,19 @@ See [Logging](/en/docs/platform/logging) for application APIs.
 ### Find the cause of a database error
 
 A log entry, a trace, and a failed job name the SQLSTATE of a database error with
-the table, column, and constraint, when PostgreSQL supplies them. They never show
-the values of the row. To find the row, use the IDs in the same entry.
+the table, column, and constraint, when PostgreSQL supplies them. They do not
+show the values of the row when the application passes the error itself. To find
+the row, use the IDs in the same entry.
 
 For a code such as `22P02`, the entry holds the name of the condition, because
 the message of PostgreSQL would quote the value. See
 [Log an error](/en/docs/platform/logging#log-an-error) for all fields.
+
+The output of a container can still hold the values of a row. The runtime prints
+some errors by itself, such as one that ends a streamed answer in development mode
+or one that ends the process from a timer. Do not pass on container output as free
+of personal data. See
+[what the process still prints](/en/docs/platform/logging#know-what-the-process-still-prints).
 
 PostgreSQL writes a log of its own, which can hold the whole statement and the
 refused row. Cloud does not change it. Decide with `log_min_error_statement` and

@@ -253,8 +253,13 @@ const withoutValues = (argument: unknown): unknown => {
 let guarded = false;
 
 /**
- * Database errors that reach the console of this process lose their values. An application never has to ask for it: a
- * route without an error handler prints its error through Hono, and so does any `console.error(error)`.
+ * Database errors that this process passes to `console.debug`, `info`, `log`, `warn` or `error` lose their values. That
+ * covers a route without an error handler, because Hono prints its error with `console.error`.
+ *
+ * It does not cover what Bun prints by itself, with every field of the error: in development mode an error that ends a
+ * streamed answer, and in every mode an error thrown outside a promise, such as in a timer, that ends the process. An
+ * error inside a printed array or deeper than one level inside an object, other console functions, and other threads
+ * and processes keep their values as well.
  */
 export const guardConsole = (): void => {
   if (guarded) return;
