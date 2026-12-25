@@ -18,6 +18,8 @@ const WINDOW = '[data-mail-compose-window="DrfNew"]';
 const REPLY = '[data-k2-part="Canvas"] [data-mail-reply-box="mail"]';
 /** The answer that decides when a draft that is there already takes its first save. */
 const opening = { lock: "GET /lease", shared: "GET /document" } as const;
+/** The answer that opens a reply's draft in its box, right after its first save created it. */
+const openingInBox = { lock: "POST /lease", shared: "GET /document" } as const;
 
 const openWith = async (path: string, options: Parameters<typeof answerDraftRoom>[1], prepare?: (room: Room) => void) => {
   let room: Room | undefined;
@@ -77,6 +79,49 @@ const untilStored = async (room: Room, expected: Partial<ReturnType<typeof store
     await Bun.sleep(25);
   }
   expect(room.content()).toMatchObject(expected);
+};
+
+const WRITTEN = "Danke, passt uns.";
+/** Writes a reply and, once its first save got as far as `saved` says, puts the caret behind its first word. */
+const writeReply = async (page: Page, saved: () => Promise<void>) => {
+  await startReply(page);
+  await textOf(page, REPLY).click();
+  await page.keyboard.type(WRITTEN);
+  await saved();
+  for (let step = 0; step < " passt uns.".length; step++) await page.keyboard.press("ArrowLeft");
+};
+/**
+ * Writes a reply whose draft its box opens. The box opens it with the same call as the window (`shared`), so the box has
+ * asked before a test holds the window's: a hold keeps whoever asks next, and a held box never opens the window (#6706).
+ */
+const writeOpenReply = async (page: Page, room: Room, mode: keyof typeof openingInBox) => {
+  const box = room.hold(openingInBox[mode]);
+  try {
+    await writeReply(page, () => box.reached);
+  } finally {
+    box.release();
+  }
+  await untilStored(room, { body: WRITTEN });
+};
+/** Opens "More" of the reply box and returns "Write large" there; a press waits until the draft lets the entry be chosen. */
+const largeEntry = async (page: Page) => {
+  await page.locator(REPLY).getByRole("button", { name: "Mehr", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Groß schreiben" }).waitFor();
+  return page.getByRole("menuitem", { name: "Groß schreiben", disabled: false });
+};
+const caretInWindow = async (page: Page) => {
+  try {
+    await waitInPage(page, "the caret in the large window", () =>
+      Boolean(document.activeElement?.closest('[data-mail-compose-window="DrfNew"] .cm-content')),
+    );
+  } catch (cause) {
+    const found = await page.evaluate(() => {
+      const focused = document.activeElement;
+      const name = focused?.getAttribute("aria-label") ?? "";
+      return `the focus is on <${focused?.tagName.toLowerCase()} class="${focused?.className}"> "${name}", large windows: ${document.querySelectorAll("[data-mail-compose-window]").length}`;
+    });
+    throw new Error(`${cause instanceof Error ? cause.message : String(cause)}\n${found}`, { cause });
+  }
 };
 
 for (const mode of ["shared", "lock"] as const)
@@ -146,18 +191,12 @@ for (const mode of ["shared", "lock"] as const)
       const { page, room } = await openWith("?conversation=Demo01", { mode });
       let held: ReturnType<Room["hold"]> | undefined;
       try {
-        await startReply(page);
-        await textOf(page, REPLY).click();
-        await page.keyboard.type("Danke, passt uns.");
-        await untilStored(room, { body: "Danke, passt uns." });
-        for (let step = 0; step < " passt uns.".length; step++) await page.keyboard.press("ArrowLeft");
-        await page.locator(`${REPLY}`).getByRole("button", { name: "Mehr", exact: true }).click();
+        await writeOpenReply(page, room, mode);
+        const large = await largeEntry(page);
         held = room.hold(opening[mode]);
-        await page.getByRole("menuitem", { name: "Groß schreiben" }).press("Enter");
+        await large.press("Enter");
         await held.reached;
-        await waitInPage(page, "the caret in the large window", () =>
-          Boolean(document.activeElement?.closest('[data-mail-compose-window="DrfNew"] .cm-content')),
-        );
+        await caretInWindow(page);
         await page.keyboard.type(" KW 49");
         held.release();
         await page.keyboard.type(" und 50");
@@ -172,30 +211,103 @@ for (const mode of ["shared", "lock"] as const)
 
     test("a reply written large goes on where its caret stood, also when the draft opens under the menu", async () => {
       const { page, room } = await openWith("?conversation=Demo01", { mode });
-      const ready = room.hold(mode === "shared" ? "GET /document" : "POST /lease");
+      const ready = room.hold(openingInBox[mode]);
       try {
-        await startReply(page);
-        await textOf(page, REPLY).click();
-        await page.keyboard.type("Danke, passt uns.");
-        await ready.reached;
-        for (let step = 0; step < " passt uns.".length; step++) await page.keyboard.press("ArrowLeft");
+        await writeReply(page, () => ready.reached);
         await textOf(page, REPLY).evaluate((content) => content.setAttribute("data-before", ""));
-        await page.locator(REPLY).getByRole("button", { name: "Mehr", exact: true }).click();
-        const large = page.getByRole("menuitem", { name: "Groß schreiben" });
-        await large.waitFor();
+        const large = await largeEntry(page);
         ready.release();
         // The live document brings a text field of its own, while the focus is in the menu.
         if (mode === "shared") await page.locator(`${REPLY} .cm-content:not([data-before])`).waitFor();
         await large.press("Enter");
-        await waitInPage(page, "the caret in the large window", () =>
-          Boolean(document.activeElement?.closest('[data-mail-compose-window="DrfNew"] .cm-content')),
-        );
+        await caretInWindow(page);
         await page.keyboard.type(" KW 49");
         expect(await written(page, WINDOW)).toBe("Danke, KW 49 passt uns.");
         await untilStored(room, { body: "Danke, KW 49 passt uns." });
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         ready.release();
+        await page.close();
+      }
+    }, 60_000);
+
+    test("a reply written large before its first save is answered goes on where its caret stood", async () => {
+      const { page, room } = await openWith("?conversation=Demo01", { mode });
+      const created = room.hold("POST /draft-seeds/materialize");
+      try {
+        await writeReply(page, () => created.reached);
+        const large = await largeEntry(page);
+        await large.press("Enter");
+        await large.waitFor({ state: "detached" });
+        expect(await page.locator(WINDOW).count()).toBe(0);
+        created.release();
+        await caretInWindow(page);
+        await page.keyboard.type(" KW 49");
+        expect(await written(page, WINDOW)).toBe("Danke, KW 49 passt uns.");
+        await untilStored(room, { body: "Danke, KW 49 passt uns." });
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        created.release();
+        await page.close();
+      }
+    }, 60_000);
+
+    test("a reply written large has the caret, also when the menu gives the focus back after the window stands", async () => {
+      const { page, room } = await openWith("?conversation=Demo01", { mode });
+      try {
+        await writeOpenReply(page, room, mode);
+        const large = await largeEntry(page);
+        // The menu gives the focus back in a microtask of the key press: those wait here until the window stands.
+        await page.evaluate((scope) => {
+          const queue = window.queueMicrotask;
+          const waiting: VoidFunction[] = [];
+          window.addEventListener("keydown", () => (window.queueMicrotask = (run) => void waiting.push(run)), {
+            capture: true,
+            once: true,
+          });
+          window.addEventListener("keydown", () => (window.queueMicrotask = queue), { once: true });
+          const windows = new MutationObserver(() => {
+            if (!document.querySelector(scope)) return;
+            windows.disconnect();
+            const focused = document.activeElement;
+            for (const run of waiting) run();
+            Object.assign(window, { cameBackLate: document.activeElement !== focused });
+          });
+          windows.observe(document.body, { childList: true, subtree: true });
+        }, WINDOW);
+        await large.press("Enter");
+        await caretInWindow(page);
+        expect(await page.evaluate(() => Reflect.get(window, "cameBackLate"))).toBe(true);
+        await page.keyboard.type(" KW 49");
+        expect(await written(page, WINDOW)).toBe("Danke, KW 49 passt uns.");
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+    test("a press into the subject of a reply written large keeps the caret there when the draft opens", async () => {
+      const { page, room } = await openWith("?conversation=Demo01", { mode });
+      let held: ReturnType<Room["hold"]> | undefined;
+      try {
+        await writeOpenReply(page, room, mode);
+        const large = await largeEntry(page);
+        held = room.hold(opening[mode]);
+        await large.press("Enter");
+        const subject = page.locator(`${WINDOW} input.mail-compose-frame-subject, ${WINDOW} .mail-compose-frame-subject input`).first();
+        await subject.click();
+        await page.keyboard.press("End");
+        const before = await subject.inputValue();
+        await page.keyboard.type(" KW");
+        await held.reached;
+        held.release();
+        await untilStored(room, { subject: `${before} KW` });
+        await page.keyboard.type(" 49");
+        expect(await subject.inputValue()).toBe(`${before} KW 49`);
+        expect(await written(page, WINDOW)).toBe(WRITTEN);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        held?.release();
         await page.close();
       }
     }, 60_000);
