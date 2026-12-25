@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Continuous integration checks
@@ -43,6 +43,33 @@ only jobs whose token may write actions; they check out nothing and run one
 command. Pull requests keep running every job, because their run shows every
 failure. A job that runs into its `timeout-minutes` ends as cancelled and
 does not start a stop job. The `ci-gate` check enforces these rules.
+
+### Job limits
+
+Each job has a `timeout-minutes` shortly above what it needs, so a lost machine
+holds up a pull request or the merge queue only a few minutes longer than a
+normal job. A job without a time budget gets its longest time in recent green
+runs plus 5 minutes, and at least 5 minutes. Test shards are described under
+[What CI runs](#what-ci-runs). When a job grows toward its limit, make it faster
+or raise the limit with new measurements.
+
+### When a job may be started again
+
+Sometimes the machine fails, not the change. A job may be started again only in
+these two cases:
+
+- **GitHub lost the machine.** The job ran past its limit, it has no log at all,
+  and every step that finished is green.
+  [This `docs` job](https://github.com/k2b-dev/cloud/actions/runs/51676039732/job/159740112417)
+  stopped during a setup step like that.
+- **The machine is too slow for browser tests.** The job stops during the browser
+  warm-up with the message `This runner is too slow for browser tests, so no
+  suite runs`, and no suite ran.
+
+Start such a job again once, on the same commit. If it fails a second time, find
+out why before you start anything. A job that ran into its limit but has a log is
+not a lost machine: the log says where it stopped. A red test is never repeated.
+Nothing starts a job again by itself.
 
 ### Only reviewed commits land
 
@@ -209,8 +236,8 @@ capacity is short; that runner is billed per minute. Deleting the variable
 returns the jobs to standard runners without a pull request.
 
 Each shard prints its predicted and actual time. Its runner stops an active
-suite and fails with an annotation at the 20-minute budget, before the
-30-minute job limit. A shard that finishes above its target (11 minutes for
+suite and fails with an annotation at the 20-minute budget, before the 28-minute
+job limit. A shard that finishes above its target (11 minutes for
 WebKit, 15 for unit and integration) stays green and gets a warning annotation
 that asks for a weight refresh. The budget also includes NATS housekeeping and
 integration database bootstrap.
@@ -303,9 +330,13 @@ keep the execution budget at 20 minutes.
 Inspect a selection without
 starting services with `bun run test --integration --exclude grids --shard 1/3 --list`.
 
-One third of the job limit stays in reserve because setup and GitHub's job
-finalization count against it. Finalization took up to about 5 minutes during
-a GitHub Actions incident.
+The job limit of a test shard is the 20-minute budget, 5 minutes for the end of
+the job, and the setup. GitHub counts both against the limit, and the end of a
+job took up to about 5 minutes during a GitHub Actions incident. With the usual
+setup of 1 to 2 minutes, 6 to 7 minutes are left for such an incident. The
+longest setups seen took about 6 to 8 minutes, which leaves less than 3 minutes.
+The runner tests require a test job's limit to be more than 5 and less than 10
+minutes above its budget.
 
 The `packed` job packs `@k2b/cloud`, `@k2b/ui`, `@k2b/ssr`, `@k2b/editor`, and `@k2b/stdlib` with
 `npm pack`, using the same file list as `npm publish`. It installs them in a
