@@ -212,7 +212,7 @@ export const startChatHarness = async (
       // Production order (define-app.ts): the layer statement, the app's stylesheet, then Cloud's global one, so an
       // app selector that only ties with a shared one loses here as it does in production.
       buildCss(resolve(import.meta.dir, "../styles/app.css")),
-      buildCss(resolve(import.meta.dir, "../../../../../../styles.css")),
+      buildCss(resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css")),
     ]).then((parts) => ["@layer properties, theme, base, components, utilities;", ...parts].join("\n")),
     fonts(),
   ]);

@@ -68,7 +68,7 @@ beforeAll(async () => {
     dev: true,
     verbose: false,
   });
-  const styles = await Bun.build({ entrypoints: [resolve(rootDir, "../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(rootDir, "src/styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile page swap fixture styles");
   const css = await styles.outputs[0]!.text();
   const shellEntry = `${islandIdFromFile(resolve(import.meta.dir, "ShellRuntime.island.tsx"), rootDir)}.js`;
