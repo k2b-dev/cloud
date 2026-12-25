@@ -6,6 +6,7 @@ import { shippedV2Css } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { MarkedScene } from "../../test/v2-marked-rows.client";
+import { measureV2Layout } from "./testing";
 
 // A marked row (open or chosen) parts by its tint alone (test/v2-marked-rows.client.tsx): neither its own quiet line nor
 // the one of the row before it shows, and no row moves. The clear lines are no row's: the line under the column heads,
@@ -226,3 +227,36 @@ for (const width of [1440, 390])
     };
     await Promise.all((["list", "virtual", "grid-rows", "virtual-table-rows"] as const).map(check));
   }, 60_000);
+
+// The line of a row with a lead starts half a pixel above the row's end. A browser that rounds to whole pixels shows no
+// rest of it above a marked row, a screen of double density does: the layout measurement reads the places themselves.
+test("the cover of a marked row hides the whole line above it, and the ring of a focused row above stays whole", async () => {
+  const check = async (scene: MarkedScene) => {
+    const { page, errors, mark } = await open(scene, 1440, plain, "light");
+    try {
+      await mark({ current: "c" });
+      expect({ scene, double: (await measureV2Layout(page, { root: ".k2-ws" })).double }).toEqual({ scene, double: [] });
+      await page.keyboard.press("Tab");
+      await page.locator(".k2-row > .k2-row-open").nth(1).focus();
+      await settled(page);
+      const { x, y, width, height } = (await page.locator(".k2-row").nth(1).boundingBox())!;
+      const png = (await page.screenshot({ clip: { x: x + width / 2, y, width: 1, height } })).toString("base64");
+      const column = await page.evaluate(async (png) => {
+        const picture = new Image();
+        picture.src = `data:image/png;base64,${png}`;
+        await picture.decode();
+        const canvas = document.createElement("canvas");
+        canvas.height = picture.height;
+        const pixels = canvas.getContext("2d")!;
+        pixels.drawImage(picture, 0, 0);
+        return [0, 1, picture.height - 2, picture.height - 1].map((y) => pixels.getImageData(0, y, 1, 1).data.join(" "));
+      }, png);
+      expect({ scene, ring: column }).toEqual({ scene, ring: Array.from({ length: 4 }, () => "37 99 235 255") });
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  };
+  // the lists whose rows part from their words on
+  await Promise.all((["virtual", "virtual-nav"] as const).map(check));
+}, 60_000);

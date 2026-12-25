@@ -4157,8 +4157,8 @@
 .k2-ui .k2-table > tbody > tr[data-virtual-index]:where([aria-current], [data-selected], [data-touch-press]) > td::before {
   content: "";
   position: absolute;
-  inset: -1px 0 auto;
-  height: 1px;
+  inset: calc(-1 * var(--k2-row-cover-size, 1px)) 0 auto;
+  height: var(--k2-row-cover-size, 1px);
   background: var(--k2-row-cover);
   pointer-events: none;
 }
@@ -4178,6 +4178,18 @@
 /* one primitive: a marked row above draws no line */
 .k2-ui .k2-virtual-item:has(> .k2-row[data-current], > .k2-row[data-selected], > .k2-row[data-touch-press]) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
   --k2-row-cover: transparent;
+}
+/* one primitive: the ring of a focused row above reaches its end where the row has no border, so the cover goes on with it */
+.k2-ui .k2-virtual-item:focus-visible + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]),
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):where(:not([data-full-dividers]), .k2-sec *) > .k2-virtual-item:has(> .k2-row[data-lead]:focus-visible, > .k2-row[data-lead] > .k2-row-open:focus-visible) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]),
+.k2-ui :is(.k2-sec, .k2-sec-body) > .k2-virtual > .k2-virtual-item:has(> .k2-row:focus-visible, > .k2-row > .k2-row-open:focus-visible) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: var(--k2-blue);
+}
+/* the system's colours keep the line above a marked row, and a cover in the ground's colour would cut the ring there */
+@media (forced-colors: active) {
+  .k2-ui .k2-virtual-item > .k2-row:where([data-current], [data-selected], [data-touch-press])::before {
+    content: none;
+  }
 }
 /* The box of a row that can be chosen (Row select) stands over the lead (symbol, person, dot), in its place, so
    nothing moves when it shows: on every row while a selection is under way (`active`), on a chosen row and beside one
@@ -5499,6 +5511,9 @@
    Each row is the last child of its own slot, so the last row is the slot marked `data-last`. */
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):where(:not([data-full-dividers]), .k2-sec *) > .k2-virtual-item > .k2-row[data-lead] {
   border-bottom: 0;
+  /* the words stand in the middle of the slot, so the line after them starts half a pixel above the row's end: a screen of
+     double density shows that half, and the cover of a marked row (above) starts there too */
+  --k2-row-cover-size: 2px;
 }
 /* Inside a section the entries part by spacing alone, as a `List`'s do there (rule 9): no line from their text on. */
 .k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *, [data-full-dividers]) > .k2-virtual-item:not([data-last]) > .k2-row[data-lead]::after {
@@ -24486,8 +24501,8 @@
   .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index][data-select-row]:hover > td::before {
     content: "";
     position: absolute;
-    inset: -1px 0 auto;
-    height: 1px;
+    inset: calc(-1 * var(--k2-row-cover-size, 1px)) 0 auto;
+    height: var(--k2-row-cover-size, 1px);
     background: var(--k2-row-cover);
     pointer-events: none;
   }
@@ -24499,6 +24514,10 @@
   .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(> .k2-row[data-current], > .k2-row[data-selected], > .k2-row[data-touch-press]) + .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover,
   .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(> .k2-row[data-open]:hover, > .k2-row[data-select-row]:hover) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
     --k2-row-cover: transparent;
+  }
+  /* one primitive: the ring of a focused row above, as over a marked row */
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual:is([data-lines="2"], [data-lines="3"]):where(:not([data-full-dividers]), .k2-sec *) > .k2-virtual-item:has(> .k2-row[data-lead]:focus-visible, > .k2-row[data-lead] > .k2-row-open:focus-visible) + .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover {
+    --k2-row-cover: var(--k2-blue);
   }
 }
 
