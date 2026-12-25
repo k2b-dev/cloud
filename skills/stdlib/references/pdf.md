@@ -39,7 +39,8 @@ async function join(files: Uint8Array[], signal: AbortSignal) {
 nothing else. Otherwise it lists `pages` (visible size in points and `rotation`),
 `fields`, `signatures`, `attachments` and `dynamicForm`. The other functions refuse
 `restricted`, `password` and `dynamicForm`. `inspect` does not check signatures and does
-not read page content.
+not read bookmarks, layers and what the pages draw, so a damaged file can pass here and end with
+`DAMAGED` in another function.
 
 ## Show what was lost
 
@@ -53,7 +54,8 @@ The first file of `append` keeps its title, settings, scripts and tags. Fields, 
 files, bookmarks, links, layers and page labels come from all files.
 
 `extractPages` and `split` keep only what the remaining pages use. Title, metadata, scripts
-and attached files of the whole document stay. With `unused_content_kept` a damaged page kept
+and attached files of the whole document stay. Entries that the PDF standard does not know are
+dropped from the pages and the document, with `document_entry_removed`. With `unused_content_kept` a damaged page kept
 everything that its file offers, so the result may hold content of the other pages. Tell the
 person before they pass the file on.
 

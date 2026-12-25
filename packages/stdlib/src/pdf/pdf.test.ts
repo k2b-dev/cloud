@@ -15,12 +15,14 @@ import {
   protectedFiles,
   readable,
   repeating,
+  withValue,
 } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
 import { latin1, RawPdf } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
 import { einvoice } from "../finance";
 import { type PdfError, type PdfResult, pdf } from ".";
+import { Pace, Source } from "./source";
 
 // Each test runs every function on one file and reads all results with pdf.js.
 setDefaultTimeout(30_000);
@@ -36,6 +38,17 @@ const refused = (result: PdfResult<unknown>): PdfError => {
 const files = new Map(readable().map((sample) => [sample.name, sample.bytes]));
 const file = (name: string) => files.get(name)!;
 
+/** How many parts of each kind the file holds, whether a reader finds them or not. */
+const frameOf = async (bytes: Uint8Array) => {
+  const { source } = Source.read(bytes);
+  if (!source) throw new Error("the result is protected");
+  await source.load(new Pace());
+  const kinds: string[] = [...source.frame.values()].map((kind) => kind.decodeText());
+  for (const kind of ["Outlines", "StructTreeRoot", "DPartRoot"]) expect(kinds.filter((other) => other === kind).length).toBeLessThan(2);
+  const count = (kind: string) => kinds.filter((other) => other === kind).length;
+  return { Catalog: count("Catalog"), Page: count("Page") };
+};
+
 describe("every function on every file of the collection", async () => {
   const reads = new Map<string, ReadPdf>();
   for (const [name, bytes] of files) reads.set(name, await readPdfjs(bytes));
@@ -48,6 +61,11 @@ describe("every function on every file of the collection", async () => {
         const list = changes(entry(name), entry(other)).slice(0, other === "attachments" ? undefined : 2);
         for (const change of list) {
           const { bytes, notices } = await change.run();
+          expect({ change: change.name, ...(await frameOf(bytes)) }).toEqual({
+            change: change.name,
+            Catalog: 1,
+            Page: change.picks.length,
+          });
           expect({ change: change.name, ...withoutIds(await readPdfjs(bytes)) }).toEqual({
             change: change.name,
             ...expected(change, notices),
@@ -70,14 +88,15 @@ describe("damaged and protected files", () => {
     test(name, async () => {
       const before = bytes.slice();
       const code = ["xfa-dynamic", "unknown-packing", "certificate"].includes(name) ? "UNSUPPORTED" : "DAMAGED";
-      const errors = (await Promise.all(all(bytes, name.startsWith("bookmark") ? [1, 2, 3, 4] : undefined))).map(refused);
+      const info = await pdf.inspect(bytes);
+      const order = info.ok && info.data.protection === "none" ? info.data.pages.map((page) => page.number) : undefined;
+      const errors = (await Promise.all(all(bytes, order ?? (name.startsWith("older") ? [2, 1] : undefined)))).map(refused);
       expect(errors.map((error) => error.code)).toEqual(errors.map(() => code));
       expect(errors[0]!.document).toBe(1);
-      if (name === "xfa-dynamic") expect(data(await pdf.inspect(bytes))).toMatchObject({ dynamicForm: true });
-      // `inspect` does not read what is drawn on the pages, and no bookmarks.
-      else if (["wrong-length", "wrong-reference", "stream-without-line", "bookmark-without-bracket"].includes(name))
-        expect((await pdf.inspect(bytes)).ok).toBe(true);
-      else expect(refused(await pdf.inspect(bytes)).code).toBe(code);
+      if (name === "xfa-dynamic") expect(data(info)).toMatchObject({ dynamicForm: true });
+      // `inspect` reads no bookmarks, page numbers, layers and pictures.
+      else if (/^(bookmark|label|layer|box of)/.test(name)) expect(info.ok).toBe(true);
+      else expect(refused(info).code).toBe(code);
       expect(bytes).toEqual(before);
     });
   for (const { name, bytes } of brokenTrailers())
@@ -90,6 +109,20 @@ describe("damaged and protected files", () => {
       if (name === "bad-id") expect(appended.ok).toBe(true);
       else expect(refused(appended)).toMatchObject({ code: "DAMAGED", document: 1 });
     });
+  test("numbers, references and words must end where they should", async () => {
+    const wrong =
+      "R56|[556 500 R56]|[1 0 RR]|1 0 R5|[12-34]|1.2.3|0.-5|--5|5x|5e3|truex|nul|True|1 0 r|1.5 0 R|1 0.5 R|[1 0 Rx]|/A /B|(a) b".split(
+        "|",
+      );
+    for (const value of wrong) expect(`${value}: ${refused(await pdf.append([withValue(value)])).code}`).toBe(`${value}: DAMAGED`);
+    const right = "+5|-.5|4.|007|[1 2 3]|[3 0 R/A 3 0 R]|[true false null]|<</A 3 0 R>>|3 % 0 R\n|[1 0 2 0 3 0 R]|9007199254740993".split(
+      "|",
+    );
+    for (const value of right) expect(`${value}: ${(await pdf.append([withValue(value)])).ok}`).toBe(`${value}: true`);
+    expect(contents(data(await pdf.append([withValue("[+5 -.5 4. 007 1 0 3 0 R/A]")])).bytes)).toMatch(
+      /\/Extra \[ \+5 -\.5 4\. 007 1 0 \d+ 0 R \/A \]/,
+    );
+  });
   test("wrong bytes give a result or a named error", async () => {
     // The same places in every run: a row of numbers that looks random.
     let seed = 1;
@@ -491,6 +524,39 @@ describe("nothing of a page that is left out stays hidden in the result", () => 
     }
     // All pages together keep the list as it is, with the picture that no page shows.
     expect(contents(data(await pdf.rotatePages(list, { degrees: 90 })).bytes)).toContain(markOf(9));
+  });
+  test("scripts and tags of the document stay when they stand in objects of their own", async () => {
+    const { bytes, notices } = data(await pdf.extractPages(file("tangled"), [2]));
+    expect(contents(bytes)).toContain("var kept = 1;");
+    expect(contents(bytes)).toMatch(/\/ParentTree \d+ 0 R/);
+    expect(notices).toContainEqual({ code: "document_entry_removed", document: 0, entry: "Page.Unknown" });
+    expect(notices).toContainEqual({ code: "document_entry_removed", document: 0, entry: "Outlines" });
+    // Nothing is left out here, so everything stays, also the private entries. Only what they say about single parts of
+    // the old bookmarks and lists of names has no counterpart.
+    const turned = data(await pdf.rotatePages(file("tangled"), { degrees: 90 }));
+    expect(turned.notices.filter(({ code }) => code !== "signature_invalidated")).toEqual([
+      { code: "document_entry_removed", document: 0, entry: "Outlines" },
+      { code: "document_entry_removed", document: 0, entry: "Names" },
+    ]);
+    for (const text of ["/Unlisted", "/ParentTree", "var kept = 1;", "/Threads", "/DPartRoot"])
+      expect(contents(turned.bytes)).toContain(text);
+  });
+  test("a file on a tag is reported, although a signature names the catalog", async () => {
+    const notices = async (result: ReturnType<typeof pdf.append>) => data(await result).notices;
+    const tagFiles = [1, 2, 3].map((page) => `${markOf(page)}-tag.txt`);
+    for (const name of ["marked", "tangled"])
+      expect(await notices(pdf.append([file("plain"), file(name)]))).toContainEqual({
+        code: "attachments_removed",
+        document: 1,
+        files: tagFiles,
+      });
+  });
+  test("a picture finds in the list of the page what its own list lacks", async () => {
+    const { bytes, notices } = data(await pdf.extractPages(file("nested-lists"), [1]));
+    expect(notices).toEqual([]);
+    for (const key of ["F9", "Dots", "State", "Tiles", "Blend", "Colors", "Base", "Layer"])
+      expect(contents(bytes)).toMatch(new RegExp(`/${key} [^D ]`));
+    expect(contents(bytes)).toContain("/Helvetica-Bold");
   });
   /** Two pages with one list. The content of the first page comes from the caller. */
   const pair = (write: (pdf: RawPdf) => string) => {

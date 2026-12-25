@@ -67,8 +67,8 @@ A `restricted` file may still allow some or all changes. The functions do not lo
 and refuse every such file, because the result would no longer be protected.
 
 `signatures` lists the signed fields. `inspect` does not check whether a signature is
-valid. `inspect` also does not read page content and bookmarks, so a file with a damaged
-page can pass here and end with `DAMAGED` in another function.
+valid. `inspect` also does not read bookmarks, layers, page numbers and what the pages
+draw, so a damaged file can pass here and end with `DAMAGED` in another function.
 
 `attachments` also lists files that belong to a comment, a picture or a tag. A file that
 several pages use appears once for each `page`. A file without `page` belongs to the
@@ -95,7 +95,7 @@ An empty list means that nothing in the table below was lost.
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. When you leave out pages, this can be `PieceInfo`, the private data of a drawing program, or `DPartRoot`, the letters of a mailing. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. When you leave out pages, this can be `PieceInfo`, the private data of a drawing program, `DPartRoot`, the letters of a mailing, or an entry that the standard does not know. Such an entry of a page is named like `Page.OrigPage`. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
 
@@ -125,6 +125,12 @@ What describes the whole document stays, even if it was made from a page that is
 - Scripts and the settings of the document.
 - Attached files and tags that name no page.
 - An entry of a shared list that a remaining page names but does not draw.
+- An entry that the standard does not know, on something that stays, such as a picture or a
+  comment.
+
+A result has one catalog and one list of pages, both new. Some objects refer to the old ones.
+A signature, for example, can name the whole old document. Such a reference then leads to the
+new part, or it is empty. Every object that nothing in the result refers to is taken out.
 
 Read these parts with another tool if a file must not tell anything about the pages that
 you left out.
@@ -151,6 +157,18 @@ These functions are stricter than a PDF viewer. A viewer guesses when the table 
 contents of a damaged file is wrong, and it may show too few pages. These functions
 refuse the file with `DAMAGED`. Opening it in a viewer and printing it to a new PDF often
 helps.
+
+They refuse a file when, for example:
+
+- A table names an older part or a size that cannot be right.
+- An object stands in the file, but no table lists it.
+- A number, a word or a reference does not end where it should.
+- The number of pages, a page box or the order of the bookmarks is wrong.
+- The content of a page is missing.
+
+Not all damage can be found. If a changed character gives another valid file, such as `80`
+instead of `30` in a color, the functions copy what the file says now. They also do not
+report a wrong file ID or a wrong position of an object that the result does not need.
 
 ## Limits
 
@@ -182,7 +200,7 @@ at the next pause. One step blocks its thread for this long:
 | Two such files, 4 MB together | 0.6 s |
 
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
-slower. The whole call takes longer than one step: 4 to 9 seconds for the 120,000 links,
+slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
 because the time grows with the number of objects in a file.
 
 A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
@@ -228,14 +246,15 @@ errors are plain data, so they pass between threads unchanged.
 
 The tests build difficult files in code: forms, attached files, signatures, rotated and
 mixed pages, page boxes, bookmarks, layers, tags, shared lists, texts in different
-encodings, passwords, damaged files and 500 pages.
+encodings, passwords, objects that name the whole document, damaged files and 500 pages.
 Every function runs on every file, and `pdfjs-dist` reads each result. Text, page size,
 rotation, fields, attached files, bookmarks, links, labels and layers must match the
 input, and every remaining page must draw the same as before. In Chromium and WebKit the
 functions must give the same bytes as in Bun.
 
 One file carries a mark in everything that belongs to a page. The test takes out each page
-and searches the unpacked result for the marks of the others. Another test makes long lists
+and searches the unpacked result for the marks of the others. A second copy of this file
+refers to the old document from many places that a result can keep. Another test makes long lists
 of nine kinds in two sizes. The time may only grow with the size, and an `AbortSignal` must
 stop the work in between.
 

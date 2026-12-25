@@ -83,13 +83,14 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     if (pace.due) await pace.pause();
   }
 
-  const collect = async (start: readonly (PDFObject | undefined)[], files: Names) => {
+  /** `inside` stays out of the frame of the document. What an object on a page names there does not belong to the page. */
+  const collect = async (start: readonly (PDFObject | undefined)[], files: Names, inside = true) => {
     const seen = new Set<PDFRef>();
     const open = start.toReversed();
     while (open.length > 0) {
       let value = open.pop();
       if (value instanceof PDFRef) {
-        if (!near.has(value) || stops.has(value) || seen.has(value)) continue;
+        if (!near.has(value) || stops.has(value) || seen.has(value) || (inside && source.frame.has(value))) continue;
         seen.add(value);
         value = source.peek(value);
       }
@@ -139,7 +140,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
   }
 
   const rest: Names = new Map();
-  await collect([source.catalog], rest);
+  await collect([source.catalog], rest, false);
   const onPages = new Set([...found.values()].flatMap((files) => [...files.keys()]));
   for (const [file, text] of rest) if (!onPages.has(file)) document.set(file, document.get(file) ?? text);
   return { document, pages: found };

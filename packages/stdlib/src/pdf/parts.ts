@@ -35,6 +35,8 @@ const PG = name("Pg");
 const OCGS = name("OCGs");
 const NEXT = name("Next");
 const FIRST = name("First");
+const PREV = name("Prev");
+const LAST = name("Last");
 const COUNT = name("Count");
 const DEST = name("Dest");
 const RECT = name("Rect");
@@ -315,7 +317,11 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
     }
     if (((source.number(from.get(name("SigFlags"))) ?? 0) & 1) === 1) signed = true;
     if (from.has(name("XFA"))) notify({ code: "xfa_removed", document });
-    if (!form) form = copier.dictionary(from, new Set(["Fields", "CO", "XFA", "SigFlags", "DR"].map(name)));
+    if (!form)
+      form = copier.dictionary(
+        from,
+        new Set([...["Fields", "CO", "XFA", "SigFlags", "DR"].map(name), ...copier.unknown(from, "AcroForm")]),
+      );
     else if (String(source.get(from.get(name("NeedAppearances")))) === "true") form.set(name("NeedAppearances"), PDFBool.True);
     if (resources) {
       let target = form.get(name("DR"));
@@ -360,6 +366,7 @@ export const writeBookmarks = async (
   out: PDFContext,
   notify: Notify,
   pace: Pace,
+  place: () => PDFRef,
 ): Promise<PDFRef | undefined> => {
   const all: { copier: Copier; items: Bookmark[] }[] = [];
   let entries: PDFDict | undefined;
@@ -368,14 +375,22 @@ export const writeBookmarks = async (
     const visited = new Set<PDFDict>();
     const tagPages = new Map<PDFDict, PDFRef | undefined>();
     let count = 0;
-    const read = async (value: PDFObject | undefined): Promise<Bookmark[]> => {
+    /** Some programs point back to a copy of the bookmark, or to an empty one. */
+    const other = (a: PDFDict | undefined, b: PDFDict | undefined) => {
+      const title = a !== b && source.text(a?.get(name("Title")));
+      return typeof title === "string" && title !== source.text(b?.get(name("Title")));
+    };
+    const read = async (level: PDFDict | undefined): Promise<Bookmark[]> => {
       const items: Bookmark[] = [];
-      for (let dict = source.node(value); dict; dict = source.node(dict.get(NEXT))) {
-        if (visited.has(dict)) break;
+      let last: PDFDict | undefined;
+      for (let dict = source.node(level?.get(FIRST)); dict; dict = source.node(dict.get(NEXT))) {
+        // Some readers would show other bookmarks than others.
+        if (visited.has(dict) || other(source.node(dict.get(PREV)), last)) throw source.damaged("The bookmarks are not in one order.");
         visited.add(dict);
+        last = dict;
         if (pace.due) await pace.pause();
         const hadKids = source.dict(dict.get(FIRST)) !== undefined;
-        const kids = await read(dict.get(FIRST));
+        const kids = await read(dict);
         const [place, action] = [dict.get(DEST), dict.get(A)];
         const page = place || action ? undefined : pageOfTag(source, dict.get(name("SE")), tagPages);
         const lost =
@@ -386,16 +401,17 @@ export const writeBookmarks = async (
         if (lost || empty) count++;
         if ((!lost && !empty) || kids.length > 0) items.push({ dict, open: (source.number(dict.get(COUNT)) ?? 0) > 0, lost, page, kids });
       }
+      if (other(source.node(level?.get(LAST)), last)) throw source.damaged("Some bookmarks are not in the list of bookmarks.");
       return items;
     };
     const root = source.dict(source.catalog.get(name("Outlines")));
-    const items = await read(root?.get(FIRST));
+    const items = await read(root);
     if (count > 0) notify({ code: "bookmarks_removed", document, count });
     if (items.length > 0) all.push({ copier, items });
     if (document === 0 && root) entries = root;
   }
   if (all.length === 0) return undefined;
-  const root = out.nextRef();
+  const root = place();
   const write = async (copier: Copier, items: readonly Bookmark[], parent: PDFRef, refs: PDFRef[]): Promise<number> => {
     let visible = 0;
     for (const item of items) {
@@ -427,7 +443,9 @@ export const writeBookmarks = async (
       if (index + 1 < refs.length) dict.set(NEXT, refs[index + 1]!);
     }
   };
-  const dict = entries ? copiers[0]!.dictionary(entries, new Set(["First", "Last", "Count"].map(name))) : PDFDict.withContext(out);
+  const dict = entries
+    ? copiers[0]!.dictionary(entries, new Set([...["First", "Last", "Count"].map(name), ...copiers[0]!.unknown(entries, "Outlines")]))
+    : PDFDict.withContext(out);
   dict.set(name("Type"), name("Outlines"));
   const top: PDFRef[] = [];
   let visible = 0;
@@ -462,7 +480,7 @@ export const nameFiles = async (copiers: readonly Copier[], pace: Pace) => {
   for (const copier of copiers) {
     const { source } = copier;
     const keys = new Map<string, string>();
-    copier.files = [];
+    copier.attached = [];
     for (const [key, value] of source.tree(namesOf(source)?.get(name("EmbeddedFiles")), "Names")) {
       if (!isText(key)) continue;
       if (pace.due) await pace.pause();
@@ -470,7 +488,7 @@ export const nameFiles = async (copiers: readonly Copier[], pace: Pace) => {
       const unique = used.has(text) ? free(text, (candidate) => used.has(candidate)) : text;
       used.add(unique);
       if (!keys.has(text)) keys.set(text, unique);
-      copier.files.push({ key: unique === text ? key : PDFHexString.fromText(unique), value });
+      copier.attached.push({ key: unique === text ? key : PDFHexString.fromText(unique), value });
     }
     copier.fileKeys = keys;
   }
@@ -492,11 +510,9 @@ export const writeNames = async (
   for (const [document, copier] of copiers.entries()) {
     const { source } = copier;
     const from = namesOf(source);
-    // Lists of a program that collects web pages. They name the pictures of each page.
-    const collected = copier.resources ? ["IDS", "URLS"] : [];
-    if (from && document === 0) names = copier.dictionary(from, new Set(["Dests", "EmbeddedFiles", ...collected].map(name)));
-    for (const key of collected) if (from?.has(name(key))) notify({ code: "document_entry_removed", document, entry: `Names.${key}` });
-    for (const { key, value } of copier.files) {
+    if (from && document === 0)
+      names = copier.dictionary(from, new Set([name("Dests"), name("EmbeddedFiles"), ...copier.unknown(from, "Names")]));
+    for (const { key, value } of copier.attached) {
       if (pace.due) await pace.pause();
       const copy = copier.copy(value);
       if (copy !== PDFNull) attached.push([key, copy]);
@@ -575,7 +591,8 @@ export const writeLayers = async (
     const from = source.dict(source.catalog.get(name("OCProperties")));
     if (!from) continue;
     const settings = source.dict(from.get(D));
-    const own = (key: string) => source.array(settings?.get(name(key)));
+    if (!settings || !(source.get(from.get(OCGS)) instanceof PDFArray)) throw source.damaged("The list of layers is damaged.");
+    const own = (key: string) => source.array(settings.get(name(key)));
     const all = source.array(from.get(OCGS));
     const gone = copier.resources ? all.filter((layer) => layer instanceof PDFRef && !copier.has(layer)) : [];
     if (gone.length > 0) {
@@ -585,11 +602,13 @@ export const writeLayers = async (
     }
     if (!result) {
       const views = name("Configs");
-      result = copier.dictionary(from, new Set([OCGS, D, ...(gone.length > 0 ? [views] : [])]));
+      result = copier.dictionary(from, new Set([OCGS, D, ...(gone.length > 0 ? [views] : []), ...copier.unknown(from, "OCProperties")]));
       if (gone.length > 0 && from.has(views)) notify({ code: "document_entry_removed", document, entry: "OCProperties.Configs" });
       result.set(OCGS, copier.list(all, true));
       const view = PDFDict.withContext(out);
-      for (const [key, value] of settings?.entries() ?? []) {
+      const unknown = new Set(copier.unknown(settings, "OCProperties.D"));
+      for (const [key, value] of settings.entries()) {
+        if (unknown.has(key)) continue;
         if (pace.due) await pace.pause();
         const found = source.get(value);
         const items = gone.length > 0 ? remainingLayers(copier, source.array(value), out) : source.array(value);
@@ -601,7 +620,7 @@ export const writeLayers = async (
     const view = result.get(D) as PDFDict;
     const off = new Set(own("OFF"));
     const on = new Set(own("ON"));
-    const hidden = source.get(settings?.get(name("BaseState"))) === name("OFF");
+    const hidden = source.get(settings.get(name("BaseState"))) === name("OFF");
     for (const layer of all) {
       if (pace.due) await pace.pause();
       const copy = copier.copy(layer);
@@ -713,12 +732,17 @@ export const writeTags = async (copier: Copier, out: PDFContext, pace: Pace): Pr
     return result;
   };
   await state(root, undefined);
-  const tree = copier.dictionary(root, new Set(["ParentTree", "IDTree"].map(name)));
+  /** A damaged file may list tags here that do not belong to the tree, so nobody can tell whose text they hold. */
+  const listed = (value: PDFObject) => {
+    const tag = source.dict(value);
+    return tag && !visited.has(tag) ? PDFNull : value;
+  };
+  const tree = copier.dictionary(root, new Set([...["ParentTree", "IDTree"].map(name), ...copier.unknown(root, "StructTreeRoot")]));
   const parents: PDFObject[] = [];
   for (const [key, value] of source.tree(root.get(name("ParentTree")), "Nums")) {
     if (pace.due) await pace.pause();
     const found = source.get(value);
-    const copy = found instanceof PDFArray ? copier.list(source.array(value)) : copier.copy(value);
+    const copy = found instanceof PDFArray ? copier.list(source.array(value).map(listed)) : copier.copy(listed(value));
     const empty = copy === PDFNull || (copy instanceof PDFArray && copy.asArray().every((item) => item === PDFNull));
     if (!empty) parents.push(key, copy);
   }
@@ -728,7 +752,7 @@ export const writeTags = async (copier: Copier, out: PDFContext, pace: Pace): Pr
   const ids: [PDFString | PDFHexString, PDFObject][] = [];
   for (const [key, value] of source.tree(root.get(name("IDTree")), "Names")) {
     if (pace.due) await pace.pause();
-    const copy = copier.copy(value);
+    const copy = copier.copy(listed(value));
     if (isText(key) && copy !== PDFNull) ids.push([key, copy]);
   }
   if (ids.length > 0) tree.set(name("IDTree"), nameTree(ids, out));

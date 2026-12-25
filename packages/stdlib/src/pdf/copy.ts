@@ -11,6 +11,7 @@ import {
   PDFRef,
   type PDFString,
 } from "@cantoo/pdf-lib";
+import { type FramePart, KNOWN } from "./frame";
 import type { Resources } from "./resources";
 import { isText, name, type Pace, type Source, type SourcePage, textOf } from "./source";
 
@@ -21,7 +22,14 @@ const SD = name("SD");
 const SE = name("SE");
 const KIDS = name("Kids");
 const TYPE = name("Type");
-const PAGES = name("Pages");
+const PAGE = name("Page");
+const CATALOG = name("Catalog");
+/** Lists of what the content of a page can use. Colors come last, because the others can name them as well. */
+export const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
+const PROPERTIES = name("Properties");
+const BBOX = name("BBox");
+/** What a copy may never bring along, wherever it stands. */
+const FRAME = new Set(["Catalog", "Pages", "Page", "Outlines", "StructTreeRoot"].map(name));
 const STRUCT_PARENT = name("StructParent");
 const STRUCT_PARENTS = name("StructParents");
 const FIELDS = name("Fields");
@@ -56,10 +64,12 @@ export class Copier {
   readonly removed = new Set<PDFObject>();
   /** Set when pages are left out: the lists of pictures and fonts are cut down to what the other pages use. */
   resources: Resources | undefined;
-  /** Attached files that the result has. */
-  readonly filesKept = new Set<PDFDict>();
-  /** Private data of the program that made the file was left out. Nobody else knows which pages it holds. */
-  privateData = false;
+  /** Copies of the descriptions of attached files, each with its original. */
+  readonly files = new Map<PDFDict, PDFDict>();
+  /** The old frame of the document. References to it lead to the new one, or nowhere. */
+  frame: ReadonlyMap<PDFRef, FramePart> = new Map();
+  /** Entries that were left out, because they describe other pages or nobody can tell which pages they describe. */
+  readonly lostEntries = new Set<string>();
   /** What lies on the pages of the result, and the levels above the fields there. */
   shown: ReadonlySet<PDFObject> = new Set();
   /** Tags of this file are not taken over, so no object may point into them. */
@@ -73,7 +83,7 @@ export class Copier {
   /** All annotations of all pages. */
   annotations: readonly PDFObject[] = [];
   /** Attached files of the document with their keys in the result. */
-  files: { key: PDFString | PDFHexString; value: PDFObject }[] = [];
+  attached: { key: PDFString | PDFHexString; value: PDFObject }[] = [];
   /** New keys of attached files and new first parts of field names. Actions name both by text. */
   fileKeys: ReadonlyMap<string, string> = new Map();
   fieldNames: ReadonlyMap<string, string> = new Map();
@@ -92,9 +102,13 @@ export class Copier {
     /** The pages of the result with their positions in it. */
     private readonly kept: ReadonlyMap<PDFRef, number>,
     refs: readonly PDFRef[],
+    /** The place of a new part of the frame. */
+    private readonly target: (part: string) => PDFRef,
   ) {
     for (const [page, position] of kept) this.copies.set(page, refs[position]!);
     for (const page of all) if (!kept.has(page.ref)) this.removed.add(page.ref);
+    // Pages that were taken out of the file before, or belong to an older state of it.
+    for (const [ref, kind] of source.frame) if (kind === PAGE && !kept.has(ref)) this.removed.add(ref);
   }
 
   /** Copies everything that was referred to so far. */
@@ -111,10 +125,33 @@ export class Copier {
 
   copy(value: PDFObject): PDFObject {
     if (value instanceof PDFRef) return this.reference(value);
-    if (value instanceof PDFDict) return this.dictionary(value);
-    if (value instanceof PDFRawStream) return PDFRawStream.of(this.dictionary(value.dict), value.contents);
+    if (value instanceof PDFDict) return this.isFrame(value) ? PDFNull : this.dictionary(value);
+    if (value instanceof PDFRawStream) {
+      this.source.checkBox(value.dict.get(BBOX));
+      return PDFRawStream.of(this.dictionary(value.dict), value.contents);
+    }
     if (value instanceof PDFArray) return this.list((this.renamedLists.get(value) ?? value).asArray());
     return value;
+  }
+  private isFrame(value: PDFDict) {
+    const kind = this.source.get(value.get(TYPE));
+    return kind instanceof PDFName && FRAME.has(kind);
+  }
+  /** Entries that the standard does not know. When pages are left out, nobody can tell whether they are about those. */
+  unknown(dict: PDFDict, part: keyof typeof KNOWN): PDFName[] {
+    const keys = this.resources ? dict.keys().filter((key) => !KNOWN[part].has(key)) : [];
+    for (const key of keys) this.lostEntries.add(`${part === "Catalog" ? "" : `${part}.`}${key.decodeText()}`);
+    return keys;
+  }
+  /**
+   * A page that uses another page as a font, for example, is damaged. Without it, the page would look different. Properties
+   * draw nothing, and some programs give them the type of a page.
+   */
+  checkGroup(key: PDFName, group: PDFObject | undefined) {
+    const entries = key === PROPERTIES ? undefined : this.source.dict(group);
+    for (const value of entries && !entries.has(TYPE) ? entries.values() : [])
+      if (value instanceof PDFRef && this.source.frame.has(value))
+        throw this.source.damaged("A page uses a part of the document in its content.");
   }
   /** Something in the result refers to the object. */
   has(ref: PDFObject) {
@@ -139,7 +176,7 @@ export class Copier {
     const source = this.renamed(this.replaced.get(original) ?? original);
     const out = PDFDict.withContext(this.out);
     const goTo = this.source.get(source.get(S)) === name("GoTo");
-    if (original.has(EF)) this.filesKept.add(original);
+    if (original.has(EF)) this.files.set(out, original);
     const resources = this.resources?.lists.get(original);
     for (const [key, value] of source.entries()) {
       if (skip?.has(key)) continue;
@@ -149,9 +186,10 @@ export class Copier {
         continue;
       }
       if (key === PIECE_INFO && this.resources) {
-        this.privateData = true;
+        this.lostEntries.add("PieceInfo");
         continue;
       }
+      if (GROUPS.has(key)) this.checkGroup(key, value);
       let current = value;
       if (key === DEST || (goTo && key === D)) {
         const place = this.place(value);
@@ -174,8 +212,15 @@ export class Copier {
     if (this.removed.has(ref)) return PDFNull;
     const known = this.copies.get(ref);
     if (known) return known;
+    const place = this.frame.get(ref);
+    // The tags of the file stay out, and the notice about them says so.
+    if (this.dropTags && place?.part === "StructTreeRoot") return PDFNull;
+    if (place?.whole) return this.target(place.part);
+    if (place) this.lostEntries.add(place.part);
+    const kind = this.source.frame.get(ref);
+    if (kind === CATALOG) return this.target("Catalog");
     const target = this.source.get(ref);
-    if (!target || (target instanceof PDFDict && this.source.get(target.get(TYPE)) === PAGES)) return PDFNull;
+    if (place || !target || (target instanceof PDFDict && this.isFrame(target))) return PDFNull;
     const copy = this.out.nextRef();
     this.copies.set(ref, copy);
     this.queue.push(ref);

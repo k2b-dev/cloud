@@ -15,6 +15,7 @@ import {
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
 import { type Files, findFiles, listedFiles } from "./files";
+import { checkFrame, frameOf } from "./frame";
 import {
   annotationsOf,
   isAnnotation,
@@ -222,15 +223,26 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   }
   const base = opened[0]!.source;
   const incomplete = opened[0]!.pages.some((page) => !kept[0]!.has(page.ref));
+  const root = out.nextRef();
+  const parts = new Map<string, PDFRef>([["Catalog", root]]);
+  /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
+  const placeOf = (part: string) => {
+    const ref = parts.get(part) ?? out.nextRef();
+    parts.set(part, ref);
+    return ref;
+  };
   const copiers: Copier[] = [];
   for (const [document, { source, pages }] of opened.entries())
     copiers.push(
       await step(document, async () => {
-        const copier = new Copier(source, out, pages, kept[document]!, refs);
+        const copier = new Copier(source, out, pages, kept[document]!, refs, placeOf);
+        const partial = document > 0 || incomplete;
+        const dropNames = (key: string) => document > 0 || (incomplete ? key !== "JavaScript" : key === "Dests" || key === "EmbeddedFiles");
+        copier.frame = await frameOf(source, pages, { partial, dropTags: document > 0, dropNames }, pace);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
         copier.shared = opened.length > 1;
-        copier.dropThreads = document > 0 || incomplete;
+        copier.dropThreads = partial;
         copier.annotations = annotationsOf(source, pages);
         // What lies on a page goes with it, unless it lies on a page of the result as well.
         // A field stays with all levels above it, even if one of them is also a place on a page that is left out.
@@ -272,10 +284,15 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     await nameFiles(copiers, pace);
     const form = await writeForms(copiers, out, notify, pace);
     const tags = await writeTags(first, out, pace);
-    const written = new Set<PDFName>([...HANDLED, ...(incomplete ? ABOUT_PAGES : [])].map(name));
+    const written = new Set<PDFName>([
+      ...[...HANDLED, ...(incomplete ? ABOUT_PAGES : [])].map(name),
+      ...first.unknown(base.catalog, "Catalog"),
+    ]);
     const catalog = first.dictionary(base.catalog, written);
     const set = (key: string, value: PDFObject | undefined) => {
-      if (value && value !== PDFNull) catalog.set(name(key), value instanceof PDFDict ? out.register(value) : value);
+      if (!value || value === PDFNull) return;
+      if (value instanceof PDFDict) out.assign(placeOf(key), value);
+      catalog.set(name(key), value instanceof PDFDict ? placeOf(key) : value);
     };
     catalog.set(name("Type"), name("Catalog"));
     set("AcroForm", form);
@@ -290,7 +307,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       if (place) set("OpenAction", first.copy(place));
       else first.lostLinks++;
     }
-    set("Outlines", await writeBookmarks(copiers, out, notify, pace));
+    set("Outlines", await writeBookmarks(copiers, out, notify, pace, () => placeOf("Outlines")));
     const { names, places, files } = await writeNames(copiers, out, notify, pace);
     set("Names", names);
     set("Dests", places);
@@ -318,7 +335,10 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
       const dict = copier.dictionary(
         page.dict,
-        new Set(["Parent", "Annots", ...(partial ? ["B", "DPart"] : []), ...(pick.document > 0 && byTags ? ["Tabs"] : [])].map(name)),
+        new Set([
+          ...["Parent", "Annots", ...(partial ? ["B", "DPart"] : []), ...(pick.document > 0 && byTags ? ["Tabs"] : [])].map(name),
+          ...copier.unknown(page.dict, "Page"),
+        ]),
       );
       for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
       if (resources) dict.set(name("Resources"), resources);
@@ -332,7 +352,8 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     if (pace.due) await pace.pause();
   }
   // Groups of 50 pages, so that readers find a page of a long file quickly.
-  const root = PDFDict.withContext(out);
+  const top = PDFDict.withContext(out);
+  const levels = new Set([tree]);
   const level = (list: readonly PDFRef[], dict: PDFDict, count: number) => {
     const kids = PDFArray.withContext(out);
     for (const ref of list) kids.push(ref);
@@ -340,21 +361,22 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     dict.set(name("Kids"), kids);
     dict.set(name("Count"), PDFNumber.of(count));
   };
-  if (refs.length <= 50) level(refs, root, refs.length);
+  if (refs.length <= 50) level(refs, top, refs.length);
   else {
     const groups: PDFRef[] = [];
     for (let from = 0; from < refs.length; from += 50) {
       const group = PDFDict.withContext(out);
       const ref = out.register(group);
+      levels.add(ref);
       const members = refs.slice(from, from + 50);
       level(members, group, members.length);
       group.set(name("Parent"), tree);
       for (const member of members) out.lookup(member, PDFDict).set(name("Parent"), ref);
       groups.push(ref);
     }
-    level(groups, root, refs.length);
+    level(groups, top, refs.length);
   }
-  out.assign(tree, root);
+  out.assign(tree, top);
   catalog.set(name("Pages"), tree);
 
   await step(0, () => {
@@ -369,8 +391,14 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   };
   await drain();
   const layers = await step(undefined, () => writeLayers(copiers, out, notify, pace));
-  if (layers) catalog.set(name("OCProperties"), out.register(layers));
+  if (layers) {
+    out.assign(placeOf("OCProperties"), layers);
+    catalog.set(name("OCProperties"), placeOf("OCProperties"));
+  }
   await drain();
+  out.assign(root, catalog);
+  out.trailerInfo.Root = root;
+  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
 
   for (const [document, { source }] of opened.entries())
     await step(document, () => {
@@ -378,13 +406,18 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       if (copier.lostLinks > 0) notify({ code: "links_removed", document, count: copier.lostLinks });
       const { files } = opened[document]!;
       const all = new Map([files.document, ...files.pages.values()].flatMap((list) => [...list]));
-      const lost = [...all].filter(([file]) => !copier.filesKept.has(file)).map(([, name]) => name);
+      const kept = new Set([...copier.files].flatMap(([copy, file]) => (written.has(copy) ? [file] : [])));
+      const lost = [...all].filter(([file]) => !kept.has(file)).map(([, name]) => name);
       if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
       if (copier.resources?.unread) notify({ code: "unused_content_kept", document });
-      const dropped = (entry: string) => notify({ code: "document_entry_removed", document, entry });
+      const said = new Set<string>();
+      const dropped = (entry: string) => {
+        if (!said.has(entry)) notify({ code: "document_entry_removed", document, entry });
+        said.add(entry);
+      };
       if (source.catalog.has(name("Perms"))) dropped("Perms");
       if (source.catalog.has(name("Threads")) && (document > 0 || incomplete)) dropped("Threads");
-      if (copier.privateData) dropped("PieceInfo");
+      for (const entry of copier.lostEntries) dropped(entry);
       if (incomplete) for (const key of ABOUT_PAGES) if (document === 0 && source.catalog.has(name(key))) dropped(key);
       if (document === 0) return;
       if (source.catalog.has(name("StructTreeRoot"))) notify({ code: "tags_removed", document });
@@ -416,7 +449,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     }
   });
 
-  out.trailerInfo.Root = out.register(catalog);
   const packed = base.packed;
   const [major, minor] = opened.map(({ source }) => source.version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));
   const header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);

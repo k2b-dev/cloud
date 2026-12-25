@@ -1,5 +1,5 @@
-import { PDFArray, type PDFContext, PDFDict, type PDFName, PDFNull, type PDFObject, PDFRawStream, type PDFRef } from "@cantoo/pdf-lib";
-import { altered, type Copier } from "./copy";
+import { PDFArray, type PDFContext, PDFDict, PDFName, PDFNull, type PDFObject, PDFRawStream, type PDFRef } from "@cantoo/pdf-lib";
+import { altered, type Copier, GROUPS } from "./copy";
 import { isText, name, type Pace, plainName, type SourcePage } from "./source";
 
 const RESOURCES = name("Resources");
@@ -10,12 +10,17 @@ const DR = name("DR");
 const CONTENTS = name("Contents");
 const CHARS = name("CharProcs");
 const SUBTYPE = name("Subtype");
-/** What content can name. */
-const GROUPS = ["XObject", "Font", "Pattern", "ExtGState", "ColorSpace", "Shading", "Properties"].map(name);
 /** Color spaces that count without being named. */
 const DEFAULTS = new Set(["DefaultGray", "DefaultRGB", "DefaultCMYK"]);
 
 type Entries = Map<string, [key: PDFName, value: PDFObject]>;
+const NONE: Entries = new Map();
+/** The names that one of the lists has. Without `names`, all of them. */
+const matching = (names: ReadonlySet<string> | undefined, a: Entries, b: Entries) => {
+  if (!names) return [...a.keys(), ...b.keys()];
+  if (names.size < a.size + b.size) return [...names].filter((text) => a.has(text) || b.has(text));
+  return [...a.keys(), ...b.keys()].filter((text) => names.has(text));
+};
 const dictOf = (value: PDFObject | undefined) =>
   value instanceof PDFRawStream ? value.dict : value instanceof PDFDict ? value : undefined;
 
@@ -40,7 +45,7 @@ export class Resources {
     private readonly out: PDFContext,
   ) {}
 
-  /** Prepares a page. Comments and fields without a list of their own may look things up in the list of the page. */
+  /** Prepares a page. Comments and fields may look things up in the list of the page. */
   async page(page: SourcePage, pace: Pace): Promise<PDFRef | undefined> {
     const { source } = this.copier;
     const list = source.dict(page.dict.get(RESOURCES)) ?? source.dict(page.inherited.get(RESOURCES));
@@ -48,8 +53,7 @@ export class Resources {
     const ref = this.listFor(list);
     this.lists.set(page.dict, ref);
     await this.use(list, page.dict, pace);
-    for (const look of this.looks(source.array(page.dict.get(name("Annots")))))
-      if (!source.dict(look.dict.get(RESOURCES))) await this.use(list, look, pace);
+    for (const look of this.looks(source.array(page.dict.get(name("Annots"))))) await this.use(list, look, pace);
     return ref;
   }
 
@@ -87,7 +91,7 @@ export class Resources {
         if (group) shared.add(group);
       }
     }
-    const groups = new Set([...defaults].flatMap((list) => GROUPS.map((key) => source.dict(list.get(key)))));
+    const groups = new Set([...defaults].flatMap((list) => [...GROUPS].map((key) => source.dict(list.get(key)))));
     const cut = [...groups].filter((group) => group !== undefined && shared.has(group)) as PDFDict[];
     if (cut.length === 0) return;
     const named = new Set<string>();
@@ -132,11 +136,12 @@ export class Resources {
   private listFor(list: PDFDict): PDFRef {
     const known = this.made.get(list);
     if (known) return known.ref;
+    for (const key of GROUPS) this.copier.checkGroup(key, list.get(key));
     const dict = PDFDict.withContext(this.out);
     const ref = this.out.register(dict);
     this.made.set(list, { ref, dict });
     for (const [key, value] of list.entries())
-      if (!GROUPS.includes(key) && !dictOf(this.copier.source.get(value))) dict.set(key, this.copier.copy(value));
+      if (!GROUPS.has(key) && !dictOf(this.copier.source.get(value))) dict.set(key, this.copier.copy(value));
     const colors = this.copier.source.dict(list.get(COLORS));
     if (colors)
       this.add(
@@ -147,7 +152,8 @@ export class Resources {
       );
     return ref;
   }
-  private entriesOf(group: PDFDict): Entries {
+  private entriesOf(group: PDFDict | undefined): Entries {
+    if (!group) return NONE;
     let entries = this.entries.get(group);
     if (!entries) {
       entries = new Map(group.entries().map(([key, value]) => [plainName(key.asString().slice(1)), [key, value]]));
@@ -170,7 +176,10 @@ export class Resources {
     }
   }
 
-  /** Adds to a list what the content of `first` names, and what the content inside it takes from the same list. */
+  /**
+   * Adds to a list what the content of `first` names, and all content inside it. A picture inside may have a list of its
+   * own. Some readers then look for what that one lacks in the lists of everything around it, entry by entry.
+   */
   private async use(list: PDFDict, first: PDFObject, pace: Pace) {
     const { source } = this.copier;
     const done = this.done.get(list) ?? new Set();
@@ -181,31 +190,52 @@ export class Resources {
       if (done.has(holder)) continue;
       done.add(holder);
       const brought = source.dict(holder.get(RESOURCES));
-      const own = next === first || brought === list ? undefined : brought;
-      for (const names of await this.namesOf(next, own ? undefined : done, pace))
+      const own = brought === list ? undefined : brought;
+      for (const names of await this.namesOf(next, own ? undefined : done, pace)) {
+        // A color may build on another one, and the description of a picture may name its color.
+        const colors = new Set(this.colorNames(next));
         for (const key of GROUPS) {
-          // Readers look in the list of the page when a picture inside it has no such group of its own.
-          const group = own?.has(key) ? undefined : source.dict(list.get(key));
-          if (!group) continue;
+          const group = source.dict(list.get(key));
+          const nearer = this.entriesOf(source.dict(own?.get(key)));
           const entries = this.entriesOf(group);
           const found: [PDFName, PDFObject][] = [];
-          if (!names) found.push(...entries.values());
-          else if (names.size < entries.size)
-            for (const text of names) {
-              const entry = entries.get(text);
-              if (entry) found.push(entry);
-            }
-          else for (const [text, entry] of entries) if (names.has(text)) found.push(entry);
-          source.spend(found.length);
-          for (const [, value] of found) {
-            const inside = source.get(value);
-            if (inside && value === inside) await this.enter(inside, pace);
+          const wanted = matching(names, nearer, entries);
+          source.spend(wanted.length);
+          if (key === COLORS) for (const text of wanted) colors.add(text);
+          for (const text of key === COLORS ? colors : wanted) {
+            const near = nearer.get(text);
+            const entry = near ?? entries.get(text);
+            if (!entry) continue;
+            if (!near) found.push(entry);
+            const inside = source.get(entry[1]);
+            for (const color of this.colorNames(inside)) colors.add(color);
             open.push(...this.inside(inside));
+            if (!near && inside && entry[1] === inside) await this.enter(inside, pace);
           }
-          this.add(list, key, group, found);
+          if (group) this.add(list, key, group, found);
           if (pace.due) await pace.pause();
         }
+      }
     }
+  }
+
+  /** Names of colors that stand in the description of a picture, pattern or color, and not in content. */
+  private colorNames(value: PDFObject | undefined): ReadonlySet<string> {
+    const { source } = this.copier;
+    const names = new Set<string>();
+    const read = (value: PDFObject | undefined, depth = 0) => {
+      const found = source.get(value);
+      if (found instanceof PDFName) names.add(plainName(found.asString().slice(1)));
+      // The base of a list of colors, or what an unusual color falls back to.
+      if (found instanceof PDFArray && depth < 4) for (const item of found.asArray().slice(1, 4)) read(item, depth + 1);
+    };
+    const dict = dictOf(value);
+    if (value instanceof PDFArray || value instanceof PDFName) read(value);
+    read(dict?.get(COLORS));
+    read(source.dict(dict?.get(name("Group")))?.get(name("CS")));
+    const shading = source.get(dict?.get(name("Shading")));
+    read(dictOf(shading)?.get(COLORS));
+    return names;
   }
 
   /** Content that is drawn when content names this entry. */

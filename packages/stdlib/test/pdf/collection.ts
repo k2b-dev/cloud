@@ -260,7 +260,8 @@ const signed = (title: string, { certified = false, listed = true } = {}) => {
   const { pdf } = draft;
   const page = pdf.reserve();
   const value = pdf.add(
-    `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 100 2148 500] /Contents <${"3082".padEnd(2048, "0")}> /M (D:20260301120000Z) /Name (Example Signer) >>`,
+    // It locks the fields of the document, so it names the catalog.
+    `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 100 2148 500] /Contents <${"3082".padEnd(2048, "0")}> /M (D:20260301120000Z) /Name (Example Signer) /Reference [<< /Type /SigRef /TransformMethod /FieldMDP /DigestMethod /SHA256 /Data ${draft.catalog} 0 R /TransformParams << /Type /TransformParams /V /1.2 /Action /All >> >>] >>`,
   );
   const field = pdf.add(
     `<< /Type /Annot /Subtype /Widget /F 132 /P ${page} 0 R /Rect [20 100 140 118] /FT /Sig /T (Signature1) /V ${value} 0 R /AP << /N ${draft.look("signed")} 0 R >> >>`,
@@ -426,6 +427,15 @@ const revised = () => {
     size + 1,
   );
 };
+/** Saved a second time: everything but the content of the pages stands in the newer part, and the table of the older one. */
+const resaved = () => {
+  const draft = new Draft("resaved");
+  draft.page();
+  draft.page();
+  const file = draft.build();
+  const numbers = [draft.catalog, draft.tree, draft.font, ...draft.pages];
+  return revise(file, draft.catalog, new Map(numbers.map((number) => [number, draft.pdf.objects[number]!.body])), draft.pdf.objects.length);
+};
 const portfolio = () => {
   const draft = new Draft("portfolio");
   draft.page();
@@ -586,9 +596,12 @@ const sharedList = () => {
   return draft.build(`/AcroForm << /Fields [${field} 0 R] /DR ${list} 0 R /DA (/F1 0 Tf 0 g) >>`);
 };
 
-/** Everything else that a document keeps beside its pages, with something of each page in it. */
-const marked = () => {
-  const draft = new Draft("marked");
+/**
+ * Everything else that a document keeps beside its pages, with something of each page in it. `tangled`: every object
+ * refers to all of these parts in an entry that no standard knows, as a signature refers to the catalog.
+ */
+const marked = (tangled = false) => {
+  const draft = new Draft(tangled ? "tangled" : "marked");
   const { pdf } = draft;
   const numbers = [1, 2, 3];
   const pages = numbers.map(() => pdf.reserve());
@@ -626,12 +639,12 @@ const marked = () => {
         `<< /Type /StructElem /S /Sect /P ${root} 0 R /T (${markOf(page)} section) /K [${text} 0 R ${empty} 0 R] >>`,
       ),
       text,
+      empty,
     };
   });
-  pdf.set(
-    root,
-    `<< /Type /StructTreeRoot /K [${list(tags.map(({ section }) => section))}] /ParentTree << /Nums [${tags.map(({ text }, index) => `${index} [${text} 0 R]`).join(" ")}] >> >>`,
-  );
+  const numbered = pdf.add(`<< /Nums [${tags.map(({ text }, index) => `${index} [${text} 0 R]`).join(" ")}] >>`);
+  const parents = pdf.add(`<< /Kids [${numbered} 0 R] >>`);
+  pdf.set(root, `<< /Type /StructTreeRoot /K [${list(tags.map(({ section }) => section))}] /ParentTree ${parents} 0 R >>`);
   for (const [index, number] of pages.entries()) {
     const page = index + 1;
     const mark = markOf(page);
@@ -660,11 +673,94 @@ const marked = () => {
       `/Resources << /Font << $1 >> /XObject << /Own ${picture} 0 R >> /Properties << /Layer ${layers[index]} 0 R >> >>`,
     );
   }
-  const names = `/Names << /Dests << /Names [${numbers.map((page, index) => `(${markOf(page)} place) [${pages[index]} 0 R /Fit]`).join(" ")}] >> >>`;
+  const part = (body: string) => pdf.add(body);
+  const leaf = part(
+    `<< /Limits [(${markOf(1)} place) (${markOf(3)} place)] /Names [${numbers.map((page, index) => `(${markOf(page)} place) [${pages[index]} 0 R /Fit]`).join(" ")}] >>`,
+  );
+  const places = part(`<< /Kids [${leaf} 0 R] >>`);
+  const script = part("<< /Limits [(start) (start)] /Names [(start) << /S /JavaScript /JS (var kept = 1;) >>] >>");
+  const scripts = part(`<< /Kids [${script} 0 R] >>`);
+  const names = part(`<< /Dests ${places} 0 R /JavaScript ${scripts} 0 R >>`);
+  const old = part(`<< ${numbers.map((page, index) => `/${markOf(page)} [${pages[index]} 0 R /Fit]`).join(" ")} >>`);
+  const labels = part(`<< /Nums [${numbers.map((page, index) => `${index} << /P (${markOf(page)} label) >>`).join(" ")}] >>`);
+  const view = part(
+    `<< /Order [(All) ${layers.map((layer, index) => `[(${markOf(index + 1)} group) ${layer} 0 R]`).join(" ")}] /AS [<< /Event /View /Category [/View] /OCGs [${list(layers)}] >>] >>`,
+  );
+  const views = part(`<< /OCGs [${list(layers)}] /D ${view} 0 R >>`);
+  const mailing = part(`<< /Type /DPartRoot /DPartRootNode ${parts} 0 R >>`);
+  const form = part("<< /Fields [] >>");
+  if (tangled) {
+    // Page 9 was taken out before, and its catalog is older.
+    const gone = part(
+      `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 9 9] /Contents ${pdf.stream("", `(${markOf(9)}) Tj`)} 0 R >>`,
+    );
+    const untyped = part(`<< /Parent ${draft.tree} 0 R /MediaBox [0 0 9 9] /Title (${markOf(9)}) >>`);
+    const older = part(`<< /Type /Catalog /Pages ${draft.tree} 0 R /Title (${markOf(9)}) >>`);
+    const frame = [draft.catalog, draft.tree, ...pages, threads, parts, outlines, root, ...beads, ...articles, ...letters, ...items].concat(
+      tags.flatMap(({ section, text, empty }) => [section, text, empty]),
+      [numbered, parents, leaf, places, script, scripts, names, old, labels, view, views, mailing, form, gone, untyped, older],
+    );
+    const top = new Set([draft.catalog, names, views, form, outlines, root, ...pages]);
+    const pictures = pages.map((number) => Number(/\/Own (\d+)/.exec(pdf.objects[number]!.body)![1]));
+    const all = `/Unknown [${list(frame)} << /Deeper [${list(frame)}] >>]`;
+    // The parts themselves lead to the pictures of all pages.
+    const inTop = `/Unlisted [${list(pictures)}]`;
+    for (const [number, object] of [...pdf.objects.entries(), [draft.catalog, undefined] as const]) {
+      if (!object || number === draft.font) continue;
+      const entry = top.has(number) ? `${all} ${inTop}` : all;
+      if (object.data) object.body += ` ${all}`;
+      else if (object.body.startsWith("<<")) object.body = object.body.replace("<<", () => `<< ${entry}`);
+      object.body = object.body
+        .replaceAll("<< /Type /Annot", () => `<< /Type /Annot ${all}`)
+        .replaceAll("<< /Type /Sig ", () => `<< /Type /Sig /Reference [<< /Type /SigRef /Data ${draft.catalog} 0 R >>] ${all} `);
+    }
+    return draft.build(
+      `${all} ${inTop} /Outlines ${outlines} 0 R /Threads ${threads} 0 R /DPartRoot ${mailing} 0 R /Names ${names} 0 R /Dests ${old} 0 R /AcroForm ${form} 0 R /StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >> /PageLabels ${labels} 0 R /OCProperties ${views} 0 R`,
+      { version: "2.0" },
+    );
+  }
   return draft.build(
-    `/Outlines ${outlines} 0 R /Threads ${threads} 0 R /DPartRoot << /Type /DPartRoot /DPartRootNode ${parts} 0 R >> ${names} /StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >> /PageLabels << /Nums [${numbers.map((page, index) => `${index} << /P (${markOf(page)} label) >>`).join(" ")}] >> /OCProperties << /OCGs [${list(layers)}] /D << /Order [(All) ${layers.map((layer, index) => `[(${markOf(index + 1)} group) ${layer} 0 R]`).join(" ")}] /AS [<< /Event /View /Category [/View] /OCGs [${list(layers)}] >>] >> >>`,
+    `/Outlines ${outlines} 0 R /Threads ${threads} 0 R /DPartRoot ${mailing} 0 R /Names ${names} 0 R /StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >> /PageLabels ${labels} 0 R /OCProperties ${views} 0 R`,
     { version: "2.0" },
   );
+};
+/**
+ * A picture with a list of its own that lacks what it draws, and one more inside it. Some readers then look in the list
+ * of the page, for each kind of entry.
+ */
+const nestedLists = () => {
+  const draft = new Draft("nested lists");
+  const { pdf } = draft;
+  const black = "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0] /C1 [0.4 0 0.4] /N 1 >>";
+  const shading = pdf.add(`<< /ShadingType 2 /ColorSpace /Base /Coords [0 0 60 0] /Function ${black} >>`);
+  const pattern = pdf.stream(
+    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 10 /YStep 10 /Resources << >>",
+    "0 0.5 0.5 rg 0 0 6 6 re f",
+  );
+  const picture = pdf.stream(
+    "/Type /XObject /Subtype /Image /Width 3 /Height 1 /ColorSpace /Colors /BitsPerComponent 8",
+    new Uint8Array([0, 1, 0]),
+  );
+  const layer = pdf.add("<< /Type /OCG /Name (nested layer) >>");
+  const state = pdf.add("<< /Type /ExtGState /ca 0.5 >>");
+  // Its own list has something of each kind, but nothing that it needs.
+  const other = `/Resources << /Font << /Other ${draft.font} 0 R >> /XObject << /Other ${picture} 0 R >> /ExtGState << /Other ${state} 0 R >> /Pattern << /Other ${pattern} 0 R >> /Shading << /Other ${shading} 0 R >> /ColorSpace << /Other /DeviceGray >> /Properties << /Other ${layer} 0 R >> >>`;
+  const inner = pdf.stream(
+    `/Type /XObject /Subtype /Form /BBox [0 0 250 200] ${other}`,
+    "BT /F9 14 Tf 5 5 Td (deep inside the form) Tj ET",
+  );
+  const outer = pdf.stream(
+    `/Type /XObject /Subtype /Form /BBox [0 0 250 250] ${other.replace("/XObject <<", `/XObject << /Inner ${inner} 0 R`)}`,
+    "q /State gs BT /F9 14 Tf 5 30 Td (inside the form) Tj ET Q /Inner Do q 60 0 0 60 5 50 cm /Dots Do Q /Pattern cs /Tiles scn 70 50 60 60 re f q 1 0 0 1 140 50 cm 0 0 60 60 re W n /Blend sh Q /Colors cs 1 sc 5 120 60 60 re f /OC /Layer BDC 0 0 1 rg 70 120 60 60 re f EMC",
+  );
+  const bold = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const first = draft.page({ content: "q 1 0 0 1 20 100 cm /Outer Do Q" });
+  pdf.objects[first]!.body = pdf.objects[first]!.body.replace(
+    /\/Resources << \/Font << ([^>]*)>> >>/,
+    `/Resources << /Font << $1 /F9 ${bold} 0 R >> /XObject << /Outer ${outer} 0 R /Dots ${picture} 0 R >> /ExtGState << /State ${state} 0 R >> /Pattern << /Tiles ${pattern} 0 R >> /Shading << /Blend ${shading} 0 R >> /ColorSpace << /Base /DeviceRGB /Colors [/Indexed /Base 1 <ff8800008800>] >> /Properties << /Layer ${layer} 0 R >> >>`,
+  );
+  draft.page();
+  return draft.build(`/OCProperties << /OCGs [${layer} 0 R] /D << /Order [${layer} 0 R] >> >>`);
 };
 
 /** One long list of each kind that a PDF can hold. Its entries have the same name or lead to each other. */
@@ -824,6 +920,8 @@ export const readable = (): Sample[] => [
   { name: "names-with-language", bytes: encodedNames("language", "drei", (text) => unicode(`\u001bdeDE\u001b${text}`)) },
   { name: "shared-list", bytes: sharedList() },
   { name: "marked", bytes: marked() },
+  { name: "tangled", bytes: marked(true) },
+  { name: "nested-lists", bytes: nestedLists() },
   { name: "bookmarks", bytes: bookmarks("book") },
   { name: "bookmarks-same-names", bytes: bookmarks("second book", { compressed: true }) },
   { name: "labels-start-late", bytes: lateLabels() },
@@ -835,7 +933,14 @@ export const readable = (): Sample[] => [
   { name: "xfa-static", bytes: xfa(false) },
   { name: "same-page-twice", bytes: samePageTwice() },
   { name: "revised", bytes: revised() },
+  { name: "resaved", bytes: resaved() },
 ];
+/** One page with a value in an entry of its own. */
+export const withValue = (value: string): Uint8Array => {
+  const draft = new Draft("value");
+  draft.page({ entries: `/Extra ${value}` });
+  return draft.build();
+};
 export const large = (): Sample => ({ name: "pages-500", bytes: plain("large", 500) });
 
 export const PASSWORD = "secret";
@@ -927,6 +1032,50 @@ export const damaged = (): Sample[] => {
     { name: "wrong-generation", bytes: edit(file, (text) => text.replace("\n6 0 obj", "\n6 9 obj")) },
     { name: "wrong-reference", bytes: edit(file, (text) => text.replace(/\/Contents (\d+) 0 R/, "/Contents $1 9 R")) },
     { name: "contents-without-slash", bytes: edit(file, (text) => text.replace("/Contents", "xContents")) },
+    // The link to the older part of a file, in all ways that a changed letter leaves.
+    ...["/Prev /234", "/Prev 1234 0 R", "/Prev null", "/Prev (1234)", "/Prev -1", "/Prev 12.5", "/Prxv 1234", "/Prev 9999999"].map(
+      (link) => ({
+        name: `older-part ${link}`,
+        bytes: edit(resaved(), (text) => text.replace(/\/Prev \d+/, link)),
+      }),
+    ),
+    ...["/Size (9)", "/Root 1", "/Info 5", "/Encrypt 5", "/XRefStm /5"].map((entry) => ({
+      name: `trailer ${entry}`,
+      bytes: edit(file, (text) =>
+        entry.startsWith("/Size") || entry.startsWith("/Root")
+          ? text.replace(entry.startsWith("/Size") ? /(trailer.*)\/Size \d+/s : /(trailer.*)\/Root 1 0 R/s, `$1${entry}`)
+          : text.replace(/(trailer\s*<<)/, `$1 ${entry}`),
+      ),
+    })),
+    ...["/W [1 4]", "/W [1 4 /2]", "/W 7", "/W [1 4 2] /Index [0]", "/W [1 4 2] /Index [0 (9)]", "/W [1 4 2] /Index [0 3]"].map(
+      (entry) => ({
+        name: `table ${entry}`,
+        bytes: edit(compressed, (text) => text.replace("/W [1 4 2]", entry)),
+      }),
+    ),
+    { name: "table without a size", bytes: edit(compressed, (text) => text.replace(/(\/XRef .*)\/Size/, "$1/Sixe")) },
+    { name: "font-as-a-page", bytes: edit(file, (text) => text.replace(/\/Kids \[\d+/, `/Kids [${/\/F1 (\d+)/.exec(text)?.[1]}`)) },
+    { name: "missing-content", bytes: edit(file, (text) => text.replace(/\/Contents \d+/, (link) => link.replace(/\d/g, "0"))) },
+    { name: "text-behind-an-object", bytes: edit(file, (text) => text.replace("endobj\n", "endobj)")) },
+    { name: "wrong-number-of-pages", bytes: edit(file, (text) => text.replace("/Count 5", "/Count 6")) },
+    { name: "no-number-of-pages", bytes: edit(file, (text) => text.replace("/Count 5", "/Cou9t 5")) },
+    { name: "page-box-with-a-word", bytes: edit(file, (text) => text.replace("/MediaBox [0 0 300", "/MediaBox [0 0 30/")) },
+    { name: "page-box-with-five-numbers", bytes: edit(file, (text) => text.replace("/MediaBox [0 0 300", "/MediaBox [0 0 3 0")) },
+    { name: "box of a field", bytes: edit(form("broken", "Ada"), (text) => text.replaceAll("/BBox [0 0", "/BBox [0 /")) },
+    { name: "level without a parent", bytes: edit(inherited(), (text) => text.replaceAll("/Parent", "/Pare8t")) },
+    { name: "label without a key", bytes: edit(lateLabels(), (text) => text.replace("/Nums [2 <<", "/Nums [2/<<")) },
+    { name: "label without a list", bytes: edit(lateLabels(), (text) => text.replace("/Nums", "/Nuns")) },
+    { name: "layer without settings", bytes: edit(layers("broken"), (text) => text.replace("/D <<", "/D5<<")) },
+    {
+      name: "bookmark behind a wrong one",
+      bytes: edit(bookmarks("broken"), (text) =>
+        text.replace(/\/Prev (\d+)( 0 R \/A <<)/, (_, one, rest) => `/Prev ${Number(one) + 1}${rest}`),
+      ),
+    },
+    {
+      name: "bookmark behind the last one",
+      bytes: edit(bookmarks("broken"), (text) => text.replace(/\/First (\d+) 0 R \/Last \d+/, "/First $1 0 R /Last $1")),
+    },
     { name: "certificate", bytes: withTrailer("/Encrypt", "<< /Filter /Adobe.PubSec /V 4 /SubFilter /adbe.pkcs7.s5 >>") },
   ];
 };
