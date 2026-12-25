@@ -5527,6 +5527,15 @@
   margin: 0 calc(-1 * var(--k2-edge)) -8px 0;
   border-bottom: 1px solid var(--k2-row-edge);
 }
+/* a row with `states` ends under them, so its line does too and does not cross the row */
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *, [data-full-dividers]) > .k2-virtual-item:not([data-last]) > .k2-row[data-lead][data-states]::after {
+  grid-row: 4;
+}
+/* a row of two lines has no third one, so its symbol stands beside these two: over an empty third row it sits lower
+   wherever no line lies in that row, as in the last row and in a row with `states` */
+.k2-ui .k2-virtual-item > .k2-row[data-lines="2"]:not([data-marks]) > .k2-row-lead {
+  grid-row: 1 / 3;
+}
 .k2-ui .k2-table-scroll[data-virtual] tr[data-last] > td {
   border-bottom-color: transparent;
 }
@@ -8509,6 +8518,10 @@
 .k2-ui .k2-mk[data-image="shown"] {
   background: var(--k2-n100);
   box-shadow: inset 0 0 0 1px var(--k2-card-edge);
+}
+/* a picture with transparent parts shows the plain ground through them, not the symbol that stood in for it */
+.k2-ui .k2-mk[data-image="shown"] > .k2-icon {
+  visibility: hidden;
 }
 .k2-ui .k2-mk[data-image="shown"] > :is(img, video) {
   /* the frame of a picture stays on top of it, so a white page still has an edge */
