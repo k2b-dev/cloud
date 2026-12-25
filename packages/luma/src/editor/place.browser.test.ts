@@ -77,7 +77,9 @@ const faults = (page: Page) =>
       const disabled = control.matches(":disabled, :has(:disabled)");
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
-      if (!control.matches("input, .luma-ruler") && !inside(text(control), box)) wrong.push(`${name(control)} is longer than its button`);
+      // The scale of a ruler runs on, and a busy button has a word for screen readers only.
+      if (!control.matches("input, .luma-ruler, [aria-busy]") && !inside(text(control), box))
+        wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
           wrong.push(`${name(control)} meets ${name(other)}`);
