@@ -24,19 +24,27 @@ export const MarkStage = (props: { stage: () => HTMLElement }) => {
   const returnFocus = (element: HTMLElement) =>
     onCleanup(() => document.activeElement === element && props.stage().focus({ preventScroll: true }));
 
+  /** With the tool for text, every click writes: in the text that is there, or in a new one. */
+  const writeOn = (event: PointerEvent) => {
+    const hit = hitBy(event);
+    if (hit?.tool !== "text") marking.writeAt(place.share(pointOf(event)));
+    else if (hit.id !== marking.writing()?.id) marking.write(hit);
+  };
+
   const press = drag((event) => {
     const idle = { move: () => {}, end: () => {}, cancel: () => {}, click: () => {} };
-    if (marking.writing()) {
+    const isText = marking.tool() === "text";
+    if (marking.writing() && !isText) {
       marking.close();
       return idle;
     }
-    props.stage().focus({ preventScroll: true });
+    // An open field keeps the focus until the next one opens, so that no key gets lost and a phone keeps its keyboard.
+    if (!marking.writing()) props.stage().focus({ preventScroll: true });
     const from = place.share(pointOf(event));
     const hit = hitBy(event);
-    const isText = marking.tool() === "text";
     const click = () => {
-      if (hit) marking.hold(hit.id);
-      else if (isText && !marking.selected()) marking.writeAt(from);
+      if (isText) writeOn(event);
+      else if (hit) marking.hold(hit.id);
       else marking.release();
     };
     if (isText && !hit) return { ...idle, click };
@@ -44,7 +52,10 @@ export const MarkStage = (props: { stage: () => HTMLElement }) => {
     const draw = marking.draw(from);
     return {
       move: (dx, dy, event) => {
-        if (move) return move(dx, dy);
+        if (move) {
+          marking.finish();
+          return move(dx, dy);
+        }
         // The browser reports several places of a fast pen at once.
         const all = event.getCoalescedEvents?.() ?? [];
         draw((all.length ? all : [event]).map((event) => place.share(pointOf(event))));
@@ -71,7 +82,7 @@ export const MarkStage = (props: { stage: () => HTMLElement }) => {
         onMouseDown={(event) => event.preventDefault()}
         {...{ [ownDrag]: "" }}
       />
-      <Show when={marking.held()}>{(mark) => <MarkFrame mark={mark()} hitBy={hitBy} returnFocus={returnFocus} />}</Show>
+      <Show when={marking.held()}>{(mark) => <MarkFrame mark={mark()} hitBy={hitBy} writeOn={writeOn} returnFocus={returnFocus} />}</Show>
       <Show when={marking.writing()}>{(mark) => <TextField mark={mark()} returnFocus={returnFocus} />}</Show>
     </>
   );

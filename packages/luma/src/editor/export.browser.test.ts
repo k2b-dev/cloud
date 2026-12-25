@@ -220,6 +220,10 @@ describe(`the area "Export" (${browserName})`, () => {
     await page.getByRole("radio", { name: "No look", exact: true }).focus();
     await page.keyboard.press("ArrowRight");
     expect(await hasBar()).toBe(true);
+    // A click leaves the focus in the row, and that is no keyboard.
+    await page.getByRole("radio", { name: "No look", exact: true }).check({ force: true });
+    await page.mouse.move(400, 400);
+    expect(await hasBar()).toBe(false);
     expect(errors).toEqual([]);
     await page.close();
   });

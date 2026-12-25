@@ -5,6 +5,12 @@ import { markTools } from "./marks";
 const placesHere = (target: EventTarget | null) =>
   target === document.body || (target instanceof Element && target.matches(".luma-editor, .luma-stage, .luma-mark-tools input"));
 
+/** What Escape does before it closes anything: it takes back the text in the field, then it clears the selection. */
+export const takeBack = (marking: Marking): (() => void) | undefined => {
+  if (marking.writing()) return () => marking.close(false);
+  return marking.selected() && marking.release;
+};
+
 /** What a key does with marks, or nothing when it has no meaning for them. */
 export const markAction = (marking: Marking, event: KeyboardEvent): (() => void) | undefined => {
   const mark = marking.selected();
@@ -19,7 +25,6 @@ export const markAction = (marking: Marking, event: KeyboardEvent): (() => void)
   }
   if (shiftKey) return undefined;
   if (mark && (key === "Delete" || key === "Backspace")) return () => marking.remove(mark.id);
-  if (mark && key === "Escape") return marking.release;
   if (key === "Enter" && placesHere(event.target)) {
     const held = marking.held();
     return held?.tool === "text" ? () => marking.write(held) : marking.place;

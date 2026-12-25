@@ -113,9 +113,6 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
             </div>
           </Show>
         </div>
-        <Show when={model.split() !== undefined && !model.before()}>
-          <Divider />
-        </Show>
         <Show when={model.before()}>
           <span class="luma-tag luma-tag-before" style={{ transform: box().transform }}>
             {t().before}
@@ -126,6 +123,10 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
         </Show>
         <Show when={model.area() === "mark"}>
           <MarkStage stage={() => stage} />
+        </Show>
+        {/* Above the place to draw, which would take every drag from the grip of the line. */}
+        <Show when={model.split() !== undefined && !model.before()}>
+          <Divider />
         </Show>
       </Show>
     </div>

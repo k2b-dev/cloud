@@ -23,7 +23,8 @@ export const drag = (begin: (event: PointerEvent) => Moves) => (event: PointerEv
   const end = (kept: boolean) => {
     stop.abort();
     if (kept && moved) moves.end();
-    else moves.cancel();
+    // A press that waits for a click has changed nothing yet. Text that a person writes beside it stays.
+    else if (moved || !moves.click) moves.cancel();
     if (kept && !moved) moves.click?.();
   };
   on("pointermove", (event) => {

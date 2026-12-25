@@ -1,5 +1,5 @@
 import { TileButton } from "@k2b/ui/v2";
-import { createEffect, createUniqueId, For, on } from "solid-js";
+import { createEffect, createSignal, createUniqueId, For, on } from "solid-js";
 import { type Look, lookNames } from "../state";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
@@ -17,6 +17,7 @@ export const Looks = () => {
   const { photo, session, view } = useModel();
   const name = createUniqueId();
   const choose = (look: Look) => session.edit((state) => ({ ...state, look, lookStrength: 1 }));
+  const [byKeys, setByKeys] = createSignal(false);
   let row!: HTMLDivElement;
   /** Brings the chosen look into sight as a whole. Only the row scrolls, never the page of the caller. */
   const reveal = () => {
@@ -29,12 +30,15 @@ export const Looks = () => {
   // Also when the row appears again.
   createEffect(on(() => session.state().look, reveal));
   return (
-    // biome-ignore lint/a11y/useKeyWithClickEvents: with the keyboard, the look or the focus changes, and both bring it into sight.
     <div
       ref={row}
       class="luma-looks"
       role="radiogroup"
       aria-label={t().look}
+      // Safari no longer calls the focus visible after an arrow key, so the row keeps in mind that a person is there with keys.
+      data-keys={byKeys() ? "" : undefined}
+      onKeyDown={() => setByKeys(true)}
+      onPointerDown={() => setByKeys(false)}
       // The look that is chosen already may be half out of sight, too, for a tap on it, or when the Tab key comes back to the
       // row. The row must not move before a press became a click, so the focus counts only when a key brought it.
       onClick={(event) => event.target.closest("[data-chosen]") && reveal()}

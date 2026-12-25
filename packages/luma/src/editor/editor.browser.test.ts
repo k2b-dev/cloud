@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
@@ -62,6 +64,53 @@ const save = async (page: Page) => {
 };
 
 describe(`the photo editor (${browserName})`, () => {
+  test("the browser drops no selector and no declaration of the stylesheet", async () => {
+    const source = readFileSync(resolve(import.meta.dir, "editor.css"), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+    const parts = [...source.matchAll(/([^{};]*)([{};])/g)].map(([, text, end]) => ({ text: text!.trim(), isHead: end === "{" }));
+    const selectors = parts.filter(({ text, isHead }) => isHead && !text.startsWith("@")).map(({ text }) => text);
+    const declarations = parts
+      .filter(({ text, isHead }) => text && !isHead && !text.startsWith("--"))
+      .map(({ text }) => [text.slice(0, text.indexOf(":")).trim(), text.slice(text.indexOf(":") + 1).trim()] as const);
+    expect(declarations.length).toBeGreaterThan(300);
+    const { page, errors } = await open({ file: "photo" });
+    // A value with a variable is only checked when the browser uses it, so every variable gets the value it has on the page.
+    const values: Record<string, string> = {};
+    const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
+    // The frame of a mark and the field for text have variables of their own.
+    for (const keys of [["3"], ["r", "Enter"], ["t", "Enter"]]) {
+      for (const key of keys) await page.keyboard.press(key);
+      await settled(page);
+      const found = await page.evaluate((names) => {
+        const styles = [...document.querySelectorAll(".luma-editor, .luma-editor *")].map((element) => getComputedStyle(element));
+        return names.map((name) => [name, styles.map((style) => style.getPropertyValue(name).trim()).find(Boolean)] as const);
+      }, names);
+      for (const [name, value] of found) if (value) values[name] = value;
+    }
+    const dropped = await page.evaluate(
+      ({ selectors, declarations, values }) => {
+        const isSelector = (text: string) => {
+          try {
+            document.querySelector(text);
+            return true;
+          } catch {
+            return false;
+          }
+        };
+        const filled = (value: string) => value.replace(/var\((--[\w-]+)\)/g, (_, name: string) => values[name] ?? "");
+        // Chromium knows the blur of the glass only by its name without the prefix, which stands beside it.
+        const isKnown = (name: string, value: string) => CSS.supports(name, value) || CSS.supports(name.replace("-webkit-", ""), value);
+        return [
+          ...selectors.filter((text) => !isSelector(text)),
+          ...declarations.filter(([name, value]) => !isKnown(name, filled(value))).map((declaration) => declaration.join(": ")),
+        ];
+      },
+      { selectors, declarations, values },
+    );
+    expect(dropped).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("a drag of a slider changes the picture on the way and is one step to undo", async () => {
     const { page, errors } = await open();
     const before = await shown(page);

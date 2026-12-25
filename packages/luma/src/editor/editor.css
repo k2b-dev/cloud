@@ -45,7 +45,7 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
   box-shadow:
-    0 0 0 1px var(--k2-hairline),
+    0 0 0 1px var(--k2-line),
     var(--k2-float);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
@@ -364,9 +364,12 @@
   padding: 0;
   border: 0;
   border-radius: 2px;
-  outline: 2px solid var(--k2-blue);
-  outline-offset: 4px;
-  box-shadow: 0 0 0 4px rgb(255 255 255 / 0.35);
+  /* Small text is a larger field that is made smaller. Its edge keeps its width. */
+  transform-origin: 0 0;
+  transform: scale(var(--shrink));
+  outline: calc(2px / var(--shrink)) solid var(--k2-blue);
+  outline-offset: calc(4px / var(--shrink));
+  box-shadow: 0 0 0 calc(4px / var(--shrink)) rgb(255 255 255 / 0.35);
   background: rgb(255 255 255 / 0.35);
   font-family: sans-serif;
   line-height: 1.2;
@@ -565,7 +568,7 @@
   flex: none;
   height: 44px;
   padding: 0 8px;
-  border-bottom: 1px solid var(--k2-hairline);
+  border-bottom: var(--k2-hairline);
 }
 /* The four names stand side by side also in German and in a wide font, so they share the whole width of the tools. A short
    name is as wide as a finger. */
@@ -628,7 +631,7 @@
   flex: none;
   gap: 8px;
   padding: 8px 16px 12px;
-  border-top: 1px solid var(--k2-hairline);
+  border-top: var(--k2-hairline);
 }
 .luma-foot .luma-save > * {
   width: 100%;
@@ -710,16 +713,16 @@
 /* The scrollbar shows only to a person who is on the row. Its room stays, so nothing moves. A finger has the bar of its system. */
 @media (pointer: fine) {
   /* The color stands on the row, because Chromium paints the thumb again only when the row itself changes its look. */
-  .luma-looks:not(:hover, :has(:focus-visible)) {
+  .luma-looks:not(:hover, [data-keys]:focus-within, :has(:focus-visible)) {
     --luma-thumb: transparent;
   }
-  .luma-looks:not(:hover, :has(:focus-visible))::-webkit-scrollbar-thumb {
+  .luma-looks:not(:hover, [data-keys]:focus-within, :has(:focus-visible))::-webkit-scrollbar-thumb {
     /* scrollbars: allow this only hides the shared thumb, and Chromium keeps showing one that goes with display: none */
     background: var(--luma-thumb);
   }
 }
 @supports not selector(::-webkit-scrollbar) {
-  .luma-looks:not(:hover, :has(:focus-visible)) {
+  .luma-looks:not(:hover, [data-keys]:focus-within, :has(:focus-visible)) {
     /* scrollbars: allow Firefox has no other way to hide only the thumb and to keep its room */
     scrollbar-color: transparent transparent;
   }

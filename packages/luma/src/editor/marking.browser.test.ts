@@ -454,8 +454,12 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await click(page, [0.32, 0.43]);
     await field.fill("Gate");
     await click(page, [0.8, 0.8]);
-    expect(await field.count()).toBe(0);
+    expect(await field.inputValue()).toBe("");
     expect(await rows(page)).toEqual(["“Gate”"]);
+    await page.keyboard.press("Escape");
+    expect(await field.count()).toBe(0);
+    await click(page, [0.32, 0.43]);
+    await page.keyboard.press("Enter");
     // The arrow keys make it larger, always in its proportions.
     const text = async () => {
       await settled(page);
@@ -485,6 +489,200 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("Control+s");
     await page.waitForFunction(() => window.host.saved.length === 1);
     expect((await look(page, "file")).ink![0]).toBeGreaterThan(28);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("with the tool for text, whatever a person types after a click or a tap is text", async () => {
+    // Every letter of these words is a key of the editor.
+    const words = ["Map", "Era", "Oat", "Tap", "Rat"];
+    for (const isPhone of [false, true]) {
+      const { page, errors } = await open(isPhone ? phone : {});
+      const press = async (place: Place) => {
+        const [x, y] = await on(page, place);
+        await (isPhone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      };
+      await choose(page, "Text");
+      await press([0.1, 0.1]);
+      await page.keyboard.type(words[0]!);
+      // After a text that Enter finished, and after one whose field is still open.
+      await page.keyboard.press("Enter");
+      await press([0.1, 0.3]);
+      await page.keyboard.type(words[1]!);
+      if (!isPhone) {
+        // A press that Escape takes back leaves the open text alone.
+        await page.mouse.move(...(await on(page, [0.1, 0.5])));
+        await page.mouse.down();
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        expect(await rows(page)).toEqual(["“Era”", "“Map”"]);
+      }
+      await press([0.1, 0.5]);
+      await page.keyboard.type(words[2]!);
+      expect(await rows(page)).toEqual(["“Oat”", "“Era”", "“Map”"]);
+      // At the end of a finished text, the click goes on writing there.
+      await press([0.16, 0.33]);
+      await page.keyboard.type("s");
+      expect(await rows(page)).toEqual(["“Oat”", "“Eras”", "“Map”"]);
+      await page.keyboard.press("Enter");
+      await choose(page, "Rectangle");
+      await drag(page, [0.5, 0.5], [0.9, 0.9]);
+      await choose(page, "Text");
+      // Also when a drawing is selected and the click is inside its frame.
+      await row(page, "Rectangle").click();
+      await press([0.7, 0.7]);
+      await page.keyboard.type(words[3]!);
+      expect(await rows(page)).toEqual(["“Tap”", "Rectangle", "“Oat”", "“Eras”", "“Map”"]);
+      // With the keyboard, the letter of the tool and Enter begin the next text.
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("t");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(words[4]!);
+      await page.keyboard.press("Enter");
+      expect((await rows(page))[0]).toBe("“Rat”");
+      expect(await page.getByRole("radio", { name: "Text", exact: true }).isChecked()).toBe(true);
+      // A drag still moves a text, also while another one is written.
+      await press([0.1, 0.7]);
+      await drag(page, [0.12, 0.13], [0.42, 0.13]);
+      expect(await frame(page).getAttribute("aria-label")).toBe("Selected: “Map”");
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("a person sees what they write at the right and lower edge, and the text stays where it began", async () => {
+    const places: [options: typeof phone | object, query: Record<string, string>][] = [
+      [{}, {}],
+      [phone, {}],
+      [{}, { place: "700x500" }],
+    ];
+    for (const [options, query] of places) {
+      const { page, errors } = await open(options, query);
+      const field = page.getByRole("textbox", { name: "Text on the picture" });
+      /** Whether nothing covers the field, and whether the end of its words is in sight. */
+      const seen = async () => {
+        await settled(page);
+        return field.evaluate((element) => {
+          const input = element as HTMLInputElement;
+          const { left, top, right, bottom } = input.getBoundingClientRect();
+          const isFree = [left + 2, right - 2].every((x) => [top + 2, bottom - 2].every((y) => document.elementFromPoint(x, y) === input));
+          return { isFree, isAtEnd: input.scrollWidth - input.clientWidth - input.scrollLeft < 3 };
+        });
+      };
+      await page.keyboard.press("t");
+      for (const place of [
+        [0.94, 0.5],
+        [0.94, 0.97],
+      ] as const) {
+        await click(page, place);
+        for (const words of ["Look", " at this one over here", " and at all the others that stand behind it".repeat(3)]) {
+          await page.keyboard.insertText(words);
+          expect([query, place, words, await seen()]).toEqual([query, place, words, { isFree: true, isAtEnd: true }]);
+        }
+        await page.keyboard.press("Enter");
+      }
+      // The preview has both texts where the clicks were, and so has the file.
+      const { ink } = await look(page);
+      expect(Math.abs(ink![0]! - 94)).toBeLessThanOrEqual(1);
+      expect(ink![2]).toBe(100);
+      await save(page);
+      const file = (await look(page, "file")).ink!;
+      for (const [side, share] of ink!.entries()) expect(Math.abs(share - file[side]!)).toBeLessThanOrEqual(1);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("text has its real size while it is written, and no phone zooms into the field", async () => {
+    for (const options of [phone, {}]) {
+      const { page, errors } = await open(options);
+      const field = page.getByRole("textbox", { name: "Text on the picture" });
+      for (const size of ["Fine", "Extra bold"]) {
+        await page.keyboard.press("t");
+        await choose(page, size);
+        await click(page, [0.1, 0.4]);
+        await page.keyboard.type("Exit");
+        await settled(page);
+        const { width } = (await page.locator(".luma-marks").boundingBox())!;
+        const { height } = (await field.boundingBox())!;
+        // Six times the line, in thousandths of the long edge, and a line of writing is 1.2 times as high.
+        const real = (width * 1.2 * 6 * (size === "Fine" ? 3 : 18)) / 1000;
+        expect(Math.abs(height - real)).toBeLessThan(0.5);
+        expect(await field.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
+        await field.fill("");
+        await page.keyboard.press("Enter");
+      }
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("in a dialog, Escape takes back the text and the selection before it closes anything", async () => {
+    const { page, errors } = await open({}, { place: "dialog" });
+    const editor = page.locator(".luma-editor");
+    const question = page.getByRole("alertdialog");
+    const field = page.getByRole("textbox", { name: "Text on the picture" });
+    await page.keyboard.press("r");
+    await drag(page, [0.2, 0.2], [0.6, 0.6]);
+    await page.keyboard.press("t");
+    await click(page, [0.3, 0.8]);
+    await page.keyboard.type("Hello");
+    await page.keyboard.press("Escape");
+    expect(await rows(page)).toEqual(["Rectangle"]);
+    expect([await field.count(), await question.count()]).toEqual([0, 0]);
+    // What is open in the editor closes first, and the mark stays selected.
+    await row(page, "Rectangle").click();
+    const panel = page.getByRole("dialog", { name: "Keyboard shortcuts", exact: true });
+    await button(page, "Keyboard shortcuts").click();
+    await panel.waitFor();
+    await page.keyboard.press("Escape");
+    await panel.waitFor({ state: "hidden" });
+    expect(await frame(page).count()).toBe(1);
+    await page.keyboard.press("Escape");
+    expect([await frame(page).count(), await question.count()]).toEqual([0, 0]);
+    // The next one means the dialog, and it asks because of the rectangle.
+    await page.keyboard.press("Escape");
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await save(page);
+    await row(page, "Rectangle").click();
+    // A key that is held clears the selection and does not go on to the dialog.
+    await page.keyboard.down("Escape");
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    await settled(page);
+    expect([await frame(page).count(), await question.count(), await editor.count()]).toEqual([0, 0, 1]);
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the line between before and after moves in every area that has it, and draws nothing", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+O");
+    const grip = page.getByRole("slider", { name: "Line between before and after" });
+    const middle = async () => {
+      await settled(page);
+      const { x, y, width, height } = (await grip.boundingBox())!;
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    // The rectangle is selected at first, so its frame lies around the grip as well.
+    for (const key of ["", "2", "3"]) {
+      if (key) await page.keyboard.press(key);
+      for (const way of [128, -128]) {
+        const { x, y } = await middle();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + way, y, { steps: 4 });
+        await page.mouse.up();
+        expect([key, Math.round((await middle()).x - x)]).toEqual([key, way]);
+      }
+    }
+    expect(await rows(page)).toEqual(["Rectangle"]);
     expect(errors).toEqual([]);
     await page.close();
   });

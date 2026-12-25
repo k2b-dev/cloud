@@ -22,6 +22,7 @@ const step = 8;
 export const MarkFrame = (props: {
   mark: Mark;
   hitBy: (event: PointerEvent) => Mark | undefined;
+  writeOn: (event: PointerEvent) => void;
   returnFocus: (element: HTMLElement) => void;
 }) => {
   const t = useMessages();
@@ -57,8 +58,10 @@ export const MarkFrame = (props: {
       move: marking.move(mark),
       // A press inside a large frame may mean another mark there.
       click: () => {
-        if (hit && hit.id !== mark.id) marking.hold(hit.id);
-        else if (mark.tool === "text") marking.write(mark);
+        const other = hit?.id === mark.id ? undefined : hit;
+        if (mark.tool === "text" && !other) marking.write(mark);
+        else if (marking.tool() === "text") props.writeOn(event);
+        else if (other) marking.hold(other.id);
         else button.focus({ preventScroll: true });
       },
     };
