@@ -176,7 +176,7 @@ test("the keyboard opens the search on every page, walks its results and opens a
     await page.keyboard.type("colors");
     await dialog.getByRole("option").filter({ hasText: "Farben" }).first().waitFor();
     expect(await visibleCount(dialog.getByRole("option"))).toBe(found("de", "colors").length);
-    await dialog.getByRole("searchbox").fill("zzzz");
+    await dialog.getByRole("searchbox").fill("§§§§");
     await dialog.getByRole("button", { name: "Suche zurücksetzen" }).click();
     expect(await dialog.getByRole("searchbox").evaluate((field) => field === document.activeElement)).toBe(true);
     await page.keyboard.press("Escape");
@@ -207,7 +207,7 @@ test("the overview narrows to what is searched and says when nothing fits", asyn
     await search.fill("kontakt");
     await page.getByText(t.matchingTools({ count: matching }), { exact: true }).waitFor();
     expect(await visibleCount(page.locator('[data-k2-part="Pane"] [data-k2-part="Row"]'))).toBe(matching);
-    await search.fill("zzzz");
+    await search.fill("§§§§");
     await page.getByRole("button", { name: "Clear search" }).last().press("Enter");
     expect(await search.inputValue()).toBe("");
     expect(await search.evaluate((field) => field === document.activeElement)).toBe(true);
@@ -347,4 +347,303 @@ test("a Wi-Fi password stands masked in the QR content", async () => {
     expect(shown).toContain("••••••••");
     expect(shown).not.toContain("geheim-4711");
   });
+}, 60_000);
+
+/** Each tool with something in it, in German, so a test and a picture see it as a person does. */
+const inUse: Record<string, (page: Page) => Promise<void>> = {
+  mailto: async (page) => {
+    await page.getByLabel("An", { exact: true }).fill("empfang@example.com");
+    await page.getByRole("combobox", { name: /^CC/ }).fill("team@example.com");
+    await page.getByRole("combobox", { name: /^CC/ }).press("Enter");
+    await page.getByLabel(/^Betreff/).fill("Grüße aus der Werkstatt 🌱");
+    await page.getByLabel(/^Nachricht/).fill("Hallo,\nder Termin passt.");
+    await page.getByText("Mailto-Link", { exact: true }).waitFor();
+  },
+  encoding: async (page) => {
+    await page.getByLabel("Eingabetext").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByText("Base64-Ausgabe").waitFor();
+  },
+  lorem: async (page) => {
+    await page.locator('[data-k2-part="Prose"] p').first().waitFor();
+  },
+  uuid: async (page) => {
+    const slider = page.getByRole("slider");
+    await slider.focus();
+    await slider.press("PageUp");
+    await page.locator('[data-k2-part="Facts"]').first().waitFor();
+  },
+  password: async (page) => {
+    await page.getByRole("button", { name: "Passwort neu generieren" }).click();
+    await page.getByRole("button", { name: "Passwort neu generieren" }).click();
+    await page.getByText("Zuvor erzeugt").waitFor();
+  },
+  encryption: async (page) => {
+    await page.getByLabel("Inhalt").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByLabel("Schlüssel / Passwort").fill("erfundenes-kennwort");
+    await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
+    await page.locator('[data-k2-part="Facts"]').waitFor();
+  },
+  hash: async (page) => {
+    await page.getByPlaceholder("Text zum Hashen...").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByText("Nicht kryptografisch").waitFor();
+  },
+};
+
+/**
+ * Where the parts of a page in use start and end. Headings, fields and values start on one edge, and the fields end
+ * on one edge. A part that reaches out of the window, or cuts its own words off, is named.
+ */
+const edges = (page: Page) =>
+  page.evaluate(() => {
+    const all = (selector: string) => [...document.querySelectorAll(selector)].filter((element) => element.getClientRects().length > 0);
+    const section = '[data-k2-part="Section"]';
+    const inside = (element: Element) => {
+      const box = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return { left: box.left + parseFloat(style.paddingLeft), right: box.right - parseFloat(style.paddingRight) };
+    };
+    const fields: { left: number; right: number }[] = all(
+      `${section} :is([data-k2-part="Input"], [data-k2-part="TagsInput"], [data-k2-part="Slider"])`,
+    ).map((element) => element.getBoundingClientRect());
+    // fields beside each other count as one: from where the first starts to where the last ends
+    for (const row of all('[data-k2-part="Field.Row"]')) {
+      const boxes = [...row.querySelectorAll('[data-k2-part="Field"]')].map(inside);
+      fields.push({ left: Math.min(...boxes.map((box) => box.left)), right: Math.max(...boxes.map((box) => box.right)) });
+    }
+    const words = all(`${section} :is(h2, .k2-facts dt, .k2-prose p)`).map((element) => element.getBoundingClientRect());
+    const round = (value: number) => Math.round(value);
+    return {
+      starts: [...new Set([...fields, ...words].map((box) => round(box.left)))],
+      ends: [...new Set(fields.map((box) => round(box.right)))],
+      cut: all(`${section} *`)
+        .filter((element) => {
+          const box = element.getBoundingClientRect();
+          const clips = getComputedStyle(element).overflowX !== "visible" && !element.matches("input, textarea, .k2-hidden-text");
+          return (
+            box.right > innerWidth + 0.5 ||
+            box.left < -0.5 ||
+            (clips && element.clientWidth > 1 && element.scrollWidth > element.clientWidth + 1)
+          );
+        })
+        .map((element) => element.outerHTML.slice(0, 120)),
+    };
+  });
+
+const aligned = async (page: Page, where: string) => {
+  await settled(page);
+  const { starts, ends, cut } = await edges(page);
+  expect(starts, where).toHaveLength(1);
+  expect(ends.length, where).toBeLessThanOrEqual(1);
+  expect(cut, where).toEqual([]);
+  expect((await measureV2Layout(page)).problems, where).toEqual([]);
+};
+
+const asymmetric = async (page: Page) => {
+  await page.getByRole("button", { name: "Asymmetrisch" }).click();
+  await page.getByRole("button", { name: "Schlüssel generieren" }).click();
+  await page.getByLabel("Inhalt").fill("Grüße 🌱");
+  await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
+  await page.getByText("Geheimtext", { exact: true }).waitFor();
+};
+
+test("in use, the fields of a tool start and end on the same edges and nothing is cut off", async () => {
+  for (const width of [1440, 390])
+    for (const [id, use] of Object.entries(inUse))
+      await visit({ viewport: { width, height: 900 } }, async (page) => {
+        await open(page, `/de/${id}/`);
+        await use(page);
+        await aligned(page, `${id} ${width}`);
+        if (id === "encoding") {
+          // very long text without a place to break it
+          await page.getByLabel("Eingabetext").fill("Grüße🌱".repeat(2000));
+          await aligned(page, `${id} with very long text ${width}`);
+          await page.getByRole("radio", { name: "Dekodieren" }).check();
+          await page.getByLabel("Base64-Eingabe").fill(btoa("erste Zeile\nzweite Zeile"));
+          // a text of two lines reads as two lines
+          expect(await page.locator('[data-k2-part="Facts"] .k2-fact-value').innerText()).toBe("erste Zeile\nzweite Zeile");
+        }
+        if (id !== "encryption") return;
+        await asymmetric(page);
+        await aligned(page, `${id} with a key pair ${width}`);
+        await page.getByRole("button", { name: "Entschlüsseln", exact: true }).click();
+        await page.getByText("Das ist kein Text").waitFor();
+        await aligned(page, `${id} with an error ${width}`);
+      });
+}, 180_000);
+
+test("no address, password or text of a tool is in an address, a request, stored data or a delivered page", async () => {
+  await visit({}, async (page, seen) => {
+    const values = ["kodiert-5101", "empfang-5201@example.com", "betreff-5202", "klartext-5301", "schluessel-5302", "summe-5401"];
+    const noTrace = async () => {
+      const left = await stored(page);
+      for (const value of values)
+        for (const form of [value, encodeURIComponent(value)]) {
+          expect(left).not.toContain(form);
+          expect(seen.join("\n")).not.toContain(form);
+        }
+    };
+    const facts = () => page.locator('[data-k2-part="Facts"] .k2-fact-value').allTextContents();
+
+    await open(page, "/de/encoding/");
+    await page.getByLabel("Eingabetext").fill("kodiert-5101");
+    values.push((await facts())[0]!);
+    await noTrace();
+
+    await open(page, "/de/mailto/");
+    await page.getByLabel("An", { exact: true }).fill("empfang-5201@example.com");
+    await page.getByLabel(/^Betreff/).fill("betreff-5202");
+    // the link holds them, because it is an address itself; the address of the page does not
+    await page.getByRole("link", { name: "Im E-Mail-Programm öffnen" }).waitFor();
+    expect(page.url()).toBe(`${origin}/de/mailto/`);
+    await noTrace();
+
+    await open(page, "/de/encryption/");
+    await page.getByLabel("Inhalt").fill("klartext-5301");
+    await page.getByLabel("Schlüssel / Passwort").fill("schluessel-5302");
+    await page.getByRole("button", { name: "Verschlüsseln", exact: true }).click();
+    await page.getByText("Geheimtext", { exact: true }).waitFor();
+    values.push((await facts())[0]!);
+    await asymmetric(page);
+    values.push((await page.getByLabel("Privater Schlüssel").inputValue()).slice(4, 200));
+    await noTrace();
+
+    await open(page, "/de/hash/");
+    await page.getByPlaceholder("Text zum Hashen...").fill("summe-5401");
+    await page.getByText("Nicht kryptografisch").waitFor();
+    values.push((await facts())[0]!);
+    await noTrace();
+
+    for (const [id, use] of [
+      ["uuid", inUse.uuid!],
+      ["password", inUse.password!],
+    ] as const) {
+      await open(page, `/de/${id}/`);
+      await use(page);
+      values.push(...(await facts()).filter((value) => value.length > 10));
+      await noTrace();
+    }
+    await open(page, "/de/lorem/");
+    await inUse.lorem!(page);
+    values.push((await page.locator('[data-k2-part="Prose"] p').first().textContent())!.slice(0, 60));
+    await noTrace();
+
+    for (const file of new Bun.Glob("**/*.{html,js}").scanSync(site)) {
+      const text = await Bun.file(join(site, file)).text();
+      expect(
+        values.filter((value) => text.includes(value)),
+        file,
+      ).toEqual([]);
+    }
+  });
+}, 90_000);
+
+test("keys and passwords are not saved by the browser and are gone when a person leaves the page", async () => {
+  await visit({}, async (page) => {
+    const leave = () => page.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
+    const empty = async (label: string) => expect(await page.getByLabel(label).inputValue(), label).toBe("");
+
+    await open(page, "/de/password/");
+    await inUse.password!(page);
+    const shown = () => page.getByRole("group", { name: "Erstelltes Passwort" }).textContent();
+    const before = await shown();
+    await leave();
+    await page.getByText("Zuvor erzeugt").waitFor({ state: "hidden" });
+    expect(await shown()).not.toBe(before);
+    await inUse.password!(page);
+    await page.getByRole("link", { name: "UUID", exact: true }).click();
+    await page.waitForURL(`${origin}/de/uuid/`);
+    await page.goBack();
+    await alive(page);
+    expect(await page.getByText("Zuvor erzeugt").count()).toBe(0);
+
+    await open(page, "/de/encryption/");
+    await inUse.encryption!(page);
+    const key = page.getByLabel("Schlüssel / Passwort");
+    expect(await key.getAttribute("type")).toBe("password");
+    expect(await key.getAttribute("autocomplete")).toBe("one-time-code");
+    await leave();
+    await empty("Inhalt");
+    await empty("Schlüssel / Passwort");
+    await page.getByText("Geheimtext", { exact: true }).waitFor({ state: "hidden" });
+    await asymmetric(page);
+    await page.getByRole("link", { name: "UUID", exact: true }).click();
+    await page.waitForURL(`${origin}/de/uuid/`);
+    await page.goBack();
+    await alive(page);
+    await page.getByRole("button", { name: "Asymmetrisch" }).click();
+    for (const label of ["Öffentlicher Schlüssel", "Privater Schlüssel", "Inhalt"]) await empty(label);
+  });
+}, 90_000);
+
+test("wrong input is said at its field, and the keyboard alone encrypts and decrypts", async () => {
+  await visit({}, async (page) => {
+    const invalid = (label: string | RegExp) => page.getByLabel(label).and(page.locator('[aria-invalid="true"]')).waitFor();
+    await open(page, "/de/mailto/");
+    await page.getByLabel("An", { exact: true }).fill("keine-adresse");
+    await page.keyboard.press("Tab");
+    await invalid("An");
+
+    await open(page, "/de/encoding/");
+    await page.getByRole("radio", { name: "Dekodieren" }).check();
+    await page.getByLabel("Base64-Eingabe").fill("kein base64!");
+    await invalid("Base64-Eingabe");
+    await page.getByText("Das ist kein gültiges Base64.").waitFor();
+
+    await open(page, "/de/encryption/");
+    await page.getByLabel("Inhalt").focus();
+    await page.keyboard.type("Grüße 🌱");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("erfunden");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Space");
+    await invalid("Schlüssel / Passwort");
+    await page.keyboard.press("Space");
+    // past the switch stand "Decrypt" and "Encrypt"
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await page.getByText("Geheimtext", { exact: true }).waitFor();
+    const made = (await page.locator('[data-k2-part="Facts"] .k2-fact-value').textContent())!;
+    await page.getByLabel("Inhalt").fill(made);
+    await page.getByLabel("Schlüssel / Passwort").fill("falsch");
+    await page.getByRole("button", { name: "Entschlüsseln", exact: true }).press("Enter");
+    await invalid("Schlüssel / Passwort");
+    await page.getByLabel("Schlüssel / Passwort").fill("erfunden");
+    await page.getByRole("button", { name: "Entschlüsseln", exact: true }).press("Enter");
+    await page.getByText("Klartext", { exact: true }).waitFor();
+    expect(await page.locator('[data-k2-part="Facts"] .k2-fact-value').textContent()).toBe("Grüße 🌱");
+  });
+}, 90_000);
+
+test("without https a tool says what the browser does not do there", async () => {
+  const context = await browser.newContext();
+  try {
+    await context.route("**/*", async (route) => {
+      const response = await staticFile(site, new Request(route.request().url()));
+      await route.fulfill({
+        status: response.status,
+        contentType: response.headers.get("content-type") ?? "text/html",
+        body: Buffer.from(await response.arrayBuffer()),
+      });
+    });
+    const page = await context.newPage();
+    const errors = pageErrors(page);
+    for (const [id, words] of [
+      ["uuid", "Dieser Browser erzeugt UUIDs nur"],
+      ["encryption", "Dieser Browser verschlüsselt nur"],
+      ["hash", "Dieser Browser berechnet SHA-Prüfsummen nur"],
+    ] as const) {
+      await page.goto(`http://tools.example/de/${id}/`);
+      await alive(page);
+      await page.getByText(words).waitFor();
+    }
+    await page.getByPlaceholder("Text zum Hashen...").fill("abc");
+    await page.getByText("1a47e90b").waitFor();
+    // no clipboard either: the copy button at a value says so
+    await page.getByRole("button", { name: "Kopieren: FNV-1a" }).click();
+    await page.getByText("Nicht kopiert").first().waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
 }, 60_000);

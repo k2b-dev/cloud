@@ -1,7 +1,7 @@
 # Tools
 
 Tools is a website with small tools that run in the browser. It has a picture
-converter, a color converter and QR codes, in German and English. It is part of the
+converter and tools for text, codes, and security, in German and English. It is part of the
 [k2b monorepo](../../README.md) and has not been launched yet.
 
 The site needs no Cloud, database, or account. What a person enters stays in the
