@@ -8,6 +8,8 @@ export const mailErrorMessages = i18n.define({
         `${address ? `The sender identity ${address}` : "The selected sender identity"} is missing or not verified. Choose another verified sender identity, or ask a mailbox administrator to set it up and verify it in Mail → Mailbox settings → Accounts & identities → Sending identities, then try again.`,
       draftStorageFull:
         "Mail's draft storage is full. Keep your unsent text and try again later. If the problem continues, ask a mailbox administrator to check draft storage.",
+      lastAdministrator:
+        "A mailbox needs at least one administrator with an active account. First give “Manage” access to another person with an active account, or to a group with an active member.",
       invalidInput: "Check the details, then try again.",
       remindersOnlyForPeople: "Personal reminders are only for people",
       acknowledgementOnlyForPeople: "Only a person can acknowledge draft consolidation",
@@ -29,6 +31,8 @@ export const mailErrorMessages = i18n.define({
         `${address ? `Die Absenderidentität ${address} fehlt oder ist` : "Die gewählte Absenderidentität fehlt oder ist"} nicht bestätigt. Wähle eine andere bestätigte Absenderidentität oder bitte die Postfach-Administration, sie unter Mail → Postfacheinstellungen → Konten und Identitäten → Absenderidentitäten einzurichten und zu bestätigen. Versuche es danach erneut.`,
       draftStorageFull:
         "Der Entwurfsspeicher von Mail ist voll. Sichere deinen ungesendeten Text und versuche es später erneut. Bleibt das Problem bestehen, bitte die Postfach-Administration, den Entwurfsspeicher zu prüfen.",
+      lastAdministrator:
+        "Ein Postfach braucht mindestens eine Person mit Verwaltungsrechten und aktivem Konto. Gib zuerst einer anderen Person mit aktivem Konto oder einer Gruppe mit aktivem Mitglied den Zugriff „Verwalten“.",
       invalidInput: "Die Angaben sind ungültig. Prüfe sie und versuche es erneut.",
       remindersOnlyForPeople: "Persönliche Erinnerungen gibt es nur für Personen",
       acknowledgementOnlyForPeople: "Nur eine Person kann die Zusammenführung von Entwürfen bestätigen",

@@ -209,6 +209,12 @@ A mailbox manager can share these access levels:
 | **View assigned only** | Read and comment only on conversations assigned to that account |
 | **Edit assigned only** | View assigned conversations, reply, forward, schedule, move, tag, summarize, snooze, and finish them |
 
+A mailbox always keeps at least one administrator with an active account: a
+person who is neither locked nor expired, an active service account, or a group
+with such a member. Mail refuses to remove or lower the last one. First give
+**Manage** to someone else with an active account, then make your change. If a
+mailbox has no active administrator, ask a Cloud administrator to add one.
+
 Assigned-only editors cannot compose new messages, assign others, use mailbox
 recipient suggestions, manage tags or folders, change settings, or merge and
 split conversations. Counts, search, attachments, and live updates follow the
