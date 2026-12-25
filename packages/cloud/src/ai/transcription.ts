@@ -9,6 +9,7 @@ import {
   type Usage,
 } from "@k2b/nessi/ai";
 import { logger, type TraceContext, trace } from "../services/logging";
+import { databaseFailure } from "../services/logging/database-error";
 import { AI_AUDIO_MAX_BYTES, inspectAiAudio } from "./audio-format";
 import { getAiCredential } from "./credentials";
 import { AiBackgroundCostError } from "./inference-calls";
@@ -214,6 +215,7 @@ export const runAiTranscription = async (input: RunAiTranscriptionInput): Promis
           stage,
           errorCode: failure.code,
           httpStatus: failure.httpStatus,
+          ...databaseFailure(failure),
         });
         throw failure;
       } finally {
@@ -240,15 +242,19 @@ export const runAiTranscription = async (input: RunAiTranscriptionInput): Promis
 };
 
 export type TranscriptionStage = "input" | "configuration" | "provider";
-/** Only classified metadata escapes the adapter: response bodies can contain private source data. */
+/**
+ * Only classified metadata escapes the adapter: response bodies can contain private source data. `cause` is set for a
+ * database error alone, so that logs and traces can name its code and table.
+ */
 export class AiTranscriptionError extends Error {
   constructor(
     readonly code: string,
     message: string,
     readonly retryable = false,
     readonly httpStatus?: number,
+    cause?: unknown,
   ) {
-    super(message);
+    super(message, cause === undefined ? undefined : { cause });
     this.name = "AiTranscriptionError";
   }
 }
@@ -288,5 +294,8 @@ export const describeTranscriptionFailure = (error: unknown, stage: Transcriptio
       : stage === "input"
         ? "Audio input is invalid or exceeds the supported size."
         : "Audio provider returned an invalid response or an unclassified error.",
+    false,
+    undefined,
+    databaseFailure(error)?.error,
   );
 };

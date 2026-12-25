@@ -200,7 +200,7 @@ export const finishRegistration = async (params: {
       userId: params.user.id,
       rpID: rp.rpID,
       origin: rp.origin,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return null;
   });
@@ -317,7 +317,7 @@ export const finishAuthentication = async (params: {
       userId: row.user_id,
       rpID: rp.rpID,
       origin: rp.origin,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return null;
   });

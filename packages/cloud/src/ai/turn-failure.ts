@@ -23,10 +23,11 @@ export class AiTurnInferenceLimit extends AiTurnFailure {
 
 /**
  * Why a turn failed. `error` is what a person reads, worded by the reader's client; `detail` is the diagnostic cause, which
- * only the log keeps. Provider diagnostics have already been reduced to fixed text. `message`, when set, is Cloud's
- * own wording for the stored error instead of the worded reason.
+ * only the log keeps: a fixed text, or the error itself, so that the log can name the code and the table of a database
+ * error. Provider diagnostics have already been reduced to fixed text. `message`, when set, is Cloud's own wording for
+ * the stored error instead of the worded reason.
  */
-export type AiTurnFailureInfo = { error: AiTurnError; detail: string; message?: string };
+export type AiTurnFailureInfo = { error: AiTurnError; detail: unknown; message?: string };
 
 /** The reason part of a failure, known before the turn ends. */
 export type AiTurnFailureReason = Omit<AiTurnFailureInfo, "detail">;
@@ -53,7 +54,7 @@ export const aiTurnReasonFromThrown = (error: unknown): AiTurnFailureReason => {
 
 export const aiTurnFailureFromThrown = (error: unknown, fallback: string): AiTurnFailureInfo => ({
   ...aiTurnReasonFromThrown(error),
-  detail: error instanceof Error ? error.message : fallback,
+  detail: error instanceof Error ? error : fallback,
 });
 
 /** The reason a model call's own issue ends a turn with: the provider failed, or the request no longer fits. */

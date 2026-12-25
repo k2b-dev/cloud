@@ -315,7 +315,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
         configuredCron: resolvedCron,
         fallbackCron: DEFAULT_SYNC_CRON,
         timezone: tz,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       await createSchedule(DEFAULT_SYNC_CRON, tz);
       registered = true;
@@ -356,7 +356,7 @@ const startWorkers = async (): Promise<void> => {
         // it and the next cron slot retries. Only infrastructure failures (database) retry
         // and reach the dead-letter store.
         if (!(error instanceof IpaHostsSyncError)) throw error;
-        syncLog.error("Sync failed", { error: error.message });
+        syncLog.error("Sync failed", { error });
       });
   });
   schedulerWorker = await syncScheduler().process();

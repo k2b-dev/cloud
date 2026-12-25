@@ -157,7 +157,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
       try {
         entries = await discoverableAppEntries(appAccessAuthority(c), await registry(), dependencies.listApps, { signal: fanoutSignal });
       } catch (error) {
-        log.warn("Search capability registry unavailable", { error: error instanceof Error ? error.message : String(error) });
+        log.warn("Search capability registry unavailable", { error });
         return c.json(
           {
             code: CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable,
@@ -376,7 +376,7 @@ export const createSearchRoutes = (dependencies: SearchRouteDependencies = {}) =
           log.warn("Search provider failed", {
             appId,
             tags: query.tag,
-            error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+            error: result.reason,
           });
         }
         const found = rankItems(results.flatMap((result) => (result.status === "fulfilled" ? result.value : [])));

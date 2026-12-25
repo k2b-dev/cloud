@@ -1,5 +1,12 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeLifecycle, createRuntimeTaskTracker, logger, stopRuntimeJobs, stopRuntimeResources } from "@k2b/cloud/services";
+import {
+  createRuntimeLifecycle,
+  createRuntimeTaskTracker,
+  databaseFailure,
+  logger,
+  stopRuntimeJobs,
+  stopRuntimeResources,
+} from "@k2b/cloud/services";
 import { toPgIntArray, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { JobContext, Worker } from "@k2b/sync";
 import { expBackoff } from "@k2b/sync/retry";
@@ -154,6 +161,12 @@ const normalizeCode = (error: unknown, fallback: string): string => {
 const errorMessage = (error: unknown, fallback: string): string => {
   const message = error instanceof Error ? error.message : fallback;
   return message.slice(0, 1_000);
+};
+
+/** The mailbox shows the failure to its members as a text. The log names the code, the table and the constraint. */
+const logCommandDatabaseFailure = (message: string, context: Record<string, unknown>, error: unknown): void => {
+  const failure = databaseFailure(error);
+  if (failure) log.error(message, { ...context, ...failure });
 };
 
 const loadPinnedBinding = async (command: DbCommandExecution): Promise<DbPinnedBinding> => {
@@ -330,6 +343,7 @@ const commandState = async (
 ): Promise<boolean> => {
   const code = error ? normalizeCode(error, "MAIL_COMMAND_FAILED") : null;
   const message = error ? errorMessage(error, "Mail command failed") : null;
+  logCommandDatabaseFailure("Mail command failed in the database", { commandId: command.id, state }, error);
   const updated = await sql.begin(async (tx) => {
     const [updated] = await tx<
       {
@@ -1244,6 +1258,7 @@ const settleMoveSet = async (members: SettledMove[], destination: DbDestinationF
       log.warn("Move confirmation notification failed", {
         commandId: command.id,
         code: normalizeCode(error, "COMMAND_NOTIFICATION_FAILED"),
+        ...databaseFailure(error),
       });
     }
   }
@@ -2805,6 +2820,7 @@ const finishOutbox = async (params: {
   const delivered =
     params.delivered === true || ["accepted", "sent_sync_pending", "sent", "reconciled_accepted"].includes(params.outboxState);
   const message = params.error ? errorMessage(params.error, "Mail send failed") : null;
+  logCommandDatabaseFailure("Mail send failed in the database", { outboxId: params.outbox.id, state: params.outboxState }, params.error);
   const result = await sql.begin(async (tx) => {
     if (!(await lockOutboxFence(tx, params.outbox, params.command, params.staleUnsent))) return { updated: false, transition: null };
     await tx`
@@ -2963,6 +2979,7 @@ const scheduleOutboxRetry = async (params: {
 }): Promise<boolean> => {
   const waitForLogin = params.waitForLogin === true;
   const transient = params.smtpTransient;
+  logCommandDatabaseFailure("Mail send failed in the database and will be retried", { outboxId: params.outbox.id }, params.error);
   const delaySeconds = waitForLogin
     ? MAILBOX_LOGIN_RECHECK_SECONDS
     : transient
@@ -3118,7 +3135,11 @@ const appendSentCopyInSession = async (params: {
       messageId: params.outbox.stable_message_id,
     }).catch(() => []);
     if (appended || reconciled.length > 0) return { stored: true, uids: reconciled };
-    log.warn("Sent copy append remains pending", { outboxId: params.outbox.id, code: normalizeCode(error, "SENT_APPEND_FAILED") });
+    log.warn("Sent copy append remains pending", {
+      outboxId: params.outbox.id,
+      code: normalizeCode(error, "SENT_APPEND_FAILED"),
+      ...databaseFailure(error),
+    });
     return { stored: false, uids: [] };
   }
   const confirmed = await sentMatches({
@@ -3151,6 +3172,7 @@ const recordSentCopy = async (outbox: DbOutboxExecution, sender: DbSenderBinding
     log.warn("Sent copy placement waits for the next folder sync", {
       outboxId: outbox.id,
       code: normalizeCode(error, "SENT_PLACEMENT_FAILED"),
+      ...databaseFailure(error),
     });
   }
 };
@@ -3474,7 +3496,11 @@ const settleAcceptedSend = async (params: {
       },
       params.timings,
     ).catch((error: unknown): SentCopy => {
-      log.warn("Sent copy waits for the next attempt", { outboxId: outbox.id, code: normalizeCode(error, "SENT_APPEND_FAILED") });
+      log.warn("Sent copy waits for the next attempt", {
+        outboxId: outbox.id,
+        code: normalizeCode(error, "SENT_APPEND_FAILED"),
+        ...databaseFailure(error),
+      });
       return { stored: false, uids: [] };
     });
     await recordSentCopy(outbox, copy.sender, sentCopy.uids);
@@ -3745,6 +3771,7 @@ const reconcileUnknownOutbox = async (
           log.warn("Sent copy of an accepted send waits for the next attempt", {
             outboxId: outbox.id,
             code: normalizeCode(error, "SENT_COPY_TARGET_UNAVAILABLE"),
+            ...databaseFailure(error),
           });
           return null;
         });
@@ -3897,7 +3924,11 @@ const runClaimedOutbox = async (
     }
   } catch (error) {
     if (claim.previousOutboxState === "sent_sync_pending") {
-      log.warn("Sent copy reconciliation failed", { outboxId, code: normalizeCode(error, "SENT_RECONCILIATION_FAILED") });
+      log.warn("Sent copy reconciliation failed", {
+        outboxId,
+        code: normalizeCode(error, "SENT_RECONCILIATION_FAILED"),
+        ...databaseFailure(error),
+      });
       await deferSentCopy(loaded.outbox, error);
     } else if (claim.previousOutboxState === "needs_attention") {
       // The claim already decided whether another retry follows.
@@ -3905,7 +3936,7 @@ const runClaimedOutbox = async (
         loaded.outbox.attempt < OUTBOX_MAX_ATTEMPTS
           ? "Sent copy of a partly accepted send waits for the next attempt"
           : "Sent copy of a partly accepted send could not be stored";
-      log.warn(message, { outboxId, code: normalizeCode(error, "SENT_RECONCILIATION_FAILED") });
+      log.warn(message, { outboxId, code: normalizeCode(error, "SENT_RECONCILIATION_FAILED"), ...databaseFailure(error) });
     } else if (claim.previousOutboxState === "unknown") {
       // A connection or database failure proves nothing either way, so the check is repeated while attempts remain.
       const accepted = recordedSmtpOutcome(loaded.outbox);
@@ -4015,6 +4046,7 @@ export const executeOutboxSubmissionWithHeartbeat = async (
         log.warn("Failed to reset an unstarted outbox claim", {
           outboxId,
           code: normalizeCode(rollbackError, "OUTBOX_CLAIM_RESET_FAILED"),
+          ...databaseFailure(rollbackError),
         });
         return false;
       });
@@ -4410,7 +4442,11 @@ const runMailboxCommandTurn = async (mailboxId: string, jobHeartbeat?: () => Pro
             }),
         );
   await finishUndoRequests({ commandIds: moveSet.length > 1 ? moveSet : [next.id] }).catch((error) => {
-    log.warn("Recorded Undo waits for the commands-due retry", { mailboxId, code: normalizeCode(error, "UNDO_RESOLUTION_FAILED") });
+    log.warn("Recorded Undo waits for the commands-due retry", {
+      mailboxId,
+      code: normalizeCode(error, "UNDO_RESOLUTION_FAILED"),
+      ...databaseFailure(error),
+    });
   });
   return { retryAfterMs: run?.busyRetryAfterMs ?? 0 };
 };
@@ -4578,7 +4614,10 @@ const submitDueCommands = async (): Promise<{ mailboxes: number; maintenance: nu
   const recovered = await recoverStaleExecutions();
   const maintenance = await submitDueMaintenanceCommands();
   await finishUndoRequests({}).catch((error) => {
-    log.warn("Recorded Undo requests wait for the next commands-due run", { code: normalizeCode(error, "UNDO_RESOLUTION_FAILED") });
+    log.warn("Recorded Undo requests wait for the next commands-due run", {
+      code: normalizeCode(error, "UNDO_RESOLUTION_FAILED"),
+      ...databaseFailure(error),
+    });
   });
   const mailboxes = await sql<{ mailbox_id: string }[]>`
     SELECT mailbox_id

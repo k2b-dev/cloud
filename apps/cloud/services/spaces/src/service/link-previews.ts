@@ -76,7 +76,7 @@ export const fetchGitHubPreview = async (
   } catch (error) {
     log.warn("GitHub preview fetch failed", {
       repo: `${target.owner}/${target.repo}`,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return { status: "error" };
   }

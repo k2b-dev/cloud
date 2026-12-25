@@ -222,7 +222,7 @@ export const syncLoginDecisionHints: AppLoginDecisionHints = {
   publish: (requestId) => {
     void Promise.resolve()
       .then(() => decisionTopic().publish({ tenantId: requestId, data: null }))
-      .catch((error) => log.warn("App login decision hint failed", { error: String(error) }));
+      .catch((error) => log.warn("App login decision hint failed", { error }));
   },
   wait: async (requestId, signal) => {
     for await (const _event of decisionTopic().live({ tenantId: requestId, signal })) return;

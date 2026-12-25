@@ -228,7 +228,7 @@ export const createAiNotificationService = (definitions: AiNotificationDefinitio
         log.warn("Failed to create Assistant completion notification", {
           conversationId: candidate.conversation_id,
           turnId: candidate.turn_id,
-          error: error instanceof Error ? error.message : "Notification creation failed",
+          error,
         });
       }
     }
@@ -326,7 +326,7 @@ export const createAiNotificationService = (definitions: AiNotificationDefinitio
         } catch (error) {
           log.warn("Failed to build approval waiting question; using the general notice", {
             approvalId: candidate.id,
-            error: error instanceof Error ? error.message : "Question unavailable",
+            error,
           });
         }
         await notifications.send(definitions.approvalWaiting, {
@@ -340,7 +340,7 @@ export const createAiNotificationService = (definitions: AiNotificationDefinitio
         failed += 1;
         log.warn("Failed to create approval waiting notification", {
           approvalId: candidate.id,
-          error: error instanceof Error ? error.message : "Notification creation failed",
+          error,
         });
       }
     }

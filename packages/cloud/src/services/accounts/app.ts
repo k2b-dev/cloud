@@ -200,7 +200,7 @@ const loginLinkBudget = async (administrator: string, account: string): Promise<
     try {
       result = await limiter.check(key);
     } catch (error) {
-      appLog.error("Sign-in link budget unavailable; no link sent", { error: error instanceof Error ? error.message : String(error) });
+      appLog.error("Sign-in link budget unavailable; no link sent", { error });
       return { code: "UNAVAILABLE", message: "Sign-in links cannot be sent right now. Try again shortly.", status: 503 };
     }
     if (result.limited)
@@ -740,7 +740,7 @@ export const accountsAppService = {
           appLog.error("Account welcome notification failed", {
             userId: created.user.id,
             provider: config.data.provider,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
       }
@@ -1840,7 +1840,7 @@ export const accountsAppService = {
           notificationStatus = "error";
           appLog.error("Account request denial notification failed", {
             requestId: config.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
       }

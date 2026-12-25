@@ -14,7 +14,9 @@ export class MalformedSharedTextEventError extends Error {
     readonly cursor: string,
     cause: unknown,
   ) {
-    super(`Malformed sync event for document ${docId} at cursor ${cursor}: ${cause instanceof Error ? cause.message : String(cause)}`);
+    super(`Malformed sync event for document ${docId} at cursor ${cursor}: ${cause instanceof Error ? cause.message : String(cause)}`, {
+      cause,
+    });
     this.name = "MalformedSharedTextEventError";
   }
 }

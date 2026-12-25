@@ -109,7 +109,7 @@ export const startNotificationDefinitionRegistration = async (
     } catch (error) {
       log.warn("Notification definition registration failed; retrying", {
         appId,
-        error: error instanceof Error ? error.message : "Notification catalog registration failed",
+        error,
       });
       schedule();
     }

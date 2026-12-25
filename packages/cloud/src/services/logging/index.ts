@@ -3,6 +3,7 @@ import { sql } from "../../runtime/clients";
 import { withoutRequestSql } from "../../runtime/request-sql";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
 import { registerSettings } from "../settings/defaults";
+import { errorText } from "./database-error";
 import { readQuery } from "./read";
 import { redactLinkTokens, redactMetadata } from "./redaction";
 import { drainRetention, RETENTION_BATCH_SIZE, type RetentionOptions } from "./retention";
@@ -162,7 +163,7 @@ function write(params: WriteParams): void {
     `;
   };
   const pending = withoutRequestSql(persist)
-    .catch((err: Error) => console.error("[logging] DB write failed:", err.message))
+    .catch((error: unknown) => console.error("[logging] DB write failed:", errorText(error)))
     .finally(() => pendingWrites.delete(pending));
   pendingWrites.add(pending);
 }

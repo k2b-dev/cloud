@@ -156,7 +156,7 @@ export const loadChatWakeups = async (
     if (error instanceof AiWakeupError && (error.code === "forbidden" || error.code === "not_found")) return undefined;
     warn("Could not list the chat's alarms for its context", {
       chatId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return undefined;
   }

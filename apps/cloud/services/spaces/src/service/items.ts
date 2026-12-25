@@ -3292,7 +3292,7 @@ const expandCalendarRows = (
       if (range.strict) throw error;
       log.warn("Skipping invalid recurring calendar series", {
         itemId: event.id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return [];
     }
