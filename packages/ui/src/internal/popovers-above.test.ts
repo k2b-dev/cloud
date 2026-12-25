@@ -7,6 +7,7 @@ const src = resolve(import.meta.dir, "..");
 const stands = new Map([
   ["actions/drag-and-drop.ts", "the picture under the pointer while it drags, which takes no press and no key"],
   ["inputs/FileDropTarget.tsx", "the frame around a drop, which takes no press and no key"],
+  ["content/chart-inspection-core.ts", "the tooltip inside its chart, which hears the keys before the layers do"],
   ["feedback/dialog-core.ts", "joins with `standAbove` for each of its levels"],
   ["feedback/toast.ts", "outlasts the layers with `outlastLayers`"],
   ["layout/FloatingWindow.tsx", "joins with `standAbove`, because Escape is its own only with the focus inside"],

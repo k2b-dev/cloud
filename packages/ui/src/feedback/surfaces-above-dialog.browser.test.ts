@@ -273,6 +273,7 @@ describe("in another order", () => {
           .locator(".lines")
           .evaluate((lines) => lines.scrollTop);
       await press(page, "Window");
+      await kept(page, 2);
       await note(page, 1)
         .locator(".lines")
         .evaluate((lines) => lines.scrollTo(0, 10));
@@ -315,6 +316,8 @@ describe("in another order", () => {
   test("Escape in the dialog below a window is the dialog's", async () => {
     await withReceipt(async (page) => {
       await press(page, "Window");
+      // The window takes the focus in the first frame after it opens, and only then can a person put it elsewhere.
+      await kept(page, 2);
       await page.getByLabel("Subject").focus();
       await page.keyboard.press("Escape");
       await receiptGone(page);

@@ -1,6 +1,5 @@
 import type { ChartDatum, ChartKind } from "../charts/core/types";
 import { positionTooltipSurface } from "../feedback/tooltip-position";
-import { standAbovePopover } from "../internal/open-layers";
 import type { ChartCursor, ChartCursorState } from "./chart-cursor";
 
 export {
@@ -347,11 +346,7 @@ export function createChartInspector(options: {
 
     describe(container, tooltip.id, true);
     try {
-      if (!tooltip.matches(":popover-open")) {
-        tooltip.showPopover();
-        // Under the pointer alone the chart hears no key.
-        standAbovePopover(tooltip, () => container.ownerDocument.activeElement === container);
-      }
+      if (!tooltip.matches(":popover-open")) tooltip.showPopover();
       positionTooltipSurface(tooltip, anchor);
     } catch {
       /* SVG titles remain available without the Popover API. */
