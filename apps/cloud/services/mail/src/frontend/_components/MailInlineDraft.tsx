@@ -14,7 +14,7 @@ import { mailFailure } from "./mail-failure-text";
 /** The draft is gone for this person: sent, discarded, deleted, or no longer theirs to see. */
 class InlineDraftUnavailable extends Error {}
 
-type InlineDraftData = {
+export type InlineDraftData = {
   draft: MailDraft;
   uploads: UnfinishedDraftUpload[];
   signatures: MailComposerSignatures;
@@ -31,6 +31,8 @@ export default function MailInlineDraft(props: {
   draftId: string;
   /** The draft as this click created it; it skips loading the draft once more. */
   initialDraft?: MailDraft;
+  /** Everything below, already there; nothing loads then. */
+  loaded?: InlineDraftData;
   host: MailComposerHost;
   currentUserId: string;
   currentUserEmail: string | null;
@@ -48,6 +50,7 @@ export default function MailInlineDraft(props: {
   const locale = useLocale();
   const t = () => mailComposeWindowMessages.resolve([locale()]).t;
   const load = async (draftId: string): Promise<InlineDraftData> => {
+    if (props.loaded) return props.loaded;
     const param = { mailboxId: props.mailboxId };
     // The composer and its contracts load with the draft, not with the mailbox: most visits never write.
     const [composer, draftResponse, uploadsResponse, templatesResponse, defaultsResponse] = await Promise.all([
