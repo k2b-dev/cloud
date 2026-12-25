@@ -145,6 +145,8 @@ export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => s
     UNSUPPORTED: (file) => `${file} is built by a form program or protected in a way that cannot be read here.`,
     TOO_LARGE: (file) => `${file} is too large. All files together can be up to 100 MB.`,
     TOO_MANY_PAGES: (file) => `${file} has too many pages. All files together can have up to 5000.`,
+    FORM_NOT_FIRST: (file) => `${file} has form fields, so it can only be the first file.`,
+    SEVERAL_FORMS: (file) => `${file} and another file both have form fields, so they cannot be put into one PDF.`,
     INVALID_INPUT: (file) => `${file} could not be processed.`,
     ABORTED: (file) => `${file}: cancelled.`,
     UNAVAILABLE: (file) => `${file} could not be processed because the PDF library is missing.`,
@@ -158,6 +160,9 @@ export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => s
       `${file} wird von einem Formularprogramm aufgebaut oder ist so geschützt, dass sie hier nicht gelesen werden kann.`,
     TOO_LARGE: (file) => `${file} ist zu groß. Alle Dateien zusammen dürfen höchstens 100 MB haben.`,
     TOO_MANY_PAGES: (file) => `${file} hat zu viele Seiten. Alle Dateien zusammen dürfen höchstens 5000 haben.`,
+    FORM_NOT_FIRST: (file) => `${file} hat Formularfelder und kann deshalb nur die erste Datei sein.`,
+    SEVERAL_FORMS: (file) =>
+      `${file} und eine weitere Datei haben beide Formularfelder und lassen sich deshalb nicht zu einem PDF zusammenfügen.`,
     INVALID_INPUT: (file) => `${file} konnte nicht verarbeitet werden.`,
     ABORTED: (file) => `${file}: abgebrochen.`,
     UNAVAILABLE: (file) => `${file} konnte nicht verarbeitet werden, weil die PDF-Bibliothek fehlt.`,
@@ -218,9 +223,7 @@ export const noticeTexts: Record<Locale, NoticeTexts> = {
   en: {
     signature_invalidated: (notice, file) =>
       `The signature “${notice.field}” in ${file} will no longer be valid. PDF programs will say that the file was changed.`,
-    form_field_renamed: (notice, file) =>
-      `The form field “${notice.field}” in ${file} gets the new name “${notice.renamedTo}”. Its value stays.`,
-    form_look_changed: (_, file) => `Form fields in ${file} may look different. Their values stay.`,
+    comment_look_changed: (_, file) => `Text comments in ${file} may look different. Their text stays.`,
     attachments_removed: (notice, file) => `Attached files from ${file} are missing: ${list(notice.files)}.`,
     xfa_removed: (_, file) => `The second description of the form in ${file} (XFA) is gone. The normal form fields stay.`,
     bookmarks_removed: (notice, file) => `${notice.count} bookmarks in ${file} are gone because they lead nowhere in the new PDF.`,
@@ -239,9 +242,7 @@ export const noticeTexts: Record<Locale, NoticeTexts> = {
   de: {
     signature_invalidated: (notice, file) =>
       `Die Unterschrift „${notice.field}“ in ${file} wird ungültig. PDF-Programme melden, dass die Datei geändert wurde.`,
-    form_field_renamed: (notice, file) =>
-      `Das Formularfeld „${notice.field}“ in ${file} heißt danach „${notice.renamedTo}“. Sein Wert bleibt.`,
-    form_look_changed: (_, file) => `Formularfelder in ${file} sehen eventuell anders aus. Ihre Werte bleiben.`,
+    comment_look_changed: (_, file) => `Textkommentare in ${file} sehen eventuell anders aus. Ihr Text bleibt.`,
     attachments_removed: (notice, file) => `Angehängte Dateien aus ${file} fehlen: ${list(notice.files)}.`,
     xfa_removed: (_, file) => `Die zweite Formularbeschreibung in ${file} (XFA) entfällt. Die normalen Formularfelder bleiben.`,
     bookmarks_removed: (notice, file) => `${notice.count} Lesezeichen in ${file} entfallen, weil sie im neuen PDF ins Leere führen.`,

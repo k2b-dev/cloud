@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { PDFDocument } from "@cantoo/pdf-lib";
 import { compose, composeSteps } from "./compose";
 import type { Plan } from "./document";
 import * as fixtures from "./fixtures";
@@ -50,6 +51,15 @@ describe("the new PDF", () => {
     });
     if (!made.ok) throw new Error(made.error.code);
     expect((await readBack(made.bytes)).pages.map(({ text }) => text)).toEqual(["A1", "FORM"]);
+    const fields = (await PDFDocument.load(made.bytes)).getForm().getFields();
+    expect(fields.map((field) => field.getName())).toEqual(["FORM.name"]);
+  });
+
+  test("a form file at a later place is refused by name", async () => {
+    const [a, f] = [await fixtures.words(["A1"]), await fixtures.form("FORM")];
+    const plan: Plan = { files: ["a", "f"], pages: [page(0, 1), page(1, 1)] };
+    expect(await compose([a, f], plan)).toEqual({ ok: false, error: { code: "FORM_NOT_FIRST", file: 1 } });
+    expect(await compose([f, f], plan)).toEqual({ ok: false, error: { code: "SEVERAL_FORMS", file: 1 } });
   });
 
   test("a broken file is named by its place", async () => {
