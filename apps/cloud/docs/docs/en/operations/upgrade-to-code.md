@@ -5,7 +5,7 @@ section: Operations
 order: 1194
 description: Export, freeze, upgrade and rebuild when Studio, Mail rules, automatic replies and routines give way to Code.
 tags: [operations, upgrades, code, migrations]
-updated: 2026-12-18
+updated: 2026-12-24
 ---
 
 # Upgrade to Code (Gustav release)
@@ -211,7 +211,8 @@ user-namespace and container prerequisites.
 
 After preparing the new images and completing the recovery point in step 3,
 start in stages.
-Run each command only after the previous command succeeds. Stop if a readiness
+Run each command in the folder of `compose.prod.yml` and only after the previous
+command succeeds. Stop if a readiness
 check fails; do not start Assistant before Mail is ready.
 
 ```sh

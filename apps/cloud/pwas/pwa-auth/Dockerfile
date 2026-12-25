@@ -20,9 +20,9 @@ COPY packages/ui/src packages/ui/src
 COPY packages/ui/scripts packages/ui/scripts
 COPY packages/ui/test packages/ui/test
 COPY apps/cloud/pwas/pwa-auth apps/cloud/pwas/pwa-auth
-# Keep the shared gate's static imports available to typecheck and unit tests.
+# Keep the shared gate and everything it imports available to typecheck and unit tests. A list of files would miss the next one.
 COPY scripts/workspace.ts scripts/
-COPY scripts/fixtures/platform.ts scripts/fixtures/test-infra.ts scripts/fixtures/test-infra-env.ts scripts/fixtures/test-database-template.ts scripts/fixtures/test-nats.ts scripts/fixtures/test-sync.ts scripts/fixtures/test-valkey.ts scripts/fixtures/test-work.ts scripts/fixtures/
+COPY scripts/fixtures/*.ts scripts/fixtures/
 ARG CLOUD_VERSION=0.0.0-local
 ARG CLOUD_RELEASE=local
 ENV CLOUD_VERSION=$CLOUD_VERSION CLOUD_RELEASE=$CLOUD_RELEASE

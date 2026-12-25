@@ -1,6 +1,9 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { connect } from "node:net";
 import * as services from "@k2b/cloud/services";
+import { kernelConnections } from "./kernel-connections";
 import { createProxyStats, proxyRequest } from "./proxy";
+import { openSilentAddress } from "./silent-address.test-fixture";
 import { buildRouteTable } from "./trie";
 
 test.each([false, true])("resolves only the registered baseUrl despite request-controlled hosts (public: %s)", async (publicHost) => {
@@ -70,6 +73,73 @@ describe("gateway replica replacement", () => {
       await gateway.stop(true);
       await first.stop(true);
       await second.stop(true);
+      resolve.mockRestore();
+      telemetry.mockRestore();
+    }
+  });
+});
+
+describe.skipIf(process.platform !== "linux")("a replica that accepts no connection and refuses none", () => {
+  const silentAddress: Bun.DNSLookup = { address: "127.0.0.2", family: 4, ttl: 0 };
+  const readyAddress: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
+
+  test("the test address neither connects nor fails", async () => {
+    const holder = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const silent = await openSilentAddress("127.0.0.2", holder.port!);
+    const events: string[] = [];
+    const sockets = Array.from({ length: 5 }, () =>
+      connect(holder.port!, "127.0.0.2")
+        .on("connect", () => events.push("connect"))
+        .on("error", () => events.push("error")),
+    );
+    try {
+      // The kernel repeats a connection request after one second, so this address got two and answered none.
+      const deadline = performance.now() + 4_000;
+      while (!(await kernelConnections("127.0.0.2", holder.port!))?.unanswered && performance.now() < deadline) await Bun.sleep(20);
+      expect(await kernelConnections("127.0.0.2", holder.port!)).toEqual({ established: false, connecting: true, unanswered: true });
+      expect(events).toEqual([]);
+      expect(sockets.map((socket) => socket.connecting)).toEqual(Array(5).fill(true));
+    } finally {
+      for (const socket of sockets) socket.destroy();
+      silent.close();
+      await holder.stop(true);
+    }
+  });
+
+  test.each(["GET", "HEAD"])("%s is answered by the ready replica", async (method) => {
+    const ready = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("ready", { headers: { "X-Replica": "ready" } }) });
+    const silent = await openSilentAddress("127.0.0.2", ready.port!);
+    const resolve = spyOn(Bun.dns, "lookup").mockResolvedValue([silentAddress, readyAddress]);
+    const telemetry = spyOn(services, "publishRequestTelemetry").mockImplementation(() => {});
+    const stats = createProxyStats();
+    const table = buildRouteTable([
+      { prefix: "/", appId: "replicas", baseUrl: `http://silent-${method.toLowerCase()}.invalid:${ready.port}` },
+    ]);
+    const gateway = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (req, server) => proxyRequest(req, table, stats, () => {}, null, server.timeout.bind(server)),
+    });
+    try {
+      const response = await fetch(gateway.url, { method, signal: AbortSignal.timeout(4_000) });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("X-Replica")).toBe("ready");
+      expect(await response.text()).toBe(method === "HEAD" ? "" : "ready");
+      // One request of a person is one entry, however many addresses it needed.
+      expect(stats.byApp.get("replicas")).toMatchObject({ count: 1, errors: 0 });
+      expect(telemetry).toHaveBeenCalledTimes(1);
+      // The attempt that was given up leaves no half-open connection behind.
+      const deadline = performance.now() + 1_000;
+      while ((await kernelConnections("127.0.0.2", ready.port!))?.connecting && performance.now() < deadline) await Bun.sleep(5);
+      expect(await kernelConnections("127.0.0.2", ready.port!)).toEqual({ established: false, connecting: false, unanswered: false });
+      // The silent address is avoided from now on, so these do not wait.
+      const started = performance.now();
+      for (let i = 0; i < 6; i++) expect((await fetch(gateway.url, { method, signal: AbortSignal.timeout(4_000) })).status).toBe(200);
+      expect(performance.now() - started).toBeLessThan(1_000);
+    } finally {
+      await gateway.stop(true);
+      silent.close();
+      await ready.stop(true);
       resolve.mockRestore();
       telemetry.mockRestore();
     }

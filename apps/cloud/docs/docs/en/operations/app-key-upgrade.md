@@ -85,7 +85,7 @@ Never generate a new `APP_SECRET` for this migration.
    `--uid 1000` as root when needed, or arrange the corresponding ownership
    through the deployment's secret store. Compose file-backed secrets retain
    host ownership; Compose `uid`/`mode` settings do not repair host permissions.
-4. Use `compose.prod.yml` from this release. Replace each ordinary app's
+4. Use `apps/cloud/deploy/compose.prod.yml` from this release. Replace each ordinary app's
    environment block with its key-file path and the direct Core origin;
    mount its corresponding `./secrets/<app>.key` as a Docker secret. Keep
    infrastructure values on Core and Gateway. Include the infrastructure

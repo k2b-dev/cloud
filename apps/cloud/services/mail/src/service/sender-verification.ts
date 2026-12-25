@@ -156,7 +156,7 @@ const performSenderVerification = async (
     }
 
     const messageId = `<cloud-sender-verification-${crypto.randomUUID()}@${current.from_address.split("@")[1] ?? "mail.invalid"}>`;
-    const snapshot = await loadProviderConnectionRuntimeSnapshot(current.connection_id);
+    const snapshot = await loadProviderConnectionRuntimeSnapshot(current.connection_id, tx);
     if (snapshot.secretRevision !== current.secret_revision) {
       return fail(err.conflict("Provider credentials changed before sender verification"));
     }

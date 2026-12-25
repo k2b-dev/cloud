@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.90.2
+
+### Patch Changes
+
+- 15d19b3: When a mailbox's Code uses a personal reminder, the refusal now says that reminders are only for people, and the Code page no longer offers **Give access** for it. Acknowledging a draft consolidation is refused the same way.
+- Updated dependencies [9904d3f]
+- Updated dependencies [7baa48d]
+- Updated dependencies [641b12f]
+- Updated dependencies [f542799]
+- Updated dependencies [39262bc]
+- Updated dependencies [d0a55b7]
+- Updated dependencies [25337f7]
+  - @k2b/ui@0.81.0
+  - @k2b/editor@0.22.6
+
 ## 0.90.1
 
 ### Patch Changes

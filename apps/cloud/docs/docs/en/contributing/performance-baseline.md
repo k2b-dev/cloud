@@ -5,7 +5,7 @@ section: Contributing
 order: 1311
 description: Record repeatable page weight and cold-load timings from isolated production bundles.
 tags: [contributing, performance, testing, ssr]
-updated: 2026-11-04
+updated: 2026-12-24
 ---
 
 # Measure production page performance
@@ -59,7 +59,7 @@ bundles; use it only when they match the source you want to measure. Its
 recorded Git commit does not establish the provenance of reused bundles.
 
 The harness starts fresh PostgreSQL, NATS, Valkey, and application containers
-on its own network. It reads the pinned Bun runtime image from `Dockerfile`,
+on its own network. It reads the pinned Bun runtime image from `apps/cloud/Dockerfile`,
 mounts the bundles read-only, and runs `bun server.js` as `bun`. Caddy uses
 the pinned `caddy:2.10.2-alpine` image with an internal certificate and
 `reverse_proxy gateway:3000`. HTTP/2 uses Caddy's default configuration;

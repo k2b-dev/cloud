@@ -183,7 +183,7 @@ suiteFor(
         "--security-opt",
         "no-new-privileges",
         "--security-opt",
-        `seccomp=${join(root, "apps/cloud/services/runner/seccomp.json")}`,
+        `seccomp=${join(root, "apps/cloud/deploy/seccomp.json")}`,
         "--security-opt",
         "apparmor=cloud-code-runner",
         "--security-opt",

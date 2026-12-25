@@ -1,11 +1,12 @@
 # Tools
 
-Tools is a website with small tools that run in the browser. It has tools for
-text, codes, and security, in German and English. It is part of the
+Tools is a website with small tools that run in the browser. It has a picture
+converter, tools for text, codes, and security, and a speed test, in German and English. It is part of the
 [k2b monorepo](../../README.md) and has not been launched yet.
 
 The site needs no Cloud, database, or account. What a person enters stays in the
-browser. The build is a folder of static files without server code.
+browser. The build is a folder of static files without server code. Only the speed
+test contacts a server, and its page says so.
 
 ## Start it
 
@@ -23,6 +24,30 @@ restart the command.
 
 `--host` and `--port` set the address. By default only your own computer can open
 the site. It also works behind a reverse proxy under another host name.
+
+## The speed test
+
+The speed test measures against a server of [Speedtest](../speedtest/README.md).
+To start the site together with such a server on your computer, without Docker:
+
+```bash
+bun apps/tools/scripts/speedtest-dev.ts
+```
+
+Open `http://127.0.0.1:4300/en/speedtest/`. `Ctrl+C` stops both. `--host` and
+`--port` set the address of the site, and `--speedtest-port` the port of the
+measurement server, by default 8080. To restart only the server, add
+`--server-only`. The server allows two tests per minute from one address.
+
+For a build, `TOOLS_SPEEDTEST_SERVER` names the server:
+
+```bash
+TOOLS_SPEEDTEST_SERVER=https://speedtest.example.org bun apps/tools/scripts/build.ts
+```
+
+It is an origin: `https://` and a host name, without a path. Only `localhost` and
+`127.0.0.1` may use `http://`. Another value stops the build. Without a value the
+build works, and the speed test page says that no server is configured.
 
 ## Build it
 
@@ -70,7 +95,17 @@ A test that imports a page imports `src/test-ssr.ts` first.
 
 Do not put what a person enters into the address, a request, or stored data. The
 pages forbid requests to other servers in their content security policy
-(`src/config.ts`).
+(`src/config.ts`). A tool that needs a server names it in `connect` of its
+`tool.tsx`, and only its own page may contact it.
+
+## Decoders
+
+A browser that cannot read a HEIC photo itself gets a decoder, `libheif-js`, on the
+page of the picture converter. It loads only when somebody opens such a file and runs
+in a worker from a `blob:` address. Only the page of a tool with `wasmWorker` in its
+`tool.tsx` allows that and WebAssembly. A decoder that the site delivers is named in
+[`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md), which the site publishes as
+`licenses.txt`. `src/image-intake/` reads picture files for any tool.
 
 ## Check it
 

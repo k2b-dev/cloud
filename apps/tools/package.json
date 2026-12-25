@@ -9,10 +9,12 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
   },
   "dependencies": {
+    "@k2b/speedtest": "workspace:*",
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",
     "@k2b/ui": "workspace:*",
     "lean-qr": "catalog:",
+    "libheif-js": "catalog:",
     "solid-js": "catalog:"
   },
   "devDependencies": {

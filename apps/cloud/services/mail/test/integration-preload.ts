@@ -1,7 +1,8 @@
-import { afterAll } from "bun:test";
+import { afterAll, afterEach } from "bun:test";
 import { closePlatformClients } from "../../../../../packages/cloud/src/runtime/clients";
 import { createMigratedDatabase, initializeTestPlatform, requireInfra, testInfra } from "../../../../../scripts/fixtures/test-infra";
 import { deleteTestNamespace } from "../../../../../scripts/fixtures/test-sync";
+import { bindTransactionPoolGuard, expectNoSecondPoolConnection } from "../../../../../scripts/fixtures/transaction-pool-guard";
 
 /**
  * Integration runs never touch the developer database. The dev stack's
@@ -26,6 +27,9 @@ if (testInfra.database && testInfra.nats) {
   const namespace = `test-mail-${crypto.randomUUID()}`;
   process.env.SYNC_NAMESPACE = namespace;
   await initializeTestPlatform("mail");
+  // Every Mail suite fails on a query that would wait for a second connection inside a transaction (#3263).
+  bindTransactionPoolGuard();
+  afterEach(expectNoSecondPoolConnection);
   const { createAppEventTestHarness } = await import("@k2b/cloud/events/testing");
   const { mailCapabilities } = await import("../src/capabilities");
   createAppEventTestHarness("mail", mailCapabilities);

@@ -27,6 +27,10 @@ A standalone application can have additional requirements declared by its
 author. Check the documentation and configuration shipped with the exact
 release you deploy.
 
+The production files are in the repository's `apps/cloud/deploy` folder. Run the
+`docker compose -f compose.prod.yml` commands on this page there or in your own
+copy of that folder.
+
 In the supplied Compose files, an app ID such as `mail` maps to service
 `app-mail`; the routing service is named `gateway`. The shared library, UI
 package, CLI and desktop development tools are not additional server apps in

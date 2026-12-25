@@ -1,0 +1,6 @@
+### A request waited at the address of a stopped replica
+
+- **What happened:** In one nightly run, a reading request waited ten seconds without an answer while one of three Chat replicas stopped. The two others were ready the whole time.
+- **Root cause:** When a container ends, Docker first removes its network interface, then writes to its own database on disk, and only then takes the address out of DNS. In between, the address stays silent, longer on a machine with a busy disk. The gateway only left an address that refused or was unreachable. It saw the silence as an app that works on the request, and Bun's `fetch` has no limit for connecting.
+- **Error class:** Two states that look the same from outside, "never connected" and "accepted and still working", treated as one because only the waiting time was looked at.
+- **Guard:** `apps/cloud/services/gateway/src/proxy-upstream.test.ts` sends GET and HEAD through the gateway to an address that accepts no connection and refuses none, next to a ready one. `upstream-silent.test.ts` counts the requests in apps that accept and then block, wait, stop listening, or have a full queue, and requires exactly one. The nightly scale acceptance checks the same with real containers.

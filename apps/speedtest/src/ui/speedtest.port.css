@@ -245,7 +245,7 @@
 }
 .spd-block h3 {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   gap: 10px;
   min-height: 28px;
   margin-bottom: 12px;
@@ -258,11 +258,8 @@
   font-weight: 500;
   color: var(--k2-muted);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
-/* the title stands whole on its line; the hint beside it gives way */
+/* the title stands whole on its line; the hint beside it wraps */
 .spd-title {
   flex: none;
   white-space: nowrap;
@@ -320,6 +317,9 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+.spd-flag {
+  white-space: nowrap;
+}
 /* under the terminal, quiet: the runtime of the command, as text in one row (the mockup draws the terminal as the end
    of the column; the terminal is @k2b/ui's `Code terminal`, whose button copies the command) */
 .spd-run {
@@ -345,8 +345,16 @@
   .spd-in::-webkit-scrollbar {
     display: none;
   }
+  /* the server has a line of its own, so its address stands whole and the statement never moves it */
   .spd-line {
-    padding: 0 16px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    padding: 8px 16px;
+  }
+  .spd-server {
+    flex: 1 0 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .spd-note {
     display: none;
@@ -385,7 +393,8 @@
     flex-wrap: wrap;
     row-gap: 2px;
   }
-  .spd-block h3 em {
-    white-space: normal;
+  /* the command and the reason wrap here: the terminal has the rows to show them */
+  .spd .k2-codeline[data-terminal] {
+    --k2-codeline-rows: 14 !important;
   }
 }
