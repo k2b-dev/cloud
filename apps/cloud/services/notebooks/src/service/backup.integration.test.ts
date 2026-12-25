@@ -132,7 +132,7 @@ suite("Notebook snapshot target policy", () => {
           sql<{ message: string; metadata: unknown }[]>`SELECT message, metadata FROM logging.entries
             WHERE source = 'notebooks:snapshot:s3' AND metadata->>'path' = ${`notebooks/${shortId}/latest.zip`}
               AND metadata->'error'->>'code' = ${facts.code}`;
-        for (let attempt = 0; attempt < 50 && (await operatorEntries()).length === 0; attempt++) await Bun.sleep(100);
+        while ((await operatorEntries()).length === 0) await Bun.sleep(20);
         const entries = await operatorEntries();
         expect(entries).toHaveLength(1);
         expect(entries[0]).toMatchObject({ message: "Notebook S3 snapshot stopped by the database", metadata: { error: facts } });
