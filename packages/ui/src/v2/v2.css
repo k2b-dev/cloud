@@ -135,6 +135,8 @@
   --k2-white: #ffffff;
   /* the ground of a workspace's sidebar */
   --k2-side-ground: var(--k2-n50);
+  /* what a row without a tint stands on; a marked row of a long list hides the line above it in this colour */
+  --k2-row-ground: var(--k2-surface);
   /* a data colour turns into ink by mixing towards this: black on light, white on dark */
   --k2-ink-mix: #000000;
 
@@ -641,6 +643,7 @@
   flex: 0 1 auto;
   /* the sidebar stands a step off the content, so no line has to carry the split alone */
   background: var(--k2-side-ground);
+  --k2-row-ground: var(--k2-side-ground);
   width: var(--k2-ws-side);
   min-width: var(--k2-ws-side-min);
   min-height: 0;
@@ -787,6 +790,7 @@
   flex-direction: column;
   overflow: clip;
   background: var(--k2-surface);
+  --k2-row-ground: var(--k2-surface);
   color: var(--k2-text);
   border-radius: 0 var(--k2-r-overlay) var(--k2-r-overlay) 0;
   box-shadow: var(--k2-float-large);
@@ -951,6 +955,7 @@
   flex-direction: column;
   overflow: clip;
   background: var(--k2-surface);
+  --k2-row-ground: var(--k2-surface);
 }
 /* A column with a width keeps its default while there is room and gives way down to its minimum; the flexible column
    beside it keeps at least 400 px (concept: the main column keeps 400). */
@@ -3660,6 +3665,8 @@
   --k2-row-face-type: initial;
   /* the ink of the quiet line under the row; a marked row and the one before it draw none (below) */
   --k2-row-edge: var(--k2-line-subtle);
+  /* in a long list the marked row covers the line above it in this colour instead (below) */
+  --k2-row-cover: transparent;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   grid-template-areas: "lead l1 time" "lead l2 end" "lead l3 marks";
@@ -4134,11 +4141,43 @@
 .k2-ui .k2-row:has(+ .k2-row:is([data-current], [data-selected])) {
   --k2-row-edge: transparent;
 }
-/* one primitive: the slots of a virtual list, and the details of a table's phone form */
-.k2-ui .k2-row-detail-item:has(+ .k2-row:is([data-current], [data-selected])),
-.k2-ui .k2-row-detail-item:has(+ .k2-virtual-item > .k2-row:is([data-current], [data-selected])),
-.k2-ui .k2-virtual-item:has(+ .k2-virtual-item > .k2-row:is([data-current], [data-selected])) > .k2-row {
+/* one primitive: the details of a table's phone form */
+.k2-ui .k2-row-detail-item:not([data-virtual-index]):has(+ .k2-row:is([data-current], [data-selected])) {
   --k2-row-edge: transparent;
+}
+/* A long list adds and removes rows at every step of a scroll, and `:has(+ …)` on them is asked again each time: it made
+   those steps a quarter slower (#6715, the rule `v2-row-neighbour-has`). There the marked row covers the line above it
+   itself, one pixel in the colour the row above stands on, and only the row above may say which: a tinted one draws no
+   line and needs no cover. A row under a finger does the same (touch, below). The slot before the marked one is asked
+   last, so only marked rows pay for the question. */
+.k2-ui .k2-virtual-item > .k2-row:where([data-current], [data-selected], [data-touch-press]) {
+  position: relative;
+}
+.k2-ui .k2-virtual-item > .k2-row:where([data-current], [data-selected], [data-touch-press])::before,
+.k2-ui .k2-table > tbody > tr[data-virtual-index]:where([aria-current], [data-selected], [data-touch-press]) > td::before {
+  content: "";
+  position: absolute;
+  inset: -1px 0 auto;
+  height: 1px;
+  background: var(--k2-row-cover);
+  pointer-events: none;
+}
+/* one primitive: the slots of a virtual list */
+.k2-ui .k2-virtual-item:not([data-group]) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: var(--k2-row-ground);
+}
+/* one primitive: the details of a table's phone form, and a row whose menu is open */
+.k2-ui .k2-row-detail-item + .k2-virtual-item > .k2-row:is([data-current], [data-selected]),
+.k2-ui .k2-virtual-item:has(> .k2-row[data-menu-open]) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: var(--k2-n50);
+}
+/* one primitive: a row in the viewer's own tint */
+.k2-ui .k2-virtual-item:has(> .k2-row[data-yours]) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: var(--k2-blue-tint);
+}
+/* one primitive: a marked row above draws no line */
+.k2-ui .k2-virtual-item:has(> .k2-row[data-current], > .k2-row[data-selected], > .k2-row[data-touch-press]) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: transparent;
 }
 /* The box of a row that can be chosen (Row select) stands over the lead (symbol, person, dot), in its place, so
    nothing moves when it shows: on every row while a selection is under way (`active`), on a chosen row and beside one
@@ -4776,6 +4815,7 @@
 .k2-ui .k2-table {
   /* the ink of the quiet line under a row, as in `.k2-row`; a table in a marked row's details starts anew */
   --k2-row-edge: var(--k2-line-subtle);
+  --k2-row-cover: transparent;
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -5804,8 +5844,31 @@
 /* A marked row parts by its tint alone, as in a list (`.k2-row`). */
 /* one primitive: the table owns its rows */
 .k2-ui .k2-table > tbody > tr:is([aria-current], [data-selected]),
-.k2-ui .k2-table > tbody > tr:has(+ tr:is([aria-current], [data-selected])) {
+.k2-ui .k2-table > tbody > tr:not([data-virtual-index], .k2-virtual-gap):has(+ tr:is([aria-current], [data-selected])) {
   --k2-row-edge: transparent;
+}
+/* The rows of a long table (`data-virtual-index`) come and go during a scroll: as in a long list, the marked row covers
+   the line above it itself, a piece in each cell (`::before`, see the virtual list). */
+.k2-ui .k2-table > tbody > tr[data-virtual-index]:where([aria-current], [data-selected], [data-touch-press]) > td:not([data-sticky]) {
+  position: relative;
+}
+/* one primitive: a group's head and the end of a tree's branch draw no row line */
+.k2-ui .k2-table > tbody > tr[data-virtual-index]:not([data-group], [data-more]) + tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: var(--k2-row-ground);
+}
+/* one primitive: the details of an open row, and a row whose menu is open */
+.k2-ui .k2-table > tbody > tr[data-virtual-index]:is([data-detail], [data-menu-open]) + tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: var(--k2-n50);
+}
+@media (hover: hover) and (pointer: fine) {
+  /* one primitive: the row above is under the pointer */
+  .k2-ui .k2-table[data-grid] > tbody > tr[data-virtual-index]:not([data-group], [data-more], [aria-current], [data-selected]):hover + tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]) {
+    --k2-row-cover: var(--k2-n50);
+  }
+}
+/* one primitive: a marked row above draws no line */
+.k2-ui .k2-table > tbody > tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]):not([data-group]) + tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]) {
+  --k2-row-cover: transparent;
 }
 /* In dark the quiet text of a tinted row moves 60 % towards the muted text (n500 → n600), so it keeps 4.5:1 on the
    tint of every app colour, white included; so does the quiet text of a band in the app's tint. */
@@ -6274,6 +6337,8 @@
   padding: 4px var(--k2-edge) 16px calc(var(--k2-edge) + 24px);
   font: var(--k2-t-row);
   color: var(--k2-text);
+  /* the ground of an open row, which a list in its details stands on */
+  --k2-row-ground: var(--k2-n50);
 }
 /* the room that holds the place under a table when details close or shrink at the end of the scroll */
 .k2-ui .k2-table-room {
@@ -15188,6 +15253,7 @@
   max-width: calc(100vw - 32px);
   max-height: calc(100dvh - 64px);
   background: var(--k2-surface);
+  --k2-row-ground: var(--k2-surface);
   color: var(--k2-text);
   border-radius: var(--k2-r-overlay);
   box-shadow: var(--k2-float-large);
@@ -16857,6 +16923,7 @@
 .k2-ui :is(.k2-menu, .k2-pop) {
   margin: 0;
   background: var(--k2-surface);
+  --k2-row-ground: var(--k2-surface);
   color: var(--k2-text);
   border-radius: var(--k2-r-overlay);
   box-shadow: var(--k2-float);
@@ -24403,8 +24470,7 @@
   background: var(--k2-n100);
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-row[data-touch-press],
-.k2-ui .k2-ws[data-k2-touch] .k2-row:has(+ .k2-row[data-touch-press]),
-.k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(+ .k2-virtual-item > .k2-row[data-touch-press]) > .k2-row {
+.k2-ui .k2-ws[data-k2-touch] .k2-row:has(+ .k2-row[data-touch-press]) {
   --k2-row-edge: transparent;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -24412,9 +24478,27 @@
     background: var(--k2-n100);
   }
   .k2-ui .k2-ws[data-k2-touch] .k2-row:is([data-open], [data-select-row]):hover,
-  .k2-ui .k2-ws[data-k2-touch] .k2-row:has(+ .k2-row:is([data-open], [data-select-row]):hover),
-  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(+ .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover) > .k2-row {
+  .k2-ui .k2-ws[data-k2-touch] .k2-row:has(+ .k2-row:is([data-open], [data-select-row]):hover) {
     --k2-row-edge: transparent;
+  }
+  /* in a long list the row under the pointer covers the line above it itself, as a marked row does */
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover::before,
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index][data-select-row]:hover > td::before {
+    content: "";
+    position: absolute;
+    inset: -1px 0 auto;
+    height: 1px;
+    background: var(--k2-row-cover);
+    pointer-events: none;
+  }
+  /* one primitive: the slots of a virtual list */
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:not([data-group]) + .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover {
+    --k2-row-cover: var(--k2-row-ground);
+  }
+  /* one primitive: a marked row above draws no line, nor does one under the pointer */
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(> .k2-row[data-current], > .k2-row[data-selected], > .k2-row[data-touch-press]) + .k2-virtual-item > .k2-row:is([data-open], [data-select-row]):hover,
+  .k2-ui .k2-ws[data-k2-touch] .k2-virtual-item:has(> .k2-row[data-open]:hover, > .k2-row[data-select-row]:hover) + .k2-virtual-item > .k2-row:is([data-current], [data-selected], [data-touch-press]) {
+    --k2-row-cover: transparent;
   }
 }
 
@@ -24584,13 +24668,30 @@
   background: var(--k2-n100);
 }
 .k2-ui .k2-table[data-select-row] > tbody > tr[data-touch-press],
-.k2-ui .k2-table[data-select-row] > tbody > tr:has(+ tr[data-touch-press]) {
+.k2-ui .k2-table[data-select-row] > tbody > tr:not([data-virtual-index], .k2-virtual-gap):has(+ tr[data-touch-press]) {
   --k2-row-edge: transparent;
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-table[data-select-row] > tbody > tr[data-select-row]:hover,
-  .k2-ui .k2-table[data-select-row] > tbody > tr:has(+ tr[data-select-row]:hover) {
+  .k2-ui .k2-table[data-select-row] > tbody > tr:not([data-virtual-index], .k2-virtual-gap):has(+ tr[data-select-row]:hover) {
     --k2-row-edge: transparent;
+  }
+  /* in a long table the row under the pointer covers the line above it itself, as a marked row does */
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index][data-select-row]:hover > td:not([data-sticky]) {
+    position: relative;
+  }
+  /* one primitive: a group's head and the end of a tree's branch draw no row line */
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index]:not([data-group], [data-more]) + tr[data-virtual-index][data-select-row]:hover {
+    --k2-row-cover: var(--k2-row-ground);
+  }
+  /* one primitive: the details of an open row, and a row whose menu is open */
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index]:is([data-detail], [data-menu-open]) + tr[data-virtual-index][data-select-row]:hover {
+    --k2-row-cover: var(--k2-n50);
+  }
+  /* one primitive: a marked row above draws no line, nor does one under the pointer */
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]):not([data-group]) + tr[data-virtual-index][data-select-row]:hover,
+  .k2-ui .k2-table[data-select-row] > tbody > tr[data-virtual-index][data-select-row]:not([data-group], [data-more]):hover + tr[data-virtual-index]:is([aria-current], [data-selected], [data-touch-press]) {
+    --k2-row-cover: transparent;
   }
 }
 .k2-ui .k2-table-phone[data-virtual] .k2-row[data-select-row] {

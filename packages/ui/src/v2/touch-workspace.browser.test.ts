@@ -191,7 +191,19 @@ test(
             const current = input.closest(".k2-row");
             const previous = current?.closest(".k2-virtual-item")?.previousElementSibling?.querySelector(".k2-row");
             if (!current || !previous) throw new Error("Missing neighbouring virtual rows");
-            return [previous, current].map((el) => getComputedStyle(el).borderBottomColor);
+            // in a long list the row covers the line above it with one pixel in the colour the list stands on
+            const cover = getComputedStyle(current, "::before");
+            const ground = document.createElement("i");
+            ground.style.background = "var(--k2-row-ground)";
+            current.append(ground);
+            const covered =
+              cover.content === '""' &&
+              cover.top === "-1px" &&
+              cover.height === "1px" &&
+              cover.backgroundColor === getComputedStyle(ground).backgroundColor;
+            ground.remove();
+            const edge = (el: Element) => getComputedStyle(el).borderBottomColor;
+            return [covered ? "rgba(0, 0, 0, 0)" : edge(previous), edge(current)];
           });
         };
         const clear = ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"];
