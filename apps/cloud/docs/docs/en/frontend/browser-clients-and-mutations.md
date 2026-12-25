@@ -264,11 +264,16 @@ button take it away without a blur. Handle all of them:
   stored one.
 - **Send a text that waits behind an earlier save on `pagehide` too.** A queue
   in the page ends with the page, so a text that is only in it is lost.
-- **Say only what is certain.** If the text from before the change still
-  stands there and no save can be on its way anymore, the save did not arrive:
-  tell the person and offer the text again. If any other text stands there,
-  nobody knows whether the save was refused or was stored and then changed.
-  Leave the newer text alone and do not call the other one lost.
+- **Compare, and never conclude.** The next page cannot know what the server
+  did with a save that nobody saw answered. If the person's text stands there,
+  forget the kept one. If anything else stands there once the save had its
+  time, tell the person in every case: they left before their text was
+  confirmed, and this is what stands there now. Offer their text again, and let
+  them choose. Do not say that it was not saved or that someone changed it.
+  Say "was not saved" only of a text that its own page saw refused or never
+  sent. An error of the server or the gateway is not a refusal, because the
+  save may have gone through. If the person can no longer open the item, say
+  that once with the server's reason, and forget the text.
 
 Save each change once, whichever way out comes first. The open item in Spaces
 does this in `createTypedChange`, `sendPastPage`, and `ItemDrafts`.

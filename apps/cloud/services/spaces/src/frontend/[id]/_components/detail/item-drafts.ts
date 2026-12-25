@@ -11,12 +11,8 @@ const LeftTextSchema = z.object({
 });
 /** A text of an item without an answer from the server that it is saved. */
 export type LeftText = z.infer<typeof LeftTextSchema>;
-const KeptTextSchema = LeftTextSchema.extend({
-  /** When the page sent it or was about to, by the clock of this device; `null` when the server surely does not have it. */
-  sentAt: z.number().nullable(),
-  /** What stood there before `base` while the saves of this page were still on their way. */
-  earlier: z.array(z.string().nullable()),
-});
+/** `sentAt`: when the page sent it or was about to, by the clock of this device; `null` when it was refused or never sent. */
+const KeptTextSchema = LeftTextSchema.extend({ sentAt: z.number().nullable() });
 export type KeptText = z.infer<typeof KeptTextSchema>;
 
 /** Saves of this page that wait for their answer. The component that sent one reports it, also after it closed. */
@@ -31,6 +27,8 @@ const sending = new Set<string>();
 export class ItemDrafts extends Map<string, string> {
   readonly #prefix: string;
   readonly #spaceId: string;
+  /** The keys of the texts whose page was gone before the server's answer, so nobody knows whether they were saved. */
+  readonly unconfirmed = new Set<string>();
 
   constructor(userId: string, spaceId: string) {
     super();
@@ -39,14 +37,13 @@ export class ItemDrafts extends Map<string, string> {
   }
 
   /**
-   * Keeps a text beyond this page; without `sentAt` it is one the server surely does not have. A browser that stores
-   * nothing keeps it for the page only.
+   * Keeps a text beyond this page; without `sentAt` it is as it was, or was never sent. A browser that stores nothing
+   * keeps it for the page only.
    */
-  keep(key: string, { itemId, itemTitle, text, base }: Omit<LeftText, "spaceId">, sentAt: number | null = null): void {
+  keep(key: string, { itemId, itemTitle, text, base }: Omit<LeftText, "spaceId">, sentAt?: number | null): void {
     const last = this.#read(key);
-    const running = last && last.sentAt !== null && last.text !== text;
-    const earlier = running ? [...last.earlier, last.base, last.text] : (last?.earlier ?? []);
-    const kept: KeptText = { spaceId: this.#spaceId, itemId, itemTitle, text, base, sentAt, earlier };
+    const sent = sentAt === undefined ? (last?.text === text ? last.sentAt : null) : sentAt;
+    const kept: KeptText = { spaceId: this.#spaceId, itemId, itemTitle, text, base, sentAt: sent };
     try {
       localStorage.setItem(this.#prefix + key, JSON.stringify(kept));
     } catch {}
@@ -60,19 +57,23 @@ export class ItemDrafts extends Map<string, string> {
     this.delete(`base:${key}`);
   }
 
-  /** Sends a text. It stays kept when the server refuses it, or when no answer reaches this page. */
-  async send<Answer extends { ok: boolean }>(
+  /**
+   * Sends a text. It stays kept when the server refuses it, or when no answer reaches this page. Only a refusal says
+   * that it was not saved: behind an error of the server or the gateway it may have been.
+   */
+  async send<Answer extends { ok: boolean; status: number }>(
     key: string,
     text: Omit<LeftText, "spaceId">,
     request: () => Promise<Answer>,
   ): Promise<Answer> {
     this.keep(key, text, Date.now());
+    this.unconfirmed.delete(key);
     sending.add(key);
     try {
       const answer = await request();
       if (this.#read(key)?.text === text.text) {
         if (answer.ok) this.#remove(key);
-        else this.keep(key, text);
+        else if (answer.status < 500) this.keep(key, text, null);
       }
       return answer;
     } finally {
@@ -83,6 +84,7 @@ export class ItemDrafts extends Map<string, string> {
   /** What was discarded or saved here is not kept either. A text this page does not know stays for `useLeftTexts`. */
   override delete(key: string): boolean {
     if (this.has(key)) this.#remove(key);
+    this.unconfirmed.delete(key);
     return super.delete(key);
   }
 

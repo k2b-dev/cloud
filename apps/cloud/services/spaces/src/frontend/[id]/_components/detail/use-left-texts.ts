@@ -12,19 +12,19 @@ import { useSubtaskWords } from "./use-subtask-words";
 const ON_ITS_WAY_MS = 30_000;
 
 /**
- * Tells the person about a text that a page left and that the server does not have. Nobody read the answer to a save
- * whose page was gone, so this claims only what is certain:
+ * Tells the person about a text that a page left without an answer. Nobody knows what the server did with it, so this
+ * only compares, and never concludes:
  *
- * | The item has | It means |
+ * | The item has | It does |
  * | --- | --- |
- * | the text of the person | saved |
- * | the text from before the change | the save did not arrive, once it had time to |
- * | any other text | nobody knows: refused, or saved and changed since. The newer text stays, without a word |
+ * | the words of the person | forgets the kept text |
+ * | anything else, once the save had its time | tells the person, and still has the text |
+ * | nothing the person can open any more | tells the person once; there is no place left for the text |
  *
- * Only a text that the server surely does not have, because the page saw it refused or never sent it, is told in the
- * last case too. The item gets a text it lacks back as an unsaved one, with its usual notice; a toast leads to an item
- * that is not open. Until the text is saved or discarded, every Space page says so again. Returns the key of the text
- * that came back last, for a field that is already on the screen.
+ * "Was not saved" is said only of a text that its page saw refused or never sent. The item gets the text back over the
+ * one that stands there now, with a notice that names that one; a toast leads to an item that is not open. Until the
+ * text is saved or discarded, every Space page says so again. The words of a subtask wait in the toast. Returns the key
+ * of the text that came back last, for a field that is already on the screen.
  */
 export const useLeftTexts = (drafts: ItemDrafts, openItem: () => string | undefined) => {
   const t = useSpaceMessages();
@@ -39,25 +39,28 @@ export const useLeftTexts = (drafts: ItemDrafts, openItem: () => string | undefi
     if (field === "subtask") return detail.checklist.find((entry) => entry.id === id)?.label;
     return field === "title" ? detail.item.title : detail.item.description;
   };
-  /** `before`: the text from before the change, if it still stands there. */
-  const tell = async (key: string, left: KeptText, before: { text: string | null } | undefined) => {
+  /** `now`: what stands there instead; `undefined` for a subtask that is gone. */
+  const tell = async (key: string, left: KeptText, now: string | null | undefined) => {
     const [field, id] = key.split(":");
     if (field === "subtask" && id && left.text !== null)
-      // Subtasks have no notice that names a newer text, so nothing offers to replace one.
-      return before ? subtasks.tell({ ...left, text: left.text, entryId: id }, t.leftUnconfirmed) : drafts.settled(key, left.text);
-    // The notice compares with the text on the page, and a page from the browser's memory shows an older one.
+      return subtasks.tellLeft({ ...left, text: left.text, entryId: id }, now ?? undefined);
+    // The notice names the text on the page, and a page from the browser's memory shows an older one.
     if (openItem() === left.itemId) await invalidateSpacesData(["detail"], null, left.itemId).catch(() => undefined);
     if (disposed) return;
+    const unconfirmed = left.sentAt !== null;
     // What the person has typed here since is newer; it stays.
     if (!drafts.has(key)) {
-      const base = before ? before.text : left.base;
+      // Another text than the one before a refused change is named as someone else's, by the difference to `base`.
+      const base = unconfirmed ? now : left.base;
       drafts.set(key, left.text ?? "");
-      if (base !== null) drafts.set(`base:${key}`, base);
+      if (typeof base === "string") drafts.set(`base:${key}`, base);
+      if (unconfirmed) drafts.unconfirmed.add(key);
       setRestored(key);
       if (openItem() === left.itemId) return;
     }
-    const reason = before ? t.leftUnconfirmed : field === "title" ? t.titleChanged : t.descriptionChanged;
-    toast(t.textNotSaved({ title: left.itemTitle, message: reason }), {
+    const changed = field === "title" ? t.titleChanged : t.descriptionChanged;
+    const message = now === left.base ? t.leftUnsaved : changed;
+    toast(unconfirmed ? t.textLeft({ title: left.itemTitle, message: t.leftOther }) : t.textNotSaved({ title: left.itemTitle, message }), {
       status: "bad",
       action: { label: t.openItem, href: `/app/spaces/${left.spaceId}?item=${left.itemId}` },
     });
@@ -72,19 +75,17 @@ export const useLeftTexts = (drafts: ItemDrafts, openItem: () => string | undefi
     if (!response || disposed) return;
     if (response.status === 403 || response.status === 404) {
       drafts.settled(key, left.text);
-      if (left.sentAt !== null) return;
+      const say = left.sentAt === null ? t.textNotSaved : t.textLeft;
       const message = await readResponseError(response, t.loadItemFailed);
-      toast(t.textNotSaved({ title: left.itemTitle, message }), { status: "bad" });
+      toast(say({ title: left.itemTitle, message }), { status: "bad", keep: true });
       return;
     }
     if (!response.ok) return;
     const now = savedNow(key, await response.json());
     if (disposed) return;
     if (now === left.text) return drafts.settled(key, left.text);
-    const before = now !== undefined && [left.base, ...left.earlier].includes(now) ? { text: now } : undefined;
-    if (left.sentAt === null) return tell(key, left, before);
-    const rest = left.sentAt + ON_ITS_WAY_MS - asked;
-    if (rest <= 0) return before ? tell(key, left, before) : drafts.settled(key, left.text);
+    const rest = left.sentAt === null ? 0 : left.sentAt + ON_ITS_WAY_MS - asked;
+    if (rest <= 0) return tell(key, left, now);
     const timer = setTimeout(
       () => {
         timers.delete(timer);

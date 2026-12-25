@@ -11,9 +11,10 @@ import { createTypedChange } from "./typed-change";
 type Save = { itemId: string; base: string; next: string };
 /**
  * Why the title is not saved: what to say, the person's own text while it waits in the title's place, and whether the
- * server refused it because someone else changed the title.
+ * server refused it because someone else changed the title. `unconfirmed`: an earlier page left before the answer, so
+ * nobody knows whether it was saved.
  */
-type Problem = { say: string; text?: string; retry?: boolean; refused?: boolean };
+type Problem = { say: string; text?: string; retry?: boolean; refused?: boolean; unconfirmed?: boolean };
 
 /**
  * The name of the open item, changed where it stands: a press on it, or Enter while it has the focus. Enter and leaving
@@ -46,7 +47,9 @@ export default function ItemTitle(props: {
   const baseKey = (itemId: string) => `base:${key(itemId)}`;
   const waiting = (): Problem | undefined => {
     const text = props.drafts.get(key(props.itemId));
-    return text === undefined ? undefined : { say: t.titleNotSaved, text, retry: true };
+    return text === undefined
+      ? undefined
+      : { say: t.titleNotSaved, text, retry: true, unconfirmed: props.drafts.unconfirmed.has(key(props.itemId)) };
   };
   /** The saved name shows at once; the next read of the item takes over. */
   const [shown, setShown] = createSignal(props.value);
@@ -64,6 +67,7 @@ export default function ItemTitle(props: {
     return kept?.retry ? changedMeanwhile(base(), shown(), kept.refused === true) : undefined;
   };
   const say = () => {
+    if (problem()?.unconfirmed) return t.titleLeft({ title: shown() });
     const state = changed();
     return state === "named" ? t.titleChangedMeanwhile({ title: shown() }) : state === "unread" ? t.titleChangedUnread : problem()?.say;
   };
@@ -318,7 +322,7 @@ export default function ItemTitle(props: {
                     : [{ label: t.discard, danger: true, onClick: discard }]
               }
             >
-              <Show when={changed()} fallback={say()}>
+              <Show when={kept().unconfirmed || changed()} fallback={say()}>
                 <span class="it-changed">{say()}</span>
               </Show>
             </Notice>

@@ -56,11 +56,14 @@ function DescriptionField(props: Props) {
   const [error, setError] = createSignal(drafts.has(key) ? t.descriptionNotSaved : undefined);
   /** Whether the server refused the last save because someone else changed the description. */
   const [refused, setRefused] = createSignal(false);
+  /** An earlier page left before the answer, so nobody knows whether the text was saved. */
+  const [unconfirmed, setUnconfirmed] = createSignal(drafts.unconfirmed.has(key));
   /** The text the change started from, or the one the notice named when it was saved over. */
   const [base, setBaseText] = createSignal(drafts.get(baseKey) ?? null);
   const value = () => draft() ?? shown() ?? "";
   const changed = () => changedMeanwhile(base(), shown(), refused());
   const say = () => {
+    if (unconfirmed()) return t.descriptionLeft({ description: shown() ?? "" });
     const state = changed();
     return state === "named"
       ? t.descriptionChangedMeanwhile({ description: shown() ?? "" })
@@ -82,6 +85,7 @@ function DescriptionField(props: Props) {
         if (restored !== key) return;
         setBaseText(drafts.get(baseKey) ?? null);
         setDraft(drafts.get(key));
+        setUnconfirmed(drafts.unconfirmed.has(key));
         setError(t.descriptionNotSaved);
       },
       { defer: true },
@@ -109,6 +113,7 @@ function DescriptionField(props: Props) {
     setDraft(undefined);
     setError(undefined);
     setRefused(false);
+    setUnconfirmed(false);
   };
   const save = props.save;
   const saving = mutation.create<void, DescriptionChange, DescriptionChange>({
@@ -124,6 +129,7 @@ function DescriptionField(props: Props) {
         batch(() => {
           setBase(intent.base);
           setRefused(failure instanceof ChangedMeanwhileError);
+          setUnconfirmed(false);
           setError(failure.message);
         });
       else toast(t.textNotSaved({ title: intent?.itemTitle ?? "", message: failure.message }), { status: "bad", keep: true });
@@ -175,7 +181,7 @@ function DescriptionField(props: Props) {
             },
           ]}
         >
-          <Show when={changed()} fallback={say()}>
+          <Show when={unconfirmed() || changed()} fallback={say()}>
             <span class="it-changed">{say()}</span>
           </Show>
         </Notice>

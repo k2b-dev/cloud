@@ -12,10 +12,13 @@ import { SPACE_NOW, spaceScreenProps } from "./space-screen.fixture";
 // | title, description, subtask | none | every way | takes it | stored once | leaving |
 // | subtask | still running | every way | takes both | the last words are stored | leaving-twice |
 // | title, description | still running | every way | takes it | stored; nobody can type before it ends | leaving-twice |
-// | title, description, subtask | none | link, closed tab | does not get it, or fails | told, waits, Try again | left-texts |
-// | title, description | none | link | refuses it, someone was faster | the newer text stays, no word | left-texts |
-// | title, description, subtask | none | link | takes it, then it changes again | the newer text stays, no word | left-texts |
-// | title | none | reload | takes it late | no word | left-texts |
+// | title, description, subtask | none | link | fails | told, waits, Retry | left-texts |
+// | title, description, subtask | none | every way that ends the page | refuses it, someone was faster | the same | left-texts |
+// | title, description, subtask | none | link | takes it, then it is set back | the same | left-texts |
+// | title, description, subtask | none | reload | takes it, then it changes again | the same | left-texts |
+// | title, description, subtask | none | link | fails, then the item is gone or closed to the person | told once | left-texts |
+// | title | none | reload | takes it late | no word, the item has the text | left-texts |
+// | title | refused while the page was there | link | - | "was not saved" | left-texts |
 
 export const PANE = '[data-k2-part="Pane"][data-detail]';
 const LIST = "/app/spaces/Space1?view=list";
@@ -43,7 +46,7 @@ export const createLeavingBrowser = () => {
     const props = spaceScreenProps(`${ITEM}&description`);
     const detail = props.state.selectedItemDetail!;
     detail.checklist = [{ id: "Chk001", label: "Shelf B, top row", completed: false, createdAt: at, updatedAt: at }];
-    const server = { slow: 300, saves: [] as Record<string, unknown>[], cancelled: 0, refuse: 0 };
+    const server = { slow: 300, saves: [] as Record<string, unknown>[], cancelled: 0, refuse: 0, closed: 0 };
     const stored = (text: Text) => (text === "subtask" ? detail.checklist[0]!.label : detail.item[text]);
     const path = "/api/spaces/Space1/items/Item05";
     const save = async (url: URL, request: Request) => {
@@ -73,7 +76,10 @@ export const createLeavingBrowser = () => {
     const served = screen.serve(async (url, request) => {
       if (url.pathname === OTHER_APP)
         return new Response("<!doctype html><title>Other</title><h1>Other app</h1>", { headers: { "content-type": "text/html" } });
-      if (url.pathname === `${path}/detail`) return Response.json(detail);
+      if (url.pathname === `${path}/detail`)
+        return server.closed
+          ? Response.json({ message: server.closed === 404 ? "Item not found" : "Access denied" }, { status: server.closed })
+          : Response.json(detail);
       if (url.pathname === `${path}/comments/page`) return Response.json(detail.comments);
       if (url.pathname === "/api/spaces/workspace/view")
         return Response.json({ kind: "list", currentView: "list", itemsResult: props.state.itemsResult });

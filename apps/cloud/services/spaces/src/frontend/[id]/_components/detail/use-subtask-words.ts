@@ -23,13 +23,25 @@ export const useSubtaskWords = (drafts: ItemDrafts) => {
     return response.json();
   };
   /** The toast holds the words from here on, and "Try again" sends them. */
-  const tell = (words: SubtaskWords, message: string): void => {
+  const show = (words: SubtaskWords, say: string, retry?: () => unknown): void => {
     drafts.settled(`subtask:${words.entryId}`, words.text);
-    toast(t.subtaskNotSaved({ label: words.text, title: words.itemTitle, message }), {
-      status: "bad",
-      keep: true,
-      retry: () => sendOrTell(words),
-    });
+    toast(say, { status: "bad", keep: true, ...(retry ? { retry: () => void retry() } : {}) });
+  };
+  const tell = (words: SubtaskWords, message: string): void =>
+    show(words, t.subtaskNotSaved({ label: words.text, title: words.itemTitle, message }), () => sendOrTell(words));
+  /**
+   * Words whose page was gone before the answer. `now` stands there instead, or the subtask is gone. The server has no
+   * check for newer words, so "Try again" looks once more and replaces only the ones that the toast named.
+   */
+  const tellLeft = (words: SubtaskWords, now: string | undefined): void => {
+    const again = async () => {
+      const param = { id: words.spaceId, itemId: words.itemId };
+      const read = apiClient[":id"].items[":itemId"].detail.$get({ param, query: {} }, { init: { cache: "no-store" } });
+      const response = await read.catch(() => undefined);
+      const label = response?.ok ? (await response.json()).checklist.find((entry) => entry.id === words.entryId)?.label : now;
+      return label === now || label === words.text ? sendOrTell(words) : tellLeft(words, label);
+    };
+    show(words, t.subtaskLeft({ label: words.text, title: words.itemTitle, now }), now === undefined ? undefined : again);
   };
   const sendOrTell = (words: SubtaskWords) =>
     send(words).then(
@@ -59,5 +71,5 @@ export const useSubtaskWords = (drafts: ItemDrafts) => {
       return page === pagesLeft;
     };
   };
-  return { send, tell, sendOrTell, wait };
+  return { send, tell, tellLeft, sendOrTell, wait };
 };

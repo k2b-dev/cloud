@@ -552,7 +552,16 @@ export const spaceMessages = i18n.define({
       commentPlaceholder: "Comment…",
       commentNotSent: ({ title, message }: { title: string; message: string }) => `Your comment on “${title}” was not sent: ${message}`,
       textNotSaved: ({ title, message }: { title: string; message: string }) => `Your text in “${title}” was not saved: ${message}`,
-      leftUnconfirmed: "The page was closed before the server got the change.",
+      leftUnsaved: "The page was closed before it was saved.",
+      textLeft: ({ title, message }: { title: string; message: string }) =>
+        `You left “${title}” before your text was confirmed: ${message}`,
+      leftOther: "Now it says something else.",
+      titleLeft: ({ title }: { title: string }) =>
+        `You left before this title was confirmed. Now it says “${title}”. Retry replaces it with yours.`,
+      descriptionLeft: ({ description }: { description: string }) =>
+        `You left before this description was confirmed. ${description ? `Now it says “${description}”. Retry replaces it with yours.` : "Now it is empty. Retry puts yours there."}`,
+      subtaskLeft: ({ label, title, now }: { label: string; title: string; now: string | undefined }) =>
+        `You left before the subtask “${label}” in “${title}” was confirmed: ${now === undefined ? "Now it is gone." : `Now it says “${now}”, and Try again replaces it with yours.`}`,
       subtaskNotSaved: ({ label, title, message }: { label: string; title: string; message: string }) =>
         `The subtask “${label}” in “${title}” was not saved: ${message}`,
       postComment: "Post comment",
@@ -1471,7 +1480,15 @@ export const spaceMessages = i18n.define({
       commentPlaceholder: "Kommentieren …",
       commentNotSent: ({ title, message }) => `Dein Kommentar zu „${title}“ wurde nicht gesendet: ${message}`,
       textNotSaved: ({ title, message }) => `Dein Text in „${title}“ wurde nicht gespeichert: ${message}`,
-      leftUnconfirmed: "Die Seite wurde geschlossen, bevor der Server die Änderung bekam.",
+      leftUnsaved: "Die Seite wurde vor dem Speichern geschlossen.",
+      textLeft: ({ title, message }) => `Du hast „${title}“ verlassen, bevor dein Text bestätigt war: ${message}`,
+      leftOther: "Dort steht jetzt etwas anderes.",
+      titleLeft: ({ title }) =>
+        `Du bist gegangen, bevor dieser Titel bestätigt war. Jetzt steht dort „${title}“. Erneut versuchen ersetzt ihn durch deinen.`,
+      descriptionLeft: ({ description }) =>
+        `Du bist gegangen, bevor diese Beschreibung bestätigt war. ${description ? `Jetzt steht dort „${description}“. Erneut versuchen ersetzt sie durch deine.` : "Jetzt ist sie leer. Erneut versuchen setzt deine ein."}`,
+      subtaskLeft: ({ label, title, now }) =>
+        `Du bist gegangen, bevor die Teilaufgabe „${label}“ in „${title}“ bestätigt war: ${now === undefined ? "Jetzt gibt es sie nicht mehr." : `Jetzt steht dort „${now}“, und Erneut versuchen ersetzt sie durch deine.`}`,
       subtaskNotSaved: ({ label, title, message }) => `Die Teilaufgabe „${label}“ in „${title}“ wurde nicht gespeichert: ${message}`,
       postComment: "Kommentar veröffentlichen",
       loadingComments: "Kommentare werden geladen",
