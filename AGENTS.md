@@ -41,9 +41,9 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
   workflows, and the scripts that decide what is checked, tested, and released; sign-in,
   accounts, sessions, and identity, including the sign-in pages of Core, the vault of Cloud
   Login, the credential of an application process, and child invocations; permissions and
-  approvals, including the files of an application that decide access; what the gateway
-  trusts in requests; secrets and service accounts, including those of Code projects;
-  migrations of stored data. Of the repository checks in `scripts/checks/`, only those that
+  approvals, including the files of an application that decide access; the whole gateway;
+  secrets and service accounts, including those of Code projects; migrations of stored
+  data. Of the repository checks in `scripts/checks/`, only those that
   guard CI (`ci-*`) are critical. Screens, texts, and commands for access are not, because
   the server decides, unless they lie in a folder that the list names as a whole, such as
   the access dialogs in `packages/cloud/src/access/`. If no path matches such a change, say
