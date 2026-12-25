@@ -132,20 +132,24 @@ export const SelectSearch = (props: {
     afterwards = undefined;
     if (run) setTimeout(run);
   };
-  const release = () => {
-    pressed?.abort();
-    pressed = undefined;
-    resume();
-  };
+  // The field stays until the press's `click` is over: a dialog takes a pressed element that left the page for a press
+  // beside itself. A mouse's `click` comes with `pointerup`, a finger's later, so the timer after it outlasts both. A
+  // press that sends none ends with that timer (a finger that rested or moved a little), or at once with `pointercancel`
+  // (a scroll, a drag), a menu or another window.
   const hold = (event: PointerEvent) => {
-    // only the main button's press ends in a `click`
-    if (event.button !== 0) return;
     pressed?.abort();
-    pressed = new AbortController();
-    // A press ends with the button or the finger, also outside the field; with a scroll or a drag (`pointercancel`); or
-    // under a menu or another window, which may keep its end to themselves. The window's own `blur` alone: not captured.
-    for (const type of ["pointerup", "pointercancel", "contextmenu", "blur"])
-      window.addEventListener(type, release, { capture: type !== "blur", signal: pressed.signal });
+    const press = new AbortController();
+    pressed = press;
+    const end = () => {
+      if (pressed !== press) return;
+      press.abort();
+      pressed = undefined;
+      resume();
+    };
+    const lifted = (last: Event) => setTimeout(end, last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0);
+    // the window's own `blur` alone: not captured
+    for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "blur"])
+      window.addEventListener(type, lifted, { capture: type !== "blur", signal: press.signal });
   };
   onCleanup(() => {
     gone = true;
@@ -230,19 +234,20 @@ export const SelectSearch = (props: {
       // the text of the composition reaches the input after this event
       resume();
     };
-    box.addEventListener("focusin", enter);
-    box.addEventListener("keydown", press);
-    box.addEventListener("focusout", leave);
-    box.addEventListener("compositionstart", start);
-    box.addEventListener("compositionend", stop);
-    box.addEventListener("pointerdown", hold);
+    // on the window, so the press is known before anything else hears of it; only the main button's ends in a `click`
+    const down = (event: PointerEvent) => {
+      if (event.button === 0 && event.target instanceof Node && box.contains(event.target)) hold(event);
+    };
+    const wired = new AbortController();
+    const { signal } = wired;
+    box.addEventListener("focusin", enter, { signal });
+    box.addEventListener("keydown", press, { signal });
+    box.addEventListener("focusout", leave, { signal });
+    box.addEventListener("compositionstart", start, { signal });
+    box.addEventListener("compositionend", stop, { signal });
+    window.addEventListener("pointerdown", down, { capture: true, signal });
     onCleanup(() => {
-      box.removeEventListener("focusin", enter);
-      box.removeEventListener("keydown", press);
-      box.removeEventListener("focusout", leave);
-      box.removeEventListener("compositionstart", start);
-      box.removeEventListener("compositionend", stop);
-      box.removeEventListener("pointerdown", hold);
+      wired.abort();
       pressed?.abort();
     });
   };
