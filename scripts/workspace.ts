@@ -27,11 +27,11 @@ export const siteRoots = ["apps/cloud/pwas", "apps/notes", "apps/tools"];
  * Private workspaces that nobody releases yet: no image, no npm package and no part of a Cloud release, so a change
  * needs no entry in `.changeset/`. A workspace leaves this list with the pull request that releases it.
  */
-export const unreleasedWorkspaces = ["apps/tools"];
+export const unreleasedWorkspaces = ["apps/tools", "packages/luma"];
 
 const servicesDir = "apps/cloud/services/";
 const librariesDir = "packages/";
-const libraryIds = new Set(["cloud", "editor", "ssr", "stdlib", "ui"]);
+const libraryIds = new Set(["cloud", "editor", "luma", "ssr", "stdlib", "ui"]);
 /** Workspaces of `packageRoots` whose folder does not end in their id. */
 const toolDirs: Record<string, string> = { "cloud-cli": "apps/cloud/cli", speedtest: "apps/speedtest" };
 

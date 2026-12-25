@@ -1,0 +1,174 @@
+import { LumaError } from "./error";
+import { type Matrix, outputSize, pictureMatrix, type Size } from "./geometry";
+import { type EditState, type Mark, type Redaction, readState } from "./state";
+import { toneOf } from "./tone";
+
+/** A photo to draw, with its full size. `image` may have fewer pixels, as the one for the preview does. */
+export type Source = Size & {
+  image: HTMLCanvasElement | ImageBitmap;
+  /** The photo at its place, before colors and marks. The preview keeps the last one, because most edits leave it alone. */
+  placed?: { key: string; pixels?: ImageData };
+};
+export type Target = {
+  canvas: HTMLCanvasElement;
+  /** Long edge in pixels. The picture never gets larger than the pixels that `image` has of the visible part. */
+  maxEdge?: number;
+  /** Fills what is transparent, for a format without transparency. */
+  background?: string;
+};
+
+export const releaseCanvas = (canvas: HTMLCanvasElement): void => {
+  canvas.width = canvas.height = 0;
+};
+
+/**
+ * A canvas of this size in the memory of the page, where reading pixels is fast. A browser that has too little memory
+ * often hands over a canvas that ignores all drawing, so this draws the last pixel and reads it back.
+ */
+export const canvasContext = (canvas: HTMLCanvasElement, { width, height }: Size): CanvasRenderingContext2D => {
+  // Setting the size also resets whatever the canvas and its context had before.
+  canvas.width = width;
+  canvas.height = height;
+  const context = canvas.getContext("2d", { willReadFrequently: true });
+  if (!context) throw new LumaError("too-large");
+  context.fillRect(width - 1, height - 1, 1, 1);
+  if (context.getImageData(width - 1, height - 1, 1, 1).data[3] !== 255) throw new LumaError("too-large");
+  context.clearRect(0, 0, width, height);
+  context.imageSmoothingQuality = "high";
+  return context;
+};
+
+const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size) => {
+  const points = mark.points.map(({ x, y }) => ({ x: x * photo.width, y: y * photo.height }));
+  const [first] = points;
+  const last = points.at(-1);
+  if (!first || !last) return;
+  const width = (mark.width * Math.max(photo.width, photo.height)) / 1000;
+  context.globalAlpha = mark.tool === "highlighter" ? 0.35 : 1;
+  context.lineCap = context.lineJoin = "round";
+  context.lineWidth = width;
+  // The canvas ignores a color that it does not know and would keep the one of the mark before.
+  context.strokeStyle = context.fillStyle = "#000000";
+  context.strokeStyle = context.fillStyle = mark.color;
+  context.beginPath();
+  switch (mark.tool) {
+    case "text":
+      context.font = `${width}px sans-serif`;
+      context.textBaseline = "top";
+      context.fillText(mark.text, first.x, first.y);
+      return;
+    case "rect":
+      context.strokeRect(first.x, first.y, last.x - first.x, last.y - first.y);
+      return;
+    case "ellipse":
+      context.ellipse(
+        (first.x + last.x) / 2,
+        (first.y + last.y) / 2,
+        Math.abs(last.x - first.x) / 2,
+        Math.abs(last.y - first.y) / 2,
+        0,
+        0,
+        Math.PI * 2,
+      );
+      break;
+    case "arrow": {
+      const angle = Math.atan2(last.y - first.y, last.x - first.x);
+      context.moveTo(first.x, first.y);
+      context.lineTo(last.x, last.y);
+      for (const side of [-1, 1]) {
+        context.moveTo(last.x, last.y);
+        context.lineTo(
+          last.x - arrowHead * width * Math.cos(angle + (side * Math.PI) / 6),
+          last.y - arrowHead * width * Math.sin(angle + (side * Math.PI) / 6),
+        );
+      }
+      break;
+    }
+    default:
+      context.moveTo(first.x, first.y);
+      for (const { x, y } of points.slice(1)) context.lineTo(x, y);
+      // A single tap has no line, but its round end makes a dot.
+      if (points.length === 1) context.lineTo(first.x, first.y);
+  }
+  context.stroke();
+};
+/** Length of an arrow's head in line widths. */
+export const arrowHead = 4;
+
+/**
+ * Covers an area so that no pixel shows any of it. A slanted or fractional edge would leave its pixels half covered, and
+ * making a photo smaller mixes neighboring pixels. So the cover reaches a thousandth of the picture further, which is the
+ * same place in the preview and in the saved file, and at least two pixels of the picture and of the photo.
+ */
+const cover = (context: CanvasRenderingContext2D, { points: [from, to] }: Redaction, photo: Size, matrix: Matrix, picture: Size) => {
+  const pixels = Math.max(2, Math.max(picture.width, picture.height) / 1000);
+  const reachX = Math.max(2, pixels / Math.hypot(matrix.a, matrix.b));
+  const reachY = Math.max(2, pixels / Math.hypot(matrix.c, matrix.d));
+  context.fillRect(
+    Math.min(from.x, to.x) * photo.width - reachX,
+    Math.min(from.y, to.y) * photo.height - reachY,
+    Math.abs(to.x - from.x) * photo.width + 2 * reachX,
+    Math.abs(to.y - from.y) * photo.height + 2 * reachY,
+  );
+};
+
+/** Rows for about two million pixels: a few hundredths of a second. */
+const rowsAtOnce = (width: number) => Math.max(1, Math.floor(2_000_000 / width));
+
+/**
+ * The one place that turns a photo and a state into a picture, for the preview, for undo and for the saved file. Always in
+ * this order: the photo at its place, its colors, marks, redactions, background. Only the size differs, so whatever has a
+ * size of its own (grain, vignette, line widths) is measured in shares of the picture or of the photo.
+ *
+ * It pauses after each part of the work. The preview runs through at once; saving lets the page answer in between. The
+ * photo is not needed any more after the first pause.
+ */
+export function* render(source: Source, input: EditState, target: Target): Generator<void, void> {
+  const { canvas, maxEdge = Infinity, background } = target;
+  const state = readState(input);
+  const whole = outputSize(source, state);
+  const share = Math.max(source.image.width, source.image.height) / Math.max(source.width, source.height);
+  const size = outputSize(source, state, Math.min(maxEdge, Math.max(1, Math.max(whole.width, whole.height) * share)));
+  const { width, height } = size;
+  const matrix = pictureMatrix(source, state, size);
+  const context = canvasContext(canvas, size);
+
+  const { crop, rotation, straighten, flipX, flipY } = state;
+  const key = JSON.stringify({ width, height, crop, rotation, straighten, flipX, flipY });
+  const kept = source.placed?.key === key ? source.placed.pixels : undefined;
+  if (!kept) {
+    context.setTransform(matrix);
+    context.drawImage(source.image, 0, 0, source.width, source.height);
+    context.resetTransform();
+    if (source.placed) source.placed = { key, pixels: context.getImageData(0, 0, width, height) };
+  }
+  yield;
+
+  const tone = toneOf(state, size);
+  if (tone) {
+    const most = rowsAtOnce(width);
+    for (let top = 0; top < height; top += most) {
+      const rows = Math.min(most, height - top);
+      const pixels = kept
+        ? new ImageData(kept.data.slice(top * width * 4, (top + rows) * width * 4), width)
+        : context.getImageData(0, top, width, rows);
+      tone(pixels.data, top);
+      context.putImageData(pixels, 0, top);
+      yield;
+    }
+  } else if (kept) context.putImageData(kept, 0, 0);
+
+  context.setTransform(matrix);
+  for (const mark of state.marks) if (!mark.hidden) drawMark(context, mark, source);
+  context.globalAlpha = 1;
+  context.fillStyle = "#000000";
+  for (const redaction of state.redactions) cover(context, redaction, source, matrix, size);
+  context.resetTransform();
+
+  if (background) {
+    context.globalCompositeOperation = "destination-over";
+    context.fillStyle = background;
+    context.fillRect(0, 0, width, height);
+    context.globalCompositeOperation = "source-over";
+  }
+}
