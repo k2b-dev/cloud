@@ -1,7 +1,9 @@
 # syntax=ghcr.io/k2b-dev/mirror/docker/dockerfile:1.7-labs@sha256:b99fecfe00268a8b556fad7d9c37ee25d716ae08a5d7320e6d51c4dd83246894
 # Per-app production image.
 #
-#   docker build --build-arg APP_ID=<id> \
+# Run from the top folder of the repository, which is the build context:
+#
+#   docker build -f apps/cloud/Dockerfile --build-arg APP_ID=<id> \
 #     --build-arg CLOUD_VERSION=<semver> --build-arg CLOUD_RELEASE=<tag> -t cloud-<id> .
 #
 # `deps` and `deps-dev` are independent of APP_ID and of application sources,

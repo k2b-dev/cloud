@@ -28,7 +28,7 @@ import { productPackage, type ReleaseUnit, releaseUnits, unreleasedWorkspaces, w
 const notShipped = [
   /^(?:\.changeset|\.github|fixtures|scripts|tests)\//,
   /^apps\/cloud\/docs\/(?:docs\/en\/contributing|evals)\//,
-  /^(?:biome\.json|factory\.json|\.gitignore|Dockerfile\.dev|compose\.(?:dev|scale-test|sync-test|test-s3)\.yml|[^/]+\.md)$/,
+  /^(?:biome\.json|factory\.json|\.gitignore|apps\/cloud\/(?:Dockerfile|compose)\.dev(?:\.yml)?|[^/]+\.md)$/,
   /(?:^|\/)(?:AGENTS|CHANGELOG|CLAUDE)\.md$/,
   /(?:^|\/)(?:test|tests|bench|evals|fixture|fixtures|__snapshots__)\//,
   /\.(?:test|spec|bench|(?:[\w-]+-)?(?:fixture|harness|suite))\.[jt]sx?$/,

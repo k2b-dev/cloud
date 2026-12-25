@@ -1,4 +1,5 @@
 # Disposable test overlay for scripts/scale-acceptance.ts, not part of any deployment.
+# It follows compose.prod.yml, so paths count from apps/cloud/deploy.
 networks:
   traefik:
     external: false
@@ -39,7 +40,7 @@ services:
   nats:
     image: ghcr.io/k2b-dev/mirror/nats:2.14.3-alpine@sha256:c11af972c99ae542de8925e6a7d9c533aa1eb039660420d2074beed6089b3bf0
     command: ["--config", "/etc/nats.conf", "-m", "8222"]
-    volumes: ["./.github/nats-ci.conf:/etc/nats.conf:ro"]
+    volumes: ["../../../.github/nats-ci.conf:/etc/nats.conf:ro"]
     networks:
       cloud-internal:
         aliases: [nats-1, nats-2, nats-3]
@@ -59,7 +60,7 @@ services:
   sinks:
     image: ghcr.io/k2b-dev/mirror/oven/bun:1.4.4-alpine@sha256:4cf82f5686b196504fe119db3fcd9185b191f82ece82c40680e597228ec6070a
     command: ["bun", "/fixtures/scale-sinks.ts"]
-    volumes: ["./scripts/fixtures:/fixtures:ro"]
+    volumes: ["../../../scripts/fixtures:/fixtures:ro"]
     networks: [cloud-internal]
     ports: ["127.0.0.1::8025"]
     expose: ["2525"]

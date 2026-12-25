@@ -95,7 +95,7 @@
     "check": "bun scripts/check.ts",
     "format": "biome format --write .",
     "test": "bun --no-env-file scripts/run-tests.ts",
-    "release:preflight": "bun scripts/prod-upgrade-preflight.ts"
+    "release:preflight": "bun --no-env-file scripts/prod-upgrade-preflight.ts"
   },
   "devDependencies": {
     "@k2b/nessi": "5.0.0",
