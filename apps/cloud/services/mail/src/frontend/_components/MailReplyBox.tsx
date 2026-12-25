@@ -89,7 +89,7 @@ type Mount =
       /** The caret the text had in the large window it came back from. */
       selection?: DraftTextSelection;
     }
-  | { key: number; kind: "seed"; seed: MailDraftSeed; parts: ComposerParts; autofocus: boolean };
+  | { key: number; kind: "seed"; seed: MailDraftSeed; parts: ComposerParts; autofocus: boolean; restored: boolean };
 
 /** Work the box hands to the next mounted draft once it takes input. */
 type PendingAction = { kind: "append" | "quote"; text: string } | { kind: "sendAt"; at: string } | { kind: "focus" };
@@ -366,7 +366,14 @@ export default function MailReplyBox(props: {
         setMailMode(target.intent);
         setDraftId(null);
         setConsolidated(0);
-        setMount({ key: ++mountKey, kind: "seed", seed, parts, autofocus: Boolean(options.autofocus) });
+        setMount({
+          key: ++mountKey,
+          kind: "seed",
+          seed,
+          parts,
+          autofocus: Boolean(options.autofocus),
+          restored: Boolean(buffered.trim()),
+        });
       });
       // Text typed while an earlier send held the place comes back into the fresh seed, also after navigation.
       if (buffered.trim()) setPending({ kind: "append", text: buffered });
@@ -1052,6 +1059,7 @@ export default function MailReplyBox(props: {
       suspended: () => mode() === "note",
       holdCreate: hold,
       autofocus: current.autofocus,
+      restored: current.kind === "seed" && current.restored,
       materialized: (draft) => {
         // The buffered text is in the draft now. This also runs when the draft is created on the way out.
         storeText("pending", "");

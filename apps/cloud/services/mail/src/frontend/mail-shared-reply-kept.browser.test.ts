@@ -40,10 +40,10 @@ const until = async (read: () => Promise<string | undefined> | string | undefine
 const stored = (room: Room, expected: string) => until(() => room.content()?.body, expected);
 const shown = (page: Page, expected: string) => until(() => written(page).catch(() => undefined), expected);
 
-const openFirst = async () => {
+const openFirst = async (mode: "lock" | "shared" = "shared") => {
   let room: Room | undefined;
   const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, undefined, async (page) => {
-    room = await answerDraftRoom(page, { mode: "shared" });
+    room = await answerDraftRoom(page, { mode });
   });
   if (!room) throw new Error("The draft's API was not set up");
   return { page, room };
@@ -129,8 +129,8 @@ for (const people of ["one person", "two people"] as const)
     }, 60_000);
 
 /** Types a reply and leaves its conversation while the first save still runs. */
-const leaveDuringFirstSave = async () => {
-  const { page, room } = await openFirst();
+const leaveDuringFirstSave = async (mode?: "lock" | "shared") => {
+  const { page, room } = await openFirst(mode);
   const first = room.hold("POST /draft-seeds/materialize");
   await startReply(page);
   await textOf(page).click();
@@ -199,3 +199,32 @@ test("a shared reply comes back with its text when the page reloads before the f
     await page.close();
   }
 }, 60_000);
+
+for (const mode of ["shared", "lock"] as const)
+  test(`a kept reply that is deleted before it could be saved stays deleted when its conversation is loaded again (${mode})`, async () => {
+    const { page, room, first, text } = await leaveDuringFirstSave(mode);
+    try {
+      room.fail("POST /draft-seeds/materialize", Number.POSITIVE_INFINITY);
+      await openAgain(page);
+      first.release();
+      await textOf(page).waitFor();
+      await shown(page, text);
+      await textOf(page).click();
+      await page.keyboard.press("ControlOrMeta+A");
+      await page.keyboard.press("Delete");
+      await shown(page, "");
+      await openAnother(page);
+      room.fail("POST /draft-seeds/materialize", 0);
+      await openAgain(page);
+      await startReply(page);
+      await textOf(page).click();
+      // The next reply holds only what is typed now, on the page and on the server.
+      await page.keyboard.type("Neu");
+      await stored(room, "Neu");
+      await shown(page, "Neu");
+      expect(errorsOf.get(page)).toEqual([]);
+    } finally {
+      first.release();
+      await page.close();
+    }
+  }, 60_000);

@@ -178,6 +178,8 @@ export type MailReplyBoxHost = {
   holdCreate: Accessor<boolean>;
   /** Puts the caret into the text once it takes input, because the person asked for this box. */
   autofocus: boolean;
+  /** The box gives this seed the text it kept for the conversation, so its copy follows every change until a draft has it. */
+  restored: boolean;
   /** A draft that started as a local seed now exists on the server. */
   materialized: (draft: MailDraft) => void;
   /** The box closes before the server has the draft of its seed: `saved` resolves with that draft, null if it failed. */
@@ -191,7 +193,7 @@ export type MailReplyBoxHost = {
     draftId: string,
     large?: { draft: MailDraft; uploads: UnfinishedDraftUpload[]; selection: DraftTextSelection | undefined },
   ) => void;
-  /** The text typed while `holdCreate` is true, for the box to keep per conversation. */
+  /** The text typed while `holdCreate` or `restored` is true and no draft has it, for the box to keep per conversation. */
   buffer: (text: string) => void;
   /** Another presentation of the open draft (the Mail v2), with the box's mode menu; without it the box draws v1. */
   frame?: MailReplyFrame & { mode: MailReplyFrameParts["mode"] };
@@ -2578,11 +2580,12 @@ export default function MailComposer(props: {
       // Another send holds the place, or a colleague's reply draft took it: the text has no draft of its own.
       const holdActive = () => !draft() && (box.holdCreate() || Boolean(draftSession.occupiedReplyDraftId()));
       // While the place is not free, the box keeps what is typed for this conversation, also across navigation.
+      // A seed that started with a kept text changes that copy too: a text deleted here must not come back later.
       // Only this seed's own typing writes the buffer, so mounting a fresh seed never wipes what an earlier one kept.
       let bufferedHere = false;
       createEffect(() => {
         const text = body();
-        if (!holdActive()) return;
+        if (!holdActive() && (draft() || !box.restored)) return;
         if (changedHere()) bufferedHere = true;
         if (bufferedHere) box.buffer(changedHere() ? text : "");
       });
