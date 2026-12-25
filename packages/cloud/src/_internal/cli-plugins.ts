@@ -238,7 +238,7 @@ export const createCliPluginRoutes = (appId: string, cli: AppCliModules, builtRo
       log.error("CLI plugin unavailable", {
         appId,
         name: c.req.param("name"),
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return c.json({ code: "UNAVAILABLE", message: "CLI plugin is unavailable" }, 503);
     }

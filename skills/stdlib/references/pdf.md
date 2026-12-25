@@ -105,6 +105,7 @@ peer). There is no partial result.
 | `maxBytes` for all files of a call, with the picture | 100 MiB |
 | `maxPages` for all files of a call | 5000 |
 | Unpacked structure of one file | 128 MiB, fixed |
+| Texts and values that the result gets from one file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.6 s with
 53 MB or 240,000 objects. Run larger files in a worker. `terminate()` also cancels a step that blocks.

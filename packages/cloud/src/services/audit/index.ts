@@ -236,7 +236,7 @@ const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sq
   } catch (error) {
     log.error("Audit write failed", {
       actions: params.map((entry) => entry.action),
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     throw error;
   }
@@ -288,7 +288,7 @@ const recordResultAfterSideEffect = async <R extends AuditableResult>(params: {
     log.error("Post-side-effect audit write failed", {
       action: params.action,
       outcome: params.result.ok ? "allowed" : outcomeForError(params.result.error),
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
   return params.result;

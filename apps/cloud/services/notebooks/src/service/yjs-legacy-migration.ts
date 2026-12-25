@@ -185,7 +185,7 @@ export const migrateLegacyYjsTopics = async (
       log.warn("Legacy Yjs topic migration failed; retrying with backoff", {
         topic: entry.id,
         failures,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
     await config.heartbeat?.();

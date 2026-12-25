@@ -114,6 +114,6 @@ const announceImport = async (bookId: string): Promise<void> => {
   try {
     await sql.begin((tx) => publishContactChange(tx, { type: "contacts.imported", bookId }));
   } catch (error) {
-    log.warn("Failed to write the Contacts import update", { bookId, error: error instanceof Error ? error.message : String(error) });
+    log.warn("Failed to write the Contacts import update", { bookId, error });
   }
 };

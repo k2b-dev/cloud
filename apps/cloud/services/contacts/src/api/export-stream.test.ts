@@ -36,7 +36,7 @@ test("a mid-stream page failure rejects the response body", async () => {
   const stream = exportBody(pages, () => "first page\r\n", options, logError);
   await expect(new Response(stream).text()).rejects.toBe(failure);
   expect(logError).toHaveBeenCalledTimes(1);
-  expect(logError).toHaveBeenCalledWith("Contacts export failed", { bookId: options.bookId, format: "csv", error: failure.message });
+  expect(logError).toHaveBeenCalledWith("Contacts export failed", { bookId: options.bookId, format: "csv", error: failure });
 });
 
 test("over HTTP, a failed page resets the connection instead of ending a truncated body cleanly", async () => {

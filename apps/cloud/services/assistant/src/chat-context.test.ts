@@ -18,7 +18,7 @@ test("a chat whose viewer may not manage alarms has none, without a warning", as
 test("any other failure leaves the alarms out and is logged, so the context still loads", async () => {
   const { warnings, warn } = recorder();
   expect(await loadChatWakeups("cHt234", () => Promise.reject(new Error("connection terminated")), warn)).toBeUndefined();
-  expect(warnings.map((warning) => warning.metadata)).toEqual([{ chatId: "cHt234", error: "connection terminated" }]);
+  expect(warnings.map((warning) => warning.metadata)).toEqual([{ chatId: "cHt234", error: new Error("connection terminated") }]);
 });
 
 test("the chat's alarms pass through unchanged", async () => {

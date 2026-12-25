@@ -1,7 +1,7 @@
 import { type Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeTaskTracker, logger, stopRuntimeJobs, toPgTextArray } from "@k2b/cloud/services";
+import { createRuntimeTaskTracker, errorText, logger, stopRuntimeJobs, toPgTextArray } from "@k2b/cloud/services";
 import { type Lock, RetentionGapError, type Worker } from "@k2b/sync";
 import { Splitter, Streamer } from "@zone-eu/mailsplit";
 import { type AddressObject, type AttachmentStream, type Headers, MailParser, type MessageText } from "mailparser";
@@ -1815,11 +1815,9 @@ const startExportJob = async (): Promise<void> => {
       onError: async ({ context, error }) => {
         if (context.attempt >= PROJECTION_MAX_ATTEMPTS) {
           await markProjectionFailure(context.input.snapshotId, "needs_attention", error);
-          log.error("Draft projection exhausted retries", { snapshotId: context.input.snapshotId, error: error.message });
+          log.error("Draft projection exhausted retries", { snapshotId: context.input.snapshotId, error });
         }
-        return context.attempt >= PROJECTION_MAX_ATTEMPTS
-          ? { action: "dead_letter", reason: error instanceof Error ? error.message : String(error) }
-          : { action: "retry" };
+        return context.attempt >= PROJECTION_MAX_ATTEMPTS ? { action: "dead_letter", reason: errorText(error) } : { action: "retry" };
       },
     },
     async (ctx) => {
@@ -1853,11 +1851,9 @@ const startImportJob = async (): Promise<void> => {
       onError: async ({ context, error }) => {
         if (context.attempt >= PROJECTION_MAX_ATTEMPTS) {
           await markProjectionFailure(context.input.snapshotId, "needs_attention", error);
-          log.error("Draft projection exhausted retries", { snapshotId: context.input.snapshotId, error: error.message });
+          log.error("Draft projection exhausted retries", { snapshotId: context.input.snapshotId, error });
         }
-        return context.attempt >= PROJECTION_MAX_ATTEMPTS
-          ? { action: "dead_letter", reason: error instanceof Error ? error.message : String(error) }
-          : { action: "retry" };
+        return context.attempt >= PROJECTION_MAX_ATTEMPTS ? { action: "dead_letter", reason: errorText(error) } : { action: "retry" };
       },
     },
     async (ctx) => {

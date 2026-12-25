@@ -150,7 +150,7 @@ export const reconcile = async (run: { signal: AbortSignal; heartbeat: () => unk
         result.failed++;
         log.error("Chat membership reconciliation failed", {
           conversationId: entry.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
       await run.heartbeat();

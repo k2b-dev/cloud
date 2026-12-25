@@ -29,7 +29,7 @@ export const loadPendingApprovals = async <T extends AuthContext>(c: Context<T>,
   const capabilities = needsPolicy
     ? await listCapabilities().catch((error: unknown) => {
         logger("approvals").warn("Approval capability registry unavailable", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         return [];
       })

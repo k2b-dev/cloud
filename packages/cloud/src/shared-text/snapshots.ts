@@ -1,6 +1,7 @@
 import { isRetryableTransportError, type Job, type JobConfig, type Mutex, RetentionGapError, type Topic, type Worker } from "@k2b/sync";
 import * as Y from "yjs";
 import { logger } from "../services/logging";
+import { errorText } from "../services/logging/database-error";
 import type { SharedTextAdmission } from "./admission";
 import { SharedTextBoundaryError } from "./boundary";
 import { validateChanges } from "./changes";
@@ -386,7 +387,7 @@ const createSnapshots = <Input>(
         onError: async ({ error, context }) => {
           output.error("Snapshot job failed; missing or malformed history requires attention", {
             docId: input.decode(context.input).docId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
             attempt: context.attempt,
           });
           if (error instanceof RetentionGapError)
@@ -397,7 +398,7 @@ const createSnapshots = <Input>(
           if (error instanceof MalformedSharedTextEventError)
             return {
               action: "dead_letter",
-              reason: `Retained event cannot be applied; valid updates and pending dependencies were recovered: ${error.message}`,
+              reason: `Retained event cannot be applied; valid updates and pending dependencies were recovered: ${errorText(error)}`,
             };
           return { action: "retry" };
         },
@@ -512,7 +513,7 @@ const createSnapshots = <Input>(
         config.signal?.throwIfAborted();
         output.warn("Could not read shared text snapshot backlog history", {
           docId: candidate.docId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         report.oldest = {
           docId: candidate.docId,

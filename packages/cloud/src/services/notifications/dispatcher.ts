@@ -1,11 +1,14 @@
 import { z } from "zod";
 import { sql } from "../../runtime/clients";
 import { accountLockedSql } from "../account-lock";
+import { logger } from "../logging";
+import { databaseFailure } from "../logging/database-error";
 import { publishMailSettled } from "../outgoing-mail/dispatcher";
 import { decryptSecret } from "../secrets";
 import { getNotificationChannel } from "./channels";
 import { quietStateForEvent } from "./quiet";
 
+const log = logger("notifications:delivery");
 const MAX_DELIVERY_ATTEMPTS = 5;
 const BASE_RETRY_MS = 2_000;
 const MAX_RETRY_MS = 5 * 60_000;
@@ -199,6 +202,9 @@ export const processNotificationDelivery = async (
     return { status: "delivered", activatedIds };
   } catch (error) {
     const message = error instanceof Error ? error.message : "Notification delivery failed";
+    const failure = databaseFailure(error);
+    if (failure)
+      log.error("Notification delivery failed in the database", { deliveryId: delivery.id, channel: delivery.channel, ...failure });
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "provider_error";
     const outgoingMailId =
       error && typeof error === "object" && "outgoingMailId" in error ? (z.uuid().safeParse(error.outgoingMailId).data ?? null) : null;

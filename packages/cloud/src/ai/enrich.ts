@@ -147,7 +147,7 @@ export const enrichDirtyAiConversations = async (input: {
     resolved = await (input.deps?.resolveModel ?? resolveAiBackgroundModel)({ class: "fast" });
   } catch (error) {
     log.info("Enrichment skipped: no background model available", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return summary;
   }
@@ -259,15 +259,19 @@ export const enrichDirtyAiConversations = async (input: {
           // Stays dirty; the failure marker backs it off so one poison chat
           // cannot burn a model call every single slot.
           summary.failed += 1;
-          const message = error instanceof Error ? error.message : String(error);
           await store.markEnrichmentFailed({ conversationId: conversation.id }).catch(() => undefined);
           await store
-            .recordEnrichmentRun({ conversationId: conversation.id, status: "failed", trigger, error: message })
+            .recordEnrichmentRun({
+              conversationId: conversation.id,
+              status: "failed",
+              trigger,
+              error: error instanceof Error ? error.message : String(error),
+            })
             .catch(() => undefined);
           log.warn("Conversation enrichment failed", {
             conversationId: conversation.id,
             failCount: conversation.enrichFailCount + 1,
-            error: message,
+            error,
           });
         }
         await input.heartbeat?.();

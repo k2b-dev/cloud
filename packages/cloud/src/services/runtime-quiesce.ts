@@ -631,7 +631,7 @@ export const quiesceWorker = async (
  * private state keep working in later Sync versions. The result is a plain object, not a Proxy: its functions are own
  * writable members, so callers and tests can replace or spy on them (`spyOn` cannot see through a Proxy).
  */
-const overriding = <T extends object>(target: T, members: Partial<T>): T => {
+export const overriding = <T extends object>(target: T, members: Partial<T>): T => {
   // The members of the original are forwarded by name below; `object` keeps them untyped there.
   const original: object = target;
   const result = { ...members } as T;

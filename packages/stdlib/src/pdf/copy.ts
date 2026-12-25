@@ -60,7 +60,7 @@ export const allPages = perSource((source: Source, pages: readonly SourcePage[])
 /** Named places of a file, from both the old and the new kind of list. */
 const namedPlaces = perSource((source: Source) => {
   const places = new Map<string, PDFObject>();
-  for (const [key, value] of source.dict(source.catalog.get(name("Dests")))?.entries() ?? []) places.set(plainName(key), value);
+  for (const [key, value] of source.dict(source.catalog.get(name("Dests")))?.entries() ?? []) places.set(key.decodeText(), value);
   const names = source.dict(source.catalog.get(name("Names")));
   for (const [key, value] of source.tree(names?.get(name("Dests")), "Names")) {
     const text = source.text(key);
@@ -77,14 +77,12 @@ export const altered = (source: PDFDict, changes: readonly [PDFName, PDFObject |
     else out.delete(key);
   return out;
 };
-/** A name as the characters that its bytes stand for. */
-const plainName = (key: PDFName) => key.decodeText();
 /** The view that a link or name stands for. */
 const resolve = (source: Source, value: PDFObject) => {
   let found = source.get(value);
   const named = isText(found) || found instanceof PDFName;
   if (isText(found)) found = source.get(namedPlaces(source).get(source.text(found) ?? ""));
-  else if (found instanceof PDFName) found = source.get(namedPlaces(source).get(plainName(found)));
+  else if (found instanceof PDFName) found = source.get(namedPlaces(source).get(source.word(found) ?? ""));
   if (found instanceof PDFDict) found = source.get(found.get(D));
   return { found, named };
 };
@@ -124,8 +122,6 @@ export class Copier {
   lostLinks = 0;
   /** Entries and actions of this file that act on the other files as well. */
   readonly widened = new Set<string>();
-  /** The start of relative links. */
-  private base?: string;
   /** Dictionaries that hold nothing but actions. */
   private readonly events = new Set<PDFObject>();
   private readonly copies = new Map<PDFRef, PDFRef>();
@@ -260,8 +256,7 @@ export class Copier {
   }
   /** Finds what acts on the pages of the other files as well. */
   private checkReach(source: PDFDict) {
-    const kind = this.source.get(source.get(S));
-    const does = source.has(JS) ? "JavaScript" : kind instanceof PDFName ? kind.decodeText() : "";
+    const does = source.has(JS) ? "JavaScript" : (this.source.word(source.get(S)) ?? "");
     const inside = does === "Named" && NEXT_TO.has(this.source.get(source.get(N)));
     // With this mark, a button sends the whole document and not only the fields.
     const sends = does === "SubmitForm" && ((this.source.number(source.get(FLAGS)) ?? 0) & 256) !== 0;
@@ -314,13 +309,12 @@ export class Copier {
   /** The address that a relative link opens. The result has no start for such links, because files differ in it. */
   private withBase(source: PDFDict): PDFDict {
     if (!this.shared || this.source.get(source.get(S)) !== URI) return source;
-    const read = (value: PDFObject | undefined) => new TextDecoder().decode(this.source.bytes(value) ?? new Uint8Array());
     const start = this.source.dict(this.source.catalog.get(URI))?.get(name("Base"));
     if (!start) return source;
-    this.base ??= read(start);
-    const [base, link] = [this.base, read(source.get(URI))];
+    const link = this.source.address(source.get(URI));
     // Viewers open an address such as "www.example.com" without the start.
     if (!link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
+    const base = this.source.address(start) ?? "";
     if (!link.includes("\ufffd") && URL.canParse(link, base))
       return altered(source, [[URI, PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, base).href))]]);
     this.lostEntries.add("URI");
@@ -379,7 +373,7 @@ export class Copier {
     const kind = source.get(action.get(S));
     const type = source.get(action.get(TYPE));
     if (!(kind instanceof PDFName) || (type && type !== name("Action")) || NO_ACTION.some((key) => action.has(key))) return NOTHING;
-    const decision = ACTIONS.get(kind.decodeText()) ?? (certain || type ? "gone" : "each");
+    const decision = ACTIONS.get(source.word(kind) ?? "") ?? (certain || type ? "gone" : "each");
     // Two files can have movies of the same title.
     const byTitle = kind === name("Movie") && !action.has(name("Annotation"));
     if ((this.shared && (decision === "gone" || byTitle)) || (this.appended && decision === "first")) return EVERYTHING;

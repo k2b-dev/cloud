@@ -654,6 +654,16 @@ describe("limits, page numbers and cancelling", () => {
         // Many links with a text of a usual length are fine.
         expect((await pdf.append([other, make(5000, "a".repeat(100))])).ok).toBe(true);
       });
+    test("keys of attached files", async () => {
+      const keys = (count: number, text: string) => {
+        const draft = new Draft("keys");
+        draft.page();
+        const [key, found] = [draft.pdf.add(`(${text})`), draft.file("a.txt", "a")];
+        return draft.build(`/Names << /EmbeddedFiles << /Names [${`${key} 0 R ${found} 0 R `.repeat(count)}] >> >>`, { compressed: true });
+      };
+      expect(refused(await pdf.append([file("form"), keys(1000, long)]))).toMatchObject({ code: "TOO_LARGE", document: 1 });
+      expect((await pdf.append([file("form"), keys(1000, "a.txt")])).ok).toBe(true);
+    });
     test("a page label for each page", async () => {
       const labels = (text: string) => {
         const draft = new Draft("labels");
@@ -664,6 +674,41 @@ describe("limits, page numbers and cancelling", () => {
       expect(refused(await pdf.reorderPages(labels(long), order))).toMatchObject({ code: "TOO_LARGE", document: 0 });
       expect((await pdf.reorderPages(labels("Appendix "), order)).ok).toBe(true);
     });
+  });
+  // The library took 40 seconds in one block for such a file, because it read the text again for each place.
+  describe("small files that use one long text in many places without writing it again", () => {
+    const COUNT = 2000;
+    const link = (entry: string) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${entry} >>`;
+    const links = (entry: (long: number) => string, long: string, catalog = "") => {
+      const draft = new Draft("long");
+      const number = draft.pdf.add(long);
+      draft.page({ annotations: Array.from({ length: COUNT }, () => link(entry(number))) });
+      return draft.build(catalog, { compressed: true });
+    };
+    const cases: Record<string, (text: string) => Uint8Array> = {
+      "the start of links that begin at the root": (text) =>
+        links(() => "/A << /S /URI /URI (/page) >>", "null", `/URI << /Base (https://example.com/${text}/) >>`),
+      "the name of a place": (text) => links((long) => `/A << /S /GoTo /D ${long} 0 R >>`, `/${text}`),
+      "the kind of an action": (text) => links((long) => `/Other << /S ${long} 0 R >>`, `/${text}`),
+      "the text in front of page numbers": (text) => {
+        const draft = new Draft("long");
+        const long = [0, 1].map(() => draft.pdf.add(`(${text})`));
+        const labels = Array.from({ length: COUNT }, (_, page) => {
+          draft.page();
+          return `${page} << /S /D /St ${page + 1} /P ${long[page % 2]} 0 R >>`;
+        });
+        return draft.build(`/PageLabels << /Nums [${labels.join(" ")}] >>`, { compressed: true });
+      },
+    };
+    for (const [kind, make] of Object.entries(cases))
+      test(kind, async () => {
+        const bytes = make("a".repeat(250_000));
+        expect(bytes.length).toBeLessThan(400_000);
+        const start = performance.now();
+        expect(refused(await pdf.append([file("form"), bytes]))).toMatchObject({ code: "TOO_LARGE", document: 1 });
+        expect(performance.now() - start).toBeLessThan(5000);
+        expect((await pdf.append([file("form"), make("a".repeat(100))])).ok).toBe(true);
+      });
   });
   for (const { name, bytes } of repeating())
     test(name, async () => {

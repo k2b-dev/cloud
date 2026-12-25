@@ -221,7 +221,7 @@ const deliverResetLink = async (params: ResetRequest, notificationSender: AuthNo
   } catch (error) {
     log.error("Password reset notification could not be accepted", {
       uid: target.uid,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };

@@ -49,14 +49,12 @@ export const createMailLifecycle = (mailNotifications: MailNotifications): AppLi
             if (await retireMailRuleBroker(signal)) {
               const cleanup = retiredRuleCleanup;
               retiredRuleCleanup = undefined;
-              void cleanup
-                ?.stop()
-                .catch((error) => logger("mail:retired-rules").error("Could not stop retired Mail cleanup", { error: String(error) }));
+              void cleanup?.stop().catch((error) => logger("mail:retired-rules").error("Could not stop retired Mail cleanup", { error }));
             }
           },
           onError: (error) =>
             logger("mail:retired-rules").error("Retired Mail work cleanup failed; retrying", {
-              error: error instanceof Error ? error.message : String(error),
+              error,
             }),
         });
         await finishReplyDraftRetirements();

@@ -86,7 +86,7 @@ export async function sweepV2Files(context: SweepContext, now = new Date(), slot
           log.warn("Grids attachment cleanup failed; the next scheduled pass tries this base again", {
             baseId: entry.id,
             code: error instanceof GridsDbError ? error.code : "unavailable",
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
         after = entry.id;

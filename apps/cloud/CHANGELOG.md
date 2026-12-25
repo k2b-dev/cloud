@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.100.0
+
+### Minor Changes
+
+- cf3d033: **Breaking:** The files for running Cloud with Docker Compose are now in `apps/cloud/deploy`. If you run Cloud from a checkout of the repository, move `.env`, `secrets/` and your own Compose files to that folder, and set `COMPOSE_PROJECT_NAME` in this `.env` to the name that `docker compose ls --all` shows. Do this before the start: under another name, Compose starts a second, empty installation. If you run your own copy of the files, copy `compose.prod.yml` and `seccomp.json` from the new folder and place them next to each other. `bun run release:preflight --project-only --compose apps/cloud/deploy/compose.prod.yml` checks the name first; name every Compose file that you start with a `--compose` of its own. All steps and the way back are in [Move to the new deployment folder](https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#move-to-the-new-deployment-folder).
+
+### Patch Changes
+
+- c121692: In a long list, the line under a row with chips or other words below it now stands under them. Before, it ran through the row. A small preview of a picture with transparent parts no longer shows the placeholder symbol through them. In the last row of such a list the symbol no longer sits a little lower than in the other rows.
+- b1f3dd4: Mail: forwarding a message and checking a sender address no longer block each other when all database connections of Mail are in use. Before, each of these actions waited for one more connection that only the others could release. In the browser they failed after five seconds, and a check that ran in the background got stuck. An installation with two database connections could reach this with two people.
+- 8a985de: In the head of a record, the emphasized amount now stays on one line, also on a phone. The words after it are as small as after other facts, and move below the amount if the two do not fit side by side.
+- 58b355c: A mailbox always keeps at least one administrator with an active account. Before, you could remove or lower the last one when the only other administrator was an expired or locked person, a disabled service account, or a group without an active member. Mail now refuses that and says what to do, in English and German. API keys bound to the mailbox no longer count as administrators. Existing mailboxes are not changed.
+- c641351: In Mail, when assigning a conversation to yourself, marking it done or open, or showing a selection later works and only the refresh after it fails, the message now says that the view was not refreshed. It no longer says that the action failed. In the events of a mailbox, a filter is shown as set as soon as you choose it, and a second filter chosen while the feed still loads keeps the first one.
+- 1ab7ee5: The speed test no longer lets a figure such as 3900 Mbit/s run into the next column, or squeezes the hint beside the terminal into a narrow strip. Narrower windows now show the figures in two columns and the hint on its own line.
+- ab91a73: Mail: when you leave a conversation during the first save of a new reply and come back before that save ends, Mail waits for it and shows the reply. Before, the reply box stayed closed, as if you had never written it.
+  
+  Mail: when a shared draft is saved, the log now says where each change of its text came from: typing, undo, the page, a sync after a reconnect, or the server. A change that emptied the text stands out. The log holds lengths only, never the text. For applications, `createSharedTextProvider` has the new option `updateSource`.
+- 9d7c99d: Many slow requests at the same moment no longer pause the gateway. Before, when about 250 requests to an app with several replicas all took longer than 1.5 seconds, requests to every other app could wait for up to half a second too.
+- 939321c: The speed test shows its hints in full. On a phone the address of the measurement server has a line of its own. After a
+  test limit, the reason goes away once the wait is over.
+- Updated dependencies [c121692]
+- Updated dependencies [8a985de]
+- Updated dependencies [ab91a73]
+  - @k2b/ui@0.81.1
+  - @k2b/cloud@0.90.3
+  - @k2b/editor@0.22.7
+
 ## 0.99.2
 
 ### Patch Changes

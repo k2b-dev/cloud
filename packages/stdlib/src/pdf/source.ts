@@ -460,6 +460,8 @@ export class Source {
   private readonly trees = new Map<PDFDict, readonly [key: PDFObject, value: PDFObject][]>();
   /** Objects that belong to the frame of the document, with their kind. Older states of the file count as well. */
   readonly frame = new Map<PDFRef, PDFName>();
+  private readonly texts = new Map<PDFObject, string>();
+  private readonly addresses = new Map<PDFObject, string>();
   private steps = 0;
   private growth = 0;
   /** Bytes of the file and of what it unpacked to so far. */
@@ -880,19 +882,25 @@ export class Source {
     return found.asArray();
   }
   text(value: PDFObject | undefined): string | undefined {
-    const found = this.letters(value);
-    return found && textOf(found);
-  }
-  /** The text as it stands in the file, for those that are no text for people. */
-  bytes(value: PDFObject | undefined): Uint8Array | undefined {
-    return this.letters(value)?.asBytes();
-  }
-  private letters(value: PDFObject | undefined) {
     const found = this.get(value);
-    if (!isText(found)) return undefined;
-    // Many entries can refer to one long text.
-    this.spend(found.asString().length >> 3);
-    return found;
+    return isText(found) ? this.once(this.texts, found, textOf) : undefined;
+  }
+  /** A name as the characters that its bytes stand for. */
+  word(value: PDFObject | undefined): string | undefined {
+    const found = this.get(value);
+    return found instanceof PDFName ? this.once(this.texts, found, (word) => word.decodeText()) : undefined;
+  }
+  /** The address of a link, which is no text for people. */
+  address(value: PDFObject | undefined): string | undefined {
+    const found = this.get(value);
+    return isText(found) ? this.once(this.addresses, found, (text) => new TextDecoder().decode(text.asBytes())) : undefined;
+  }
+  /** Decoding is slow, and thousands of entries can refer to one long text. So each text is decoded once, and each use counts. */
+  private once<T extends PDFName | PDFString | PDFHexString>(known: Map<PDFObject, string>, value: T, decode: (value: T) => string) {
+    this.spend(value.asString().length >> 3);
+    const text = known.get(value) ?? decode(value);
+    known.set(value, text);
+    return text;
   }
   number(value: PDFObject | undefined): number | undefined {
     const found = this.get(value);

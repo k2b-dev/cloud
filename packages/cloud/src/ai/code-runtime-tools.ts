@@ -101,7 +101,7 @@ export const runManagedCodeTool =
         } catch (error) {
           if (context.signal.aborted || !(error instanceof DOMException && error.name === "TimeoutError")) throw error;
           if (Date.now() < giveUpAt) continue;
-          log.warn("Code call gave up on identity issuance", { tool: name, error: error.message });
+          log.warn("Code call gave up on identity issuance", { tool: name, error });
           throw new Error(t.identityTimeout, { cause: error });
         }
       }
