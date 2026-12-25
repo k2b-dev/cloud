@@ -169,7 +169,7 @@ export default function EncryptionTool(props: { site: Site }) {
               </Section>
             </Show>
             <Show when={tab() === "asymmetric"}>
-              <Section icon="lock-share" title={t().keyPair} measure>
+              <Section title={t().keyPair} measure>
                 <Field
                   hint={`${t().exampleLabel} ${t().exampleAlice} ${t().exampleKeyPair} ${t().exampleEncrypt} ${t().exampleDecrypt} ${t().exampleNobody}`}
                 >

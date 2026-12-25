@@ -520,7 +520,7 @@ const inUse: Record<string, (page: Page) => Promise<void>> = {
     await page.locator('[data-k2-part="Facts"]').waitFor();
   },
   hash: async (page) => {
-    await page.getByPlaceholder("Text zum Hashen...").fill("Grüße aus der Werkstatt 🌱");
+    await page.getByPlaceholder("Text für die Prüfsumme...").fill("Grüße aus der Werkstatt 🌱");
     await page.getByText("Nicht kryptografisch").waitFor();
   },
 };
@@ -644,7 +644,7 @@ test("no address, password or text of a tool is in an address, a request, stored
     await noTrace();
 
     await open(page, "/de/hash/");
-    await page.getByPlaceholder("Text zum Hashen...").fill("summe-5401");
+    await page.getByPlaceholder("Text für die Prüfsumme...").fill("summe-5401");
     await page.getByText("Nicht kryptografisch").waitFor();
     values.push((await facts())[0]!);
     await noTrace();
@@ -773,7 +773,7 @@ test("without https a tool says what the browser does not do there", async () =>
       await alive(page);
       await page.getByText(words).waitFor();
     }
-    await page.getByPlaceholder("Text zum Hashen...").fill("abc");
+    await page.getByPlaceholder("Text für die Prüfsumme...").fill("abc");
     await page.getByText("1a47e90b").waitFor();
     // no clipboard either: the copy button at a value says so
     await page.getByRole("button", { name: "Kopieren: FNV-1a" }).click();
