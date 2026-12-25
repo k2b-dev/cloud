@@ -1,7 +1,8 @@
 /* PORT (MOCKUP-PORT STANDARD): the speed test on UI v2, ported from the approved mockup cloud-dev/u2-tools-mockup v1,
    screen speedtest: tools.css `.stline .split .col.w340 .meas .gauge .figs .colhead .term .part2 .kv`. Values map to
    @k2b/ui v2 tokens where one exists; the rest keep the mockup's number. Scope: `.spd`, inside the pane's Canvas. The
-   mockup has 1440 and 390; below 600 px of pane the two columns stand one under the other. */
+   mockup has 1440 and 390; from 1040 px of pane down the figures stand in two columns and the terminal's hint on a
+   line of its own, and from 620 px down the two columns stand one under the other. */
 
 .spd {
   container: spd / inline-size;
@@ -331,8 +332,32 @@
   margin-left: -8px;
 }
 
-/* ── the phone (mockup container 600 px): one column, the measurement with its start first ── */
-@container spd (max-width: 600px) {
+/* ── a narrow pane: two columns of figures, the terminal's hint on a line of its own ── */
+/* A figure of four digits with its unit is 96 px wide, so four columns hold it only from a pane of about 890 px. The
+   layout changes above that, at 1040 px. A host drops its side bar below a window of 1024 px, and its pane then grows
+   from under 800 to over 1000 px: with a lower limit, narrowing the window would change the layout there and back. */
+@container spd (max-width: 1040px) {
+  .spd-figs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .spd-figs > div:nth-child(odd) {
+    border-left: 0;
+  }
+  .spd-figs > div:nth-child(n + 3) {
+    border-top: 1px solid var(--k2-line-subtle);
+  }
+  .spd-block h3:has(.spd-end) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .spd-block h3:has(.spd-end) em {
+    flex-basis: 100%;
+  }
+}
+
+/* ── the phone (the mockup's 390): one column, the measurement with its start first ──
+   Up to 620 px: beside the 340 px side, a narrower pane leaves half of the rest too little for a figure of four digits. */
+@container spd (max-width: 620px) {
   /* the page scrolls as one, with the same fade at its end */
   .spd-in {
     overflow-y: auto;
@@ -377,17 +402,10 @@
     padding-inline: 16px;
   }
   .spd-figs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
     border-top: 1px solid var(--k2-line);
   }
   .spd-figs > div {
     padding: 14px 16px 16px;
-  }
-  .spd-figs > div:nth-child(odd) {
-    border-left: 0;
-  }
-  .spd-figs > div:nth-child(n + 3) {
-    border-top: 1px solid var(--k2-line-subtle);
   }
   .spd-block h3 {
     flex-wrap: wrap;
