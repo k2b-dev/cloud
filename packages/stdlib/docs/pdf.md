@@ -76,7 +76,7 @@ for each of these pages, even if only one of them draws it.
 
 `notices` is data for your program. Your application writes the texts for people. Each
 notice has a `code` and `document`, the position of the file in the call, counted from 0.
-An empty list means that nothing in the table below was lost.
+An empty list means that nothing in the table below happened.
 
 | `code` | Further values | Meaning |
 |---|---|---|
@@ -92,20 +92,40 @@ An empty list means that nothing in the table below was lost.
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
 | `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. |
+| `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
 
 ### What each file brings
 
-When you append, the first file keeps its title, settings, scripts and tags. Pages, form
-fields with their values, attached files, bookmarks, links, layers and page labels come
-from all files.
+A PDF has many settings that count for the whole document. When you append, only one file
+can bring them. This table says what happens to each part:
+
+| Part | In the result | Notice |
+|---|---|---|
+| Pages, comments, links, form fields with their values, attached files, bookmarks, layers and page labels | From all files | |
+| Links that name only the end of an address, when the file says how it starts (`URI`) | They get the full address, so they open the same page as before. | `document_entry_removed` if there is no full address |
+| Buttons that reset or send all form fields | They only act on the fields of their own file. | `document_entry_shared` with `ResetForm` or `SubmitForm` if the button sends the whole document, names the fields that it leaves out, or finds no field of its own file |
+| Title, author, tags, articles, the first look of the window, and data that only programs read | From the first file. They do nothing to the pages of the other files. | `metadata_removed`, `tags_removed` or `document_entry_removed` for the other files |
+| Language (`Lang`) | From the first file. Programs may read the other pages aloud in the wrong language. | `document_entry_shared` |
+| The mark that the document has tags (`MarkInfo`) | From the first file. Screen readers may skip the pages of the other files. | `document_entry_shared` |
+| Colors for printing (`OutputIntents`) | From the first file. Colors on the other pages may look different. | `document_entry_shared` |
+| Settings for printing and the direction of reading (`ViewerPreferences`) | From the first file, for example the number of copies or the pages to print | `document_entry_shared` |
+| Scripts and actions that run when the document opens, closes, is saved or printed (`OpenAction`, `AA`, `Names.JavaScript`) | Those of the first file run for the whole document. Those of the other files are gone. | `document_entry_shared` |
+| A list of files that viewers show in place of the pages (`Collection`) | From the first file. People first see this list and not the other pages. | `document_entry_shared` |
+| A statement about what the document does not have (`Legal`) | From the first file. Nobody checked whether it is true for the other files. | `document_entry_shared` |
+| Which uses, such as viewing or design, switch layers on and off (`OCProperties.D.Intent`) | From the first file with layers. Layers of the other files may show or hide something else. | `document_entry_shared` |
+| Second description of the form (XFA), rights of a signed file (`Perms`), and settings that the PDF standard does not know | Gone, also from the first file | `xfa_removed` or `document_entry_removed` |
+
+`document_entry_shared` names the file that the setting comes from. If another file has a
+different setting of this kind, that one is gone and `document_entry_removed` says so. If all
+files say the same, there is no notice.
 
 - Form fields keep the alignment, the font and the text color that the form of their own file
   gives them. LibreOffice, WeasyPrint and LaTeX write forms that tell viewers to draw all
   fields anew. The result only says so if one of their fields has no stored look. If files
   differ in this, the notice `form_look_changed` names each file whose fields may look
-  different.
+  different. Text comments also keep the font that the form of their file gives them.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - Comments go with their page.
 
@@ -239,9 +259,13 @@ functions must give the same bytes as in Bun.
 One test makes long lists of eight kinds in two sizes. The time may only grow with the
 size, and an `AbortSignal` must stop the work in between.
 
-Small forms that differ in alignment, text style, fonts and `NeedAppearances` are appended in
-every pair. Each field must keep what the form of its own file gives it. Only the notice
+Small forms and text comments that differ in alignment, text style, fonts and `NeedAppearances`
+are appended in every pair. Each must keep what the form of its own file gives it. Only the notice
 `form_look_changed` allows a page to look different.
+
+A table in the code says for each setting of a document what happens to it. A test appends a
+file with this setting to a plain one, in both orders, and compares the setting and the
+notices with the table. A setting without such a test fails.
 
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand, and appends the file. An action that lost its target must be

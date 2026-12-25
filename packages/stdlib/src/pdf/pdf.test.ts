@@ -96,6 +96,7 @@ describe("forms with different values for all their fields", async () => {
         rest,
         font: String(font && fonts?.lookupMaybe(PDFName.of(font), PDFDict)?.lookup(PDFName.of("BaseFont"))),
         redraws: String(form?.lookup(PDFName.of("NeedAppearances"))) === "true",
+        note: !field.has(PDFName.of("FT")),
       };
     });
   };
@@ -113,7 +114,11 @@ describe("forms with different values for all their fields", async () => {
           const { redraws, ...before } = [one, two][document]!.style;
           expect({ change: change.name, document, ...after }).toEqual({ change: change.name, document, ...before, redraws: after.redraws });
           const said = notices.some((notice) => notice.code === "form_look_changed" && notice.document === document);
-          expect({ change: change.name, document, said }).toEqual({ change: change.name, document, said: after.redraws !== redraws });
+          expect({ change: change.name, document, said }).toEqual({
+            change: change.name,
+            document,
+            said: !after.note && after.redraws !== redraws,
+          });
         }
       }
     });

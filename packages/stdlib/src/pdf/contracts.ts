@@ -71,6 +71,10 @@ export type PdfNotice = { document: number } & (
       code: "document_entry_removed";
       entry: string;
     }
+  | /**
+   * This setting or action of the file, named as in the PDF standard, now also counts for the pages of the other files.
+   * Examples are `Lang`, `OutputIntents` and `ResetForm`.
+   */ { code: "document_entry_shared"; entry: string }
   | /** The first file claims a standard such as `PDF/A-3B`. Nobody checked whether the result still meets it. */ {
       code: "standard_unverified";
       standard: string;

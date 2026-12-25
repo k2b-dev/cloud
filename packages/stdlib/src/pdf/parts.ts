@@ -13,6 +13,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { PdfFieldInfo, PdfNotice } from "./contracts";
 import { allPages, altered, type Copier, headOf, pageOf } from "./copy";
+import { decisionOf } from "./entries";
 import { pageOfTag } from "./files";
 import { isText, name, type Pace, perSource, type Source, type SourcePage, textOf } from "./source";
 
@@ -101,8 +102,8 @@ const annotationsOf = (source: Source, pages: readonly SourcePage[]) =>
 
 /** A field or a level above fields. `kids` are the fields below it. `whole`: it lists nothing else there. */
 type Node = { value: PDFObject; dict: PDFDict; field: Field; kids: readonly PDFObject[]; whole: boolean };
-/** `listed` are the fields that the form lists, `loose` those that only pages show. */
-type Fields = { nodes: readonly Node[]; listed: readonly PDFObject[]; loose: readonly PDFObject[] };
+/** `listed` are the fields that the form lists, with all their `names`, and `loose` those that only pages show. */
+type Fields = { nodes: readonly Node[]; listed: readonly PDFObject[]; names: readonly string[]; loose: readonly PDFObject[] };
 const NO_FIELD: Field = { name: "", kind: "other", signed: false };
 /** All fields with their full names. What lies below a field comes before it. */
 const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Fields> => {
@@ -157,9 +158,10 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
   const levels = await levelsOf(source, inForm, pace);
   const listed: PDFObject[] = [];
   for (const value of inForm) if ((tops.has(value) || !tops.has(levels.get(value) ?? value)) && (await walk(value))) listed.push(value);
+  const names = nodes.flatMap(({ field }) => field.name || []);
   const loose: PDFObject[] = [];
   for (const value of new Set(annotations.flatMap((value) => places.get(value) ?? []))) if (await walk(value)) loose.push(value);
-  return { nodes, listed, loose };
+  return { nodes, listed, names, loose };
 };
 
 export const listFields = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Field[]> =>
@@ -214,8 +216,13 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
     const fontList = new Map(
       (source.dict(resources?.get(name("Font")))?.entries() ?? []).map(([key, font]) => [fontName(key), source.dict(font)]),
     );
+    // Comments with text and marks for blackening name a font of the form as well.
+    const inFields = new Set(all.nodes.map((node) => node.dict));
+    const notes = annotationsOf(source, copier.all)
+      .flatMap((value) => source.dict(value) ?? [])
+      .filter((dict) => dict.has(DA) && !inFields.has(dict));
     // A name that the list lacks must not find a font of another file.
-    for (const dict of [from, ...all.nodes.map((node) => node.dict)]) {
+    for (const dict of [from, ...inFields, ...notes]) {
       if (pace.due) await pace.pause();
       eachFont(styleOf(source, dict.get(DA)), (font) => {
         if (!fontList.has(font)) fontList.set(font, undefined);
@@ -237,6 +244,10 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
       if (!isText(text)) return undefined;
       return fonts.size > 0 ? PDFString.of(eachFont(styleOf(source, text), (font) => fonts.get(font))) : text;
     };
+    for (const dict of fonts.size > 0 ? notes : []) {
+      if (pace.due) await pace.pause();
+      copier.replaced.set(dict, altered(dict, [[DA, restyle(dict.get(DA))]]));
+    }
     /** Lists of fonts with the names of the result. Many fields can share one. */
     const ownLists = new Map<PDFDict, PDFDict>();
     if (all.nodes.length > 0)
@@ -300,6 +311,7 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
       if (changes.length > 0) copier.replaced.set(dict, altered(copier.replaced.get(dict) ?? dict, changes));
     }
     copier.fieldNames = renamed;
+    copier.ownFields = all.names;
     if (!listed) continue;
     for (const value of all.listed) fields.push(copier.copy(value));
     for (const value of source.array(from.get(name("CO")))) {
@@ -308,11 +320,7 @@ export const writeForms = async (copiers: readonly Copier[], out: PDFContext, no
       if (copy !== PDFNull) order.push(copy);
     }
     if (((source.number(from.get(name("SigFlags"))) ?? 0) & 1) === 1) signed = true;
-    if (from.has(name("XFA"))) notify({ code: "xfa_removed", document });
-    form ??= copier.dictionary(
-      from,
-      new Set([...["Fields", "CO", "XFA", "SigFlags", "DR"].map(name), ...(several ? [DA, Q, NEED_APPEARANCES] : [])]),
-    );
+    form ??= several ? PDFDict.withContext(out) : copier.dictionary(from, new Set(["Fields", "CO", "XFA", "SigFlags", "DR"].map(name)));
     if (resources) {
       let target = form.get(name("DR"));
       if (!(target instanceof PDFDict)) {
@@ -520,7 +528,10 @@ export const writeNames = async (
   for (const [document, copier] of copiers.entries()) {
     const { source } = copier;
     const from = namesOf(source);
-    if (from && document === 0) names = copier.dictionary(from, new Set(["Dests", "EmbeddedFiles"].map(name)));
+    if (from && document === 0) {
+      const skipped = from.keys().filter((key) => ["each", "gone"].includes(decisionOf(`Names.${key.decodeText()}`, copiers.length > 1)));
+      names = copier.dictionary(from, new Set(skipped));
+    }
     for (const { key, value } of copier.attached) {
       if (pace.due) await pace.pause();
       const copy = copier.copy(value);
@@ -573,6 +584,8 @@ export const writeLayers = async (
     dict.set(name(key), created);
     return created;
   };
+  /** The first file with layers, and the uses for which it switches layers on and off. */
+  let base: { copier: Copier; intent: string } | undefined;
   for (const [document, copier] of copiers.entries()) {
     const { source } = copier;
     const from = source.dict(source.catalog.get(name("OCProperties")));
@@ -581,6 +594,9 @@ export const writeLayers = async (
     if (!settings || !(source.get(from.get(OCGS)) instanceof PDFArray)) throw source.damaged("The list of layers is damaged.");
     const all = source.array(from.get(OCGS));
     const own = (key: string) => source.array(settings.get(name(key)));
+    const intent = String(source.get(settings.get(name("Intent"))) ?? "/View");
+    base ??= { copier, intent };
+    if (intent !== base.intent) base.copier.widened.add("OCProperties.D.Intent");
     if (!result) {
       result = copier.dictionary(from, new Set([OCGS, D]));
       result.set(OCGS, copier.list(all, true));

@@ -46,13 +46,15 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 `signature_invalidated`, `form_field_renamed`, `form_look_changed`, `attachments_removed`,
 `xfa_removed`, `bookmarks_removed`, `links_removed`, `destinations_removed`, `tags_removed`,
 `reading_order_unchanged`, `metadata_removed`, `document_entry_removed`,
-`standard_unverified` and `multiple_invoices`.
+`document_entry_shared`, `standard_unverified` and `multiple_invoices`.
 
 With `form_look_changed` a viewer may show less of the fields of that file, so ask the person
 to look at the result. The values are kept.
 
 The first file of `append` keeps its title, settings, scripts and tags. Fields, attached
 files, bookmarks, links, layers and page labels come from all files.
+`document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
+`OutputIntents` or `ResetForm`, that now also counts for the pages of the other files.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
 usual reason is an article or a tag of an appended file. A page that another program took

@@ -18,7 +18,7 @@ type PageOptions = {
 const COLORS = ["0.8 0.1 0.1", "0.1 0.5 0.1", "0.1 0.2 0.8", "0.7 0.4 0", "0.5 0 0.5"];
 
 /** A document under construction: catalog 1, page tree 2, font 3. */
-class Draft {
+export class Draft {
   readonly pdf = new RawPdf();
   readonly catalog = this.pdf.reserve();
   readonly tree = this.pdf.reserve();
@@ -648,17 +648,18 @@ const oneField = (title: string, field: string, value: string, { above = "", lis
 };
 /** Small forms that differ in what a form says for all its fields. Every pair of them is appended in both orders. */
 export const formDefaults = (): Sample[] => {
-  type Options = { form?: string; field?: string; font?: string; key?: string; look?: boolean; listed?: boolean };
-  const one = (title: string, { form = "", field = "", font = "Helvetica", key = "", look = true, listed = true }: Options) => {
+  type Options = { form?: string; field?: string; font?: string; key?: string; look?: boolean; listed?: boolean; note?: string };
+  const one = (title: string, { form = "", field = "", font = "Helvetica", key = "", look = true, listed = true, note }: Options) => {
     const draft = new Draft(title);
     const { pdf } = draft;
     const own = pdf.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`);
+    const kind = note ? `/Subtype /${note} /Contents (${title})` : `/Subtype /Widget /FT /Tx /T (${title}) /V (${title})`;
     const text = pdf.add(
-      `<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 100 240 118] /FT /Tx /T (${title}) /V (${title}) ${field} ${look ? `/AP << /N ${draft.look(title, 220, 18, "Helv", own)} 0 R >>` : ""} >>`,
+      `<< /Type /Annot ${kind} /F 4 /Rect [20 100 240 118] ${field} ${look && !note ? `/AP << /N ${draft.look(title, 220, 18, "Helv", own)} 0 R >>` : ""} >>`,
     );
     draft.page({ annotations: [`${text} 0 R`] });
     const fonts = key && `/DR << /Font << /${key} ${own} 0 R >> >>`;
-    return { name: title, bytes: draft.build(listed ? `/AcroForm << /Fields [${text} 0 R] ${fonts} ${form} >>` : "") };
+    return { name: title, bytes: draft.build(listed ? `/AcroForm << /Fields [${note ? "" : `${text} 0 R`}] ${fonts} ${form} >>` : "") };
   };
   const style = "/DA (/Arial#2CBold 10 Tf 0 g)";
   return [
@@ -671,6 +672,11 @@ export const formDefaults = (): Sample[] => {
     one("drawn anew without a look", { form: `${style} /Q 2 /NeedAppearances true`, key: "Arial#2CBold", look: false }),
     one("not listed", { listed: false }),
     one("not listed, with a font", { field: style, listed: false }),
+    // Comments without a stored look take their font from the form as well.
+    one("note", { note: "FreeText", field: style, key: "Arial#2CBold", font: "Courier-Oblique" }),
+    one("note with a font that is missing", { note: "FreeText", field: style }),
+    one("note without a form", { note: "FreeText", field: style, listed: false }),
+    one("mark for blackening", { note: "Redact", field: style, key: "Arial#2CBold", font: "Times-Italic" }),
   ];
 };
 /** A damaged form: the field on page 2 names the font of all pages as the level above it. */
@@ -684,6 +690,17 @@ const fontAbove = () => {
   draft.page({ annotations: [`${field} 0 R`] });
   draft.page();
   return draft.build(`/AcroForm << /Fields [${field} 0 R] /DR << /Font << /F1 ${draft.font} 0 R >> >> >>`);
+};
+/** Links without the start of their address, which the catalog gives them. */
+const relativeLinks = () => {
+  const draft = new Draft("relative links");
+  const links = ["page.html", "../up?a=1#b", "www.example.org", "https://example.org/full"].map((target, index) =>
+    draft.pdf.add(
+      `<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 ${300 - index * 20} 140 ${315 - index * 20}] /A << /S /URI /URI (${target}) >> >>`,
+    ),
+  );
+  draft.page({ annotations: links.map((number) => `${number} 0 R`) });
+  return draft.build("/URI << /Base (https://example.com/one/) >>");
 };
 /** Links that open an attached file: one by its key, one by its place on page 2. */
 const fileLinks = (title: string, content: string) => {
@@ -1047,6 +1064,7 @@ export const readable = (): Sample[] => [
   { name: "field-below-font", bytes: fontAbove() },
   { name: "file-links", bytes: fileLinks("file links", "one;1") },
   { name: "file-links-same-names", bytes: fileLinks("more file links", "two;1") },
+  { name: "relative-links", bytes: relativeLinks() },
   { name: "names-utf8", bytes: encodedNames("utf8", "eins", (text) => `<EFBBBF${hex(Buffer.from(text))}>`) },
   { name: "names-utf16", bytes: encodedNames("utf16", "zwei", unicode) },
   { name: "names-with-language", bytes: encodedNames("language", "drei", (text) => unicode(`\u001bdeDE\u001b${text}`)) },

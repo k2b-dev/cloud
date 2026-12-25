@@ -13,6 +13,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { Copier } from "./copy";
+import { countsForAll, decisionOf, entriesOf, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import { listFields, nameFiles, writeBookmarks, writeForms, writeLabels, writeLayers, writeNames } from "./parts";
@@ -136,25 +137,12 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
   });
 };
 
-/** What `build` writes itself or reports in another way. */
-const HANDLED = [
-  "Type",
-  "Pages",
-  "Version",
-  "AcroForm",
-  "Outlines",
-  "Names",
-  "Dests",
-  "AF",
-  "OCProperties",
-  "PageLabels",
-  "StructTreeRoot",
-  "MarkInfo",
-  "Metadata",
-  "Threads",
-  "Perms",
-  "OpenAction",
-];
+/** Entries whose loss has a notice of its own. */
+const OWN_CODES = new Map([
+  ["StructTreeRoot", "tags_removed"],
+  ["Metadata", "metadata_removed"],
+  ["AcroForm.XFA", "xfa_removed"],
+] as const);
 const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]);
 
 const readText = (source: Source, value: PDFObject | undefined) => {
@@ -206,6 +194,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     if (!kept[pick.document]!.has(ref)) kept[pick.document]!.set(ref, position);
   }
   const base = opened[0]!.source;
+  const several = opened.length > 1;
   const root = out.nextRef();
   const parts = new Map<string, PDFRef>([["Catalog", root]]);
   /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
@@ -222,7 +211,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         copier.frame = await frameOf(source, pages, document > 0, pace);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
-        copier.shared = opened.length > 1;
+        copier.shared = several;
         copier.dropThreads = document > 0;
         return copier;
       }),
@@ -235,7 +224,13 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     const form = await writeForms(copiers, out, notify, pace);
     const tagTree = base.dict(base.catalog.get(name("StructTreeRoot")));
     const tags = tagTree && first.dictionary(tagTree);
-    const catalog = first.dictionary(base.catalog, new Set(HANDLED.map(name)));
+    // The rest of what is for each file follows below.
+    const skipped = base.catalog.keys().filter((key) => {
+      const entry = key.decodeText();
+      const decision = decisionOf(entry, several);
+      return ["StructTreeRoot", "OpenAction"].includes(entry) || (entry === "URI" ? several : decision === "each" || decision === "gone");
+    });
+    const catalog = first.dictionary(base.catalog, new Set(skipped));
     const set = (key: string, value: PDFObject | undefined) => {
       if (!value || value === PDFNull) return;
       if (value instanceof PDFDict) out.assign(placeOf(key), value);
@@ -244,10 +239,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     catalog.set(name("Type"), name("Catalog"));
     set("AcroForm", form);
     set("StructTreeRoot", tags);
-    for (const key of ["MarkInfo", "Metadata"]) {
-      const value = base.catalog.get(name(key));
-      if (value) set(key, first.copy(value));
-    }
     const start = base.catalog.get(name("OpenAction"));
     if (start) {
       const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start);
@@ -262,8 +253,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         out,
       ),
     );
-    const threads = base.catalog.get(name("Threads"));
-    if (threads) set("Threads", first.copy(threads));
     return { catalog, set };
   });
 
@@ -349,6 +338,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   );
   if (seen.includes(true) || !hasOnlyShownFiles(out, written)) throw new Refusal("DAMAGED", "The file hides an attached file.");
 
+  const entries = opened.map(({ source }) => entriesOf(source));
   for (const [document, { source }] of opened.entries())
     await step(document, () => {
       const copier = copiers[document]!;
@@ -359,27 +349,32 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
       const said = new Set<string>();
       const dropped = (entry: string) => {
-        if (!said.has(entry)) notify({ code: "document_entry_removed", document, entry });
+        const code = OWN_CODES.get(entry as "Metadata");
+        if (!said.has(entry)) notify(code ? { code, document } : { code: "document_entry_removed", document, entry });
         said.add(entry);
       };
-      if (source.catalog.has(name("Perms"))) dropped("Perms");
-      if (source.catalog.has(name("Threads")) && document > 0) dropped("Threads");
       for (const entry of copier.lostEntries) dropped(entry);
-      if (document === 0) return;
-      if (source.catalog.has(name("StructTreeRoot"))) notify({ code: "tags_removed", document });
-      if (source.catalog.has(name("Metadata")) || (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0)
-        notify({ code: "metadata_removed", document });
-      const handled = new Set(HANDLED.filter((key) => key !== "OpenAction"));
-      for (const key of source.catalog.keys()) if (source.catalog.has(key) && !handled.has(key.decodeText())) dropped(key.decodeText());
-      const names = source.dict(source.catalog.get(name("Names")));
-      for (const key of names?.keys() ?? [])
-        if (!["Dests", "EmbeddedFiles"].includes(key.decodeText())) dropped(`Names.${key.decodeText()}`);
+      if (document > 0 && (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0) dropped("Metadata");
+      for (const [entry, value] of entries[document]!) {
+        const decision = decisionOf(entry, several);
+        // `writeForms` reports the first, and the notice about the tags of a file says the second.
+        if (decision === "each" || entry === "AcroForm.NeedAppearances" || (entry === "MarkInfo" && document > 0)) continue;
+        if (decision === "gone" || (document > 0 && !sameValue(value, entries[0]!.get(entry)))) dropped(entry);
+        else if (
+          document === 0 &&
+          decision === "all" &&
+          entries.slice(1).some((other) => !sameValue(value, other.get(entry))) &&
+          countsForAll(source, entry, value)
+        )
+          copier.widened.add(entry);
+      }
+      for (const entry of copier.widened) notify({ code: "document_entry_shared", document, entry });
     });
   await step(undefined, () => {
     const order = picks.filter((pick) => pick.document === 0).map((pick) => pick.index);
     if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
       notify({ code: "reading_order_unchanged", document: 0 });
-    if (opened.length > 1) {
+    if (several) {
       const xmp = readText(base, base.catalog.get(name("Metadata")));
       const value = (key: string) => new RegExp(`${key}(?:>|\\s*=\\s*["'])\\s*([^<"'\\s]+)`).exec(xmp)?.[1];
       const [archive, access] = [value("pdfaid:part"), value("pdfuaid:part")];

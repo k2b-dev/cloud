@@ -38,6 +38,8 @@ const T = name("T");
 const N = name("N");
 const P = name("P");
 const EF = name("EF");
+const URI = name("URI");
+const FLAGS = name("Flags");
 const NEXT = name("Next");
 /** Entries of tags and other parts that have a kind under `S` as well. No action has them. */
 const NO_ACTION = [P, name("K"), name("Pg")];
@@ -118,6 +120,11 @@ export class Copier {
   fileKeys: ReadonlyMap<string, string> = new Map();
   fieldNames: ReadonlyMap<string, string> = new Map();
   lostLinks = 0;
+  /** Entries and actions of this file that act on the other files as well. */
+  readonly widened = new Set<string>();
+  /** Names of the fields that the form lists, as they are in the file. */
+  ownFields: readonly string[] = [];
+  private ownList?: PDFRef;
   private readonly copies = new Map<PDFRef, PDFRef>();
   private readonly queue: PDFRef[] = [];
   private readonly anyPage: ReadonlySet<PDFObject>;
@@ -243,7 +250,24 @@ export class Copier {
       const copy = kids ? this.list(this.source.array(current), true) : this.copy(current);
       if (copy !== PDFNull) out.set(key, copy);
     }
+    if (this.shared) this.limit(source, out);
     return out;
+  }
+  /** Without a list, a button resets or sends all fields of the document. It gets a list of the fields of its own file. */
+  private limit(source: PDFDict, out: PDFDict) {
+    const kind = this.source.get(source.get(S));
+    if (!(kind instanceof PDFName) || (kind !== name("ResetForm") && kind !== name("SubmitForm"))) return;
+    const flags = this.source.number(source.get(FLAGS)) ?? 0;
+    // The first bit means all fields but those of the list, the ninth sends the whole document.
+    const [others, whole] = [(flags & 1) === 1, kind === name("SubmitForm") && (flags & 256) !== 0];
+    if (source.has(FIELDS) && !others && !whole) return;
+    if (source.has(FIELDS) || whole || this.ownFields.length === 0) {
+      this.widened.add(kind.decodeText());
+      return;
+    }
+    this.ownList ??= this.out.register(this.list(this.ownFields.map((field) => this.fields(PDFHexString.fromText(field)))));
+    out.set(FIELDS, this.ownList);
+    if (others) out.set(FLAGS, PDFNumber.of(flags - 1));
   }
   private reference(ref: PDFRef): PDFObject {
     const place = this.frame.get(ref);
@@ -289,9 +313,24 @@ export class Copier {
     for (const [index, item] of found.asArray().slice(0, 6).entries()) direct.push(index === 0 ? page : item);
     return direct;
   }
+  /** The address that a relative link opens. The result has no start for such links, because files differ in it. */
+  private withBase(source: PDFDict): PDFDict {
+    const start = this.source.dict(this.source.catalog.get(URI))?.get(name("Base"));
+    const [base, link] = [start, source.get(URI)].map((value) => {
+      const text = this.source.get(value);
+      return isText(text) ? new TextDecoder().decode(text.asBytes()) : "";
+    });
+    // Viewers open an address such as "www.example.com" without the start.
+    if (!start || !link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
+    if (!link.includes("\ufffd") && URL.canParse(link, base))
+      return altered(source, [[URI, PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, base).href))]]);
+    this.lostEntries.add("URI");
+    return source;
+  }
   /** Actions with the names that fields and attached files have in the result. */
   private renamed(source: PDFDict): PDFDict {
     const kind = this.source.get(source.get(S));
+    if (kind === URI && this.shared) return this.withBase(source);
     const key = kind === name("Hide") ? T : kind === name("ResetForm") || kind === name("SubmitForm") ? FIELDS : undefined;
     const value = key && source.get(key);
     return key && value && this.fieldNames.size > 0 ? altered(source, [[key, this.fields(value)]]) : source;
