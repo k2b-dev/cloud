@@ -53,7 +53,8 @@ const countConnections = (table: string, asked: Map<string, KernelConnections>, 
     if (!result) continue;
     const rest = line.slice(remoteAt + addressLength + 1);
     const state = rest.slice(0, 2);
-    // After CLOSE_WAIT the application has closed its side, so it cannot answer a waiting request.
+    // In TIME_WAIT this process has closed the socket. After CLOSE_WAIT the
+    // application has closed its side, so it cannot answer a waiting request.
     if (state === TIME_WAIT || state === CLOSE_WAIT || (state !== SYN_SENT && result.established)) continue;
     const [, , , retransmissions, , , inode] = rest.split(/ +/);
     if (state === SYN_SENT) {
