@@ -2,6 +2,9 @@ import { i18n } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui/v2";
 
 type Pixels = { width: number; height: number };
+type Position = { place: number; total: number };
+/** What would be lost: so many pictures, and with one of several its name. */
+type Loss = { count: number; name?: string };
 
 const messages = i18n.define({
   baseLocale: "en",
@@ -28,13 +31,30 @@ const messages = i18n.define({
       unknown: "Something in the editor did not work. Try again.",
 
       discard: "Discard your edits?",
-      discardText: "This picture has edits that are not saved yet.",
+      discardText: ({ count, name }: Loss) =>
+        count > 1
+          ? `${count} pictures have edits that are not saved yet.`
+          : `${name ? `“${name}”` : "This picture"} has edits that are not saved yet.`,
       discardConfirm: "Discard",
       discardCancel: "Keep editing",
       stopSaving: "Stop saving?",
-      stopSavingText: "This picture is not stored yet.",
+      stopSavingText: ({ count, name }: Loss) =>
+        count > 1 ? `${count} pictures are not stored yet.` : `${name ? `“${name}”` : "This picture"} is not stored yet.`,
       stopSavingConfirm: "Stop saving",
       stopSavingCancel: "Keep saving",
+
+      pictures: "Pictures",
+      picture: (number: number) => `Picture ${number}`,
+      position: ({ place, total }: Position) => `${place} of ${total}`,
+      addPictures: "Add pictures",
+      openPicture: "Open the picture",
+      opened: ({ name, place, total }: Position & { name: string }) => `${name} is open, ${place} of ${total}`,
+      pictureOpen: "open",
+      pictureUnsaved: "not saved",
+      pictureFailed: "could not be saved",
+      savedOther: ({ name }: { name: string }) => `“${name}” is saved`,
+      notSavedOther: ({ count, name }: { count: number; name: string }) =>
+        count > 1 ? `“${name}” and ${count - 1} more are not saved.` : `“${name}” is not saved.`,
 
       save: "Save",
       saving: "Saving…",
@@ -153,13 +173,30 @@ const messages = i18n.define({
       unknown: "Im Editor hat etwas nicht geklappt. Versuche es noch einmal.",
 
       discard: "Änderungen verwerfen?",
-      discardText: "Dieses Bild hat Änderungen, die noch nicht gespeichert sind.",
+      discardText: ({ count, name }) =>
+        count > 1
+          ? `${count} Bilder haben Änderungen, die noch nicht gespeichert sind.`
+          : `${name ? `„${name}“` : "Dieses Bild"} hat Änderungen, die noch nicht gespeichert sind.`,
       discardConfirm: "Verwerfen",
       discardCancel: "Weiter bearbeiten",
       stopSaving: "Speichern abbrechen?",
-      stopSavingText: "Dieses Bild ist noch nicht abgelegt.",
+      stopSavingText: ({ count, name }) =>
+        count > 1 ? `${count} Bilder sind noch nicht abgelegt.` : `${name ? `„${name}“` : "Dieses Bild"} ist noch nicht abgelegt.`,
       stopSavingConfirm: "Nicht speichern",
       stopSavingCancel: "Weiter speichern",
+
+      pictures: "Bilder",
+      picture: (number) => `Bild ${number}`,
+      position: ({ place, total }) => `${place} von ${total}`,
+      addPictures: "Bilder hinzufügen",
+      openPicture: "Bild öffnen",
+      opened: ({ name, place, total }) => `${name} ist offen, ${place} von ${total}`,
+      pictureOpen: "offen",
+      pictureUnsaved: "nicht gespeichert",
+      pictureFailed: "konnte nicht gespeichert werden",
+      savedOther: ({ name }) => `„${name}“ ist gespeichert`,
+      notSavedOther: ({ count, name }) =>
+        count > 1 ? `„${name}“ und ${count - 1} weitere sind nicht gespeichert.` : `„${name}“ ist nicht gespeichert.`,
 
       save: "Speichern",
       saving: "Wird gespeichert …",
