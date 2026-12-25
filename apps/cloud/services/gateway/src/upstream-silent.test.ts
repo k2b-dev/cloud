@@ -79,6 +79,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
     const send = spyOn(globalThis, "fetch").mockImplementationOnce(
       Object.assign(
         async (url: string | URL | Request, init?: BunFetchRequestInit) => {
+          // fixed wait: the late start is what this test is about; it has to pass the first look at 1.5 s
           await Bun.sleep(1_600);
           return original(url, init);
         },
