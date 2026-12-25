@@ -12,7 +12,6 @@ export type ReadPage = {
   drawn: string;
   /** Kind, place, field, value and target of everything that lies on the page. */
   annotations: {
-    /** Object number in this file, only to find the same annotation again. */ id?: string;
     kind: string;
     rect: number[];
     field?: string;
@@ -31,7 +30,8 @@ export type ReadPdf = {
   bookmarks: string[];
   labels: string[] | null;
   layers: Record<string, boolean>;
-  fields: Record<string, { id?: string; value: unknown }[]>;
+  /** The value of each place of a field. */
+  fields: Record<string, unknown[]>;
 };
 
 const pdfjs = () => import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -108,7 +108,6 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
           annotations.map(async (item) => {
             const place = item.url ?? (item.dest ? await target(item.dest) : undefined);
             return {
-              id: item.id,
               kind: item.subtype,
               rect: (item.rect ?? []).map(round),
               ...(item.fieldName === undefined || item.fieldName === null ? {} : { field: item.fieldName, value: item.fieldValue }),
@@ -138,11 +137,9 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
     const layers: Record<string, boolean> = {};
     for (const [, group] of config) layers[group.name ?? ""] = group.visible;
     const fields: ReadPdf["fields"] = {};
-    for (const [name, list] of ((await pdf.getFieldObjects()) ?? []) as Iterable<
-      [string, { id: string; value: unknown; type: string }[]]
-    >) {
+    for (const [name, list] of ((await pdf.getFieldObjects()) ?? []) as Iterable<[string, { value: unknown; type: string }[]]>) {
       // Levels that only group other fields have no value.
-      const values = list.filter((item) => item.type).map(({ id, value }) => ({ id, value }));
+      const values = list.filter((item) => item.type).map(({ value }) => value);
       if (values.length > 0) fields[name] = values;
     }
     return { pages, attachments: attachments.sort(), bookmarks, labels: await pdf.getPageLabels(), layers, fields };
@@ -150,10 +147,3 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
     await pdf.loadingTask.destroy();
   }
 };
-
-/** The same without object numbers, which are different in every file. */
-export const withoutIds = (read: ReadPdf): ReadPdf => ({
-  ...read,
-  pages: read.pages.map((page) => ({ ...page, annotations: page.annotations.map(({ id: _, ...annotation }) => annotation) })),
-  fields: Object.fromEntries(Object.entries(read.fields).map(([name, list]) => [name, list.map(({ value }) => ({ value }))])),
-});

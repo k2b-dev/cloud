@@ -1,9 +1,8 @@
 # Change PDF files
 
-`@k2b/stdlib/pdf` checks a PDF file and puts its pages together in a new way. It
-appends files, takes out pages, changes their order, rotates them and splits a file.
-Bytes go in and bytes come out. It uses no network and no file system, and it runs in
-Bun, browsers and Web Workers.
+`@k2b/stdlib/pdf` checks a PDF file, appends files, changes the order of pages and
+rotates them. Every page of the files stays in the result. Bytes go in and bytes come
+out. It uses no network and no file system, and it runs in Bun, browsers and Web Workers.
 
 ```sh
 bun add @k2b/stdlib @cantoo/pdf-lib@2.11.1
@@ -32,13 +31,10 @@ if (!result.ok) {
 |---|---|
 | `pdf.inspect(file)` | Tells protection, pages with size and rotation, form fields, signatures and attached files |
 | `pdf.append(files)` | Puts the files one after the other. The first file is the base. |
-| `pdf.extractPages(file, pages)` | Makes a file with only these pages, in this order |
 | `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
 | `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
-| `pdf.split(file, parts)` | Makes one file for each list of pages |
 
-Page numbers start at 1. To remove pages, pass the others to `extractPages`. A list may
-not name a page twice.
+Page numbers start at 1. A list may not name a page twice.
 
 No function changes the bytes that you pass in. The same call gives the same bytes.
 
@@ -86,18 +82,15 @@ An empty list means that nothing in the table below was lost.
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
 | `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name. Scripts still use the old one. |
-| `form_fields_removed` | `fields` | These fields were only on pages that are not in the result. |
-| `attachments_removed` | `files` | These files belonged to something that is not in the result: a page, a comment, a picture or a tag. They are gone even if the document lists them too. |
-| `layers_removed` | `layers` | Only pages that are not in the result use these layers. |
-| `unused_content_kept` | | The content of a page is damaged or over a limit, so nobody can tell which pictures and fonts it needs. The page keeps all that its file offers. The result may hold content of pages that you left out. |
+| `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
-| `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page, a comment, a video or a field. An action that names several things keeps the rest. Actions that start after a lost one still run. |
+| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. When you leave out pages, this can be `PieceInfo`, the private data of a drawing program, `DPartRoot`, the letters of a mailing, or an entry that the standard does not know. Such an entry of a page is named like `Page.OrigPage`. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
 
@@ -107,39 +100,20 @@ When you append, the first file keeps its title, settings, scripts and tags. Pag
 fields with their values, attached files, bookmarks, links, layers and page labels come
 from all files.
 
-- Files that belong to the document stay in every result, also in every part of a split.
-- A file that something on a page shows belongs to that page, even if the document lists it
-  too. It stays as long as one of its pages does.
 - If two attached files have the same name, both stay. Links open the file of their own document.
-- A field with several places keeps the places on the remaining pages.
 - Comments go with their page.
-- A form field that also has a place on a remaining page keeps its value.
 
-### What stays when you leave out pages
-
-Many programs write one list of pictures and fonts for all pages. The functions read what
-each remaining page draws and keep only the entries that it names. Pictures, text, fonts,
-comments, fields, layers, tags and attached files of the other pages are not in the result,
-also not hidden. There is one exception: the notice `unused_content_kept`.
-
-What describes the whole document stays, even if it was made from a page that is gone:
-
-- The title, the author and other metadata. A program may have put a small picture of the
-  first page there.
-- The settings of the document.
-- Attached files that no page shows, and tags that name no page.
-- Scripts, also one that names a field or a comment of a page that is gone. The functions do
-  not read scripts.
-- An entry of a shared list that a remaining page names but does not draw.
-- An entry that the standard does not know, on something that stays, such as a picture or a
-  comment.
+### What is not copied
 
 A result has one catalog and one list of pages, both new. Some objects refer to the old ones.
 A signature, for example, can name the whole old document. Such a reference then leads to the
 new part, or it is empty. Every object that nothing in the result refers to is taken out.
 
-Read these parts with another tool if a file must not tell anything about the pages that
-you left out.
+Some programs take out a page but leave it in the file, where no viewer shows it. The
+result does not have such a page. Links, bookmarks and named places that lead to it are
+reported. Tags of the first file that describe it stay, and so does everything else that
+the document still refers to. So a result may still tell something about a page that
+another program took out.
 
 ## Handle errors
 
@@ -153,7 +127,7 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `TOO_LARGE` | 413 | The files, the parts of a split or the unpacked data are over a limit, or the file repeats its lists far more often than a real document does |
+| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats its lists far more often than a real document does |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |
 | `ABORTED` | 408 | The signal stopped the work |
@@ -182,11 +156,8 @@ report a wrong file ID or a wrong position of an object that the result does not
 |---|---|---|
 | Size of all files of a call | 100 MiB | `maxBytes` |
 | Pages of all files of a call | 5000 | `maxPages` |
-| Size of all parts of a `split` | 4 × `maxBytes` | `maxBytes` |
 | Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
-| Unpacked page content of one file, read only when you leave out pages | 512 MiB, and 128 MiB for one part | Fixed. Pages over the limit give the notice `unused_content_kept`. |
-| Names of lost fields, files and layers in all parts of a `split` | 100 million | Fixed. More are `TOO_LARGE`. |
-| Levels of form fields or of layer groups below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
+| Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
 ```ts
 await pdf.append(files, { maxBytes: 20 * 1024 * 1024, maxPages: 200, signal: controller.signal });
@@ -209,15 +180,6 @@ at the next pause. One step blocks its thread for this long:
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
 slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
 because the time grows with the number of objects in a file.
-
-`split` reads the document once and then only what each part needs. On the same server, these
-files were split into single pages:
-
-| Input | 125 pages | 250 pages | 500 pages |
-|---|---|---|---|
-| Text only | 0.3 s | 0.5 s | 0.9 s |
-| 60 tags on every page | 0.7 s | 0.8 s | 1.6 s |
-| 60 form fields on every page | 0.7 s | 1.1 s | 2.2 s |
 
 A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
 objects blocked for up to 8 seconds and used several GB of memory. For files from strangers, set
@@ -265,18 +227,15 @@ mixed pages, page boxes, bookmarks, layers, tags, shared lists, texts in differe
 encodings, passwords, objects that name the whole document, damaged files and 500 pages.
 Every function runs on every file, and `pdfjs-dist` reads each result. Text, page size,
 rotation, fields, attached files, bookmarks, links, labels and layers must match the
-input, and every remaining page must draw the same as before. In Chromium and WebKit the
+input, and every page must draw the same as before. In Chromium and WebKit the
 functions must give the same bytes as in Bun.
 
-One file carries a mark in everything that belongs to a page. The test takes out each page
-and searches the unpacked result for the marks of the others. A second copy of this file
-refers to the old document from many places that a result can keep. Another test makes long lists
-of nine kinds in two sizes. The time may only grow with the size, and an `AbortSignal` must
-stop the work in between. Seven kinds of long documents, for example with tags or fields on every page, are
-split into single pages in two sizes. There, too, the time may only grow with the size.
+One test makes long lists of eight kinds in two sizes. The time may only grow with the
+size, and an `AbortSignal` must stop the work in between.
 
-One test puts each kind of action that can name a page, or something on it, into every place
-where an action can stand. When its target is left out, the result must report it.
+Another test puts each kind of action that can name a page, or something on it, into every place
+where an action can stand, and appends the file. An action that lost its target must be
+reported.
 
 `bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:

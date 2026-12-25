@@ -4,13 +4,15 @@ import { eachPart, name, type Pace, Refusal, type Source, type SourcePage } from
 /**
  * The frame of a document: catalog, page tree, bookmarks, lists of names and other parts that describe all pages. The
  * result gets a frame of its own. Any object may refer to the old one, for example a signature that locks fields. A copy
- * of it would bring along data of pages that are not in the result, so such a reference leads to the new part or nowhere.
+ * of it would be a second document inside the result, so such a reference leads to the new part or nowhere.
  */
 
 const TYPE = name("Type");
 const PAGE = name("Page");
 /** Parts that the result may have as well. */
-export const REBUILT = ["Outlines", "Names", "Dests", "PageLabels", "AcroForm", "OCProperties", "StructTreeRoot"] as const;
+const REBUILT = ["Outlines", "Names", "Dests", "PageLabels", "AcroForm", "OCProperties", "StructTreeRoot"] as const;
+/** Lists that the result writes anew from all files. */
+const NAMED = new Set(["Dests", "EmbeddedFiles"].map(name));
 /** The part of the frame, named as in the catalog. `whole` is set for the object that the catalog itself names. */
 export type FramePart = { part: string; whole: boolean };
 
@@ -22,11 +24,11 @@ const MAILING = new Set([name("DPart"), name("DPartRoot")]);
 const ARTICLES = new Set([name("Thread"), name("Bead")]);
 const TAG = name("StructElem");
 
-/** `partial`: articles and data of a mailing stay out. `dropTags`: tags stay out. `lists`: all lists of names stay out. */
+/** `appended`: of a file behind the first one, tags, articles, data of a mailing and all lists of names stay out. */
 export const frameOf = async (
   source: Source,
   pages: readonly SourcePage[],
-  { partial, dropTags, dropNames }: { partial: boolean; dropTags: boolean; dropNames: (key: string) => boolean },
+  appended: boolean,
   pace: Pace,
 ): Promise<Map<PDFRef, FramePart>> => {
   const frame = new Map<PDFRef, FramePart>();
@@ -44,9 +46,9 @@ export const frameOf = async (
   for (const [ref, kind] of source.frame) {
     const part = KINDS.get(kind);
     if (part) add(ref, part, true);
-    else if (partial && MAILING.has(kind)) add(ref, "DPartRoot");
-    else if (partial && ARTICLES.has(kind)) add(ref, "Threads");
-    else if (dropTags && kind === TAG) add(ref, "StructTreeRoot");
+    else if (appended && MAILING.has(kind)) add(ref, "DPartRoot");
+    else if (appended && ARTICLES.has(kind)) add(ref, "Threads");
+    else if (appended && kind === TAG) add(ref, "StructTreeRoot");
     if (pace.due) await pace.pause();
   }
 
@@ -74,10 +76,10 @@ export const frameOf = async (
   const names = source.peekValue(catalog.get(name("Names")));
   if (names instanceof PDFDict)
     for (const [key, value] of names.entries())
-      if (dropNames(key.decodeText()) && source.peekValue(value) instanceof PDFDict)
+      if ((appended || NAMED.has(key)) && source.peekValue(value) instanceof PDFDict)
         await follow("Names", [value], ["Kids"], ["Kids", "Names"]);
   await follow("PageLabels", [catalog.get(name("PageLabels"))], ["Kids"], ["Kids", "Nums"]);
-  if (partial) {
+  if (appended) {
     const tags = catalog.get(name("StructTreeRoot"));
     await follow("StructTreeRoot", [entry(tags, "ParentTree"), entry(tags, "IDTree")], ["Kids"], ["Kids", "Nums", "Names"]);
     const mailing = catalog.get(name("DPartRoot"));
@@ -92,23 +94,6 @@ export const frameOf = async (
     await follow("OCProperties", [entry(catalog.get(name("OCProperties")), "D")], []);
   }
   return frame;
-};
-
-/** Entries that the standard knows. Nobody can tell which pages the others are about. */
-const known = (keys: string) => new Set(keys.split(" ").map(name));
-export const KNOWN = {
-  Catalog: known(
-    "Type Version Extensions Pages PageLabels Names Dests ViewerPreferences PageLayout PageMode Outlines Threads OpenAction AA URI AcroForm Metadata StructTreeRoot MarkInfo Lang SpiderInfo OutputIntents PieceInfo OCProperties Perms Legal Requirements Collection NeedsRendering DSS AF DPartRoot",
-  ),
-  Page: known(
-    "Type Parent LastModified Resources MediaBox CropBox BleedBox TrimBox ArtBox BoxColorInfo Contents Rotate Group Thumb B Dur Trans Annots AA Metadata PieceInfo StructParents ID PZ SeparationInfo Tabs TemplateInstantiated PresSteps UserUnit VP AF OutputIntents DPart",
-  ),
-  AcroForm: known("Type Fields NeedAppearances SigFlags CO DR DA Q XFA"),
-  Names: known("Type Dests EmbeddedFiles JavaScript"),
-  Outlines: known("Type First Last Count"),
-  StructTreeRoot: known("Type K IDTree ParentTree ParentTreeNextKey RoleMap ClassMap Namespaces PronunciationLexicon AF"),
-  OCProperties: known("Type OCGs D Configs"),
-  "OCProperties.D": known("Type Name Creator BaseState ON OFF Intent AS Order ListMode RBGroups Locked"),
 };
 
 /**

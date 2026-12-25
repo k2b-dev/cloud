@@ -1,4 +1,4 @@
-import { PDFArray, type PDFContext, PDFDict, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
+import { PDFArray, PDFDict, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
 import { eachPart, isText, name, type Pace, type Source, type SourcePage, textOf } from "./source";
 
 const EF = name("EF");
@@ -16,12 +16,10 @@ export type Files = {
   pages: ReadonlyMap<PDFRef, ReadonlyMap<PDFDict, string>>;
   /** All of them. */
   all: ReadonlyMap<PDFDict, string>;
-  /** The content of all attached files, listed or not. */
-  embedded: ReadonlySet<PDFRef>;
   /** Content that belongs to none of them, with its name. Nobody can see it. */
   stray: ReadonlyMap<PDFRef, string>;
 };
-const NONE: Files = { document: new Map(), pages: new Map(), all: new Map(), embedded: new Set(), stray: new Map() };
+const NONE: Files = { document: new Map(), pages: new Map(), all: new Map(), stray: new Map() };
 
 /** Name of an attached file as a person sees it. */
 const fileName = (source: Source, file: PDFDict) => source.text(file.get(name("UF"))) ?? source.text(file.get(name("F")));
@@ -37,36 +35,6 @@ export const streamsOf = (source: Source, file: PDFDict, related = false): PDFRe
   for (const key of related ? [EF, RF] : [EF]) for (const value of source.dict(file.get(key))?.values() ?? []) add(value);
   return streams;
 };
-
-/** A list of files that asks for each part of a document which of them it has, without a look at all the others. */
-export class FileList<Entry extends { value: PDFObject }> {
-  /** Positions of files that every part has, and of the others by their content. */
-  private readonly always: number[] = [];
-  private readonly byStream = new Map<PDFRef, number[]>();
-  constructor(
-    source: Source,
-    readonly entries: readonly Entry[],
-    { document, embedded }: Files,
-  ) {
-    const own = new Set([...document.keys()].flatMap((file) => streamsOf(source, file, true)));
-    for (const [position, { value }] of entries.entries()) {
-      const file = source.dict(value);
-      const streams = file ? streamsOf(source, file) : [];
-      if (streams.length === 0 || streams.some((ref) => !embedded.has(ref) || own.has(ref))) this.always.push(position);
-      else
-        for (const ref of streams) {
-          const list = this.byStream.get(ref);
-          if (list) list.push(position);
-          else this.byStream.set(ref, [position]);
-        }
-    }
-  }
-  with(streams: Iterable<PDFRef>): Entry[] {
-    const positions = new Set(this.always);
-    for (const ref of streams) for (const position of this.byStream.get(ref) ?? []) positions.add(position);
-    return [...positions].sort((a, b) => a - b).map((position) => this.entries[position]!);
-  }
-}
 
 /** Files that the document itself lists. */
 export const listedFiles = (source: Source): Names => {
@@ -100,30 +68,6 @@ export const pageOfTag = (source: Source, value: PDFObject | undefined, known: M
 
 /** Leads to other pages, or back to what holds the object. */
 const AWAY = new Set(["Parent", "P", "Pg", "B", "DPart", "Ref", "Pages", "StructTreeRoot", "ParentTree", "IDTree"].map(name));
-
-/** All objects of a result that its pages and tags lead to, and not only a list of the document. */
-export const reachedFrom = async (
-  out: PDFContext,
-  pages: readonly PDFRef[],
-  tags: PDFRef | undefined,
-  pace: Pace,
-): Promise<ReadonlySet<PDFRef>> => {
-  const reached = new Set(pages);
-  const root = tags && out.lookup(tags);
-  const walk = (value: PDFObject | undefined) => {
-    const dict = value instanceof PDFRawStream ? value.dict : value;
-    if (dict instanceof PDFRef) reached.add(dict);
-    if (dict instanceof PDFArray) for (const item of dict.asArray()) walk(item);
-    if (dict instanceof PDFDict) for (const [key, item] of dict.entries()) if (!AWAY.has(key)) walk(item);
-  };
-  if (root instanceof PDFDict) walk(root.get(K));
-  // A set also visits what is added on the way.
-  for (const ref of reached) {
-    walk(out.lookup(ref));
-    if (pace.due) await pace.pause();
-  }
-  return reached;
-};
 
 /**
  * Finds every attached file that something in the document refers to. A file can hang on any object, so this follows all
@@ -222,5 +166,5 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
   const all = new Map([...document, ...shown]);
   const stray = new Map(content);
   for (const file of all.keys()) for (const stream of streamsOf(source, file, true)) stray.delete(stream);
-  return { document, pages: found, all, embedded: new Set(content.keys()), stray };
+  return { document, pages: found, all, stray };
 };

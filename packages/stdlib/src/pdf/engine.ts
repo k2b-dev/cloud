@@ -5,7 +5,6 @@ import {
   PDFDict,
   PDFHeader,
   PDFHexString,
-  type PDFName,
   PDFNull,
   PDFNumber,
   type PDFObject,
@@ -13,24 +12,11 @@ import {
   type PDFRef,
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
-import { altered, Copier } from "./copy";
-import { type Files, findFiles, listedFiles, reachedFrom } from "./files";
+import { Copier } from "./copy";
+import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
-import {
-  annotationsOf,
-  isAnnotation,
-  levelsOf,
-  listFields,
-  nameFiles,
-  writeBookmarks,
-  writeForms,
-  writeLabels,
-  writeLayers,
-  writeNames,
-} from "./parts";
-import { Resources } from "./resources";
-import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
-import { writeTags } from "./tags";
+import { listFields, nameFiles, writeBookmarks, writeForms, writeLabels, writeLayers, writeNames } from "./parts";
+import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -150,23 +136,7 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
   });
 };
 
-const frames = perSource((_: Source) => new Map<string, Copier["frame"]>());
-/** Comments and fields on all pages, and the videos among them by title. */
-const onPages = perSource((source: Source, pages: readonly SourcePage[]) => {
-  const places = new Set(annotationsOf(source, pages).filter((value) => isAnnotation(source, value)));
-  const videos = new Map<string, PDFObject[]>();
-  for (const value of places) {
-    const dict = source.dict(value);
-    const title = source.get(dict?.get(name("Subtype"))) === name("Movie") ? source.text(dict?.get(name("T"))) : undefined;
-    if (title === undefined) continue;
-    const list = videos.get(title);
-    if (list) list.push(value);
-    else videos.set(title, [value]);
-  }
-  return { places, videos };
-});
-
-/** What `writeCatalog` builds itself or reports in another way. */
+/** What `build` writes itself or reports in another way. */
 const HANDLED = [
   "Type",
   "Pages",
@@ -185,8 +155,6 @@ const HANDLED = [
   "Perms",
   "OpenAction",
 ];
-/** They describe all pages, for example with the data of every letter in a mailing. Nobody can tell what belongs to which page. */
-const ABOUT_PAGES = ["DPartRoot", "SpiderInfo"];
 const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]);
 
 const readText = (source: Source, value: PDFObject | undefined) => {
@@ -238,7 +206,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     if (!kept[pick.document]!.has(ref)) kept[pick.document]!.set(ref, position);
   }
   const base = opened[0]!.source;
-  const incomplete = opened[0]!.pages.some((page) => !kept[0]!.has(page.ref));
   const root = out.nextRef();
   const parts = new Map<string, PDFRef>([["Catalog", root]]);
   /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
@@ -252,60 +219,23 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     copiers.push(
       await step(document, async () => {
         const copier = new Copier(source, out, pages, kept[document]!, refs, placeOf, files);
-        const partial = document > 0 || incomplete;
-        const dropNames = (key: string) => document > 0 || (incomplete ? key !== "JavaScript" : key === "Dests" || key === "EmbeddedFiles");
-        const known = frames(source);
-        const kind = `${document > 0} ${incomplete}`;
-        copier.frame = known.get(kind) ?? (await frameOf(source, pages, { partial, dropTags: document > 0, dropNames }, pace));
-        known.set(kind, copier.frame);
+        copier.frame = await frameOf(source, pages, document > 0, pace);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
         copier.shared = opened.length > 1;
-        copier.dropThreads = partial;
-        const { places, videos } = onPages(source, pages);
-        copier.onPages = places;
-        copier.lostVideo = (title) => videos.get(title)?.every((video) => copier.isGone(video)) === true;
-        // What lies on a page goes with it, unless it lies on a page of the result as well.
-        // A field stays with all levels above it, even if one of them is also a place on a page that is left out.
-        const inside = new Set(
-          annotationsOf(
-            source,
-            pages.filter((page) => kept[document]!.has(page.ref)),
-          ),
-        );
-        const levels = (await levelsOf(source, inside, pace)).keys();
-        copier.shown = new Set([...inside, ...levels]);
-        for (const value of copier.shown) {
-          if (pace.due) await pace.pause();
-          const dict = source.dict(value);
-          if (dict?.has(name("Rect")) && !inside.has(value))
-            copier.replaced.set(
-              dict,
-              altered(
-                dict,
-                ["Type", "Subtype", "Rect", "AP", "AS", "P"].map((key) => [name(key), undefined]),
-              ),
-            );
-        }
-        if (document === 0 && incomplete) {
-          copier.resources = new Resources(copier, out);
-          await copier.resources.form(copier.shown, [...inside], pages, pace);
-        }
+        copier.dropThreads = document > 0;
         return copier;
       }),
     );
   const first = copiers[0]!;
 
   const { catalog, set } = await step(undefined, async () => {
-    // Files, forms and tags come first: they decide what gets another name and which further objects stay out.
+    // Files and forms come first: they decide what gets another name.
     await nameFiles(copiers, pace);
     const form = await writeForms(copiers, out, notify, pace);
-    const tags = await writeTags(first, out, pace);
-    const written = new Set<PDFName>([
-      ...[...HANDLED, ...(incomplete ? ABOUT_PAGES : [])].map(name),
-      ...first.unknown(base.catalog, "Catalog"),
-    ]);
-    const catalog = first.dictionary(base.catalog, written);
+    const tagTree = base.dict(base.catalog.get(name("StructTreeRoot")));
+    const tags = tagTree && first.dictionary(tagTree);
+    const catalog = first.dictionary(base.catalog, new Set(HANDLED.map(name)));
     const set = (key: string, value: PDFObject | undefined) => {
       if (!value || value === PDFNull) return;
       if (value instanceof PDFDict) out.assign(placeOf(key), value);
@@ -333,7 +263,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       ),
     );
     const threads = base.catalog.get(name("Threads"));
-    if (threads && !incomplete) set("Threads", first.copy(threads));
+    if (threads) set("Threads", first.copy(threads));
     return { catalog, set };
   });
 
@@ -343,18 +273,13 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const { source, pages } = opened[pick.document]!;
       const page = pages[pick.index]!;
       const copier = copiers[pick.document]!;
-      const partial = pick.document > 0 || incomplete;
-      const resources = await copier.resources?.page(page, pace);
+      const appended = pick.document > 0;
       const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
       const dict = copier.dictionary(
         page.dict,
-        new Set([
-          ...["Parent", "Annots", ...(partial ? ["B", "DPart"] : []), ...(pick.document > 0 && byTags ? ["Tabs"] : [])].map(name),
-          ...copier.unknown(page.dict, "Page"),
-        ]),
+        new Set(["Parent", "Annots", ...(appended ? ["B", "DPart"] : []), ...(appended && byTags ? ["Tabs"] : [])].map(name)),
       );
       for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
-      if (resources) dict.set(name("Resources"), resources);
       if (page.dict.has(name("Annots"))) dict.set(name("Annots"), copier.list(source.array(page.dict.get(name("Annots"))), true));
       const turn = (turnOf(source, page) + pick.turn) % 360;
       if (turn !== 0 || dict.has(name("Rotate"))) dict.set(name("Rotate"), PDFNumber.of(turn));
@@ -403,8 +328,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     for (const [document, copier] of copiers.entries()) await step(document, () => copier.drain(pace));
   };
   await drain();
-  // A list of the document may name a file of a picture that the pages share but only one draws. Now it is clear which.
-  if (first.resources && opened[0]!.files.pages.size > 0) first.placed = await reachedFrom(out, refs, parts.get("StructTreeRoot"), pace);
   await step(undefined, async () => {
     const { names, places, files } = await writeNames(copiers, out, notify, pace);
     set("Names", names);
@@ -417,7 +340,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     catalog.set(name("OCProperties"), placeOf("OCProperties"));
   }
   await drain();
-  for (const copier of copiers) copier.dropLostFiles();
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
   const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
@@ -435,16 +357,14 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const kept = new Set([...copier.files].flatMap(([copy, file]) => (written.has(copy) ? [file] : [])));
       const lost = [...[...files.all].flatMap(([file, name]) => (kept.has(file) ? [] : [name])), ...copier.strayFiles];
       if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
-      if (copier.resources?.unread) notify({ code: "unused_content_kept", document });
       const said = new Set<string>();
       const dropped = (entry: string) => {
         if (!said.has(entry)) notify({ code: "document_entry_removed", document, entry });
         said.add(entry);
       };
       if (source.catalog.has(name("Perms"))) dropped("Perms");
-      if (source.catalog.has(name("Threads")) && (document > 0 || incomplete)) dropped("Threads");
+      if (source.catalog.has(name("Threads")) && document > 0) dropped("Threads");
       for (const entry of copier.lostEntries) dropped(entry);
-      if (incomplete) for (const key of ABOUT_PAGES) if (document === 0 && source.catalog.has(name(key))) dropped(key);
       if (document === 0) return;
       if (source.catalog.has(name("StructTreeRoot"))) notify({ code: "tags_removed", document });
       if (source.catalog.has(name("Metadata")) || (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0)

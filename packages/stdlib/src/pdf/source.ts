@@ -88,9 +88,6 @@ export const textOf = (value: PDFString | PDFHexString): string => {
 
 /** Unpacked size of all packed objects and cross-reference tables of a file. An honest file stays far below. */
 const MAX_DECODED = 128 * 1024 * 1024;
-/** Unpacked size of the page content that is read to find out what a page uses. */
-const MAX_CONTENT = 512 * 1024 * 1024;
-const MAX_NAMES = 1_000_000;
 /** Rows of all cross-reference tables of a file, and list items that one call looks at. A small file can repeat both. */
 const MAX_ROWS = 10_000_000;
 const MAX_STEPS = 20_000_000;
@@ -101,31 +98,6 @@ const isDigit = (byte: number | undefined) => byte !== undefined && byte >= 48 &
 const DELIMITERS = new Set([..."()<>[]{}/%"].map((char) => char.charCodeAt(0)));
 
 const REGULAR = Uint8Array.from({ length: 256 }, (_, byte) => (isSpace(byte) || DELIMITERS.has(byte) ? 0 : 1));
-/** A name as the bytes that it stands for, one character each. */
-export const plainName = (text: string) =>
-  text.replace(/#([0-9a-f]{2})/gi, (_, code: string) => String.fromCharCode(Number.parseInt(code, 16)));
-/** What a content stream names. `start` and `end` touch the streams beside it, and some readers join them. */
-export type Content = { names: ReadonlySet<string>; start: string; end?: string };
-/** Every name in the bytes. It takes too many rather than too few: names in texts and pictures count as well. */
-const readNames = async (data: Uint8Array, pace: Pace): Promise<Content | undefined> => {
-  const names = new Set<string>();
-  const word = (at: number) => {
-    let text = "";
-    while (at < data.length && REGULAR[data[at]!] === 1) text += String.fromCharCode(data[at++]!);
-    return text;
-  };
-  let end: string | undefined;
-  let count = 0;
-  for (let at = data.indexOf(SLASH); at >= 0; at = data.indexOf(SLASH, at + 1)) {
-    const text = word(at + 1);
-    names.add(plainName(text));
-    if (names.size > MAX_NAMES) return undefined;
-    at += text.length;
-    if (at + 1 === data.length) end = text;
-    if (++count % 4096 === 0 && pace.due) await pace.pause();
-  }
-  return { names, start: word(0), end };
-};
 
 const letters = (word: string) => [...word].map((letter) => `(?:${letter}|#${letter.charCodeAt(0).toString(16)})`).join("");
 /** The names of packed objects and packed tables, also when some letters are written as numbers. */
@@ -395,7 +367,6 @@ const attempt = <T>(run: () => T): Attempt<T> => {
 };
 type Entry = { kind: "free" } | { kind: "plain"; offset: number; generation: number } | { kind: "packed"; stream: number };
 
-type Unpack = (stream: PDFRawStream, limit: number) => Generator<number, Uint8Array>;
 /** Calls `visit` for each dictionary and each reference that is written inside `value`. */
 export const eachPart = (value: PDFObject | undefined, visit: (part: PDFDict | PDFRef) => void) => {
   const open = value ? [value] : [];
@@ -408,8 +379,8 @@ export const eachPart = (value: PDFObject | undefined, visit: (part: PDFDict | P
 };
 
 /**
- * Reads something from a file once. Every part of a split needs it, so a part must not cost as much as the whole file.
- * The further arguments are the same for every call with one file.
+ * Reads something from a file once, although many steps ask for it. The further arguments are the same for every call with
+ * one file.
  */
 export const perSource = <Rest extends unknown[], T>(read: (source: Source, ...rest: Rest) => T) => {
   const known = new WeakMap<Source, { value: T }>();
@@ -447,7 +418,6 @@ export class Source {
   readonly packed: boolean;
   private readonly lookup: (ref: PDFRef) => PDFObject | undefined;
   readonly refs: () => Iterable<PDFRef>;
-  private readonly unpack: Unpack;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
   /** The content of attached files, also of those that nothing describes. */
@@ -455,8 +425,6 @@ export class Source {
   private readonly trees = new Map<PDFDict, readonly [key: PDFObject, value: PDFObject][]>();
   /** Objects that belong to the frame of the document, with their kind. Older states of the file count as well. */
   readonly frame = new Map<PDFRef, PDFName>();
-  private readonly contents = new Map<PDFDict, Content | undefined>();
-  private contentSize = 0;
   private steps = 0;
   /** The position of the file in the call, for errors that show up while several files are at work. */
   document?: number;
@@ -467,13 +435,11 @@ export class Source {
     packed: boolean;
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
-    unpack: Unpack;
   }) {
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
     this.refs = parts.refs;
-    this.unpack = parts.unpack;
     const catalog = this.dict(this.trailer.get(name("Root")));
     if (!catalog || this.get(catalog.get(name("Type"))) !== name("Catalog")) throw damaged("The file has no catalog.");
     this.catalog = catalog;
@@ -575,8 +541,8 @@ export class Source {
       }
     };
     const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
-    /** Unpacks a stream step by step, so that the caller can pause in between. Each step gives its size. */
-    const unpack = function* (stream: PDFRawStream, limit: number): Generator<number, Uint8Array> {
+    const decode = (stream: PDFRawStream): Uint8Array => {
+      const limit = MAX_DECODED - unpackedSize;
       const list = (key: string) => {
         const value = direct(stream.dict.get(name(key)));
         return value instanceof PDFArray ? value.asArray().map(direct) : [value];
@@ -608,7 +574,6 @@ export class Source {
         for (let piece = unpacker.getBytes(PIECE); piece.length > 0; piece = unpacker.getBytes(PIECE)) {
           size += piece.length;
           if (size > limit) throw tooLarge();
-          yield piece.length;
         }
         unpacker.reset();
         data = size === 0 ? new Uint8Array() : new Uint8Array(unpacker.getBytes(size));
@@ -623,14 +588,8 @@ export class Source {
           throw damaged("Unknown filter in the file.");
         data = unfilter(data, setting("Columns", 1));
       }
+      unpackedSize += data.length;
       return data;
-    };
-    const decode = (stream: PDFRawStream) => {
-      const work = unpack(stream, MAX_DECODED - unpackedSize);
-      let step = work.next();
-      while (!step.done) step = work.next();
-      unpackedSize += step.value.length;
-      return step.value;
     };
     const parser = new FileParser(bytes, (value) => {
       const length = value instanceof PDFRef ? lookup(value) : value;
@@ -758,7 +717,7 @@ export class Source {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const parts = { trailer, packed, lookup, refs, unpack, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const parts = { trailer, packed, lookup, refs, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but it also unpacks everything it finds, however large. It gets a copy in which the packed
@@ -829,7 +788,7 @@ export class Source {
     return value === PDFNull ? undefined : value;
   }
 
-  /** Counts again for the next result. */
+  /** Counts again for the result. Reading the file and writing the result may take that many steps each. */
   begin() {
     this.steps = 0;
   }
@@ -837,28 +796,6 @@ export class Source {
   spend(steps: number) {
     this.steps += steps;
     if (this.steps > MAX_STEPS) throw new Refusal("TOO_LARGE", "The file repeats its parts too often.", this.document);
-  }
-
-  /** The names in a content stream, or undefined when it cannot be read with certainty. */
-  async content(stream: PDFRawStream, pace: Pace): Promise<Content | undefined> {
-    if (this.contents.has(stream.dict)) return this.contents.get(stream.dict);
-    const work = this.unpack(stream, Math.min(MAX_DECODED, MAX_CONTENT - this.contentSize));
-    let data: Uint8Array | undefined;
-    for (let step = attempt(() => work.next()); ; step = attempt(() => work.next())) {
-      if ("error" in step) {
-        if (step.error instanceof Refusal && step.error.code === "TOO_LARGE") this.contentSize += MAX_DECODED;
-        break;
-      }
-      if (step.value.done) {
-        data = step.value.value;
-        break;
-      }
-      this.contentSize += step.value.value;
-      if (pace.due) await pace.pause();
-    }
-    const content = data && (await readNames(data, pace));
-    this.contents.set(stream.dict, content);
-    return content;
   }
 
   damaged(message: string) {

@@ -20,7 +20,7 @@ import { type PdfNotice, pdf } from "../src/pdf";
 import { invoice, large, readable, type Sample } from "../test/pdf/collection";
 import { type Change, changes, expected, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
-import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
+import { type ReadPdf, readPdfjs } from "../test/pdf/readers";
 import sourceList from "./pdf-collection-sources.json";
 
 type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
@@ -73,7 +73,7 @@ const rows: Row[] = [];
 const partner = invoice("companion", "<companion/>");
 const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[], seen: PopplerPdf[] | undefined, row: Row) => {
   const problems: string[] = [];
-  const got = withoutIds(await readPdfjs(bytes));
+  const got = await readPdfjs(bytes);
   const want = expected(change, notices, got);
   const compare = (label: string, a: unknown, b: unknown) => {
     if (!isDeepStrictEqual(a, b))

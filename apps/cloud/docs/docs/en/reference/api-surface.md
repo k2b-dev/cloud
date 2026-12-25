@@ -57,7 +57,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/stdlib` | Supported, portable | Headless utilities, including [exact quantities and money](/en/docs/data/exact-numbers) with `decimal` and `money` |
 | `@k2b/stdlib/solid` | Supported, SolidJS | Owner-local queries, mutations, and browser interaction primitives |
 | `@k2b/stdlib/finance` | Supported, portable; optional peers | DATEV booking batches, master data and account labels, DATEV XML, SEPA, CAMT and E-Invoices; [standalone finance contract](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/finance.md#write-and-read-datev-master-data) |
-| `@k2b/stdlib/pdf` | Supported, portable; optional peer | [Check, append, extract, reorder, rotate, and split PDF files](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/pdf.md) |
+| `@k2b/stdlib/pdf` | Supported, portable; optional peer | [Check, append, reorder, and rotate PDF files](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/pdf.md) |
 | `@k2b/cloud/ssr` | Supported, server-only | Authenticated, anonymous, minimal, panel, and admin layouts; runtime context; request path; URL filters; `hintOpen` and `markHintSeen` for [one-time hints](/en/docs/frontend/ssr-pages-and-routing#one-time-hints-for-moved-paths); `loadCodeOwnerPages` for [a resource's Code pages](/en/docs/platform/code-page#list-a-resources-code-pages) |
 | `@k2b/cloud/workflows` | Supported | Workflow definitions and authoring contracts |
 | `@k2b/cloud/ai` | Supported, server-only | AI APIs named by the AI guides |

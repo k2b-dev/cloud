@@ -12,8 +12,7 @@ import {
   type PDFString,
 } from "@cantoo/pdf-lib";
 import { type Files, streamsOf } from "./files";
-import { type FramePart, KNOWN } from "./frame";
-import type { Resources } from "./resources";
+import type { FramePart } from "./frame";
 import { isText, name, type Pace, perSource, type Source, type SourcePage, textOf } from "./source";
 
 const DEST = name("Dest");
@@ -26,8 +25,8 @@ const TYPE = name("Type");
 const PAGE = name("Page");
 const CATALOG = name("Catalog");
 const TAGS = "StructTreeRoot";
-/** Lists of what the content of a page can use. Colors come last, because the others can name them as well. */
-export const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
+/** Lists of what the content of a page can use. */
+const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
 const PROPERTIES = name("Properties");
 const BBOX = name("BBox");
 /** What a copy may never bring along, wherever it stands. */
@@ -38,9 +37,7 @@ const FIELDS = name("Fields");
 const T = name("T");
 const N = name("N");
 const P = name("P");
-const RESOURCES = name("Resources");
 const EF = name("EF");
-const PIECE_INFO = name("PieceInfo");
 const NEXT = name("Next");
 /** Entries of tags and other parts that have a kind under `S` as well. No action has them. */
 const NO_ACTION = [P, name("K"), name("Pg")];
@@ -88,7 +85,7 @@ export const pageOf = (source: Source, pages: readonly SourcePage[], value: PDFO
 };
 
 /** What an action names and the result does not have. `all`: one of its entries lost everything, so it cannot do its work. */
-type Loss = { kind: "none" } | { kind: "all" } | { kind: "some"; rest: PDFDict; quiet: boolean };
+type Loss = { kind: "none" } | { kind: "all" } | { kind: "some"; rest: PDFDict };
 const NOTHING: Loss = { kind: "none" };
 const EVERYTHING: Loss = { kind: "all" };
 
@@ -96,30 +93,17 @@ const EVERYTHING: Loss = { kind: "all" };
 export const headOf = (field: string) => field.split(".", 1)[0]!;
 
 /**
- * Copies what the result needs from one file. Only objects that something in the result refers to are copied, so nothing
- * of a page that was left out stays hidden in the result. The source is never changed: `replaced` holds other versions
- * of its objects for this one result.
+ * Copies what the result needs from one file. Only objects that something in the result refers to are copied. The source is
+ * never changed: `replaced` holds other versions of its objects.
  */
 export class Copier {
   readonly replaced = new Map<PDFDict, PDFDict>();
-  /** Comments and fields of all pages. Those that `shown` does not have belong to a page that is not in the result. */
-  onPages: ReadonlySet<PDFObject> = new Set();
-  /** Says that a field, a tag or a layer is not in the result. */
-  readonly without: ((ref: PDFRef) => boolean)[] = [];
-  /** Says that a name stands for fields that are all gone. */
-  lostField: (field: string) => boolean = () => false;
-  /** Says that all videos with this title are gone. */
-  lostVideo: (title: string) => boolean = () => false;
-  /** Set when pages are left out: the lists of pictures and fonts are cut down to what the other pages use. */
-  resources: Resources | undefined;
   /** Copies of the descriptions of attached files, each with its original. */
   readonly files = new Map<PDFDict, PDFDict>();
   /** The old frame of the document. References to it lead to the new one, or nowhere. */
   frame: ReadonlyMap<PDFRef, FramePart> = new Map();
-  /** Entries that were left out, because they describe other pages or nobody can tell which pages they describe. */
+  /** Parts of the old frame that something refers to and that have no counterpart in the result. */
   readonly lostEntries = new Set<string>();
-  /** What lies on the pages of the result, and the levels above the fields there. */
-  shown: ReadonlySet<PDFObject> = new Set();
   /** Tags of this file are not taken over, so no object may point into them. */
   dropTags = false;
   /** Names of places are resolved, because another file may use the same names. */
@@ -133,17 +117,10 @@ export class Copier {
   /** New keys of attached files and new first parts of field names. Actions name both by text. */
   fileKeys: ReadonlyMap<string, string> = new Map();
   fieldNames: ReadonlyMap<string, string> = new Map();
-  /** Says that the file with this key is not in the result. */
-  lostKey: (key: string) => boolean = () => false;
   lostLinks = 0;
   private readonly copies = new Map<PDFRef, PDFRef>();
   private readonly queue: PDFRef[] = [];
   private readonly anyPage: ReadonlySet<PDFObject>;
-  /** The content of attached files that the document has, and that the pages of the result show. */
-  readonly ownStreams: ReadonlySet<PDFRef>;
-  readonly pageStreams: ReadonlySet<PDFRef>;
-  /** What the pages of the result lead to. Known when all of them are copied. */
-  placed: ReadonlySet<PDFRef> | undefined;
   /** Attached files that nothing in the document shows. */
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
@@ -163,19 +140,9 @@ export class Copier {
   ) {
     for (const [page, position] of kept) this.copies.set(page, refs[position]!);
     this.anyPage = allPages(source, all);
-    const streams = (files: ReadonlyMap<PDFDict, string>) => [...files.keys()].flatMap((file) => streamsOf(source, file, true));
-    this.ownStreams = new Set(streams(attachments.document));
-    this.pageStreams = new Set([...kept.keys()].flatMap((page) => streams(attachments.pages.get(page) ?? new Map())));
   }
 
-  /** The pages of this file that the result has. */
-  pages(): PDFRef[] {
-    return [...this.kept.keys()];
-  }
-  /** All pages of the file are in the result. */
-  get complete() {
-    return this.kept.size === this.anyPage.size;
-  }
+  /** The page was taken out of the file before, or belongs to an older state of it. */
   lacksPage(value: PDFObject) {
     return this.anyPage.has(value) && !this.kept.has(value as PDFRef);
   }
@@ -183,10 +150,7 @@ export class Copier {
   async drain(pace: Pace) {
     for (let ref = this.queue.pop(); ref; ref = this.queue.pop()) {
       const value = this.source.get(ref);
-      if (value) {
-        await this.resources?.enter(value, pace);
-        this.out.assign(this.copies.get(ref)!, this.copy(value));
-      }
+      if (value) this.out.assign(this.copies.get(ref)!, this.copy(value));
       if (pace.due) await pace.pause();
     }
   }
@@ -202,32 +166,18 @@ export class Copier {
     return value;
   }
   /** The object belongs to something that is not in the result. */
-  isGone(value: PDFObject): boolean {
-    if (this.lacksPage(value) || (this.onPages.has(value) && !this.shown.has(value))) return true;
-    return value instanceof PDFRef && (this.isLostStream(value) || this.without.some((lacks) => lacks(value)));
-  }
-  private isLostStream(ref: PDFRef) {
-    if (!this.attachments.embedded.has(ref) || this.ownStreams.has(ref)) return false;
-    const copy = this.copies.get(ref);
-    return !this.pageStreams.has(ref) || (this.placed !== undefined && !(copy && this.placed.has(copy)));
-  }
-  /** Takes away what the document itself brought along although no page of the result shows it. */
-  dropLostFiles() {
-    for (const [copy, file] of this.files)
-      if (this.isLostFile(file)) {
-        for (const key of copy.keys()) copy.delete(key);
-        this.files.delete(copy);
-      }
+  private isGone(value: PDFObject): boolean {
+    return this.lacksPage(value) || (value instanceof PDFRef && this.attachments.stray.has(value));
   }
   private reportStray(ref: PDFRef) {
     const file = this.attachments.stray.get(ref);
     if (file !== undefined) this.strayFiles.add(file);
   }
-  /** An attached file goes with the last page that shows it, whatever else names it. */
+  /** The description of a file that nothing in the document shows. */
   isLostFile(file: PDFDict): boolean {
     if (!file.has(EF)) return false;
     const streams = streamsOf(this.source, file);
-    return streams.length > 0 && streams.every((ref) => this.isLostStream(ref));
+    return streams.length > 0 && streams.every((ref) => this.attachments.stray.has(ref));
   }
   private dropsFile(value: PDFDict) {
     if (!this.isLostFile(value)) return false;
@@ -238,25 +188,15 @@ export class Copier {
     const kind = this.source.get(value.get(TYPE));
     return kind instanceof PDFName && FRAME.has(kind);
   }
-  /** Entries that the standard does not know. When pages are left out, nobody can tell whether they are about those. */
-  unknown(dict: PDFDict, part: keyof typeof KNOWN): PDFName[] {
-    const keys = this.resources ? dict.keys().filter((key) => !KNOWN[part].has(key)) : [];
-    for (const key of keys) this.lostEntries.add(`${part === "Catalog" ? "" : `${part}.`}${key.decodeText()}`);
-    return keys;
-  }
   /**
    * A page that uses another page as a font, for example, is damaged. Without it, the page would look different. Properties
    * draw nothing, and some programs give them the type of a page.
    */
-  checkGroup(key: PDFName, group: PDFObject | undefined) {
+  private checkGroup(key: PDFName, group: PDFObject | undefined) {
     const entries = key === PROPERTIES ? undefined : this.source.dict(group);
     for (const value of entries && !entries.has(TYPE) ? entries.values() : [])
       if (value instanceof PDFRef && this.source.frame.has(value))
         throw this.source.damaged("A page uses a part of the document in its content.");
-  }
-  /** Something in the result refers to the object. */
-  has(ref: PDFObject) {
-    return ref instanceof PDFRef && this.copies.has(ref);
   }
   /** A value that many pages take from the level above them. A long one is written once. */
   inherited(value: PDFObject): PDFObject {
@@ -278,18 +218,9 @@ export class Copier {
     const out = PDFDict.withContext(this.out);
     const goTo = this.source.get(source.get(S)) === name("GoTo");
     if (original.has(EF)) this.files.set(out, original);
-    const resources = this.resources?.lists.get(original);
     for (const [key, value] of source.entries()) {
       if (skip?.has(key)) continue;
       if (this.dropTags && (key === STRUCT_PARENT || key === STRUCT_PARENTS || key === SE || (goTo && key === SD))) continue;
-      if (key === RESOURCES && resources) {
-        out.set(key, resources);
-        continue;
-      }
-      if (key === PIECE_INFO && this.resources) {
-        this.lostEntries.add("PieceInfo");
-        continue;
-      }
       if (GROUPS.has(key)) this.checkGroup(key, value);
       let current = value;
       if (key === DEST || (goTo && key === D)) {
@@ -386,7 +317,6 @@ export class Copier {
     if (this.replaced.has(target)) return true;
     const key = this.source.text(target.get(N));
     if (key !== undefined) {
-      if (this.lostKey(key)) return false;
       const next = this.fileKeys.get(key);
       if (next === undefined) return !this.shared;
       if (next !== key) this.replaced.set(target, altered(target, [[N, PDFHexString.fromText(next)]]));
@@ -409,7 +339,7 @@ export class Copier {
     if (!(action instanceof PDFDict)) return value;
     const loss = this.lossOf(action);
     if (loss.kind === "none") return value;
-    if (loss.kind === "all" || !loss.quiet) this.lostLinks++;
+    this.lostLinks++;
     if (loss.kind === "some") {
       this.replaced.set(action, loss.rest);
       return value;
@@ -440,26 +370,19 @@ export class Copier {
     let all = false;
     for (const [key, value] of action.entries()) {
       if (key === S || key === TYPE || key === NEXT) continue;
-      const names = key === FIELDS || (key === T && kind === name("Hide")) ? this.lostField : key === T ? this.lostVideo : undefined;
       const count = { lost: 0, left: 0 };
-      const rest = this.remaining(value, names, count);
+      const rest = this.remaining(value, key === FIELDS || key === T, count);
       if (count.lost === 0) continue;
       changes.push([key, rest]);
       if (count.left === 0) all = true;
     }
     if (changes.length === 0) return NOTHING;
-    // These fields are the ones that the action spares, or the action has a script that works without its target.
-    const spares = action.has(FIELDS) && ((source.number(action.get(name("Flags"))) ?? 0) & 1) === 1;
-    if (all && !spares && !action.has(name("JS"))) return EVERYTHING;
-    return { kind: "some", rest: altered(action, changes), quiet: spares };
+    // A script works without its target.
+    if (all && !action.has(name("JS"))) return EVERYTHING;
+    return { kind: "some", rest: altered(action, changes) };
   }
-  /** A value of an action without what the result does not have. `names` tells which texts stand for something that is gone. */
-  private remaining(
-    value: PDFObject,
-    names: ((text: string) => boolean) | undefined,
-    count: { lost: number; left: number },
-    depth = 0,
-  ): PDFObject | undefined {
+  /** A value of an action without what the result does not have. `names`: texts in it stand for something in the file. */
+  private remaining(value: PDFObject, names: boolean, count: { lost: number; left: number }, depth = 0): PDFObject | undefined {
     if (value instanceof PDFRef && this.leadsNowhere(value)) {
       count.lost++;
       return undefined;
@@ -473,14 +396,9 @@ export class Copier {
       for (const item of items) list.push(item);
       return list;
     }
-    if (names && isText(found)) {
-      if (names(textOf(found))) {
-        count.lost++;
-        return undefined;
-      }
-      count.left++;
-    } else if (found instanceof PDFDict && !(value instanceof PDFRef) && depth < 8) {
-      for (const item of found.values()) this.remaining(item, undefined, count, depth + 1);
+    if (names && isText(found)) count.left++;
+    else if (found instanceof PDFDict && !(value instanceof PDFRef) && depth < 8) {
+      for (const item of found.values()) this.remaining(item, false, count, depth + 1);
     } else if (value instanceof PDFRef && found) count.left++;
     return value;
   }

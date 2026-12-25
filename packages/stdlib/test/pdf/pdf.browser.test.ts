@@ -46,7 +46,7 @@ for (const [group, samples] of Object.entries(groups))
           [`${ORIGIN}/every-function.js`, file, other],
         );
         const here = await everyFunction(file, other);
-        expect(inPage).toHaveLength(8);
+        expect(inPage).toHaveLength(6);
         for (const [index, result] of here.entries()) expect(`${name} ${index}: ${inPage[index]}`).toBe(`${name} ${index}: ${result}`);
       }
     } finally {

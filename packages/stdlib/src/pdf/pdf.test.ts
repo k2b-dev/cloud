@@ -11,9 +11,7 @@ import {
   LONG_LISTS,
   large,
   longList,
-  MANY_PAGES,
   manyLinks,
-  manyPages,
   markOf,
   PASSWORD,
   protectedFiles,
@@ -24,7 +22,7 @@ import {
 } from "../../test/pdf/collection";
 import { changes, expected } from "../../test/pdf/compare";
 import { latin1, RawPdf } from "../../test/pdf/raw-pdf";
-import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
+import { type ReadPdf, readPdfjs } from "../../test/pdf/readers";
 import { einvoice } from "../finance";
 import { type PdfError, type PdfResult, pdf } from ".";
 import { Pace, Source } from "./source";
@@ -71,7 +69,7 @@ describe("every function on every file of the collection", async () => {
             Catalog: 1,
             Page: change.picks.length,
           });
-          const read = withoutIds(await readPdfjs(bytes));
+          const read = await readPdfjs(bytes);
           expect({ change: change.name, ...read }).toEqual({
             change: change.name,
             ...expected(change, notices, read),
@@ -85,10 +83,8 @@ describe("damaged and protected files", () => {
   const all = (bytes: Uint8Array, order = [1, 2, 3, 4, 5]) => [
     pdf.append([file("plain"), bytes]),
     pdf.append([bytes]),
-    pdf.extractPages(bytes, [1]),
     pdf.reorderPages(bytes, order),
     pdf.rotatePages(bytes, { degrees: 90 }),
-    pdf.split(bytes, [[1]]),
   ];
   for (const { name, bytes } of damaged())
     test(name, async () => {
@@ -242,7 +238,7 @@ describe("what the result cannot keep", () => {
   const notices = async (result: ReturnType<typeof pdf.append>) => data(await result).notices;
   test("nothing to report for plain files", async () => {
     expect(await notices(pdf.append([file("plain"), file("plain-compressed"), file("attachments")]))).toEqual([]);
-    expect(await notices(pdf.extractPages(file("attachments"), [2]))).toEqual([]);
+    expect(await notices(pdf.rotatePages(file("attachments"), { degrees: 90 }))).toEqual([]);
   });
   test("signatures, in every function", async () => {
     const signed = file("signed");
@@ -251,7 +247,6 @@ describe("what the result cannot keep", () => {
     expect(await notices(pdf.append([file("plain"), signed]))).toEqual([{ ...notice, document: 1 }]);
     expect(await notices(pdf.rotatePages(signed, { degrees: 90 }))).toEqual([notice]);
     expect(await notices(pdf.reorderPages(signed, [2, 1]))).toEqual([notice]);
-    expect(await notices(pdf.extractPages(signed, [2]))).toEqual([{ code: "form_fields_removed", document: 0, fields: ["Signature1"] }]);
     expect(await notices(pdf.rotatePages(file("certified"), { degrees: 90 }))).toEqual([
       notice,
       { code: "document_entry_removed", document: 0, entry: "Perms" },
@@ -267,10 +262,7 @@ describe("what the result cannot keep", () => {
         renamedTo: `${field}_2`,
       })),
     );
-    const values = Object.fromEntries(
-      Object.entries((await readPdfjs(result.bytes)).fields).map(([name, list]) => [name, list.map(({ value }) => value)]),
-    );
-    expect(values).toMatchObject({
+    expect((await readPdfjs(result.bytes)).fields).toMatchObject({
       customer: ["Ada", "Ada"],
       customer_2: ["Grace", "Grace"],
       customer_3: ["Ada", "Ada"],
@@ -282,51 +274,35 @@ describe("what the result cannot keep", () => {
       /\/T <[0-9A-F]+> \/V \(Austria\)[^/]*\/Opt \[[^\]]*\] \/DA \(\/Helv_2 10 Tf 0 g\) \/DR << \/Font << \/Helv_2 \d+ 0 R >>/,
     );
   });
-  test("fields, bookmarks, links and places of pages that are left out", async () => {
-    expect(await notices(pdf.extractPages(file("form"), [1, 2]))).toEqual([
-      { code: "form_fields_removed", document: 0, fields: ["address.note"] },
-    ]);
-    expect(await notices(pdf.extractPages(file("bookmarks"), [1]))).toEqual([
-      { code: "bookmarks_removed", document: 0, count: 3 },
-      { code: "destinations_removed", document: 0, count: 2 },
-      { code: "links_removed", document: 0, count: 3 },
-    ]);
-    // Bookmarks above one that stays keep their title and lose their target.
-    expect(await notices(pdf.extractPages(file("bookmarks"), [4]))).toEqual([
-      { code: "bookmarks_removed", document: 0, count: 3 },
-      { code: "destinations_removed", document: 0, count: 2 },
-    ]);
-  });
-  test("a page that does not say what it is", async () => {
-    const draft = new RawPdf();
-    const [catalog, tree, outlines] = [draft.reserve(), draft.reserve(), draft.reserve()];
-    const one = draft.reserve();
-    const two = draft.add(`<< /Parent ${tree} 0 R >>`);
-    const link = `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest [${two} 0 R /Fit] >>`;
-    draft.set(one, `<< /Type /Page /Parent ${tree} 0 R /Annots [${link}] >>`);
-    const item = draft.add(`<< /Title (two) /Parent ${outlines} 0 R /Dest (two) >>`);
-    draft.set(outlines, `<< /Type /Outlines /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
-    draft.set(tree, `<< /Type /Pages /Count 2 /Kids [${one} 0 R ${two} 0 R] /MediaBox [0 0 99 99] >>`);
-    draft.set(
-      catalog,
-      `<< /Type /Catalog /Pages ${tree} 0 R /Outlines ${outlines} 0 R /Names << /Dests << /Names [(two) [${two} 0 R /Fit]] >> >> >>`,
-    );
-    const bytes = draft.build(catalog);
-    expect(await notices(pdf.extractPages(bytes, [1]))).toEqual([
-      { code: "bookmarks_removed", document: 0, count: 1 },
-      { code: "destinations_removed", document: 0, count: 1 },
-      { code: "links_removed", document: 0, count: 1 },
-    ]);
-    expect(await notices(pdf.extractPages(bytes, [2]))).toEqual([]);
-  });
-  test("files attached to a page that is left out", async () => {
-    expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([
-      { code: "attachments_removed", document: 0, files: ["memo.txt"] },
-    ]);
-    // One file belongs to the first two pages. It stays as long as one of them does.
-    expect(await notices(pdf.extractPages(file("page-files"), [2]))).toEqual([
-      { code: "attachments_removed", document: 0, files: ["alone.txt"] },
-    ]);
+  for (const type of ["/Type /Page", ""])
+    test(`bookmarks, links and places of a page that was taken out before${type ? "" : " and does not say what it is"}`, async () => {
+      const draft = new RawPdf();
+      const [catalog, tree, outlines, one, two] = [1, 2, 3, 4, 5].map(() => draft.reserve()) as [number, number, number, number, number];
+      const old = draft.add(`<< ${type} /Parent ${tree} 0 R /MediaBox [0 0 9 9] /Contents ${draft.stream("", `(${markOf(9)}) Tj`)} 0 R >>`);
+      const links = [old, two].map((page) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /Dest [${page} 0 R /Fit] >>`);
+      draft.set(one, `<< /Type /Page /Parent ${tree} 0 R /Annots [${links.join(" ")}] >>`);
+      draft.set(two, `<< /Type /Page /Parent ${tree} 0 R >>`);
+      const [first, second] = [draft.reserve(), draft.reserve()];
+      draft.set(first, `<< /Title (old) /Parent ${outlines} 0 R /Dest (old) /Next ${second} 0 R >>`);
+      draft.set(second, `<< /Title (two) /Parent ${outlines} 0 R /Dest (two) /Prev ${first} 0 R >>`);
+      draft.set(outlines, `<< /Type /Outlines /First ${first} 0 R /Last ${second} 0 R /Count 2 >>`);
+      draft.set(tree, `<< /Type /Pages /Count 2 /Kids [${one} 0 R ${two} 0 R] /MediaBox [0 0 99 99] >>`);
+      draft.set(
+        catalog,
+        `<< /Type /Catalog /Pages ${tree} 0 R /Outlines ${outlines} 0 R /Names << /Dests << /Names [(old) [${old} 0 R /Fit] (two) [${two} 0 R /Fit]] >> >> >>`,
+      );
+      const { bytes, notices } = data(await pdf.rotatePages(draft.build(catalog), { degrees: 90 }));
+      expect(notices).toEqual([
+        { code: "bookmarks_removed", document: 0, count: 1 },
+        { code: "destinations_removed", document: 0, count: 1 },
+        { code: "links_removed", document: 0, count: 1 },
+      ]);
+      const read = await readPdfjs(bytes);
+      expect(read.bookmarks).toEqual(["0 two -> 2"]);
+      expect(read.pages[0]!.annotations.map(({ target }) => target)).toEqual([undefined, 2]);
+      expect(contents(bytes)).not.toContain(markOf(9));
+    });
+  test("a file of several pages", async () => {
     expect(data(await pdf.inspect(file("page-files")))).toMatchObject({
       attachments: [
         { name: "shared.txt", page: 1 },
@@ -348,67 +324,43 @@ describe("what the result cannot keep", () => {
         { name: "two pages.txt", page: 3 },
       ],
     });
-    const parts = data(await pdf.split(listed, [[1], [2], [3]]));
-    const names = [[marks[0]!, "two pages.txt"], [marks[1]!], [marks[2]!, "two pages.txt"]].map((own) => ["document.txt", ...own]);
-    for (const [index, { bytes, notices }] of parts.entries()) {
-      const info = data(await pdf.inspect(bytes));
-      expect(info.protection !== "password" && info.attachments.map(({ name }) => name)).toEqual(names[index]!);
-      const gone = [...marks, "two pages.txt"].filter((name) => !names[index]!.includes(name));
-      expect(notices).toEqual([{ code: "attachments_removed", document: 0, files: expect.any(Array) }]);
-      expect(notices.flatMap((notice) => ("files" in notice ? notice.files : [])).sort()).toEqual(gone.sort());
-      expect(contents(bytes)).toContain("a file of the document");
-      expect(contents(bytes).includes("a file of two pages")).toBe(index !== 1);
-    }
     expect(await notices(pdf.append([file("plain"), listed]))).toEqual([
       { code: "tags_removed", document: 1 },
       { code: "metadata_removed", document: 1 },
     ]);
   });
-  test("a link that loses what it opens, plays or hides", async () => {
-    expect(await notices(pdf.extractPages(file("page-actions"), [1, 3]))).toEqual([{ code: "links_removed", document: 0, count: 3 }]);
-    expect(await notices(pdf.extractPages(file("page-actions"), [3]))).toEqual([]);
-  });
   for (const [kind, action] of Object.entries(ACTIONS))
-    test(`an action that loses its target: ${kind}`, async () => {
-      for (const place of ACTION_PLACES)
-        for (const target of [2, 3] as const) {
-          const { bytes, notices } = data(await pdf.extractPages(withAction(action, place, target), [1, 3]));
-          const said = notices.filter(({ code }) => code === "links_removed" || code === "bookmarks_removed");
-          // No page of an article or of a mailing can be told apart, so these two parts go with any page.
-          const lost = target === 2 || kind === "Thread" || kind === "GoToDp";
-          expect({ place, target, said }).toEqual({
-            place,
-            target,
-            said: lost ? [{ code: place === "bookmark" ? "bookmarks_removed" : "links_removed", document: 0, count: 1 }] : [],
-          });
-          expect(contents(bytes)).not.toContain(markOf(2));
-          // What comes before the action still works.
-          if (place.startsWith("next")) expect(contents(bytes)).toContain("https://example.com");
-        }
+    test(`an action and its target: ${kind}`, async () => {
+      // Tags, articles and mailings of an appended file go, and with them what names one. Everything else stays.
+      const lost = ["GoTo with a tag", "Thread", "GoToDp"].includes(kind);
+      for (const place of ACTION_PLACES) {
+        const bytes = withAction(action, place);
+        const appended = data(await pdf.append([file("plain"), bytes]));
+        const said = appended.notices.filter(({ code }) => code === "links_removed" || code === "bookmarks_removed");
+        // The events and the start of an appended document go with a notice of their own.
+        const events = place === "events of the document" || place === "start of the document";
+        expect({ place, said }).toEqual({
+          place,
+          said: lost && !events ? [{ code: place === "bookmark" ? "bookmarks_removed" : "links_removed", document: 1, count: 1 }] : [],
+        });
+        // What comes before the action still works.
+        if (place.startsWith("next")) expect(contents(appended.bytes)).toContain("https://example.com");
+        expect({ place, notices: data(await pdf.rotatePages(bytes, { degrees: 90 })).notices }).toEqual({ place, notices: [] });
+      }
     });
   test("an action with several targets keeps those that are left", async () => {
-    const run = async (action: string, place: "link" | "next" = "link") => {
-      const { bytes, notices } = data(
-        await pdf.extractPages(
-          withAction(() => action, place, 2),
-          [1, 3],
-        ),
-      );
+    const run = async (action: Parameters<typeof withAction>[0]) => {
+      const { bytes, notices } = data(await pdf.append([file("plain"), withAction(action, "link")]));
       return { text: contents(bytes), count: notices.flatMap((notice) => (notice.code === "links_removed" ? [notice.count] : []))[0] ?? 0 };
     };
-    const [gone, kept] = [markOf(2), markOf(3)];
-    const both = await run(`/S /Hide /T [(${gone}) (${kept})]`);
+    const both = await run(({ tag, comment }) => `/S /Example /What [${tag} 0 R ${comment} 0 R]`);
     expect(both.count).toBe(1);
-    expect(both.text).toContain(`/T [ (${kept}) ]`);
-    // These fields are the ones that the action spares. Without them it does the same.
-    const spared = await run(`/S /ResetForm /Flags 1 /Fields [(${gone})]`);
-    expect(spared.count).toBe(0);
-    expect(spared.text).toContain("/ResetForm");
+    expect(both.text).toMatch(/\/S \/Example\s*\/What \[ \d+ 0 R \]/);
     // What a lost action starts afterwards still runs.
-    const chain = await run(`/S /Hide /T (${gone}) /Next << /S /URI /URI (https://example.org) >>`);
+    const chain = await run(({ tag }) => `/S /GoTo /SD [${tag} 0 R /Fit] /Next << /S /URI /URI (https://example.org) >>`);
     expect(chain.count).toBe(1);
     expect(chain.text).toContain("https://example.org");
-    expect(chain.text).not.toContain("/Hide");
+    expect(chain.text).not.toContain("/SD");
   });
   test("a name that leads nowhere does not find a place in another file", async () => {
     const { bytes, notices } = data(await pdf.append([file("bookmarks"), file("page-files")]));
@@ -446,7 +398,7 @@ describe("what the result cannot keep", () => {
       const { bytes, notices } = data(await pdf.append(list));
       expect(notices).toEqual([notice]);
       const { fields, pages } = await readPdfjs(bytes);
-      expect(Object.fromEntries(Object.entries(fields).map(([name, [first]]) => [name, String(first!.value)]))).toEqual(values);
+      expect(Object.fromEntries(Object.entries(fields).map(([name, [first]]) => [name, String(first)]))).toEqual(values);
       expect(pages.map((page) => page.annotations.find(({ field }) => field)?.field)).toEqual([
         "address.city",
         undefined,
@@ -462,7 +414,6 @@ describe("what the result cannot keep", () => {
     const notice = { code: "form_field_renamed", document: 1, field: "customer", renamedTo: "customer_2" } as const;
     expect(await notices(pdf.append([listed, unlisted]))).toEqual([notice]);
     expect(await notices(pdf.append([unlisted, unlisted]))).toEqual([notice]);
-    expect(await notices(pdf.extractPages(unlisted, [2]))).toEqual([{ code: "form_fields_removed", document: 0, fields: ["customer"] }]);
     expect(data(await pdf.inspect(unlisted))).toMatchObject({ fields: [{ name: "customer", kind: "text" }] });
     const signature = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
     expect(data(await pdf.inspect(file("signed-unlisted")))).toMatchObject({ signatures: ["Signature1"] });
@@ -484,10 +435,6 @@ describe("what the result cannot keep", () => {
     expect(targets(both.bytes)).toEqual(["(data.csv)", "1", "3", hexText("data.csv (2)")].sort());
     expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
     expect(targets(data(await pdf.reorderPages(one, [2, 1])).bytes)).toEqual(["(data.csv)", "0"]);
-    expect(await notices(pdf.extractPages(one, [1]))).toEqual([
-      { code: "links_removed", document: 0, count: 1 },
-      { code: "attachments_removed", document: 0, files: ["note.txt"] },
-    ]);
   });
   test("one name in different encodings", async () => {
     const [utf8, utf16, language] = [file("names-utf8"), file("names-utf16"), file("names-with-language")];
@@ -510,7 +457,7 @@ describe("what the result cannot keep", () => {
       ...[1, 2].map((document) => ({ code: "destinations_removed" as const, document, count: 1 })),
     ]);
     const read = await readPdfjs(bytes);
-    expect(Object.entries(read.fields).map(([name, [field]]) => [name, field!.value])).toEqual([
+    expect(Object.entries(read.fields).map(([name, [value]]) => [name, value])).toEqual([
       ["Größe", "eins"],
       ["Größe_2", "zwei"],
       ["Größe_3", "drei"],
@@ -528,25 +475,14 @@ describe("what the result cannot keep", () => {
     );
     expect(info.fields.map(({ name }) => name)).toEqual([1, 2, 3].flatMap((page) => mark(page, [" field", " signature"])));
     expect(info.signatures).toEqual([1, 2, 3].map((page) => `${markOf(page)} signature`));
-    const list = await notices(pdf.extractPages(file("marked"), [2]));
-    const files = list.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : []));
-    expect(files.sort()).toEqual([1, 3].flatMap((page) => kinds.map((kind) => `${markOf(page)}-${kind}.txt`)).sort());
-    expect(list.filter(({ code }) => code !== "attachments_removed")).toEqual([
-      { code: "signature_invalidated", document: 0, field: `${markOf(2)} signature` },
-      { code: "form_fields_removed", document: 0, fields: [1, 3].flatMap((page) => mark(page, [" field", " signature"])) },
-      { code: "bookmarks_removed", document: 0, count: 2 },
-      { code: "destinations_removed", document: 0, count: 2 },
-      { code: "layers_removed", document: 0, layers: [1, 3].map((page) => `${markOf(page)} layer`) },
-      { code: "document_entry_removed", document: 0, entry: "Threads" },
-      { code: "document_entry_removed", document: 0, entry: "PieceInfo" },
-      { code: "document_entry_removed", document: 0, entry: "DPartRoot" },
-    ]);
     // The tags of an appended file go, and the file that hangs on one goes with them.
-    expect(await notices(pdf.append([file("plain"), file("marked")]))).toContainEqual({
-      code: "attachments_removed",
-      document: 1,
-      files: [1, 2, 3].map((page) => `${markOf(page)}-tag.txt`),
-    });
+    // In the second file a signature names the catalog, so everything is within reach.
+    for (const name of ["marked", "tangled"])
+      expect(await notices(pdf.append([file("plain"), file(name)]))).toContainEqual({
+        code: "attachments_removed",
+        document: 1,
+        files: [1, 2, 3].map((page) => `${markOf(page)}-tag.txt`),
+      });
   });
   test("tags, scripts and data about an appended file", async () => {
     expect(await notices(pdf.append([file("plain"), file("tagged")]))).toEqual([
@@ -569,7 +505,6 @@ describe("what the result cannot keep", () => {
     const both = data(await pdf.append([file("plain"), one, one]));
     expect(both.notices).toContainEqual({ code: "multiple_invoices", document: 1, files: ["factur-x.xml", "factur-x.xml"] });
     expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
-    expect(await notices(pdf.extractPages(one, [1]))).toEqual([]);
     expect(await notices(pdf.append([file("page-files"), file("plain")]))).toEqual([
       { code: "standard_unverified", document: 0, standard: "PDF/UA-1" },
     ]);
@@ -583,10 +518,8 @@ test("an electronic invoice stays readable for programs after every function", a
   const results = [
     data(await pdf.append([bytes, file("attachments")])),
     data(await pdf.append([file("form"), bytes])),
-    data(await pdf.extractPages(bytes, [2])),
     data(await pdf.reorderPages(bytes, [2, 1])),
     data(await pdf.rotatePages(bytes, { degrees: 90 })),
-    ...data(await pdf.split(bytes, [[1], [2]])),
   ];
   for (const result of results) {
     const parsed = await einvoice.parsePdf(result.bytes);
@@ -608,149 +541,22 @@ const contents = (bytes: Uint8Array) => {
   }
   return all;
 };
-describe("nothing of a page that is left out stays hidden in the result", () => {
-  // Every page of the collection says its number, and what belongs to one page only has a mark with it.
-  const foreign = (bytes: Uint8Array, kept: readonly number[]) => {
-    const text = contents(bytes);
-    // Attached files of the document stay, and one of them is a PDF.
-    const drawn = [...text.matchAll(/\((?!.* inner page)[^()]* page (\d+)\) Tj/g)].map((match) => Number(match[1]));
-    const marks = [...text.matchAll(/mark-of-page-(\d+)-only/g)].map((match) => Number(match[1]));
-    return [...new Set([...drawn, ...marks])].filter((page) => !kept.includes(page));
-  };
-  for (const [name, bytes] of files)
-    test(name, async () => {
-      const info = data(await pdf.inspect(bytes));
-      if (info.protection === "password") throw new Error("unreachable");
-      // The second version of this file shows the content of page 3 on other pages too, and this one has a page twice.
-      if (["revised", "same-page-twice"].includes(name)) return;
-      const pages = info.pages.map((page) => page.number);
-      const parts = [...pages.map((page) => [page]), pages.slice(1), pages.toReversed().slice(1)].filter((part) => part.length > 0);
-      for (const [index, part] of data(await pdf.split(bytes, parts)).entries())
-        expect({ pages: parts[index], foreign: foreign(part.bytes, parts[index]!) }).toEqual({ pages: parts[index], foreign: [] });
-    });
-  test("fields, tags and files", async () => {
-    const text = (name: string, gone: string[], kept: string[], result: string) => {
-      for (const word of gone) expect(`${name}: ${result.includes(word)} ${word}`).toBe(`${name}: false ${word}`);
-      for (const word of kept) expect(result).toContain(word);
-    };
-    text("form", ["Ada note", "form page 3"], ["Ada city"], contents(data(await pdf.extractPages(file("form"), [1])).bytes));
-    text(
-      "tagged",
-      ["tagged text 1", "tagged text 3"],
-      ["tagged text 2"],
-      contents(data(await pdf.extractPages(file("tagged"), [2])).bytes),
-    );
-    text("attachments", ["memo on a page"], ["files page 1"], contents(data(await pdf.extractPages(file("attachments"), [1])).bytes));
-  });
-  test("each page keeps the pictures that it shows", async () => {
-    const list = file("shared-list");
-    for (let page = 1; page <= 9; page++) {
-      const { bytes, notices } = data(await pdf.extractPages(list, [page]));
-      expect(notices).toEqual(page === 7 ? [] : [{ code: "form_fields_removed", document: 0, fields: ["push"] }]);
-      expect([...contents(bytes).matchAll(/mark-of-page-(\d+)-only/g)].map((match) => Number(match[1]))).toEqual(page === 9 ? [] : [page]);
-    }
-    // All pages together keep the list as it is, with the picture that no page shows.
-    expect(contents(data(await pdf.rotatePages(list, { degrees: 90 })).bytes)).toContain(markOf(9));
-  });
-  test("scripts and tags of the document stay when they stand in objects of their own", async () => {
-    const { bytes, notices } = data(await pdf.extractPages(file("tangled"), [2]));
-    expect(contents(bytes)).toContain("var kept = 1;");
-    expect(contents(bytes)).toMatch(/\/ParentTree \d+ 0 R/);
-    expect(notices).toContainEqual({ code: "document_entry_removed", document: 0, entry: "Page.Unknown" });
-    expect(notices).toContainEqual({ code: "document_entry_removed", document: 0, entry: "Outlines" });
-    // Nothing is left out here, so everything stays, also the private entries. Only what they say about single parts of
-    // the old bookmarks and lists of names has no counterpart.
-    const turned = data(await pdf.rotatePages(file("tangled"), { degrees: 90 }));
-    expect(turned.notices.filter(({ code }) => code !== "signature_invalidated")).toEqual([
-      { code: "document_entry_removed", document: 0, entry: "Outlines" },
-      { code: "document_entry_removed", document: 0, entry: "Names" },
-    ]);
-    for (const text of ["/Unlisted", "/ParentTree", "var kept = 1;", "/Threads", "/DPartRoot"])
-      expect(contents(turned.bytes)).toContain(text);
-  });
-  test("a file on a tag is reported, although a signature names the catalog", async () => {
-    const notices = async (result: ReturnType<typeof pdf.append>) => data(await result).notices;
-    const tagFiles = [1, 2, 3].map((page) => `${markOf(page)}-tag.txt`);
-    for (const name of ["marked", "tangled"])
-      expect(await notices(pdf.append([file("plain"), file(name)]))).toContainEqual({
-        code: "attachments_removed",
-        document: 1,
-        files: tagFiles,
-      });
-  });
-  test("a picture finds in the list of the page what its own list lacks", async () => {
-    const { bytes, notices } = data(await pdf.extractPages(file("nested-lists"), [1]));
-    expect(notices).toEqual([]);
-    for (const key of ["F9", "Dots", "State", "Tiles", "Blend", "Colors", "Base", "Layer"])
-      expect(contents(bytes)).toMatch(new RegExp(`/${key} [^D ]`));
-    expect(contents(bytes)).toContain("/Helvetica-Bold");
-  });
-  /** Two pages with one list. The content of the first page comes from the caller. */
-  const pair = (write: (pdf: RawPdf) => string) => {
-    const pdf = new RawPdf();
-    const [catalog, tree, list, one, two] = [1, 2, 3, 4, 5].map(() => pdf.reserve()) as [number, number, number, number, number];
-    const pictures = [1, 2].map((page) =>
-      pdf.stream(
-        `/Type /XObject /Subtype /Image /Width ${markOf(page).length} /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8`,
-        markOf(page),
-      ),
-    );
-    pdf.set(list, `<< /XObject << /Im1 ${pictures[0]} 0 R /Im2 ${pictures[1]} 0 R >> >>`);
-    const page = (contents: string) =>
-      `<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 99 99] /Resources ${list} 0 R /Contents ${contents} >>`;
-    pdf.set(one, page(write(pdf)));
-    pdf.set(two, page(`${pdf.stream("", "/Im2 Do")} 0 R`));
-    pdf.set(tree, `<< /Type /Pages /Count 2 /Kids [${one} 0 R ${two} 0 R] >>`);
-    pdf.set(catalog, `<< /Type /Catalog /Pages ${tree} 0 R >>`);
-    return pdf.build(catalog);
-  };
-  test("a page whose content cannot be read keeps everything and says so", async () => {
-    const damagedContent = new Uint8Array([120, 156, 1, 2, 3, 4, 5]);
-    for (const write of [
-      (pdf: RawPdf) => `${pdf.stream("/Filter /FlateDecode", damagedContent)} 0 R`,
-      (pdf: RawPdf) => `[${pdf.stream("", "/Im1 Do")} 0 R ${pdf.stream("/Filter /Unknown", "abc")} 0 R]`,
-    ]) {
-      const { bytes, notices } = data(await pdf.extractPages(pair(write), [1]));
-      expect(notices).toEqual([{ code: "unused_content_kept", document: 0 }]);
-      expect(contents(bytes)).toContain(markOf(1));
-      expect(contents(bytes)).toContain(markOf(2));
-      expect(data(await pdf.extractPages(pair(write), [2])).notices).toEqual([]);
-    }
-  });
-  test("content in parts, packed in unusual ways", async () => {
-    const rows = (text: string) => {
-      // One row of 16 bytes at a time, each as the difference to the row above it.
-      const plain = Buffer.from(text.padEnd(Math.ceil(text.length / 16) * 16));
-      const out: number[] = [];
-      for (let row = 0; row < plain.length; row += 16)
-        out.push(2, ...plain.subarray(row, row + 16).map((byte, i) => byte - (row > 0 ? plain[row + i - 16]! : 0)));
-      return new Uint8Array(out);
-    };
-    for (const write of [
-      // The name is cut in two. Some readers put it together.
-      (pdf: RawPdf) => `[${pdf.stream("", "q /I")} 0 R ${pdf.stream("", "m1 Do Q")} 0 R]`,
-      (pdf: RawPdf) => `${pdf.stream("/Filter /ASCIIHexDecode", `${Buffer.from("/Im1 Do").toString("hex")}>`)} 0 R`,
-      (pdf: RawPdf) =>
-        `${pdf.stream("/DecodeParms << /Predictor 12 /Columns 16 >>", rows("q 1 0 0 1 0 0 cm /Im1 Do Q q Q q Q"), true)} 0 R`,
-    ]) {
-      const { bytes, notices } = data(await pdf.extractPages(pair(write), [1]));
-      expect(notices).toEqual([]);
-      expect(contents(bytes)).toContain(markOf(1));
-      expect(contents(bytes)).not.toContain(markOf(2));
-    }
-  });
-  test("a large file with one list can be split", async () => {
-    // Every part would hold all pictures otherwise, and all parts together would be larger than allowed.
-    const list = file("shared-list");
-    const parts = data(
-      await pdf.split(
-        list,
-        Array.from({ length: 9 }, (_, i) => [i + 1]),
-        { maxBytes: list.length },
-      ),
-    );
-    expect(parts).toHaveLength(9);
-  });
+test("an object that names the whole document brings no second one", async () => {
+  const { bytes, notices } = data(await pdf.rotatePages(file("tangled"), { degrees: 90 }));
+  // Only what the private entries say about single parts of the old bookmarks and lists of names has no counterpart.
+  expect(notices.filter(({ code }) => code !== "signature_invalidated")).toEqual([
+    { code: "document_entry_removed", document: 0, entry: "Outlines" },
+    { code: "document_entry_removed", document: 0, entry: "Names" },
+  ]);
+  const text = contents(bytes);
+  for (const kept of ["/Unlisted", "/ParentTree", "var kept = 1;", "/Threads", "/DPartRoot", ...[1, 2, 3].map(markOf)])
+    expect(text).toContain(kept);
+  // This page was taken out of the file before.
+  expect(text).not.toContain(markOf(9));
+});
+test("a list of pictures that all pages share stays whole", async () => {
+  const text = contents(data(await pdf.rotatePages(file("shared-list"), { degrees: 90 })).bytes);
+  for (let picture = 1; picture <= 9; picture++) expect(text).toContain(markOf(picture));
 });
 
 test("the same call gives the same bytes", async () => {
@@ -788,8 +594,7 @@ describe("limits, page numbers and cancelling", () => {
         const start = performance.now();
         const info = data(await pdf.inspect(bytes));
         const { notices } = data(await pdf.append([bytes, bytes]));
-        const { bytes: part } = data(await pdf.extractPages(bytes, [1]));
-        return { bytes, time: performance.now() - start, info, notices, part };
+        return { bytes, time: performance.now() - start, info, notices };
       };
       const small = await work(2000);
       const large = await work(8000);
@@ -800,25 +605,6 @@ describe("limits, page numbers and cancelling", () => {
       setTimeout(() => control.abort(), large.time / 20);
       expect(refused(await cancelled).code).toBe("ABORTED");
     });
-  for (const kind of MANY_PAGES)
-    test(`${kind} on many pages: the time to split them all grows with the file`, async () => {
-      const work = async (count: number) => {
-        const bytes = manyPages(kind, count, 60);
-        const start = performance.now();
-        const parts = data(
-          await pdf.split(
-            bytes,
-            Array.from({ length: count }, (_, index) => [index + 1]),
-          ),
-        );
-        expect(parts).toHaveLength(count);
-        return performance.now() - start;
-      };
-      const small = await work(125);
-      const large = await work(500);
-      // Four times as many. When every part reads the whole document again, it is sixteen times as long.
-      expect(large).toBeLessThan(small * 8 + 1000);
-    }, 120_000);
   test("a field below 15,000 levels", async () => {
     expect(refused(await pdf.inspect(longList("levels", 1000, 15_000)))).toMatchObject({ code: "DAMAGED" });
   });
@@ -832,15 +618,11 @@ describe("limits, page numbers and cancelling", () => {
     const plain = file("plain");
     const calls = [
       pdf.append([]),
-      pdf.extractPages(plain, []),
-      pdf.extractPages(plain, [0]),
-      pdf.extractPages(plain, [6]),
-      pdf.extractPages(plain, [1.5]),
-      pdf.extractPages(plain, [1, 1]),
-      pdf.reorderPages(plain, [1, 2, 3, 4]),
+      ...[[], [0, 1, 2, 3, 4], [2, 3, 4, 5, 6], [1.5, 2, 3, 4, 5], [1, 1, 2, 3, 4], [1, 2, 3, 4]].flatMap((pages) => [
+        pdf.reorderPages(plain, pages),
+        ...(pages.length === 4 ? [] : [pdf.rotatePages(plain, { degrees: 90, pages })]),
+      ]),
       pdf.rotatePages(plain, { degrees: 45 as 90 }),
-      pdf.split(plain, []),
-      pdf.split(plain, [[1], []]),
     ];
     for (const call of calls) expect(refused(await call).code).toBe("INVALID_INPUT");
   });
@@ -848,12 +630,8 @@ describe("limits, page numbers and cancelling", () => {
     const { bytes } = large();
     expect(refused(await pdf.inspect(bytes, { signal: AbortSignal.abort() })).code).toBe("ABORTED");
     const control = new AbortController();
-    const work = pdf.split(
-      bytes,
-      Array.from({ length: 500 }, (_, i) => [i + 1]),
-      { signal: control.signal },
-    );
-    setTimeout(() => control.abort(), 30);
+    const work = pdf.append([bytes, bytes], { signal: control.signal });
+    setTimeout(() => control.abort(), 5);
     expect(refused(await work).code).toBe("ABORTED");
   });
   test("500 pages", async () => {
@@ -863,19 +641,12 @@ describe("limits, page numbers and cancelling", () => {
     expect(read.pages).toHaveLength(504);
     expect(read.pages[499]!.text).toBe("large page 500");
     expect(read.bookmarks[0]).toBe("0 book one -> 501");
-    const parts = data(
-      await pdf.split(
-        bytes,
-        Array.from({ length: 500 }, (_, i) => [i + 1]),
-      ),
-    );
-    expect(parts).toHaveLength(500);
-    expect((await readPdfjs(parts[499]!.bytes)).pages.map((page) => page.text)).toEqual(["large page 500"]);
   });
 });
 
 test("reads bytes in front of the header and a Node buffer", async () => {
   const moved = new Uint8Array([...latin1("junk in front\n"), ...file("plain")]);
-  expect((await readPdfjs(data(await pdf.extractPages(moved, [2])).bytes)).pages[0]!.text).toBe("plain page 2");
-  expect((await readPdfjs(data(await pdf.extractPages(Buffer.from(file("form")), [2])).bytes)).pages[0]!.text).toBe("form page 2");
+  expect((await readPdfjs(data(await pdf.reorderPages(moved, [2, 1, 3, 4, 5])).bytes)).pages[0]!.text).toBe("plain page 2");
+  const form = Buffer.from(file("form"));
+  expect((await readPdfjs(data(await pdf.reorderPages(form, [2, 1, 3])).bytes)).pages[0]!.text).toBe("form page 2");
 });

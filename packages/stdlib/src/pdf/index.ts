@@ -68,7 +68,6 @@ const indexes = (pages: readonly number[], file: Opened): number[] | string => {
   }
   return pages.map((page) => page - 1);
 };
-const picks = (list: readonly number[], turn = 0) => list.map((index) => ({ document: 0, index, turn }));
 
 /** Tells what a PDF contains, before anything changes it. */
 const inspect = (file: Uint8Array, options: PdfOptions = {}): Promise<PdfResult<PdfInfo>> =>
@@ -89,14 +88,6 @@ const append = (files: readonly Uint8Array[], options: PdfOptions = {}): Promise
     );
   });
 
-/** Makes a file with only these pages, in this order. To remove pages, name the others. */
-const extractPages = (file: Uint8Array, pages: readonly number[], options: PdfOptions = {}): Promise<PdfResult<PdfFile>> =>
-  run(options, async (engine, limits) => {
-    const opened = await engine.open([file], limits);
-    const list = indexes(pages, opened[0]!);
-    return typeof list === "string" ? invalid(list) : engine.assemble(opened, picks(list), limits);
-  });
-
 /** Puts all pages in another order. `order` names every page once. */
 const reorderPages = (file: Uint8Array, order: readonly number[], options: PdfOptions = {}): Promise<PdfResult<PdfFile>> =>
   run(options, async (engine, limits) => {
@@ -104,7 +95,11 @@ const reorderPages = (file: Uint8Array, order: readonly number[], options: PdfOp
     const list = indexes(order, opened[0]!);
     if (typeof list === "string") return invalid(list);
     if (list.length !== opened[0]!.pages.length) return invalid(`Name all ${opened[0]!.pages.length} pages.`);
-    return engine.assemble(opened, picks(list), limits);
+    return engine.assemble(
+      opened,
+      list.map((index) => ({ document: 0, index, turn: 0 })),
+      limits,
+    );
   });
 
 /** Turns pages clockwise from how they lie now. Without `pages` it turns all of them. */
@@ -127,35 +122,5 @@ const rotatePages = (
     );
   });
 
-/** Every part names what it lost. With many fields and many parts, these lists need more memory than the parts. */
-const MAX_NAMES = 100_000_000;
-/**
- * Makes one file for each list of pages. Every part keeps the files attached to the document. All parts together may
- * have four times `maxBytes`.
- */
-const split = (file: Uint8Array, parts: readonly (readonly number[])[], options: PdfOptions = {}): Promise<PdfResult<PdfFile[]>> =>
-  run(options, async (engine, limits) => {
-    if (parts.length === 0) return invalid("Name at least one part.");
-    const opened = await engine.open([file], limits);
-    const lists: number[][] = [];
-    for (const part of parts) {
-      const list = indexes(part, opened[0]!);
-      if (typeof list === "string") return invalid(list);
-      lists.push(list);
-    }
-    const results: PdfFile[] = [];
-    let size = 0;
-    let names = 0;
-    for (const list of lists) {
-      const result = await engine.assemble(opened, picks(list), limits);
-      size += result.bytes.length;
-      for (const notice of result.notices) for (const list of Object.values(notice)) if (Array.isArray(list)) names += list.length;
-      if (size > limits.maxBytes * 4) return refuse("TOO_LARGE", `The parts are larger than ${limits.maxBytes * 4} bytes.`);
-      if (names > MAX_NAMES) return refuse("TOO_LARGE", "The parts lose more fields, files and layers than one result can name.");
-      results.push(result);
-    }
-    return results;
-  });
-
 /** Changes PDF files from bytes to bytes, in a browser and on a server. The files that go in are never changed. */
-export const pdf = { inspect, append, extractPages, reorderPages, rotatePages, split };
+export const pdf = { inspect, append, reorderPages, rotatePages };

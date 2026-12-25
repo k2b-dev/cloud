@@ -6,10 +6,8 @@ Import `pdf` from `@k2b/stdlib/pdf`. The consuming package needs the optional pe
 ```text
 pdf.inspect: (file: Uint8Array, options?: PdfOptions) => Promise<PdfResult<PdfInfo>>
 pdf.append: (files: readonly Uint8Array[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
-pdf.extractPages: (file: Uint8Array, pages: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.reorderPages: (file: Uint8Array, order: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?: readonly number[] }, options?: PdfOptions) => Promise<PdfResult<PdfFile>>
-pdf.split: (file: Uint8Array, parts: readonly (readonly number[])[], options?: PdfOptions) => Promise<PdfResult<PdfFile[]>>
 ```
 
 ```text
@@ -19,9 +17,9 @@ type PdfResult<T> = Result<T, PdfError>;
 type PdfError = ServiceError<PdfErrorCode> & { document?: number };
 ```
 
-Page numbers start at 1. A list names no page twice. `reorderPages` names every page.
-To remove pages, pass the others to `extractPages`. `rotatePages` turns clockwise from
-the current position. `document` in errors and notices counts the files from 0.
+Every page of the files stays in the result. Page numbers start at 1. A list names no
+page twice. `reorderPages` names every page. `rotatePages` turns clockwise from the
+current position. `document` in errors and notices counts the files from 0.
 
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
@@ -45,21 +43,17 @@ not read bookmarks, layers and what the pages draw, so a damaged file can pass h
 ## Show what was lost
 
 Always handle `notices`. Write the texts in the application. Codes of `PdfNotice`:
-`signature_invalidated`, `form_field_renamed`, `form_fields_removed`,
-`attachments_removed`, `layers_removed`, `unused_content_kept`, `bookmarks_removed`, `links_removed`, `destinations_removed`,
-`xfa_removed`, `tags_removed`, `reading_order_unchanged`, `metadata_removed`,
-`document_entry_removed`, `standard_unverified` and `multiple_invoices`.
+`signature_invalidated`, `form_field_renamed`, `attachments_removed`, `xfa_removed`,
+`bookmarks_removed`, `links_removed`, `destinations_removed`, `tags_removed`,
+`reading_order_unchanged`, `metadata_removed`, `document_entry_removed`,
+`standard_unverified` and `multiple_invoices`.
 
 The first file of `append` keeps its title, settings, scripts and tags. Fields, attached
 files, bookmarks, links, layers and page labels come from all files.
 
-`extractPages` and `split` keep only what the remaining pages use. Title, metadata, scripts
-stay, and so do attached files that no page shows. A file that a page or a comment shows goes with its
-last page, even if the document lists it too. `links_removed` counts all actions that lost their target,
-not only jumps to a page. Entries that the PDF standard does not know are
-dropped from the pages and the document, with `document_entry_removed`. With `unused_content_kept` a damaged page kept
-everything that its file offers, so the result may hold content of the other pages. Tell the
-person before they pass the file on.
+`links_removed` counts all actions that lost their target, not only jumps to a page. The
+usual reason is an article or a tag of an appended file. A page that another program took
+out before, but left in the file, is not in the result.
 
 ## Errors and limits
 
@@ -71,7 +65,6 @@ peer). There is no partial result.
 |---|---|
 | `maxBytes` for all files of a call | 100 MiB |
 | `maxPages` for all files of a call | 5000 |
-| All parts of a `split` | 4 × `maxBytes` |
 | Unpacked structure of one file | 128 MiB, fixed |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.6 s with
