@@ -1,14 +1,24 @@
 {
   "name": "@k2b/luma",
   "private": true,
-  "description": "Everything a photo editor calculates: one picture for the preview and the saved file.",
+  "description": "Everything a photo editor calculates, and the editor itself as a Solid component.",
   "type": "module",
-  "sideEffects": false,
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./editor": "./src/editor/index.ts",
+    "./editor.css": "./src/editor/editor.css"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
+  },
+  "dependencies": {
+    "@k2b/ssr": "workspace:*",
+    "@k2b/stdlib": "workspace:*",
+    "@k2b/ui": "workspace:*",
+    "solid-js": "catalog:"
   },
   "devDependencies": {
     "@types/bun": "catalog:",

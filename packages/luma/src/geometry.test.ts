@@ -123,6 +123,16 @@ describe("crop", () => {
         }
   });
 
+  test("dragging an edge changes one length of a free crop, up to the photo's edge", () => {
+    const start = { x: 0.2, y: 0.3, width: 0.4, height: 0.4 };
+    const drag = (handle: "n" | "e" | "s" | "w") => resizeCrop(start, photo, "free", handle, 0.1, 0.1);
+    expect(drag("n")).toMatchObject({ x: 0.2, y: expect.closeTo(0.4, 9), width: 0.4, height: expect.closeTo(0.3, 9) });
+    expect(drag("e")).toMatchObject({ x: 0.2, y: 0.3, width: expect.closeTo(0.5, 9), height: 0.4 });
+    expect(drag("s")).toMatchObject({ x: 0.2, y: 0.3, width: 0.4, height: expect.closeTo(0.5, 9) });
+    expect(drag("w")).toMatchObject({ x: expect.closeTo(0.3, 9), y: 0.3, width: expect.closeTo(0.3, 9), height: 0.4 });
+    expect(resizeCrop(start, photo, "free", "w", -5, 5)).toEqual({ x: 0, y: 0.3, width: expect.closeTo(0.6, 9), height: 0.4 });
+  });
+
   test("a crop of a one pixel high photo keeps its pixel", () => {
     expect(resizeCrop(largestCrop({ width: 900, height: 1 }, "free"), { width: 900, height: 1 }, "free", "se", -0.5, -0.9)).toEqual({
       x: 0,

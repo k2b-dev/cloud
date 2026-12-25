@@ -1,4 +1,4 @@
-import type { Size } from "./geometry";
+import type { Area, Size } from "./geometry";
 import { type Adjustments, type EditState, type Look, neutralAdjustments } from "./state";
 
 const looks: Record<Look, Partial<Adjustments>> = {
@@ -74,27 +74,27 @@ const grainAt = (column: number, row: number) => grainTile[(row % grainCells) * 
 /** The long edge of every picture shows this many cells, so the grain does not depend on the number of pixels. */
 const cellsOnLongEdge = 256;
 
-/** How much light the vignette leaves in each column of a row. 0.5 is the distance from the middle to an edge. */
-const vignetteRow = (row: Float32Array, y: number, { width, height }: Size, vignette: number) => {
+/** How much light the vignette leaves in each column of a row from `left` on. 0.5 is the distance from the middle to an edge. */
+const vignetteRow = (row: Float32Array, left: number, y: number, { width, height }: Size, vignette: number) => {
   const distanceY = (y + 0.5) / height - 0.5;
-  for (let x = 0; x < width; x++) {
-    const distanceX = (x + 0.5) / width - 0.5;
+  for (let x = 0; x < row.length; x++) {
+    const distanceX = (left + x + 0.5) / width - 0.5;
     const distance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
     row[x] = 1 - vignette * clamp((distance - 0.225) / 0.275, 0, 1);
   }
 };
 
-/** How far the grain moves each column of a row: negative is darker, positive is lighter. */
-const grainRow = (row: Float32Array, y: number, { width, height }: Size, grain: number) => {
+/** How far the grain moves each column of a row from `from` on: negative is darker, positive is lighter. */
+const grainRow = (row: Float32Array, from: number, y: number, { width, height }: Size, grain: number) => {
   const cellsPerPixel = cellsOnLongEdge / Math.max(width, height);
   const cellY = (y + 0.5) * cellsPerPixel;
   const above = Math.floor(cellY);
   const mixed = (column: number) => grainAt(column, above) + (grainAt(column, above + 1) - grainAt(column, above)) * (cellY - above);
-  let column = 0;
-  let left = mixed(0);
-  let right = mixed(1);
-  for (let x = 0; x < width; x++) {
-    const cellX = (x + 0.5) * cellsPerPixel;
+  let column = Math.floor((from + 0.5) * cellsPerPixel);
+  let left = mixed(column);
+  let right = mixed(column + 1);
+  for (let x = 0; x < row.length; x++) {
+    const cellX = (from + x + 0.5) * cellsPerPixel;
     while (cellX >= column + 1) {
       column++;
       left = right;
@@ -162,11 +162,14 @@ const toneRow = (
   }
 };
 
-/** Changes the color values of some full rows, which start at row `top` of the picture. Transparency stays as it is. */
+/** Changes the color values of some full rows, which start at row `top` of what is drawn. Transparency stays as it is. */
 export type Tone = (pixels: Uint8ClampedArray, top: number) => void;
 
-/** The color calculation of a state for a picture of this size, or nothing when the state leaves all colors alone. */
-export const toneOf = (state: EditState, size: Size): Tone | undefined => {
+/**
+ * The color calculation of a state for a picture of this size, or nothing when the state leaves all colors alone. With
+ * `drawn`, only this part of the picture is calculated, with the values that it has in the whole one.
+ */
+export const toneOf = (state: EditState, size: Size, drawn: Area = { x: 0, y: 0, ...size }): Tone | undefined => {
   const { brightness, contrast, saturation, warmth, vignette, grain } = effectiveAdjustments(state);
   if (brightness === 1 && contrast === 1 && saturation === 1 && warmth === 0 && vignette === 0 && grain === 0) return undefined;
   const warm = (channel: 0 | 1 | 2) => table(steps, (value) => warmthCurve(value, warmth, channel));
@@ -175,14 +178,14 @@ export const toneOf = (state: EditState, size: Size): Tone | undefined => {
     saturation,
     ...(warmth === 0 ? {} : { warmRed: warm(0), warmGreen: warm(1), warmBlue: warm(2) }),
   };
-  const kept = vignette > 0 ? new Float32Array(size.width) : undefined;
-  const noise = grain > 0 ? new Float32Array(size.width) : undefined;
+  const kept = vignette > 0 ? new Float32Array(drawn.width) : undefined;
+  const noise = grain > 0 ? new Float32Array(drawn.width) : undefined;
   return ({ buffer, byteOffset, byteLength }, top) => {
     const pixels = new Uint32Array(buffer, byteOffset, byteLength / 4);
-    for (let start = 0, y = top; start < pixels.length; start += size.width, y++) {
-      if (kept) vignetteRow(kept, y, size, vignette);
-      if (noise) grainRow(noise, y, size, grain);
-      toneRow(pixels, start, size.width, curves, kept, noise);
+    for (let start = 0, y = drawn.y + top; start < pixels.length; start += drawn.width, y++) {
+      if (kept) vignetteRow(kept, drawn.x, y, size, vignette);
+      if (noise) grainRow(noise, drawn.x, y, size, grain);
+      toneRow(pixels, start, drawn.width, curves, kept, noise);
     }
   };
 };

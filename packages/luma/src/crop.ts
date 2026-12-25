@@ -5,6 +5,8 @@ export type Crop = { x: number; y: number; width: number; height: number };
 /** `original` is the shape of the turned photo. */
 export type Aspect = "free" | "original" | { width: number; height: number };
 export type Corner = "nw" | "ne" | "sw" | "se";
+/** A corner, or the middle of an edge, which changes only one length and therefore needs a free crop. */
+export type CropHandle = Corner | "n" | "e" | "s" | "w";
 
 /** A person cannot make a crop smaller than this share of an edge, and never smaller than one pixel. */
 const smallest = 0.02;
@@ -33,17 +35,20 @@ export const largestCrop = (size: Size, aspect: Aspect): Crop => {
 
 export const moveCrop = (crop: Crop, dx: number, dy: number): Crop => clampCrop({ ...crop, x: crop.x + dx, y: crop.y + dy });
 
-/** Drags one corner by shares of the photo. The opposite corner stays, and so does the shape. */
-export const resizeCrop = (crop: Crop, size: Size, aspect: Aspect, corner: Corner, dx: number, dy: number): Crop => {
-  const east = corner.endsWith("e");
-  const south = corner.startsWith("s");
+/** Drags one corner or edge by shares of the photo. The opposite one stays, and so does the shape. */
+export const resizeCrop = (crop: Crop, size: Size, aspect: Aspect, handle: CropHandle, dx: number, dy: number): Crop => {
+  const west = handle.endsWith("w");
+  const north = handle.startsWith("n");
+  // An edge moves in one direction only.
+  const across = handle === "n" || handle === "s" ? 0 : west ? -dx : dx;
+  const down = handle === "e" || handle === "w" ? 0 : north ? -dy : dy;
   // The space from the fixed corner to the edge of the photo.
-  const roomX = east ? 1 - crop.x : crop.x + crop.width;
-  const roomY = south ? 1 - crop.y : crop.y + crop.height;
+  const roomX = west ? crop.x + crop.width : 1 - crop.x;
+  const roomY = north ? crop.y + crop.height : 1 - crop.y;
   const minX = Math.min(roomX, Math.max(smallest, 1 / size.width));
   const minY = Math.min(roomY, Math.max(smallest, 1 / size.height));
-  let width = clamp(crop.width + (east ? dx : -dx), minX, roomX);
-  let height = clamp(crop.height + (south ? dy : -dy), minY, roomY);
+  let width = clamp(crop.width + across, minX, roomX);
+  let height = clamp(crop.height + down, minY, roomY);
   const ratio = shareRatio(size, aspect);
   if (ratio !== undefined) {
     // Follow the edge that the person moved further.
@@ -52,5 +57,5 @@ export const resizeCrop = (crop: Crop, size: Size, aspect: Aspect, corner: Corne
     width = clamp(wanted, Math.min(most, Math.max(minX, minY * ratio)), most);
     height = width / ratio;
   }
-  return { x: east ? crop.x : crop.x + crop.width - width, y: south ? crop.y : crop.y + crop.height - height, width, height };
+  return { x: west ? crop.x + crop.width - width : crop.x, y: north ? crop.y + crop.height - height : crop.y, width, height };
 };

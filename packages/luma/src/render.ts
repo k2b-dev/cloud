@@ -1,20 +1,31 @@
 import { LumaError } from "./error";
-import { type Matrix, outputSize, pictureMatrix, type Size } from "./geometry";
+import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels } from "./geometry";
 import { type EditState, type Mark, type Redaction, readState } from "./state";
 import { toneOf } from "./tone";
 
-/** A photo to draw, with its full size. `image` may have fewer pixels, as the one for the preview does. */
+/** A photo to draw, with its full size. */
 export type Source = Size & {
+  /** The photo, or a part of it. It may have fewer pixels than the photo, as the copies for the preview do. */
   image: HTMLCanvasElement | ImageBitmap;
-  /** The photo at its place, before colors and marks. The preview keeps the last one, because most edits leave it alone. */
-  placed?: { key: string; pixels?: ImageData };
+  /** The part of the photo that `image` holds. Without it, `image` holds the whole photo. */
+  area?: Area;
 };
+/** A photo at its place, before colors and marks. */
+export type Placed = { image?: Source["image"]; key?: string; pixels?: ImageData };
+/** How many pixels of `image` stand for one pixel of the photo. */
+export const density = ({ image, area, width, height }: Source): number =>
+  Math.max(image.width, image.height) / Math.max(area?.width ?? width, area?.height ?? height);
+
 export type Target = {
   canvas: HTMLCanvasElement;
   /** Long edge in pixels. The picture never gets larger than the pixels that `image` has of the visible part. */
   maxEdge?: number;
+  /** Draws only this part of the picture, exactly as it is in the whole one. The canvas gets the size of the part. */
+  section?: Section;
   /** Fills what is transparent, for a format without transparency. */
   background?: string;
+  /** Keeps the photo at its place for the next drawing on this canvas, because most edits leave the place alone. */
+  placed?: Placed;
 };
 
 export const releaseCanvas = (canvas: HTMLCanvasElement): void => {
@@ -124,27 +135,29 @@ const rowsAtOnce = (width: number) => Math.max(1, Math.floor(2_000_000 / width))
  * photo is not needed any more after the first pause.
  */
 export function* render(source: Source, input: EditState, target: Target): Generator<void, void> {
-  const { canvas, maxEdge = Infinity, background } = target;
+  const { canvas, maxEdge = Infinity, section, background, placed } = target;
+  const { image, area = { x: 0, y: 0, width: source.width, height: source.height } } = source;
   const state = readState(input);
   const whole = outputSize(source, state);
-  const share = Math.max(source.image.width, source.image.height) / Math.max(source.width, source.height);
-  const size = outputSize(source, state, Math.min(maxEdge, Math.max(1, Math.max(whole.width, whole.height) * share)));
-  const { width, height } = size;
-  const matrix = pictureMatrix(source, state, size);
-  const context = canvasContext(canvas, size);
+  const size = outputSize(source, state, Math.min(maxEdge, Math.max(1, Math.max(whole.width, whole.height) * density(source))));
+  const drawn = section ? sectionPixels(size, section) : { x: 0, y: 0, ...size };
+  const { width, height } = drawn;
+  const inWhole = pictureMatrix(source, state, size);
+  const matrix = { ...inWhole, e: inWhole.e - drawn.x, f: inWhole.f - drawn.y };
+  const context = canvasContext(canvas, drawn);
 
   const { crop, rotation, straighten, flipX, flipY } = state;
-  const key = JSON.stringify({ width, height, crop, rotation, straighten, flipX, flipY });
-  const kept = source.placed?.key === key ? source.placed.pixels : undefined;
+  const key = JSON.stringify({ size, drawn, crop, rotation, straighten, flipX, flipY });
+  const kept = placed?.image === image && placed.key === key ? placed.pixels : undefined;
   if (!kept) {
     context.setTransform(matrix);
-    context.drawImage(source.image, 0, 0, source.width, source.height);
+    context.drawImage(image, area.x, area.y, area.width, area.height);
     context.resetTransform();
-    if (source.placed) source.placed = { key, pixels: context.getImageData(0, 0, width, height) };
+    if (placed) Object.assign(placed, { image, key, pixels: context.getImageData(0, 0, width, height) });
   }
   yield;
 
-  const tone = toneOf(state, size);
+  const tone = toneOf(state, size, drawn);
   if (tone) {
     const most = rowsAtOnce(width);
     for (let top = 0; top < height; top += most) {
