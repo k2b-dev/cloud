@@ -55,16 +55,68 @@ const deadLetterReason = (node: ts.Node): ts.Expression | undefined => {
   return value("action")?.initializer.getText() === '"dead_letter"' ? value("reason")?.initializer : undefined;
 };
 
+/** The value of the nearest `const` that `name` refers to; undefined when it is anything else, such as a parameter. */
+const constantValue = (name: ts.Identifier): ts.Expression | undefined => {
+  const declares = (declaration: ts.VariableDeclaration | ts.ParameterDeclaration): boolean =>
+    ts.isIdentifier(declaration.name)
+      ? declaration.name.text === name.text
+      : declaration.name.elements.some((element) => ts.isBindingElement(element) && element.name.getText() === name.text);
+  for (let scope: ts.Node = name.parent; scope; scope = scope.parent) {
+    if (ts.isFunctionLike(scope) && scope.parameters.some(declares)) return undefined;
+    if (ts.isCatchClause(scope) && scope.variableDeclaration && declares(scope.variableDeclaration)) return undefined;
+    if (!ts.isBlock(scope) && !ts.isSourceFile(scope) && !ts.isCaseOrDefaultClause(scope)) continue;
+    for (const statement of scope.statements) {
+      const declaration = ts.isVariableStatement(statement) ? statement.declarationList.declarations.find(declares) : undefined;
+      if (declaration) return ts.isIdentifier(declaration.name) ? declaration.initializer : undefined;
+    }
+  }
+  return undefined;
+};
+
+/** Operators whose result still holds the text beside them; a comparison does not. */
+const JOINS = new Set([
+  ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.BarBarToken,
+  ts.SyntaxKind.AmpersandAmpersandToken,
+  ts.SyntaxKind.PlusToken,
+]);
+
+/** The error whose message `value` can be, also after `??`, in one branch of a condition, inside a longer text, or cut off. */
+const carriedError = (value: ts.Expression): ts.Expression | undefined => {
+  const first = (...parts: ts.Expression[]) => parts.map(carriedError).find((part) => part !== undefined);
+  const error = flattenedError(value);
+  if (error) return error;
+  if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isNonNullExpression(value))
+    return carriedError(value.expression);
+  if (ts.isConditionalExpression(value)) return first(value.whenTrue, value.whenFalse);
+  if (ts.isBinaryExpression(value)) return JOINS.has(value.operatorToken.kind) ? first(value.left, value.right) : undefined;
+  if (ts.isTemplateExpression(value))
+    return value.templateSpans.map((span) => flattenedError(span) ?? carriedError(span.expression)).find((part) => part !== undefined);
+  // `text.slice(0, 500)` still is the text; a function that gets it as an argument returns something of its own.
+  if (ts.isCallExpression(value) && ts.isPropertyAccessExpression(value.expression)) return carriedError(value.expression.expression);
+  return undefined;
+};
+
+/** The error behind a constant that holds its message, as in `const message = error.message; log.error(message)`. */
+const flattenedConstant = (node: ts.Node): ts.Expression | undefined => {
+  if (!ts.isIdentifier(node)) return undefined;
+  const { parent } = node;
+  if ((ts.isPropertyAccessExpression(parent) || ts.isPropertyAssignment(parent)) && parent.name === node) return undefined;
+  const value = constantValue(node);
+  return value && carriedError(value);
+};
+
 /**
  * Every place in a log, a trace or a dead letter that turns an error into text before the platform can read its fields.
  *
- * This reads one call. It does not see a text that was made earlier or in another file, such as a `detail` that a helper
- * filled with `error.message`. A helper therefore returns the error itself, or keeps it as the `cause` of its own error.
+ * This reads one call and the constants that it names. It does not see a text that was made in another function or file,
+ * such as a `detail` that a helper filled with `error.message`. A helper therefore returns the error itself, or keeps it
+ * as the `cause` of its own error.
  */
 export const findFlattenedErrors = (source: ts.SourceFile): { node: ts.Node; error: ts.Expression }[] => {
   const found: { node: ts.Node; error: ts.Expression }[] = [];
   const inside = (node: ts.Node): void => {
-    const error = flattenedError(node);
+    const error = flattenedError(node) ?? flattenedConstant(node);
     if (error) found.push({ node, error });
     else ts.forEachChild(node, inside);
   };

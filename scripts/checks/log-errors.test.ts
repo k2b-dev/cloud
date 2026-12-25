@@ -24,6 +24,12 @@ test.each([
   'log.error("Failed", { code: failure.code, error: failure.message });',
   'await trace.end({ context, status: "error", statusMessage: error instanceof Error ? error.message : "failed" });',
   'const decide = () => ({ action: "dead_letter", reason: error.message });',
+  // The text was made a few lines earlier.
+  'const decide = () => { const message = error instanceof Error ? error.message : String(error); return { action: "dead_letter", reason: message }; };',
+  'const message = error.message; log.error("Failed", { message });',
+  'const message = error.message.slice(0, 500); log.error("Failed", { error: message });',
+  "const text = known ?? `Failed: ${error}`; log.error(text);",
+  "try { save(); } catch (error) { const text = String(error); if (last) { await trace.end({ context, statusMessage: text }); } }",
 ])("refuses an error that became text before the log: %s", (source) => {
   const found = checkSource(file, source);
   expect(found).toHaveLength(1);
@@ -41,6 +47,13 @@ test.each([
   'log.error("Failed", { name: error instanceof Error ? error.name : "unknown" });',
   'await trace.end({ context, status: "error", statusMessage: errorText(error) });',
   'const decide = () => ({ action: "dead_letter", reason: errorText(error) });',
+  // Only the name is the same.
+  'const message = error.message; const report = (message: string) => log.error("Failed", { message });',
+  'const message = error.message; { const message = "fixed"; log.error("Failed", { message }); }',
+  'const message = error.message; log.error("Failed", { message: "fixed", id: job.message });',
+  // The text only decides what the entry says.
+  'const code = error.message === "busy" ? "busy" : "failed"; log.error("Failed", { code });',
+  'const code = /^(timeout|busy):/.exec(error.message)?.[1] ?? error.code; log.error("Failed", { code });',
   // It cannot see that a helper filled this text with a message.
   'log.error("Failed", { code: failed.error.code, error: failed.detail });',
   "return fail(err.badInput(error instanceof Error ? error.message : String(error)));",
