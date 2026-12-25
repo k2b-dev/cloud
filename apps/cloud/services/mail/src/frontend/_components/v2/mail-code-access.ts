@@ -5,10 +5,15 @@ import { readApiError } from "../api-response";
 import { mailboxAccessLevels, mailboxAccessScope } from "../mailbox-access-levels";
 
 /**
- * Actions at a mailbox whose service checks View, not Edit: internal comments. Changing or deleting a comment also checks
- * authorship, which a grant cannot give.
+ * Actions at a mailbox whose service checks View, not Edit: personal reminders and internal comments. Changing or
+ * deleting a comment also checks authorship, which a grant cannot give.
  */
-export const MAILBOX_VIEW_ACTIONS: readonly string[] = ["mail.conversation.comment.update", "mail.conversation.comment.delete"];
+export const MAILBOX_VIEW_ACTIONS: readonly string[] = [
+  "mail.conversation.reminder.set",
+  "mail.conversation.reminder.cancel",
+  "mail.conversation.comment.update",
+  "mail.conversation.comment.delete",
+];
 
 /** Queries at a mailbox that check Edit: the send review of a draft, as sending does (compose safety). */
 export const MAILBOX_EDIT_QUERIES: readonly string[] = ["mail.draft.send.review"];
