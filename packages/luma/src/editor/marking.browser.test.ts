@@ -360,7 +360,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     // It stands beside the way to save in every area.
     for (const key of ["1", "2", "3"]) {
       await page.keyboard.press(key);
-      expect(await notice.isVisible()).toBe(true);
+      await notice.waitFor();
     }
     await save(page);
     expect((await look(page, "file")).ink).toEqual((await look(page)).ink);
