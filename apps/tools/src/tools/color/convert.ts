@@ -77,8 +77,17 @@ export const luminance = ([r, g, b]: [number, number, number]): number => {
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 };
 
-/** The WCAG contrast ratio between two luminances, and the level normal text reaches (AAA 7, AA 4.5, else none). */
+/** The level normal text reaches at a contrast ratio: AAA from 7, AA from 4.5, else none. */
+const level = (ratio: number): "AAA" | "AA" | null => (ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : null);
+
+/** The WCAG contrast ratio between two luminances, and the level normal text reaches. */
 export const contrast = (a: number, b: number) => {
   const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-  return { ratio, grade: ratio >= 7 ? "AAA" : ratio >= 4.5 ? "AA" : "–" };
+  return { ratio, grade: level(ratio) };
+};
+
+/** A ratio with one decimal, rounded down where rounding up would show a level it does not reach (4.48 is not 4.5). */
+export const shownRatio = (ratio: number) => {
+  const rounded = Math.round(ratio * 10) / 10;
+  return level(rounded) === level(ratio) ? rounded : rounded - 0.1;
 };
