@@ -1,7 +1,7 @@
 import { Notice } from "@k2b/ui/v2";
 import { Match, Show, Switch } from "solid-js";
 import { outputSize } from "../geometry";
-import { openingText, savingText } from "./errors";
+import { type FailureCode, openingText, savingText } from "./errors";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 import type { Preview } from "./preview";
@@ -9,7 +9,7 @@ import type { Preview } from "./preview";
 /** What did not work, over the photo and with a way on. */
 export const Problems = (props: { preview?: Preview }) => {
   const t = useMessages();
-  const { photo, session, saving, output } = useModel();
+  const { photo, session, saving, output, area, setArea } = useModel();
   const refused = () => {
     const failure = saving.failure();
     return failure?.code === "refused" ? failure : undefined;
@@ -18,6 +18,9 @@ export const Problems = (props: { preview?: Preview }) => {
     const failure = saving.failure();
     return failure && failure.code !== "refused" ? failure : undefined;
   };
+  /** With this format, another try fails as well. In the area with the formats, the person is there already. */
+  const wayOn = (code: FailureCode) =>
+    code === "cannot-encode" && area() !== "export" ? { label: t().chooseFormat, onClick: () => setArea("export") } : retry();
   const retry = () => ({ label: t().retry, onClick: () => void saving.save() });
   /** Puts the size into the output settings, as if the person had typed it there, and saves. */
   const saveSmaller = (maxEdge: number) => {
@@ -45,7 +48,7 @@ export const Problems = (props: { preview?: Preview }) => {
           {(failure) => {
             const smaller = () => failure().maxEdge;
             return (
-              <Notice tone="bad" title={t().notSaved} actions={[smaller() ? saveSmaller(smaller()!) : retry()]}>
+              <Notice tone="bad" title={t().notSaved} actions={[smaller() ? saveSmaller(smaller()!) : wayOn(failure().code)]}>
                 {savingText(t(), failure().code)} {t().editsKept}
               </Notice>
             );

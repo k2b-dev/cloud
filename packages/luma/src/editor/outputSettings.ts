@@ -17,15 +17,22 @@ export type OutputSettings = {
 
 /**
  * Format, quality and size of the file. What stands in the field for the long edge counts at once and not only when the
- * person leaves the field: WebKit leaves it without a word when a panel closes or a button is pressed. A text that is no
+ * person leaves the field: WebKit leaves it without a word when the area changes or a button is pressed. A text that is no
  * size of this picture stays there, is named, and `ready` holds back the save. Whether it is one depends on the crop, so
  * the size in use always comes from the text that stands there and never from a copy of it.
  */
-export const createOutput = (photo: Photo, session: Session, own: SaveFormat) => {
+export const createOutput = (
+  photo: Photo,
+  session: Session,
+  own: SaveFormat,
+  /** The place where the person changes the settings. */
+  { shown, show }: { shown: () => boolean; show: () => void },
+) => {
   const locale = useLocale();
   const [chosen, setChosen] = createSignal<OutputSettings>({ quality: 0.9 });
   const change = (next: Partial<OutputSettings>) => setChosen((chosen) => ({ ...chosen, ...next }));
-  const [shown, show] = createSignal(false);
+  /** Whether the field still has to take the focus, because a save found the mistake in it. */
+  const [pointedAt, pointAt] = createSignal(false);
 
   const longest = () => {
     const { width, height } = outputSize(photo, session.state());
@@ -62,7 +69,7 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
       setTyped(undefined);
     });
   };
-  // A size that was too large fits after the crop became wider, also while the panel is closed.
+  // A size that was too large fits after the crop became wider, also while the field is not shown.
   createEffect(() => {
     if (!shown()) finish();
   });
@@ -83,6 +90,9 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
       type: (text: string) => void setTyped(text),
       finish,
       isWrong,
+      pointedAt,
+      /** The field has the focus now. */
+      reached: () => void pointAt(false),
       /** Whether the field stands as it does without a person. */
       isFull: () => !isWrong() && usedEdge() === longest(),
       reset: () =>
@@ -91,12 +101,11 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
           change({ maxEdge: undefined });
         }),
     },
-    shown,
-    show,
     /** Whether the settings can be used as they stand. If not, it shows where the mistake is. */
     ready: () => {
       if (!isWrong()) return true;
-      show(true);
+      show();
+      pointAt(true);
       return false;
     },
   };

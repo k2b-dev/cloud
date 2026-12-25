@@ -84,7 +84,9 @@ const faults = (page: Page) =>
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
           wrong.push(`${name(control)} meets ${name(other)}`);
     }
-    for (const scroller of all(".luma-looks, .luma-settings, .luma-shapes, .luma-mark-look, .luma-layers-list, .luma-tools")) {
+    for (const scroller of all(
+      ".luma-looks, .luma-settings, .luma-shapes, .luma-mark-look, .luma-layers-list, .luma-export, .luma-tools",
+    )) {
       scroller.scrollLeft = 0;
       scroller.scrollTop = 0;
     }
@@ -107,24 +109,25 @@ const faults = (page: Page) =>
       if (!inside(text(look), look.parentElement!.getBoundingClientRect())) wrong.push(`${look.textContent} leaves its tile`);
       if (look.scrollWidth > look.clientWidth) wrong.push(`${look.textContent} is cut off`);
     }
+    // On a phone, a sign stands for some words about the save, which are then there for a screen reader only.
+    const hasSign = (part: Element) => [...part.children].some((word) => getComputedStyle(word).position === "absolute");
     // A part of a pixel is enough to lose the last word.
-    for (const part of all(".luma-size, .luma-output-row .luma-hint, .luma-field-head > *, .luma-head > *"))
-      if (text(part).width > part.getBoundingClientRect().width + 0.02) wrong.push(`${name(part)} is cut off`);
+    for (const part of all(".luma-size, .luma-state, .luma-field-head > *, .luma-head > *"))
+      if (!hasSign(part) && text(part).width > part.getBoundingClientRect().width + 0.02) wrong.push(`${name(part)} is cut off`);
     if (document.documentElement.scrollWidth > innerWidth) wrong.push(`the page is ${document.documentElement.scrollWidth} wide`);
     return wrong;
   });
 
 describe(`the place of the editor (${browserName})`, () => {
   const words = {
-    en: { crop: "Crop", adjust: "Adjust", mark: "Mark up", hide: "Hide Arrow 1", output: "Output", look: "Mono hard", save: "Save" },
+    en: { crop: "Crop", adjust: "Adjust", mark: "Mark up", hide: "Hide Arrow 1", export: "Export", look: "Mono hard" },
     de: {
       crop: "Zuschnitt",
       adjust: "Anpassen",
       mark: "Markieren",
       hide: "Pfeil 1 ausblenden",
-      output: "Ausgabe",
+      export: "Export",
       look: "Schwarzweiß",
-      save: "Speichern",
     },
   };
   /**
@@ -167,7 +170,7 @@ describe(`the place of the editor (${browserName})`, () => {
     for (const by of ["phone", "box"] as const) {
       test(`every control is in reach, clear of the others and as large as its name (${lang}, ${by})`, async () => {
         const t = words[lang];
-        // Three pages share the places, because each place is looked at with three panels.
+        // Three pages share the places, because each place is looked at with four panels.
         const lanes = [0, 1, 2].map(async (lane) => {
           const { page, errors, found, resize, look } = await open(lang, by);
           for (const place of places.filter((_, index) => index % 3 === lane)) {
@@ -176,12 +179,11 @@ describe(`the place of the editor (${browserName})`, () => {
               await page.getByRole("button", { name: area, exact: true }).click();
               await look(place, area);
             }
-            await page.getByRole("button", { name: t.output }).click();
+            await page.getByRole("button", { name: t.export, exact: true }).click();
+            await look(place, t.export);
             await page.getByRole("textbox").fill("99999");
-            await look(place, t.output);
+            await look(place, `${t.export}, a wrong size`);
             await page.getByRole("textbox").fill("");
-            await page.keyboard.press("Escape");
-            await page.getByRole("textbox").waitFor({ state: "hidden" });
           }
           await page.close();
           return [...found, ...errors];
@@ -191,35 +193,32 @@ describe(`the place of the editor (${browserName})`, () => {
     }
 
   // Only WebKit shows its scrollbars in a test. Chromium hides them, and then nothing takes width.
-  test.if(browserName === "webkit")("the tools end where the button below them ends, with a scrollbar and without one", async () => {
+  test.if(browserName === "webkit")("the tools of every area end on one line, with a scrollbar and without one", async () => {
     const { page, errors } = await host.open(browser);
     await page.locator(".luma-picture canvas").first().waitFor();
-    const seen: number[][] = [];
+    const seen = new Set<number>();
     for (const height of [500, 900])
       for (const [key, tools] of [
-        ["1", ".luma-shapes"],
-        ["2", ".luma-looks"],
-        ["3", ".luma-mark-tools"],
+        ["1", ".luma-section"],
+        ["2", ".luma-section"],
+        ["3", ".luma-section"],
+        ["4", ".luma-export .k2-field"],
+        ["4", ".luma-save"],
       ] as const) {
         await page.setViewportSize({ width: 1440, height });
         await page.keyboard.press(key);
-        await page.locator(tools).waitFor();
+        await page.locator(tools).first().waitFor();
         await settled(page);
-        seen.push(
-          await page.evaluate(() =>
-            [".luma-section", ".luma-foot .luma-save"].map((part) =>
-              Math.round(document.querySelector(part)!.getBoundingClientRect().right),
-            ),
-          ),
-        );
+        const { x, width } = (await page.locator(tools).first().boundingBox())!;
+        seen.add(Math.round(x + width));
       }
-    expect(seen).toEqual(Array.from({ length: 6 }, () => [1412, 1412]));
+    expect([...seen]).toEqual([1412]);
     expect(errors).toEqual([]);
     await page.close();
   });
 
   for (const lang of ["en", "de"] as const)
-    test(`the size stays whole beside every word of the button that saves (${lang})`, async () => {
+    test(`the size stays whole beside every word about the save (${lang})`, async () => {
       const { page, errors, found, resize, look } = await open(lang, "phone");
       await page.keyboard.press("1");
       for (const place of [
@@ -233,11 +232,11 @@ describe(`the place of the editor (${browserName})`, () => {
           window.host.answer = "wait";
           window.host.saved = [];
         });
-        await page.getByRole("button", { name: words[lang].save, exact: true }).click();
+        await page.keyboard.press("Control+s");
         await page.waitForFunction(() => window.host.saved.length === 1);
         await look(place, "saving");
         await page.evaluate(() => window.host.release());
-        await page.getByRole("button", { name: lang === "de" ? "Gespeichert" : "Saved", exact: true }).waitFor();
+        await page.locator(".luma-state", { hasText: lang === "de" ? /^Gespeichert$/ : /^Saved$/ }).waitFor();
         await look(place, "saved");
         // A turn, so that the next place has something to save again.
         await page.keyboard.press("r");

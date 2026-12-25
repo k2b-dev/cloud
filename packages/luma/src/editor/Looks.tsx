@@ -18,21 +18,28 @@ export const Looks = () => {
   const name = createUniqueId();
   const choose = (look: Look) => session.edit((state) => ({ ...state, look, lookStrength: 1 }));
   let row!: HTMLDivElement;
-  // The chosen look is in sight, also when the row appears again. Only the row scrolls, never the page of the caller.
-  createEffect(
-    on(
-      () => session.state().look,
-      () => {
-        const chosen = row.querySelector("[data-chosen]")?.getBoundingClientRect();
-        if (!chosen) return;
-        const { left, right } = row.getBoundingClientRect();
-        if (chosen.right + margin > right) row.scrollLeft += chosen.right + margin - right;
-        else if (chosen.left - margin < left) row.scrollLeft += chosen.left - margin - left;
-      },
-    ),
-  );
+  /** Brings the chosen look into sight as a whole. Only the row scrolls, never the page of the caller. */
+  const reveal = () => {
+    const chosen = row.querySelector("[data-chosen]")?.getBoundingClientRect();
+    if (!chosen) return;
+    const { left, right } = row.getBoundingClientRect();
+    if (chosen.right + margin > right) row.scrollLeft += chosen.right + margin - right;
+    else if (chosen.left - margin < left) row.scrollLeft += chosen.left - margin - left;
+  };
+  // Also when the row appears again.
+  createEffect(on(() => session.state().look, reveal));
   return (
-    <div ref={row} class="luma-looks" role="radiogroup" aria-label={t().look}>
+    // biome-ignore lint/a11y/useKeyWithClickEvents: with the keyboard, the look or the focus changes, and both bring it into sight.
+    <div
+      ref={row}
+      class="luma-looks"
+      role="radiogroup"
+      aria-label={t().look}
+      // The look that is chosen already may be half out of sight, too, for a tap on it, or when the Tab key comes back to the
+      // row. The row must not move before a press became a click, so the focus counts only when a key brought it.
+      onClick={(event) => event.target.closest("[data-chosen]") && reveal()}
+      onFocusIn={(event) => event.target.matches(":focus-visible") && reveal()}
+    >
       <For each={lookNames}>
         {(look) => (
           <div class="luma-look" data-chosen={session.state().look === look ? "" : undefined}>

@@ -45,7 +45,7 @@ export const Editor = (props: {
       if (!size.width || !size.height) return;
       const box = root.getBoundingClientRect();
       const bottom = box.bottom - part("luma-view").top + air;
-      const top = part("luma-top").bottom - box.top + air;
+      const top = part("luma-facts").bottom - box.top + air;
       const right = !view.narrow() ? box.right - part("luma-pane").left + air : air;
       const control = root.querySelector(".luma-view button")?.getBoundingClientRect().width ?? 0;
       view.measure(size, { top, right, bottom, left: air }, control);

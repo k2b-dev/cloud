@@ -1,13 +1,15 @@
-import { Field, Icon, Input, Popover, Select, Slider, Text } from "@k2b/ui/v2";
-import { createResource, Show } from "solid-js";
+import { Field, Icon, Input, Select, Slider, Text } from "@k2b/ui/v2";
+import { createEffect, createResource, Show } from "solid-js";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
+import { SaveButton } from "./SaveButton";
 import { formatName } from "./values";
 
+/** Format, quality and size of the file. The size stands at the top as well, beside the name. */
 const Settings = () => {
   const t = useMessages();
-  const { photo, output, view } = useModel();
+  const { photo, output } = useModel();
   const { settings, change, edge } = output;
   // Every browser saves JPEG and PNG; the answer decides about WebP.
   const [formats] = createResource(supportedFormats, { initialValue: ["image/jpeg", "image/png"] satisfies SaveFormat[] });
@@ -16,6 +18,12 @@ const Settings = () => {
     "image/jpeg": t().formatJpeg,
     "image/png": t().formatPng,
     "image/webp": t().formatWebp,
+  });
+  let field: HTMLInputElement | undefined;
+  createEffect(() => {
+    if (!edge.pointedAt()) return;
+    field?.focus();
+    edge.reached();
   });
   const choose = (value: string) => change({ format: saveFormats.find((format) => format === value) });
   return (
@@ -49,42 +57,47 @@ const Settings = () => {
         error={edge.isWrong() ? t().longEdgeWrong({ longest: output.longest() }) : undefined}
         action={edge.isFull() ? undefined : { label: t().fullSize, onClick: edge.reset }}
       >
-        <Input inputMode="numeric" value={edge.text()} onInput={edge.type} onCommit={edge.finish} />
+        <Input ref={field} inputMode="numeric" value={edge.text()} onInput={edge.type} onCommit={edge.finish} />
       </Field>
-      <Show when={view.narrow() || view.low()}>
-        <Text>{t().metadata}</Text>
-      </Show>
     </>
   );
 };
 
-/** Format, quality and size of the file, behind one button. The size stands at the top, beside the name. */
-export const Output = () => {
+/** What the file will be, what it will not have, and the way to save. The button stays in sight while the settings scroll. */
+export const ExportPanel = () => {
   const t = useMessages();
-  const { output, session } = useModel();
-  const hidden = () => session.state().marks.some((mark) => mark.hidden);
-  const summary = () =>
-    [formatName(output.format()), ...(output.format() === "image/png" ? [] : [`${Math.round(output.settings().quality * 100)} %`])].join(
-      " · ",
-    );
+  const { lacksMarks, view } = useModel();
+  const Metadata = () => <span class="luma-hint">{t().metadata}</span>;
+  const Hidden = () => (
+    <Show when={lacksMarks()}>
+      <span class="luma-hidden">
+        <Icon name="eye-off" />
+        {t().notInFile}
+      </span>
+    </Show>
+  );
+  const isSmall = () => view.narrow() || view.low();
   return (
-    <div class="luma-output-row">
-      <Show when={hidden()} fallback={<span class="luma-hint">{summary()}</span>}>
-        <span class="luma-hidden">
-          <Icon name="eye-off" />
-          {t().notInFile}
-        </span>
-      </Show>
-      <Popover
-        variant="ghost"
-        icon="adjustments-horizontal"
-        title={t().output}
-        open={output.shown()}
-        onOpenChange={output.show}
-        content={<Settings />}
-      >
-        {t().output}
-      </Popover>
-    </div>
+    <>
+      <div class="luma-export">
+        {/* In a low place, only the button keeps its height, so the notice comes first instead of beside it. */}
+        <Show when={view.low()}>
+          <Hidden />
+        </Show>
+        <Settings />
+        <Show when={isSmall()}>
+          <Metadata />
+        </Show>
+      </div>
+      <div class="luma-foot">
+        <Show when={!view.low()}>
+          <Hidden />
+        </Show>
+        <SaveButton />
+        <Show when={!isSmall()}>
+          <Metadata />
+        </Show>
+      </div>
+    </>
   );
 };

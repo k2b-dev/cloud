@@ -53,6 +53,7 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     if (event.code === "Digit1") return event.shiftKey ? view.fit : () => model.setArea("crop");
     if (event.code === "Digit2" && !event.shiftKey) return () => model.setArea("adjust");
     if (event.code === "Digit3" && !event.shiftKey) return () => model.setArea("mark");
+    if (event.code === "Digit4" && !event.shiftKey) return () => model.setArea("export");
     if (event.code === "Digit0" && event.shiftKey) return () => view.zoomTo(1);
     if (key === "escape") return model.close;
     return (event.shiftKey && shifted[key]) || (event.shiftKey && /[a-z]/.test(key) ? undefined : plain[key]);

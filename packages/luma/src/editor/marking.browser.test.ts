@@ -109,8 +109,10 @@ const shownColors = async (page: Page, places: Place[], wanted: string[]) => {
 };
 const save = async (page: Page) => {
   const before = await page.evaluate(() => window.host.saved.length);
-  await button(page, "Save").click();
+  await page.keyboard.press("Control+s");
   await page.waitForFunction((before) => window.host.saved.length > before, before);
+  // A press while it still says that it saves would do nothing.
+  await page.locator(".luma-state[data-turning]").waitFor({ state: "detached" });
 };
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
 
@@ -357,11 +359,14 @@ describe(`marks in the photo editor (${browserName})`, () => {
     expect(await notice.count()).toBe(0);
     await button(page, "Hide Rectangle 1").click();
     await shows(page, [60, 60, 90, 90]);
-    // It stands beside the way to save in every area.
-    for (const key of ["1", "2", "3"]) {
+    // It stands above the button that saves, and in short beside the name in every other area.
+    const note = page.locator(".luma-facts").getByText("Without hidden marks");
+    for (const key of ["1", "2", "3", "4"]) {
       await page.keyboard.press(key);
-      await notice.waitFor();
+      await (key === "4" ? notice : note).waitFor();
+      expect(await page.getByText(/hidden marks/i).count()).toBe(1);
     }
+    await page.keyboard.press("3");
     await save(page);
     expect((await look(page, "file")).ink).toEqual((await look(page)).ink);
     // Nobody can click on it, but the list still selects it.
@@ -371,7 +376,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     expect(await frame(page).count()).toBe(0);
     await button(page, "Show Rectangle 1").click();
     expect(await frame(page).count()).toBe(1);
-    expect(await notice.count()).toBe(0);
+    expect(await note.count()).toBe(0);
     await shows(page, [10, 10, 90, 90]);
     await button(page, "Undo").click();
     await shows(page, [60, 60, 90, 90]);
@@ -572,7 +577,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.evaluate(() => {
       window.host.answer = "refuse";
     });
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     await button(page, "Try again").waitFor();
     expect(await hiddenRows()).toEqual([]);
     expect((await rows(page)).length).toBe(10);
