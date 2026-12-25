@@ -25,9 +25,6 @@
     --k2-h-control: 44px;
   }
 }
-.luma-opening > * {
-  flex: none;
-}
 .luma-opening {
   position: absolute;
   inset: 0;
@@ -490,6 +487,7 @@
 }
 .luma-look {
   display: grid;
+  align-content: start;
   flex: none;
   gap: 4px;
   width: 76px;

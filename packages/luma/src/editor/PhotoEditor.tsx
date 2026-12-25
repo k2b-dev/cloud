@@ -70,7 +70,10 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
         <Match when={shown().failure}>
           {(failure) => (
             <div class="luma-opening">
-              <Failed text={openingText(t(), failure())} onRetry={() => void retry()} />
+              {/* Its own box, because the message would take the whole height and push the way out to the bottom. */}
+              <div>
+                <Failed text={openingText(t(), failure())} onRetry={() => void retry()} />
+              </div>
               <Show when={props.onClose}>
                 <Button variant="ghost" onClick={() => void close()}>
                   {t().close}
