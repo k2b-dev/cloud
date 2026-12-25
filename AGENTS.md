@@ -37,10 +37,15 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
   To start, use and record the applications you changed, follow the skill
   [`verify-cloud`](.agents/skills/verify-cloud/SKILL.md).
 - **Critical changes** need the project lead's approval. [`factory.json`](factory.json)
-  lists the paths of these kinds: the rules for agents, the workflows, and the scripts that
-  decide what is checked, tested, and released; sign-in, accounts, and sessions;
-  permissions and approvals; secrets and service accounts; migrations of stored data. If
-  your change is of such a kind but no path matches, say so in the pull request.
+  lists the paths of these kinds: the `AGENTS.md` and `CLAUDE.md` of every folder, the
+  workflows, and the scripts that decide what is checked, tested, and released; sign-in,
+  accounts, sessions, and identity, including the sign-in pages of Core, the vault of Cloud
+  Login, the credential of an application process, and child invocations; permissions and
+  approvals, including the files of an application that decide access; secrets and service
+  accounts, including those of Code projects; migrations of stored data. Of the repository
+  checks in `scripts/checks/`, only those that guard CI (`ci-*`) are critical. Screens,
+  texts, and commands for access are not, because the server decides. If your change is of
+  such a kind but no path matches, say so in the pull request.
 - **Breaking changes** need a yes from the product lead before they are built.
 - **Release:** the [release process](apps/cloud/docs/docs/en/contributing/release-process.md#decide-on-a-release)
   says who decides. It replaces the go for a deploy. Never create or move a tag.
@@ -69,5 +74,5 @@ Checks enforce most rules, and `bun scripts/check.ts --help` lists them. These n
 - Change an identity, permission, lifecycle, data ownership, or deployment boundary only
   when the issue asks for it.
 - When people notice a difference, its documentation page changes in the same pull request.
-- Leave other people's uncommitted work alone. Reuse a running development stack, and stop
-  only what you started.
+- Leave other people's uncommitted work alone. Start a development stack of your own with
+  the skill `verify-cloud`, and stop only what you started.
