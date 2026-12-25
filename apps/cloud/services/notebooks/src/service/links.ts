@@ -140,7 +140,7 @@ export const reindexLinksSafe = async (sourceNoteId: string, contentMd: string |
   } catch (error) {
     log.warn("Failed to reindex note links", {
       sourceNoteId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };

@@ -43,7 +43,7 @@ export function startDirectoryCounts() {
     },
     onError: (error) =>
       logger("contacts:directory").error("Could not count email addresses and phones. Retrying in one minute.", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       }),
   });
 }

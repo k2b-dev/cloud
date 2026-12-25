@@ -267,7 +267,7 @@ export const resolveUndoRequests = async (filter: UndoFilter): Promise<string[]>
     const inverseId = await resolveUndoRequest(request.command_id, request.mailbox_id).catch(async (error) => {
       log.warn("Recorded Undo waits for the next run", {
         commandId: request.command_id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       await sql`
         UPDATE mail.command_undo_requests SET attempted_at = now()

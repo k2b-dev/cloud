@@ -8,6 +8,7 @@ import { markdown } from "../../shared/markdown";
 import { accountLockedSql } from "../account-lock";
 import { type AuditActor, audit } from "../audit";
 import { logger, trace } from "../logging";
+import { errorText } from "../logging/database-error";
 import { enqueueMail } from "../outgoing-mail/enqueue";
 import { outgoingMailStore } from "../outgoing-mail/store";
 import { parsePgJsonValue, toPgTextArray, toPgUuidArray } from "../postgres";
@@ -410,7 +411,7 @@ const processBatchChunk = async (batchId: string): Promise<{ processed: number; 
       }
     } catch (error) {
       const failure = notificationMailError(error);
-      log.error("Notification batch enqueue failed", { batchId, code: failure.code, error: failure.message });
+      log.error("Notification batch enqueue failed", { batchId, code: failure.code, error });
       await failRecipients(recipients, failure);
       // Backlog/quota/storage failures are not terminal recipient failures.
       await refreshBatchCounters(batchId);
@@ -445,14 +446,15 @@ const startBatchWorker = () =>
     {
       onError: async ({ context, error }) => {
         if (context.attempt < 4) return { action: "retry" };
+        // The history of the batch shows `last_error` to people; the reason of a dead letter is for operators.
         const message = error instanceof Error ? error.message : String(error);
-        log.error("Notification batch job failed", { batchId: context.input.batchId, attempt: context.attempt, error: message });
+        log.error("Notification batch job failed", { batchId: context.input.batchId, attempt: context.attempt, error });
         await sql`
       UPDATE notifications.batches
       SET status = 'failed', completed_at = now(), last_error = ${message}
       WHERE id = ${context.input.batchId}::uuid AND status IN ('ready', 'running')
     `;
-        return { action: "dead_letter", reason: message };
+        return { action: "dead_letter", reason: errorText(error) };
       },
     },
     async (ctx) => {
@@ -864,4 +866,5 @@ export const __notificationBatchTest = {
   recipientHash,
   resolveCandidates,
   processBatchChunk,
+  batchJob,
 };

@@ -127,7 +127,7 @@ const refreshAppSkills = async (): Promise<void> => {
     appliedAppSkillsAt = startedAt;
   } catch (error) {
     appliedAppSkillsState = null;
-    logger("core:app-skills").error("App skill reconciliation failed", { error: error instanceof Error ? error.message : String(error) });
+    logger("core:app-skills").error("App skill reconciliation failed", { error });
   }
 };
 const startAppSkillsWatcher = async (): Promise<void> => {
@@ -141,7 +141,7 @@ const startAppSkillsWatcher = async (): Promise<void> => {
     run: (signal) => watchAppRegistry({ signal, onChange: refreshAppSkills }),
     onError: ({ error, failureCount, retryInMs }) =>
       logger("core:app-skills").error("App skills watcher failed; restarting", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
         failureCount,
         retryInMs,
       }),
@@ -259,7 +259,7 @@ export const startCoreServices = async (
       run: (signal) => retireChatTaskSchedules(undefined, signal),
       onError: (error) =>
         logger("core:retired-chat-routines").error("Retired chat schedule cleanup failed; retrying", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
         }),
     });
     stopCloudAiRuntime = startAiRuntime({
@@ -274,7 +274,7 @@ export const startCoreServices = async (
             .catch((error) => {
               logger("core:app-approval").warn("App action push eligibility check failed", {
                 approvalId,
-                error: error instanceof Error ? error.message : "Eligibility unavailable",
+                error,
               });
             }),
         ]);
@@ -293,7 +293,7 @@ export const startCoreServices = async (
             logger("core:ai").warn("Turn finalization callback failed", {
               turnId,
               task: tasks[index]!.name,
-              error: result.reason instanceof Error ? result.reason.message : String(result.reason),
+              error: result.reason,
             });
       },
     });

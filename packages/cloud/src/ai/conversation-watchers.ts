@@ -48,9 +48,7 @@ export const watchAiConversation = async (conversationId: string, onUnwatched: (
     refreshedAt = Date.now();
     write = write
       .then(() => aiConversationWatchers().upsert({ tenantId: conversationId, key, value: true }))
-      .catch((error) =>
-        log.warn("AI conversation watch failed", { conversationId, error: error instanceof Error ? error.message : "watch failed" }),
-      );
+      .catch((error) => log.warn("AI conversation watch failed", { conversationId, error }));
   };
   put();
   await write;
@@ -68,9 +66,7 @@ export const watchAiConversation = async (conversationId: string, onUnwatched: (
         // This stream's own entry never counts, even when its delete failed.
         .then(() => watchedBy(conversationId, key))
         .then((watched) => (watched ? undefined : onUnwatched()))
-        .catch((error) =>
-          log.warn("AI conversation unwatch failed", { conversationId, error: error instanceof Error ? error.message : "unwatch failed" }),
-        );
+        .catch((error) => log.warn("AI conversation unwatch failed", { conversationId, error }));
     },
   };
 };
@@ -90,7 +86,7 @@ export const aiApprovalUnwatched = async (approvalId: string): Promise<boolean> 
   } catch (error) {
     log.warn("AI conversation watchers unavailable", {
       approvalId,
-      error: error instanceof Error ? error.message : "watchers unavailable",
+      error,
     });
   }
   return true;

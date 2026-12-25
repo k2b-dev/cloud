@@ -204,7 +204,7 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
                   logger("core:code-scheduling").error("code_schedule_sync_failed", {
                     codeId: code.id,
                     scheduleId: id,
-                    error: error instanceof Error ? error.message : String(error),
+                    error,
                   });
                 }
               }
@@ -216,7 +216,7 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
                   logger("core:code-scheduling").error("code_schedule_delete_failed", {
                     codeId: code.id,
                     scheduleId: schedule.id,
-                    error: error instanceof Error ? error.message : String(error),
+                    error,
                   });
                 }
             }
@@ -226,7 +226,7 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
         } catch (error) {
           logger("core:code-scheduling").error("code_schedule_sync_failed", {
             codeId: code.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
       }
@@ -243,7 +243,7 @@ export function createCodeScheduleReconciler(scheduler: Scheduler) {
         } catch (error) {
           logger("core:code-scheduling").error("code_schedule_delete_failed", {
             scheduleId: schedule.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
     }
@@ -282,7 +282,7 @@ export async function startCodeScheduling(): Promise<() => Promise<void>> {
     run: recover,
     onError: (error) => {
       logger("core:code-scheduling").error("code_scheduling_recovery_failed", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     },
   });

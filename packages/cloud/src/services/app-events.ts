@@ -40,7 +40,6 @@ type BrokerDependencies = {
   deadLetters?: (after?: string) => Promise<TopicDeadLetter<AppEventEnvelope>[]>;
   streams?: () => AsyncIterable<Pick<TopicInventoryEntry, "id" | "firstSequence">>;
 };
-const message = (error: unknown): string => (error instanceof Error ? error.message : String(error)).slice(0, 1000);
 
 export const createAppEventBroker = (dependencies: BrokerDependencies = {}) => {
   const db = () => dependencies.db ?? sql;
@@ -59,12 +58,12 @@ export const createAppEventBroker = (dependencies: BrokerDependencies = {}) => {
 export const appEventBroker = createAppEventBroker();
 export const startAppEventBroker = async (): Promise<() => Promise<void>> => {
   const topic = appEventTopic();
-  const dispatcher = startEventDispatcher(appEventBroker, (error) => log.error("App event broker pass failed", { error: message(error) }));
+  const dispatcher = startEventDispatcher(appEventBroker, (error) => log.error("App event broker pass failed", { error }));
   let unsubscribe = () => {};
   try {
     unsubscribe = subscribeWorkWake("app-events:delivery", dispatcher.wake);
   } catch (error) {
-    log.warn("App event wake subscription failed; safety scan will recover", { error: message(error) });
+    log.warn("App event wake subscription failed; safety scan will recover", { error });
   }
   const controller = new AbortController();
   // runtime-timer: reads app event declarations from the registry; the dispatcher itself follows quiesce.
@@ -79,7 +78,7 @@ export const startAppEventBroker = async (): Promise<() => Promise<void>> => {
           dispatcher.wake();
         },
       }),
-    onError: ({ error }) => log.error("App event declaration sync failed", { error: message(error) }),
+    onError: ({ error }) => log.error("App event declaration sync failed", { error }),
   });
   const worker = await topic
     .process(

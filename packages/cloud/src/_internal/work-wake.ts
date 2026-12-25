@@ -16,14 +16,14 @@ export const notifyWork = (key: string): void => {
   try {
     getProcessNats().publish(workWakeSubject(connections().nats.namespace, key), originBytes);
   } catch (error) {
-    log.warn("Work wake notification failed; safety scan will recover", { key, error: String(error) });
+    log.warn("Work wake notification failed; safety scan will recover", { key, error });
   }
 };
 
 export const subscribeWorkWake = (key: string, wake: () => void): (() => void) => {
   const subscription = getProcessNats().subscribe(workWakeSubject(connections().nats.namespace, key), {
     callback: (error, message) => {
-      if (error) log.warn("Work wake subscription failed; safety scan will recover", { key, error: String(error) });
+      if (error) log.warn("Work wake subscription failed; safety scan will recover", { key, error });
       else if (message.string() !== workWakeOrigin) wake();
     },
   });

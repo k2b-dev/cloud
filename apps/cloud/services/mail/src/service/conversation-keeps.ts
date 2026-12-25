@@ -198,7 +198,7 @@ export const keepConversation = async (params: KeepParams): Promise<Result<Conve
     await enqueueMessageHydration(id).catch((error) =>
       log.warn("Failed to queue hydration for a kept message", {
         messageId: id,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       }),
     );
   }

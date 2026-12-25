@@ -24,7 +24,7 @@ export async function runFilesMaintenance(
 ) {
   // S3 storage needs no Filegate, so its upkeep runs first and its failure only waits for the next run.
   const objects = await sweep(input).catch((error: unknown) => {
-    log.error("Files S3 upkeep failed; the next maintenance run retries it", { error: String(error) });
+    log.error("Files S3 upkeep failed; the next maintenance run retries it", { error });
     return null;
   });
   let maintenance: Awaited<ReturnType<typeof service.maintain>>;
@@ -34,7 +34,7 @@ export async function runFilesMaintenance(
     try {
       await service.reconcileUserHomes(input);
     } catch (reconcileError) {
-      log.error("Home reconciliation failed after directory maintenance failed", { error: String(reconcileError) });
+      log.error("Home reconciliation failed after directory maintenance failed", { error: reconcileError });
     }
     throw error;
   }
@@ -74,7 +74,7 @@ export const filesLifecycle: AppLifecycle = {
     try {
       await scheduler().runNow({ id: ID, requestId: crypto.randomUUID() });
     } catch (error) {
-      log.error("Startup home reconciliation request failed; the periodic schedule will retry", { error: String(error) });
+      log.error("Startup home reconciliation request failed; the periodic schedule will retry", { error });
     }
   },
   async stop() {

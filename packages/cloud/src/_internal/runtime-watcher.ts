@@ -89,7 +89,7 @@ export const ensureRuntimeWatcher = (): Promise<void> => {
         }),
       onError: ({ error, failureCount, retryInMs }) =>
         log.error("Registry watcher failed; restarting", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
           failureCount,
           retryInMs,
         }),

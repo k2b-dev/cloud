@@ -654,7 +654,7 @@ const endOtherSignIns = async (
       return { kept: { token: replacementToken, expiresAt: replacement.expiresAt } };
     } catch (error) {
       log.warn("Could not keep browser signed in after ending other sign-ins", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return { kept: null };
     }

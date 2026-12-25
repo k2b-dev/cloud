@@ -97,7 +97,7 @@ const fetchQuote = async (): Promise<Result<Quote>> => {
     return ok(quote);
   } catch (error) {
     log.error("Failed to fetch quote", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
       timeoutMs: QUOTE_FETCH_TIMEOUT_MS,
     });
     return fail(err.internal("Failed to fetch quote"));

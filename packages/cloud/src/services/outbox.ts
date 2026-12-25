@@ -228,7 +228,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
       ) SELECT extract(epoch FROM (min(next_attempt_at) - clock_timestamp()))::double precision * 1000 AS wake_after_ms FROM updated
     `;
     wakeAfter(schedule?.wake_after_ms ?? null);
-    if (!deferred) log.warn("Outbox delivery failed", { outboxIds: rows.map((row) => row.id), error: message });
+    if (!deferred) log.warn("Outbox delivery failed", { outboxIds: rows.map((row) => row.id), error });
   };
 
   const dispatch: PgOutbox<Row>["dispatch"] = async (row, publish = config.publish) => {
@@ -318,7 +318,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
   const run = async () => {
     if (processQuiesce.quiesced) return;
     await reconcile().catch((error) => {
-      log.warn("Outbox reconcile failed", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("Outbox reconcile failed", { error });
     });
   };
 
@@ -364,7 +364,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
         if (running) void run();
       });
     } catch (error) {
-      log.warn("Outbox wake subscription failed; safety scan will recover", { error: String(error) });
+      log.warn("Outbox wake subscription failed; safety scan will recover", { error });
     }
     // runtime-timer: run() starts no pass while quiesced; resume runs one.
     timer = setInterval(() => {

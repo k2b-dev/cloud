@@ -66,7 +66,7 @@ export const notifySendWaitingForLogin = async (params: { outboxId: string; noti
     log.warn("Failed to send a Mail login wait notification", {
       outboxId: params.outboxId,
       notice: params.notice,
-      error: error instanceof Error ? error.message : "Notification send failed",
+      error,
     });
   }
 };

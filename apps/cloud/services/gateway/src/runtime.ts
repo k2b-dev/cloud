@@ -132,7 +132,7 @@ export const refreshRoutes = async (): Promise<void> => {
     await publishSnapshot(routeHash, lastRouteWarnings);
   } catch (error) {
     log.error("Route refresh failed", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };
@@ -169,7 +169,7 @@ export const refreshDomains = (): Promise<void> => {
       };
       certResolver = resolver;
     } catch (error) {
-      log.error("Domain refresh failed; retaining the last snapshot", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Domain refresh failed; retaining the last snapshot", { error });
     }
   })().finally(() => {
     domainTask = null;
@@ -253,7 +253,7 @@ const refreshBranding = (): Promise<void> => {
         locale: locale || "en",
       });
     } catch (error) {
-      log.error("Branding refresh failed; retaining the last values", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Branding refresh failed; retaining the last values", { error });
     }
   })().finally(() => {
     brandingTask = null;
@@ -265,9 +265,7 @@ const refreshBranding = (): Promise<void> => {
 const renewMaintenance = (): void => {
   const observed = availability.observedMaintenance();
   if (!observed || !maintenanceNeedsRenewal(observed.updatedAt)) return;
-  void renewMaintenanceState().catch((error) =>
-    log.error("Maintenance lease renewal failed", { error: error instanceof Error ? error.message : String(error) }),
-  );
+  void renewMaintenanceState().catch((error) => log.error("Maintenance lease renewal failed", { error }));
 };
 
 const startMaintenanceWatchers = (signal: AbortSignal): void => {
@@ -285,13 +283,13 @@ const startMaintenanceWatchers = (signal: AbortSignal): void => {
         },
       }),
     // The last known state stays in memory while NATS is unreachable.
-    onError: ({ error }) => log.error("Maintenance watcher failed; restarting", { error: String(error) }),
+    onError: ({ error }) => log.error("Maintenance watcher failed; restarting", { error }),
   });
   removalWatcherTask ??= superviseRuntimeTask({
     name: "Gateway app removal watcher",
     signal,
     run: (signal) => watchAppRegistryRemovals({ signal, onRemoval: availability.noteRemoval }),
-    onError: ({ error }) => log.error("App removal watcher failed; restarting", { error: String(error) }),
+    onError: ({ error }) => log.error("App removal watcher failed; restarting", { error }),
   });
 };
 
@@ -305,7 +303,7 @@ const startRegistryWatcher = (): void => {
     run: (signal) => watchAppRegistry({ signal, onChange: refreshRoutes }),
     onError: ({ error, failureCount, retryInMs }) =>
       log.error("Registry watcher failed; restarting", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
         failureCount,
         retryInMs,
       }),
@@ -335,7 +333,7 @@ export const gatewayRuntime = {
             await refreshDomains();
           },
         }),
-      onError: ({ error }) => log.error("Domain watcher failed; restarting", { error: String(error) }),
+      onError: ({ error }) => log.error("Domain watcher failed; restarting", { error }),
     });
     startMaintenanceWatchers(watcherAbort!.signal);
     snapshotTimer ??= setInterval(() => {
@@ -344,7 +342,7 @@ export const gatewayRuntime = {
       renewMaintenance();
       if (snapshotTask) return;
       snapshotTask = refreshRoutes()
-        .catch((error) => log.error("Route snapshot renewal failed", { error: error instanceof Error ? error.message : String(error) }))
+        .catch((error) => log.error("Route snapshot renewal failed", { error }))
         .finally(() => {
           snapshotTask = null;
         });

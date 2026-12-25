@@ -1,5 +1,6 @@
 import { createMiddleware } from "hono/factory";
 import { logger } from "../../services/logging";
+import { databaseErrorFacts } from "../../services/logging/database-error";
 import { redactSensitivePath } from "../../services/logging/redaction";
 import type { AuthContext } from "./auth";
 import { matchedRouteTemplate } from "./route-template";
@@ -11,7 +12,7 @@ const SKIP_PREFIXES = ["/public/", "/_ssr/", "/favicon", "/branding/"];
 /**
  * HTTP request logging middleware.
  * Logs to DB based on response status:
- * - 5xx → error (server errors)
+ * - 5xx → error (server errors), with the code, table and constraint when a database error caused it
  * - 429 → warn (rate limiting)
  * - 401/403 → info (auth flows)
  * - Everything else (2xx, 3xx, 400, 404) → not logged (too noisy)
@@ -41,7 +42,8 @@ export const requestLogger = createMiddleware<AuthContext>(async (c, next) => {
   };
 
   if (status >= 500) {
-    log.error(`${c.req.method} ${path} ${status}`, meta);
+    const database = databaseErrorFacts(c.error);
+    log.error(`${c.req.method} ${path} ${status}`, database ? { ...meta, error: database } : meta);
   } else if (status === 429) {
     log.warn(`${c.req.method} ${path} 429 rate-limited`, meta);
   } else if (status === 401 || status === 403) {

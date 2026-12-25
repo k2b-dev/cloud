@@ -1,7 +1,7 @@
 import { type AiRuntimeTool, aiConversations, defineAiTool, resolveAiCapabilityActor } from "@k2b/cloud/ai";
 import type { CodeTestResult } from "@k2b/cloud/code";
 import { REQUEST_IDLE_TIMEOUT_MAX_SECONDS } from "@k2b/cloud/server";
-import { logger } from "@k2b/cloud/services";
+import { errorStack, logger } from "@k2b/cloud/services";
 import { z } from "zod";
 import { codeAuthoringFailure } from "../api/code-authoring";
 import { type CodeContext, CodeDataError } from "./access";
@@ -91,7 +91,8 @@ export function createCodeAuthoringChatTools() {
       if (failure.status === 500)
         logger("core:code-authoring").error("Code authoring chat command failed", {
           command,
-          error: error instanceof Error ? { name: error.name, message: error.message, stack: error.stack } : "unknown",
+          error,
+          stack: errorStack(error),
         });
       return failure.body;
     }

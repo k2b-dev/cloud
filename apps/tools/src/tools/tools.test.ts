@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import "../test-ssr";
 import { categories } from "../frame/categories";
 import { siteMessages, toolMessages } from "../frame/messages";
@@ -23,6 +24,23 @@ test("every tool has its category, its texts and its keywords", () => {
       expect(tool.text[locale].description, tool.id).toEndWith(".");
     }
   }
+});
+
+// An icon the font does not have shows as nothing, and leaves the room around it behind.
+test("every icon the site names is in the icon font", () => {
+  const font = readFileSync(new URL(import.meta.resolve("@k2b/ui/icons/tabler.css")), "utf8");
+  const source = resolve(import.meta.dir, "..");
+  const named = new Set<string>();
+  for (const file of new Bun.Glob("**/*.{ts,tsx}").scanSync(source)) {
+    if (/\.test\.tsx?$/.test(file)) continue;
+    const code = readFileSync(resolve(source, file), "utf8");
+    // `icon="x"`, `icon: "x"` and both sides of `icon={a ? "x" : "y"}`
+    for (const [value] of code.matchAll(/\bicon\s*[=:]\s*(?:"[^"]*"|\{[^}]*\})/g))
+      for (const [, name] of value.matchAll(/"([^"]*)"/g)) named.add(name!);
+    for (const [, name] of code.matchAll(/\bti-([a-z0-9-]+)/g)) named.add(name!);
+  }
+  expect(named.size).toBeGreaterThan(30);
+  expect([...named].filter((name) => !font.includes(`.ti-${name}:before`))).toEqual([]);
 });
 
 test("what a page knows about the site is plain data in its own language", () => {
