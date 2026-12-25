@@ -1,0 +1,721 @@
+/* The photo editor. It lies in the scope of `@k2b/ui/v2.css` (the class `k2-ui`) and takes its colors and type from there. */
+.luma {
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--k2-n100);
+  color: var(--k2-text);
+  font: var(--k2-t-row);
+}
+.luma-editor {
+  --luma-gap: 12px;
+  --luma-pane: min(300px, 50%);
+  /* The dark line around what is white on the photo. A photo is light or dark in both themes, so the line stays the same. */
+  --luma-line: rgb(9 9 11 / 0.45);
+  position: absolute;
+  inset: 0;
+  container: luma-editor / size;
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+@media (any-pointer: coarse) {
+  .luma-editor {
+    --k2-h-control: 44px;
+  }
+}
+.luma-opening {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 16px;
+}
+
+/* What stays over the photo is the shared glass for a layer over a picture. `v2.css` alone has no look for that class, so
+   the editor gives it one from the colors of v2, also where the styles of the Cloud shell are on the page. */
+.luma .luma-editor .k2b-overlay-surface {
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
+  box-shadow:
+    0 0 0 1px var(--k2-hairline),
+    var(--k2-float);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6);
+  backdrop-filter: blur(22px) saturate(1.6);
+}
+/* Blurring a picture that changes with every step of a slider costs a slow device most of its frames. */
+.luma .luma-editor[data-moving] .k2b-overlay-surface {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .luma .luma-editor .k2b-overlay-surface {
+    background: var(--k2-surface);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/* The stage */
+.luma-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  outline: none;
+  cursor: grab;
+  touch-action: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--k2-text) 10%, transparent) 1px, transparent 1.5px);
+  background-size: 22px 22px;
+}
+.luma-stage[data-panning],
+.luma-stage[data-panning] * {
+  cursor: grabbing;
+}
+.luma-stage[data-space] * {
+  cursor: grab;
+}
+.luma-stage:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.luma-picture {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+.luma-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.luma-detail {
+  position: absolute;
+}
+.luma-before {
+  position: absolute;
+  inset: 0;
+}
+.luma-tag {
+  position: absolute;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgb(9 9 11 / 0.72);
+  color: #fff;
+  font: var(--k2-t-meta);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.luma-tag-before {
+  top: 10px;
+  left: 10px;
+}
+
+/* The line between before and after */
+.luma-divider {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  pointer-events: none;
+}
+.luma-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -1px;
+  width: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--luma-line);
+}
+.luma-divider .luma-tag {
+  top: 10px;
+}
+.luma-divider [data-side="before"] {
+  right: 10px;
+}
+.luma-divider [data-side="after"] {
+  left: 10px;
+}
+.luma-divider-grip {
+  position: absolute;
+  top: 50%;
+  left: -22px;
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 0 0 1px var(--luma-line),
+    var(--k2-float);
+  outline: none;
+  cursor: ew-resize;
+  pointer-events: auto;
+  touch-action: none;
+}
+.luma-divider-grip::before,
+.luma-divider-grip::after {
+  content: "";
+  position: absolute;
+  top: 17px;
+  width: 8px;
+  height: 8px;
+  border: solid #18181b;
+  border-width: 0 0 2px 2px;
+}
+.luma-divider-grip::before {
+  left: 11px;
+  transform: rotate(45deg);
+}
+.luma-divider-grip::after {
+  right: 11px;
+  transform: rotate(-135deg);
+}
+.luma-divider-grip:focus-visible {
+  box-shadow: 0 0 0 3px var(--k2-blue);
+}
+
+/* The frame of the crop, in pixels of the screen */
+.luma-crop {
+  position: absolute;
+  top: 0;
+  left: 0;
+  outline: 1px solid rgb(255 255 255 / 0.95);
+  box-shadow: 0 0 0 200vmax rgb(9 9 11 / 0.5);
+  pointer-events: none;
+}
+.luma-crop::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.35;
+  transition: opacity 0.15s;
+  background:
+    linear-gradient(#fff, #fff) 33.33% 0 / 1px 100% no-repeat,
+    linear-gradient(#fff, #fff) 66.66% 0 / 1px 100% no-repeat,
+    linear-gradient(#fff, #fff) 0 33.33% / 100% 1px no-repeat,
+    linear-gradient(#fff, #fff) 0 66.66% / 100% 1px no-repeat;
+}
+.luma-crop[data-active]::before {
+  opacity: 0.9;
+}
+.luma-crop-move {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  outline: none;
+  cursor: move;
+  pointer-events: auto;
+  touch-action: none;
+}
+.luma-crop-move:focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 3px;
+}
+.luma-crop .luma-tag {
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+}
+.luma-crop-handle {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  margin: -22px 0 0 -22px;
+  pointer-events: auto;
+  touch-action: none;
+}
+.luma-crop-handle::before {
+  content: "";
+  position: absolute;
+  box-sizing: border-box;
+  /* A line on each side of the shape, without blur. A corner has no box that a ring could follow. */
+  filter: drop-shadow(1px 1px 0 var(--luma-line)) drop-shadow(-1px -1px 0 var(--luma-line));
+}
+.luma-crop-handle[data-handle^="n"] {
+  top: 0;
+}
+.luma-crop-handle[data-handle^="s"] {
+  top: 100%;
+}
+.luma-crop-handle[data-handle$="w"] {
+  left: 0;
+}
+.luma-crop-handle[data-handle$="e"] {
+  left: 100%;
+}
+.luma-crop-handle:is([data-handle="n"], [data-handle="s"]) {
+  left: 50%;
+  cursor: ns-resize;
+}
+.luma-crop-handle:is([data-handle="e"], [data-handle="w"]) {
+  top: 50%;
+  cursor: ew-resize;
+}
+.luma-crop-handle:is([data-handle="nw"], [data-handle="se"]) {
+  cursor: nwse-resize;
+}
+.luma-crop-handle:is([data-handle="ne"], [data-handle="sw"]) {
+  cursor: nesw-resize;
+}
+.luma-crop-handle:is([data-handle="n"], [data-handle="s"])::before {
+  inset: 20px 9px;
+  border-radius: 2px;
+  background: #fff;
+}
+.luma-crop-handle:is([data-handle="e"], [data-handle="w"])::before {
+  inset: 9px 20px;
+  border-radius: 2px;
+  background: #fff;
+}
+.luma-crop-handle:is([data-handle="nw"], [data-handle="ne"], [data-handle="sw"], [data-handle="se"])::before {
+  width: 20px;
+  height: 20px;
+  border: 0 solid #fff;
+}
+.luma-crop-handle[data-handle="nw"]::before {
+  top: 20px;
+  left: 20px;
+  border-width: 4px 0 0 4px;
+}
+.luma-crop-handle[data-handle="ne"]::before {
+  top: 20px;
+  right: 20px;
+  border-width: 4px 4px 0 0;
+}
+.luma-crop-handle[data-handle="sw"]::before {
+  bottom: 20px;
+  left: 20px;
+  border-width: 0 0 4px 4px;
+}
+.luma-crop-handle[data-handle="se"]::before {
+  right: 20px;
+  bottom: 20px;
+  border-width: 0 4px 4px 0;
+}
+
+/* What is open, at the top */
+.luma-top {
+  position: absolute;
+  top: var(--luma-gap);
+  left: var(--luma-gap);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - var(--luma-pane) - 3 * var(--luma-gap));
+}
+.luma-top .luma-save {
+  margin-inline-start: auto;
+}
+.luma-facts {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: var(--k2-h-control);
+  box-sizing: border-box;
+  overflow: hidden;
+  padding: 0 14px;
+}
+.luma-name {
+  /* The name gives way before the size. With a smaller number, the size loses a part of a pixel, and with it its last word. */
+  flex-shrink: 100000;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.luma-size {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A small place keeps the size whole, and gives up what the panel of the output says as well. */
+@container luma-editor (width < 380px) or (height < 480px) {
+  .luma-facts {
+    gap: 6px;
+    padding: 0 10px;
+  }
+}
+@container luma-editor (width < 380px) {
+  .luma-unit {
+    display: none;
+  }
+}
+@container luma-editor (width < 350px) {
+  .luma-top {
+    gap: 4px;
+  }
+  .luma-facts {
+    padding: 0 8px;
+  }
+  .luma-name,
+  .luma-save .k2-icon {
+    display: none;
+  }
+}
+@container luma-editor (width < 600px) {
+  .luma-format {
+    display: none;
+  }
+}
+.luma-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--k2-blue);
+}
+
+.luma-problems {
+  position: absolute;
+  top: calc(var(--luma-gap) + 48px);
+  left: var(--luma-gap);
+  right: calc(var(--luma-pane) + 2 * var(--luma-gap));
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  pointer-events: none;
+}
+.luma-problems > * {
+  max-width: 560px;
+  border-radius: 10px;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.luma-dock {
+  display: contents;
+}
+
+/* Undo, compare and zoom, at the bottom */
+.luma-view {
+  position: absolute;
+  bottom: var(--luma-gap);
+  left: var(--luma-gap);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+}
+.luma-zoom {
+  min-width: 76px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.luma-keys {
+  display: inline-flex;
+  gap: 6px;
+}
+
+/* The tools beside the photo */
+.luma-pane {
+  position: absolute;
+  top: var(--luma-gap);
+  right: var(--luma-gap);
+  bottom: var(--luma-gap);
+  display: flex;
+  flex-direction: column;
+  width: var(--luma-pane);
+  box-sizing: border-box;
+  overflow: hidden;
+}
+.luma-tabs {
+  display: flex;
+  flex: none;
+  height: 44px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--k2-hairline);
+}
+.luma-tools {
+  --luma-end: 16px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--luma-end) 0 16px;
+}
+/* With a mouse, the scrollbar is 8 px wide. It lies in the space at the end, so the tools are as wide with it as without.
+   `scroll` keeps that space also while nothing scrolls, where WebKit ignores `scrollbar-gutter` and nobody sees a bar. */
+@media (pointer: fine) {
+  .luma-tools {
+    --luma-end: 8px;
+    overflow-y: scroll;
+  }
+}
+.luma-foot {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 8px 16px 12px;
+  border-top: 1px solid var(--k2-hairline);
+}
+.luma-foot .luma-save > * {
+  width: 100%;
+}
+.luma-section {
+  display: grid;
+  padding: 8px 0;
+}
+.luma-section > * + * {
+  margin-top: 8px;
+}
+.luma-section > .k2-field + .k2-field {
+  margin-top: 0;
+}
+.luma-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.luma-section h3 {
+  margin: 0;
+  font: var(--k2-t-meta);
+  font-weight: 600;
+  color: var(--k2-muted);
+}
+.luma-section > button {
+  justify-self: start;
+}
+.luma-hint {
+  color: var(--k2-muted);
+  font: var(--k2-t-meta);
+}
+.luma-auto {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-top: 12px;
+}
+.luma-output-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.luma-shapes,
+.luma-turns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+/* "Original" stands in one line, also in a wide font. */
+.luma-editor:not([data-narrow]) .luma-shapes > * {
+  gap: 6px;
+  padding-inline: 8px;
+}
+@container luma-editor (width < 600px) {
+  .luma-editor:not([data-narrow]) .luma-shapes > * {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}
+.luma-glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.luma-glyph > span {
+  box-sizing: border-box;
+  border: 1.5px solid currentcolor;
+  border-radius: 2px;
+}
+.luma-glyph > [data-free] {
+  border-style: dashed;
+}
+.luma-looks {
+  display: flex;
+  gap: 8px;
+  margin-inline: -16px calc(-1 * var(--luma-end));
+  padding: 0 16px 4px;
+  overflow-x: auto;
+  scroll-padding-inline: 16px;
+}
+.luma-look {
+  display: grid;
+  align-content: start;
+  flex: none;
+  gap: 4px;
+  /* A long name takes a second line, so every look keeps its size. */
+  grid-template-columns: minmax(0, 1fr);
+  width: 76px;
+  overflow-wrap: anywhere;
+  text-align: center;
+  font: var(--k2-t-meta);
+  font-size: 11.5px;
+  color: var(--k2-muted);
+}
+.luma-look[data-chosen] {
+  color: var(--k2-blue-ink);
+}
+.luma-look .luma-canvas {
+  width: auto;
+  max-width: 68px;
+  height: auto;
+  max-height: 68px;
+  border-radius: 6px;
+}
+.luma-field {
+  display: grid;
+  gap: 6px;
+}
+.luma-field-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.luma-value {
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+}
+.luma-ruler {
+  position: relative;
+  height: 44px;
+  overflow: hidden;
+  border-radius: var(--k2-r-control);
+  outline: none;
+  background: var(--k2-n50);
+  cursor: ew-resize;
+  touch-action: none;
+}
+.luma-ruler:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.luma-ruler svg {
+  position: absolute;
+  top: 0;
+  left: 50%;
+}
+.luma-ruler line {
+  stroke: var(--k2-subtle);
+}
+.luma-ruler text {
+  fill: var(--k2-muted);
+  font-size: 11px;
+  text-anchor: middle;
+}
+.luma-ruler::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 20px;
+  border-radius: 1px;
+  background: var(--k2-blue);
+}
+
+/* A narrow place: the tools stand under the photo, and the photo keeps the rest. */
+.luma-editor[data-narrow] {
+  --luma-gap: 8px;
+  --k2-h-control: 44px;
+
+  .luma-top {
+    right: var(--luma-gap);
+    max-width: none;
+  }
+  .luma-problems {
+    right: var(--luma-gap);
+  }
+  .luma-problems > * {
+    max-width: none;
+  }
+  .luma-dock {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--luma-gap);
+    pointer-events: none;
+  }
+  .luma-dock > * {
+    pointer-events: auto;
+  }
+  .luma-pane {
+    position: relative;
+    inset: auto;
+    width: auto;
+    border-radius: 14px 14px 0 0;
+  }
+  .luma-tabs {
+    order: 1;
+    justify-content: center;
+    padding-bottom: env(safe-area-inset-bottom);
+    border: 0;
+  }
+  .luma-tools {
+    flex: none;
+    /* In a low place the tools give height to the photo, and scroll. */
+    height: clamp(72px, 100cqh - 370px, 190px);
+    padding-top: 8px;
+  }
+  .luma-foot {
+    padding: 0 16px;
+    border-top: 0;
+  }
+  .luma-view {
+    position: relative;
+    inset: auto;
+    justify-content: space-between;
+    margin: 0 var(--luma-gap);
+  }
+  .luma-zoom {
+    min-width: 0;
+  }
+  .luma-section {
+    padding: 0 0 12px;
+  }
+  .luma-turns {
+    display: flex;
+    justify-content: space-between;
+    gap: 4px;
+    margin-bottom: 8px;
+  }
+  .luma-shapes,
+  .luma-settings {
+    display: flex;
+    gap: 8px;
+    margin: 0 calc(-1 * var(--luma-end)) 8px -16px;
+    padding: 0 16px 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .luma-shapes > *,
+  .luma-settings > * {
+    display: flex;
+    flex: none;
+    width: auto;
+  }
+  .luma-look {
+    width: 72px;
+    font-size: 11px;
+  }
+  .luma-look .luma-canvas {
+    max-width: 64px;
+    max-height: 56px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .luma-crop::before {
+    transition: none;
+  }
+}

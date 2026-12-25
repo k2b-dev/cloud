@@ -53,8 +53,7 @@ export const suggestFrom = (pixels: Uint8ClampedArray): SuggestedAdjustments => 
 export const suggestAdjustments = (photo: Photo, { crop, rotation, straighten, flipX, flipY }: EditState): SuggestedAdjustments => {
   const canvas = document.createElement("canvas");
   try {
-    const source = { ...photo.preview, placed: undefined };
-    for (const _ of render(source, { ...initialState(), crop, rotation, straighten, flipX, flipY }, { canvas, maxEdge: 256 }));
+    for (const _ of render(photo.preview, { ...initialState(), crop, rotation, straighten, flipX, flipY }, { canvas, maxEdge: 256 }));
     const context = canvas.getContext("2d");
     return suggestFrom(context?.getImageData(0, 0, canvas.width, canvas.height).data ?? new Uint8ClampedArray());
   } finally {

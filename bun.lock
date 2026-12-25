@@ -887,6 +887,12 @@
     },
     "packages/luma": {
       "name": "@k2b/luma",
+      "dependencies": {
+        "@k2b/ssr": "workspace:*",
+        "@k2b/stdlib": "workspace:*",
+        "@k2b/ui": "workspace:*",
+        "solid-js": "catalog:",
+      },
       "devDependencies": {
         "@types/bun": "catalog:",
         "playwright": "catalog:",

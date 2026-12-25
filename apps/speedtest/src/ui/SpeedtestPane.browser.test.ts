@@ -238,3 +238,96 @@ test("a measurement that failed keeps its reason, also after the server's wait i
     await page.close();
   }
 }, 60_000);
+
+/**
+ * The widths of the pane: from the narrow phone to the wide window, with the two sides of each limit, and the panes of
+ * the hosts (the tools website and Tools in Cloud have a side bar: 773 px at 1024 px, 1189 px at 1440 px).
+ */
+const paneWidths = [
+  ...Array.from({ length: 29 }, (_, step) => 320 + step * 40),
+  ...[390, 600, 601, 620, 621, 768, 773, 1022, 1024, 1040, 1041, 1189, 1438],
+].sort((a, b) => a - b);
+
+/**
+ * What the four figures can read: three significant digits, up to four before the point. The last is "1000", one
+ * more than "999", which nothing may move for.
+ */
+const readings = (locale: string) => [
+  "—",
+  "7",
+  "42",
+  ...[9.99, 99.9].map((value) => new Intl.NumberFormat(locale).format(value)),
+  "3900",
+  "8888",
+  "999",
+  "1000",
+];
+
+/** Puts the reading into all four figures and says what does not fit, and where the parts below stand. */
+const fit = (value: string) => {
+  const problems: string[] = [];
+  const box = (element: Element) => element.getBoundingClientRect();
+  const content = (element: Element) => {
+    const style = getComputedStyle(element);
+    const rect = box(element);
+    return {
+      left: rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft),
+      right: rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight),
+    };
+  };
+  for (const [index, figure] of [...document.querySelectorAll(".spd-figs > div")].entries()) {
+    const dd = figure.querySelector("dd")!;
+    (dd.firstChild as Text).data = value;
+    const line = document.createRange();
+    line.selectNodeContents(dd);
+    const over = line.getBoundingClientRect().right - content(figure).right;
+    if (over > 0.5) problems.push(`figure ${index + 1} is ${Math.ceil(over)} px wider than its column`);
+    if (box(dd).height > 30) problems.push(`figure ${index + 1} breaks its line`);
+  }
+  const heading = document.querySelector(".spd-block h3:has(.spd-end)")!;
+  const hint = heading.querySelector("em")!;
+  const room = content(heading);
+  for (const part of heading.children)
+    if (box(part).left < room.left - 0.5 || box(part).right > room.right + 0.5)
+      problems.push(`${part.tagName} leaves the terminal's heading`);
+  const lines = Math.round(box(hint).height / parseFloat(getComputedStyle(hint).lineHeight));
+  if (document.querySelector(".spd")!.clientWidth <= 1040) {
+    const missing = room.right - room.left - box(hint).width;
+    if (missing > 0.5) problems.push(`the hint is ${Math.ceil(missing)} px narrower than its column`);
+  } else if (lines > 2) problems.push(`the hint beside the title takes ${lines} lines`);
+  return {
+    problems,
+    places: [".spd-figs", ".spd-course", ".k2-codeline[data-terminal]"].map((selector) => {
+      const rect = box(document.querySelector(selector)!);
+      return [rect.x, rect.y, rect.width, rect.height];
+    }),
+  };
+};
+
+// Once with the window as wide as the pane, as on the public page, and once with the pane beside something in a wide
+// window, as with a host's side bar, where the page keeps its wider edges.
+for (const host of ["window", "side bar"] as const)
+  for (const lang of ["de", "en"])
+    test(`figures and the terminal's hint fit their columns at every width of the pane (${host}, ${lang})`, async () => {
+      const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, reducedMotion: "reduce" });
+      try {
+        await page.goto(`${origin}/${lang}`);
+        await page.locator('[data-k2-part="Workspace"]').waitFor();
+        const found: string[] = [];
+        for (const width of paneWidths) {
+          if (host === "window") await page.setViewportSize({ width, height: 900 });
+          else await page.locator(".spd").evaluate((element, width) => (element.style.width = `${width}px`), width);
+          await settled(page);
+          let places: number[][] | undefined;
+          for (const value of readings(lang)) {
+            const seen = await page.evaluate(fit, value);
+            found.push(...seen.problems.map((problem) => `${width} px, ${value}: ${problem}`));
+            places ??= seen.places;
+            if (JSON.stringify(places) !== JSON.stringify(seen.places)) found.push(`${width} px, ${value}: the parts below moved`);
+          }
+        }
+        expect(found).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
