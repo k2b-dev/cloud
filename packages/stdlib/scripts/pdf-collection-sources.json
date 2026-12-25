@@ -127,6 +127,12 @@
     "license": "CC-BY-SA-4.0"
   },
   {
+    "name": "libreoffice-shared-pictures",
+    "url": "https://raw.githubusercontent.com/py-pdf/sample-files/ef81aaf7595f8662f063375a9cd5cb6671ffb295/028-image-references-deduplication/wrong-references.pdf",
+    "sha256": "16cb8e10bd59e30b4d350f11d0ed9c7d0bd7e7bb962a46022c89836e2aa44f63",
+    "license": "CC-BY-SA-4.0"
+  },
+  {
     "name": "rotated-shared-annotations-1",
     "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/rotated-shared-annotations-1.pdf",
     "sha256": "600c0ac18588034e0af3d6f0fc28c75da064414e6e33fd0c9da979665c86548d",
@@ -212,6 +218,18 @@
     "sha256": "7c67daccc433f574fbaf815d0d376cc79f40f95082ef1b231af436e9f7d27091",
     "license": "Apache-2.0",
     "refused": "DAMAGED"
+  },
+  {
+    "name": "shared-images",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/shared-images.pdf",
+    "sha256": "0626ae028f41391b85b6d2e938e5409d28c99c88a597c1daf50fed40377a9edb",
+    "license": "Apache-2.0"
+  },
+  {
+    "name": "shared-form-images",
+    "url": "https://raw.githubusercontent.com/qpdf/qpdf/10bd9ce7d98eb52944216ae6b5e543a3215d5b9f/qpdf/qtest/qpdf/shared-form-images.pdf",
+    "sha256": "42c4999f2aa81df1fb97ab308ddf12bd35039f1944db5e1b2dfca4d036f5d3f7",
+    "license": "Apache-2.0"
   },
   {
     "name": "MustangBeispiel20221026",

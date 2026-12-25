@@ -1,4 +1,4 @@
-import type { PDFDocumentProxy } from "pdfjs-dist/types/src/display/api";
+import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/types/src/display/api";
 
 /** What `pdfjs-dist` finds in a file. It shares no code with the library that `@k2b/stdlib/pdf` uses. */
 
@@ -8,6 +8,8 @@ export type ReadPage = {
   width: number;
   height: number;
   rotation: number;
+  /** Everything that is drawn, with the dots of all pictures, as one number. */
+  drawn: string;
   /** Kind, place, field, value and target of everything that lies on the page. */
   annotations: {
     /** Object number in this file, only to find the same annotation again. */ id?: string;
@@ -41,6 +43,36 @@ export const openPdfjs = async (bytes: Uint8Array, password?: string): Promise<P
   return getDocument({ data: bytes.slice(), password, verbosity: VerbosityLevel.ERRORS, useSystemFonts: false }).promise;
 };
 
+/** What pdf.js would draw for a page. Pictures and fonts count with their content, because their names differ per file. */
+const drawing = async (page: PDFPageProxy): Promise<string> => {
+  const { fnArray, argsArray } = await page.getOperatorList();
+  const found = new Map<string, unknown>();
+  const parts: unknown[] = [];
+  const describe = async (value: unknown): Promise<void> => {
+    if (typeof value === "string") {
+      // Names that pdf.js gives to pictures, fonts and patterns, and object numbers of comments.
+      if (/^(\d+R|annot_)/.test(value)) return;
+      if (!/^(img|pattern|mask)_|^g_/.test(value)) return void parts.push(value);
+      if (!found.has(value)) {
+        const objects = value.startsWith("g_") ? page.commonObjs : page.objs;
+        found.set(value, await new Promise((resolve) => objects.get(value, resolve)));
+      }
+      const object = found.get(value) as { name?: string; data?: unknown; width?: number; height?: number } | null;
+      if (object?.name) parts.push(object.name.replace(/^[A-Z]{6}\+/, ""));
+      else await describe(object && typeof object === "object" && "data" in object ? [object.width, object.height, object.data] : object);
+    } else if (ArrayBuffer.isView(value))
+      parts.push(Bun.hash(new Uint8Array(value.buffer, value.byteOffset, value.byteLength)).toString(16));
+    else if (Array.isArray(value)) for (const item of value) await describe(item);
+    else if (value && typeof value === "object") for (const item of Object.values(value)) await describe(item);
+    else parts.push(value ?? null);
+  };
+  for (const [index, operator] of fnArray.entries()) {
+    parts.push(operator);
+    await describe(argsArray[index]);
+  }
+  return Bun.hash(JSON.stringify(parts)).toString(16);
+};
+
 export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<ReadPdf> => {
   const pdf = await openPdfjs(bytes, password);
   try {
@@ -71,6 +103,7 @@ export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<R
         width: round(width),
         height: round(height),
         rotation: page.rotate,
+        drawn: await drawing(page),
         annotations: await Promise.all(
           annotations.map(async (item) => {
             const place = item.url ?? (item.dest ? await target(item.dest) : undefined);

@@ -45,12 +45,17 @@ not read page content.
 
 Always handle `notices`. Write the texts in the application. Codes of `PdfNotice`:
 `signature_invalidated`, `form_field_renamed`, `form_fields_removed`,
-`attachments_removed`, `bookmarks_removed`, `links_removed`, `destinations_removed`,
+`attachments_removed`, `layers_removed`, `unused_content_kept`, `bookmarks_removed`, `links_removed`, `destinations_removed`,
 `xfa_removed`, `tags_removed`, `reading_order_unchanged`, `metadata_removed`,
 `document_entry_removed`, `standard_unverified` and `multiple_invoices`.
 
 The first file of `append` keeps its title, settings, scripts and tags. Fields, attached
 files, bookmarks, links, layers and page labels come from all files.
+
+`extractPages` and `split` keep only what the remaining pages use. Title, metadata, scripts
+and attached files of the whole document stay. With `unused_content_kept` a damaged page kept
+everything that its file offers, so the result may hold content of the other pages. Tell the
+person before they pass the file on.
 
 ## Errors and limits
 

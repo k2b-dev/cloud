@@ -50,10 +50,15 @@ export type PdfNotice = { document: number } & (
       renamedTo: string;
     }
   | /** These fields were only on pages that are not in the result. */ { code: "form_fields_removed"; fields: string[] }
-  | /** Files attached to a page that is not in the result. Files attached to the document are always kept. */ {
+  | /** Files that belonged to something that is not in the result: a page, a comment, a picture or a tag. */ {
       code: "attachments_removed";
       files: string[];
     }
+  | /** Layers that only pages use that are not in the result. */ { code: "layers_removed"; layers: string[] }
+  | /**
+   * The content of a page cannot be read or is over a limit. The page keeps everything that its file offers it, so the file may still hold
+   * pictures of pages that are not in the result.
+   */ { code: "unused_content_kept" }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
   | /** Bookmarks whose page is not in the result. */ { code: "bookmarks_removed"; count: number }
   | /** Links and actions whose page is not in the result. */ { code: "links_removed"; count: number }

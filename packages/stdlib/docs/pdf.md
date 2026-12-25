@@ -70,6 +70,10 @@ and refuse every such file, because the result would no longer be protected.
 valid. `inspect` also does not read page content and bookmarks, so a file with a damaged
 page can pass here and end with `DAMAGED` in another function.
 
+`attachments` also lists files that belong to a comment, a picture or a tag. A file that
+several pages use appears once for each `page`. A file without `page` belongs to the
+document, or the file does not tell the page.
+
 ## Find out what was not kept
 
 `notices` is data for your program. Your application writes the texts for people. Each
@@ -81,7 +85,9 @@ An empty list means that nothing in the table below was lost.
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
 | `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name. Scripts still use the old one. |
 | `form_fields_removed` | `fields` | These fields were only on pages that are not in the result. |
-| `attachments_removed` | `files` | These files belonged to a page that is not in the result. |
+| `attachments_removed` | `files` | These files belonged to something that is not in the result: a page, a comment, a picture or a tag. |
+| `layers_removed` | `layers` | Only pages that are not in the result use these layers. |
+| `unused_content_kept` | | The content of a page is damaged or over a limit, so nobody can tell which pictures and fonts it needs. The page keeps all that its file offers. The result may hold content of pages that you left out. |
 | `bookmarks_removed` | `count` | The page of these bookmarks is not in the result. |
 | `links_removed` | `count` | The page of these links is not in the result. |
 | `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
@@ -89,7 +95,7 @@ An empty list means that nothing in the table below was lost.
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. When you leave out pages, this can be `PieceInfo`, the private data of a drawing program, or `DPartRoot`, the letters of a mailing. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
 
@@ -103,8 +109,25 @@ from all files.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - A field with several places keeps the places on the remaining pages.
 - Comments go with their page.
-- Nothing from a page that you leave out stays hidden in the result. A form field that
-  also has a place on a remaining page keeps its value.
+- A form field that also has a place on a remaining page keeps its value.
+
+### What stays when you leave out pages
+
+Many programs write one list of pictures and fonts for all pages. The functions read what
+each remaining page draws and keep only the entries that it names. Pictures, text, fonts,
+comments, fields, layers, tags and attached files of the other pages are not in the result,
+also not hidden. There is one exception: the notice `unused_content_kept`.
+
+What describes the whole document stays, even if it was made from a page that is gone:
+
+- The title, the author and other metadata. A program may have put a small picture of the
+  first page there.
+- Scripts and the settings of the document.
+- Attached files and tags that name no page.
+- An entry of a shared list that a remaining page names but does not draw.
+
+Read these parts with another tool if a file must not tell anything about the pages that
+you left out.
 
 ## Handle errors
 
@@ -118,7 +141,7 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `TOO_LARGE` | 413 | The files, the parts of a split or the unpacked data are over a limit |
+| `TOO_LARGE` | 413 | The files, the parts of a split or the unpacked data are over a limit, or the file repeats its lists far more often than a real document does |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |
 | `ABORTED` | 408 | The signal stopped the work |
@@ -137,6 +160,8 @@ helps.
 | Pages of all files of a call | 5000 | `maxPages` |
 | Size of all parts of a `split` | 4 × `maxBytes` | `maxBytes` |
 | Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
+| Unpacked page content of one file, read only when you leave out pages | 512 MiB, and 128 MiB for one part | Fixed. Pages over the limit give the notice `unused_content_kept`. |
+| Levels of form fields below each other | 1000 | Fixed. A deeper form is `DAMAGED`. |
 
 ```ts
 await pdf.append(files, { maxBytes: 20 * 1024 * 1024, maxPages: 200, signal: controller.signal });
@@ -157,11 +182,11 @@ at the next pause. One step blocks its thread for this long:
 | Two such files, 4 MB together | 0.6 s |
 
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
-slower. The whole call takes longer than one step: 5 seconds for the 120,000 links, because
-the time grows with the number of objects in a file.
+slower. The whole call takes longer than one step: 4 to 9 seconds for the 120,000 links,
+because the time grows with the number of objects in a file.
 
 A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
-objects blocked for up to 6 seconds and used several GB of memory. For files from strangers, set
+objects blocked for up to 8 seconds and used several GB of memory. For files from strangers, set
 a lower `maxBytes` and use a worker or a process of its own.
 
 ### Use a worker for long files
@@ -202,12 +227,19 @@ errors are plain data, so they pass between threads unchanged.
 ## How it is tested
 
 The tests build difficult files in code: forms, attached files, signatures, rotated and
-mixed pages, page boxes, bookmarks, layers, tags, passwords, damaged files and 500 pages.
+mixed pages, page boxes, bookmarks, layers, tags, shared lists, texts in different
+encodings, passwords, damaged files and 500 pages.
 Every function runs on every file, and `pdfjs-dist` reads each result. Text, page size,
 rotation, fields, attached files, bookmarks, links, labels and layers must match the
-input. In Chromium and WebKit the functions must give the same bytes as in Bun.
+input, and every remaining page must draw the same as before. In Chromium and WebKit the
+functions must give the same bytes as in Bun.
 
-`bun run test:pdf-collection` adds 40 public files and Poppler as a second reader. It
+One file carries a mark in everything that belongs to a page. The test takes out each page
+and searches the unpacked result for the marks of the others. Another test makes long lists
+of nine kinds in two sizes. The time may only grow with the size, and an `AbortSignal` must
+stop the work in between.
+
+`bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:
 
 - A page that did not turn must be the same in every pixel.

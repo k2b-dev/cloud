@@ -83,7 +83,8 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
   compare("number of pages", want.pages.length, got.pages.length);
   for (const [index, page] of want.pages.entries()) {
     const found = got.pages[index];
-    for (const key of ["text", "width", "height", "rotation"] as const) compare(`page ${index + 1} ${key}`, page[key], found?.[key]);
+    for (const key of ["text", "width", "height", "rotation", "drawn"] as const)
+      compare(`page ${index + 1} ${key}`, page[key], found?.[key]);
     compare(`page ${index + 1} number of annotations`, page.annotations.length, found?.annotations.length);
     for (const [at, annotation] of page.annotations.entries())
       compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);

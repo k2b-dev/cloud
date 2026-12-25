@@ -10,18 +10,17 @@ import {
   PDFNumber,
   type PDFObject,
   PDFRawStream,
-  PDFRef,
+  type PDFRef,
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
+import { type Files, findFiles, listedFiles } from "./files";
 import {
-  above,
   annotationsOf,
-  documentFiles,
+  isAnnotation,
+  levelsOf,
   listFields,
-  listFiles,
   nameFiles,
-  pageFiles,
   writeBookmarks,
   writeForms,
   writeLabels,
@@ -29,12 +28,13 @@ import {
   writeNames,
   writeTags,
 } from "./parts";
+import { Resources } from "./resources";
 import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
 export type Limits = { maxBytes: number; maxPages: number; signal?: AbortSignal };
-export type Opened = { source: Source; pages: SourcePage[] };
+export type Opened = { source: Source; pages: SourcePage[]; files: Files };
 /** A page of the result: which file, which page of it (zero-based), and how far it turns clockwise. */
 export type Pick = { document: number; index: number; turn: number };
 
@@ -107,7 +107,8 @@ export const open = async (files: readonly Uint8Array[], limits: Limits): Promis
       if (isDynamicForm(read.source)) throw new Refusal("UNSUPPORTED", "The pages of this form are built by a program.");
       read.source.document = document;
       await read.source.load(pace);
-      return { source: read.source, pages: read.source.pages(left) };
+      const pages = read.source.pages(left);
+      return { source: read.source, pages, files: await findFiles(read.source, pages, pace) };
     });
     left -= entry.pages.length;
     opened.push(entry);
@@ -125,14 +126,14 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
     if (!source) return { protection: "password" };
     await source.load(pace);
     const pages = source.pages(limits.maxPages);
-    const fields = listFields(source, pages);
-    const files = documentFiles(source);
+    const fields = await listFields(source, pages, pace);
+    const files = await findFiles(source, pages, pace);
     const info: PdfInfo = {
       protection: read.source ? "none" : "restricted",
       pages: [],
       fields: fields.map(({ name, kind }) => ({ name, kind })),
       signatures: fields.filter((field) => field.signed).map((field) => field.name),
-      attachments: [...files.values()].map((name) => ({ name })),
+      attachments: [...files.document.values()].map((name) => ({ name })),
       dynamicForm: isDynamicForm(source),
     };
     for (const [index, page] of pages.entries()) {
@@ -140,7 +141,8 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
       const { width, height } = visibleSize(source, page);
       const sideways = rotation === 90 || rotation === 270;
       info.pages.push({ number: index + 1, width: sideways ? height : width, height: sideways ? width : height, rotation });
-      for (const [file, name] of pageFiles(source, page)) if (!files.has(file)) info.attachments.push({ name, page: index + 1 });
+      for (const [file, name] of files.pages.get(page.ref) ?? [])
+        if (!files.document.has(file)) info.attachments.push({ name, page: index + 1 });
       if (pace.due) await pace.pause();
     }
     return info;
@@ -166,6 +168,8 @@ const HANDLED = [
   "Perms",
   "OpenAction",
 ];
+/** They describe all pages, for example with the data of every letter in a mailing. Nobody can tell what belongs to which page. */
+const ABOUT_PAGES = ["DPartRoot", "SpiderInfo"];
 const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]);
 
 const readText = (source: Source, value: PDFObject | undefined) => {
@@ -205,6 +209,7 @@ export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limi
 const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> => {
   const pace = new Pace(limits.signal);
   await pace.pause();
+  for (const { source } of opened) source.begin();
   const out = PDFContext.create();
   const notices: PdfNotice[] = [];
   const notify = (notice: PdfNotice) => notices.push(notice);
@@ -217,9 +222,10 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   }
   const base = opened[0]!.source;
   const incomplete = opened[0]!.pages.some((page) => !kept[0]!.has(page.ref));
-  const copiers = await Promise.all(
-    opened.map(({ source, pages }, document) =>
-      step(document, () => {
+  const copiers: Copier[] = [];
+  for (const [document, { source, pages }] of opened.entries())
+    copiers.push(
+      await step(document, async () => {
         const copier = new Copier(source, out, pages, kept[document]!, refs);
         copier.dropTags = document > 0;
         copier.resolveNames = document > 0;
@@ -234,8 +240,10 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
             pages.filter((page) => kept[document]!.has(page.ref)),
           ),
         );
-        copier.shown = new Set([...inside].flatMap((value) => [value, ...above(source, value)]));
+        const levels = (await levelsOf(source, inside, pace)).keys();
+        copier.shown = new Set([...inside, ...levels]);
         for (const value of copier.shown) {
+          if (pace.due) await pace.pause();
           const dict = source.dict(value);
           if (dict?.has(name("Rect")) && !inside.has(value))
             copier.replaced.set(
@@ -246,19 +254,25 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
               ),
             );
         }
-        for (const value of copier.annotations) if (value instanceof PDFRef && !copier.shown.has(value)) copier.removed.add(value);
+        for (const value of copier.annotations) {
+          if (pace.due) await pace.pause();
+          if (!copier.shown.has(value) && isAnnotation(source, value)) copier.removed.add(value);
+        }
+        if (document === 0 && incomplete) {
+          copier.resources = new Resources(copier, out);
+          await copier.resources.form(copier.shown, [...inside], pages, pace);
+        }
         return copier;
       }),
-    ),
-  );
+    );
   const first = copiers[0]!;
 
-  const catalog = await step(undefined, () => {
+  const catalog = await step(undefined, async () => {
     // Files, forms and tags come first: they decide what gets another name and which further objects stay out.
-    nameFiles(copiers);
-    const form = writeForms(copiers, out, notify);
-    const tags = writeTags(first, out);
-    const written = new Set<PDFName>(HANDLED.map(name));
+    await nameFiles(copiers, pace);
+    const form = await writeForms(copiers, out, notify, pace);
+    const tags = await writeTags(first, out, pace);
+    const written = new Set<PDFName>([...HANDLED, ...(incomplete ? ABOUT_PAGES : [])].map(name));
     const catalog = first.dictionary(base.catalog, written);
     const set = (key: string, value: PDFObject | undefined) => {
       if (value && value !== PDFNull) catalog.set(name(key), value instanceof PDFDict ? out.register(value) : value);
@@ -276,12 +290,11 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       if (place) set("OpenAction", first.copy(place));
       else first.lostLinks++;
     }
-    set("Outlines", writeBookmarks(copiers, out, notify));
-    const { names, places, files } = writeNames(copiers, out, notify);
+    set("Outlines", await writeBookmarks(copiers, out, notify, pace));
+    const { names, places, files } = await writeNames(copiers, out, notify, pace);
     set("Names", names);
     set("Dests", places);
     set("AF", files);
-    set("OCProperties", writeLayers(copiers, out, notify));
     set(
       "PageLabels",
       writeLabels(
@@ -296,17 +309,19 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
 
   const tree = out.nextRef();
   for (const [position, pick] of picks.entries()) {
-    await step(pick.document, () => {
+    await step(pick.document, async () => {
       const { source, pages } = opened[pick.document]!;
       const page = pages[pick.index]!;
       const copier = copiers[pick.document]!;
       const partial = pick.document > 0 || incomplete;
+      const resources = await copier.resources?.page(page, pace);
       const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
       const dict = copier.dictionary(
         page.dict,
-        new Set(["Parent", "Annots", ...(partial ? ["B"] : []), ...(pick.document > 0 && byTags ? ["Tabs"] : [])].map(name)),
+        new Set(["Parent", "Annots", ...(partial ? ["B", "DPart"] : []), ...(pick.document > 0 && byTags ? ["Tabs"] : [])].map(name)),
       );
-      for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.copy(value));
+      for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
+      if (resources) dict.set(name("Resources"), resources);
       if (page.dict.has(name("Annots"))) dict.set(name("Annots"), copier.list(source.array(page.dict.get(name("Annots"))), true));
       const turn = (turnOf(source, page) + pick.turn) % 360;
       if (turn !== 0 || dict.has(name("Rotate"))) dict.set(name("Rotate"), PDFNumber.of(turn));
@@ -349,23 +364,28 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       out.trailerInfo.Info = copy instanceof PDFDict ? out.register(copy) : copy === PDFNull ? undefined : copy;
     }
   });
-  for (const [document, copier] of copiers.entries()) await step(document, () => copier.drain(pace));
+  const drain = async () => {
+    for (const [document, copier] of copiers.entries()) await step(document, () => copier.drain(pace));
+  };
+  await drain();
+  const layers = await step(undefined, () => writeLayers(copiers, out, notify, pace));
+  if (layers) catalog.set(name("OCProperties"), out.register(layers));
+  await drain();
 
   for (const [document, { source }] of opened.entries())
     await step(document, () => {
       const copier = copiers[document]!;
       if (copier.lostLinks > 0) notify({ code: "links_removed", document, count: copier.lostLinks });
-      const staying = new Set(documentFiles(source).keys());
-      const lost = new Map<PDFDict, string>();
-      for (const page of opened[document]!.pages)
-        for (const [file, name] of pageFiles(source, page))
-          if (kept[document]!.has(page.ref)) staying.add(file);
-          else lost.set(file, name);
-      const files = [...lost].filter(([file]) => !staying.has(file)).map(([, name]) => name);
-      if (files.length > 0) notify({ code: "attachments_removed", document, files });
+      const { files } = opened[document]!;
+      const all = new Map([files.document, ...files.pages.values()].flatMap((list) => [...list]));
+      const lost = [...all].filter(([file]) => !copier.filesKept.has(file)).map(([, name]) => name);
+      if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
+      if (copier.resources?.unread) notify({ code: "unused_content_kept", document });
       const dropped = (entry: string) => notify({ code: "document_entry_removed", document, entry });
       if (source.catalog.has(name("Perms"))) dropped("Perms");
       if (source.catalog.has(name("Threads")) && (document > 0 || incomplete)) dropped("Threads");
+      if (copier.privateData) dropped("PieceInfo");
+      if (incomplete) for (const key of ABOUT_PAGES) if (document === 0 && source.catalog.has(name(key))) dropped(key);
       if (document === 0) return;
       if (source.catalog.has(name("StructTreeRoot"))) notify({ code: "tags_removed", document });
       if (source.catalog.has(name("Metadata")) || (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0)
@@ -386,11 +406,11 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const [archive, access] = [value("pdfaid:part"), value("pdfuaid:part")];
       if (archive) notify({ code: "standard_unverified", document: 0, standard: `PDF/A-${archive}${value("pdfaid:conformance") ?? ""}` });
       if (access) notify({ code: "standard_unverified", document: 0, standard: `PDF/UA-${access}` });
-      const invoices = opened.flatMap(({ source }) => listFiles(source).filter((file) => INVOICES.has(file.toLowerCase())));
+      const invoices = opened.flatMap(({ source }) => [...listedFiles(source).values()].filter((file) => INVOICES.has(file.toLowerCase())));
       if (invoices.length > 1)
         notify({
           code: "multiple_invoices",
-          document: opened.findIndex(({ source }) => listFiles(source).some((file) => INVOICES.has(file.toLowerCase()))),
+          document: opened.findIndex(({ source }) => [...listedFiles(source).values()].some((file) => INVOICES.has(file.toLowerCase()))),
           files: invoices,
         });
     }

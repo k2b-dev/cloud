@@ -31,25 +31,19 @@ export const changes = (file: { bytes: Uint8Array; read: ReadPdf }, other: { byt
   });
   const one = (list: number[], turn: (index: number) => number = () => 0) =>
     list.map((index): [number, number, number] => [0, index, turn(index)]);
-  const last = all.slice(-1);
   const outer = all.filter((index) => index % 2 === 0);
   const back = all.toReversed();
   const list: Change[] = [
     { name: "append behind it", ...both(file, other), run: () => unwrap(pdf.append([bytes, other.bytes])) },
     { name: "append it", ...both(other, file), run: () => unwrap(pdf.append([other.bytes, bytes])) },
     { name: "append it to itself", ...both(file, file), run: () => unwrap(pdf.append([bytes, bytes])) },
-    {
-      name: "extract the last page",
+    // Each page alone. Of a long file only the last one.
+    ...(all.length > 12 ? all.slice(-1) : all).map((index) => ({
+      name: `extract page ${index + 1}`,
       ...alone,
-      picks: one(last),
-      run: () =>
-        unwrap(
-          pdf.extractPages(
-            bytes,
-            last.map((i) => i + 1),
-          ),
-        ),
-    },
+      picks: one([index]),
+      run: () => unwrap(pdf.extractPages(bytes, [index + 1])),
+    })),
     {
       name: "extract every second page",
       ...alone,
@@ -136,6 +130,7 @@ export const expected = ({ sources, picks }: Change, notices: readonly PdfNotice
       }),
     };
   });
+  const removedLayers = new Set(notices.flatMap((notice) => (notice.code === "layers_removed" ? notice.layers : [])));
   const fields: ReadPdf["fields"] = {};
   const bookmarks: string[] = [];
   for (const [file, source] of sources.entries()) {
@@ -167,7 +162,11 @@ export const expected = ({ sources, picks }: Change, notices: readonly PdfNotice
     labels: sources.some((source) => source.labels)
       ? picks.map(([file, index]) => sources[file]!.labels?.[index] ?? String(index + 1))
       : null,
-    layers: Object.assign({}, ...sources.map((source) => source.layers)),
+    layers: Object.fromEntries(
+      Object.entries(Object.assign({}, ...sources.map((source) => source.layers)) as ReadPdf["layers"]).filter(
+        ([layer]) => !removedLayers.has(layer),
+      ),
+    ),
     fields,
   });
 };
