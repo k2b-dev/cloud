@@ -893,12 +893,13 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
             lines.push(args.map(String).join(" "));
           };
           await hung.close();
+          // Before the restore, which also forgets the recorded calls.
+          if (process.platform === "linux") expect(spawn).not.toHaveBeenCalled();
         } finally {
           console.error = originalError;
           spawn.mockRestore();
         }
         const closeMs = performance.now() - closing;
-        if (process.platform === "linux") expect(spawn).not.toHaveBeenCalled();
         // It waited the 2 s graceful budget, then killed, all inside Bun's 5 s hook timeout.
         expect(closeMs).toBeGreaterThanOrEqual(1990);
         expect(closeMs).toBeLessThan(5000);
