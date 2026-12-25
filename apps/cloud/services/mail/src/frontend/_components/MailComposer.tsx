@@ -150,8 +150,6 @@ export type MailInlineDraftControls = {
   changed: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
   appendText: (text: string) => void;
-  /** Changes the text as it stands now as one undo step, in the same way. */
-  changeText: (change: (current: string) => string) => void;
   /** Appends a quoted selection as text; the whole original then stays out, so nothing goes along twice. */
   quoteText: (text: string) => void;
   /** Saves what is typed and gives the edit lease back; the draft stays mounted and takes input again later. */
@@ -180,15 +178,10 @@ export type MailReplyBoxHost = {
   holdCreate: Accessor<boolean>;
   /** Puts the caret into the text once it takes input, because the person asked for this box. */
   autofocus: boolean;
-  /** The box gives this seed the text it kept for the conversation, so its copy follows every change until a draft has it. */
-  restored: boolean;
   /** A draft that started as a local seed now exists on the server. */
   materialized: (draft: MailDraft) => void;
-  /**
-   * The box closes before the server has the draft of its seed: `saved` resolves with that draft, null if it failed.
-   * `sent` is the text its first save sends, which the server may have stored also when `saved` is null.
-   */
-  closing: (saved: Promise<MailDraft | null>, text: string, sent: string) => void;
+  /** The box closes before the server has the draft of its seed: `saved` resolves with that draft, null if it failed. */
+  closing: (saved: Promise<MailDraft | null>) => void;
   /**
    * "Open in a window" or "Write large": the draft is saved and released; the box hands it to a compose window. With
    * `large` that window is maximized with the conversation and preview beside it, and has all it needs to take the next
@@ -198,7 +191,7 @@ export type MailReplyBoxHost = {
     draftId: string,
     large?: { draft: MailDraft; uploads: UnfinishedDraftUpload[]; selection: DraftTextSelection | undefined },
   ) => void;
-  /** The text typed while `holdCreate` or `restored` is true and no draft has it, for the box to keep per conversation. */
+  /** The text typed while `holdCreate` is true, for the box to keep per conversation. */
   buffer: (text: string) => void;
   /** Another presentation of the open draft (the Mail v2), with the box's mode menu; without it the box draws v1. */
   frame?: MailReplyFrame & { mode: MailReplyFrameParts["mode"] };
@@ -423,7 +416,7 @@ export default function MailComposer(props: {
     onRecovered: () => toast(t().unsavedChangesRestored, { title: t().draftRecovered }),
     // The draft already left the screen: the error says so, and opening the draft again brings back what is saved.
     onClosedUnsaved: () => toast.error(t().closedUnsaved, { title: t().draftNotSavedTitle }),
-    onSeedClosing: (saved, sent) => props.host?.box?.closing(saved, untrack(body), sent ?? untrack(body)),
+    onSeedClosing: (saved) => props.host?.box?.closing(saved),
     holdCreate: () => props.host?.box?.holdCreate() ?? false,
     onMaterialized: (materialized) => {
       props.host?.box?.materialized(materialized);
@@ -1914,10 +1907,6 @@ export default function MailComposer(props: {
       if (editorActions) editorActions.appendText(text);
       else setBody((current) => `${current}${current.endsWith("\n") || !current ? "" : "\n\n"}${text}`);
     },
-    changeText: (change) => {
-      if (editorActions) editorActions.changeText(change);
-      else setBody(change);
-    },
     quoteText: (text) => {
       setQuoteSource(null);
       if (editorActions) editorActions.appendText(text);
@@ -2589,12 +2578,11 @@ export default function MailComposer(props: {
       // Another send holds the place, or a colleague's reply draft took it: the text has no draft of its own.
       const holdActive = () => !draft() && (box.holdCreate() || Boolean(draftSession.occupiedReplyDraftId()));
       // While the place is not free, the box keeps what is typed for this conversation, also across navigation.
-      // A seed that started with a kept text changes that copy too: a text deleted here must not come back later.
       // Only this seed's own typing writes the buffer, so mounting a fresh seed never wipes what an earlier one kept.
       let bufferedHere = false;
       createEffect(() => {
         const text = body();
-        if (!holdActive() && (draft() || !box.restored)) return;
+        if (!holdActive()) return;
         if (changedHere()) bufferedHere = true;
         if (bufferedHere) box.buffer(changedHere() ? text : "");
       });

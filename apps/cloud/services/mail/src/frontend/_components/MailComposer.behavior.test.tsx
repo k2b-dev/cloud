@@ -1081,7 +1081,6 @@ describe("MailComposer robustness", () => {
                             suspended: options.box.suspended ?? (() => false),
                             holdCreate: options.box.hold ?? (() => false),
                             autofocus: false,
-                            restored: false,
                             materialized: (draft: MailDraft) => materialized.push(draft.id),
                             closing: () => undefined,
                             detach: (draftId, large) => {

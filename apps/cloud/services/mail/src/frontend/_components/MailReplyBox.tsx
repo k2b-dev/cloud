@@ -28,7 +28,6 @@ import { messageDeliveryAllowsResponses } from "./mail-message-presentation";
 import {
   closingReply,
   isMailReplyMailMode,
-  type KeptReplyText,
   keepClosingReply,
   type MailReplyBoxPart,
   type MailReplyMailMode,
@@ -37,7 +36,6 @@ import {
   readMailReplyNote,
   readMeanwhileCopies,
   replyBoxDelivery,
-  withKeptReplyText,
   writeMailReplyNote,
 } from "./mail-reply-box";
 import { mailReplyBoxMessages } from "./mail-reply-box-messages";
@@ -91,14 +89,10 @@ type Mount =
       /** The caret the text had in the large window it came back from. */
       selection?: DraftTextSelection;
     }
-  | { key: number; kind: "seed"; seed: MailDraftSeed; parts: ComposerParts; autofocus: boolean; restored: boolean };
+  | { key: number; kind: "seed"; seed: MailDraftSeed; parts: ComposerParts; autofocus: boolean };
 
 /** Work the box hands to the next mounted draft once it takes input. */
-type PendingAction =
-  | { kind: "append" | "quote"; text: string }
-  | { kind: "restore"; copy: KeptReplyText }
-  | { kind: "sendAt"; at: string }
-  | { kind: "focus" };
+type PendingAction = { kind: "append" | "quote"; text: string } | { kind: "sendAt"; at: string } | { kind: "focus" };
 
 class NoVerifiedSender extends Error {}
 
@@ -165,12 +159,6 @@ export default function MailReplyBox(props: {
   const storeText = (part: MailReplyBoxPart, text: string) =>
     writeMailReplyNote(boxStorage, mailReplyBoxKey(props.mailboxId, props.conversationId, part), text);
 
-  /** Keeps `text` for the next box here. `sent` comes from a closing box; it goes when the text goes. */
-  const storePending = (text: string, sent?: string) => {
-    storeText("pending", text);
-    if (!text || sent !== undefined) storeText("sent", sent ?? "");
-  };
-
   // Unsaved note text from earlier brings the box back in note mode.
   const storedNote = storedText("note");
   const initialMailMode = (): MailReplyMailMode => {
@@ -199,14 +187,14 @@ export default function MailReplyBox(props: {
     return id !== null && draftWindowOpen(id);
   };
   const [justSent, setJustSent] = createSignal(false);
-  // Texts that met a draft, newest first, such as what was written while an earlier reply waited to send, once Undo
-  // brought that reply back: each stays until the draft holds it, or it is restored or dropped.
-  const [meanwhile, setMeanwhileSignal] = createSignal<KeptReplyText[]>(readMeanwhileCopies(storedText("meanwhile")));
-  const setMeanwhile = (copies: KeptReplyText[]) => {
+  // Texts written while an earlier reply waited to send, after Undo brought that reply back, newest first: each stays
+  // until it is restored or dropped.
+  const [meanwhile, setMeanwhileSignal] = createSignal<string[]>(readMeanwhileCopies(storedText("meanwhile")));
+  const setMeanwhile = (copies: string[]) => {
     setMeanwhileSignal(copies);
     storeText("meanwhile", copies.length > 0 ? JSON.stringify(copies) : "");
   };
-  const keepMeanwhile = (text: string, sent: string) => setMeanwhile([{ text, sent }, ...meanwhile()]);
+  const keepMeanwhile = (text: string) => setMeanwhile([text, ...meanwhile()]);
   const dropMeanwhile = (index: number) => setMeanwhile(meanwhile().filter((_, at) => at !== index));
   const [switchError, setSwitchError] = createSignal<string | null>(null);
   const [consolidated, setConsolidated] = createSignal(0);
@@ -362,12 +350,9 @@ export default function MailReplyBox(props: {
         // Text kept from a held place meets a draft now: it waits as a copy to restore, never mixed in by itself.
         const buffered = storedText("pending");
         if (buffered.trim()) {
-          keepMeanwhile(buffered.trim(), storedText("sent"));
-          storePending("");
+          storeText("pending", "");
+          keepMeanwhile(buffered.trim());
         }
-        // The server may have stored a save whose answer never came: what the draft already holds needs no copy.
-        const { body } = loaded.draft;
-        if (meanwhile().length) setMeanwhile(meanwhile().filter((copy) => withKeptReplyText(body, copy) !== body));
         return true;
       }
       const [parts, seed] = await Promise.all([
@@ -381,14 +366,7 @@ export default function MailReplyBox(props: {
         setMailMode(target.intent);
         setDraftId(null);
         setConsolidated(0);
-        setMount({
-          key: ++mountKey,
-          kind: "seed",
-          seed,
-          parts,
-          autofocus: Boolean(options.autofocus),
-          restored: Boolean(buffered.trim()),
-        });
+        setMount({ key: ++mountKey, kind: "seed", seed, parts, autofocus: Boolean(options.autofocus) });
       });
       // Text typed while an earlier send held the place comes back into the fresh seed, also after navigation.
       if (buffered.trim()) setPending({ kind: "append", text: buffered });
@@ -461,9 +439,6 @@ export default function MailReplyBox(props: {
         if (action.kind === "quote") current.quoteText(action.text);
         else current.appendText(action.text);
         current.focusText();
-      } else if (action.kind === "restore") {
-        current.changeText((text) => withKeptReplyText(text, action.copy));
-        current.focusText();
       } else if (action.kind === "sendAt") current.sendAt(action.at);
       else current.focusText();
     });
@@ -476,7 +451,7 @@ export default function MailReplyBox(props: {
     if (!current || mounted?.kind !== "seed" || draftId()) return null;
     const text = current.changed() ? current.text().trim() : "";
     current.forgetLocal();
-    storePending("");
+    storeText("pending", "");
     return text || null;
   };
 
@@ -487,9 +462,8 @@ export default function MailReplyBox(props: {
     afterLoad = undefined;
     gone.delete(id);
     // Text typed while the last reply waited to send becomes a copy to restore, never mixed in by itself.
-    const sent = storedText("sent");
     const typed = takeTypedText();
-    if (typed) keepMeanwhile(typed, sent);
+    if (typed) keepMeanwhile(typed);
     batch(() => {
       setDetachedId(null);
       setJustSent(false);
@@ -550,7 +524,7 @@ export default function MailReplyBox(props: {
           );
           // Without a mounted seed, the text waits in the box's buffer; the next seed brings it back.
           if (typed && loaded) setPending({ kind: "append", text: typed });
-          else if (typed) storePending(typed);
+          else if (typed) storeText("pending", typed);
           return;
         }
       }
@@ -973,11 +947,11 @@ export default function MailReplyBox(props: {
         )}
       </Show>
       <For each={meanwhile()}>
-        {(copy, index) => (
+        {(text, index) => (
           <div class="mail-reply-box-line" role="status" data-mail-reply-meanwhile>
             <i class="ti ti-history" aria-hidden="true" />
-            <span class="min-w-0 flex-1 truncate" title={copy.text}>
-              {t().meanwhile} „{copy.text}“
+            <span class="min-w-0 flex-1 truncate" title={text}>
+              {t().meanwhile} „{text}“
             </span>
             <Button
               variant="ghost"
@@ -985,7 +959,7 @@ export default function MailReplyBox(props: {
               type="button"
               disabled={!controls()?.ready()}
               onClick={() => {
-                setPending({ kind: "restore", copy });
+                setPending({ kind: "append", text });
                 dropMeanwhile(index());
               }}
             >
@@ -1044,7 +1018,7 @@ export default function MailReplyBox(props: {
         return;
       }
       if (id && (outcome === "sent" || outcome === "discarded")) gone.add(id);
-      if (outcome === "discarded") storePending("");
+      if (outcome === "discarded") storeText("pending", "");
       batch(() => {
         setMount(null);
         setDraftId(null);
@@ -1078,23 +1052,18 @@ export default function MailReplyBox(props: {
       suspended: () => mode() === "note",
       holdCreate: hold,
       autofocus: current.autofocus,
-      restored: current.kind === "seed" && current.restored,
       materialized: (draft) => {
         // The buffered text is in the draft now. This also runs when the draft is created on the way out.
-        storePending("");
+        storeText("pending", "");
         if (!disposed) setDraftId(draft.id);
       },
-      closing: (saved, text, sent) => {
-        // This device keeps the text until `materialized` says it has a draft. If that never happens, because the save
-        // fails or the page reloads, the conversation's next box starts with it.
-        storePending(text, sent);
+      closing: (saved) =>
         keepClosingReply(
           props.mailboxId,
           props.conversationId,
           saved.then((draft) => draft?.id ?? null),
-        );
-      },
-      buffer: (text) => storePending(text),
+        ),
+      buffer: (text) => storeText("pending", text),
       detach: (id, large) => {
         if (current.key !== untrack(mount)?.key) return;
         holdForWindow(id);

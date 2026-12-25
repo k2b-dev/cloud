@@ -1,5 +1,4 @@
 import { dates } from "@k2b/stdlib";
-import { z } from "zod";
 import type { DraftIntent } from "../../contracts";
 import type { MailWorkspaceMessage } from "../../service/workspace";
 
@@ -40,11 +39,10 @@ export const replyBoxDelivery = (messages: readonly Pick<MailWorkspaceMessage, "
 
 /**
  * The box's local text per conversation, in the signed-in person's Mail storage (cleared when they sign out):
- * `note` is unsaved note text (never in the draft), `pending` what was typed while another send held the reply place
- * or what a closed box had not saved yet, `sent` the text of that box's first save, which the server may have stored,
- * and `meanwhile` the texts that met a draft, to restore into it (a JSON list, newest first).
+ * `note` is unsaved note text (never in the draft), `pending` what was typed while another send held the reply place,
+ * and `meanwhile` those texts after Undo brought the earlier reply back (a JSON list, newest first).
  */
-export type MailReplyBoxPart = "note" | "pending" | "sent" | "meanwhile";
+export type MailReplyBoxPart = "note" | "pending" | "meanwhile";
 export const mailReplyBoxKey = (mailboxId: string, conversationId: string, part: MailReplyBoxPart): string =>
   `reply-box:${mailboxId}:${conversationId}:${part}`;
 
@@ -55,11 +53,20 @@ export const mailReplyBoxKey = (mailboxId: string, conversationId: string, part:
 const closingReplies = new Map<string, Promise<string | null>>();
 const closingReplyKey = (mailboxId: string, conversationId: string) => `${mailboxId}:${conversationId}`;
 export const closingReply = (mailboxId: string, conversationId: string) => closingReplies.get(closingReplyKey(mailboxId, conversationId));
+/** A save without an answer must not keep the next box closed: after this time it opens without that draft. */
+const CLOSING_REPLY_WAIT_MS = 10_000;
 export const keepClosingReply = (mailboxId: string, conversationId: string, saved: Promise<string | null>): void => {
   const key = closingReplyKey(mailboxId, conversationId);
-  closingReplies.set(key, saved);
-  void saved.finally(() => {
-    if (closingReplies.get(key) === saved) closingReplies.delete(key);
+  const waited = new Promise<string | null>((resolve) => {
+    const limit = setTimeout(() => resolve(null), CLOSING_REPLY_WAIT_MS);
+    void saved.then((id) => {
+      clearTimeout(limit);
+      resolve(id);
+    });
+  });
+  closingReplies.set(key, waited);
+  void waited.then(() => {
+    if (closingReplies.get(key) === waited) closingReplies.delete(key);
   });
 };
 
@@ -81,49 +88,15 @@ export const writeMailReplyNote = (storage: Pick<Storage, "setItem" | "removeIte
   }
 };
 
-/** A text kept on this device beside a draft. `sent` is the earlier version of it that the draft may have started with. */
-export type KeptReplyText = { text: string; sent: string };
-const keptReplyTexts = z.array(
-  z.union([
-    z.object({ text: z.string().min(1), sent: z.string() }),
-    // Stored by earlier releases, which kept only the text.
-    z
-      .string()
-      .min(1)
-      .transform((text) => ({ text, sent: "" })),
-  ]),
-);
-
-/** The stored `meanwhile` copies, newest first. */
-export const readMeanwhileCopies = (stored: string): KeptReplyText[] => {
+/** The stored `meanwhile` copies, newest first (a JSON list of texts). */
+export const readMeanwhileCopies = (stored: string): string[] => {
   if (!stored) return [];
   try {
-    return keptReplyTexts.safeParse(JSON.parse(stored)).data ?? [];
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed) ? parsed.filter((copy): copy is string => typeof copy === "string" && copy.length > 0) : [];
   } catch {
     return [];
   }
-};
-
-/** Where `part` stands in `text` as whole words, or -1: "Tue" is not in "Tuesday". */
-const indexOfWords = (text: string, part: string): number => {
-  const splitsWord = (at: number) => at > 0 && /^[\p{L}\p{N}]{2}/u.test(text.slice(at - 1, at + 1));
-  for (let at = part ? text.indexOf(part) : -1; at >= 0; at = text.indexOf(part, at + 1))
-    if (!splitsWord(at) && !splitsWord(at + part.length)) return at;
-  return -1;
-};
-
-/**
- * The reply with a kept text in it, or the reply itself when it already holds that text. A reply that still holds
- * exactly what was sent gets the newer text in that place, so nothing stands there twice and what others wrote around
- * it stays. Every other reply gets the whole text at its end: how two changed texts belong together is not guessed.
- */
-export const withKeptReplyText = (reply: string, kept: KeptReplyText): string => {
-  const text = kept.text.trim();
-  const sent = kept.sent.trim();
-  if (!text || indexOfWords(reply, text) >= 0) return reply;
-  const at = indexOfWords(reply, sent);
-  if (at >= 0) return reply.slice(0, at) + text + reply.slice(at + sent.length);
-  return `${reply}${!reply || reply.endsWith("\n") ? "" : "\n\n"}${text}`;
 };
 
 const SEND_LATER_HOUR = "08:00";
