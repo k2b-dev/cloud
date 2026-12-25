@@ -260,15 +260,11 @@ answer and the hook does not handle that, the process exits with status 1. The
 restart policy starts it again, and the new process waits for NATS as described
 above.
 
-An application that gets `SIGTERM` during the wait exits with status 0 within
-about a second. Everything it had sent to the registry leaves about a second
-after NATS answers again. Two cases take until the 180-second lease ends:
-
-- Another instance of the application was registered when this one joined. The
-  shared entries `apps/<id>` and `capabilities/<id>` then stay for that
-  instance, which renews them.
-- The connection to NATS was lost, not only slow. The application cannot send
-  anything before it exits, so entries that it had already written stay.
+An application that gets `SIGTERM` during the wait exits with status 0. When
+NATS does not answer, the application cannot know whether another instance needs
+the shared entries `apps/<id>` and `capabilities/<id>`. If it had already
+written them, they stay until their 180-second lease ends, and the gateway may
+answer 503 for this application until then.
 
 ### When NATS stops answering later
 

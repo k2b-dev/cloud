@@ -959,7 +959,11 @@ export const defineApp = <
       withdrawInstance = membership.withdraw;
       // Every registry step of this start shares one allowance.
       const registryStartup = createRegistryStartup({ appId: meta.id });
-      const publishSkills = createCatalogPublication();
+      const publishCatalog = createCatalogPublication();
+      const publishSkills = async (options?: Parameters<typeof publishCatalog>[2]): Promise<void> => {
+        if (appSkills && skillsManifestHash)
+          await publishCatalog(skillsManifestHash, () => registerAppSkills(meta.id, appSkills, skillsManifestHash), options);
+      };
       // Heartbeat
       const heartbeat = createHeartbeat(meta.id, entry, {
         registry: appRegistry(),
@@ -968,7 +972,7 @@ export const defineApp = <
         beforeWrite: async (force = false) => {
           const current = force ? null : await getApp(meta.id);
           if (appSkills && skillsManifestHash)
-            await publishSkills(skillsManifestHash, () => registerAppSkills(meta.id, appSkills, skillsManifestHash), {
+            await publishSkills({
               force: force || usesLegacyCatalogRenewal("ai.app_skill_catalogs"),
               verify:
                 current?.skills?.manifestHash === skillsManifestHash
@@ -1406,6 +1410,10 @@ export const defineApp = <
 
       // Only advertise after setup, workers, and their declared resources are ready.
       // Publish supporting entries first; the app entry makes them discoverable.
+      await publishSkills().catch((error: unknown) => {
+        const reason = error instanceof Error ? error.message : String(error);
+        throw new Error(`App "${meta.id}" could not write its Skills to PostgreSQL: ${reason}`, { cause: error });
+      });
       await capabilityHeartbeat?.start();
       await heartbeat.start();
       log.info(`Registered "${meta.id}"`, { baseUrl });

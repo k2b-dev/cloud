@@ -10,8 +10,6 @@ const HEARTBEAT_RETRY_MS = 5_000;
 const HEARTBEAT_STALE_MARGIN_MS = 15_000;
 /** Bounds the farewell of a start that ends while the registry may not answer; Docker kills after 10 seconds. */
 const WITHDRAW_TIMEOUT_MS = 1_000;
-/** The shortest lease NATS knows. */
-const WITHDRAWN_LEASE_MS = 1_000;
 
 /** The subset of a @k2b/sync `Ephemeral<T>` the heartbeat needs. */
 type HeartbeatRegistry<T> = {
@@ -19,8 +17,6 @@ type HeartbeatRegistry<T> = {
   /** Renews the lease; false when the key is absent. */
   touch: (input: { key: string }) => Promise<boolean>;
   delete: (input: { key: string }) => Promise<unknown>;
-  /** For a registry whose `upsert` reads first: one write that shortens the lease of an entry it has sent. */
-  expire?: (input: { key: string; value: T; ttlMs: number }) => Promise<unknown>;
 };
 
 type SnapshotRegistry<T> = {
@@ -33,8 +29,6 @@ type SharedEntry = {
   read: () => Promise<{ value: unknown } | undefined>;
   write: () => Promise<unknown>;
   remove: () => Promise<unknown>;
-  /** A single write that needs no answer first, unlike `remove`. */
-  expire: () => Promise<unknown>;
   prepare: ((force?: boolean) => Promise<void>) | undefined;
 };
 
@@ -77,9 +71,6 @@ export const createRegistryMembership = (
   let left = false;
   let withdrawn = false;
   const sharedEntries = new Map<string, SharedEntry>();
-  /** Shared entries this process has begun to write, answered or not. */
-  const sent = new Set<string>();
-  let alone = false;
 
   // Prepare idempotent dependent data outside the lock to preserve its bounded lease.
   const prepareShared = async (sharedKey: string, force = false): Promise<void> => {
@@ -102,9 +93,8 @@ export const createRegistryMembership = (
     if (left) return;
     await upsert();
     // Never mix entries from different processes: the capability catalog rejects mismatched manifests.
-    for (const [sharedKey, { write }] of sharedEntries) {
+    for (const { write } of sharedEntries.values()) {
       if (left) return;
-      sent.add(sharedKey);
       await write();
     }
   };
@@ -130,13 +120,10 @@ export const createRegistryMembership = (
       }
     },
     join: async (sharedKey: string, sharedValue: unknown, entry: SharedEntry): Promise<void> => {
-      // An attempt that outlives its start must not bring back what the start withdrew.
+      // An attempt that outlives its start must not write after the start withdrew.
       left = withdrawn;
       await prepareShared(sharedKey);
       await locked(async () => {
-        // Asked before the first shared write: a start that ends without an answer cannot ask any more.
-        const snapshot = await options.registry().snapshot({ prefix });
-        alone = !snapshot.entries.some((entry) => entry.key !== key);
         value.entries[sharedKey] = entryDigest(sharedValue);
         sharedEntries.set(sharedKey, entry);
         await publishShared();
@@ -196,24 +183,23 @@ export const createRegistryMembership = (
     },
     /**
      * End a start that did not finish; false when the registry does not answer. A delete reads first, so it cannot
-     * be left behind in a connection that hangs. A single write can: NATS applies it after every earlier write of
-     * this connection, also once the process is gone, and the entry then expires within a second.
+     * be left behind in a connection that hangs. This single write can: NATS applies it after every earlier write of
+     * this connection, also once the process is gone, and the liveness key then expires within a second.
      *
-     * The shared entries stay when another instance was alive as this one joined, because it needs them. One that
-     * joined since then restores them on its next refresh. The app entry, which carries the routes, ends first.
+     * The shared entries stay: only an answer can tell whether another instance needs them. With one, `leave` asks
+     * and removes them; without one, their lease ends them.
      */
     withdraw: async (): Promise<boolean> => {
       left = true;
       withdrawn = true;
-      const shared = alone ? [...sharedEntries].filter(([sharedKey]) => sent.has(sharedKey)).toReversed() : [];
       return Promise.race([
-        Promise.all([
-          options.registry().upsert({ key, value, ttlMs: WITHDRAWN_LEASE_MS }),
-          ...shared.map(([, entry]) => entry.expire()),
-        ]).then(
-          () => true,
-          () => false,
-        ),
+        options
+          .registry()
+          .upsert({ key, value, ttlMs: 1_000 })
+          .then(
+            () => true,
+            () => false,
+          ),
         Bun.sleep(WITHDRAW_TIMEOUT_MS).then(() => false),
       ]);
     },
@@ -251,7 +237,10 @@ type HeartbeatOptions<T> = {
   retryMs?: number;
   staleAfterMs?: number;
   writeTimeoutMs?: number;
-  /** Runs the first registration, repeating it as needed; without it, `start()` tries once within `writeTimeoutMs`. */
+  /**
+   * Runs the first registration, repeating it as needed; without it, `start()` tries once within `writeTimeoutMs`.
+   * The caller has done the work of `beforeWrite` by then, so that a failure of it is not taken for a silent registry.
+   */
   startup?: (register: () => Promise<void>) => Promise<void>;
   onError?: (error: unknown) => void;
   onStale?: (error: unknown) => void;
@@ -291,14 +280,13 @@ export const createHeartbeat = <T>(appId: string, entry: T, options: HeartbeatOp
   const upsert = () => registry.upsert({ key, value: entry });
 
   const register = async (): Promise<void> => {
-    await options.beforeWrite?.();
+    if (!options.startup) await options.beforeWrite?.();
     if (options.membership) {
       const registry = options.registry;
       await options.membership.join(key, entry, {
         read: async () => (await registry.snapshot({ prefix: key })).entries.find((candidate) => candidate.key === key),
         write: upsert,
         remove: () => registry.delete({ key }),
-        expire: () => (registry.expire ?? registry.upsert)({ key, value: entry, ttlMs: WITHDRAWN_LEASE_MS }),
         prepare: options.beforeWrite,
       });
     } else await upsert();

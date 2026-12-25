@@ -23,6 +23,7 @@ describe("application startup readiness", () => {
     "settings",
     "start",
     "ready",
+    "skills",
     "advertise",
     "workload",
     "unanswered",
@@ -37,7 +38,7 @@ describe("application startup readiness", () => {
     test(`advertises only ready resources and cleans up ${mode ?? "successful startup"}`, async () => {
       const events: string[] = [];
       let publishCatalogs: ((force?: boolean) => Promise<void>) | undefined;
-      const skillWrite = spyOn(appSkills, "registerAppSkills").mockResolvedValue(true);
+      const skillWrite = spyOn(appSkills, "registerAppSkills").mockImplementation(() => step("skills").then(() => true));
       let elapsed = 0;
       const timeout = spyOn(AbortSignal, "timeout");
       let settingsSignal: AbortSignal | undefined;
@@ -190,6 +191,7 @@ describe("application startup readiness", () => {
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else if (failure) {
           await expect(started).rejects.toThrow(`failed:${failure}`);
+          if (failure === "skills") await expect(started).rejects.toThrow('"startup-test" could not write its Skills to PostgreSQL');
           if (failure !== "links") expect(events).toContain("setup-lock-release");
           // A start that waited in vain withdraws its instance first and ends without a stack trace.
           expect(events.filter((event) => event === "withdraw" || event.startsWith("exit-"))).toEqual(

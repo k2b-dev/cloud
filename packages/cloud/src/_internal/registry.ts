@@ -150,8 +150,6 @@ const capabilitiesObserved = observedRegistry<CapabilityRegistryRecord>(CAPABILI
 export const appRegistry = appsObserved.published;
 export const capabilityRegistry = lazySync(() => {
   const registry = capabilitiesObserved.published();
-  /** Entries whose names passed the check of `upsert`. */
-  const sent = new Set<string>();
   return {
     ...registry,
     // Registration and SDK generation enforce the same names. The shared lock serializes
@@ -186,15 +184,10 @@ export const capabilityRegistry = lazySync(() => {
             throw new RegistrationRefusedError(`${input.value.appId}: SDK export name collision`);
         }
         if (Date.now() >= lock.expiresAt.getTime()) throw new Error("Capability registration lock expired");
-        sent.add(input.key);
         return registry.upsert(input);
       });
       if (result === null) throw new Error("Capability registration lock unavailable");
       return result;
-    },
-    /** Shorten the lease of an entry that `upsert` has sent, without its check, whose reads need an answer. */
-    expire: async (input: Parameters<typeof registry.upsert>[0] & { ttlMs: number }) => {
-      if (sent.has(input.key)) await registry.upsert(input);
     },
   };
 });

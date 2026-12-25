@@ -125,13 +125,11 @@ const startApplication = async (
       await Bun.sleep(20);
     }
   };
-  /** Stops the start while the broker hangs, then lets the broker continue with what the ended process had sent. */
-  const stopThenRelease = async () => {
+  const stop = async () => {
     const signaled = performance.now();
     child.kill("SIGTERM");
     expect(await child.exited).toBe(0);
     expect(performance.now() - signaled).toBeLessThan(STOP_BUDGET_MS);
-    nats.release();
   };
   return {
     nats,
@@ -139,7 +137,7 @@ const startApplication = async (
     lines,
     namespace,
     until,
-    stopThenRelease,
+    stop,
     count: (text: string) => lines.filter((line) => line.includes(text)).length,
     /** Lets the start hook return, so the application registers next. */
     proceed: () => {
@@ -172,7 +170,7 @@ const registered = (id: string) => [`apps/${id}`, `capabilities/${id}`, "instanc
 const APP_ENTRY = '"baseUrl":"http';
 const CAPABILITY_ENTRY = '"manifest":{';
 
-/** The entries once no lease of a second is left; a lease that nobody ended lasts 180 seconds. */
+/** The entries once they are as expected, or after ten seconds. */
 const settledKeys = async (app: Awaited<ReturnType<typeof startApplication>>, expected: string[]) => {
   const deadline = performance.now() + 10_000;
   while ((await app.keys()).join() !== expected.join() && performance.now() < deadline) await Bun.sleep(100);
@@ -230,7 +228,9 @@ suiteFor(
     app.nats.hold();
     app.proceed();
     await app.until("failed attempt", () => app.count(RETRY) === 1);
-    await app.stopThenRelease();
+    await app.stop();
+    // The broker continues with what the ended process had sent.
+    app.nats.release();
     expect(await settledKeys(app, [])).toEqual([]);
   }, 60_000);
 
@@ -238,30 +238,54 @@ suiteFor(
     ["capabilities", CAPABILITY_ENTRY],
     ["app", APP_ENTRY],
   ] as const)
-    test.concurrent(`leaves no entry of an app that stops after it has sent its ${what} entry`, async () => {
+    test.concurrent(`removes the instance of an app that stops without an answer after it has sent its ${what} entry`, async () => {
       const id = `stall-sent-${what}`;
+      const sent = what === "app" ? [`apps/${id}`, `capabilities/${id}`] : [`capabilities/${id}`];
       await using app = await startApplication(id, (nats) => nats.holdWhenSending(text));
       await app.until("start hook", () => app.count("before-registration") === 1);
       app.proceed();
       await app.until("held", () => app.nats.held);
-      expect(await app.keys()).toEqual(what === "app" ? [`capabilities/${id}`, "instances/*"] : ["instances/*"]);
-      await app.stopThenRelease();
+      await app.stop();
+      app.nats.release();
       expect(app.url()).toBeUndefined();
-      expect(await settledKeys(app, [])).toEqual([]);
+      // Nobody could say whether another instance needs the shared entries, so their lease ends them.
+      expect(await settledKeys(app, sent)).toEqual(sent);
     }, 60_000);
 
-  test.concurrent("leaves the shared entries to another instance of the app that stops", async () => {
-    const id = "stall-replica";
-    await using running = await startApplication(id);
-    running.proceed();
-    await running.until("listening", () => running.url() !== undefined);
-    await using starting = await startApplication(id, (nats) => nats.holdWhenSending(APP_ENTRY), running.namespace);
-    starting.proceed();
-    await starting.until("held", () => starting.nats.held);
-    await starting.stopThenRelease();
-    expect(await settledKeys(running, registered(id))).toEqual(registered(id));
-    // fixed wait: nothing may happen, and a wrong farewell would end these entries within this time.
-    await Bun.sleep(3_000);
-    expect(await running.keys()).toEqual(registered(id));
+  test.concurrent("removes every entry of an app that stops between two attempts once the registry answers again", async () => {
+    await using app = await startApplication("stall-answers", (nats) => nats.holdWhenSending(APP_ENTRY));
+    await app.until("start hook", () => app.count("before-registration") === 1);
+    app.proceed();
+    await app.until("failed attempt", () => app.count(RETRY) === 1);
+    app.nats.release();
+    await app.stop();
+    expect(await app.keys()).toEqual([]);
   }, 60_000);
+
+  for (const answers of [false, true])
+    test.concurrent(`never takes the entries of an instance that joined later, with the registry ${answers ? "answering again" : "still silent"}`, async () => {
+      const id = `stall-replica-${answers ? "answers" : "silent"}`;
+      await using waiting = await startApplication(id, (nats) => nats.holdWhenSending(APP_ENTRY));
+      await waiting.until("start hook", () => waiting.count("before-registration") === 1);
+      waiting.proceed();
+      await waiting.until("held", () => waiting.nats.held);
+      // The first instance was alone as it joined, and hears nothing of the second one.
+      await using healthy = await startApplication(id, undefined, waiting.namespace);
+      healthy.proceed();
+      await healthy.until("listening", () => healthy.url() !== undefined);
+      const failed = waiting.count(RETRY);
+      await waiting.until("another failed attempt", () => waiting.count(RETRY) > failed);
+
+      if (answers) waiting.nats.release();
+      const stopped = waiting.stop().then(() => waiting.nats.release());
+      const seen = new Set<string>();
+      const until = performance.now() + 8_000;
+      while (performance.now() < until) {
+        for (const key of [`apps/${id}`, `capabilities/${id}`]) if (!(await healthy.keys()).includes(key)) seen.add(`${key} was gone`);
+        await Bun.sleep(50);
+      }
+      await stopped;
+      expect([...seen]).toEqual([]);
+      expect(await healthy.keys()).toEqual(registered(id));
+    }, 90_000);
 });

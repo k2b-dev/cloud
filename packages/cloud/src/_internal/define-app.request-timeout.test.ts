@@ -129,7 +129,6 @@ test("forwards the Bun server and owns capability JSON timeouts until success or
     spyOn(registry, "capabilityRegistry").mockReturnValue({
       ready: unused,
       upsert: unused,
-      expire: unused,
       touch: unused,
       delete: unused,
       snapshot: unused,
