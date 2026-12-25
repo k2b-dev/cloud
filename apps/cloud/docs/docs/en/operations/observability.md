@@ -63,7 +63,9 @@ See [Logging](/en/docs/platform/logging) for application APIs.
 A log entry, a trace, and a failed job name the SQLSTATE of a database error with
 the table, column, and constraint, when PostgreSQL supplies them. They do not
 show the values of the row when the application passes the error itself. To find
-the row, use the IDs in the same entry.
+the row, use the IDs in the same entry. The trace of a failed
+[backfill](#inspect-backfills) is an exception: it holds the message of
+PostgreSQL as it is, which can quote a value.
 
 For a code such as `22P02`, the entry holds the name of the condition, because
 the message of PostgreSQL would quote the value. See

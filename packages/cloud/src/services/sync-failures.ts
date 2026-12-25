@@ -1,24 +1,14 @@
-import type {
-  Job,
-  JobConfig,
-  Pump,
-  PumpConfig,
-  PumpItem,
-  Queue,
-  QueueConfig,
-  Scheduler,
-  SchedulerConfig,
-  Sync,
-  Topic,
-  TopicConfig,
-} from "@k2b/sync";
+import type { Job, JobConfig, Queue, QueueConfig, Scheduler, SchedulerConfig, Sync, Topic, TopicConfig } from "@k2b/sync";
 import { withoutDatabaseValues } from "./logging/database-error";
 import { overriding } from "./runtime-quiesce";
 
 /**
- * Sync writes the message of a failed handler into its events, the dead letter and the state of a schedule or pump,
- * where only the text is left. So a handler hands Sync an error whose message names the database code, the table and
- * the constraint, and no value. The application's own `onError` still gets the error its handler threw.
+ * Sync writes the message of a failed handler into its events, the dead letter and the state of a schedule, where only
+ * the text is left. So a handler hands Sync an error whose message names the database code, the table and the
+ * constraint, and no value. The application's own `onError` still gets the error its handler threw.
+ *
+ * A pump is left out: people read the last error in its state, such as the editors of a Code project in the status of
+ * an event catch-up, and Sync writes the same text into the trace. The trace can therefore quote a value (#6882).
  */
 export const withSafeFailures = (sync: Sync): Sync => {
   const thrown = new WeakMap<object, Error>();
@@ -62,11 +52,5 @@ export const withSafeFailures = (sync: Sync): Sync => {
         create: (definition) => scheduler.create({ ...definition, process: guard((context) => definition.process(context)) }),
       });
     },
-    pump: <Input, Cursor, Item extends PumpItem>(config: PumpConfig<Input, Cursor, Item>): Pump<Input, Cursor> =>
-      sync.pump<Input, Cursor, Item>({
-        ...config,
-        pull: guard((context) => config.pull(context)),
-        dispatch: guard((context) => config.dispatch(context)),
-      }),
   });
 };

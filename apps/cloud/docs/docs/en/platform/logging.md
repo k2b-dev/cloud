@@ -144,6 +144,11 @@ A message that you put into text yourself, such as `` `Failed: ${error.message}`
 is out of Cloud's reach. When you wrap an error in one of your own, pass it on as
 the cause: `new ImportError("Import failed", { cause: error })`.
 
+The trace of a failed Sync pump is an exception. It holds the message of the error
+as it is, so it can quote a value and does not name the code. The pump keeps the
+same text in its state, where people can read it. Inside `pull` and `dispatch`,
+catch a database error, pass it to `logger()`, and throw an error with a message of your own.
+
 ### Know what the process still prints
 
 Some errors never pass through Cloud. The runtime prints them by itself, with

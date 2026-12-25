@@ -268,6 +268,51 @@ suiteFor(
     }
   }, 40_000);
 
+  test("a failed pump keeps the text that people read in its state, without code and table", async () => {
+    const connection = await connectTestNats({ ignoreClusterUpdates: true });
+    const namespace = testSyncNamespace("database-error-pump");
+    const sync = wrapProcessSync(
+      createSync({ connection, namespace, application: "database-error-test", defaults: { replicas: 1 } }),
+      { connection, namespace },
+      createQuiesceController(),
+    );
+    const statements = {
+      check: () => sql`INSERT INTO ${sql.unsafe(people)} (age) VALUES (-1)`,
+      uuid: () => sql`SELECT 'made-up value'::uuid`,
+    };
+    try {
+      const pump = sync.pump<{ refusal: keyof typeof statements }, never, { key: string }>({
+        id: `${source}-pump`,
+        retry: { maxAttempts: 1 },
+        pull: async () => ({ items: [{ key: "one" }], nextCursor: null }),
+        dispatch: async ({ input }) => {
+          await statements[input.refusal]();
+        },
+      });
+      await sync.ready();
+      const worker = await pump.process();
+      const texts: Record<string, string | undefined> = {};
+      for (const refusal of ["check", "uuid"] as const) {
+        await pump.start({ key: refusal, input: { refusal } });
+        let state = await pump.get({ key: refusal });
+        while (state?.status !== "failed") {
+          await Bun.sleep(20);
+          state = await pump.get({ key: refusal });
+        }
+        texts[refusal] = state.lastError;
+      }
+      worker.stop();
+      await worker.drain({ timeoutMs: 5_000 });
+      expect(texts).toEqual({
+        check: 'new row for relation "people" violates check constraint "people_age_check"',
+        uuid: 'invalid input syntax for type uuid: "made-up value"',
+      });
+    } finally {
+      await sync.drain({ timeoutMs: 5_000 });
+      await connection.drain();
+    }
+  }, 40_000);
+
   test.each(VALUES)("a route without an error handler and a forgotten promise print the constraint and not %s", async (_, value) => {
     const { code, output } = await child("routes", value);
     expect(code).toBe(0);
