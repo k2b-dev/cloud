@@ -328,7 +328,8 @@
   padding: 0 14px;
 }
 .luma-name {
-  flex-shrink: 1000;
+  /* The name gives way before the size. With a smaller number, the size loses a part of a pixel, and with it its last word. */
+  flex-shrink: 100000;
   min-width: 0;
   overflow: hidden;
   font-weight: 500;

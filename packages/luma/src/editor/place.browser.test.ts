@@ -107,8 +107,9 @@ const faults = (page: Page) =>
       if (!inside(text(look), look.parentElement!.getBoundingClientRect())) wrong.push(`${look.textContent} leaves its tile`);
       if (look.scrollWidth > look.clientWidth) wrong.push(`${look.textContent} is cut off`);
     }
+    // A part of a pixel is enough to lose the last word.
     for (const part of all(".luma-size, .luma-output-row .luma-hint, .luma-field-head > *, .luma-head > *"))
-      if (part.scrollWidth > part.clientWidth + 1) wrong.push(`${name(part)} is cut off`);
+      if (text(part).width > part.getBoundingClientRect().width + 0.02) wrong.push(`${name(part)} is cut off`);
     if (document.documentElement.scrollWidth > innerWidth) wrong.push(`the page is ${document.documentElement.scrollWidth} wide`);
     return wrong;
   });
