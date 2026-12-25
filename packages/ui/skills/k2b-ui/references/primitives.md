@@ -1777,7 +1777,9 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
-  `disabled`. The number reads at the end. With `resetValue`, a double-click
+  `disabled`. The number reads at the end. The track is filled from its
+  start to the thumb. Where 0 lies between `min` and `max`, it is filled
+  from 0 to the thumb instead, to either side, and 0 shows no fill. With `resetValue`, a double-click
   on the track or thumb restores that value. Pass the current item's
   setting so the reset follows the item as people switch between them.
 - `QrScanner` requests camera access on mount. Mount it after the person

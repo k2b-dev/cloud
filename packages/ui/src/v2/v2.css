@@ -10954,6 +10954,12 @@
   border-radius: inherit;
   background: var(--k2-blue);
 }
+/* on both sides of 0 the fill runs from 0 to the thumb, either way. Core writes the fill from the start as inline
+   style, with the thumb's percent in `--slider-indicator-size`, which these two rules replace */
+.k2-ui .k2-slider[data-from-zero] .k2-slider-fill {
+  inset-inline-start: min(var(--k2-slider-zero), var(--slider-indicator-size)) !important;
+  width: max(var(--k2-slider-zero) - var(--slider-indicator-size), var(--slider-indicator-size) - var(--k2-slider-zero)) !important;
+}
 .k2-ui .k2-slider-thumb {
   width: 16px;
   height: 16px;
