@@ -255,7 +255,8 @@ jobs:
       # and 5 for the end of the job, which GitHub counts too and which took up to
       # about 5 min during the Actions incident of 19 October 2026. With the usual
       # setup of about 1 min, 7 min are left for the end of the job. The longest
-      # setup seen took 7.7 min, and the runner still ends the suite first.
+      # setup seen took 7.7 min: the runner still ends the suite first, but almost
+      # nothing is then left for the end of the job.
       # strategy.job-total keeps the --shard divisor in sync with the matrix.
       matrix:
         # At least 15 full-set shards (#4689); measured weight adds shards automatically.

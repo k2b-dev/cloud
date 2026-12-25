@@ -334,7 +334,7 @@ The job limit of a test shard is the 20-minute budget, 5 minutes for the end of
 the job, and the setup. GitHub counts both against the limit, and the end of a
 job took up to about 5 minutes during a GitHub Actions incident. With the usual
 setup of 1 to 2 minutes, 6 to 7 minutes are left for such an incident. The
-longest setups seen took 6 to 8 minutes; then about 1 minute or less is left.
+longest setups seen took about 6 to 8 minutes, which leaves less than 3 minutes.
 The runner tests require a test job's limit to be more than 5 and less than 10
 minutes above its budget.
 
