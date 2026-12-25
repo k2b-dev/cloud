@@ -387,6 +387,10 @@ It uses the app color and stays in the compact desktop header when a
 `Pane headScrolls` scrolls over a split. On phones the title scrolls away.
 A condensing header uses this value unless you provide a `brief`.
 
+The amount stays on one line, with its `hint` in small type after it. Where the
+two do not fit side by side, the hint moves below. On a phone the fact takes the
+whole row when it needs it. A text longer than the row wraps between its words.
+
 For groups of short attributes, pass `FactGrid` an array of `groups`.
 Each group has a `title` and `items` with a `label` and `value`.
 Give required attributes a localized `required` marker. For a missing value,

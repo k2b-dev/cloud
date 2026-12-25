@@ -1991,14 +1991,20 @@ export type RecordId = {
 
 /** A fact in a record's own head: its quiet label over its value, and a quiet word after the value. */
 export type RecordFact = {
-  /** Emphasize one amount or count. Give it a string or number so the compact head can repeat it safely. */
+  /**
+   * Emphasize one amount or count. Give it a string or number so the compact head can repeat it safely. It breaks only
+   * where it is longer than the whole row of facts.
+   */
   lead?: boolean;
   label: string;
   /** The value, 13/500, such as a date, a count, a state's word or faces. */
   value: JSX.Element;
   /** The value is a state: its dot in the state's colour stands before it. */
   status?: Status;
-  /** A quiet word after the value, such as "vor 8 Tagen" after a date. */
+  /**
+   * A quiet word after the value, such as "vor 8 Tagen" after a date. Small beside a `lead` value as well, where it
+   * moves below if the two do not fit side by side.
+   */
   hint?: string;
   /** A fact for a wide screen only: on the phone it is not there, where the app keeps it elsewhere, such as in its "…". As `Button wideOnly`. */
   wideOnly?: boolean;
