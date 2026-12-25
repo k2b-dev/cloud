@@ -1,4 +1,4 @@
-import type { PdfFile, PdfNotice } from "../../src/pdf";
+import type { PdfErrorCode, PdfFile, PdfNotice } from "../../src/pdf";
 import { pdf } from "../../src/pdf";
 import type { ReadPage, ReadPdf } from "./readers";
 
@@ -9,6 +9,8 @@ export type Change = {
   sources: ReadPdf[];
   picks: [file: number, page: number, turn: number][];
   run: () => Promise<PdfFile>;
+  /** The reason why there is no result. */
+  refusal?: PdfErrorCode;
 };
 
 const unwrap = async (result: ReturnType<typeof pdf.append>) => {
@@ -17,6 +19,9 @@ const unwrap = async (result: ReturnType<typeof pdf.append>) => {
   return settled.data;
 };
 
+/** Only the first file can have fields. */
+const hasFields = ({ fields, pages }: ReadPdf) =>
+  Object.keys(fields).length > 0 || pages.some(({ annotations }) => annotations.some(({ kind }) => kind === "Widget"));
 type Entry = { bytes: Uint8Array; read: ReadPdf };
 export const appending = (name: string, ...entries: [Entry, Entry]): Change => ({
   name,
@@ -24,6 +29,7 @@ export const appending = (name: string, ...entries: [Entry, Entry]): Change => (
   sources: entries.map(({ read }) => read),
   picks: entries.flatMap(({ read }, document) => read.pages.map((_, index): [number, number, number] => [document, index, 0])),
   run: () => unwrap(pdf.append(entries.map(({ bytes }) => bytes))),
+  ...(hasFields(entries[1].read) ? { refusal: hasFields(entries[0].read) ? "SEVERAL_FORMS" : "FORM_NOT_FIRST" } : {}),
 });
 
 /** Every function, applied to one file. `other` is appended behind it, and it is appended behind `other`. */
@@ -60,16 +66,6 @@ export const changes = (file: Entry, other: Entry): Change[] => {
   ];
 };
 
-const renamer = (notices: readonly PdfNotice[], document: number) => {
-  const names = new Map(
-    notices.flatMap((n) => (n.code === "form_field_renamed" && n.document === document ? [[n.field, n.renamedTo] as const] : [])),
-  );
-  return (field: string) => {
-    for (const [from, to] of names) if (field === from || field.startsWith(`${from}.`)) return to + field.slice(from.length);
-    return field;
-  };
-};
-
 /**
  * The attached files that must be in the result. A notice names those that are gone, but another file with the same name
  * may still be there.
@@ -84,12 +80,12 @@ export const remainingFiles = (files: readonly string[], notices: readonly PdfNo
   });
 };
 
-/** True when the page has fields of a file for which a notice says that its fields may look different. */
+/** True when the page has text comments of a file for which a notice says that they may look different. */
 export const mayLookDifferent = ({ sources, picks }: Change, notices: readonly PdfNotice[], position: number) => {
   const [file, index] = picks[position]!;
   return (
-    notices.some((notice) => notice.code === "form_look_changed" && notice.document === file) &&
-    sources[file]!.pages[index]!.annotations.some(({ kind }) => kind === "Widget")
+    notices.some((notice) => notice.code === "comment_look_changed" && notice.document === file) &&
+    sources[file]!.pages[index]!.annotations.some(({ kind }) => ["FreeText", "Redact"].includes(kind))
   );
 };
 
@@ -102,7 +98,6 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
   const move = (file: number, target: number) => positions.get(`${file}:${target - 1}`)!;
   const pages = picks.map(([file, index, turn], position): ReadPage => {
     const page = sources[file]!.pages[index]!;
-    const rename = renamer(notices, file);
     const sideways = turn % 180 !== 0;
     return {
       ...page,
@@ -110,18 +105,12 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
       rotation: (page.rotation + turn) % 360,
       width: sideways ? page.height : page.width,
       height: sideways ? page.width : page.height,
-      annotations: page.annotations.map(({ target, field, ...rest }) => ({
+      annotations: page.annotations.map(({ target, ...rest }) => ({
         ...rest,
-        ...(field === undefined ? {} : { field: rename(field) }),
         ...(target === undefined ? {} : { target: typeof target === "number" ? move(file, target) : target }),
       })),
     };
   });
-  const fields: ReadPdf["fields"] = {};
-  for (const [file, source] of sources.entries()) {
-    const rename = renamer(notices, file);
-    for (const [name, list] of Object.entries(source.fields)) fields[rename(name)] = [...(fields[rename(name)] ?? []), ...list];
-  }
   return {
     pages,
     attachments: remainingFiles(sources.flatMap((source) => source.attachments).sort(), notices, found.attachments),
@@ -132,6 +121,6 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
       ? picks.map(([file, index]) => sources[file]!.labels?.[index] ?? String(index + 1))
       : null,
     layers: Object.assign({}, ...sources.map((source) => source.layers)),
-    fields,
+    fields: sources[0]!.fields,
   };
 };

@@ -33,7 +33,7 @@ const open = async (): Promise<Page> => {
 };
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
-const other = base64(readable().find((sample) => sample.name === "form")!.bytes);
+const other = base64(readable().find((sample) => sample.name === "attachments")!.bytes);
 const groups = { "readable files": readable(), "damaged files": damaged(), "protected files": protectedFiles() };
 for (const [group, samples] of Object.entries(groups))
   test(`${group}: the same results as in Bun`, async () => {

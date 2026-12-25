@@ -30,7 +30,7 @@ if (!result.ok) {
 | Function | What it does |
 |---|---|
 | `pdf.inspect(file)` | Tells protection, pages with size and rotation, form fields, signatures and attached files |
-| `pdf.append(files)` | Puts the files one after the other. The first file is the base. |
+| `pdf.append(files)` | Puts the files one after the other. The first file is the base. Only one of them can have form fields, and it must be the first one. |
 | `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
 | `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
 
@@ -81,11 +81,10 @@ An empty list means that nothing in the table below happened.
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `form_field_renamed` | `field`, `renamedTo` | Another file has a field with this name, or one whose name starts the same up to the first dot. Both keep their values. `field` and `renamedTo` are the names up to that dot. Buttons that show, reset or send the field use the new name, and so do signatures that lock it. Scripts still use the old one. |
-| `form_look_changed` | | The form fields of this file may look different, and a viewer may show less of them, such as no selected radio button. One file tells viewers to draw all fields anew (`NeedAppearances`), and another file with fields does not. A PDF can only say one of the two. The values stay. |
+| `comment_look_changed` | | Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form, and only the first file keeps its form. |
 | `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
-| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. When you append, this is also for actions that could act on another file: a button that names a field which its own file does not have, one that imports data into the form (`ImportData`), one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
+| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. When you append, this is also for actions that could act on another file: one that resets, sends, fills or hides form fields and stands in an appended file, one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
 | `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
@@ -103,11 +102,12 @@ can bring them. This table says what happens to each part:
 
 | Part | In the result | Notice |
 |---|---|---|
-| Pages, comments, links, form fields with their values, attached files, bookmarks, layers and page labels | From all files | |
+| Pages, comments, links, attached files, bookmarks, layers and page labels | From all files | |
+| Form fields | From the first file, unchanged. If another file has a field, `append` refuses with `FORM_NOT_FIRST` or `SEVERAL_FORMS`. | |
 | Links that name only the end of an address, when the file says how it starts (`URI`) | They get the full address, so they open the same page as before. | `document_entry_removed` if there is no full address |
-| Buttons that reset or send all form fields | They only act on the fields of their own file. | `document_entry_shared` with `ResetForm` or `SubmitForm` if the button sends the whole document, names the fields that it leaves out, or finds no field of its own file |
-| Signature fields that lock other fields when somebody signs | They lock the fields of their own file. | `document_entry_shared` with `SigFieldLock` if the field locks all but some fields, forbids changes to the whole document, or finds no field of its own file, and with `SV` if signing closes the whole document |
-| Scripts of buttons, fields and pages | They stay and can act on the pages and fields of all files. | `document_entry_shared` with `JavaScript`, except for scripts that only format a number, a date or a text in their own field |
+| Buttons that send the whole document and not only the form fields | They send the whole result. | `document_entry_shared` with `SubmitForm` |
+| Signature fields that nobody has signed yet | They stay. Whoever signs one signs the whole result, and a lock in the field also counts for all of it. | |
+| Scripts of buttons, fields and pages | They stay and can act on the pages of all files and on the form fields. | `document_entry_shared` with `JavaScript` |
 | Buttons that go to the first or the last page, print, or do something else to the whole document | They stay and act on the whole result. | `document_entry_shared` with `Named`, except for the next and the previous page |
 | Title, author, tags, articles, the first look of the window, and data that only programs read | From the first file. They do nothing to the pages of the other files. | `metadata_removed`, `tags_removed` or `document_entry_removed` for the other files |
 | Language (`Lang`) | From the first file. Programs may read the other pages aloud in the wrong language. | `document_entry_shared` |
@@ -121,15 +121,16 @@ can bring them. This table says what happens to each part:
 | Second description of the form (XFA), rights of a signed file (`Perms`), and settings that the PDF standard does not know | Gone, also from the first file | `xfa_removed` or `document_entry_removed` |
 
 `document_entry_shared` names the file that the setting comes from. If another file has a
-different setting of this kind, that one is gone and `document_entry_removed` says so. If all
-files say the same, there is no notice.
+setting of this kind as well, that one is gone and `document_entry_removed` says so.
+There is no notice when both files say the same in a setting that names nothing in its
+file, such as the language. A setting that names pages, fields or scripts means something
+else in each file, so the notices come also when the text is the same.
 
-- Form fields keep the alignment, the font and the text color that the form of their own file
-  gives them. LibreOffice, WeasyPrint and LaTeX write forms that tell viewers to draw all
-  fields anew. The result only says so if one of their fields has no stored look. If files
-  differ in this, the notice `form_look_changed` names each file whose fields may look
-  different. Text comments also keep the font that the form of their file gives them.
-- A name of a field, a place or an attached file never finds something in another file. Only
+- A form without a field is no reason to refuse a file. It is left out.
+- With `FORM_NOT_FIRST` another order works. With `SEVERAL_FORMS` none does. Then print all
+  but one of these files to a new PDF, so that their fields become part of the pages.
+  `pdf.inspect` lists the fields of a file.
+- A name of a place or an attached file never finds something in another file. Only
   scripts can still do that.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - Comments go with their page.
@@ -165,8 +166,10 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats its lists far more often than a real document does |
+| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a list or a text far more often than a real document does |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
+| `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
+| `SEVERAL_FORMS` | 422 | More than one file has form fields, and only one can. `document` is the second of them. |
 | `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |
 | `ABORTED` | 408 | The signal stopped the work |
 | `UNAVAILABLE` | 503 | `@cantoo/pdf-lib` is not installed |
@@ -195,6 +198,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Size of all files of a call | 100 MiB | `maxBytes` |
 | Pages of all files of a call | 5000 | `maxPages` |
 | Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
+| Texts and values that the result gets from one file | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose links all get the same long address. |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
 ```ts
@@ -270,18 +274,20 @@ rotation, fields, attached files, bookmarks, links, labels and layers must match
 input, and every page must draw the same as before. In Chromium and WebKit the
 functions must give the same bytes as in Bun.
 
-One test makes long lists of eight kinds in two sizes. The time may only grow with the
-size, and an `AbortSignal` must stop the work in between.
+One test makes long lists of eight kinds in two sizes. Another one puts long rows of zeros,
+digits, spaces and open brackets into different places of a file. The time may only grow
+with the size, and an `AbortSignal` must stop the work in between. A list in the test names
+every regular expression that repeats something, so a new one needs a test of its time.
 
-Small forms and text comments that differ in alignment, text style, fonts and `NeedAppearances`
-are appended in every pair. Each must keep what the form of its own file gives it. Only the notice
-`form_look_changed` allows a page to look different.
+Files with text comments that have no stored look are appended to files with and without a
+form. Only the notice `comment_look_changed` allows a page to look different.
 
 A table in the code says for each setting of a document what happens to it. A test appends a
 file with this setting to a plain one, in both orders, and compares the setting and the
-notices with the table. A setting without such a test fails. The kinds of action have such a
-table and such tests as well. Further tests go through every key that a form field can have,
-and through every place where a PDF names a page by its number.
+notices with the table. A setting without such a test fails. The table also says whether a value
+names something of its own file, and the test appends every such file to itself. The kinds
+of action have such a table and such tests as well. Further tests go through every key that
+a form field can have, and through every place where a PDF names a page by its number.
 
 Another test puts each kind of action that can name a page, or something on it, into every place
 where an action can stand, and appends the file. An action that lost its target must be
@@ -294,7 +300,7 @@ compares a picture of every page at 96 dpi:
 - A page that turned is drawn anew, and the edges of small letters differ. The mean
   color of each square of 4 mm may differ by up to 20 %. The page turned back must be the
   same in every pixel.
-- A page with form fields may differ if the notice `form_look_changed` names its file.
+- A page with text comments may differ if the notice `comment_look_changed` names its file.
 
 The script needs `pdfinfo`, `pdftotext`, `pdftoppm` and `pdfdetach`. `--help` lists its
 options. You can also pass your own files.

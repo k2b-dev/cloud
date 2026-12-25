@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
 import { type PdfNotice, pdf } from "../src/pdf";
-import { formDefaults, invoice, large, readable, type Sample } from "../test/pdf/collection";
+import { comments, invoice, large, readable, type Sample } from "../test/pdf/collection";
 import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs } from "../test/pdf/readers";
@@ -187,6 +187,12 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
   if (read.pages.length > 100) list = list.filter((change) => change.name !== "append it to itself");
   for (const change of list) {
     try {
+      if (change.refusal) {
+        const reason = await change.run().then(String, (error: Error) => error.message);
+        if (!reason.startsWith(change.refusal)) row.problems.push(`${change.name}: expected ${change.refusal}, not ${reason}`);
+        codes.add(change.refusal);
+        continue;
+      }
       const result = await change.run();
       for (const notice of result.notices) codes.add(notice.code);
       const own = seen && (change.files.length === 1 ? [seen[0]] : change.files.map((file) => (file === bytes ? seen[0] : seen[1])));
@@ -199,7 +205,7 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
   }
   if (!isDeepStrictEqual(before, bytes)) row.problems.push("the input was changed");
   row.notices = [...codes].sort();
-  row.result = `${list.length} results`;
+  row.result = `${list.filter((change) => !change.refusal).length} results`;
   if (own.length && performance.now() - start > 10_000) row.result += `, slow: ${Math.round((performance.now() - start) / 1000)} s`;
 };
 
@@ -219,8 +225,8 @@ const checkPairs = async (name: string, samples: readonly Sample[]) => {
   let results = 0;
   for (const one of entries)
     for (const two of entries) {
-      if (one === two) continue;
       const change = appending(`${one.name} + ${two.name}`, one, two);
+      if (one === two || change.refusal) continue;
       const { bytes, notices } = await change.run();
       for (const { code } of notices) codes.add(code);
       const seen = one.seen && two.seen && [one.seen, two.seen];
@@ -243,15 +249,7 @@ if (shard) {
         ...sources.map((source) => async () => check(await download(source), source.refused)),
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
-        () => checkPairs("pairs: made-up forms", formDefaults()),
-        // The first one keeps the stored looks of its fields. The programs of the others ask to draw them anew.
-        async () =>
-          checkPairs(
-            "pairs: public forms",
-            await Promise.all(
-              sources.filter(({ name }) => ["form-filled-by-acrobat", "pdflatex-forms", "libreoffice-form"].includes(name)).map(download),
-            ),
-          ),
+        () => checkPairs("pairs: comments and a form", comments()),
       ];
   for (const [position, job] of jobs.entries()) if (position % count === index) await job();
   console.log(`\nROWS ${JSON.stringify(rows)}`);
@@ -259,7 +257,7 @@ if (shard) {
 }
 
 await mkdir(cache, { recursive: true });
-const count = Math.min(8, Math.max(1, Math.floor(cpus().length / 2)));
+const count = Math.min(4, Math.max(1, Math.floor(cpus().length / 2)));
 const all = (
   await Promise.all(
     Array.from({ length: count }, async (_, index) => {

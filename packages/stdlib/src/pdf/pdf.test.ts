@@ -1,14 +1,15 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
 import { inflateSync } from "node:zlib";
-import { PDFArray, PDFDict, PDFDocument, PDFName } from "@cantoo/pdf-lib";
 import { invoice as invoiceInput } from "../../examples/einvoice";
 import {
   ACTION_PLACES,
   ACTIONS,
   bomb,
   brokenTrailers,
+  comments,
+  Draft,
   damaged,
-  formDefaults,
+  encodedNames,
   invoice,
   LONG_LISTS,
   large,
@@ -65,6 +66,10 @@ describe("every function on every file of the collection", async () => {
         // The other file only matters for appending.
         const list = changes(entry(name), entry(other)).slice(0, other === "attachments" ? undefined : 2);
         for (const change of list) {
+          if (change.refusal) {
+            expect(refused(await pdf.append(change.files))).toMatchObject({ code: change.refusal, document: 1 });
+            continue;
+          }
           const { bytes, notices } = await change.run();
           expect({ change: change.name, ...(await frameOf(bytes)) }).toEqual({
             change: change.name,
@@ -81,61 +86,23 @@ describe("every function on every file of the collection", async () => {
       });
 });
 
-describe("forms with different values for all their fields", async () => {
-  /** What a viewer needs to draw each field: from the field itself, from the levels above it, or from the form. */
-  const styles = async (bytes: Uint8Array) => {
-    const document = await PDFDocument.load(bytes, { updateMetadata: false });
-    const form = document.catalog.lookupMaybe(PDFName.of("AcroForm"), PDFDict);
-    const fonts = form?.lookupMaybe(PDFName.of("DR"), PDFDict)?.lookupMaybe(PDFName.of("Font"), PDFDict);
-    return document.getPages().flatMap(({ node }) => {
-      const field = node.lookup(PDFName.of("Annots"), PDFArray).lookup(0, PDFDict);
-      const value = (key: string) => String(field.lookup(PDFName.of(key)) ?? form?.lookup(PDFName.of(key)) ?? "none");
-      const [, font = "", rest] = /^\(\/(\S+)(.*)\)$/.exec(value("DA")) ?? [];
-      return {
-        align: value("Q").replace("none", "0"),
-        rest,
-        font: String(font && fonts?.lookupMaybe(PDFName.of(font), PDFDict)?.lookup(PDFName.of("BaseFont"))),
-        redraws: String(form?.lookup(PDFName.of("NeedAppearances"))) === "true",
-        note: !field.has(PDFName.of("FT")),
-      };
-    });
-  };
-  const forms = await Promise.all(
-    formDefaults().map(async ({ name, bytes }) => ({ name, bytes, read: await readPdfjs(bytes), style: (await styles(bytes))[0]! })),
-  );
-  for (const one of forms)
-    test(`${one.name}, with each of the others`, async () => {
-      for (const two of forms) {
+describe("text comments that viewers draw with a font of the form", async () => {
+  const all = await Promise.all(comments().map(async (sample) => ({ ...sample, read: await readPdfjs(sample.bytes) })));
+  for (const two of all.slice(1))
+    test(two.name, async () => {
+      for (const one of all) {
         const change = appending(`${one.name} + ${two.name}`, one, two);
         const { bytes, notices } = await change.run();
+        // Without a form there is no font to look for, before and after.
+        const said = two.open && (one.form || two.form);
+        expect({ change: change.name, notices }).toEqual({
+          change: change.name,
+          notices: said ? [{ code: "comment_look_changed", document: 1 }] : [],
+        });
         const read = await readPdfjs(bytes);
         expect({ change: change.name, ...read }).toEqual({ change: change.name, ...expected(change, notices, read) });
-        for (const [document, after] of (await styles(bytes)).entries()) {
-          const { redraws, ...before } = [one, two][document]!.style;
-          expect({ change: change.name, document, ...after }).toEqual({ change: change.name, document, ...before, redraws: after.redraws });
-          const said = notices.some((notice) => notice.code === "form_look_changed" && notice.document === document);
-          expect({ change: change.name, document, said }).toEqual({
-            change: change.name,
-            document,
-            said: !after.note && after.redraws !== redraws,
-          });
-        }
       }
     });
-  test("viewers draw all fields anew only when a field has no other look", async () => {
-    const find = (name: string) => forms.find((form) => form.name === name)!.bytes;
-    const run = async (...names: string[]) => {
-      const { bytes, notices } = data(await pdf.append(names.map(find)));
-      return {
-        redraws: (await styles(bytes))[0]!.redraws,
-        files: notices.flatMap(({ code, document }) => (code === "form_look_changed" ? [document] : [])),
-      };
-    };
-    expect(await run("own values", "drawn anew")).toEqual({ redraws: false, files: [1] });
-    expect(await run("own values", "drawn anew without a look")).toEqual({ redraws: true, files: [0] });
-    expect(await run("drawn anew without a look", "drawn anew", "own values")).toEqual({ redraws: true, files: [2] });
-    expect(await run("drawn anew", "drawn anew")).toEqual({ redraws: true, files: [] });
-  });
 });
 
 describe("damaged and protected files", () => {
@@ -186,7 +153,7 @@ describe("damaged and protected files", () => {
   });
   test("a changed letter in the words around an object is never a silent loss", async () => {
     const accepted: string[] = [];
-    const bytes = file("form-odd-again");
+    const bytes = file("form-odd");
     const words = [
       ...Buffer.from(bytes)
         .toString("latin1")
@@ -303,35 +270,12 @@ describe("what the result cannot keep", () => {
     const signed = file("signed");
     const notice = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
     expect(await notices(pdf.append([signed, file("plain")]))).toEqual([notice]);
-    expect(await notices(pdf.append([file("plain"), signed]))).toEqual([{ ...notice, document: 1 }]);
     expect(await notices(pdf.rotatePages(signed, { degrees: 90 }))).toEqual([notice]);
     expect(await notices(pdf.reorderPages(signed, [2, 1]))).toEqual([notice]);
     expect(await notices(pdf.rotatePages(file("certified"), { degrees: 90 }))).toEqual([
       notice,
       { code: "document_entry_removed", document: 0, entry: "Perms" },
     ]);
-  });
-  test("fields with the same name keep both values under two names", async () => {
-    const result = data(await pdf.append([file("form"), file("form-same-names"), file("form")]));
-    expect(result.notices.filter((notice) => notice.document === 1)).toEqual(
-      ["customer", "address", "agreed", "delivery", "country"].map((field) => ({
-        code: "form_field_renamed",
-        document: 1,
-        field,
-        renamedTo: `${field}_2`,
-      })),
-    );
-    expect((await readPdfjs(result.bytes)).fields).toMatchObject({
-      customer: ["Ada", "Ada"],
-      customer_2: ["Grace", "Grace"],
-      customer_3: ["Ada", "Ada"],
-      "address_2.city": ["Grace city"],
-    });
-    // Both files call another font "Helv". The second one gets a new name wherever a field looks it up.
-    const text = contents(result.bytes).replace(/\s+/g, " ");
-    expect(text).toMatch(
-      /\/T <[0-9A-F]+> \/V \(Austria\)[^/]*\/Opt \[[^\]]*\] \/DA \(\/Helv_2 10 Tf 0 g\) \/DR << \/Font << \/Helv_2 \d+ 0 R >>/,
-    );
   });
   for (const type of ["/Type /Page", ""])
     test(`bookmarks, links and places of a page that was taken out before${type ? "" : " and does not say what it is"}`, async () => {
@@ -390,18 +334,20 @@ describe("what the result cannot keep", () => {
   });
   for (const [kind, action] of Object.entries(ACTIONS))
     test(`an action and its target: ${kind}`, async () => {
-      // Tags, articles and mailings of an appended file go, and with them what names one. So does what could find a movie
-      // of another file by its title, and what nobody knows. Everything else stays.
-      const lost = ["GoTo with a tag", "Thread", "GoToDp", "Movie with a title", "a kind that nobody knows"].includes(kind);
+      // Tags, articles and mailings of an appended file go, and with them what names one. So does what acts on the form, what
+      // could find a movie of another file by its title, and what nobody knows. Everything else stays.
+      const lost = /^(GoTo with a tag|Thread|GoToDp|Movie with a title|a kind|Hide with a (name|list)|ResetForm|SubmitForm)/.test(kind);
       for (const place of ACTION_PLACES) {
         const bytes = withAction(action, place);
-        const appended = data(await pdf.append([file("plain"), bytes]));
+        const appended = data(await pdf.append([file("plain"), withAction(action, place, false)]));
         const said = appended.notices.filter(({ code }) => code === "links_removed" || code === "bookmarks_removed");
         // The events and the start of an appended document go with a notice of their own.
         const events = place === "events of the document" || place === "start of the document";
+        // The action with a list keeps the comment of its own file, so its bookmark stays.
+        const code = place === "bookmark" && kind !== "Hide with a list" ? "bookmarks_removed" : "links_removed";
         expect({ place, said }).toEqual({
           place,
-          said: lost && !events ? [{ code: place === "bookmark" ? "bookmarks_removed" : "links_removed", document: 1, count: 1 }] : [],
+          said: lost && !events ? [{ code, document: 1, count: 1 }] : [],
         });
         // What comes before the action still works.
         if (place.startsWith("next")) expect(contents(appended.bytes)).toContain("https://example.com");
@@ -410,7 +356,7 @@ describe("what the result cannot keep", () => {
     });
   test("an action with several targets keeps those that are left", async () => {
     const run = async (action: Parameters<typeof withAction>[0]) => {
-      const { bytes, notices } = data(await pdf.append([file("plain"), withAction(action, "link")]));
+      const { bytes, notices } = data(await pdf.append([file("plain"), withAction(action, "link", false)]));
       return { text: contents(bytes), count: notices.flatMap((notice) => (notice.code === "links_removed" ? [notice.count] : []))[0] ?? 0 };
     };
     const both = await run(({ tag, comment }) => `/S /Rendition /What [${tag} 0 R ${comment} 0 R]`);
@@ -430,59 +376,15 @@ describe("what the result cannot keep", () => {
     expect(read.pages[4]!.annotations[0]!.target).toBeUndefined();
     expect(contents(bytes)).toContain("/Tabs /R");
   });
-  test("one new name for a name that a file uses twice, also for a field that the form does not list", async () => {
-    const { bytes, notices } = data(await pdf.append([file("form-odd"), file("form-odd-again")]));
-    expect(notices).toEqual(
-      ["same", "hour", "shared", "choice", "both", "base", "twin", "loose"].map((field) => ({
-        code: "form_field_renamed",
-        document: 1,
-        field,
-        renamedTo: `${field}_2`,
-      })),
-    );
-    const read = await readPdfjs(bytes);
-    expect(read.pages.map((page) => page.annotations.map((annotation) => annotation.field))).toEqual([
-      ["same", "", "shared", "loose", "choice", "base"],
-      ["same", "hour.00", "shared", "choice", "both.same", "base.below", "twin.twin"],
-      ["same_2", "", "shared_2", "loose_2", "choice_2", "base_2"],
-      ["same_2", "hour_2.00", "shared_2", "choice_2", "both_2.same", "base_2.below", "twin_2.twin"],
-    ]);
-  });
-  test("one full name that two files build in different ways", async () => {
-    const [dot, level] = [file("field-with-dot"), file("field-with-level")];
-    const notice = { code: "form_field_renamed", document: 1, field: "address", renamedTo: "address_2" } as const;
-    for (const [list, values] of [
-      [[dot, level], { "address.city": "Flat", "address_2.city": "Nested" }],
-      [[level, dot], { "address.city": "Nested", "address_2.city": "Flat" }],
-    ] as const) {
-      const { bytes, notices } = data(await pdf.append(list));
-      expect(notices).toEqual([notice]);
-      const { fields, pages } = await readPdfjs(bytes);
-      expect(Object.fromEntries(Object.entries(fields).map(([name, [first]]) => [name, String(first)]))).toEqual(values);
-      expect(pages.map((page) => page.annotations.find(({ field }) => field)?.field)).toEqual([
-        "address.city",
-        undefined,
-        "address_2.city",
-        undefined,
-      ]);
-      // The buttons of the second file still mean its own field.
-      for (const key of ["/Fields \\[ ", "/T "]) expect(contents(bytes)).toMatch(new RegExp(`${key}${hexText("address_2.city")}`));
-    }
-  });
   test("a field that only a page shows", async () => {
-    const [listed, unlisted] = [file("form"), file("field-unlisted")];
-    const notice = { code: "form_field_renamed", document: 1, field: "customer", renamedTo: "customer_2" } as const;
-    expect(await notices(pdf.append([listed, unlisted]))).toEqual([notice]);
-    expect(await notices(pdf.append([unlisted, unlisted]))).toEqual([notice]);
-    expect(data(await pdf.inspect(unlisted))).toMatchObject({ fields: [{ name: "customer", kind: "text" }] });
+    expect(data(await pdf.inspect(file("field-unlisted")))).toMatchObject({ fields: [{ name: "customer", kind: "text" }] });
     const signature = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
     expect(data(await pdf.inspect(file("signed-unlisted")))).toMatchObject({ signatures: ["Signature1"] });
     expect(await notices(pdf.rotatePages(file("signed-unlisted"), { degrees: 90 }))).toEqual([signature]);
   });
   test("the author of a comment is no field name", async () => {
     const comments = file("notes-and-scripts");
-    const { bytes, notices } = data(await pdf.append([comments, comments]));
-    expect(notices.map(({ code }) => code)).not.toContain("form_field_renamed");
+    const { bytes } = data(await pdf.append([comments, comments]));
     expect(contents(bytes).match(/\/T \(Example Author\)/g)).toHaveLength(2);
     expect(data(await pdf.inspect(comments))).toMatchObject({ fields: [] });
   });
@@ -497,8 +399,7 @@ describe("what the result cannot keep", () => {
     expect(targets(data(await pdf.reorderPages(one, [2, 1])).bytes)).toEqual(["(data.csv)", "0"]);
   });
   test("one name in different encodings", async () => {
-    const [utf8, utf16, language] = [file("names-utf8"), file("names-utf16"), file("names-with-language")];
-    for (const bytes of [utf8, utf16, language]) {
+    for (const { bytes } of encodedNames(true)) {
       const info = data(await pdf.inspect(bytes));
       expect(info).toMatchObject({ fields: [{ name: "Größe", kind: "text" }], attachments: [{ name: "Übersicht.txt" }] });
       const read = await readPdfjs(bytes);
@@ -506,22 +407,9 @@ describe("what the result cannot keep", () => {
       // pdf.js leaves the mark of the language in the name of a file.
       expect(read.attachments[0]).toContain("Übersicht.txt: ");
     }
-    const { bytes, notices } = data(await pdf.append([utf8, utf16, language]));
-    expect(notices).toEqual([
-      ...[1, 2].map((document) => ({
-        code: "form_field_renamed" as const,
-        document,
-        field: "Größe",
-        renamedTo: `Größe_${document + 1}`,
-      })),
-      ...[1, 2].map((document) => ({ code: "destinations_removed" as const, document, count: 1 })),
-    ]);
+    const { bytes, notices } = data(await pdf.append(encodedNames(false).map(({ bytes }) => bytes)));
+    expect(notices).toEqual([1, 2].map((document) => ({ code: "destinations_removed" as const, document, count: 1 })));
     const read = await readPdfjs(bytes);
-    expect(Object.entries(read.fields).map(([name, [value]]) => [name, value])).toEqual([
-      ["Größe", "eins"],
-      ["Größe_2", "zwei"],
-      ["Größe_3", "drei"],
-    ]);
     expect(read.bookmarks).toEqual(["0 Maße -> 1", "0 Maße -> 2", "0 Maße -> 3"]);
     expect(read.attachments).toHaveLength(3);
   });
@@ -537,7 +425,7 @@ describe("what the result cannot keep", () => {
     expect(info.signatures).toEqual([1, 2, 3].map((page) => `${markOf(page)} signature`));
     // The tags of an appended file go, and the file that hangs on one goes with them.
     // In the second file a signature names the catalog, so everything is within reach.
-    for (const name of ["marked", "tangled"])
+    for (const name of ["marked-without-fields", "tangled-without-fields"])
       expect(await notices(pdf.append([file("plain"), file(name)]))).toContainEqual({
         code: "attachments_removed",
         document: 1,
@@ -651,24 +539,131 @@ describe("limits, page numbers and cancelling", () => {
   });
   for (const kind of LONG_LISTS)
     test(`many ${kind}: the time grows with their number, and the work can be cancelled`, async () => {
+      // Only the first file can have fields.
+      const both = (bytes: Uint8Array) => [bytes, ["fields", "levels"].includes(kind) ? file("plain") : bytes];
       const work = async (count: number) => {
         const bytes = longList(kind, count);
         const start = performance.now();
-        const info = data(await pdf.inspect(bytes));
-        const { notices } = data(await pdf.append([bytes, bytes]));
-        return { bytes, time: performance.now() - start, info, notices };
+        data(await pdf.inspect(bytes));
+        data(await pdf.append(both(bytes)));
+        return { bytes, time: performance.now() - start };
       };
       const small = await work(2000);
       const large = await work(8000);
       // Four times as many. With the square of the number it would be sixteen times as long.
       expect(large.time).toBeLessThan(small.time * 8 + 1500);
       const control = new AbortController();
-      const cancelled = pdf.append([large.bytes, large.bytes], { signal: control.signal });
+      const cancelled = pdf.append(both(large.bytes), { signal: control.signal });
       setTimeout(() => control.abort(), large.time / 20);
       expect(refused(await cancelled).code).toBe("ABORTED");
     });
   test("a field below 15,000 levels", async () => {
     expect(refused(await pdf.inspect(longList("levels", 1000, 15_000)))).toMatchObject({ code: "DAMAGED" });
+  });
+  /** The regular expressions with a repeat, each with a start, a letter for the repeat and an end that cost it much time. */
+  const PATTERNS: [pattern: RegExp, start: string, repeat: string, end: string][] = [
+    [/^([a-z][a-z\d+.-]*:|www\..*\.)/i, "www.", "a", "x"],
+    [/\x1b[^\x1b]*(?:\x1b|$)/g, "\x1b", "a", ""],
+    [/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/, "", "1", "x"],
+    [/^\d+$/, "", "1", "x"],
+    [/^[0-9a-f\s\0]*$/i, "", "0", "x"],
+    [/startxref\s+(\d+)/g, "startxref", " ", "x"],
+    [/\d\s+obj\b/, "1", " ", "x"],
+  ];
+  /** Runs the work for a text and for one of twice the length. With the square of the length it would take four times as long. */
+  const grows = async (label: string, work: (count: number) => unknown) => {
+    const time = async (count: number) => {
+      const from = performance.now();
+      await work(count);
+      return performance.now() - from;
+    };
+    const [half, full] = [await time(100_000), await time(200_000)];
+    expect({ label, quick: full < half * 3 + 300 }).toEqual({ label, quick: true });
+  };
+  test("each regular expression needs time that grows with the text", async () => {
+    const found = new Set<string>();
+    for (const path of new Bun.Glob("*.ts").scanSync(import.meta.dir)) {
+      if (path.endsWith(".test.ts")) continue;
+      const code = await Bun.file(`${import.meta.dir}/${path}`).text();
+      const literals = /(?<=[(=:,&|!] ?|return )\/(?![/*\s])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n])+\/[a-z]*(?=\s*[.,;)])/g;
+      for (const [literal] of code.matchAll(literals))
+        if (/[*+]|\{\d+,\}/.test(literal.replace(/\\./g, "x").replace(/\[[^\]]*\]/g, "x"))) found.add(literal);
+    }
+    expect([...found].sort()).toEqual(PATTERNS.map(([pattern]) => String(pattern)).sort());
+    for (const [pattern, start, repeat, end] of PATTERNS)
+      await grows(String(pattern), (count) => (start + repeat.repeat(count) + end).replace(pattern, ""));
+  });
+  describe("a long row of one letter: the time grows with its length, and the work can be cancelled", () => {
+    const withRow = (row: string, object: string, catalog = "") => {
+      const draft = new Draft("rows");
+      const stream = draft.pdf.stream("", row, false);
+      draft.page({ annotations: [object] });
+      return draft.build(catalog.replace("ROW", `${stream} 0 R`));
+    };
+    const link = (address: string) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI (${address}) >> >>`;
+    const cases: Record<string, (row: string) => Uint8Array> = {
+      // The page names an object that the file does not have, so everything is searched for it.
+      "in a stream": (row) => withRow(row, "999 0 R"),
+      "in a stream, behind an object": (row) => withRow(`9 0 obj${row}`, "999 0 R"),
+      "in a word": (row) => withRow("", `<< /Number ${row}x >>`),
+      "in a text": (row) => withRow("", `<< /Contents (${row.replaceAll("(", "\\(")}x) >>`),
+      "in an address": (row) => withRow("", link(`www.${row.replaceAll("(", "\\(")}`), "/URI << /Base (https://example.com/) >>"),
+      "in the metadata": (row) => withRow(`pdfaid:part${row} pdfaid:part=${row} pdfaid:part>${row}`, "null", "/Metadata ROW"),
+    };
+    for (const [place, make] of Object.entries(cases))
+      test(place, async () => {
+        for (const letters of ["0", "1", "0 ", "0 0 ", " ", "(", "<", "[", "obj", "0 0 obj "]) {
+          const run = async (count: number, signal?: AbortSignal) => {
+            const result = await pdf.append([make(letters.repeat(count / letters.length)), file("plain")], { signal });
+            // Some rows are damage. No other error may come out.
+            return result.ok ? "ok" : result.error.code;
+          };
+          await grows(`${place}: ${letters}`, async (count) => expect(["ok", "DAMAGED"]).toContain(await run(count)));
+          const control = new AbortController();
+          setTimeout(() => control.abort());
+          expect(`${letters}: ${await run(200_000, control.signal)}`).toBe(`${letters}: ABORTED`);
+        }
+      });
+  });
+  describe("small files whose parts would make the result very large", () => {
+    const long = "a".repeat(100_000);
+    const pages = (count: number, write: (draft: Draft, index: number) => string, catalog: (draft: Draft) => string) => {
+      const draft = new Draft("grow");
+      draft.page({ annotations: Array.from({ length: count }, (_, index) => write(draft, index)) });
+      return draft.build(catalog(draft), { compressed: true });
+    };
+    const link = (action: string) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S ${action} >> >>`;
+    const cases: Record<string, (count: number, text: string) => Uint8Array> = {
+      "the start of relative links": (count, text) =>
+        pages(
+          count,
+          () => link("/URI /URI (page)"),
+          () => `/URI << /Base (https://example.com/${text}/) >>`,
+        ),
+      "a place with a name": (count, text) => {
+        const draft = new Draft("grow");
+        const page = draft.pdf.reserve();
+        draft.page({ annotations: Array.from({ length: count }, () => link("/GoTo /D (place)")) }, page);
+        return draft.build(`/Names << /Dests << /Names [(place) [${page} 0 R /Fit (${text})]] >> >>`, { compressed: true });
+      },
+    };
+    for (const [kind, make] of Object.entries(cases))
+      test(kind, async () => {
+        const other = file("form");
+        expect(refused(await pdf.append([other, make(5000, long)]))).toMatchObject({ code: "TOO_LARGE", document: 1 });
+        // Many links with a text of a usual length are fine.
+        expect((await pdf.append([other, make(5000, "a".repeat(100))])).ok).toBe(true);
+      });
+    test("a page label for each page", async () => {
+      const labels = (text: string) => {
+        const draft = new Draft("labels");
+        for (let page = 0; page < 1000; page++) draft.page();
+        return draft.build(`/PageLabels << /Nums [0 << /P (${text}) /S /D >>] >>`, { compressed: true });
+      };
+      const order = Array.from({ length: 1000 }, (_, index) => 1000 - index);
+      expect(refused(await pdf.reorderPages(labels(long), order))).toMatchObject({ code: "TOO_LARGE", document: 0 });
+      expect((await pdf.reorderPages(labels("Appendix "), order)).ok).toBe(true);
+    });
   });
   for (const { name, bytes } of repeating())
     test(name, async () => {

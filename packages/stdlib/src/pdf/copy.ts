@@ -14,7 +14,7 @@ import {
 import { ACTIONS } from "./entries";
 import { type Files, streamsOf } from "./files";
 import type { FramePart } from "./frame";
-import { isText, name, type Pace, perSource, type Source, type SourcePage, textOf } from "./source";
+import { isText, name, type Pace, perSource, type Source, type SourcePage } from "./source";
 
 const DEST = name("Dest");
 const D = name("D");
@@ -41,21 +41,12 @@ const P = name("P");
 const EF = name("EF");
 const URI = name("URI");
 const FLAGS = name("Flags");
-const ACTION = name("Action");
-/** Which fields a signature locks: all, those of a list, or all but those. */
-const [ALL, INCLUDE, EXCLUDE] = [name("All"), name("Include"), name("Exclude")];
-const LOCKS = new Set<PDFObject | undefined>([ALL, INCLUDE, EXCLUDE]);
-const HIDE = name("Hide");
 const JS = name("JS");
 const AA = name("AA");
 /** Entries that hold an action and nothing else. `AA` holds several. */
 const ACTION_KEYS = new Set(["A", "PA", "NA", "Next"].map(name));
-/** Calls that Acrobat writes for the format of a field. They only read and change that field. */
-const FORMATS = /^(\s*AF(Number|Percent|Date|Time|Special|Range)_?\w*\([^()]*\)\s*;?)*\s*$/;
 /** Pages that a jump by name finds from where it stands. */
 const NEXT_TO = new Set<PDFObject | undefined>([name("NextPage"), name("PrevPage")]);
-/** Actions with a list of fields. Without one, they act on all fields. */
-const FORM_ACTIONS = new Set<PDFObject | undefined>([name("ResetForm"), name("SubmitForm")]);
 const NEXT = name("Next");
 /** Entries of tags and other parts that have a kind under `S` as well. No action has them. */
 const NO_ACTION = [P, name("K"), name("Pg")];
@@ -71,7 +62,10 @@ const namedPlaces = perSource((source: Source) => {
   const places = new Map<string, PDFObject>();
   for (const [key, value] of source.dict(source.catalog.get(name("Dests")))?.entries() ?? []) places.set(plainName(key), value);
   const names = source.dict(source.catalog.get(name("Names")));
-  for (const [key, value] of source.tree(names?.get(name("Dests")), "Names")) if (isText(key)) places.set(textOf(key), value);
+  for (const [key, value] of source.tree(names?.get(name("Dests")), "Names")) {
+    const text = source.text(key);
+    if (text !== undefined) places.set(text, value);
+  }
   return places;
 });
 
@@ -89,7 +83,7 @@ const plainName = (key: PDFName) => key.decodeText();
 const resolve = (source: Source, value: PDFObject) => {
   let found = source.get(value);
   const named = isText(found) || found instanceof PDFName;
-  if (isText(found)) found = source.get(namedPlaces(source).get(textOf(found)));
+  if (isText(found)) found = source.get(namedPlaces(source).get(source.text(found) ?? ""));
   else if (found instanceof PDFName) found = source.get(namedPlaces(source).get(plainName(found)));
   if (found instanceof PDFDict) found = source.get(found.get(D));
   return { found, named };
@@ -107,9 +101,6 @@ type Loss = { kind: "none" } | { kind: "all" } | { kind: "some"; rest: PDFDict }
 const NOTHING: Loss = { kind: "none" };
 const EVERYTHING: Loss = { kind: "all" };
 
-/** A field name up to its first dot. Programs see `a.b` as one name, whether one field or two levels hold it. */
-export const headOf = (field: string) => field.split(".", 1)[0]!;
-
 /**
  * Copies what the result needs from one file. Only objects that something in the result refers to are copied. The source is
  * never changed: `replaced` holds other versions of its objects.
@@ -122,27 +113,19 @@ export class Copier {
   frame: ReadonlyMap<PDFRef, FramePart> = new Map();
   /** Parts of the old frame that something refers to and that have no counterpart in the result. */
   readonly lostEntries = new Set<string>();
-  /** Tags of this file are not taken over, so no object may point into them. */
-  dropTags = false;
-  /** Names of places are resolved, because another file may use the same names. */
-  resolveNames = false;
+  /** Not the first file: its tags, articles and form are not taken over, and another file may use the same names. */
+  appended = false;
   /** The result holds pages of other files as well. */
   shared = false;
-  /** The threads of articles are not taken over, so nothing may jump to one. */
-  dropThreads = false;
   /** Attached files of the document with their keys in the result. */
   attached: { key: PDFString | PDFHexString; value: PDFObject }[] = [];
-  /** New keys of attached files and new first parts of field names. Actions name both by text. */
+  /** New keys of attached files, which actions name by text. */
   fileKeys: ReadonlyMap<string, string> = new Map();
-  fieldNames: ReadonlyMap<string, string> = new Map();
   lostLinks = 0;
   /** Entries and actions of this file that act on the other files as well. */
   readonly widened = new Set<string>();
-  /** Names of the fields that the form lists, as they are in the file. */
-  ownFields: readonly string[] = [];
-  /** First parts of the names of all fields of the file. No other file has them in the result. */
-  ownHeads: ReadonlySet<string> = new Set();
-  private ownList?: PDFRef;
+  /** The start of relative links. */
+  private base?: string;
   /** Dictionaries that hold nothing but actions. */
   private readonly events = new Set<PDFObject>();
   private readonly copies = new Map<PDFRef, PDFRef>();
@@ -151,8 +134,6 @@ export class Copier {
   /** Attached files that nothing in the document shows. */
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
-  /** Lists of field names with the names of the result. */
-  private readonly renamedLists = new Map<PDFArray, PDFArray>();
 
   constructor(
     readonly source: Source,
@@ -189,7 +170,8 @@ export class Copier {
       this.source.checkBox(value.dict.get(BBOX));
       return PDFRawStream.of(this.dictionary(value.dict), value.contents);
     }
-    if (value instanceof PDFArray) return this.list((this.renamedLists.get(value) ?? value).asArray());
+    if (value instanceof PDFArray) return this.list(value.asArray());
+    this.source.grow(value instanceof PDFName || isText(value) ? value.asString().length : 1);
     return value;
   }
   /** The object belongs to something that is not in the result. */
@@ -241,13 +223,14 @@ export class Copier {
     return out;
   }
   dictionary(original: PDFDict, skip?: ReadonlySet<PDFName>): PDFDict {
-    const source = this.renamed(this.replaced.get(original) ?? original);
+    const source = this.withBase(this.replaced.get(original) ?? original);
     const out = PDFDict.withContext(this.out);
     const goTo = this.source.get(source.get(S)) === name("GoTo");
     if (original.has(EF)) this.files.set(out, original);
     for (const [key, value] of source.entries()) {
       if (skip?.has(key)) continue;
-      if (this.dropTags && (key === STRUCT_PARENT || key === STRUCT_PARENTS || key === SE || (goTo && key === SD))) continue;
+      this.source.grow(key.asString().length);
+      if (this.appended && (key === STRUCT_PARENT || key === STRUCT_PARENTS || key === SE || (goTo && key === SD))) continue;
       if (GROUPS.has(key)) this.checkGroup(key, value);
       let current = value;
       if (key === DEST || (goTo && key === D)) {
@@ -272,52 +255,24 @@ export class Copier {
       const copy = kids ? this.list(this.source.array(current), true) : this.copy(current);
       if (copy !== PDFNull) out.set(key, copy);
     }
-    if (this.shared) this.limit(source, out);
+    if (this.shared) this.checkReach(source);
     return out;
   }
-  /** Finds what acts on the fields of all files, and gives it a list of the fields of its own file where that is possible. */
-  private limit(source: PDFDict, out: PDFDict) {
+  /** Finds what acts on the pages of the other files as well. */
+  private checkReach(source: PDFDict) {
     const kind = this.source.get(source.get(S));
-    const lock = this.source.get(source.get(ACTION));
-    // What somebody signs later can close the whole document.
-    const wish = this.source.dict(source.get(name("SV")));
-    const rights = this.source.number(this.source.dict(wish?.get(name("MDP")))?.get(P)) ?? 0;
-    if (rights > 0 || /true$/.test(String(this.source.get(wish?.get(name("LockDocument")))))) this.widened.add("SV");
     const does = source.has(JS) ? "JavaScript" : kind instanceof PDFName ? kind.decodeText() : "";
-    const inside =
-      kind === name("Named") ? NEXT_TO.has(this.source.get(source.get(N))) : FORMATS.test(this.source.text(source.get(JS)) ?? "?");
-    if (ACTIONS.get(does) === "all" && !inside) this.widened.add(does);
-    if (LOCKS.has(lock)) {
-      if (lock === EXCLUDE || source.has(P) || (lock === ALL && this.ownFields.length === 0)) this.widened.add("SigFieldLock");
-      if (lock !== ALL || this.ownFields.length === 0) return;
-      out.set(ACTION, INCLUDE);
-      out.set(FIELDS, this.listOfOwn());
-    }
-    if (!(kind instanceof PDFName) || !FORM_ACTIONS.has(kind)) return;
-    const { others, whole, flags } = this.reach(source);
-    if (source.has(FIELDS) && !others && !whole) return;
-    if (source.has(FIELDS) || whole || this.ownFields.length === 0) {
-      this.widened.add(kind.decodeText());
-      return;
-    }
-    out.set(FIELDS, this.listOfOwn());
-    if (others) out.set(FLAGS, PDFNumber.of(flags - 1));
-  }
-  private listOfOwn() {
-    this.ownList ??= this.out.register(this.list(this.ownFields.flatMap((field) => this.fields(PDFHexString.fromText(field)) ?? [])));
-    return this.ownList;
-  }
-  /** `others`: it acts on all fields but those of its list. `whole`: it sends the whole document. */
-  private reach(action: PDFDict) {
-    const flags = this.source.number(action.get(FLAGS)) ?? 0;
-    return { flags, others: (flags & 1) === 1, whole: this.source.get(action.get(S)) === name("SubmitForm") && (flags & 256) !== 0 };
+    const inside = does === "Named" && NEXT_TO.has(this.source.get(source.get(N)));
+    // With this mark, a button sends the whole document and not only the fields.
+    const sends = does === "SubmitForm" && ((this.source.number(source.get(FLAGS)) ?? 0) & 256) !== 0;
+    if (sends || (ACTIONS.get(does) === "all" && !inside)) this.widened.add(does);
   }
   private reference(ref: PDFRef): PDFObject {
     const place = this.frame.get(ref);
     if (this.leadsNowhere(ref)) {
       this.reportStray(ref);
       // The notice about the tags of an appended file says it already.
-      if (place && !place.whole && !this.isGone(ref) && !(this.dropTags && place.part === TAGS)) this.lostEntries.add(place.part);
+      if (place && !place.whole && !this.isGone(ref) && !(this.appended && place.part === TAGS)) this.lostEntries.add(place.part);
       return PDFNull;
     }
     const known = this.copies.get(ref);
@@ -335,7 +290,7 @@ export class Copier {
     if (this.isGone(ref)) return true;
     if (this.copies.has(ref)) return false;
     const place = this.frame.get(ref);
-    if (place) return !place.whole || (this.dropTags && place.part === TAGS);
+    if (place) return !place.whole || (this.appended && place.part === TAGS);
     if (this.source.frame.get(ref) === CATALOG) return false;
     const target = this.source.get(ref);
     return target instanceof PDFDict && (this.isFrame(target) || this.dropsFile(target));
@@ -349,8 +304,8 @@ export class Copier {
     let page = found.get(0);
     if (page instanceof PDFNumber) page = this.all[page.asNumber()]?.ref ?? page;
     if (page instanceof PDFRef && this.lacksPage(page)) return undefined;
-    if (page === found.get(0) && !(named && this.resolveNames)) return value;
-    if (named && !this.resolveNames) return value;
+    if (page === found.get(0) && !(named && this.appended)) return value;
+    if (named && !this.appended) return value;
     const direct = PDFArray.withContext(this.out);
     // The page, the kind of view and up to four numbers.
     for (const [index, item] of found.asArray().slice(0, 6).entries()) direct.push(index === 0 ? page : item);
@@ -358,46 +313,18 @@ export class Copier {
   }
   /** The address that a relative link opens. The result has no start for such links, because files differ in it. */
   private withBase(source: PDFDict): PDFDict {
+    if (!this.shared || this.source.get(source.get(S)) !== URI) return source;
+    const read = (value: PDFObject | undefined) => new TextDecoder().decode(this.source.bytes(value) ?? new Uint8Array());
     const start = this.source.dict(this.source.catalog.get(URI))?.get(name("Base"));
-    const [base, link] = [start, source.get(URI)].map((value) => {
-      const text = this.source.get(value);
-      return isText(text) ? new TextDecoder().decode(text.asBytes()) : "";
-    });
+    if (!start) return source;
+    this.base ??= read(start);
+    const [base, link] = [this.base, read(source.get(URI))];
     // Viewers open an address such as "www.example.com" without the start.
-    if (!start || !link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
+    if (!link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
     if (!link.includes("\ufffd") && URL.canParse(link, base))
       return altered(source, [[URI, PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, base).href))]]);
     this.lostEntries.add("URI");
     return source;
-  }
-  /** Actions and locks with the names that fields have in the result. */
-  private renamed(source: PDFDict): PDFDict {
-    if (!this.shared) return source;
-    const kind = this.source.get(source.get(S));
-    if (kind === URI) return this.withBase(source);
-    const key = kind === HIDE ? T : FORM_ACTIONS.has(kind) || LOCKS.has(this.source.get(source.get(ACTION))) ? FIELDS : undefined;
-    const value = key && source.get(key);
-    return key && value ? altered(source, [[key, this.fields(value)]]) : source;
-  }
-  /** Without names that this file does not know. They must not find a field of another file. */
-  private fields(value: PDFObject): PDFObject | undefined {
-    const found = this.source.get(value);
-    if (found instanceof PDFArray) {
-      if (this.renamedLists.has(found)) return value;
-      const list = PDFArray.withContext(this.out);
-      this.renamedLists.set(found, list);
-      for (const item of this.source.array(found)) {
-        const field = this.fields(item);
-        if (field) list.push(field);
-      }
-      return value;
-    }
-    if (!isText(found)) return value;
-    const field = textOf(found);
-    const head = headOf(field);
-    if (!this.ownHeads.has(head)) return undefined;
-    const next = this.fieldNames.get(head);
-    return next === undefined ? value : PDFHexString.fromText(next + field.slice(head.length));
   }
   /** Lets a jump into an attached file find that file in the result. False when the result does not have it. */
   private findsFile(action: PDFDict): boolean {
@@ -455,20 +382,17 @@ export class Copier {
     const decision = ACTIONS.get(kind.decodeText()) ?? (certain || type ? "gone" : "each");
     // Two files can have movies of the same title.
     const byTitle = kind === name("Movie") && !action.has(name("Annotation"));
-    if (this.shared && (decision === "gone" || byTitle)) return EVERYTHING;
+    if ((this.shared && (decision === "gone" || byTitle)) || (this.appended && decision === "first")) return EVERYTHING;
     if (kind === name("GoToE")) return this.findsFile(action) ? NOTHING : EVERYTHING;
-    if (kind === name("Thread")) return this.dropThreads && !action.has(name("F")) ? EVERYTHING : NOTHING;
+    if (kind === name("Thread")) return this.appended && !action.has(name("F")) ? EVERYTHING : NOTHING;
     const place = kind === name("GoTo") ? action.get(D) : undefined;
     if (place) return this.place(place) ? NOTHING : EVERYTHING;
-    const { others, whole } = this.reach(action);
-    const known = this.shared && (kind === HIDE || (FORM_ACTIONS.has(kind) && !others && !whole));
     const changes: [PDFName, PDFObject | undefined][] = [];
     let all = false;
     for (const [key, value] of action.entries()) {
       if (key === S || key === TYPE || key === NEXT) continue;
       const count = { lost: 0, left: 0 };
-      const names = key === FIELDS || key === T;
-      const rest = this.remaining(value, names && known ? "own" : names, count);
+      const rest = this.remaining(value, key === FIELDS || key === T, count);
       if (count.lost === 0) continue;
       changes.push([key, rest]);
       if (count.left === 0) all = true;
@@ -479,13 +403,12 @@ export class Copier {
     return { kind: "some", rest: altered(action, changes) };
   }
   /**
-   * A value of an action without what the result does not have. `names`: texts in it stand for something in the file.
-   * `own`: they are fields, and one that the file does not have must not find a field of another file.
+   * A value of an action without what the result does not have. `names`: texts in it are names of fields. Only the first
+   * file has fields, and nothing of another file may act on them.
    */
-  private remaining(value: PDFObject, names: boolean | "own", count: { lost: number; left: number }, depth = 0): PDFObject | undefined {
+  private remaining(value: PDFObject, names: boolean, count: { lost: number; left: number }, depth = 0): PDFObject | undefined {
     const found = this.source.get(value);
-    const unknown = names === "own" && isText(found) && !this.ownHeads.has(headOf(textOf(found)));
-    if (unknown || (value instanceof PDFRef && this.leadsNowhere(value))) {
+    if ((names && this.appended && isText(found)) || (value instanceof PDFRef && this.leadsNowhere(value))) {
       count.lost++;
       return undefined;
     }
