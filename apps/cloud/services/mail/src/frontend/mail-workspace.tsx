@@ -2821,7 +2821,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       });
       if (!response.ok) throw new Error(await readApiError(response, t().assignFailed));
       const refreshError = await captureMailWorkspaceRefreshError(requireWorkspaceReconcile);
-      if (refreshError) reportRefreshFailure(refreshError, t().assignFailed);
+      if (refreshError) reportRefreshFailure(refreshError, t().assignRefreshFailed);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -3059,7 +3059,7 @@ export function createMailboxController(props: MailboxControllerProps) {
     }
     const { fresh, error: refreshError } = await reconcileWorkspaceFresh();
     leave.settle(fresh);
-    if (refreshError) reportRefreshFailure(refreshError, conversationText().completionFailed);
+    if (refreshError) reportRefreshFailure(refreshError, t().mailboxNotRefreshed);
     if (failed > 0) throw new Error(conversationText().completionFailed);
     return changed;
   };
@@ -3157,7 +3157,7 @@ export function createMailboxController(props: MailboxControllerProps) {
       setSelectionMode(false);
       const { fresh, error: refreshError } = await reconcileWorkspaceFresh();
       leave.settle(fresh);
-      if (refreshError) reportRefreshFailure(refreshError, remainingText().bulkLater);
+      if (refreshError) reportRefreshFailure(refreshError, t().mailboxNotRefreshed);
     } finally {
       setLaterPending(false);
     }
@@ -3280,7 +3280,6 @@ export function createMailboxController(props: MailboxControllerProps) {
     page: () => data.eventsPage,
     failedMessage: () => eventsText().loadMoreFailed,
   });
-  const eventsFilter = createMemo(() => data.eventsPage?.filter ?? readMailEventsFilter(mailRouteUrl(requestPath())));
   /**
    * Another filter of the feed is on its way: the shown pages belong to another list than the route. Opening a
    * conversation beside the feed and a live refresh stay in the same list, so they keep the feed in place.
@@ -3294,6 +3293,12 @@ export function createMailboxController(props: MailboxControllerProps) {
       isMailEventsRoute(mailRouteUrl(decodeRouteSource(routeSource()).href))
     );
   };
+  /** The filter the person chose: while its feed loads it is the route's, then the one of the shown feed. */
+  const eventsFilter = createMemo(() =>
+    eventsLoading()
+      ? readMailEventsFilter(mailRouteUrl(decodeRouteSource(routeSource()).href))
+      : (data.eventsPage?.filter ?? readMailEventsFilter(mailRouteUrl(requestPath()))),
+  );
   /** A click on an event opens its conversation beside the feed; the feed keeps its pages. */
   const openEventConversation = async (href: string, conversationId: string, subject: string, nav?: LinkNavigateEvent) => {
     navigationStart(href);
