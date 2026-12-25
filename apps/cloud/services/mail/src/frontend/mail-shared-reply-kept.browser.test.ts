@@ -57,12 +57,18 @@ const assign = async (page: Page) => {
   await page.getByRole("dialog").getByText("Mir zuweisen", { exact: true }).click();
   await answered;
 };
-const openAnother = async (page: Page) => {
-  await rowLink(page, "Jonas Hartwig").click();
-  await page.waitForURL(/conversation=Demo02/);
-  await page.locator(REPLY).waitFor({ state: "detached" });
+/** Opens a conversation and waits for the end of the open reply box itself: the next conversation has one of its own. */
+const closingBox = async (page: Page, open: () => Promise<unknown>) => {
+  const box = await page.locator(REPLY).elementHandle();
+  await open();
+  await page.waitForFunction((closed) => !closed?.isConnected, box);
   await viewTransitionEnded(page);
 };
+const openAnother = (page: Page) =>
+  closingBox(page, async () => {
+    await rowLink(page, "Jonas Hartwig").click();
+    await page.waitForURL(/conversation=Demo02/);
+  });
 const comeBack = async (page: Page) => {
   await rowLink(page, "Holzwerk Brandt").click();
   await textOf(page).waitFor();
@@ -215,7 +221,7 @@ for (const mode of ["shared", "lock"] as const)
       await shown(page, "");
       await openAnother(page);
       room.fail("POST /draft-seeds/materialize", 0);
-      await openAgain(page);
+      await closingBox(page, () => openAgain(page));
       await startReply(page);
       await textOf(page).click();
       // The next reply holds only what is typed now, on the page and on the server.
