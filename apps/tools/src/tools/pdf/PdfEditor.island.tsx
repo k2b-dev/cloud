@@ -56,7 +56,7 @@ type Opened = Source & { bytes: Uint8Array<ArrayBuffer> };
 type Refused = { id: string; name: string; text: () => string };
 type Saving =
   | { phase: "making"; done: number; total: number }
-  | { phase: "ready"; bytes: Uint8Array<ArrayBuffer>; notices: ComposeNotice[] }
+  | { phase: "ready"; bytes: Uint8Array<ArrayBuffer>; notices: ComposeNotice[]; files: readonly string[] }
   | { phase: "failed"; text: string };
 
 export default function PdfEditor(props: { site: Site }) {
@@ -84,19 +84,37 @@ export default function PdfEditor(props: { site: Site }) {
   const chosen = () => selection.selected().size;
 
   let worker: Promise<PdfWorker> | undefined;
-  const pdfWorker = () => (worker ??= import("./work").then((module) => module.createPdfWorker()));
+  /** The code of the worker loads with the first file. A load that failed is tried again with the next one. */
+  const pdfWorker = () => {
+    worker ??= import("./work").then(
+      (module) => module.createPdfWorker(),
+      (error: unknown) => {
+        worker = undefined;
+        throw error;
+      },
+    );
+    return worker;
+  };
+  const [noPictures, setNoPictures] = createSignal(false);
   let previews: Previews | undefined;
   let loading: Promise<void> | undefined;
   let wanted: readonly Wanted[] = [];
   const loadPreviews = () => {
-    loading ??= import("./previews").then((module) => {
-      previews = module.createPreviews({
-        bytes: (id) => source(id)?.bytes,
-        width: () => Math.round(200 * Math.min(devicePixelRatio, 2)),
-        onChange: setPictures,
-      });
-      previews.show(wanted);
-    });
+    setNoPictures(false);
+    loading ??= import("./previews").then(
+      (module) => {
+        previews = module.createPreviews({
+          bytes: (id) => source(id)?.bytes,
+          width: () => Math.round(200 * Math.min(devicePixelRatio, 2)),
+          onChange: setPictures,
+        });
+        previews.show(wanted);
+      },
+      () => {
+        loading = undefined;
+        setNoPictures(true);
+      },
+    );
   };
   const want = (next: readonly Wanted[]) => {
     wanted = next;
@@ -202,7 +220,8 @@ export default function PdfEditor(props: { site: Site }) {
     change((current) => rotatePages(current, keys, by));
     announce(t().turned({ count: keys.size }));
   };
-  const back = () => setHistory(undo);
+  // not behind the save dialog, whose PDF is made from the pages as they stand
+  const back = () => (saving() ? undefined : setHistory(undo));
   hotkeys.create({ "mod+z": { label: t().undo, run: () => void back() } });
 
   const startOver = async () => {
@@ -249,7 +268,8 @@ export default function PdfEditor(props: { site: Site }) {
       );
       if (done.type !== "composed" || abort.signal.aborted) return;
       const result = done.result;
-      if (result.ok) return setSaving({ phase: "ready", bytes: result.bytes, notices: result.notices });
+      if (result.ok)
+        return setSaving({ phase: "ready", bytes: result.bytes, notices: result.notices, files: chosenFiles.map((file) => file.name) });
       const file = result.error.file === undefined ? t().newPdf : chosenFiles[result.error.file]!.name;
       setSaving({ phase: "failed", text: errorTexts[language()][result.error.code](file) });
     } catch {
@@ -305,10 +325,9 @@ export default function PdfEditor(props: { site: Site }) {
   const noticesOf = (strong: boolean) => {
     const current = saving();
     if (current?.phase !== "ready") return [];
-    const names = planOf(layout()).files.map((id) => source(id)!.name);
     return current.notices
       .filter((notice) => standsOut(notice.code) === strong)
-      .map((notice) => noticeText(language(), notice, notice.file === undefined ? t().newPdf : names[notice.file]!));
+      .map((notice) => noticeText(language(), notice, notice.file === undefined ? t().newPdf : current.files[notice.file]!));
   };
 
   return (
@@ -431,7 +450,7 @@ export default function PdfEditor(props: { site: Site }) {
             pages={pages()}
             facts={facts}
             selection={selection}
-            picture={(key) => pictures().get(key)}
+            picture={(key) => (noPictures() ? { failed: true } : pictures().get(key))}
             onWanted={want}
             onMove={move}
             onRotate={rotate}
