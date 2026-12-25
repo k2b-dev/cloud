@@ -89,6 +89,7 @@ describe("where the picture lands", () => {
     "a media box with negative values": "/MediaBox [-150 -250 150 50]",
     "a media box from the top right": "/MediaBox [300 310 0 10]",
     "a crop box larger than the page": "/MediaBox [5 5 305 305] /CropBox [-90 -90 900 900]",
+    "a crop box that starts on the page and is wider": "/MediaBox [0 0 330 340] /CropBox [30 40 700 800]",
     "a larger unit": "/MediaBox [0 0 150 150] /UserUnit 2",
     "a larger unit and a crop box": "/MediaBox [0 0 350 350] /CropBox [100 50 250 200] /UserUnit 2",
   };
@@ -390,7 +391,9 @@ describe("what the result says", () => {
   test("nothing for a plain file, or for a field that nobody signed yet", async () => {
     expect(await notices("plain")).toEqual([]);
     expect(await notices("form")).toEqual([]);
-    expect(await notices("signature-locks")).toEqual([]);
+    const unsigned = latin1(text(file("signed")).replace(/ \/V \d+ 0 R/, (value) => " ".repeat(value.length)));
+    expect(data(await pdf.inspect(unsigned))).toMatchObject({ signatures: [] });
+    expect(data(await pdf.placePicture(unsigned, png(), [{ ...PLACE, x: 100 }])).notices).toEqual([]);
   });
   test("a digital signature is no longer valid", async () => {
     const notice = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;

@@ -100,6 +100,9 @@ A picture must be completely on the page. If a part of it would lie outside, the
 with `INVALID_INPUT`, because nobody would see that part. Several places can be on one page.
 The file keeps the picture once, however many places it has.
 
+A few files have a crop box that is wider or higher than the page itself. Poppler then shows
+more of the page than other readers do, so there the picture is farther from the edge.
+
 In a browser, a click on a page that is shown `shown.width` pixels wide becomes a place with
 `x = click.x * page.width / shown.width`, and the same for `y`.
 
@@ -280,10 +283,17 @@ at the next pause. One step blocks its thread for this long:
 | Two such files, 53 MB together | 0.5 s |
 | 300 pages with 120,000 links, 2 MB | 0.3 s |
 | Two such files, 4 MB together | 0.6 s |
+| A PNG with transparency, 1200 x 400 dots | 0.1 s |
+| A PNG with transparency, 4000 x 1500 dots | 0.3 s |
+| A photo as a PNG with transparency, 4000 x 3000 dots, 22 MB | 3.8 s |
+| The same photo without transparency | 0.1 s |
 
 These are the highest values from Bun, Chromium and WebKit on one server. A phone is
 slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
 because the time grows with the number of objects in a file.
+
+A PDF keeps transparency apart from the colors, so such a PNG is packed again in one step. If
+people can choose any photo, call `placePicture` in a worker or make the photo smaller first.
 
 A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
 objects blocked for up to 8 seconds and used several GB of memory. For files from strangers, set
@@ -355,6 +365,12 @@ Another test puts each kind of action that can name a page, or something on it, 
 where an action can stand, and appends the file. An action that lost its target must be
 reported.
 
+A picture whose four quarters have different colors goes onto pages with all rotations and
+different boxes, and onto every page of every file. The test compares every dot of the page
+before and after. The quarters must lie where the call put them, and nothing around them may
+change. Transparent quarters must show the page. The test makes PNG and JPEG files of every
+kind in the table above, and damages them.
+
 `bun run test:pdf-collection` adds 43 public files and Poppler as a second reader. It
 compares a picture of every page at 96 dpi:
 
@@ -364,5 +380,9 @@ compares a picture of every page at 96 dpi:
   same in every pixel.
 - A page with text comments may differ if the notice `comment_look_changed` names its file.
 
-The script needs `pdfinfo`, `pdftotext`, `pdftoppm` and `pdfdetach`. `--help` lists its
-options. You can also pass your own files.
+It also puts a picture on every page of these files and compares every dot around it with
+both readers. A made-up file gets a real digital signature from OpenSSL. `pdfsig` says
+"Signature is Valid." before `placePicture` and "Digest Mismatch." afterwards.
+
+The script needs `pdfinfo`, `pdftotext`, `pdftoppm`, `pdfdetach`, `pdfsig` and `openssl`.
+`--help` lists its options. You can also pass your own files.

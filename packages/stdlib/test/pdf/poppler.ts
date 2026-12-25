@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,15 +31,10 @@ const withFile = async (bytes: Uint8Array, command: string[], codes?: number[]) 
 };
 /** What `pdfsig` says about each digital signature, for example "Signature is Valid." It does not ask who signed. */
 export const checkSignatures = async (bytes: Uint8Array): Promise<string[]> => {
-  // It writes a list of certificates into this folder. Two calls at the same time would damage a shared one.
-  const folder = await mkdtemp(join(tmpdir(), "stdlib-pdf-certificates-"));
-  try {
-    // It ends with 2 when the file has no signature, and with 1 when it cannot open the file.
-    const said = await withFile(bytes, ["pdfsig", "-nocert", "-nssdir", folder], [0, 2]);
-    return [...said.matchAll(/- Signature Validation: (.*)/g)].map((match) => match[1]!);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+  // It ends with 1 when a signature is not valid or the file does not open, and with 2 when the file has no signature.
+  const said = await withFile(bytes, ["pdfsig", "-nocert"], [0, 1, 2]);
+  if (!/^Digital Signature Info of|does not contain any signatures/m.test(said)) throw new Error("pdfsig cannot read the file");
+  return [...said.matchAll(/- Signature Validation: (.*)/g)].map((match) => match[1]!);
 };
 
 /** Splits the pictures that `pdftoppm` writes one after the other. */
