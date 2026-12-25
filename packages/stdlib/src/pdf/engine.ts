@@ -25,15 +25,20 @@ export type Limits = { maxBytes: number; maxPages: number; signal?: AbortSignal 
 export type Opened = { source: Source; pages: SourcePage[]; files: Files };
 /** A page of the result: which file, which page of it (zero-based), and how far it turns clockwise. */
 export type Pick = { document: number; index: number; turn: number };
+/** Something new on the finished pages. `key` stands for all of it in the ID of the file. */
+export type Drawing = { key: string; draw: (out: PDFContext, pages: readonly PDFRef[], pace: Pace) => Promise<void> };
 
-const turnOf = (source: Source, page: SourcePage): PdfPageInfo["rotation"] => {
+export const turnOf = (source: Source, page: SourcePage): PdfPageInfo["rotation"] => {
   const value = source.number(page.dict.get(name("Rotate"))) ?? source.number(page.inherited.get(name("Rotate"))) ?? 0;
   const turn = ((value % 360) + 360) % 360;
   return turn === 90 || turn === 180 || turn === 270 ? turn : 0;
 };
 
-/** The visible part of a page. Broken or missing boxes fall back as readers do it. */
-const visibleSize = (source: Source, page: SourcePage) => {
+/**
+ * The visible part of a page before its rotation. `unit` is the length of 1 in points. Broken or missing boxes fall back
+ * as readers do it.
+ */
+export const visibleBox = (source: Source, page: SourcePage) => {
   const box = (key: string) => {
     const own = page.dict.get(name(key));
     const values = source.array(source.get(own) ? own : page.inherited.get(name(key))).map((value) => source.number(value) ?? Number.NaN);
@@ -52,9 +57,14 @@ const visibleSize = (source: Source, page: SourcePage) => {
   };
   const shown = cut.right > cut.left && cut.top > cut.bottom ? cut : media;
   const unit = source.number(page.dict.get(name("UserUnit"))) ?? 1;
-  const scale = unit > 0 ? unit : 1;
-  const round = (value: number) => Math.round(value * scale * 1000) / 1000;
-  return { width: round(shown.right - shown.left), height: round(shown.top - shown.bottom) };
+  return { ...shown, unit: unit > 0 ? unit : 1 };
+};
+/** Width and height in points as a person sees the page. */
+export const visibleSize = (source: Source, page: SourcePage) => {
+  const { left, bottom, right, top, unit } = visibleBox(source, page);
+  const round = (value: number) => Math.round(value * unit * 1000) / 1000;
+  const [width, height] = [round(right - left), round(top - bottom)];
+  return turnOf(source, page) % 180 === 0 ? { width, height } : { width: height, height: width };
 };
 
 const isDynamicForm = (source: Source) =>
@@ -72,7 +82,7 @@ const step = async <T>(document: number | undefined, run: () => T | Promise<T>):
   }
 };
 
-const checkSize = (files: readonly Uint8Array[], { maxBytes }: Limits) => {
+export const checkSize = (files: readonly Uint8Array[], { maxBytes }: Limits) => {
   let total = 0;
   for (const file of files) total += file.byteLength;
   if (total > maxBytes) throw new Refusal("TOO_LARGE", `The files are larger than ${maxBytes} bytes.`);
@@ -125,10 +135,7 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
       dynamicForm: isDynamicForm(source),
     };
     for (const [index, page] of pages.entries()) {
-      const rotation = turnOf(source, page);
-      const { width, height } = visibleSize(source, page);
-      const sideways = rotation === 90 || rotation === 270;
-      info.pages.push({ number: index + 1, width: sideways ? height : width, height: sideways ? width : height, rotation });
+      info.pages.push({ number: index + 1, ...visibleSize(source, page), rotation: turnOf(source, page) });
       for (const [file, name] of files.pages.get(page.ref) ?? [])
         if (!files.document.has(file)) info.attachments.push({ name, page: index + 1 });
       if (pace.due) await pace.pause();
@@ -156,11 +163,11 @@ const readText = (source: Source, value: PDFObject | undefined) => {
 };
 
 /** The second half of the file ID changes with the content. It is made from the input, so the same call gives the same file. */
-const fileId = (source: Source, picks: readonly Pick[], objects: number, context: PDFContext) => {
+const fileId = (source: Source, picks: readonly Pick[], objects: number, context: PDFContext, key = "") => {
   const first = source.get(source.array(source.trailer.get(name("ID")))[0]);
   if (!isText(first)) return undefined;
   const id = new Uint8Array(16);
-  const text = `${[...first.asBytes()].join()} ${objects} ${picks.map((pick) => `${pick.document}:${pick.index}:${pick.turn}`).join()}`;
+  const text = `${[...first.asBytes()].join()} ${objects} ${picks.map((pick) => `${pick.document}:${pick.index}:${pick.turn}`).join()}${key}`;
   for (let part = 0; part < 4; part++) {
     let hash = 0x811c9dc5 ^ part;
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
@@ -176,10 +183,10 @@ const fileId = (source: Source, picks: readonly Pick[], objects: number, context
  * Writes a new file with the picked pages. The first file is the base: its settings, metadata and scripts stay. Of the
  * other files come pages, fields, attached files, bookmarks, named places, layers and page numbers.
  */
-export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> =>
-  step(opened.length === 1 ? 0 : undefined, () => build(opened, picks, limits));
+export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limits: Limits, drawing?: Drawing): Promise<PdfFile> =>
+  step(opened.length === 1 ? 0 : undefined, () => build(opened, picks, limits, drawing));
 
-const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits): Promise<PdfFile> => {
+const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: Limits, drawing?: Drawing): Promise<PdfFile> => {
   const pace = new Pace(limits.signal);
   await pace.pause();
   for (const { source } of opened) source.begin();
@@ -336,6 +343,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     catalog.set(name("OCProperties"), placeOf("OCProperties"));
   }
   await drain();
+  await drawing?.draw(out, refs, pace);
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
   const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
@@ -381,7 +389,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     const order = picks.filter((pick) => pick.document === 0).map((pick) => pick.index);
     if (catalog.has(name("StructTreeRoot")) && order.some((index, i) => i > 0 && index < order[i - 1]!))
       notify({ code: "reading_order_unchanged", document: 0 });
-    if (several) {
+    if (several || drawing) {
       const xmp = readText(base, base.catalog.get(name("Metadata")));
       const value = (key: string) => new RegExp(`${key}(?:>|\\s*=\\s*["'])\\s*([^<"'\\s]+)`).exec(xmp)?.[1];
       const [archive, access] = [value("pdfaid:part"), value("pdfuaid:part")];
@@ -399,7 +407,8 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
 
   const packed = base.packed;
   const [major, minor] = opened.map(({ source }) => source.version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));
-  const header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
-  out.trailerInfo.ID = await step(0, () => fileId(base, picks, out.largestObjectNumber, out));
+  // A picture with transparency needs 1.4, and one with 16 bits for each color 1.5.
+  const header = PDFHeader.forVersion(major, major === 1 && (packed || drawing) ? Math.max(5, minor) : minor);
+  out.trailerInfo.ID = await step(0, () => fileId(base, picks, out.largestObjectNumber, out, drawing?.key));
   return { bytes: await writeFile(out, header, packed, pace), notices };
 };

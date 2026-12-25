@@ -8,9 +8,11 @@ pdf.inspect: (file: Uint8Array, options?: PdfOptions) => Promise<PdfResult<PdfIn
 pdf.append: (files: readonly Uint8Array[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.reorderPages: (file: Uint8Array, order: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?: readonly number[] }, options?: PdfOptions) => Promise<PdfResult<PdfFile>>
+pdf.placePicture: (file: Uint8Array, picture: Uint8Array, places: readonly PdfPicturePlace[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 ```
 
 ```text
+type PdfPicturePlace = { page: number; x: number; y: number; width: number; height?: number };
 type PdfOptions = { maxBytes?: number; maxPages?: number; signal?: AbortSignal };
 type PdfFile = { bytes: Uint8Array; notices: PdfNotice[] };
 type PdfResult<T> = Result<T, PdfError>;
@@ -28,6 +30,33 @@ async function join(files: Uint8Array[], signal: AbortSignal) {
   const result = await pdf.append(files, { maxPages: 200, signal });
   if (!result.ok) return { error: result.error.code, file: result.error.document };
   return { bytes: result.data.bytes, lost: result.data.notices.map((notice) => notice.code) };
+}
+```
+
+## Put a picture on a page
+
+`placePicture` draws one PNG or JPEG on top of the page content, for example a drawn signature.
+Call it a picture on the page and never a digital signature. `x` and `y` lead from the top left
+corner of the page to the top left corner of the picture, in points and as a person sees the page
+after crop and rotation. `inspect` gives `width` and `height` of the page in the same unit.
+Without `height` the picture keeps its proportions. A place that is not completely on the page is
+`INVALID_INPUT`, so move it back to the edge first. No dots are lost, and Exif data of a
+photo stays out. A digital signature of the file is no longer valid afterwards:
+`signature_invalidated` says so. A file without that notice had none.
+
+```ts
+import { pdf } from "@k2b/stdlib/pdf";
+
+/** `click` is where the person clicked, from 0 to 1 across and down the shown page. */
+async function placeAt(file: Uint8Array, drawing: Uint8Array, number: number, click: { across: number; down: number }) {
+  const info = await pdf.inspect(file);
+  if (!info.ok || info.data.protection === "password") return info;
+  const page = info.data.pages[number - 1];
+  if (!page) return info;
+  const [width, height] = [Math.min(180, page.width), Math.min(60, page.height)];
+  const x = Math.min(click.across * page.width, page.width - width);
+  const y = Math.min(click.down * page.height, page.height - height);
+  return pdf.placePicture(file, drawing, [{ page: number, x, y, width, height }]);
 }
 ```
 
@@ -65,12 +94,12 @@ another program took out before, but left in the file, is not in the result.
 ## Errors and limits
 
 Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPORTED`,
-`TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
+`INVALID_PICTURE`, `TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
 peer). There is no partial result.
 
 | Limit | Default |
 |---|---|
-| `maxBytes` for all files of a call | 100 MiB |
+| `maxBytes` for all files of a call, with the picture | 100 MiB |
 | `maxPages` for all files of a call | 5000 |
 | Unpacked structure of one file | 128 MiB, fixed |
 

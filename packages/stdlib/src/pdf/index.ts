@@ -1,5 +1,5 @@
 import { fail, ok } from "../result";
-import type { PdfError, PdfErrorCode, PdfFile, PdfInfo, PdfOptions, PdfResult } from "./contracts";
+import type { PdfError, PdfErrorCode, PdfFile, PdfInfo, PdfOptions, PdfPicturePlace, PdfResult } from "./contracts";
 import type { Limits, Opened } from "./engine";
 
 export type {
@@ -12,6 +12,7 @@ export type {
   PdfNotice,
   PdfOptions,
   PdfPageInfo,
+  PdfPicturePlace,
   PdfResult,
 } from "./contracts";
 
@@ -20,6 +21,7 @@ const STATUS: Record<PdfErrorCode, PdfError["status"]> = {
   PASSWORD_REQUIRED: 422,
   RESTRICTED: 422,
   UNSUPPORTED: 422,
+  INVALID_PICTURE: 422,
   TOO_LARGE: 413,
   TOO_MANY_PAGES: 413,
   INVALID_INPUT: 400,
@@ -122,5 +124,14 @@ const rotatePages = (
     );
   });
 
+/** Puts one PNG or JPEG on pages, on top of what they draw. The file keeps the picture once, however many places it has. */
+const placePicture = (
+  file: Uint8Array,
+  picture: Uint8Array,
+  places: readonly PdfPicturePlace[],
+  options: PdfOptions = {},
+): Promise<PdfResult<PdfFile>> =>
+  run(options, async (_, limits) => (await import("./picture")).placePicture(file, picture, places, limits));
+
 /** Changes PDF files from bytes to bytes, in a browser and on a server. The files that go in are never changed. */
-export const pdf = { inspect, append, reorderPages, rotatePages };
+export const pdf = { inspect, append, reorderPages, rotatePages, placePicture };

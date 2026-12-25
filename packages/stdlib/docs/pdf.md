@@ -33,6 +33,7 @@ if (!result.ok) {
 | `pdf.append(files)` | Puts the files one after the other. The first file is the base. |
 | `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
 | `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
+| `pdf.placePicture(file, picture, places)` | [Puts a PNG or JPEG on pages](#put-a-picture-on-a-page), for example a drawn signature. |
 
 Page numbers start at 1. A list may not name a page twice.
 
@@ -72,6 +73,62 @@ it again, as PDF/A-3 files do. A file without `page` belongs to the document, or
 not tell the page. Pages can share one list of pictures. A file on such a picture then appears
 for each of these pages, even if only one of them draws it.
 
+## Put a picture on a page
+
+`placePicture` draws one PNG or JPEG on top of what a page shows. The result is a picture on
+the page, also if it shows a drawn signature. It is no digital signature and proves nothing.
+
+```ts
+const result = await pdf.placePicture(contract, drawing, [
+  { page: 3, x: 320, y: 700, width: 180, height: 60 },
+  { page: 4, x: 72, y: 72, width: 90 },
+]);
+```
+
+Each place says where the picture goes as a person sees the page, after its rotation and
+within its crop:
+
+- `x` and `y` lead from the top left corner of the page to the top left corner of the
+  picture. `x` counts to the right and `y` counts down.
+- The unit is the point (1/72 inch), as in the `width` and `height` of `pdf.inspect`. A
+  picture in the bottom right corner has `x = page.width - width` and
+  `y = page.height - height`.
+- The picture fills `width` and `height`. Without `height` it keeps its proportions.
+- It always stands upright for the person, also on a rotated page.
+
+A picture must be completely on the page. If a part of it would lie outside, the call ends
+with `INVALID_INPUT`, because nobody would see that part. Several places can be on one page.
+The file keeps the picture once, however many places it has.
+
+In a browser, a click on a page that is shown `shown.width` pixels wide becomes a place with
+`x = click.x * page.width / shown.width`, and the same for `y`.
+
+### Which pictures work
+
+| Picture | What happens |
+|---|---|
+| PNG | All kinds work, also with transparency and interlaced ones. The page shows through where the picture is transparent. |
+| JPEG | Works with gray, RGB and CMYK colors. If the camera was turned, the picture stands upright (Exif), as in a browser. |
+| Other formats, 12-bit, lossless or arithmetic JPEG | `INVALID_PICTURE` |
+| A file that is cut off or damaged | `INVALID_PICTURE`. A JPEG has no checksum, so a changed byte in the middle of its data is not always found. |
+
+The picture keeps all of its dots, so it stays as sharp as the original when somebody prints
+it. For a drawn signature, about 4 dots for each point give 300 dpi. A color profile stays
+with the picture. Other data that a camera or a program wrote into it, such as the place of a
+photo, does not get into the PDF.
+
+### What changes in the file
+
+Everything else on the page stays as it was. Comments and form fields lie above the picture.
+The text of the page stays, also below the picture, so do not use a picture to hide something.
+
+- **Digital signatures.** If somebody signed the file with a certificate, the signature is no
+  longer valid. The result has the notice `signature_invalidated` for each signed field. No
+  such notice means that the file had no signature. Ask the person before you change a file
+  for which `pdf.inspect` lists `signatures`.
+- **Screen readers.** The picture has no description. If the file claims to meet `PDF/A` or
+  `PDF/UA`, the notice `standard_unverified` says that nobody checked it again.
+
 ## Find out what was not kept
 
 `notices` is data for your program. Your application writes the texts for people. Each
@@ -93,7 +150,7 @@ An empty list means that nothing in the table below happened.
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
 | `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. |
 | `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
-| `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
+| `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result with the appended pages or the picture does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
 
 ### What each file brings
@@ -165,9 +222,10 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
+| `INVALID_PICTURE` | 422 | The picture is no PNG or JPEG, is cut off or damaged, or is a kind of JPEG that no PDF can show. `document` is missing, because the PDF is not the reason. |
 | `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats its lists far more often than a real document does |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
-| `INVALID_INPUT` | 400 | The call names no file, a page that does not exist or an impossible rotation |
+| `INVALID_INPUT` | 400 | The call names no file, a page that does not exist, an impossible rotation, or a place that is not completely on the page |
 | `ABORTED` | 408 | The signal stopped the work |
 | `UNAVAILABLE` | 503 | `@cantoo/pdf-lib` is not installed |
 
@@ -183,6 +241,8 @@ They refuse a file when, for example:
 - A number, a word or a reference does not end where it should.
 - The number of pages, a page box or the order of the bookmarks is wrong.
 - The content of a page is missing.
+- The content of a page ends in the middle of a text or a list. Only `placePicture` checks
+  this, and only on the pages that get the picture.
 
 Not all damage can be found. If a changed character gives another valid file, such as `80`
 instead of `30` in a color, the functions copy what the file says now. They also do not
@@ -192,9 +252,11 @@ report a wrong file ID or a wrong position of an object that the result does not
 
 | Limit | Value | Change it with |
 |---|---|---|
-| Size of all files of a call | 100 MiB | `maxBytes` |
+| Size of all files of a call, with the picture | 100 MiB | `maxBytes` |
 | Pages of all files of a call | 5000 | `maxPages` |
 | Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
+| Unpacked PNG, for example 33 million dots with transparency | 128 MiB | Fixed |
+| Unpacked content of a page that gets a picture | 128 MiB | Fixed |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
 ```ts
@@ -253,7 +315,7 @@ errors are plain data, so they pass between threads unchanged.
 
 ## What it does not do
 
-- It adds and checks no signatures.
+- It adds no digital signatures and does not check them. `placePicture` only draws a picture.
 - It does not remove passwords or repair damaged files.
 - It does not check whether a result meets PDF/A or is a valid electronic invoice.
 - It does not change the order of the tags when pages move.

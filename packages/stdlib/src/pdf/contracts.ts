@@ -7,8 +7,10 @@ import type { Result, ServiceError } from "../result";
  * - `RESTRICTED`: the file opens without a password but is protected with an owner password.
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
  *   is packed or protected in a way that the library does not know, for example with a certificate.
+ * - `INVALID_PICTURE`: the picture is no PNG or JPEG, is cut off or damaged, or is of a kind that no PDF can show.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
- * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
+ * - `INVALID_INPUT`: the call names no file, a page that does not exist, an impossible rotation, or a place for a
+ *   picture that is not completely on the page.
  * - `ABORTED`: the signal stopped the work.
  * - `UNAVAILABLE`: the optional package `@cantoo/pdf-lib` is not installed.
  */
@@ -17,6 +19,7 @@ export type PdfErrorCode =
   | "PASSWORD_REQUIRED"
   | "RESTRICTED"
   | "UNSUPPORTED"
+  | "INVALID_PICTURE"
   | "TOO_LARGE"
   | "TOO_MANY_PAGES"
   | "INVALID_INPUT"
@@ -75,7 +78,7 @@ export type PdfNotice = { document: number } & (
    * This setting or action of the file, named as in the PDF standard, now also counts for the pages of the other files.
    * Examples are `Lang`, `OutputIntents` and `ResetForm`.
    */ { code: "document_entry_shared"; entry: string }
-  | /** The first file claims a standard such as `PDF/A-3B`. Nobody checked whether the result still meets it. */ {
+  | /** The first file claims a standard such as `PDF/A-3B`, and pages or a picture were added. Nobody checked whether the result still meets it. */ {
       code: "standard_unverified";
       standard: string;
     }
@@ -86,6 +89,20 @@ export type PdfNotice = { document: number } & (
 );
 
 export type PdfFile = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[] };
+
+/** Where a picture goes, on the page as a person sees it: after its rotation and within its crop. */
+export type PdfPicturePlace = {
+  /** One-based page number. */
+  page: number;
+  /** From the left edge of the page to the left edge of the picture, in points (1/72 inch), as in `PdfPageInfo`. */
+  x: number;
+  /** From the top edge of the page down to the top edge of the picture, in points. */
+  y: number;
+  /** Size on the page in points. The picture fills it. */
+  width: number;
+  /** Without it, the picture keeps its proportions. */
+  height?: number;
+};
 
 export type PdfPageInfo = {
   /** One-based page number, as every function here takes it. */

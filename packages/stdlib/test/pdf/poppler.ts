@@ -2,15 +2,15 @@ import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Poppler, the second reader. It needs `pdfinfo`, `pdftotext`, `pdftoppm` and `pdfdetach`. */
+/** Poppler, the second reader. It needs `pdfinfo`, `pdftotext`, `pdftoppm`, `pdfdetach` and `pdfsig`. */
 
 // Where Poppler runs in a container, for example POPPLER="docker exec -i ci-poppler".
 const prefix = (process.env.POPPLER ?? "").split(" ").filter(Boolean);
 
-const run = async (command: string[], input: Uint8Array): Promise<Uint8Array> => {
+const run = async (command: string[], input: Uint8Array, codes = [0]): Promise<Uint8Array> => {
   const child = Bun.spawn([...prefix, ...command], { stdin: input, stdout: "pipe", stderr: "pipe", timeout: 60_000 });
   const [out, errors, code] = await Promise.all([new Response(child.stdout).bytes(), new Response(child.stderr).text(), child.exited]);
-  if (code !== 0) throw new Error(`${command[0]} failed: ${errors.trim().split("\n")[0]}`);
+  if (!codes.includes(code)) throw new Error(`${command[0]} failed: ${errors.trim().split("\n")[0]}`);
   return out;
 };
 const text = async (command: string[], input: Uint8Array) => new TextDecoder().decode(await run(command, input));
@@ -19,15 +19,21 @@ export type Picture = { width: number; height: number; pixels: Uint8Array };
 export type PopplerPage = { size: string; rotation: number; words: string; picture: Picture };
 export type PopplerPdf = { pages: PopplerPage[]; attachments: string[] };
 
-/** `pdfdetach` reads no pipe, so it gets a file. A container must see the folder for temporary files. */
-const listAttachments = async (bytes: Uint8Array) => {
+/** Some programs read no pipe, so they get a file. A container must see the folder for temporary files. */
+const withFile = async (bytes: Uint8Array, command: string[], codes?: number[]) => {
   const file = join(tmpdir(), `stdlib-pdf-${crypto.randomUUID()}.pdf`);
   await Bun.write(file, bytes);
   try {
-    return await text(["pdfdetach", "-list", file], new Uint8Array());
+    return new TextDecoder().decode(await run([...command, file], new Uint8Array(), codes));
   } finally {
     await rm(file, { force: true });
   }
+};
+/** What `pdfsig` says about each digital signature, for example "Signature is Valid." It does not ask who signed. */
+export const checkSignatures = async (bytes: Uint8Array): Promise<string[]> => {
+  // It ends with 2 when the file has no signature, and with 1 when it cannot open the file.
+  const said = await withFile(bytes, ["pdfsig", "-nocert"], [0, 2]);
+  return [...said.matchAll(/- Signature Validation: (.*)/g)].map((match) => match[1]!);
 };
 
 /** Splits the pictures that `pdftoppm` writes one after the other. */
@@ -50,7 +56,7 @@ export const readPoppler = async (bytes: Uint8Array, { annotations = true } = {}
     text(["pdfinfo", "-f", "1", "-l", "100000", "-"], bytes),
     text(["pdftotext", "-", "-"], bytes),
     run(["pdftoppm", "-r", "96", "-cropbox", ...(annotations ? [] : ["-hide-annotations"]), "-"], bytes),
-    listAttachments(bytes),
+    withFile(bytes, ["pdfdetach", "-list"]),
   ]);
   const sizes = [...info.matchAll(/^Page\s+\d*\s*size:\s+([\d.]+) x ([\d.]+) pts/gm)].map(
     (match) => `${Number(match[1]).toFixed(1)} x ${Number(match[2]).toFixed(1)}`,

@@ -255,13 +255,13 @@ export const invoice = (title: string, xml: string) => {
 };
 
 /** A signature field with a value. The bytes of the signature are invented; only its structure matters here. */
-const signed = (title: string, { certified = false, listed = true } = {}) => {
+export const signed = (title: string, { certified = false, listed = true, range = "[0 100 2148 500]", room = 2048 } = {}) => {
   const draft = new Draft(title);
   const { pdf } = draft;
   const page = pdf.reserve();
   const value = pdf.add(
     // It locks the fields of the document, so it names the catalog.
-    `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 100 2148 500] /Contents <${"3082".padEnd(2048, "0")}> /M (D:20260301120000Z) /Name (Example Signer) /Reference [<< /Type /SigRef /TransformMethod /FieldMDP /DigestMethod /SHA256 /Data ${draft.catalog} 0 R /TransformParams << /Type /TransformParams /V /1.2 /Action /All >> >>] >>`,
+    `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange ${range} /Contents <${"3082".padEnd(room, "0")}> /M (D:20260301120000Z) /Name (Example Signer) /Reference [<< /Type /SigRef /TransformMethod /FieldMDP /DigestMethod /SHA256 /Data ${draft.catalog} 0 R /TransformParams << /Type /TransformParams /V /1.2 /Action /All >> >>] >>`,
   );
   const field = pdf.add(
     `<< /Type /Annot /Subtype /Widget /F 132 /P ${page} 0 R /Rect [20 100 140 118] /FT /Sig /T (Signature1) /V ${value} 0 R /AP << /N ${draft.look("signed")} 0 R >> >>`,

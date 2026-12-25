@@ -87,7 +87,7 @@ export const textOf = (value: PDFString | PDFHexString): string => {
 };
 
 /** Unpacked size of all packed objects and cross-reference tables of a file. An honest file stays far below. */
-const MAX_DECODED = 128 * 1024 * 1024;
+export const MAX_DECODED = 128 * 1024 * 1024;
 /** Rows of all cross-reference tables of a file, and list items that one call looks at. A small file can repeat both. */
 const MAX_ROWS = 10_000_000;
 const MAX_STEPS = 20_000_000;
@@ -303,8 +303,11 @@ class PackedParser extends PDFObjectStreamParser {
   }
 }
 
-/** Undoes the row filters of PNG, which most programs use for the cross-reference table. The library ignores them. */
-const unfilter = (data: Uint8Array, columns: number) => {
+/**
+ * Undoes the row filters of PNG, which most programs use for the cross-reference table. The library ignores them. `step`
+ * is the distance to the byte that belongs to the dot on the left.
+ */
+export const unfilter = (data: Uint8Array, columns: number, step = 1) => {
   const rows = Math.floor(data.length / (columns + 1));
   const out = new Uint8Array(rows * columns);
   for (let row = 0; row < rows; row++) {
@@ -312,9 +315,9 @@ const unfilter = (data: Uint8Array, columns: number) => {
     if (filter > 4) throw damaged("Unknown filter in the cross-reference table.");
     for (let i = 0; i < columns; i++) {
       const at = row * columns + i;
-      const left = i > 0 ? out[at - 1]! : 0;
+      const left = i >= step ? out[at - step]! : 0;
       const up = row > 0 ? out[at - columns]! : 0;
-      const corner = i > 0 && row > 0 ? out[at - columns - 1]! : 0;
+      const corner = i >= step && row > 0 ? out[at - columns - step]! : 0;
       let guess = 0;
       if (filter === 1) guess = left;
       else if (filter === 2) guess = up;
@@ -328,6 +331,34 @@ const unfilter = (data: Uint8Array, columns: number) => {
     }
   }
   return out;
+};
+
+/** Unpacks a stream piece by piece and stops with `TOO_LARGE` behind `limit` bytes. */
+export const unpackerOf = (stream: PDFRawStream, limit: number) => {
+  const unpacker = decodePDFRawStream(stream);
+  const tooLarge = () => new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
+  // The library checks no size inside a packed block, and one block can hold any number of bytes.
+  const grow: unknown = Reflect.get(unpacker, "ensureBuffer");
+  if (typeof grow === "function")
+    Reflect.set(unpacker, "ensureBuffer", (size: number): unknown => {
+      if (size > limit + PIECE) throw tooLarge();
+      return grow.call(unpacker, size);
+    });
+  let size = 0;
+  return {
+    /** Unpacks the next piece. Gives the size so far, or undefined at the end. */
+    next(): number | undefined {
+      // Asking for the largest size at once would reserve that much memory.
+      const { length } = unpacker.getBytes(PIECE);
+      size += length;
+      if (size > limit) throw tooLarge();
+      return length > 0 ? size : undefined;
+    },
+    bytes(): Uint8Array {
+      unpacker.reset();
+      return size === 0 ? new Uint8Array() : new Uint8Array(unpacker.getBytes(size));
+    },
+  };
 };
 
 const isCount = (value: PDFObject | undefined) =>
@@ -418,6 +449,8 @@ export class Source {
   readonly packed: boolean;
   private readonly lookup: (ref: PDFRef) => PDFObject | undefined;
   readonly refs: () => Iterable<PDFRef>;
+  /** What a stream holds without its filters. It may be a part of the input, so nobody writes into it. */
+  readonly unpack: (stream: PDFRawStream) => Uint8Array;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
   /** The content of attached files, also of those that nothing describes. */
@@ -435,11 +468,13 @@ export class Source {
     packed: boolean;
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
+    unpack: (stream: PDFRawStream) => Uint8Array;
   }) {
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
     this.refs = parts.refs;
+    this.unpack = parts.unpack;
     const catalog = this.dict(this.trailer.get(name("Root")));
     if (!catalog || this.get(catalog.get(name("Type"))) !== name("Catalog")) throw damaged("The file has no catalog.");
     this.catalog = catalog;
@@ -541,8 +576,7 @@ export class Source {
       }
     };
     const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
-    const decode = (stream: PDFRawStream): Uint8Array => {
-      const limit = MAX_DECODED - unpackedSize;
+    const unpack = (stream: PDFRawStream, limit = MAX_DECODED): Uint8Array => {
       const list = (key: string) => {
         const value = direct(stream.dict.get(name(key)));
         return value instanceof PDFArray ? value.asArray().map(direct) : [value];
@@ -555,28 +589,14 @@ export class Source {
         const one = PDFRawStream.of(PDFDict.withContext(parser.objects), data);
         one.dict.set(name("Filter"), filter);
         if (own instanceof PDFDict) one.dict.set(name("DecodeParms"), own);
-        let unpacker: ReturnType<typeof decodePDFRawStream>;
+        let unpacker: ReturnType<typeof unpackerOf>;
         try {
-          unpacker = decodePDFRawStream(one);
+          unpacker = unpackerOf(one, limit);
         } catch {
           throw new Refusal("UNSUPPORTED", "The file is packed in an unknown way.");
         }
-        const tooLarge = () => new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
-        // The library checks no size inside a packed block, and one block can hold any number of bytes.
-        const grow: unknown = Reflect.get(unpacker, "ensureBuffer");
-        if (typeof grow === "function")
-          Reflect.set(unpacker, "ensureBuffer", (size: number): unknown => {
-            if (size > limit + PIECE) throw tooLarge();
-            return grow.call(unpacker, size);
-          });
-        // Piece by piece: asking for the largest size at once would reserve that much memory.
-        let size = 0;
-        for (let piece = unpacker.getBytes(PIECE); piece.length > 0; piece = unpacker.getBytes(PIECE)) {
-          size += piece.length;
-          if (size > limit) throw tooLarge();
-        }
-        unpacker.reset();
-        data = size === 0 ? new Uint8Array() : new Uint8Array(unpacker.getBytes(size));
+        while (unpacker.next() !== undefined);
+        data = unpacker.bytes();
         if (!(own instanceof PDFDict)) continue;
         const setting = (key: string, fallback: number) => {
           const value = direct(own.get(name(key)));
@@ -588,6 +608,10 @@ export class Source {
           throw damaged("Unknown filter in the file.");
         data = unfilter(data, setting("Columns", 1));
       }
+      return data;
+    };
+    const decode = (stream: PDFRawStream) => {
+      const data = unpack(stream, MAX_DECODED - unpackedSize);
       unpackedSize += data.length;
       return data;
     };
@@ -717,7 +741,7 @@ export class Source {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const parts = { trailer, packed, lookup, refs, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const parts = { trailer, packed, lookup, refs, unpack, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but it also unpacks everything it finds, however large. It gets a copy in which the packed

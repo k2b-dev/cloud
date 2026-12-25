@@ -4,6 +4,7 @@ import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs } from "../../../ui/test/browser";
 import { damaged, protectedFiles, readable } from "./collection";
 import { everyFunction } from "./every-function";
+import { jpeg, png } from "./pictures";
 
 // A browser must give the same bytes, notices and errors as Bun, where pdf.test.ts reads every result with a second
 // program. Runs in Chromium and in WebKit (TEST_BROWSER=webkit).
@@ -34,6 +35,7 @@ const open = async (): Promise<Page> => {
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
 const other = base64(readable().find((sample) => sample.name === "form")!.bytes);
+const pictures = { png: base64(png()), jpeg: base64(jpeg({ turn: 6 })) };
 const groups = { "readable files": readable(), "damaged files": damaged(), "protected files": protectedFiles() };
 for (const [group, samples] of Object.entries(groups))
   test(`${group}: the same results as in Bun`, async () => {
@@ -42,11 +44,12 @@ for (const [group, samples] of Object.entries(groups))
       for (const { name, bytes } of samples) {
         const file = base64(bytes);
         const inPage = await page.evaluate(
-          async ([url, ...files]) => ((await import(url!)) as { everyFunction: typeof everyFunction }).everyFunction(files[0]!, files[1]!),
-          [`${ORIGIN}/every-function.js`, file, other],
+          async ({ url, file, other, pictures }) =>
+            ((await import(url)) as { everyFunction: typeof everyFunction }).everyFunction(file, other, pictures),
+          { url: `${ORIGIN}/every-function.js`, file, other, pictures },
         );
-        const here = await everyFunction(file, other);
-        expect(inPage).toHaveLength(6);
+        const here = await everyFunction(file, other, pictures);
+        expect(inPage).toHaveLength(8);
         for (const [index, result] of here.entries()) expect(`${name} ${index}: ${inPage[index]}`).toBe(`${name} ${index}: ${result}`);
       }
     } finally {

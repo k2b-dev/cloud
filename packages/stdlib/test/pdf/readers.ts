@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy, PDFPageProxy } from "pdfjs-dist/types/src/display/api";
+import type { Picture } from "./poppler";
 
 /** What `pdfjs-dist` finds in a file. It shares no code with the library that `@k2b/stdlib/pdf` uses. */
 
@@ -71,6 +72,31 @@ const drawing = async (page: PDFPageProxy): Promise<string> => {
     await describe(argsArray[index]);
   }
   return Bun.hash(JSON.stringify(parts)).toString(16);
+};
+
+type Canvas = { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D };
+/** The pages as pdf.js draws them, at 96 dpi like those of Poppler. */
+export const drawPdfjs = async (bytes: Uint8Array): Promise<Picture[]> => {
+  const pdf = await openPdfjs(bytes);
+  try {
+    const canvases = pdf.canvasFactory as { create(width: number, height: number): Canvas };
+    const list: Picture[] = [];
+    for (let number = 1; number <= pdf.numPages; number++) {
+      const page = await pdf.getPage(number);
+      const viewport = page.getViewport({ scale: 96 / 72 });
+      const [width, height] = [Math.ceil(viewport.width), Math.ceil(viewport.height)];
+      const { canvas, context } = canvases.create(width, height);
+      await page.render({ canvas, canvasContext: context, viewport }).promise;
+      const { data } = context.getImageData(0, 0, width, height);
+      const pixels = new Uint8Array(width * height * 3);
+      for (let from = 0, to = 0; to < pixels.length; from++) if (from % 4 !== 3) pixels[to++] = data[from]!;
+      list.push({ width, height, pixels });
+      page.cleanup();
+    }
+    return list;
+  } finally {
+    await pdf.loadingTask.destroy();
+  }
 };
 
 export const readPdfjs = async (bytes: Uint8Array, password?: string): Promise<ReadPdf> => {
