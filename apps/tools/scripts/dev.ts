@@ -1,6 +1,8 @@
-import { mkdtemp, readdir, rm, stat } from "node:fs/promises";
+import { mkdtempSync } from "node:fs";
+import { readdir, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { lifecycle } from "./lifecycle";
 import { isPageAddress, staticFile } from "./static-files";
 
 const help = `Usage: bun apps/tools/scripts/dev.ts [--host 127.0.0.1] [--port 4300]
@@ -21,7 +23,15 @@ const port = Number(option("port", "4300"));
 if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port needs a number from 0 to 65535");
 
 const source = resolve(import.meta.dir, "../src");
-const work = await mkdtemp(join(tmpdir(), "tools-site-dev-"));
+let server: Bun.Server<undefined> | undefined;
+const { start, unlessStopping } = lifecycle(async () => {
+  await server?.stop(true);
+  await rm(work, { recursive: true, force: true });
+});
+// Nothing can interrupt between the listeners above and this line, so the cleanup always finds the folder.
+const work = mkdtempSync(join(tmpdir(), "tools-site-dev-"));
+// What a build leaves in its temporary folder, also when it is stopped halfway, goes with this one.
+const environment = { ...process.env, TMPDIR: work };
 let builds = 0;
 let current: { folder: string; changed: number; error?: string } | undefined;
 let building: Promise<void> | undefined;
@@ -42,10 +52,15 @@ const lastChange = async () => {
 /** Each build is a process of its own, because a process builds its islands only once. */
 const build = async (changed: number) => {
   const folder = join(work, String(++builds));
-  const run = Bun.spawn([process.execPath, join(import.meta.dir, "build.ts"), "--outdir", folder], {
-    stdio: ["ignore", "ignore", "pipe"],
-  });
+  const run = await start(() =>
+    Bun.spawn([process.execPath, join(import.meta.dir, "build.ts"), "--outdir", folder], {
+      env: environment,
+      stdio: ["ignore", "ignore", "pipe"],
+    }),
+  );
   const [code, error] = await Promise.all([run.exited, new Response(run.stderr).text()]);
+  // a build that was stopped with the script has not failed
+  await unlessStopping();
   if (code !== 0) console.error(error);
   const previous = current;
   current = code === 0 ? { folder, changed } : { folder: previous?.folder ?? folder, changed, error };
@@ -62,7 +77,7 @@ const refresh = async () => {
 };
 
 await refresh();
-const server = Bun.serve({
+server = Bun.serve({
   hostname: option("host", "127.0.0.1"),
   port,
   // A build on a busy machine can take longer than the default ten seconds.
@@ -79,11 +94,3 @@ const server = Bun.serve({
   },
 });
 console.log(`Tools site: ${server.url} (reload the page after a change)`);
-
-const stop = async () => {
-  await server.stop(true);
-  await rm(work, { recursive: true, force: true });
-  process.exit(0);
-};
-process.once("SIGINT", stop);
-process.once("SIGTERM", stop);

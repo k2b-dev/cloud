@@ -7,6 +7,7 @@ import { lorem } from "./lorem/tool";
 import { mailto } from "./mailto/tool";
 import { password } from "./password/tool";
 import { qr } from "./qr/tool";
+import { speedtest } from "./speedtest/tool";
 import type { Tool } from "./tool";
 import { uuid } from "./uuid/tool";
 
@@ -25,4 +26,6 @@ export const tools: readonly Tool[] = [
   password,
   encryption,
   hash,
+  // Network
+  speedtest,
 ];

@@ -261,7 +261,22 @@ describe("the Compose project of an installation", () => {
       expect(failure).toContain('if "deploy" is your installation or a new one, start it without this check');
     }
     expect(assessProject({ configuredVolumes: [] })).toEqual({});
-    expect(assessProject({ configuredVolumes: [], volumes, containers: [container("deploy", "exited")] })).toEqual({});
+  });
+
+  test("passes with a note when the files name no volumes, the name is not set and Cloud has containers", () => {
+    const volumes = [{ project: "traefik", volume: "certs" }];
+    for (const state of ["running", "exited"]) {
+      const containers = [container("deploy", state)];
+      const { failure, note } = assessProject({ configuredVolumes: [], volumes, containers });
+      expect(failure).toBeUndefined();
+      expect(note).toContain('Compose project "deploy" has Cloud containers here');
+      expect(note).toContain('cannot tell whether the volumes of "traefik" belong');
+      expect(note).toContain("Name every Compose file that you start with --compose.");
+      // The name is set, the files name volumes of their own, or no other project has volumes.
+      expect(assessProject({ configuredVolumes: [], volumes, containers, named: true })).toEqual({});
+      expect(assessProject({ volumes, containers })).toEqual({});
+      expect(assessProject({ configuredVolumes: [], volumes: volumesOf("deploy"), containers })).toEqual({});
+    }
   });
 
   test("knows an installation with image names of its own", () => {

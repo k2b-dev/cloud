@@ -221,8 +221,8 @@ export const assessMessages = async (
   return ok(assessments);
 };
 
-export const assessMessage = async (mailboxId: string, messageId: string): Promise<Result<MailSecurityAssessment>> => {
-  const result = await assessMessages(mailboxId, [messageId]);
+export const assessMessage = async (mailboxId: string, messageId: string, db: SqlClient = sql): Promise<Result<MailSecurityAssessment>> => {
+  const result = await assessMessages(mailboxId, [messageId], db);
   if (!result.ok) return result;
   const assessment = result.data.get(messageId);
   return assessment ? ok(assessment) : fail(err.notFound("Mail message"));
@@ -236,15 +236,18 @@ export const attachmentsBlocked = () =>
   fail({ code: "ATTACHMENTS_BLOCKED" as const, status: 403 as const, message: "Attachments are blocked for this message" });
 
 /** Whether a policy turns off the links, and with them the attachments and the exact source, of a stored message. */
-export const messageLinksDisabled = async (mailboxId: string, messageId: string): Promise<Result<boolean>> => {
-  const assessment = await assessMessage(mailboxId, messageId);
+export const messageLinksDisabled = async (mailboxId: string, messageId: string, db: SqlClient = sql): Promise<Result<boolean>> => {
+  const assessment = await assessMessage(mailboxId, messageId, db);
   return assessment.ok ? ok(assessment.data.linksDisabled) : assessment;
 };
 
-/** The same, for a message known only by its ID (a draft's source): its mailbox comes from the message. */
-export const sourceMessageLinksDisabled = async (messageId: string): Promise<Result<boolean>> => {
-  const [message] = await sql<{ mailbox_id: string }[]>`SELECT mailbox_id FROM mail.message_contents WHERE id = ${messageId}::uuid`;
-  return message ? messageLinksDisabled(message.mailbox_id, messageId) : fail(err.notFound("Mail message"));
+/**
+ * The same, for a message known only by its ID (a draft's source): its mailbox comes from the message.
+ * Draft writes ask inside their transaction, so there is no default for `db`.
+ */
+export const sourceMessageLinksDisabled = async (messageId: string, db: SqlClient): Promise<Result<boolean>> => {
+  const [message] = await db<{ mailbox_id: string }[]>`SELECT mailbox_id FROM mail.message_contents WHERE id = ${messageId}::uuid`;
+  return message ? messageLinksDisabled(message.mailbox_id, messageId, db) : fail(err.notFound("Mail message"));
 };
 
 export const getMessageAssessment = async (params: {
