@@ -66,16 +66,18 @@ A normal installation does not start these two apps.
 
 You install Cloud as containers, one for each app, and you choose the apps.
 Cloud needs Postgres, Valkey, and NATS JetStream. Some features need more, such
-as a mail server for Mail, Filegate storage for Files, or an AI provider for
-Assistant. Accounts can be kept in Cloud or come from FreeIPA. People can choose
+as a mail server for Mail, object storage or a Filegate server for Files, or an
+AI provider for Assistant. Accounts can be kept in Cloud or come from FreeIPA. People can choose
 English or German. The version is still below 1.0, so read the
 [release notes](https://github.com/k2b-dev/cloud/releases?q=cloud-v) before you
 update.
 
 Start with the [deployment requirements](docs/docs/en/operations/deployment-requirements.md).
-They say what each app needs and how to
+They say how to
 [bring up a new installation](docs/docs/en/operations/deployment-requirements.md#bring-up-a-fresh-installation).
-Then see [how to roll out a release](docs/docs/en/operations/build-and-deploy.md#roll-out-a-release).
+[What each app needs](docs/docs/en/operations/deployment-services.md) is listed
+separately. Then see
+[how to roll out a release](docs/docs/en/operations/build-and-deploy.md#roll-out-a-release).
 
 ## Build an app for Cloud
 
