@@ -7238,7 +7238,7 @@
     --k2-fact-pad: calc((max(44px, var(--k2-h-control-small)) - 20px) / 2);
   }
   /* before a button at the row's end it keeps its whole room: its area ends where that button starts */
-  .k2-ui .k2-fact-main:has(+ .k2-fact-end :is(a, button)) > .k2-btn {
+  .k2-ui .k2-fact-main:has(+ .k2-fact-end a, + .k2-fact-end button) > .k2-btn {
     margin-right: 0;
   }
 }
