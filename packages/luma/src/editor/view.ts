@@ -65,6 +65,8 @@ export const createView = (picture: () => Size) => {
   return {
     area,
     view,
+    /** What the tools and the bars cover at each side, with some air. */
+    insets,
     /** Pixels of the screen for each pixel of the page. */
     screen,
     /** Whether the tools stand under the photo. It follows the place of the editor, never the window. */

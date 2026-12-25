@@ -379,7 +379,8 @@ describe(`the photo editor (${browserName})`, () => {
               after.position === "absolute"
                 ? { width: Number.parseFloat(after.width), height: Number.parseFloat(after.height) }
                 : { width: 0, height: 0 };
-            const name = element.getAttribute("aria-label") || element.textContent?.trim() || element.title;
+            const label = document.getElementById(element.getAttribute("aria-labelledby") ?? "");
+            const name = element.getAttribute("aria-label") || (label ?? element).textContent?.trim() || element.title;
             const says = `${element.tagName}.${element.className} "${name}"`;
             if (Math.max(width, reach.width || 0) < 43.9 || Math.max(height, reach.height || 0) < 43.9)
               wrong.push(`${says}: ${width} × ${height}`);
@@ -401,6 +402,14 @@ describe(`the photo editor (${browserName})`, () => {
       const reset = button(page, lang === "de" ? "Zuschnitt zurücksetzen" : "Reset crop");
       await reset.scrollIntoViewIfNeeded();
       await reset.waitFor({ state: "visible" });
+      expect(await problems()).toEqual([]);
+      await page.keyboard.press("3");
+      expect(await problems()).toEqual([]);
+      for (const key of ["p", "e"]) {
+        await page.keyboard.press(key);
+        await page.keyboard.press("Enter");
+      }
+      await page.locator(".luma-mark-frame").waitFor();
       expect(await problems()).toEqual([]);
       await page.getByRole("button", { name: lang === "de" ? "Ausgabe" : "Output" }).click();
       await page.getByRole("combobox").waitFor();
@@ -707,7 +716,7 @@ describe(`the photo editor (${browserName})`, () => {
     for (const options of [{}, phone]) {
       const { page, errors } = await open({ file: "photo" }, { ...options, dark: true });
       const before = await box(page, ".luma-picture");
-      for (const tool of ["Crop", "Adjust", "Crop"]) {
+      for (const tool of ["Crop", "Mark up", "Adjust", "Mark up", "Crop"]) {
         await button(page, tool).click();
         expect([tool, await box(page, ".luma-picture")]).toEqual([tool, before]);
       }

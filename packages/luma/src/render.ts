@@ -1,6 +1,6 @@
 import { LumaError } from "./error";
-import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels } from "./geometry";
-import { type EditState, type Mark, type Redaction, readState } from "./state";
+import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels, toPicture } from "./geometry";
+import { type EditState, type Mark, type Redaction, readState, type TextMark } from "./state";
 import { toneOf } from "./tone";
 
 /** A photo to draw, with its full size. */
@@ -49,7 +49,39 @@ export const canvasContext = (canvas: HTMLCanvasElement, { width, height }: Size
   return context;
 };
 
-const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size) => {
+/**
+ * Draws text at the origin. A browser moves small letters to whole pixels, so the words of a small preview would be wider or
+ * narrower than those of the saved picture. A preview therefore gets a larger drawing of them that is made smaller.
+ */
+const drawText = (context: CanvasRenderingContext2D, { text, color }: TextMark, size: number, scale: number) => {
+  const write = (context: CanvasRenderingContext2D, size: number, at: number) => {
+    context.font = `${size}px sans-serif`;
+    context.textBaseline = "top";
+    context.fillStyle = color;
+    context.fillText(text, at, at);
+  };
+  // The saved picture has the scale 1, except for the last digits.
+  if (scale > 0.99) return write(context, size, 0);
+  const larger = Math.min(1, 4 * scale) * size;
+  context.font = `${larger}px sans-serif`;
+  // Some letters reach over their own box.
+  const edge = Math.ceil(larger / 2);
+  const width = Math.ceil(context.measureText(text).width) + 2 * edge;
+  // Longer than some browsers let a canvas be. Exact letters matter less there than words that are seen at all.
+  if (width > 8192) return write(context, size, 0);
+  const canvas = document.createElement("canvas");
+  canvas.width = width;
+  canvas.height = 3 * edge;
+  const letters = canvas.getContext("2d");
+  if (!letters) return write(context, size, 0);
+  write(letters, larger, edge);
+  const back = size / larger;
+  context.drawImage(canvas, -edge * back, -edge * back, canvas.width * back, canvas.height * back);
+  canvas.width = canvas.height = 0;
+};
+
+const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size, matrix: Matrix) => {
+  context.setTransform(matrix);
   const points = mark.points.map(({ x, y }) => ({ x: x * photo.width, y: y * photo.height }));
   const [first] = points;
   const last = points.at(-1);
@@ -63,11 +95,14 @@ const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size) =>
   context.strokeStyle = context.fillStyle = mark.color;
   context.beginPath();
   switch (mark.tool) {
-    case "text":
-      context.font = `${width}px sans-serif`;
-      context.textBaseline = "top";
-      context.fillText(mark.text, first.x, first.y);
+    case "text": {
+      // Its corner stays at its place in the photo, but the letters are level and never mirrored.
+      const scale = Math.hypot(matrix.a, matrix.b);
+      const corner = toPicture(matrix, first);
+      context.setTransform(scale, 0, 0, scale, corner.x, corner.y);
+      drawText(context, mark, width, scale);
       return;
+    }
     case "rect":
       context.strokeRect(first.x, first.y, last.x - first.x, last.y - first.y);
       return;
@@ -104,7 +139,7 @@ const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size) =>
   context.stroke();
 };
 /** Length of an arrow's head in line widths. */
-export const arrowHead = 4;
+const arrowHead = 4;
 
 /**
  * Covers an area so that no pixel shows any of it. A slanted or fractional edge would leave its pixels half covered, and
@@ -171,8 +206,8 @@ export function* render(source: Source, input: EditState, target: Target): Gener
     }
   } else if (kept) context.putImageData(kept, 0, 0);
 
+  for (const mark of state.marks) if (!mark.hidden) drawMark(context, mark, source, matrix);
   context.setTransform(matrix);
-  for (const mark of state.marks) if (!mark.hidden) drawMark(context, mark, source);
   context.globalAlpha = 1;
   context.fillStyle = "#000000";
   for (const redaction of state.redactions) cover(context, redaction, source, matrix, size);

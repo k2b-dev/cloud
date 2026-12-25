@@ -1,10 +1,13 @@
-import type { Size } from "./geometry";
-import { arrowHead } from "./render";
+import { pictureMatrix, type Size, turnedSize } from "./geometry";
 import type { EditState, Mark, Point, Redaction } from "./state";
 
 /** Marks and redactions as one list. Redactions always come first, because they are drawn last. */
 export type Layer = Mark | Redaction;
-export type Rect = Point & Size;
+/**
+ * The box around a layer as the person sees it: its middle in pixels of the photo, its lengths in the same pixels, and how
+ * far it is turned in the picture, in degrees clockwise.
+ */
+export type LayerFrame = Size & { middle: Point; angle: number };
 
 /** All layers from the top down. */
 export const layersOf = ({ marks, redactions }: EditState): Layer[] => [...redactions.toReversed(), ...marks.toReversed()];
@@ -63,19 +66,41 @@ const textWidth = (text: string, size: number): number => {
   return ruler.measureText(text).width;
 };
 
-/** The rectangle around a layer in pixels of the photo, with the width of its line. */
-export const layerBounds = (layer: Layer, photo: Size): Rect => {
-  const points = inPhoto(layer, photo);
-  const width = lineWidth(layer, photo);
-  if (layer.tool === "text") return { x: 0, y: 0, ...points[0], width: textWidth(layer.text, width), height: width * 1.2 };
-  const pad = layer.tool === "arrow" ? width * arrowHead : width / 2;
-  const x = Math.min(...points.map((point) => point.x)) - pad;
-  const y = Math.min(...points.map((point) => point.y)) - pad;
+const whole = { x: 0, y: 0, width: 1, height: 1 };
+const along = (point: Point, direction: Point) => point.x * direction.x + point.y * direction.y;
+
+/**
+ * The points of a layer in a box whose sides point to the right and down for the person who looks at the picture. Text is
+ * always level. Everything else turns with the photo when a person straightens it.
+ */
+const boxOf = (state: EditState, layer: Layer, photo: Size) => {
+  const turned = { ...state, crop: whole, straighten: layer.tool === "text" ? state.straighten : 0 };
+  const { a, b, c, d } = pictureMatrix(photo, turned, turnedSize(photo, turned));
+  const scale = Math.hypot(a, b);
+  const right = { x: a / scale, y: c / scale };
+  const down = { x: b / scale, y: d / scale };
+  const points = inPhoto(layer, photo).map((point) => ({ x: along(point, right), y: along(point, down) }));
+  const left = Math.min(...points.map(({ x }) => x));
+  const top = Math.min(...points.map(({ y }) => y));
+  const line = lineWidth(layer, photo);
+  const size =
+    layer.tool === "text"
+      ? { width: textWidth(layer.text, line), height: line * 1.2 }
+      : { width: Math.max(...points.map(({ x }) => x)) - left, height: Math.max(...points.map(({ y }) => y)) - top };
+  /** Back to pixels of the photo. */
+  const toPhoto = (x: number, y: number): Point => ({ x: x * right.x + y * down.x, y: x * right.y + y * down.y });
+  return { right, down, points, left, top, ...size, toPhoto };
+};
+
+/** The box around a layer, with the width of its line. */
+export const layerFrame = (state: EditState, layer: Layer, photo: Size): LayerFrame => {
+  const { left, top, width, height, toPhoto } = boxOf(state, layer, photo);
+  const line = layer.tool === "text" ? 0 : lineWidth(layer, photo);
   return {
-    x,
-    y,
-    width: Math.max(...points.map((point) => point.x)) + pad - x,
-    height: Math.max(...points.map((point) => point.y)) + pad - y,
+    middle: toPhoto(left + width / 2, top + height / 2),
+    width: width + line,
+    height: height + line,
+    angle: layer.tool === "text" ? 0 : state.straighten,
   };
 };
 
@@ -88,10 +113,13 @@ const distanceToLine = (point: Point, from: Point, to: Point) => {
 };
 
 /** Lines and outlines are hit near the line, text and redactions anywhere inside. */
-const isHit = (layer: Layer, point: Point, reach: number, photo: Size): boolean => {
-  const within = ({ x, y, width, height }: Rect, pad: number) =>
-    point.x >= x - pad && point.x <= x + width + pad && point.y >= y - pad && point.y <= y + height + pad;
-  if (layer.tool === "text" || layer.tool === "redact") return within(layerBounds(layer, photo), reach);
+const isHit = (state: EditState, layer: Layer, point: Point, reach: number, photo: Size): boolean => {
+  const within = ({ x, y }: Point, box: Point & Size, pad: number) =>
+    x >= box.x - pad && x <= box.x + box.width + pad && y >= box.y - pad && y <= box.y + box.height + pad;
+  if (layer.tool === "text" || layer.tool === "redact") {
+    const { right, down, left, top, width, height } = boxOf(state, layer, photo);
+    return within({ x: along(point, right), y: along(point, down) }, { x: left, y: top, width, height }, reach);
+  }
 
   const points = inPhoto(layer, photo);
   const near = reach + lineWidth(layer, photo) / 2;
@@ -108,29 +136,65 @@ const isHit = (layer: Layer, point: Point, reach: number, photo: Size): boolean 
     width: Math.abs(last.x - first.x),
     height: Math.abs(last.y - first.y),
   };
-  if (layer.tool === "rect") return within(box, near) && !within(box, -near);
+  if (layer.tool === "rect") return within(point, box, near) && !within(point, box, -near);
   const radiusX = box.width / 2;
   const radiusY = box.height / 2;
-  if (radiusX <= near || radiusY <= near) return within(box, near);
-  const share = Math.hypot((point.x - box.x - radiusX) / radiusX, (point.y - box.y - radiusY) / radiusY);
-  return Math.abs(share - 1) * Math.min(radiusX, radiusY) <= near;
+  if (radiusX <= near || radiusY <= near) return within(point, box, near);
+  const x = (point.x - box.x) / radiusX - 1;
+  const y = (point.y - box.y) / radiusY - 1;
+  const share = Math.hypot(x, y);
+  // How much the share grows with each pixel at this place, because a flat ellipse is long in one direction only.
+  return Math.abs(share - 1) * share < near * Math.hypot(x / radiusX, y / radiusY);
 };
 
 /** The topmost visible layer at a point. The point and the reach around it are in pixels of the photo. */
 export const layerAt = (state: EditState, point: Point, reach: number, photo: Size): Layer | undefined =>
-  layersOf(state).find((layer) => !(layer.tool !== "redact" && layer.hidden) && isHit(layer, point, reach, photo));
+  layersOf(state).find((layer) => !(layer.tool !== "redact" && layer.hidden) && isHit(state, layer, point, reach, photo));
 
-const mapPoints = <T extends Layer>(layer: T, change: (point: Point) => Point): T => {
+const mapPoints = <T extends Layer>(layer: T, change: (point: Point, index: number) => Point): T => {
   if (layer.tool !== "redact") return { ...layer, points: layer.points.map(change) };
   const [from, to] = layer.points;
-  return { ...layer, points: [change(from), change(to)] };
+  return { ...layer, points: [change(from, 0), change(to, 1)] };
 };
 /** Moves a layer by shares of the photo. */
 export const moveLayer = <T extends Layer>(layer: T, dx: number, dy: number): T =>
   mapPoints(layer, ({ x, y }) => ({ x: x + dx, y: y + dy }));
 
-/** Scales a layer around a fixed point, which is in shares of the photo as all points of a layer are. Text keeps its proportions. */
-export const scaleLayer = <T extends Layer>(layer: T, fixed: Point, scaleX: number, scaleY: number): T => {
-  const scaled = mapPoints(layer, ({ x, y }) => ({ x: fixed.x + (x - fixed.x) * scaleX, y: fixed.y + (y - fixed.y) * scaleY }));
-  return scaled.tool === "text" ? { ...scaled, width: Math.max(1, scaled.width * Math.abs(scaleY)) } : scaled;
+/** Which corner of the frame a person holds: -1 is left or top, 1 is right or bottom. */
+export type FrameCorner = { x: -1 | 1; y: -1 | 1 };
+/** The smallest length to make a layer, as a share of the photo's long edge. */
+const leastLength = 1 / 200;
+
+/**
+ * Moves a corner of the frame by pixels of the photo, along the sides of the frame. The opposite corner stays. Text always
+ * keeps its proportions, everything else only on request.
+ */
+export const resizeLayer = <T extends Layer>(
+  state: EditState,
+  layer: T,
+  photo: Size,
+  corner: FrameCorner,
+  { x: dx, y: dy }: Point,
+  keepShape = layer.tool === "text",
+): T => {
+  const { left, top, width, height, points, toPhoto } = boxOf(state, layer, photo);
+  const least = Math.max(photo.width, photo.height) * leastLength;
+  const grow = (length: number, by: number) => Math.max(Math.min(length, least), length + by);
+  // The way of the corner along the diagonal, so that both lengths count.
+  const wide = Math.hypot(width, height);
+  const factor = wide ? grow(wide, (corner.x * dx * width + corner.y * dy * height) / wide) / wide : 1;
+  const next = keepShape
+    ? { width: width * factor, height: height * factor }
+    : { width: grow(width, corner.x * dx), height: grow(height, corner.y * dy) };
+  const start = { x: corner.x > 0 ? left : left + width - next.width, y: corner.y > 0 ? top : top + height - next.height };
+  const moved = mapPoints(layer, (_, index) => {
+    const { x, y } = points[index] ?? { x: left, y: top };
+    // A straight line along one side has no length to grow from, so its end follows the corner.
+    const isEnd = index === points.length - 1;
+    const shareX = width ? (x - left) / width : Number(isEnd === corner.x > 0);
+    const shareY = height ? (y - top) / height : Number(isEnd === corner.y > 0);
+    const point = toPhoto(start.x + next.width * shareX, start.y + next.height * shareY);
+    return { x: point.x / photo.width, y: point.y / photo.height };
+  });
+  return moved.tool === "text" ? { ...moved, width: moved.width * factor } : moved;
 };

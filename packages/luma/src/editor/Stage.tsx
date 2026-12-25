@@ -5,6 +5,7 @@ import { neutralAdjustments } from "../state";
 import { CropFrame } from "./CropFrame";
 import { Divider } from "./Divider";
 import { createGestures } from "./gestures";
+import { MarkStage } from "./MarkStage";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 import { Picture } from "./Picture";
@@ -66,7 +67,7 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
   };
   /** Both halves of a comparison ask for the same pixels, so that they differ only in what the person changed. */
   const sharpen = () => model.area() !== "crop";
-  const photoBefore = () => ({ ...model.shown(), adjustments: neutralAdjustments, look: "original" as const });
+  const photoBefore = () => ({ ...model.shown(), adjustments: neutralAdjustments, look: "original" as const, marks: [] });
 
   const keys = (event: KeyboardEvent) => {
     if (event.target !== stage || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -78,7 +79,14 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
   };
 
   return (
-    <div ref={stage} class="luma-stage" role="group" aria-label={t().canvas} tabindex="0" onKeyDown={keys}>
+    <div
+      ref={stage}
+      class="luma-stage"
+      role="group"
+      aria-label={model.area() === "mark" ? t().canvasForMarks : t().canvas}
+      tabindex="0"
+      onKeyDown={keys}
+    >
       <Show when={view.measured()}>
         <div class="luma-picture" role="img" aria-label={t().preview} style={box()}>
           <Picture
@@ -115,6 +123,9 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
         </Show>
         <Show when={model.area() === "crop"}>
           <CropFrame />
+        </Show>
+        <Show when={model.area() === "mark"}>
+          <MarkStage stage={() => stage} />
         </Show>
       </Show>
     </div>

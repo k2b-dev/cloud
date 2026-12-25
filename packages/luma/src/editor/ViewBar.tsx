@@ -1,25 +1,46 @@
 import { Button, Facts, Kbd, Menu, menuKeys, Popover } from "@k2b/ui/v2";
 import { createEffect, For, Show } from "solid-js";
+import { markTools } from "./marks";
 import { type EditorMessages, useMessages } from "./messages";
-import { useModel } from "./model";
+import { type EditorArea, useModel } from "./model";
 
-const keys = (t: EditorMessages, closes: boolean): { label: string; keys: string[] | string }[] => [
-  { label: t.keysAreas, keys: ["1", "2"] },
-  { label: t.keysSave, keys: ["mod+s"] },
-  ...(closes ? [{ label: t.close, keys: ["escape"] }] : []),
-  { label: t.undo, keys: ["mod+z"] },
-  { label: t.redo, keys: ["mod+shift+z"] },
-  { label: t.compare, keys: ["shift+o"] },
-  { label: t.keysBefore, keys: ["o"] },
-  { label: t.keysPan, keys: ["space"] },
-  { label: t.zoom, keys: ["+", "-"] },
-  { label: t.fit, keys: ["shift+1"] },
-  { label: t.keysFull, keys: ["shift+0"] },
-  { label: t.keysRotate, keys: ["r", "shift+r"] },
-  { label: t.keysAuto, keys: ["shift+a"] },
-  { label: t.keysDouble, keys: t.doubleClick },
-  { label: t.keysReset, keys: t.doubleClick },
-];
+type Shortcut = { label: string; keys: string[] | string };
+const keys = (t: EditorMessages, area: EditorArea, closes: boolean): Shortcut[] => {
+  const own: Record<EditorArea, Shortcut[]> = {
+    crop: [{ label: t.keysRotate, keys: ["r", "shift+r"] }],
+    adjust: [
+      { label: t.auto, keys: ["shift+a"] },
+      { label: t.keysReset, keys: t.doubleClick },
+    ],
+    mark: [
+      ...markTools.map(({ tool, key }) => ({ label: t[tool], keys: [key] })),
+      { label: t.keysPlace, keys: ["enter"] },
+      { label: t.keysSize, keys: ["[", "]"] },
+      { label: t.keysOrder, keys: ["alt+arrowup", "alt+arrowdown"] },
+      { label: t.keysDelete, keys: ["delete"] },
+    ],
+  };
+  return [
+    ...own[area],
+    { label: t.keysAreas, keys: ["1", "2", "3"] },
+    { label: t.keysSave, keys: ["mod+s"] },
+    ...(closes ? [{ label: t.close, keys: ["escape"] }] : []),
+    { label: t.undo, keys: ["mod+z"] },
+    { label: t.redo, keys: ["mod+shift+z"] },
+    // Beside a crop there is nothing to compare with.
+    ...(area === "crop"
+      ? []
+      : [
+          { label: t.compare, keys: ["shift+o"] },
+          { label: t.keysBefore, keys: ["o"] },
+        ]),
+    { label: t.keysPan, keys: ["space"] },
+    { label: t.zoom, keys: ["+", "-"] },
+    { label: t.fit, keys: ["shift+1"] },
+    { label: t.keysFull, keys: ["shift+0"] },
+    ...(area === "mark" ? [] : [{ label: t.keysDouble, keys: t.doubleClick }]),
+  ];
+};
 
 /** Width of the menu with the zoom, with some reserve for a wide font, and the space at both ends of the bar. */
 const zoomWidth = 90;
@@ -89,7 +110,7 @@ export const ViewBar = () => {
           onOpenChange={model.showKeys}
           content={
             <Facts
-              items={keys(t(), model.close !== undefined).map(({ label, keys }) => ({
+              items={keys(t(), model.area(), model.close !== undefined).map(({ label, keys }) => ({
                 label,
                 value:
                   typeof keys === "string" ? (

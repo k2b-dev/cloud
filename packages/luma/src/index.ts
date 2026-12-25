@@ -27,19 +27,20 @@ export {
   undoLimit,
 } from "./history";
 export {
+  type FrameCorner,
   type Layer,
+  type LayerFrame,
   layerAt,
-  layerBounds,
+  layerFrame,
   layerNumber,
   layersOf,
   moveLayer,
   nextLayerId,
   placeLayer,
   putLayer,
-  type Rect,
   raiseLayer,
   removeLayer,
-  scaleLayer,
+  resizeLayer,
 } from "./layers";
 export { drawPreview, openPhoto, type Photo, type PreviewOptions, previewEdge, sharpenPreview } from "./photo";
 export { ownFormat, type SavedPhoto, type SaveFormat, type SaveOptions, savePhoto, supportedFormats } from "./save";

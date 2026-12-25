@@ -1,11 +1,19 @@
-type Moves = { move: (dx: number, dy: number) => void; end: () => void; cancel: () => void };
+type Moves = {
+  move: (dx: number, dy: number, event: PointerEvent) => void;
+  end: () => void;
+  cancel: () => void;
+  /** A press without a drag. With it, a hand that is not quite still makes no drag. */
+  click?: () => void;
+};
+/** So far the pointer may move in a click, in pixels. */
+const still = 5;
 
 /** One drag with a mouse, a pen or a finger, from the press to the release. It returns the handler for `onPointerDown`. */
-export const drag = (begin: () => Moves) => (event: PointerEvent & { currentTarget: HTMLElement }) => {
+export const drag = (begin: (event: PointerEvent) => Moves) => (event: PointerEvent & { currentTarget: HTMLElement }) => {
   if (event.button !== 0 || !event.isPrimary) return;
   const element = event.currentTarget;
   const { clientX, clientY, pointerId } = event;
-  const moves = begin();
+  const moves = begin(event);
   let moved = false;
   element.setPointerCapture(pointerId);
   const stop = new AbortController();
@@ -16,10 +24,12 @@ export const drag = (begin: () => Moves) => (event: PointerEvent & { currentTarg
     stop.abort();
     if (kept && moved) moves.end();
     else moves.cancel();
+    if (kept && !moved) moves.click?.();
   };
   on("pointermove", (event) => {
-    moved = true;
-    moves.move(event.clientX - clientX, event.clientY - clientY);
+    const [dx, dy] = [event.clientX - clientX, event.clientY - clientY];
+    moved ||= !moves.click || Math.hypot(dx, dy) > still;
+    if (moved) moves.move(dx, dy, event);
   });
   on("pointerup", () => end(true));
   on("pointercancel", () => end(false));
