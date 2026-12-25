@@ -6,6 +6,8 @@ import { compileDraftTextChanges } from "./draft-document-text-diff";
 
 // Body shares the platform editor's existing identity; headers belong to Mail.
 export const DRAFT_BODY = "codemirror";
+/** The Yjs origin of what the page writes by itself, such as a header or a signature; typing has the editor's origin. */
+export const DRAFT_PAGE_WRITE = "mail-headers";
 export const DRAFT_SUBJECT = "mail.subject";
 const SETTINGS = "mail.settings";
 const RECIPIENTS = "mail.recipients";
@@ -187,7 +189,7 @@ export const writeLocalDraftHeaders = (doc: Y.Doc, before: DraftEditableContent,
   doc.transact(() => {
     writeHeaders(doc, before, next);
     applyTextChanges(doc.getText(DRAFT_SUBJECT), subjectChanges);
-  }, "mail-headers");
+  }, DRAFT_PAGE_WRITE);
 };
 
 /** Same legacy input creates identical Yjs items even when two pods seed it. */

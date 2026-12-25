@@ -5,7 +5,7 @@ section: Operations
 order: 1200
 description: Durability, lazy projections and operating limits for shared Mail drafts.
 tags: [mail, collaboration, upgrade, scaling]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Mail collaborative drafts
@@ -363,6 +363,48 @@ until review finishes; retained source bytes and the retry receipt are removed
 when either the original or its recovery copy is retired or deleted. Before
 repairing an original, preserve any unaccepted device input too:
 the new generation cannot automatically merge that older input.
+
+## Find out why a draft's text changed
+
+When Mail saves a shared draft, it logs where each change of the text since the
+last save came from. Open **Admin > Observability > Logs** and choose the source
+`mail:draft-snapshots`, or read the entries with SQL:
+
+```sql
+SELECT created_at, message, metadata FROM logging.entries
+WHERE source = 'mail:draft-snapshots' AND metadata->>'draftId' = '<draft UUID>'
+ORDER BY created_at;
+```
+
+The message is `Draft text changed`. It is `Draft text emptied` when one update
+left nothing of a text that was not empty. `changes` lists the changes in order.
+Successive updates of the same kind from the same connection share one item; an
+update that emptied the text always has its own.
+
+| `source` | Where the change came from |
+| --- | --- |
+| `typing` | Someone typed, pasted or deleted in the editor. |
+| `undo` | Someone used Undo or Redo. |
+| `page` | The page wrote the text, for example a template or a signature. |
+| `replay` | The browser synced: it sent input it still held when it connected or reconnected. |
+| `server` | No editor sent it: a table action, the API, the CLI, or a copy that changed at the mail provider. |
+| `unknown` | A browser tab from before the update sent it. |
+
+`by` says whether the person who started the draft made the change (`author`),
+someone else (`other`), or nobody Mail can name (`system`). `actorId` holds the
+account and `connectionId` the connection of the tab, which changes with every
+reconnect. `inserted`, `deleted`, `before` and `after` are lengths in UTF-16
+units. The log never holds the text, a part of it, or a hash of it.
+
+An item has the time of its first and last update. An entry lists the 40 latest
+changes and up to 40 earlier ones that emptied the text; `omitted` counts the
+rest. The browser names the source itself, so it is a hint for diagnosis and not
+proof.
+
+These entries stay as long as every other log entry: `logs.retention_days`, 30
+days by default. They do not depend on the document log, which Mail prunes soon
+after a save. If Mail cannot read the changes, it logs `Draft text changes could
+not be read` and still saves the draft.
 
 ## Sending and Undo
 

@@ -854,3 +854,23 @@ test("a hub gap retries and acknowledges pending input covered by the reconnect 
     setSystemTime();
   }
 });
+
+test("an update names its source, and input sent after joining is a replay", () => {
+  const own = {};
+  const { socket, local } = fixture({ updateSource: (origin) => (origin === own ? "page" : "typing") });
+  const text = local.getText("codemirror");
+  text.insert(0, "Typed before joining");
+  socket.ready();
+  text.insert(0, "a");
+  local.transact(() => text.insert(0, "b"), own);
+  expect(publishes(socket).map((request) => request.payload.source)).toEqual(["replay", "typing", "page"]);
+});
+
+test("without updateSource no packet carries a source", () => {
+  const { socket, local } = fixture();
+  local.getText("codemirror").insert(0, "Typed before joining");
+  socket.ready();
+  local.getText("codemirror").insert(0, "a");
+  expect(publishes(socket)).toHaveLength(2);
+  for (const request of publishes(socket)) expect(request.payload).not.toHaveProperty("source");
+});

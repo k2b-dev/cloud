@@ -17,7 +17,7 @@ import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { useRegisteredMailTestApp } from "../../test/fixtures/registered-app.test-fixture";
 import { draftEditableContentInputSchema } from "../contracts";
-import { createDraftRevisionUpdate, DRAFT_BODY, readDraftDocument as readModel } from "../lib/draft-document";
+import { createDraftRevisionUpdate, DRAFT_BODY, DRAFT_SUBJECT, readDraftDocument as readModel } from "../lib/draft-document";
 import { spliceDraftText } from "../lib/draft-document-client";
 import { type MailDraftDocumentMessage, mailDraftDocumentMessageSchema } from "../lib/draft-document-protocol";
 import { newShortId } from "../lib/short-id";
@@ -35,6 +35,7 @@ import {
 } from "../service/draft-document-snapshots";
 import * as draftDocumentService from "../service/draft-documents";
 import { acceptDraftDocumentUpdate, mailDraftDocumentLog, readDraftDocument } from "../service/draft-documents";
+import type { DraftTextChange } from "../service/draft-text-trace";
 import { discardDraft, getDraft, MAX_DRAFT_RECOVERY_COPIES, recoverDraftDocumentRest } from "../service/drafts";
 import { localizeMailError } from "../service/error-messages";
 import { mailLive } from "../service/live";
@@ -379,6 +380,69 @@ suite("Mail document socket with real SQL, retained topic and WebSockets", () =>
       WHERE id = ${target.id}::uuid`;
     return { ...target, conversationId: conversation!.id, messageId: message!.id };
   };
+  /** What the log holds about this draft's text, oldest first. The logger writes in the background. */
+  const textTrace = async (draftId: string, entries: number) => {
+    const load = () => sql<{ message: string; metadata: { changes: DraftTextChange[] } & Record<string, unknown> }[]>`
+      SELECT message, metadata FROM logging.entries WHERE source = 'mail:draft-snapshots' AND metadata->>'draftId' = ${draftId}
+      ORDER BY created_at, id`;
+    for (const deadline = performance.now() + 5000; ; await Bun.sleep(20)) {
+      const rows = await load();
+      if (rows.length >= entries || performance.now() > deadline) return rows;
+    }
+  };
+
+  test("the log names who emptied a shared reply and how, and holds no part of the text", async () => {
+    const target = await replyDraft();
+    const base = await read();
+    const author = await connect();
+    await author.ready();
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, base.fresh.state);
+      const text = doc.getText(DRAFT_BODY);
+      let cursor = base.durable.cursor;
+      const change = async (source: string | undefined, edit: () => void) => {
+        const before = Y.encodeStateVector(doc);
+        doc.transact(edit);
+        // A pure deletion leaves the state vector unchanged; its update still carries the delete set.
+        const payload = toBase64(Y.encodeStateAsUpdate(doc, before));
+        author.send({
+          type: "syncPublish",
+          payload: { docId: target.short_id, generation: base.generation, baseCursor: cursor, payload, source },
+        });
+        const echo = await author.wait(
+          (packet) => packet.type === "syncPush" && !packet.payload.snapshot && packet.payload.updates.some((u) => u.payload === payload),
+        );
+        if (echo.type === "syncPush") cursor = echo.payload.updates.find((u) => u.payload === payload)?.cursor ?? cursor;
+        expect(JSON.stringify(echo)).not.toContain("source");
+      };
+      await change("typing", () => text.insert(text.length, " with secret words"));
+      await change("replay", () => text.delete(0, text.length));
+      await flushDraftDocumentSnapshot(target.id);
+      expect(value(await getDraft(context, mailboxId, target.id)).body).toBe("");
+
+      const [entry] = await textTrace(target.id, 1);
+      expect(entry).toMatchObject({
+        message: "Draft text emptied",
+        metadata: { draftId: target.id, generation: base.generation, before: 8, after: 0 },
+      });
+      const userId = context.actor.kind === "user" ? context.actor.user.id : "";
+      expect(entry?.metadata.changes).toMatchObject([
+        { source: "typing", by: "author", actorId: userId, inserted: 18, deleted: 0, before: 8, after: 26, emptied: false },
+        { source: "replay", by: "author", actorId: userId, inserted: 0, deleted: 26, before: 26, after: 0, emptied: true },
+      ]);
+
+      // A save without a new change of the text adds nothing.
+      await change("page", () => doc.getText(DRAFT_SUBJECT).insert(0, "Next "));
+      await flushDraftDocumentSnapshot(target.id);
+      const all = await textTrace(target.id, 1);
+      expect(all).toHaveLength(1);
+      for (const word of ["Original", "secret", "words"]) expect(JSON.stringify(all)).not.toContain(word);
+    } finally {
+      doc.destroy();
+    }
+  });
+
   /** A device's whole state with one unsent body, offered to Rest for the draft's open generation. */
   const keepDeviceInput = async (target: { id: string }, body: string) => {
     const base = await read();

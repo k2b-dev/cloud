@@ -1,0 +1,127 @@
+import { expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { answerDraftRoom } from "./mail-draft-room.test-fixture";
+import { waitForMailV2 } from "./mail-v2-ready.test-fixture";
+import { MAIL_V2_PATH, mailV2Suite, rowLink, startReply } from "./mail-v2-suite.test-fixture";
+
+/**
+ * A shared reply keeps its text while its conversation is assigned, another one opens and the first comes back (#3845).
+ * Twice a reply lost its whole text around that moment, so each test compares the page and the server at every step.
+ */
+const suite = mailV2Suite();
+const { open, errorsOf } = suite;
+
+type Room = Awaited<ReturnType<typeof answerDraftRoom>>;
+const REPLY = '[data-k2-part="Canvas"] [data-mail-reply-box="mail"]';
+const WRITTEN = "Guten Tag Herr Brandt, KW 49 passt uns gut.";
+
+const textOf = (page: Page) => page.locator(`${REPLY} .cm-content`).first();
+/** The lines of the text, without what the editor draws into them: the placeholder and another person's caret. */
+const written = (page: Page) =>
+  textOf(page).evaluate((content) =>
+    [...content.querySelectorAll(".cm-line")]
+      .map((line) => {
+        const copy = line.cloneNode(true) as HTMLElement;
+        for (const drawn of copy.querySelectorAll(".cm-placeholder, .cm-ySelectionCaret")) drawn.remove();
+        return copy.textContent ?? "";
+      })
+      .join("\n"),
+  );
+const until = async (read: () => Promise<string | undefined> | string | undefined, expected: string) => {
+  const deadline = performance.now() + 15_000;
+  let last = await read();
+  while (last !== expected && performance.now() < deadline) {
+    await Bun.sleep(25);
+    last = await read();
+  }
+  expect(last).toBe(expected);
+};
+const stored = (room: Room, expected: string) => until(() => room.content()?.body, expected);
+const shown = (page: Page, expected: string) => until(() => written(page).catch(() => undefined), expected);
+
+const openFirst = async () => {
+  let room: Room | undefined;
+  const page = await open(`${MAIL_V2_PATH}?conversation=Demo01`, 1440, undefined, async (page) => {
+    room = await answerDraftRoom(page, { mode: "shared" });
+  });
+  if (!room) throw new Error("The draft's API was not set up");
+  return { page, room };
+};
+/** A second person, in a browser context of their own, reads the same reply and writes in it. */
+const openSecond = (room: Room) => open(MAIL_V2_PATH, 1440, undefined, room.join);
+
+const assign = async (page: Page) => {
+  await page.locator('[data-k2-part="RecordHead"]').getByRole("button", { name: "Mira Solberg", exact: true }).click();
+  const answered = page.waitForResponse((response) => response.url().endsWith("/conversations/assign"));
+  await page.getByRole("dialog").getByText("Mir zuweisen", { exact: true }).click();
+  await answered;
+};
+const openAnother = async (page: Page) => {
+  await rowLink(page, "Jonas Hartwig").click();
+  await page.waitForURL(/conversation=Demo02/);
+  await page.locator(REPLY).waitFor({ state: "detached" });
+};
+const comeBack = async (page: Page) => {
+  await rowLink(page, "Holzwerk Brandt").click();
+  await textOf(page).waitFor();
+};
+const neverEmptied = (room: Room) => expect(room.published().filter(({ before, after }) => before > 0 && after === 0)).toEqual([]);
+
+for (const people of ["one person", "two people"] as const)
+  for (const moment of ["during its first save", "right after typing", "over a slow connection", "over a lost connection"] as const)
+    test(`${people}: a shared reply keeps its text when the conversation is assigned ${moment}, another one is opened and it is loaded again`, async () => {
+      const { page, room } = await openFirst();
+      const first = moment === "during its first save" ? room.hold("POST /draft-seeds/materialize") : undefined;
+      let second: Page | undefined;
+      let text = WRITTEN;
+      try {
+        await startReply(page);
+        await textOf(page).click();
+        await page.keyboard.type(WRITTEN);
+        if (first) await first.reached;
+        else await stored(room, WRITTEN);
+        if (people === "two people" && !first) {
+          second = await openSecond(room);
+          await comeBack(second);
+          await shown(second, text);
+          await textOf(second).click();
+          await second.keyboard.press("ControlOrMeta+End");
+          await second.keyboard.type(" Ada ist dabei.");
+          text += " Ada ist dabei.";
+          await shown(page, text);
+          await page.keyboard.press("ControlOrMeta+End");
+        }
+        if (moment === "over a slow connection") room.pause(page);
+        if (moment === "over a lost connection") await room.drop(page);
+        if (moment !== "during its first save") {
+          await page.keyboard.type(" Bis bald.");
+          text += " Bis bald.";
+        }
+        await assign(page);
+        await openAnother(page);
+        first?.release();
+        // The composer that closed during its first save still brings what was typed since to the server.
+        if (first) await stored(room, text);
+        if (first && people === "two people") {
+          second = await openSecond(room);
+          await comeBack(second);
+          await shown(second, text);
+        }
+        room.resume(page);
+        await comeBack(page);
+        await shown(page, text);
+        await stored(room, text);
+        if (second) await shown(second, text);
+        neverEmptied(room);
+        await page.goto(new URL(MAIL_V2_PATH, page.url()).href);
+        await waitForMailV2(page);
+        await comeBack(page);
+        await shown(page, text);
+        expect(errorsOf.get(page)).toEqual([]);
+        if (second) expect(errorsOf.get(second)).toEqual([]);
+      } finally {
+        first?.release();
+        await second?.close();
+        await page.close();
+      }
+    }, 60_000);

@@ -19,6 +19,7 @@ import {
 } from "./draft-document-log";
 import { sameDraftDocumentState } from "./draft-document-state";
 import { queueDraftProjectionInTransaction } from "./draft-provider-projection";
+import { traceDraftText } from "./draft-text-trace";
 import { enqueueMailInvalidation, mailLive } from "./live";
 
 const log = logger("mail:draft-snapshots");
@@ -79,14 +80,18 @@ export const draftDocumentSnapshotStore: SharedTextSnapshotStore = {
         {
           mailbox_id: string;
           doc_generation: string;
+          doc_cursor: string | null;
           doc_seq: string | null;
+          author_kind: string;
+          author_id: string | null;
           state: string;
           doc_frozen_cursor: string | null;
           doc_history_complete: boolean;
           doc_state: Uint8Array;
         }[]
       >`
-        SELECT mailbox_id, doc_generation::text, doc_seq::text, state, doc_frozen_cursor, doc_history_complete, doc_state FROM mail.drafts
+        SELECT mailbox_id, doc_generation::text, doc_cursor, doc_seq::text, state, doc_frozen_cursor, doc_history_complete, doc_state,
+          author_kind, author_id FROM mail.drafts
         WHERE id = ${docId}::uuid AND edit_mode = 'shared' FOR UPDATE`;
       if (!row || !row.doc_history_complete) return;
       const sequence = mailDraftDocumentLog.topic().cursorSequence(input.cursor);
@@ -137,6 +142,18 @@ export const draftDocumentSnapshotStore: SharedTextSnapshotStore = {
       if (!saved) throw new Error("Draft snapshot was not saved");
       await db`INSERT INTO mail.draft_document_revisions (draft_id, generation, revision, state, cursor)
         VALUES (${docId}::uuid, ${input.restoreRevision}::bigint, ${saved.revision}, ${Buffer.from(input.state)}, ${input.cursor})`;
+      await traceDraftText(
+        db,
+        {
+          draftId: docId,
+          state: row.doc_state,
+          cursor: row.doc_cursor,
+          docSeq: row.doc_seq,
+          generation: row.doc_generation,
+          author: { kind: row.author_kind, id: row.author_id },
+        },
+        { cursor: input.cursor, revision: Number(saved.revision) },
+      );
       await queueDraftProjectionInTransaction({ db, draftId: docId });
       await enqueueMailInvalidation(db, { mailboxId: row.mailbox_id });
       draftDocumentSnapshotWritten(db);
