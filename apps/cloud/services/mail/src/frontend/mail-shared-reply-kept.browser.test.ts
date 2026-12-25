@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Page } from "playwright";
+import { viewTransitionEnded } from "../../../../../../packages/ui/test/browser";
 import { answerDraftRoom } from "./mail-draft-room.test-fixture";
 import { waitForMailV2 } from "./mail-v2-ready.test-fixture";
 import { MAIL_V2_PATH, mailV2Suite, rowLink, startReply } from "./mail-v2-suite.test-fixture";
@@ -60,6 +61,7 @@ const openAnother = async (page: Page) => {
   await rowLink(page, "Jonas Hartwig").click();
   await page.waitForURL(/conversation=Demo02/);
   await page.locator(REPLY).waitFor({ state: "detached" });
+  await viewTransitionEnded(page);
 };
 const comeBack = async (page: Page) => {
   await rowLink(page, "Holzwerk Brandt").click();
