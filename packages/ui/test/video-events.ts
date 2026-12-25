@@ -36,9 +36,10 @@ export const recordVideos = (page: Page, fault?: Fault) =>
       if (!fault || pressed || !video.currentSrc.includes(fault.address)) return play.call(video);
       if (faults++ && fault.kind !== "stands-for-good") return play.call(video);
       if (fault.kind === "refused") return Promise.reject(new DOMException("Refused", "NotAllowedError"));
-      // a rate of 0 is a video that plays and does not move
-      video.playbackRate = 0;
-      return play.call(video);
+      // the engine never starts, so the time stands still, and the video says that it plays
+      Object.defineProperty(video, "paused", { configurable: true, value: false });
+      video.dispatchEvent(new Event("play"));
+      return Promise.resolve();
     };
     HTMLMediaElement.prototype.play = function () {
       const started = start(this);
@@ -49,7 +50,10 @@ export const recordVideos = (page: Page, fault?: Fault) =>
       return started;
     };
     HTMLMediaElement.prototype.pause = function () {
-      if (fault) this.playbackRate = 1;
+      if (Reflect.getOwnPropertyDescriptor(this, "paused")) {
+        Reflect.deleteProperty(this, "paused");
+        this.dispatchEvent(new Event("pause"));
+      }
       pause.call(this);
     };
   }, fault);
