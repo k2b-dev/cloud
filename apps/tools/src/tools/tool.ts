@@ -16,6 +16,8 @@ export type Tool = {
   keywords: readonly string[];
   /** Stands under "Used often" on the overview. */
   featured?: boolean;
+  /** The one other origin its page may contact, as the content security policy of that page names it. */
+  connect?: string;
   /**
    * Its page may compile WebAssembly and start a worker from a `blob:` address, which no other page may. For a decoder
    * that the site delivers as text; see `config.ts`.

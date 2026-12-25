@@ -92,6 +92,14 @@ A reading request can still wait until the client gives up in these cases:
   to the silent address and waits there.
 - The gateway does not run on Linux, or cannot read `/proc/net/tcp`.
 
+When DNS itself does not answer, a request waits for up to ten seconds, even after a
+silent or refused address when the gateway already knows another one, because Docker
+may meanwhile have given that address to another application.
+
+Between the gateway's last look at its connections and the end of the attempt lies a
+gap of milliseconds: if the silent address starts to answer exactly then, a GET or
+HEAD can reach two replicas.
+
 Docker can give the address of a stopped container to a new one. A connection
 request that is still being repeated then reaches the new container, whichever
 application it runs. A reading request that leaves the silent address after 1.5

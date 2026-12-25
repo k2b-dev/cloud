@@ -724,6 +724,7 @@
     "apps/tools": {
       "name": "@k2b/tools-site",
       "dependencies": {
+        "@k2b/speedtest": "workspace:*",
         "@k2b/ssr": "workspace:*",
         "@k2b/stdlib": "workspace:*",
         "@k2b/ui": "workspace:*",
