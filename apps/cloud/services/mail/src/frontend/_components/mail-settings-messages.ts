@@ -102,7 +102,8 @@ export const mailSettingsMessages = i18n.define({
       loadingMailboxHealth: "Loading mailbox health",
       managePermissions: "Manage permissions",
       managePermissionsFor: ({ name }: { name: string }) => `Manage permissions for ${name}`,
-      mailboxAccessRepairDescription: "Repair access without opening mailbox content. A mailbox must keep at least one administrator with an active account.",
+      mailboxAccessRepairDescription:
+        "Repair access without opening mailbox content. A mailbox must keep at least one administrator with an active account.",
       failedLoadMailboxPermissions: "Failed to load mailbox permissions.",
       failedGrantMailboxAccess: "Failed to grant mailbox access.",
       failedUpdateMailboxAccess: "Failed to update mailbox access.",

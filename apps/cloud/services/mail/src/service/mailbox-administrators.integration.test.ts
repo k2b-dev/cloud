@@ -24,10 +24,7 @@ const REFUSED = { ok: false as const, error: { code: "LAST_MANAGER", status: 409
  * nobody can use — an expired or locked person, a disabled service account, a
  * group without an active member — do not count.
  */
-suiteFor(
-  "database",
-  "nats",
-)("mail keeps an active mailbox administrator", () => {
+suiteFor("database", "nats")("mail keeps an active mailbox administrator", () => {
   const suffix = crypto.randomUUID();
   const userIds: string[] = [];
   const groupIds: string[] = [];
@@ -212,9 +209,9 @@ suiteFor(
     await storeGrant("user_id", expired.id);
     expect(await revokeMailboxAccess({ context: owner.context, mailboxId, accessId: ownerAccessId })).toMatchObject({ ok: true });
     expect(await revokeMailboxAccess({ context: second.context, mailboxId, accessId: groupAccessId })).toMatchObject(REFUSED);
-    expect(
-      await updateMailboxAccess({ context: second.context, mailboxId, accessId: groupAccessId, permission: "write" }),
-    ).toMatchObject(REFUSED);
+    expect(await updateMailboxAccess({ context: second.context, mailboxId, accessId: groupAccessId, permission: "write" })).toMatchObject(
+      REFUSED,
+    );
   });
 
   const addSecondAdministrator = async (): Promise<string> => {
