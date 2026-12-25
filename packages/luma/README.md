@@ -74,7 +74,8 @@ selects, hides, sorts, and deletes marks. A hidden mark is not saved, and the
 editor says so beside "Save".
 
 A drag on the picture draws. A click selects the topmost mark there, and the frame
-around it moves and resizes it. Beside the picture, a drag still moves the photo.
+around it moves and resizes it. With "Text", every click writes: in the text that is
+there, or in a new one. Beside the picture, a drag still moves the photo.
 Color and size are those of the next mark and of the selected one. A drag, a text,
 or a series of arrow keys is one step to undo. Selecting is no step.
 

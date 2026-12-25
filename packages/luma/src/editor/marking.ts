@@ -149,8 +149,9 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
 
     writing,
     write,
-    /** Opens the field for a new text whose corner is at this place of the photo. */
+    /** Opens the field for a new text whose corner is at this place of the photo. A text before it is finished. */
     writeAt: (point: Point) => {
+      session.settle();
       const mark = fresh([point]);
       if (mark.tool === "text") write(mark);
     },
