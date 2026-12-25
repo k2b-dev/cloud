@@ -16,6 +16,7 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | --- | --- |
 | `packages/` | The npm libraries `cloud`, `ui`, `editor`, `ssr`, and `stdlib` |
 | `packages/luma/` | The photo editor and what it calculates. It is private and not released yet |
+| `apps/` | Cloud in `apps/cloud/`, the standalone web apps, and the tools website |
 | `apps/cloud/services/` | The Cloud apps, the gateway, and other services, one folder each |
 | `apps/cloud/cli/`, `apps/cloud/pwas/` | The `cld` command and Cloud Login |
 | `apps/cloud/docs/` | The website and the documentation |
@@ -24,8 +25,16 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | `apps/notes/`, `apps/speedtest/` | The standalone web apps |
 | `apps/tools/` | The tools website. It needs no Cloud and is not released yet |
 | `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer, except `verify-cloud`, which is only for work on this repository |
+| `scripts/` | Commands for development, tests, and the release |
 | `scripts/checks/` | Repository rules, one file each. `bun scripts/check.ts --help` lists them |
+| `tests/` | Tests that span several packages. The tests of one package are in its own folder |
+| `patches/` | Our changes to npm packages, applied by `bun install` |
+| `.changeset/` | What the next release says about each change, see [below](#describe-the-change-for-the-release) |
+| `.github/` | The issue forms, and the actions and scripts that the workflows share |
 | `.github/workflows/` | The checks of a pull request (`ci.yml`), the nightly run (`nightly.yml`), and the release (`main.yml`, `release.yml`) |
+
+Nothing else belongs at the top of the repository. The rule `root-entries` lists what may be
+there and why, and fails for anything else that Git tracks.
 
 The skills [`cloud-dev`](skills/cloud-dev/SKILL.md) and
 [`cloud-ui`](skills/cloud-ui/SKILL.md) hold the design rules for Cloud apps,
