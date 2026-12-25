@@ -1,18 +1,18 @@
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { publicCloudOrigin } from "../packages/cloud/src/shared/app-url";
 
-const LOCAL_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"];
+const localOrigins = (port: string) => [`http://localhost:${port}`, `http://127.0.0.1:${port}`];
 
 /** Browser origins that may use direct Filegate leases: the local gateway and the configured `APP_URL`. */
-export const devFilegateAllowedOrigins = (appUrl: string): string[] => [
-  ...new Set([...LOCAL_ORIGINS, publicCloudOrigin(appUrl || "localhost:3000")]),
+export const devFilegateAllowedOrigins = (appUrl: string, gatewayPort = "3000"): string[] => [
+  ...new Set([...localOrigins(gatewayPort), publicCloudOrigin(appUrl || `localhost:${gatewayPort}`)]),
 ];
 
 /** Filegate daemon configuration for the development stack. */
-export const devFilegateConfig = (appUrl: string): string => `server:
-  listen: "0.0.0.0:4000"
-  public_url: "http://127.0.0.1:4000"
-  allowed_origins: ${JSON.stringify(devFilegateAllowedOrigins(appUrl))}
+export const devFilegateConfig = (appUrl: string, gatewayPort = "3000", filegatePort = "4000"): string => `server:
+  listen: "0.0.0.0:${filegatePort}"
+  public_url: "http://127.0.0.1:${filegatePort}"
+  allowed_origins: ${JSON.stringify(devFilegateAllowedOrigins(appUrl, gatewayPort))}
 auth:
   token_file: /etc/filegate/token
 state_dir: /var/lib/filegate
@@ -54,7 +54,7 @@ export async function prepareDevFilegate(
   await chmod(path, 0o600);
 
   // Write the digest after the configuration so Compose never sees a new digest with an old configuration.
-  const config = devFilegateConfig(appUrl);
+  const config = devFilegateConfig(appUrl, process.env.CLOUD_DEV_PORT, process.env.CLOUD_DEV_FILEGATE_PORT);
   await writeFile(`${directory}/conf.yaml`, config, { mode: 0o600 });
   await writeFile(`${directory}/conf.env`, `FILEGATE_CONFIG_SHA256=${new Bun.CryptoHasher("sha256").update(config).digest("hex")}\n`, {
     mode: 0o600,

@@ -34,6 +34,8 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
   you changed. Do not open a draft, because its `gate` always fails.
 - **Evidence:** show a changed screen in a real browser, in light mode, 1440 and 390 px
   wide. See [Browser testing](apps/cloud/docs/docs/en/contributing/testing-browsers.md).
+  To start, use and record the applications you changed, follow the skill
+  [`verify-cloud`](.agents/skills/verify-cloud/SKILL.md).
 - **Critical changes** need the project lead's approval. [`factory.json`](factory.json)
   lists the paths of these kinds: the rules for agents, the workflows, and the scripts that
   decide what is checked, tested, and released; sign-in, accounts, and sessions;
