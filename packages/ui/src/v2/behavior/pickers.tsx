@@ -131,14 +131,30 @@ export type ColorParts = {
   HiddenInput: SlotComponent;
 };
 
+/** The picker has no control for transparency: `#rrggbbaa`, as core writes a colour that has some, without it. */
+const opaque = (hex: string) => hex.slice(0, 7);
+
 /** A CSS colour typed in, written as the picker writes its value (`#rrggbb`); null for text that is no colour. */
 export const colorCode = (text: string) => {
   const color = parseColor(text.trim());
-  return color ? formatColor(color, "hex") : null;
+  return color ? opaque(formatColor(color, "hex")) : null;
 };
 
 export function useColor(options: () => ColorOptions): ColorParts {
-  const handle = usePrimitive(colorPicker, () => ({ format: "hex", ...options() }));
+  const handle = usePrimitive(colorPicker, () => {
+    const { onValueChange, ...rest } = options();
+    return {
+      format: "hex",
+      ...rest,
+      onValueChange: (value: string, details: { cancel: () => void }) => {
+        if (value === opaque(value)) return onValueChange?.(value);
+        // Refused and set again without it, so neither core nor the caller ever holds transparency. Core undoes a
+        // refused change after this returns, so the opaque colour follows it.
+        details.cancel();
+        queueMicrotask(() => handle.api.setValue(opaque(value)));
+      },
+    };
+  });
   return {
     Root: slotComponent(handle, "root", "div"),
     Area: slotComponent(handle, "area", "div"),
