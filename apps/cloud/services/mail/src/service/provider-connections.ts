@@ -733,8 +733,9 @@ export const loadProviderConnectionRuntime = async (connectionId: string): Promi
 
 export const loadProviderConnectionRuntimeSnapshot = async (
   connectionId: string,
+  db: SqlClient = sql,
 ): Promise<{ runtime: ProviderConnectionInput; secretRevision: number }> => {
-  const { runtime, secretRevision } = await loadRuntimeSnapshot(connectionId, sql);
+  const { runtime, secretRevision } = await loadRuntimeSnapshot(connectionId, db);
   return { runtime, secretRevision };
 };
 

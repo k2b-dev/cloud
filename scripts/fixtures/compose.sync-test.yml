@@ -63,7 +63,7 @@ services:
 
 configs:
   nats_system_config:
-    file: ./.local/nats-sync-test/system.conf
+    file: ../../.local/nats-sync-test/system.conf
   nats_config:
     content: |
       include system.conf

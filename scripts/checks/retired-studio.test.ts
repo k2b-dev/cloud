@@ -21,8 +21,8 @@ test("rejects Studio imports, browser fallbacks and build entrypoints while reta
 
 test("Assistant image has no browser installation or production Playwright package", () => {
   const root = resolve(import.meta.dir, "../..");
-  const prod = readFileSync(resolve(root, "Dockerfile"), "utf8");
-  const dev = readFileSync(resolve(root, "Dockerfile.dev"), "utf8");
+  const prod = readFileSync(resolve(root, "apps/cloud/Dockerfile"), "utf8");
+  const dev = readFileSync(resolve(root, "apps/cloud/Dockerfile.dev"), "utf8");
   const extras = readFileSync(resolve(root, "apps/cloud/services/assistant/scripts/build-extras.ts"), "utf8");
   const pkg = JSON.parse(readFileSync(resolve(root, "apps/cloud/services/assistant/package.json"), "utf8"));
   expect(prod).not.toMatch(/chromium|CLOUD_CLI_CHROMIUM|playwright/i);

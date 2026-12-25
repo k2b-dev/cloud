@@ -1,7 +1,7 @@
 import { connections, sql } from "@k2b/cloud";
 /**
  * Local Compose HTTP acceptance smoke. Run inside the rebuilt app-core:
- * docker compose -f compose.dev.yml exec -T app-core bun apps/cloud/services/core/scripts/sync-dev-smoke.ts
+ * docker exec app-core bun apps/cloud/services/core/scripts/sync-dev-smoke.ts
  * Uses a disposable local account and canonical session issuance; no credentials are printed.
  */
 import { session } from "@k2b/cloud/services";

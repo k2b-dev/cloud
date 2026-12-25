@@ -13,7 +13,7 @@
  *   CLOUD_TEST_GOTENBERG_URL  local Gotenberg
  *   CLOUD_TEST_VALKEY_URL     Valkey for shared renderer admission
  *   CLOUD_TEST_RSQL_URL       rsql for the engine's integration suites (token in RSQL_API_TOKEN)
- *   CLOUD_TEST_S3_ENDPOINT    local S3 test bucket, credentials and region from compose.test-s3.yml
+ *   CLOUD_TEST_S3_ENDPOINT    local S3 test bucket, credentials and region from scripts/fixtures/compose.test-s3.yml
  *
  * Options:
  *   --phase <name>     run one phase only

@@ -3,8 +3,7 @@
  * dev:logs <app> — tail one app's logs.
  *
  * Single-app on purpose: multiplexing N apps interleaves their output
- * and makes filtering harder. For multiple apps, open multiple shells
- * or use `docker compose logs -f a b c` directly.
+ * and makes filtering harder. For multiple apps, open multiple shells.
  */
 import { compose, helpFor, resolveApps } from "./dev-cli";
 

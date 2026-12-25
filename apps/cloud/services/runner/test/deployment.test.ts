@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { dirname, join } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
 import { appIds, devServiceName, httpAppIds, releaseImages } from "../../../../../scripts/workspace";
@@ -30,8 +31,14 @@ test("runner has an application image and both Compose templates isolate its net
     dockerfile: "apps/cloud/services/runner/Dockerfile",
     appId: "runner",
   });
-  for (const file of ["compose.dev.yml", "compose.prod.yml"]) {
-    const compose = Compose.parse(parse(await Bun.file(`${import.meta.dir}/../../../../../${file}`).text()));
+  // Compose resolves the seccomp path from the folder of the file.
+  for (const [file, seccomp] of [
+    ["compose.dev.yml", "./deploy/seccomp.json"],
+    ["deploy/compose.prod.yml", "./seccomp.json"],
+  ] as const) {
+    const path = `${import.meta.dir}/../../../${file}`;
+    const compose = Compose.parse(parse(await Bun.file(path).text()));
+    expect(await Bun.file(join(dirname(path), seccomp)).exists()).toBe(true);
     const runner = compose.services.runner!;
     expect(Object.keys(z.record(z.string(), z.unknown()).parse(runner.environment)).sort()).toEqual([
       "CLOUD_APP_KEY_FILE",
@@ -46,7 +53,7 @@ test("runner has an application image and both Compose templates isolate its net
     expect(runner.cap_add).toEqual(["SETUID", "SETGID", "KILL", "CHOWN", "DAC_OVERRIDE"]);
     expect(runner.security_opt).toEqual([
       "no-new-privileges:true",
-      "seccomp=./apps/cloud/services/runner/seccomp.json",
+      `seccomp=${seccomp}`,
       "apparmor=cloud-code-runner",
       "systempaths=unconfined",
     ]);
@@ -96,17 +103,18 @@ test("hostile runner CI is path-filtered and required by the gate", async () => 
   expect(commands).toContain("--read-only --cap-drop ALL");
   expect(commands).toContain("--security-opt no-new-privileges");
   expect(commands).toContain("--init");
-  expect(commands).toContain("sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile");
-  expect(commands).toContain("--security-opt seccomp=apps/cloud/services/runner/seccomp.json");
+  expect(commands).toContain("sudo apparmor_parser -r apps/cloud/deploy/apparmor.profile");
+  expect(commands).toContain("--security-opt seccomp=apps/cloud/deploy/seccomp.json");
   expect(commands).toContain("--security-opt apparmor=cloud-code-runner --security-opt systempaths=unconfined");
   expect(commands.match(/! grep -qE/g)).toHaveLength(2);
   expect(commands).toContain('! grep -qF C14_OUTPUT_CANARY "$RUNNER_TEMP/runner-native.log"');
   expect(commands).toContain("--kill-after=5s");
   const changes = workflow.jobs.changes!.steps!.map((step) => step.run ?? "").join("\n");
-  expect(changes).toContain('echo "runner=$(match "$shared|^apps/cloud/services/runner/|^compose');
   const pattern = /shared='([^']+)'/.exec(changes)?.[1];
+  const own = /echo "runner=\$\(match "\$shared\|([^"]+)"\)"/.exec(changes)?.[1];
   expect(pattern).toBeDefined();
-  const affected = new RegExp(`${pattern!}|^apps/cloud/services/runner/|^compose[^/]*\\.yml$`);
+  expect(own).toContain("^apps/cloud/services/runner/");
+  const affected = new RegExp(`${pattern!}|${own!}`);
   for (const file of [
     "apps/cloud/services/runner/native/isolate.c",
     "packages/cloud/src/api/capabilities.ts",
@@ -121,7 +129,9 @@ test("hostile runner CI is path-filtered and required by the gate", async () => 
     "packages/cloud/src/code/run-token.ts",
     "apps/cloud/services/core/src/code/bridge.ts",
     "apps/cloud/services/core/src/migrate/core/code-scheduling.ts",
-    "compose.prod.yml",
+    "apps/cloud/compose.dev.yml",
+    "apps/cloud/deploy/compose.prod.yml",
+    "apps/cloud/deploy/seccomp.json",
     ".github/workflows/ci.yml",
   ])
     expect(affected.test(file)).toBe(true);

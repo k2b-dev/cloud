@@ -491,9 +491,9 @@ export class Runtime {
   }
 
   async startFilegate() {
-    const compose = await readFile(join(repository, "compose.yml"), "utf8");
+    const compose = await readFile(join(repository, "apps/cloud/compose.yml"), "utf8");
     const image = /^  filegate:\s*\n\s+image:\s*(\S+)/m.exec(compose)?.[1];
-    if (!image) throw new Error("Filegate image missing from compose.yml");
+    if (!image) throw new Error("Filegate image missing from apps/cloud/compose.yml");
     const config = `server:\n  listen: "0.0.0.0:4000"\n  public_url: "http://filegate:4000"\n  allowed_origins: ${JSON.stringify([this.origin])}\nauth:\n  token_file: /etc/filegate/token\nstate_dir: /var/lib/filegate\nuploads:\n  max_file_size: 1GiB\nroots:\n  - name: cloud\n    path: /data/cloud\n    managed: true\n    index: true\n    versioning:\n      enabled: true\n  - name: freeipa\n    path: /data/freeipa\n    execution: true\n    index: false\n`;
     await writeFile(join(this.directory, "filegate.yaml"), config);
     await writeFile(join(this.directory, "filegate-token"), this.filegateToken, { mode: 0o600 });

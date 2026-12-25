@@ -14,11 +14,22 @@
  * The agent-facing skill docs match these strings literally; don't rename
  * them without updating those.
  */
+import { join } from "node:path";
 import { $ } from "bun";
-import { color, compose, formatRelative, formatUptimeFromStatus, helpFor, listDevServices, resolveApps, shortName } from "./dev-cli";
+import {
+  color,
+  compose,
+  composeProject,
+  formatRelative,
+  formatUptimeFromStatus,
+  helpFor,
+  listDevServices,
+  resolveApps,
+  shortName,
+} from "./dev-cli";
 
-/** Compose names the images after the project, which is the folder name unless an instance sets it. */
-const project = process.env.COMPOSE_PROJECT_NAME ?? "cloud";
+/** Compose names the images after the project. */
+const project = composeProject(join(import.meta.dir, ".."));
 
 type ComposeRow = {
   Name: string;

@@ -419,7 +419,8 @@ stop at once. Warning/error markers inside BuildKit are plain build-log text,
 not GitHub annotations, because BuildKit prefixes their output.
 The `ci-image-builds` rule requires the explicit CI build argument on build-push
 actions and literal `docker build` / `docker buildx build` commands at the start
-of a run-step command. The `ci-install` rule also requires an
+of a run-step command. Such a command must also reach a Dockerfile that exists:
+the top folder has none, so it needs `--file`. The `ci-install` rule also requires an
 `ARG INSTALL_LIMIT_SECONDS` declaration in each Dockerfile using the image helper.
 Its install detection strips leading Docker RUN `--flag` words, then checks
 literal first command words: `bun` (or a path ending in `/bun`) followed by `ci`,
@@ -524,7 +525,8 @@ pin to a newer tag before that.
 
 The nightly `scale-acceptance` job runs `scripts/scale-acceptance.ts`. It boots
 one gateway and two replicas each of Core, Mail, Chat, and Notebooks from
-`compose.prod.yml` and the test overlay `compose.scale-test.yml`, in its own
+`apps/cloud/deploy/compose.prod.yml` and the test overlay
+`scripts/fixtures/compose.scale-test.yml`, in its own
 Compose project with its own PostgreSQL, NATS, Valkey, and SMTP sink. It never
 uses the development stack or `.env`, and it removes every container, volume,
 and built image tag when it ends, also after a failure or a signal.
