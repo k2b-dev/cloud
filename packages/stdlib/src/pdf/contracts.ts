@@ -1,0 +1,106 @@
+import type { Result, ServiceError } from "../result";
+
+/**
+ * Why a function gave no result:
+ * - `DAMAGED`: the file is no PDF, is cut off, or contradicts itself.
+ * - `PASSWORD_REQUIRED`: the file opens only with a password.
+ * - `RESTRICTED`: the file opens without a password but is protected against changes.
+ * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file.
+ * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
+ * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
+ * - `ABORTED`: the signal stopped the work.
+ * - `UNAVAILABLE`: the optional package `@cantoo/pdf-lib` is not installed.
+ */
+export type PdfErrorCode =
+  | "DAMAGED"
+  | "PASSWORD_REQUIRED"
+  | "RESTRICTED"
+  | "UNSUPPORTED"
+  | "TOO_LARGE"
+  | "TOO_MANY_PAGES"
+  | "INVALID_INPUT"
+  | "ABORTED"
+  | "UNAVAILABLE";
+
+/** `document` is the zero-based position of the file in the call, when one file is the reason. */
+export type PdfError = ServiceError<PdfErrorCode> & { document?: number };
+export type PdfResult<T> = Result<T, PdfError>;
+
+export type PdfOptions = {
+  /** Largest size of all files of the call together, in bytes. Default 100 MiB. */
+  maxBytes?: number;
+  /** Largest number of pages of all files of the call together. Default 5000. */
+  maxPages?: number;
+  signal?: AbortSignal;
+};
+
+/**
+ * Something that the result does not carry on as it was in `document`, the zero-based position of the file in the call.
+ * Texts for people belong to the caller.
+ */
+export type PdfNotice = { document: number } & (
+  | /** The file was signed. The field is still there, but its signature no longer fits the content. */ {
+      code: "signature_invalidated";
+      field: string;
+    }
+  | /** Another file already has a field with this name. Both values are kept under two names. */ {
+      code: "form_field_renamed";
+      field: string;
+      renamedTo: string;
+    }
+  | /** These fields were only on pages that are not in the result. */ { code: "form_fields_removed"; fields: string[] }
+  | /** Files attached to a page that is not in the result. Files attached to the document are always kept. */ {
+      code: "attachments_removed";
+      files: string[];
+    }
+  | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
+  | /** Bookmarks whose page is not in the result. */ { code: "bookmarks_removed"; count: number }
+  | /** Links and actions whose page is not in the result. */ { code: "links_removed"; count: number }
+  | /** Named places that another file already uses, or whose page is not in the result. */ { code: "destinations_removed"; count: number }
+  | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
+  | /** Screen readers still follow the order before the pages moved. */ { code: "reading_order_unchanged" }
+  | /** Title, author and other data about an appended file. */ { code: "metadata_removed" }
+  | /** Another setting of the document, named as in the PDF standard, for example `Names.JavaScript`. */ {
+      code: "document_entry_removed";
+      entry: string;
+    }
+  | /** The first file claims a standard such as `PDF/A-3B`. Nobody checked whether the result still meets it. */ {
+      code: "standard_unverified";
+      standard: string;
+    }
+  | /** The result holds several electronic invoices, so it is no valid electronic invoice. `document` is the first file. */ {
+      code: "multiple_invoices";
+      files: string[];
+    }
+);
+
+export type PdfFile = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[] };
+
+export type PdfPageInfo = {
+  /** One-based page number, as every function here takes it. */
+  number: number;
+  /** Visible width and height in points (1/72 inch), after the crop and the rotation, as a person sees the page. */
+  width: number;
+  height: number;
+  /** Clockwise rotation that is already part of `width` and `height`. */
+  rotation: 0 | 90 | 180 | 270;
+};
+export type PdfFieldInfo = { name: string; kind: "text" | "button" | "choice" | "signature" | "other" };
+export type PdfAttachmentInfo = {
+  name: string;
+  /** The page that carries the attachment. Missing when it belongs to the whole file. */
+  page?: number;
+};
+export type PdfInfo =
+  | { /** The file opens only with a password, so nothing else is known. */ protection: "password" }
+  | {
+      /** `restricted`: opens without a password, but the functions here refuse to change it. */
+      protection: "none" | "restricted";
+      pages: PdfPageInfo[];
+      fields: PdfFieldInfo[];
+      /** Names of the fields that hold a digital signature. Every change makes these signatures invalid. */
+      signatures: string[];
+      attachments: PdfAttachmentInfo[];
+      /** The pages are built by a form program (dynamic XFA). The functions here refuse to change it. */
+      dynamicForm: boolean;
+    };

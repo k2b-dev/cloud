@@ -1,0 +1,319 @@
+import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import { inflateSync } from "node:zlib";
+import { damaged, invoice, large, PASSWORD, protectedFiles, readable } from "../../test/pdf/collection";
+import { changes, expected } from "../../test/pdf/compare";
+import { latin1 } from "../../test/pdf/raw-pdf";
+import { type ReadPdf, readPdfjs, withoutIds } from "../../test/pdf/readers";
+import { type PdfError, type PdfResult, pdf } from ".";
+
+// Each test runs every function on one file and reads all results with pdf.js.
+setDefaultTimeout(30_000);
+
+const data = <T>(result: PdfResult<T>): T => {
+  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+  return result.data;
+};
+const refused = (result: PdfResult<unknown>): PdfError => {
+  if (result.ok) throw new Error("expected a refusal");
+  return result.error;
+};
+const files = new Map(readable().map((sample) => [sample.name, sample.bytes]));
+const file = (name: string) => files.get(name)!;
+
+describe("every function on every file of the collection", async () => {
+  const reads = new Map<string, ReadPdf>();
+  for (const [name, bytes] of files) reads.set(name, await readPdfjs(bytes));
+  const entry = (name: string) => ({ bytes: file(name), read: reads.get(name)! });
+  for (const name of files.keys())
+    for (const other of ["attachments", "form", "bookmarks-same-names", "layers"])
+      test(`${name} with ${other}`, async () => {
+        const before = file(name).slice();
+        // The other file only matters for appending.
+        const list = changes(entry(name), entry(other)).slice(0, other === "attachments" ? undefined : 2);
+        for (const change of list) {
+          const { bytes, notices } = await change.run();
+          expect({ change: change.name, ...withoutIds(await readPdfjs(bytes)) }).toEqual({
+            change: change.name,
+            ...expected(change, notices),
+          });
+        }
+        expect(file(name)).toEqual(before);
+      });
+});
+
+describe("damaged and protected files", () => {
+  const all = (bytes: Uint8Array) => [
+    pdf.append([file("plain"), bytes]),
+    pdf.append([bytes]),
+    pdf.extractPages(bytes, [1]),
+    pdf.reorderPages(bytes, [1]),
+    pdf.rotatePages(bytes, { degrees: 90 }),
+    pdf.split(bytes, [[1]]),
+  ];
+  for (const { name, bytes } of damaged())
+    test(name, async () => {
+      const before = bytes.slice();
+      const code = name === "xfa-dynamic" ? "UNSUPPORTED" : "DAMAGED";
+      const errors = (await Promise.all(all(bytes))).map(refused);
+      expect(errors.map((error) => error.code)).toEqual(errors.map(() => code));
+      expect(errors[0]!.document).toBe(1);
+      if (name === "xfa-dynamic") expect(data(await pdf.inspect(bytes))).toMatchObject({ dynamicForm: true });
+      else expect(refused(await pdf.inspect(bytes)).code).toBe("DAMAGED");
+      expect(bytes).toEqual(before);
+    });
+  for (const { name, bytes, protection, pages } of protectedFiles())
+    test(name, async () => {
+      // pdf.js opens the file, so the protection made for the collection is a real one.
+      expect((await readPdfjs(bytes, protection === "open" ? PASSWORD : undefined)).pages).toHaveLength(pages);
+      const errors = (await Promise.all(all(bytes))).map(refused);
+      expect(new Set(errors.map((error) => error.code))).toEqual(new Set([protection === "open" ? "PASSWORD_REQUIRED" : "RESTRICTED"]));
+      const info = data(await pdf.inspect(bytes));
+      if (protection === "open") expect(info).toEqual({ protection: "password" });
+      else {
+        expect(info).toMatchObject({ protection: "restricted", dynamicForm: false });
+        if (info.protection === "password") throw new Error("unreachable");
+        expect(info.pages).toHaveLength(pages);
+        expect(info.attachments.map(({ name }) => name).sort()).toEqual([
+          "inner.pdf",
+          "list.csv",
+          "memo.txt",
+          "Übersicht 2026 – Größe.txt",
+        ]);
+      }
+    });
+});
+
+describe("inspect", () => {
+  test("gives the size of a page as a person sees it", async () => {
+    for (const name of ["mixed-sizes", "rotated", "page-boxes", "inherited", "revised"]) {
+      const info = data(await pdf.inspect(file(name)));
+      if (info.protection === "password") throw new Error("unreachable");
+      const read = await readPdfjs(file(name));
+      expect(
+        info.pages.map(({ width, height, rotation }) => ({
+          width: Math.round(width * 100),
+          height: Math.round(height * 100),
+          rotation: Number(rotation),
+        })),
+      ).toEqual(
+        read.pages.map(({ width, height, rotation }) => ({ width: Math.round(width * 100), height: Math.round(height * 100), rotation })),
+      );
+      expect(info.pages.map(({ number }) => number)).toEqual(info.pages.map((_, index) => index + 1));
+    }
+  });
+  test("lists fields, signatures and attached files", async () => {
+    expect(data(await pdf.inspect(file("form")))).toMatchObject({
+      protection: "none",
+      signatures: [],
+      fields: [
+        { name: "customer", kind: "text" },
+        { name: "address.city", kind: "text" },
+        { name: "address.note", kind: "text" },
+        { name: "agreed", kind: "button" },
+        { name: "delivery", kind: "button" },
+        { name: "country", kind: "choice" },
+      ],
+    });
+    expect(data(await pdf.inspect(file("signed")))).toMatchObject({
+      signatures: ["Signature1"],
+      fields: [{ name: "Signature1", kind: "signature" }],
+    });
+    expect(data(await pdf.inspect(file("attachments")))).toMatchObject({
+      attachments: [{ name: "inner.pdf" }, { name: "list.csv" }, { name: "Übersicht 2026 – Größe.txt" }, { name: "memo.txt", page: 2 }],
+    });
+  });
+});
+
+describe("what the result cannot keep", () => {
+  const notices = async (result: ReturnType<typeof pdf.append>) => data(await result).notices;
+  test("nothing to report for plain files", async () => {
+    expect(await notices(pdf.append([file("plain"), file("plain-compressed"), file("attachments")]))).toEqual([]);
+    expect(await notices(pdf.extractPages(file("attachments"), [2]))).toEqual([]);
+  });
+  test("signatures, in every function", async () => {
+    const signed = file("signed");
+    const notice = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
+    expect(await notices(pdf.append([signed, file("plain")]))).toEqual([notice]);
+    expect(await notices(pdf.append([file("plain"), signed]))).toEqual([{ ...notice, document: 1 }]);
+    expect(await notices(pdf.rotatePages(signed, { degrees: 90 }))).toEqual([notice]);
+    expect(await notices(pdf.reorderPages(signed, [2, 1]))).toEqual([notice]);
+    expect(await notices(pdf.extractPages(signed, [2]))).toEqual([{ code: "form_fields_removed", document: 0, fields: ["Signature1"] }]);
+    expect(await notices(pdf.rotatePages(file("certified"), { degrees: 90 }))).toEqual([
+      notice,
+      { code: "document_entry_removed", document: 0, entry: "Perms" },
+    ]);
+  });
+  test("fields with the same name keep both values under two names", async () => {
+    const result = data(await pdf.append([file("form"), file("form-same-names"), file("form")]));
+    expect(result.notices.filter((notice) => notice.document === 1)).toEqual(
+      ["customer", "address", "agreed", "delivery", "country"].map((field) => ({
+        code: "form_field_renamed",
+        document: 1,
+        field,
+        renamedTo: `${field}_2`,
+      })),
+    );
+    const values = Object.fromEntries(
+      Object.entries((await readPdfjs(result.bytes)).fields).map(([name, list]) => [name, list.map(({ value }) => value)]),
+    );
+    expect(values).toMatchObject({
+      customer: ["Ada", "Ada"],
+      customer_2: ["Grace", "Grace"],
+      customer_3: ["Ada", "Ada"],
+      "address_2.city": ["Grace city"],
+    });
+  });
+  test("fields, bookmarks, links and places of pages that are left out", async () => {
+    expect(await notices(pdf.extractPages(file("form"), [1, 2]))).toEqual([
+      { code: "form_fields_removed", document: 0, fields: ["address.note"] },
+    ]);
+    expect(await notices(pdf.extractPages(file("bookmarks"), [1]))).toEqual([
+      { code: "bookmarks_removed", document: 0, count: 3 },
+      { code: "destinations_removed", document: 0, count: 2 },
+      { code: "links_removed", document: 0, count: 3 },
+    ]);
+  });
+  test("files attached to a page that is left out", async () => {
+    expect(await notices(pdf.extractPages(file("attachments"), [1, 3]))).toEqual([
+      { code: "attachments_removed", document: 0, files: ["memo.txt"] },
+    ]);
+  });
+  test("one new name for a name that a file uses twice, also for a field that the form does not list", async () => {
+    const { bytes, notices } = data(await pdf.append([file("form-odd"), file("form-odd-again")]));
+    expect(notices).toEqual(
+      ["same", "hour.00", "shared", "choice", "loose"].map((field) => ({
+        code: "form_field_renamed",
+        document: 1,
+        field,
+        renamedTo: `${field}_2`,
+      })),
+    );
+    const read = await readPdfjs(bytes);
+    expect(read.pages.map((page) => page.annotations.map((annotation) => annotation.field))).toEqual([
+      ["same", "", "shared", "loose", "choice"],
+      ["same", "hour.00", "shared", "choice"],
+      ["same_2", "", "shared_2", "loose_2", "choice_2"],
+      ["same_2", "hour.00_2", "shared_2", "choice_2"],
+    ]);
+  });
+  test("tags, scripts and data about an appended file", async () => {
+    expect(await notices(pdf.append([file("plain"), file("tagged")]))).toEqual([
+      { code: "tags_removed", document: 1 },
+      { code: "document_entry_removed", document: 1, entry: "Lang" },
+      { code: "document_entry_removed", document: 1, entry: "ViewerPreferences" },
+    ]);
+    expect(await notices(pdf.append([file("plain"), file("notes-and-scripts")]))).toEqual([
+      { code: "metadata_removed", document: 1 },
+      { code: "document_entry_removed", document: 1, entry: "OpenAction" },
+      { code: "document_entry_removed", document: 1, entry: "AA" },
+      { code: "document_entry_removed", document: 1, entry: "Names.JavaScript" },
+    ]);
+    expect(await notices(pdf.reorderPages(file("tagged"), [3, 1, 2]))).toEqual([{ code: "reading_order_unchanged", document: 0 }]);
+    expect(await notices(pdf.rotatePages(file("xfa-static"), { degrees: 90 }))).toEqual([{ code: "xfa_removed", document: 0 }]);
+  });
+  test("electronic invoices", async () => {
+    const one = invoice("invoice", "<a/>");
+    expect(await notices(pdf.append([one, file("plain")]))).toEqual([{ code: "standard_unverified", document: 0, standard: "PDF/A-3B" }]);
+    const both = data(await pdf.append([file("plain"), one, one]));
+    expect(both.notices).toContainEqual({ code: "multiple_invoices", document: 1, files: ["factur-x.xml", "factur-x.xml"] });
+    expect((await readPdfjs(both.bytes)).attachments).toHaveLength(2);
+    expect(await notices(pdf.extractPages(one, [1]))).toEqual([]);
+  });
+});
+
+/** Everything that the file holds, unpacked. */
+const contents = (bytes: Uint8Array) => {
+  const text = Buffer.from(bytes).toString("latin1");
+  let all = text;
+  for (const { index } of text.matchAll(/stream\r?\n/g)) {
+    try {
+      all += inflateSync(bytes.subarray(text.indexOf("\n", index) + 1)).toString("latin1");
+    } catch {
+      // not packed
+    }
+  }
+  return all;
+};
+test("nothing of a page that is left out stays hidden in the result", async () => {
+  const text = (name: string, gone: string[], kept: string[], result: string) => {
+    for (const word of gone) expect(`${name}: ${result.includes(word)} ${word}`).toBe(`${name}: false ${word}`);
+    for (const word of kept) expect(result).toContain(word);
+  };
+  for (const [name, title] of [
+    ["plain", "plain"],
+    ["plain-compressed", "compressed"],
+    ["bookmarks", "book"],
+    ["revised", "revised"],
+  ] as const)
+    text(name, [`${title} page 2`, `${title} page 3`], [`${title} page 1`], contents(data(await pdf.extractPages(file(name), [1])).bytes));
+  text("form", ["Ada note", "form page 3"], ["Ada city"], contents(data(await pdf.extractPages(file("form"), [1])).bytes));
+  text("tagged", ["tagged text 1", "tagged text 3"], ["tagged text 2"], contents(data(await pdf.extractPages(file("tagged"), [2])).bytes));
+  text("attachments", ["memo on a page"], ["files page 1"], contents(data(await pdf.extractPages(file("attachments"), [1])).bytes));
+});
+
+test("the same call gives the same bytes", async () => {
+  const [one, two] = [await pdf.append([file("form"), file("bookmarks")]), await pdf.append([file("form"), file("bookmarks")])];
+  expect(data(one).bytes).toEqual(data(two).bytes);
+});
+
+describe("limits, page numbers and cancelling", () => {
+  test("limits", async () => {
+    const plain = file("plain");
+    expect(refused(await pdf.append([plain, plain], { maxBytes: plain.length * 2 - 1 })).code).toBe("TOO_LARGE");
+    expect((await pdf.append([plain, plain], { maxBytes: plain.length * 2 })).ok).toBe(true);
+    expect(refused(await pdf.append([plain, plain], { maxPages: 9 }))).toMatchObject({ code: "TOO_MANY_PAGES", document: 1 });
+    expect((await pdf.append([plain, plain], { maxPages: 10 })).ok).toBe(true);
+    expect(refused(await pdf.inspect(plain, { maxPages: 4 })).code).toBe("TOO_MANY_PAGES");
+    expect(refused(await pdf.inspect(plain, { maxPages: 0 })).code).toBe("INVALID_INPUT");
+  });
+  test("impossible calls", async () => {
+    const plain = file("plain");
+    const calls = [
+      pdf.append([]),
+      pdf.extractPages(plain, []),
+      pdf.extractPages(plain, [0]),
+      pdf.extractPages(plain, [6]),
+      pdf.extractPages(plain, [1.5]),
+      pdf.extractPages(plain, [1, 1]),
+      pdf.reorderPages(plain, [1, 2, 3, 4]),
+      pdf.rotatePages(plain, { degrees: 45 as 90 }),
+      pdf.split(plain, []),
+      pdf.split(plain, [[1], []]),
+    ];
+    for (const call of calls) expect(refused(await call).code).toBe("INVALID_INPUT");
+  });
+  test("cancelling before and during the work", async () => {
+    const { bytes } = large();
+    expect(refused(await pdf.inspect(bytes, { signal: AbortSignal.abort() })).code).toBe("ABORTED");
+    const control = new AbortController();
+    const work = pdf.split(
+      bytes,
+      Array.from({ length: 500 }, (_, i) => [i + 1]),
+      { signal: control.signal },
+    );
+    setTimeout(() => control.abort(), 30);
+    expect(refused(await work).code).toBe("ABORTED");
+  });
+  test("500 pages", async () => {
+    const { bytes } = large();
+    const result = data(await pdf.append([bytes, file("bookmarks")]));
+    const read = await readPdfjs(result.bytes);
+    expect(read.pages).toHaveLength(504);
+    expect(read.pages[499]!.text).toBe("large page 500");
+    expect(read.bookmarks[0]).toBe("0 book one -> 501");
+    const parts = data(
+      await pdf.split(
+        bytes,
+        Array.from({ length: 500 }, (_, i) => [i + 1]),
+      ),
+    );
+    expect(parts).toHaveLength(500);
+    expect((await readPdfjs(parts[499]!.bytes)).pages.map((page) => page.text)).toEqual(["large page 500"]);
+  });
+});
+
+test("reads bytes in front of the header and a Node buffer", async () => {
+  const moved = new Uint8Array([...latin1("junk in front\n"), ...file("plain")]);
+  expect((await readPdfjs(data(await pdf.extractPages(moved, [2])).bytes)).pages[0]!.text).toBe("plain page 2");
+  expect((await readPdfjs(data(await pdf.extractPages(Buffer.from(file("form")), [2])).bytes)).pages[0]!.text).toBe("form page 2");
+});

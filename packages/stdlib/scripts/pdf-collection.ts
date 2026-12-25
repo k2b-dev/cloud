@@ -1,0 +1,227 @@
+/**
+ * Runs every function of `@k2b/stdlib/pdf` on the whole collection and opens every result with pdf.js and Poppler.
+ *
+ *   bun scripts/pdf-collection.ts                 made-up files, invoices of this package and public samples
+ *   bun scripts/pdf-collection.ts a.pdf b.pdf     only these files
+ *   bun scripts/pdf-collection.ts --quick ...     without Poppler
+ *   bun scripts/pdf-collection.ts --help          this text
+ *
+ * Needs Poppler (`pdfinfo`, `pdftotext`, `pdftoppm`, `pdfdetach`) and network access on the first run. When Poppler runs
+ * in a container, set POPPLER, for example to "docker exec -i ci-poppler". Exit code 1 means that something was lost
+ * without a word, or that a file was not refused as expected.
+ */
+import { mkdir } from "node:fs/promises";
+import { cpus, tmpdir } from "node:os";
+import { basename, join } from "node:path";
+import { isDeepStrictEqual } from "node:util";
+import { invoice as invoiceInput } from "../examples/einvoice";
+import { einvoice } from "../src/finance";
+import { type PdfNotice, pdf } from "../src/pdf";
+import { invoice, large, readable, type Sample } from "../test/pdf/collection";
+import { type Change, changes, expected } from "../test/pdf/compare";
+import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
+import { type ReadPdf, readPdfjs, withoutIds } from "../test/pdf/readers";
+import sourceList from "./pdf-collection-sources.json";
+
+type PublicSample = { name: string; url: string; sha256: string; license: string; refused?: string };
+const sources: PublicSample[] = sourceList;
+
+/** Pages that were not turned must look the same. A turned page is drawn anew, so its blocks may differ this much. */
+const TURNED_TOLERANCE = 0.1;
+
+const args = process.argv.slice(2);
+if (args.includes("--help")) {
+  console.log(
+    (await Bun.file(import.meta.path).text())
+      .split("*/")[0]!
+      .replace(/^\/?\*+ ?| \* ?/gm, "")
+      .trim(),
+  );
+  process.exit();
+}
+const quick = args.includes("--quick");
+const shard = args
+  .find((arg) => arg.startsWith("--shard="))
+  ?.slice(8)
+  .split("/")
+  .map(Number);
+const own = args.filter((arg) => !arg.startsWith("--"));
+
+const cache = join(tmpdir(), "stdlib-pdf-collection");
+const download = async (source: PublicSample): Promise<Sample> => {
+  const file = join(cache, `${source.sha256}.pdf`);
+  const hash = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  if (await Bun.file(file).exists()) {
+    const bytes = await Bun.file(file).bytes();
+    if (hash(bytes) === source.sha256) return { name: source.name, bytes };
+  }
+  const response = await fetch(source.url, { signal: AbortSignal.timeout(60_000) });
+  if (!response.ok) throw new Error(`Download failed: ${source.url}: ${response.status}`);
+  const bytes = await response.bytes();
+  if (hash(bytes) !== source.sha256) throw new Error(`Download integrity failure: ${source.name}`);
+  await Bun.write(file, bytes);
+  return { name: source.name, bytes };
+};
+
+type Row = { name: string; pages: number; result: string; problems: string[]; notices: string[]; distance: number };
+const rows: Row[] = [];
+
+const partner = invoice("companion", "<companion/>");
+const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[], seen: PopplerPdf[] | undefined, row: Row) => {
+  const problems: string[] = [];
+  const got = withoutIds(await readPdfjs(bytes));
+  const want = expected(change, notices);
+  const compare = (label: string, a: unknown, b: unknown) => {
+    if (!isDeepStrictEqual(a, b))
+      problems.push(`pdf.js: ${label}: ${JSON.stringify(a)?.slice(0, 300)} became ${JSON.stringify(b)?.slice(0, 300)}`);
+  };
+  for (const key of ["attachments", "bookmarks", "labels", "layers", "fields"] as const) compare(key, want[key], got[key]);
+  compare("number of pages", want.pages.length, got.pages.length);
+  for (const [index, page] of want.pages.entries()) {
+    const found = got.pages[index];
+    for (const key of ["text", "width", "height", "rotation"] as const) compare(`page ${index + 1} ${key}`, page[key], found?.[key]);
+    compare(`page ${index + 1} number of annotations`, page.annotations.length, found?.annotations.length);
+    for (const [at, annotation] of page.annotations.entries())
+      compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);
+  }
+  if (!seen) return problems;
+  const drawn = await readPoppler(bytes);
+  if (drawn.pages.length !== change.picks.length) return [...problems, `Poppler: ${drawn.pages.length} pages`];
+  const files = seen.flatMap((source) => source.attachments).sort();
+  // Files of pages that are left out go with them, but only with a notice.
+  for (const notice of notices)
+    if (notice.code === "attachments_removed") for (const file of notice.files) files.splice(files.indexOf(file), 1);
+  if (!isDeepStrictEqual(drawn.attachments, files)) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
+  // The sign of a comment stays upright on a turned page, so such pages are compared without comments and fields.
+  const upright = change.picks.map(
+    ([file, index, turn]) => turn !== 0 && change.sources[file]!.pages[index]!.annotations.some(({ kind }) => kind === "Text"),
+  );
+  const bare =
+    upright.includes(true) && (await Promise.all([...change.files, bytes].map((content) => readPoppler(content, { annotations: false }))));
+  for (const [position, [file, index, turn]] of change.picks.entries()) {
+    const [before, after] =
+      bare && upright[position]
+        ? [bare[file]!.pages[index]!, bare.at(-1)!.pages[position]!]
+        : [seen[file]!.pages[index]!, drawn.pages[position]!];
+    if (before.size !== after.size) problems.push(`Poppler: page ${position + 1} size ${before.size} became ${after.size}`);
+    if ((((before.rotation + turn) % 360) + 360) % 360 !== ((after.rotation % 360) + 360) % 360)
+      problems.push(`Poppler: page ${position + 1} rotation`);
+    if (turn === 0 && before.words !== after.words) problems.push(`Poppler: page ${position + 1} text`);
+    const far = distance(turned(before.picture, turn), after.picture);
+    row.distance = Math.max(row.distance, far);
+    if (far > (turn === 0 ? 0 : TURNED_TOLERANCE)) problems.push(`Poppler: page ${position + 1} looks different (${far.toFixed(3)})`);
+  }
+  return problems;
+};
+
+const check = async ({ name, bytes }: Sample, refusal?: string) => {
+  const row: Row = { name, pages: 0, result: "", problems: [], notices: [], distance: 0 };
+  rows.push(row);
+  const before = bytes.slice();
+  const start = performance.now();
+  const info = await pdf.inspect(bytes);
+  const attempt = await pdf.append([bytes]);
+  if (!attempt.ok) {
+    row.result = `refused: ${attempt.error.code}${own.length ? ` (${attempt.error.message})` : ""}`;
+    if (!own.length && refusal !== attempt.error.code) row.problems.push(`not expected: ${attempt.error.message}`);
+    return;
+  }
+  if (refusal) row.problems.push(`expected ${refusal}`);
+  let read: ReadPdf;
+  let seen: [PopplerPdf, PopplerPdf] | undefined;
+  try {
+    read = await readPdfjs(bytes);
+    if (!quick) seen = await Promise.all([readPoppler(bytes), readPoppler(partner)]);
+  } catch (error) {
+    row.result = `a reader cannot open the original: ${(error as Error).message}`;
+    if (!own.length) row.problems.push(row.result);
+    return;
+  }
+  row.pages = read.pages.length;
+  if (info.ok && info.data.protection !== "password") {
+    const sizes = info.data.pages.map((page) => [page.width, page.height, page.rotation]);
+    if (
+      sizes.length !== read.pages.length ||
+      sizes.some(
+        ([w, h, r], i) =>
+          Math.abs(w! - read.pages[i]!.width) > 0.02 || Math.abs(h! - read.pages[i]!.height) > 0.02 || r !== read.pages[i]!.rotation,
+      )
+    )
+      row.problems.push("inspect: size or rotation");
+  } else row.problems.push("inspect refused");
+  const other = { bytes: partner, read: await readPdfjs(partner) };
+  const codes = new Set<string>();
+  let list = changes({ bytes, read }, other);
+  // Reading 500 pages twice with two readers takes long enough once.
+  if (read.pages.length > 100) list = list.filter((change) => change.name !== "append it to itself");
+  for (const change of list) {
+    try {
+      const result = await change.run();
+      for (const notice of result.notices) codes.add(notice.code);
+      const own = seen && (change.files.length === 1 ? [seen[0]] : change.files.map((file) => (file === bytes ? seen[0] : seen[1])));
+      row.problems.push(
+        ...(await problemsOf(change, result.bytes, result.notices, own, row)).map((problem) => `${change.name}: ${problem}`),
+      );
+    } catch (error) {
+      row.problems.push(`${change.name}: ${(error as Error).message}`);
+    }
+  }
+  if (!isDeepStrictEqual(before, bytes)) row.problems.push("the input was changed");
+  row.notices = [...codes].sort();
+  row.result = `${list.length} results`;
+  if (own.length && performance.now() - start > 10_000) row.result += `, slow: ${Math.round((performance.now() - start) / 1000)} s`;
+};
+
+if (shard) {
+  const [index, count] = shard as [number, number];
+  const xml = einvoice.serialize(invoiceInput, { format: "zugferd-2.5-en16931" });
+  if (!xml.ok) throw new Error("The invoice for the collection is not valid.");
+  const jobs: (() => Promise<void>)[] = own.length
+    ? own.map((path) => async () => check({ name: basename(path), bytes: await Bun.file(path).bytes() }))
+    : [
+        () => check(large()),
+        ...sources.map((source) => async () => check(await download(source), source.refused)),
+        () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
+        ...readable().map((sample) => () => check(sample)),
+      ];
+  for (const [position, job] of jobs.entries()) if (position % count === index) await job();
+  console.log(`\nROWS ${JSON.stringify(rows)}`);
+  process.exit();
+}
+
+await mkdir(cache, { recursive: true });
+const count = Math.min(8, Math.max(1, Math.floor(cpus().length / 2)));
+const all = (
+  await Promise.all(
+    Array.from({ length: count }, async (_, index) => {
+      const child = Bun.spawn([process.execPath, import.meta.path, ...args, `--shard=${index}/${count}`], {
+        stdout: "pipe",
+        stderr: "pipe",
+      });
+      const [out, errors] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+      const line = out.split("\n").find((entry) => entry.startsWith("ROWS "));
+      if ((await child.exited) !== 0 || !line)
+        throw new Error(`Part ${index + 1} stopped: ${errors.trim().split("\n").slice(-8).join("\n")}`);
+      return JSON.parse(line.slice(5)) as Row[];
+    }),
+  )
+).flat();
+all.sort((a, b) => a.name.localeCompare(b.name));
+console.log("| File | Pages | Result | Largest difference of a page | Reported |\n| --- | --- | --- | --- | --- |");
+for (const row of all)
+  console.log(
+    `| ${row.name} | ${row.pages || ""} | ${row.problems.length ? "PROBLEM" : row.result} | ${row.pages && !quick ? row.distance.toFixed(3) : ""} | ${row.notices.join(", ")} |`,
+  );
+const bad = all.filter((row) => row.problems.length > 0);
+for (const row of bad)
+  console.log(
+    `\n${row.name}\n${row.problems
+      .slice(0, 6)
+      .map((problem) => `  - ${problem}`)
+      .join("\n")}`,
+  );
+const passed = all.filter((row) => /results/.test(row.result) && row.problems.length === 0).length;
+console.log(
+  `\n${all.length} files: ${passed} pass, ${all.filter((row) => row.result.startsWith("refused") && row.problems.length === 0).length} refused, ${bad.length} with problems.`,
+);
+if (bad.length > 0) process.exitCode = 1;

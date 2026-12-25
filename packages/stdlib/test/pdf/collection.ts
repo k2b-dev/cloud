@@ -1,0 +1,518 @@
+import { latin1, type RawOptions, RawPdf, revise, unicode } from "./raw-pdf";
+
+/**
+ * The collection of difficult files. Everything is made in code, with invented content, so no file is stored in Git.
+ * `scripts/pdf-collection.ts` adds public files by address.
+ */
+
+export type Sample = { name: string; bytes: Uint8Array };
+
+type PageOptions = {
+  /** Entries for the page dictionary, such as `/Rotate 90`. */
+  entries?: string;
+  annotations?: string[];
+  content?: string;
+  box?: string;
+};
+
+const COLORS = ["0.8 0.1 0.1", "0.1 0.5 0.1", "0.1 0.2 0.8", "0.7 0.4 0", "0.5 0 0.5"];
+
+/** A document under construction: catalog 1, page tree 2, font 3. */
+class Draft {
+  readonly pdf = new RawPdf();
+  readonly catalog = this.pdf.reserve();
+  readonly tree = this.pdf.reserve();
+  readonly font = this.pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+  readonly pages: number[] = [];
+  constructor(readonly title: string) {}
+
+  page({ entries = "", annotations = [], content = "", box = "[0 0 300 400]" }: PageOptions = {}, number = this.pdf.reserve()) {
+    const index = this.pages.length + 1;
+    const text = `${COLORS[index % COLORS.length]} rg 20 20 ${30 + ((index * 7) % 90)} 25 re f 0 g BT /F1 14 Tf 25 60 Td (${this.title} page ${index}) Tj ET\n${content}`;
+    const stream = this.pdf.stream("", text, index % 2 === 0);
+    const list = annotations.length ? `/Annots [${annotations.join(" ")}]` : "";
+    this.pdf.set(
+      number,
+      `<< /Type /Page /Parent ${this.tree} 0 R ${box && `/MediaBox ${box}`} /Resources << /Font << /F1 ${this.font} 0 R >> >> /Contents ${stream} 0 R ${list} ${entries} >>`,
+    );
+    this.pages.push(number);
+    return number;
+  }
+  build(catalog = "", options?: RawOptions, tree = "") {
+    this.pdf.set(
+      this.tree,
+      `<< /Type /Pages /Count ${this.pages.length} /Kids [${this.pages.map((page) => `${page} 0 R`).join(" ")}] ${tree} >>`,
+    );
+    this.pdf.set(this.catalog, `<< /Type /Catalog /Pages ${this.tree} 0 R ${catalog} >>`);
+    return this.pdf.build(this.catalog, options);
+  }
+  /** An attached file and its description. */
+  file(name: string, data: Uint8Array | string, { entries = "", key = `(${name})`, deflate = true } = {}) {
+    const stream = this.pdf.stream("/Type /EmbeddedFile /Subtype /text#2Fplain", data, deflate);
+    return this.pdf.add(`<< /Type /Filespec /F ${key} /UF ${key} /EF << /F ${stream} 0 R /UF ${stream} 0 R >> ${entries} >>`);
+  }
+  /** The look of a form field. */
+  look(text: string, width = 120, height = 18, font = "Helv", target = this.font) {
+    return this.pdf.stream(
+      `/Type /XObject /Subtype /Form /BBox [0 0 ${width} ${height}] /Resources << /Font << /${font} ${target} 0 R >> >>`,
+      `/Tx BMC q 0.9 0.95 1 rg 0 0 ${width} ${height} re f 0 g BT /${font} 10 Tf 3 5 Td (${text}) Tj ET Q EMC`,
+    );
+  }
+}
+
+const plain = (title: string, pages: number, options?: RawOptions) => {
+  const draft = new Draft(title);
+  for (let i = 0; i < pages; i++) draft.page();
+  return draft.build("", options);
+};
+
+const mixedSizes = () => {
+  const draft = new Draft("sizes");
+  for (const box of [
+    "[0 0 595.28 841.89]",
+    "[0 0 841.89 595.28]",
+    "[0 0 612 792]",
+    "[0 0 200 90]",
+    "[0 0 1684 2384]",
+    "[0 0 297.5 420.25]",
+  ])
+    draft.page({ box });
+  return draft.build();
+};
+const rotated = () => {
+  const draft = new Draft("rotated");
+  for (const turn of [0, 90, 180, 270, -90, 450]) draft.page({ entries: `/Rotate ${turn}` });
+  return draft.build();
+};
+const boxes = () => {
+  const draft = new Draft("boxes");
+  draft.page({ entries: "/CropBox [10 10 200 150]" });
+  draft.page({ box: "[-50 -40 250 360]", entries: "/Rotate 90" });
+  draft.page({ box: "[300 400 0 0]" });
+  draft.page({ entries: "/UserUnit 2" });
+  draft.page({ entries: "/CropBox [-100 -100 900 900] /TrimBox [10 10 290 390] /BleedBox [5 5 295 395] /ArtBox [20 20 280 380]" });
+  draft.page({ box: "[10.5 20.25 310.75 420.5]", entries: "/CropBox [15 25 215 325] /Rotate 270" });
+  return draft.build();
+};
+/** Three levels of page tree; size, font, crop and rotation come from the levels above. */
+const inherited = () => {
+  const draft = new Draft("inherited");
+  const { pdf } = draft;
+  const [left, right, inner] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  const page = (parent: number, text: string, entries = "") => {
+    const content = pdf.stream("", `0.2 0.6 0.4 rg 15 15 60 30 re f 0 g BT /F1 14 Tf 20 60 Td (${text}) Tj ET`);
+    return pdf.add(`<< /Type /Page /Parent ${parent} 0 R /Contents [${content} 0 R] ${entries} >>`);
+  };
+  const [a, b, c, d] = [
+    page(left, "inherited one"),
+    page(inner, "inherited two"),
+    page(inner, "inherited three", "/Rotate 0"),
+    page(right, "inherited four", "/MediaBox [0 0 500 250]"),
+  ];
+  pdf.set(left, `<< /Type /Pages /Parent ${draft.tree} 0 R /Count 1 /Kids [${a} 0 R] >>`);
+  pdf.set(inner, `<< /Type /Pages /Parent ${right} 0 R /Count 2 /Kids [${b} 0 R ${c} 0 R] /CropBox [5 5 250 200] >>`);
+  pdf.set(right, `<< /Type /Pages /Parent ${draft.tree} 0 R /Count 3 /Kids [${inner} 0 R ${d} 0 R] /Rotate 90 >>`);
+  pdf.set(
+    draft.tree,
+    `<< /Type /Pages /Count 4 /Kids [${left} 0 R ${right} 0 R] /MediaBox [0 0 300 400] /Resources << /Font << /F1 ${draft.font} 0 R >> >> >>`,
+  );
+  pdf.set(draft.catalog, `<< /Type /Catalog /Pages ${draft.tree} 0 R >>`);
+  return pdf.build(draft.catalog);
+};
+
+/** Text, nested, checkbox, radio and choice fields. Page 2 has the second radio button and the second widget of "customer". */
+const form = (title: string, value: string, font = "Helvetica", options?: RawOptions) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const [one, two, three] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  const helv = pdf.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`);
+  const widget = (page: number, y: number, look: number, entries: string) =>
+    pdf.add(`<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 ${y} 140 ${y + 18}] /AP << /N ${look} 0 R >> ${entries} >>`);
+  const look = draft.look(value, 120, 18, "Helv", helv);
+  const customer = pdf.reserve();
+  const kids = [widget(one, 300, look, `/Parent ${customer} 0 R`), widget(two, 300, look, `/Parent ${customer} 0 R`)];
+  pdf.set(customer, `<< /FT /Tx /T (customer) /V (${value}) /DA (/Helv 10 Tf 0 g) /Kids [${kids.join(" 0 R ")} 0 R] >>`);
+  const address = pdf.reserve();
+  const city = widget(
+    one,
+    270,
+    draft.look(`${value} city`, 120, 18, "Helv", helv),
+    `/FT /Tx /T (city) /V (${value} city) /DA (/Helv 10 Tf 0 g) /Parent ${address} 0 R`,
+  );
+  const only = widget(
+    three,
+    270,
+    draft.look(`${value} note`, 120, 18, "Helv", helv),
+    `/FT /Tx /T (note) /V (${value} note) /DA (/Helv 10 Tf 0 g) /Parent ${address} 0 R`,
+  );
+  pdf.set(address, `<< /T (address) /Kids [${city} 0 R ${only} 0 R] >>`);
+  const mark = (on: boolean) =>
+    pdf.stream("/Type /XObject /Subtype /Form /BBox [0 0 18 18]", `0 G 1 1 16 16 re S${on ? " 0 g 5 5 8 8 re f" : ""}`);
+  const [yes, off] = [mark(true), mark(false)];
+  const agreed = pdf.add(
+    `<< /Type /Annot /Subtype /Widget /F 4 /P ${one} 0 R /Rect [20 240 38 258] /FT /Btn /T (agreed) /V /Yes /AS /Yes /AP << /N << /Yes ${yes} 0 R /Off ${off} 0 R >> >> >>`,
+  );
+  const choice = pdf.reserve();
+  const button = (page: number, name: string, on: boolean) =>
+    pdf.add(
+      `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Parent ${choice} 0 R /Rect [60 240 78 258] /AS /${on ? name : "Off"} /AP << /N << /${name} ${yes} 0 R /Off ${off} 0 R >> >> >>`,
+    );
+  const buttons = [button(one, "A", false), button(two, "B", true)];
+  pdf.set(choice, `<< /FT /Btn /Ff 49152 /T (delivery) /V /B /Kids [${buttons.join(" 0 R ")} 0 R] >>`);
+  const country = widget(
+    two,
+    210,
+    draft.look("Austria", 120, 18, "Helv", helv),
+    "/FT /Ch /Ff 131072 /T (country) /V (Austria) /Opt [(Austria) (Belgium)] /DA (/Helv 10 Tf 0 g)",
+  );
+  const refs = (...numbers: number[]) => numbers.map((number) => `${number} 0 R`);
+  draft.page({ annotations: refs(kids[0]!, city, agreed, buttons[0]!) }, one);
+  draft.page({ annotations: refs(kids[1]!, buttons[1]!, country) }, two);
+  draft.page({ annotations: refs(only) }, three);
+  return draft.build(
+    `/AcroForm << /Fields [${refs(customer, address, agreed, choice, country).join(" ")}] /DR << /Font << /Helv ${helv} 0 R >> >> /DA (/Helv 0 Tf 0 g) /CO [${only} 0 R ${country} 0 R] >>`,
+    options,
+  );
+};
+
+/** Forms as damaged or careless programs write them. Readers still show every field. */
+const oddForm = (title: string, value: string) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const [one, two] = [pdf.reserve(), pdf.reserve()];
+  const widget = (page: number, y: number, entries: string, number = pdf.reserve()) =>
+    pdf.set(
+      number,
+      `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 ${y} 140 ${y + 18}] /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look(value)} 0 R >> ${entries} >>`,
+    );
+  const text = (field: string) => `/FT /Tx /T (${field}) /V (${value})`;
+  // Two fields with one name, one without a name, and a dot in a name.
+  const same = [widget(one, 300, text("same")), widget(two, 300, text("same"))];
+  const unnamed = widget(one, 270, text(""));
+  const dotted = widget(two, 270, text("hour.00"));
+  // One place shown on both pages.
+  const shared = widget(one, 240, text("shared"));
+  // The page shows a field that the form does not list.
+  const loose = pdf.reserve();
+  const unlisted = widget(one, 210, `/Parent ${loose} 0 R`);
+  pdf.set(loose, `<< ${text("loose")} /Kids [${unlisted} 0 R] >>`);
+  // A place that points back to another field, a place in the list that is no field, and one that the list lacks.
+  const choice = pdf.reserve();
+  const back = widget(one, 180, `/Parent ${choice} 0 R /Kids [${same[0]} 0 R]`);
+  const forgotten = widget(two, 180, `/Parent ${choice} 0 R`);
+  pdf.set(choice, `<< ${text("choice")} /Kids [${back} 0 R (nothing)] >>`);
+  const list = (...numbers: number[]) => numbers.map((number) => `${number} 0 R`);
+  draft.page({ annotations: list(same[0]!, unnamed, shared, unlisted, back) }, one);
+  draft.page({ annotations: list(same[1]!, dotted, shared, forgotten) }, two);
+  return draft.build(
+    `/AcroForm << /Fields [${list(...same, unnamed, dotted, shared, choice).join(" ")} (nothing)] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`,
+  );
+};
+
+const attachments = (title: string, options?: RawOptions) => {
+  const draft = new Draft(title);
+  const note = draft.file("memo.txt", `memo on a page of ${title}`);
+  const pin = draft.pdf.add(
+    `<< /Type /Annot /Subtype /FileAttachment /Rect [200 200 220 220] /F 4 /FS ${note} 0 R /Contents (pinned) /AP << /N ${draft.look("pin", 20, 20)} 0 R >> >>`,
+  );
+  draft.page();
+  draft.page({ annotations: [`${pin} 0 R`] });
+  draft.page();
+  const list = draft.file("list.csv", `a;b\n1;${title}\n`);
+  const umlaut = draft.file("Übersicht 2026 – Größe.txt", `overview ${title}`, { key: unicode("Übersicht 2026 – Größe.txt") });
+  // A whole PDF that is not compressed: its own "endstream" must not end the attachment.
+  const nested = draft.file("inner.pdf", plain(`${title} inner`, 1), { deflate: false });
+  const [first, second] = [
+    draft.pdf.add(`<< /Limits [(inner.pdf) (list.csv)] /Names [(inner.pdf) ${nested} 0 R (list.csv) ${list} 0 R] >>`),
+    draft.pdf.add(
+      `<< /Limits [${unicode("Übersicht 2026 – Größe.txt")} ${unicode("Übersicht 2026 – Größe.txt")}] /Names [${unicode("Übersicht 2026 – Größe.txt")} ${umlaut} 0 R] >>`,
+    ),
+  ];
+  return draft.build(`/Names << /EmbeddedFiles << /Kids [${first} 0 R ${second} 0 R] >> >> /AF [${list} 0 R]`, options);
+};
+
+export const invoiceXmp = `<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>3</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance></rdf:Description><rdf:Description rdf:about="" xmlns:fx="urn:factur-x:pdfa:CrossIndustryDocument:invoice:1p0#"><fx:DocumentType>INVOICE</fx:DocumentType><fx:DocumentFileName>factur-x.xml</fx:DocumentFileName><fx:Version>1.0</fx:Version><fx:ConformanceLevel>EN 16931</fx:ConformanceLevel></rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
+/** A PDF with an electronic invoice attached, as ZUGFeRD and Factur-X do it. `xml` comes from this package. */
+export const invoice = (title: string, xml: string) => {
+  const draft = new Draft(title);
+  draft.page();
+  draft.page();
+  const file = draft.file("factur-x.xml", new TextEncoder().encode(xml), { entries: "/AFRelationship /Alternative /Desc (invoice data)" });
+  const metadata = draft.pdf.stream("/Type /Metadata /Subtype /XML", invoiceXmp);
+  return draft.build(`/Names << /EmbeddedFiles << /Names [(factur-x.xml) ${file} 0 R] >> >> /AF [${file} 0 R] /Metadata ${metadata} 0 R`);
+};
+
+/** A signature field with a value. The bytes of the signature are invented; only its structure matters here. */
+const signed = (title: string, certified = false) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const page = pdf.reserve();
+  const value = pdf.add(
+    `<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 100 2148 500] /Contents <${"3082".padEnd(2048, "0")}> /M (D:20260301120000Z) /Name (Example Signer) >>`,
+  );
+  const field = pdf.add(
+    `<< /Type /Annot /Subtype /Widget /F 132 /P ${page} 0 R /Rect [20 100 140 118] /FT /Sig /T (Signature1) /V ${value} 0 R /AP << /N ${draft.look("signed")} 0 R >> >>`,
+  );
+  draft.page({ annotations: [`${field} 0 R`] }, page);
+  draft.page();
+  return draft.build(`/AcroForm << /Fields [${field} 0 R] /SigFlags 3 >> ${certified ? `/Perms << /DocMDP ${value} 0 R >>` : ""}`);
+};
+
+/** Nested bookmarks, named destinations of both kinds, and links to pages, names and an address. */
+const bookmarks = (title: string, options?: RawOptions) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const pages = Array.from({ length: 4 }, () => pdf.reserve());
+  const link = (y: number, target: string) =>
+    pdf.add(`<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 ${y} 140 ${y + 15}] ${target} >>`);
+  const links = [
+    link(300, `/Dest [${pages[2]} 0 R /XYZ 0 400 0]`),
+    link(280, "/A << /S /GoTo /D (chapter two) >>"),
+    link(260, "/Dest /OldName"),
+    link(240, "/A << /S /URI /URI (https://example.com/) >>"),
+  ].map((number) => `${number} 0 R`);
+  draft.page({ annotations: links }, pages[0]);
+  for (const page of pages.slice(1)) draft.page({}, page);
+  const [root, one, oneA, oneB, deep, two] = Array.from({ length: 6 }, () => pdf.reserve()) as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ];
+  pdf.set(root, `<< /Type /Outlines /First ${one} 0 R /Last ${two} 0 R /Count 4 >>`);
+  pdf.set(
+    one,
+    `<< /Title (${title} one) /Parent ${root} 0 R /Next ${two} 0 R /First ${oneA} 0 R /Last ${oneB} 0 R /Count 2 /Dest [${pages[0]} 0 R /Fit] >>`,
+  );
+  pdf.set(oneA, `<< /Title (${title} one a) /Parent ${one} 0 R /Next ${oneB} 0 R /Dest (chapter two) >>`);
+  pdf.set(
+    oneB,
+    `<< /Title ${unicode(`${title} öne b`)} /Parent ${one} 0 R /Prev ${oneA} 0 R /First ${deep} 0 R /Last ${deep} 0 R /Count -1 /A << /S /GoTo /D [${pages[2]} 0 R /XYZ 0 200 null] >> /C [1 0 0] /F 2 >>`,
+  );
+  pdf.set(deep, `<< /Title (${title} deep) /Parent ${oneB} 0 R /Dest [${pages[3]} 0 R /FitH 300] >>`);
+  pdf.set(two, `<< /Title (${title} two) /Parent ${root} 0 R /Prev ${one} 0 R /A << /S /URI /URI (https://example.com/two) >> >>`);
+  return draft.build(
+    `/Outlines ${root} 0 R /PageMode /UseOutlines /Dests << /OldName [${pages[3]} 0 R /Fit] >> /Names << /Dests << /Names [(chapter one) [${pages[0]} 0 R /Fit] (chapter two) << /D [${pages[1]} 0 R /XYZ 10 300 1] >>] >> >> /PageLabels << /Nums [0 << /S /r >> 2 << /S /D /P (A-) /St 5 >>] >>`,
+    options,
+  );
+};
+
+/** The first two pages have no label, because the list starts at the third one. */
+const lateLabels = () => {
+  const draft = new Draft("labels");
+  for (let i = 0; i < 4; i++) draft.page();
+  return draft.build("/PageLabels << /Nums [2 << /S /A /P (Annex ) >>] >>");
+};
+
+/** Two layers; the second one is switched off and must stay invisible. */
+const layers = (title: string) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const [on, off] = [pdf.add(`<< /Type /OCG /Name (${title} shown) >>`), pdf.add(`<< /Type /OCG /Name (${title} hidden) >>`)];
+  const content = "/OC /Shown BDC 0 0.6 0 rg 150 200 60 60 re f EMC /OC /Hidden BDC 1 0 0 rg 60 200 60 60 re f EMC";
+  const resources = `/Resources << /Font << /F1 ${draft.font} 0 R >> /Properties << /Shown ${on} 0 R /Hidden ${off} 0 R >> >>`;
+  for (let i = 0; i < 2; i++) {
+    const page = draft.page({ content });
+    const object = pdf.objects[page]!;
+    object.body = object.body.replace(/\/Resources << \/Font << [^>]*>> >>/, resources);
+  }
+  return draft.build(
+    `/OCProperties << /OCGs [${on} 0 R ${off} 0 R] /D << /Name (default) /Order [${on} 0 R ${off} 0 R] /OFF [${off} 0 R] >> >>`,
+  );
+};
+
+/** Tags for screen readers. */
+const tagged = (title: string) => {
+  const draft = new Draft(title);
+  const { pdf } = draft;
+  const root = pdf.reserve();
+  const document = pdf.reserve();
+  const pages = Array.from({ length: 3 }, (_, i) =>
+    draft.page({
+      entries: `/StructParents ${i} /Tabs /S`,
+      content: `/P << /MCID 0 >> BDC BT /F1 12 Tf 25 200 Td (tagged text ${i + 1}) Tj ET EMC`,
+    }),
+  );
+  const elements = pages.map((page, i) =>
+    pdf.add(`<< /Type /StructElem /S /P /P ${document} 0 R /Pg ${page} 0 R /K 0 /ActualText (tagged text ${i + 1}) /ID (id${i}) >>`),
+  );
+  pdf.set(document, `<< /Type /StructElem /S /Document /P ${root} 0 R /K [${elements.map((e) => `${e} 0 R`).join(" ")}] >>`);
+  pdf.set(
+    root,
+    `<< /Type /StructTreeRoot /K ${document} 0 R /ParentTree << /Nums [${elements.map((e, i) => `${i} [${e} 0 R]`).join(" ")}] >> /ParentTreeNextKey 3 /IDTree << /Names [${elements.map((e, i) => `(id${i}) ${e} 0 R`).join(" ")}] >> >>`,
+  );
+  // This bookmark points to a tag and not to a page.
+  const [outlines, mark] = [pdf.reserve(), pdf.reserve()];
+  pdf.set(outlines, `<< /Type /Outlines /First ${mark} 0 R /Last ${mark} 0 R /Count 1 >>`);
+  pdf.set(mark, `<< /Title (${title} two) /Parent ${outlines} 0 R /SE ${elements[1]} 0 R >>`);
+  return draft.build(
+    `/Outlines ${outlines} 0 R /StructTreeRoot ${root} 0 R /MarkInfo << /Marked true >> /Lang (en-GB) /ViewerPreferences << /DisplayDocTitle true >>`,
+  );
+};
+
+const extras = () => {
+  const draft = new Draft("extras");
+  const { pdf } = draft;
+  const [one, two] = [pdf.reserve(), pdf.reserve()];
+  const note = pdf.reserve();
+  const popup = pdf.add(`<< /Type /Annot /Subtype /Popup /Rect [150 250 250 300] /Parent ${note} 0 R >>`);
+  const reply = pdf.add(`<< /Type /Annot /Subtype /Text /Rect [180 300 200 320] /Contents (reply) /IRT ${note} 0 R >>`);
+  pdf.set(note, `<< /Type /Annot /Subtype /Text /Rect [150 300 170 320] /Contents (first note) /Popup ${popup} 0 R /P ${one} 0 R >>`);
+  draft.page(
+    { annotations: [note, popup, reply].map((n) => `${n} 0 R`), entries: "/AA << /O << /S /JavaScript /JS (var a = 1;) >> >>" },
+    one,
+  );
+  draft.page({}, two);
+  const info = pdf.add("<< /Title (Extras) /Author (Example Author) /CreationDate (D:20260102030405Z) >>");
+  return draft.build(
+    `/OpenAction [${two} 0 R /Fit] /Names << /JavaScript << /Names [(start) << /S /JavaScript /JS (var b = 2;) >>] >> >> /AA << /WC << /S /JavaScript /JS (var c = 3;) >> >>`,
+    { trailer: `/Info ${info} 0 R` },
+  );
+};
+const xfa = (dynamic: boolean) => {
+  const draft = new Draft(dynamic ? "xfa dynamic" : "xfa static");
+  const page = draft.pdf.reserve();
+  const field = draft.pdf.add(
+    `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 100 140 118] /FT /Tx /T (name) /V (xfa value) /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look("xfa value")} 0 R >> >>`,
+  );
+  draft.page({ annotations: [`${field} 0 R`] }, page);
+  draft.page();
+  const packet = draft.pdf.stream("", `<xdp:xdp xmlns:xdp="http://ns.adobe.com/xdp/"><template/></xdp:xdp>`);
+  return draft.build(
+    `${dynamic ? "/NeedsRendering true" : ""} /AcroForm << /Fields [${field} 0 R] /XFA ${packet} 0 R /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`,
+  );
+};
+/** The same page stands twice in the page tree. */
+const samePageTwice = () => {
+  const draft = new Draft("twice");
+  const page = draft.page();
+  draft.page();
+  draft.pages.push(page);
+  return draft.build();
+};
+/** The second revision replaces page 2 and adds a page. */
+const revised = () => {
+  const draft = new Draft("revised");
+  for (let i = 0; i < 3; i++) draft.page();
+  const file = draft.build();
+  const size = draft.pdf.objects.length;
+  const [one, two, three] = draft.pages as [number, number, number];
+  const page = (box: string) =>
+    `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox ${box} /Resources << /Font << /F1 ${draft.font} 0 R >> >> /Contents ${three + 1} 0 R >>`;
+  return revise(
+    file,
+    draft.catalog,
+    new Map([
+      [draft.tree, `<< /Type /Pages /Count 4 /Kids [${one} 0 R ${two} 0 R ${three} 0 R ${size} 0 R] >>`],
+      [two, page("[0 0 222 333]")],
+      [size, page("[0 0 111 222]")],
+    ]),
+    size + 1,
+  );
+};
+const portfolio = () => {
+  const draft = new Draft("portfolio");
+  draft.page();
+  const file = draft.file("inside.txt", "inside the portfolio");
+  return draft.build(`/Collection << /Type /Collection /View /D >> /Names << /EmbeddedFiles << /Names [(inside.txt) ${file} 0 R] >> >>`);
+};
+
+/** Files that can be read without a password. Every function must pass all of them or refuse with a named error. */
+export const readable = (): Sample[] => [
+  { name: "plain", bytes: plain("plain", 5) },
+  { name: "plain-compressed", bytes: plain("compressed", 5, { compressed: true, version: "1.5" }) },
+  { name: "plain-hybrid", bytes: plain("hybrid", 5, { hybrid: true, version: "1.4" }) },
+  { name: "one-page", bytes: plain("single", 1, { version: "1.3" }) },
+  { name: "mixed-sizes", bytes: mixedSizes() },
+  { name: "rotated", bytes: rotated() },
+  { name: "page-boxes", bytes: boxes() },
+  { name: "inherited", bytes: inherited() },
+  { name: "form", bytes: form("form", "Ada") },
+  { name: "form-same-names", bytes: form("other form", "Grace", "Courier", { compressed: true }) },
+  { name: "form-odd", bytes: oddForm("odd form", "Ada") },
+  { name: "form-odd-again", bytes: oddForm("odd form again", "Grace") },
+  { name: "attachments", bytes: attachments("files") },
+  { name: "attachments-same-names", bytes: attachments("more files", { compressed: true }) },
+  { name: "portfolio", bytes: portfolio() },
+  { name: "signed", bytes: signed("signed") },
+  { name: "certified", bytes: signed("certified", true) },
+  { name: "bookmarks", bytes: bookmarks("book") },
+  { name: "bookmarks-same-names", bytes: bookmarks("second book", { compressed: true }) },
+  { name: "labels-start-late", bytes: lateLabels() },
+  { name: "layers", bytes: layers("layers") },
+  { name: "layers-more", bytes: layers("more layers") },
+  { name: "tagged", bytes: tagged("tagged") },
+  { name: "tagged-more", bytes: tagged("more tagged") },
+  { name: "notes-and-scripts", bytes: extras() },
+  { name: "xfa-static", bytes: xfa(false) },
+  { name: "same-page-twice", bytes: samePageTwice() },
+  { name: "revised", bytes: revised() },
+];
+export const large = (): Sample => ({ name: "pages-500", bytes: plain("large", 500) });
+
+export const PASSWORD = "secret";
+/** Protected files: `open` needs a password to read, `restricted` only to change. */
+export const protectedFiles = (): (Sample & { protection: "open" | "restricted"; pages: number })[] =>
+  [false, true].flatMap((compressed) =>
+    (["rc4-128", "aes-128", "aes-256"] as const).flatMap((method) =>
+      (["open", "restricted"] as const).map((protection) => ({
+        name: `${method}-${protection}${compressed ? "-compressed" : ""}`,
+        protection,
+        pages: 3,
+        bytes: attachments("protected", {
+          compressed,
+          version: method === "aes-256" ? "2.0" : "1.6",
+          encryption: { method, user: protection === "open" ? PASSWORD : "", owner: "owner" },
+        }),
+      })),
+    ),
+  );
+
+const edit = (file: Uint8Array, change: (text: string) => string) => latin1(change(Buffer.from(file).toString("latin1")));
+const loop = (kind: "tree" | "parent" | "length") => {
+  const draft = new Draft("loop");
+  draft.page();
+  const file = Buffer.from(draft.build()).toString("latin1");
+  if (kind === "tree") return latin1(file.replace(/\/Kids \[4 0 R\]/, "/Kids [2 0 R]"));
+  if (kind === "parent") return latin1(file.replace(/\/MediaBox \[0 0 300 400\]/, "/Parent 4 0 R").padEnd(file.length));
+  return latin1(file.replace(/\/Length \d+/, "/Length 5 0 R"));
+};
+const deep = () => {
+  const draft = new Draft("deep");
+  draft.page({ entries: `/Deep ${"[".repeat(100_000)}${"]".repeat(100_000)}` });
+  return draft.build();
+};
+
+/** Files that no function may change: each one ends with a named error and never with a result. */
+export const damaged = (): Sample[] => {
+  const file = plain("broken", 5);
+  const compressed = plain("broken", 5, { compressed: true });
+  const files = attachments("broken");
+  const cut = (source: Uint8Array, share: number) => source.slice(0, Math.floor(source.length * share));
+  return [
+    { name: "empty", bytes: new Uint8Array() },
+    { name: "text", bytes: latin1("This is not a PDF.\n") },
+    { name: "header-only", bytes: latin1("%PDF-1.7\n") },
+    { name: "cut-at-30", bytes: cut(file, 0.3) },
+    { name: "cut-at-60", bytes: cut(file, 0.6) },
+    { name: "cut-at-95", bytes: cut(file, 0.95) },
+    { name: "cut-compressed-70", bytes: cut(compressed, 0.7) },
+    { name: "cut-in-attachment", bytes: cut(files, 0.5) },
+    { name: "without-end", bytes: file.slice(0, file.length - 30) },
+    { name: "hole-in-the-middle", bytes: file.map((byte, i) => (i > 900 && i < 1500 ? 0 : byte)) },
+    { name: "missing-page", bytes: edit(file, (text) => text.replace(/\n6 0 obj/, "\n6 0 xxx")) },
+    { name: "no-catalog", bytes: edit(file, (text) => text.replace("/Type /Catalog", "/Type /Cutalog")) },
+    { name: "no-pages", bytes: edit(file, (text) => text.replace("/Kids [", "/Sids [")) },
+    { name: "root-points-nowhere", bytes: edit(file, (text) => text.replace("/Root 1 0 R", "/Root 9 9 R")) },
+    {
+      name: "bad-compressed-objects",
+      bytes: compressed.map((byte, i) => (i > compressed.length * 0.8 && i < compressed.length * 0.8 + 40 ? 255 : byte)),
+    },
+    { name: "page-tree-loop", bytes: loop("tree") },
+    { name: "length-loop", bytes: loop("length") },
+    { name: "deep-nesting", bytes: deep() },
+    { name: "xfa-dynamic", bytes: xfa(true) },
+  ];
+};

@@ -83,4 +83,31 @@ describe("consumer bundles", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe("1234567\n");
   });
+
+  describe("the PDF library", async () => {
+    const { exports } = (await Bun.file(join(repoRoot, "package.json")).json()) as { exports: Record<string, string> };
+    for (const entry of Object.keys(exports))
+      it(`${entry === "./pdf" ? "is part of" : "stays out of"} ${entry}`, async () => {
+        const importers: string[] = [];
+        const file = join(tempDir, `pdf-library${entry.replace(/\W/g, "-")}.ts`);
+        await writeFile(file, `export * from "${join("@k2b/stdlib", entry)}";`);
+        const result = await Bun.build({
+          entrypoints: [file],
+          target: "bun",
+          plugins: [
+            {
+              name: "pdf-library",
+              setup: (build) => {
+                build.onResolve({ filter: /^@cantoo\/pdf-lib/ }, ({ importer }) => {
+                  importers.push(importer);
+                  return undefined;
+                });
+              },
+            },
+          ],
+        });
+        expect(result.success).toBe(true);
+        expect(importers.length > 0).toBe(entry === "./pdf");
+      });
+  });
 });
