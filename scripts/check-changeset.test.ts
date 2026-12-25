@@ -296,6 +296,9 @@ test("every kind of path has one owner", () => {
     // nobody releases the tools site yet
     "apps/tools/src/site.ts": undefined,
     "apps/tools/package.json": undefined,
+    // nobody releases the photo editor yet
+    "packages/luma/src/render.ts": undefined,
+    "packages/luma/package.json": undefined,
     "skills/cloud-cli/SKILL.md": product,
     "skills/cloud-ui/SKILL.md": "any entry",
     "apps/cloud/docs/docs/en/operations/configuration.md": "any entry",
