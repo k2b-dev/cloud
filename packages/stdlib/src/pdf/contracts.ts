@@ -8,6 +8,8 @@ import type { Result, ServiceError } from "../result";
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
  *   is packed or protected in a way that the library does not know, for example with a certificate.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
+ * - `FORM_NOT_FIRST`: one file has form fields and is not the first one. It works when this file, `document`, comes first.
+ * - `SEVERAL_FORMS`: more than one file has form fields. Only one can. `document` is the second of them.
  * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
  * - `ABORTED`: the signal stopped the work.
  * - `UNAVAILABLE`: the optional package `@cantoo/pdf-lib` is not installed.
@@ -19,6 +21,8 @@ export type PdfErrorCode =
   | "UNSUPPORTED"
   | "TOO_LARGE"
   | "TOO_MANY_PAGES"
+  | "FORM_NOT_FIRST"
+  | "SEVERAL_FORMS"
   | "INVALID_INPUT"
   | "ABORTED"
   | "UNAVAILABLE";
@@ -44,15 +48,10 @@ export type PdfNotice = { document: number } & (
       code: "signature_invalidated";
       field: string;
     }
-  | /** Another file already has a field whose name is the same up to the first dot. Both values are kept under two names. */ {
-      code: "form_field_renamed";
-      field: string;
-      renamedTo: string;
-    }
   | /**
-   * The fields of this file may look different, and a viewer may show less of them. One file tells viewers to draw all
-   * fields anew and another one does not, but a PDF can only say one of both. The values are kept.
-   */ { code: "form_look_changed" }
+   * Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form.
+   * Only the first file keeps its form.
+   */ { code: "comment_look_changed" }
   | /** Files that belonged to something that is not in the result, for example to a tag of an appended file. */ {
       code: "attachments_removed";
       files: string[];
@@ -73,7 +72,7 @@ export type PdfNotice = { document: number } & (
     }
   | /**
    * This setting or action of the file, named as in the PDF standard, now also counts for the pages of the other files.
-   * Examples are `Lang`, `OutputIntents` and `ResetForm`.
+   * Examples are `Lang`, `OutputIntents` and `JavaScript`.
    */ { code: "document_entry_shared"; entry: string }
   | /** The first file claims a standard such as `PDF/A-3B`. Nobody checked whether the result still meets it. */ {
       code: "standard_unverified";

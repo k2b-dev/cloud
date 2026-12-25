@@ -22,6 +22,8 @@ const STATUS: Record<PdfErrorCode, PdfError["status"]> = {
   UNSUPPORTED: 422,
   TOO_LARGE: 413,
   TOO_MANY_PAGES: 413,
+  FORM_NOT_FIRST: 422,
+  SEVERAL_FORMS: 422,
   INVALID_INPUT: 400,
   ABORTED: 408,
   UNAVAILABLE: 503,
@@ -74,8 +76,8 @@ const inspect = (file: Uint8Array, options: PdfOptions = {}): Promise<PdfResult<
   run(options, (engine, limits) => engine.inspect(file, limits));
 
 /**
- * Puts files one after the other. The first one is the base: its title, settings and scripts stay. Pages, form fields,
- * attached files, bookmarks, layers and page numbers come from all files.
+ * Puts files one after the other. The first one is the base: its title, settings, scripts and form fields stay. Pages,
+ * attached files, bookmarks, layers and page numbers come from all files. No other file can have form fields.
  */
 const append = (files: readonly Uint8Array[], options: PdfOptions = {}): Promise<PdfResult<PdfFile>> =>
   run(options, async (engine, limits) => {

@@ -121,11 +121,11 @@ const inherited = () => {
 };
 
 /** Text, nested, checkbox, radio and choice fields. Page 2 has the second radio button and the second widget of "customer". */
-const form = (title: string, value: string, font = "Helvetica", options?: RawOptions) => {
+const form = (title: string, value: string) => {
   const draft = new Draft(title);
   const { pdf } = draft;
   const [one, two, three] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
-  const helv = pdf.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`);
+  const helv = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const widget = (page: number, y: number, look: number, entries: string) =>
     pdf.add(`<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 ${y} 140 ${y + 18}] /AP << /N ${look} 0 R >> ${entries} >>`);
   const look = draft.look(value, 120, 18, "Helv", helv);
@@ -172,7 +172,6 @@ const form = (title: string, value: string, font = "Helvetica", options?: RawOpt
   draft.page({ annotations: refs(only) }, three);
   return draft.build(
     `/AcroForm << /Fields [${refs(customer, address, agreed, choice, country).join(" ")}] /DR << /Font << /Helv ${helv} 0 R >> >> /DA (/Helv 0 Tf 0 g) /CO [${only} 0 R ${country} 0 R] >>`,
-    options,
   );
 };
 
@@ -571,8 +570,8 @@ export const ACTION_PLACES = [
   "next, in a list",
   "next of next",
 ] as const;
-/** Page 1 has an action that names something on page 2. Page 3 has the same parts. */
-export const withAction = (action: (target: Target) => string, place: (typeof ACTION_PLACES)[number]): Uint8Array => {
+/** Page 1 has an action that names something on page 2. Page 3 has the same parts. Without `form`, fields are plain comments. */
+export const withAction = (action: (target: Target) => string, place: (typeof ACTION_PLACES)[number], form = true): Uint8Array => {
   const draft = new Draft("action");
   const { pdf } = draft;
   const pages = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
@@ -591,7 +590,7 @@ export const withAction = (action: (target: Target) => string, place: (typeof AC
       bead,
       comment: annotation(`/Subtype /Square /NM (${mark} comment)`),
       media: annotation(`/Subtype /Movie /T (${mark} video)`),
-      field: annotation(`/Subtype /Widget /FT /Tx /T (${mark})`),
+      field: annotation(form ? `/Subtype /Widget /FT /Tx /T (${mark})` : "/Subtype /Square"),
       file: annotation(`/Subtype /FileAttachment /FS ${draft.file(`${mark}.txt`, mark)} 0 R`),
       tag: pdf.add(`<< /Type /StructElem /S /P /P ${root} 0 R /Pg ${at} 0 R /K 0 >>`),
       letter: pdf.add(`<< /Type /DPart /Parent ${letters} 0 R /Start ${at} 0 R >>`),
@@ -612,7 +611,9 @@ export const withAction = (action: (target: Target) => string, place: (typeof AC
   };
   const events = (where: typeof place, key: string) => (place === where ? `/AA << /${key} ${body} >>` : "");
   const link = `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${inLink[place] ? `/A ${inLink[place]}` : ""} ${events("events of a comment", "E")} >>`;
-  const field = pdf.add(`<< /Type /Annot /Subtype /Widget /FT /Tx /T (first) /Rect [0 0 9 9] ${events("events of a field", "F")} >>`);
+  const field = pdf.add(
+    `<< /Type /Annot ${form ? "/Subtype /Widget /FT /Tx /T (first)" : "/Subtype /Square"} /Rect [0 0 9 9] ${events("events of a field", "F")} >>`,
+  );
   draft.page({ annotations: [link, `${field} 0 R`], entries: events("events of the page", "O") }, pages[0]);
   for (const target of targets)
     draft.page({ annotations: [target.comment, target.media, target.field, target.file].map((number) => `${number} 0 R`) }, target.page);
@@ -621,64 +622,39 @@ export const withAction = (action: (target: Target) => string, place: (typeof AC
   pdf.set(outlines, `<< /Type /Outlines /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
   const mailing = pdf.add(`<< /Type /DPartRoot /DPartRootNode ${letters} 0 R >>`);
   return draft.build(
-    `/Outlines ${outlines} 0 R /StructTreeRoot ${root} 0 R /DPartRoot ${mailing} 0 R /Threads ${threads} 0 R /AcroForm << /Fields [${field} 0 R ${all("field")}] >> /Names << /Dests << /Names [${targets.map((target) => `(${target.mark}) [${target.page} 0 R /Fit]`).join(" ")}] >> >> ${place === "start of the document" ? `/OpenAction ${body}` : ""} ${events("events of the document", "WC")}`,
+    `/Outlines ${outlines} 0 R /StructTreeRoot ${root} 0 R /DPartRoot ${mailing} 0 R /Threads ${threads} 0 R ${form ? `/AcroForm << /Fields [${field} 0 R ${all("field")}] >>` : ""} /Names << /Dests << /Names [${targets.map((target) => `(${target.mark}) [${target.page} 0 R /Fit]`).join(" ")}] >> >> ${place === "start of the document" ? `/OpenAction ${body}` : ""} ${events("events of the document", "WC")}`,
     { version: "2.0" },
   );
 };
 
-/** One field on a page. `listed` says whether the form knows it, `above` puts it below a level with that name. */
-const oneField = (title: string, field: string, value: string, { above = "", listed = true } = {}) => {
-  const draft = new Draft(title);
-  const { pdf } = draft;
-  const [page, place, level] = [pdf.reserve(), pdf.reserve(), pdf.reserve()];
-  pdf.set(level, above ? `<< /T (${above}) /Kids [${place} 0 R] >>` : "<< >>");
-  // Buttons name fields by text.
-  const buttons = [
-    `/S /ResetForm /Fields [(${above ? `${above}.` : ""}${field})]`,
-    `/S /Hide /T (${above ? `${above}.` : ""}${field}) /H true`,
-  ].map((action) => pdf.add(`<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 300 140 315] /A << ${action} >> >>`));
-  pdf.set(
-    place,
-    `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 100 140 118] /FT /Tx /T (${field}) /V (${value}) ${above && `/Parent ${level} 0 R`} /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look(value)} 0 R >> >>`,
+/** A field that the page shows and no form lists. */
+const unlisted = () => {
+  const draft = new Draft("unlisted");
+  const field = draft.pdf.add(
+    `<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 100 140 118] /FT /Tx /T (customer) /V (Unlisted) /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look("Unlisted")} 0 R >> >>`,
   );
-  draft.page({ annotations: [place, ...buttons].map((number) => `${number} 0 R`) }, page);
-  draft.page();
-  const form = `/AcroForm << /Fields [${above ? level : place} 0 R] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`;
-  return draft.build(listed ? form : "");
+  draft.page({ annotations: [`${field} 0 R`] });
+  return draft.build();
 };
-/** Small forms that differ in what a form says for all its fields. Every pair of them is appended in both orders. */
-export const formDefaults = (): Sample[] => {
-  type Options = { form?: string; field?: string; font?: string; key?: string; look?: boolean; listed?: boolean; note?: string };
-  const one = (title: string, { form = "", field = "", font = "Helvetica", key = "", look = true, listed = true, note }: Options) => {
+/** Text comments with a font of the form, with and without a stored look, and a form with another font of that name. */
+export const comments = (): (Sample & { open?: boolean; form?: boolean })[] => {
+  const one = (title: string, kind: string, { font = "", look = false } = {}) => {
     const draft = new Draft(title);
-    const { pdf } = draft;
-    const own = pdf.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`);
-    const kind = note ? `/Subtype /${note} /Contents (${title})` : `/Subtype /Widget /FT /Tx /T (${title}) /V (${title})`;
-    const text = pdf.add(
-      `<< /Type /Annot ${kind} /F 4 /Rect [20 100 240 118] ${field} ${look && !note ? `/AP << /N ${draft.look(title, 220, 18, "Helv", own)} 0 R >>` : ""} >>`,
+    const own = font && draft.pdf.add(`<< /Type /Font /Subtype /Type1 /BaseFont /${font} /Encoding /WinAnsiEncoding >>`);
+    const note = draft.pdf.add(
+      `<< /Type /Annot ${kind} /F 4 /Rect [20 100 240 118] /DA (/Helv 10 Tf 0 g) ${look ? `/AP << /N ${draft.look(title, 220)} 0 R >>` : ""} >>`,
     );
-    draft.page({ annotations: [`${text} 0 R`] });
-    const fonts = key && `/DR << /Font << /${key} ${own} 0 R >> >>`;
-    return { name: title, bytes: draft.build(listed ? `/AcroForm << /Fields [${note ? "" : `${text} 0 R`}] ${fonts} ${form} >>` : "") };
+    draft.page({ annotations: [`${note} 0 R`] });
+    const fields = kind.includes("/Widget") ? `${note} 0 R` : "";
+    return { name: title, bytes: draft.build(font && `/AcroForm << /Fields [${fields}] /DR << /Font << /Helv ${own} 0 R >> >> >>`) };
   };
-  const style = "/DA (/Arial#2CBold 10 Tf 0 g)";
-  const plain = "/DA (/Helv 10 Tf 0 g)";
+  const text = "/Subtype /FreeText /Contents (a comment)";
   return [
-    one("own values", { field: `${style} /Q 1`, key: "Arial#2CBold" }),
-    one("values of the form", { form: `${style} /Q 2`, key: "Arial#2CBold", font: "Courier" }),
-    one("no values", { key: "Arial#2CBold", font: "Times-Roman" }),
-    one("number for a letter", { field: "/DA (/Arial#2cBol#64 10 Tf 0 g)", key: "Arial,Bold", font: "Times-Bold" }),
-    one("font that is missing", { field: style }),
-    one("drawn anew", { field: style, key: "Arial#2CBold", font: "Courier-Bold", form: "/NeedAppearances true" }),
-    one("drawn anew without a look", { form: `${style} /Q 2 /NeedAppearances true`, key: "Arial#2CBold", look: false }),
-    one("not listed", { listed: false }),
-    one("not listed, with a font", { field: style, listed: false }),
-    // Comments without a stored look take their font from the form as well. Poppler finds it only by a plain name.
-    one("plain name", { field: plain, key: "Helv", font: "Courier" }),
-    one("note", { note: "FreeText", field: plain, key: "Helv", font: "Times-Roman" }),
-    one("note with a font that is missing", { note: "FreeText", field: plain }),
-    one("note without a form", { note: "FreeText", field: plain, listed: false }),
-    one("mark for blackening", { note: "Redact", field: plain, key: "Helv", font: "Times-Bold" }),
+    { ...one("form", "/Subtype /Widget /FT /Tx /T (field) /V (value)", { font: "Courier", look: true }), form: true },
+    { ...one("comment", text, { font: "Times-Roman" }), form: true, open: true },
+    { ...one("comment without a form", text), open: true },
+    { ...one("comment with a look", text, { font: "Times-Roman", look: true }), form: true },
+    { ...one("mark for blackening", "/Subtype /Redact /OverlayText (gone)", { font: "Times-Bold" }), form: true, open: true },
   ];
 };
 /** A damaged form: the field on page 2 names the font of all pages as the level above it. */
@@ -692,20 +668,6 @@ const fontAbove = () => {
   draft.page({ annotations: [`${field} 0 R`] });
   draft.page();
   return draft.build(`/AcroForm << /Fields [${field} 0 R] /DR << /Font << /F1 ${draft.font} 0 R >> >> >>`);
-};
-/** Fields for signatures that nobody has signed yet. Each says which fields a signature locks. */
-export const locks = (title: string, rules = ["/Action /Include /Fields [(amount)]", "/Action /All"]) => {
-  const draft = new Draft(title);
-  const field = (name: string, top: number, entries: string) =>
-    draft.pdf.add(
-      `<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 ${top} 140 ${top + 18}] /T (${name}) /AP << /N ${draft.look(name)} 0 R >> ${entries} >>`,
-    );
-  const fields = [
-    field("amount", 100, `/FT /Tx /V (${title}) /DA (/Helv 10 Tf 0 g)`),
-    ...rules.map((rule, index) => field(`Sign${index + 1}`, 130 + index * 30, `/FT /Sig /Lock << /Type /SigFieldLock ${rule} >>`)),
-  ].map((number) => `${number} 0 R`);
-  draft.page({ annotations: fields });
-  return draft.build(`/AcroForm << /Fields [${fields.join(" ")}] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>`);
 };
 /** Links without the start of their address, which the catalog gives them. */
 const relativeLinks = () => {
@@ -735,21 +697,29 @@ const fileLinks = (title: string, content: string) => {
   draft.page({ annotations: [`${pin} 0 R`] });
   return draft.build(`/Names << /EmbeddedFiles << /Names [(data.csv) ${table} 0 R] >> >>`);
 };
-/** One field name in the encodings that PDF knows. `write` gives the text as it stands in the file. */
-const encodedNames = (title: string, value: string, write: (text: string) => string) => {
+/** The encodings that PDF knows. Each gives a text as it stands in the file. */
+const ENCODINGS: Record<string, (text: string) => string> = {
+  utf8: (text) => `<EFBBBF${hex(Buffer.from(text))}>`,
+  utf16: unicode,
+  "with-language": (text) => unicode(`\u001bdeDE\u001b${text}`),
+};
+/** Names of a place and an attached file in each encoding, and of a field if there is a form. */
+export const encodedNames = (form: boolean): Sample[] =>
+  Object.entries(ENCODINGS).map(([title, write]) => ({ name: `names-${title}`, bytes: namesIn(title, write, form) }));
+const namesIn = (title: string, write: (text: string) => string, form: boolean) => {
   const draft = new Draft(title);
   const { pdf } = draft;
   const page = pdf.reserve();
   const field = pdf.add(
-    `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 100 140 118] /FT /Tx /T ${write("Größe")} /V (${value}) /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look(value)} 0 R >> >>`,
+    `<< /Type /Annot /Subtype /Widget /F 4 /P ${page} 0 R /Rect [20 100 140 118] /FT /Tx /T ${write("Größe")} /V (value) /DA (/Helv 10 Tf 0 g) /AP << /N ${draft.look("value")} 0 R >> >>`,
   );
-  draft.page({ annotations: [`${field} 0 R`] }, page);
+  draft.page({ annotations: form ? [`${field} 0 R`] : [] }, page);
   const file = draft.file("Übersicht.txt", `overview of ${title}`, { key: write("Übersicht.txt") });
   const [root, item] = [pdf.reserve(), pdf.reserve()];
   pdf.set(root, `<< /Type /Outlines /First ${item} 0 R /Last ${item} 0 R /Count 1 >>`);
   pdf.set(item, `<< /Title ${write("Maße")} /Parent ${root} 0 R /Dest ${write("Größe")} >>`);
   return draft.build(
-    `/Outlines ${root} 0 R /AcroForm << /Fields [${field} 0 R] /DR << /Font << /Helv ${draft.font} 0 R >> >> >> /Names << /EmbeddedFiles << /Names [${write("Übersicht.txt")} ${file} 0 R] >> /Dests << /Names [${write("Größe")} [${page} 0 R /Fit]] >> >>`,
+    `/Outlines ${root} 0 R ${form ? `/AcroForm << /Fields [${field} 0 R] /DR << /Font << /Helv ${draft.font} 0 R >> >> >>` : ""} /Names << /EmbeddedFiles << /Names [${write("Übersicht.txt")} ${file} 0 R] >> /Dests << /Names [${write("Größe")} [${page} 0 R /Fit]] >> >>`,
   );
 };
 
@@ -822,9 +792,10 @@ const sharedList = () => {
 
 /**
  * Everything else that a document keeps beside its pages, with something of each page in it. `tangled`: every object
- * refers to all of these parts in an entry that no standard knows, as a signature refers to the catalog.
+ * refers to all of these parts in an entry that no standard knows, as a signature refers to the catalog. Only the first
+ * file of a call can have the fields, so there is also a file without them.
  */
-const marked = (tangled = false) => {
+const marked = ({ tangled = false, fields = true } = {}) => {
   const draft = new Draft(tangled ? "tangled" : "marked");
   const { pdf } = draft;
   const numbers = [1, 2, 3];
@@ -879,10 +850,10 @@ const marked = (tangled = false) => {
     const annotations = [
       `<< /Type /Annot /Subtype /Stamp /F 4 /Rect [20 300 140 318] /Contents (${mark} comment) /AF [${file("comment")} 0 R] /AP << /N ${look} 0 R >> >>`,
       `<< /Type /Annot /Subtype /RichMedia /F 4 /Rect [20 270 140 288] /RichMediaContent << /Assets << /Names [(${mark}) ${media} 0 R] >> >> /AP << /N ${look} 0 R >> >>`,
-      // Fields that stand directly in the list of the page.
       `<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 240 140 258] /FT /Tx /T (${mark} field) /V (${mark} value) /DA (/F1 10 Tf 0 g) /AP << /N ${look} 0 R >> >>`,
       `<< /Type /Annot /Subtype /Widget /F 132 /Rect [20 210 140 228] /FT /Sig /T (${mark} signature) /V << /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /ByteRange [0 1 2 3] /Contents <3082> /Name (${mark} signer) >> /AP << /N ${look} 0 R >> >>`,
-    ];
+      // The last two are fields that stand directly in the list of the page.
+    ].slice(0, fields ? 4 : 2);
     draft.page(
       {
         annotations,
@@ -1062,9 +1033,7 @@ export const readable = (): Sample[] => [
   { name: "page-boxes", bytes: boxes() },
   { name: "inherited", bytes: inherited() },
   { name: "form", bytes: form("form", "Ada") },
-  { name: "form-same-names", bytes: form("other form", "Grace", "Courier", { compressed: true }) },
   { name: "form-odd", bytes: oddForm("odd form", "Ada") },
-  { name: "form-odd-again", bytes: oddForm("odd form again", "Grace") },
   { name: "attachments", bytes: attachments("files") },
   { name: "attachments-same-names", bytes: attachments("more files", { compressed: true }) },
   { name: "portfolio", bytes: portfolio() },
@@ -1074,20 +1043,17 @@ export const readable = (): Sample[] => [
   { name: "signed", bytes: signed("signed") },
   { name: "certified", bytes: signed("certified", { certified: true }) },
   { name: "signed-unlisted", bytes: signed("signed unlisted", { listed: false }) },
-  { name: "signature-locks", bytes: locks("signature locks") },
-  { name: "field-with-dot", bytes: oneField("dot", "address.city", "Flat") },
-  { name: "field-with-level", bytes: oneField("level", "city", "Nested", { above: "address" }) },
-  { name: "field-unlisted", bytes: oneField("unlisted", "customer", "Unlisted", { listed: false }) },
+  { name: "field-unlisted", bytes: unlisted() },
   { name: "field-below-font", bytes: fontAbove() },
   { name: "file-links", bytes: fileLinks("file links", "one;1") },
   { name: "file-links-same-names", bytes: fileLinks("more file links", "two;1") },
   { name: "relative-links", bytes: relativeLinks() },
-  { name: "names-utf8", bytes: encodedNames("utf8", "eins", (text) => `<EFBBBF${hex(Buffer.from(text))}>`) },
-  { name: "names-utf16", bytes: encodedNames("utf16", "zwei", unicode) },
-  { name: "names-with-language", bytes: encodedNames("language", "drei", (text) => unicode(`\u001bdeDE\u001b${text}`)) },
+  ...encodedNames(true),
   { name: "shared-list", bytes: sharedList() },
   { name: "marked", bytes: marked() },
-  { name: "tangled", bytes: marked(true) },
+  { name: "marked-without-fields", bytes: marked({ fields: false }) },
+  { name: "tangled", bytes: marked({ tangled: true }) },
+  { name: "tangled-without-fields", bytes: marked({ tangled: true, fields: false }) },
   { name: "bookmarks", bytes: bookmarks("book") },
   { name: "bookmarks-same-names", bytes: bookmarks("second book", { compressed: true }) },
   { name: "labels-start-late", bytes: lateLabels() },
@@ -1227,7 +1193,7 @@ export const damaged = (): Sample[] => {
     { name: "no-number-of-pages", bytes: edit(file, (text) => text.replace("/Count 5", "/Cou9t 5")) },
     { name: "page-box-with-a-word", bytes: edit(file, (text) => text.replace("/MediaBox [0 0 300", "/MediaBox [0 0 30/")) },
     { name: "page-box-with-five-numbers", bytes: edit(file, (text) => text.replace("/MediaBox [0 0 300", "/MediaBox [0 0 3 0")) },
-    { name: "box of a field", bytes: edit(form("broken", "Ada"), (text) => text.replaceAll("/BBox [0 0", "/BBox [0 /")) },
+    { name: "box of a comment", bytes: edit(attachments("broken"), (text) => text.replaceAll("/BBox [0 0", "/BBox [0 /")) },
     { name: "level without a parent", bytes: edit(inherited(), (text) => text.replaceAll("/Parent", "/Pare8t")) },
     { name: "label without a key", bytes: edit(lateLabels(), (text) => text.replace("/Nums [2 <<", "/Nums [2/<<")) },
     { name: "label without a list", bytes: edit(lateLabels(), (text) => text.replace("/Nums", "/Nuns")) },

@@ -17,7 +17,9 @@ type PdfResult<T> = Result<T, PdfError>;
 type PdfError = ServiceError<PdfErrorCode> & { document?: number };
 ```
 
-Every page of the files stays in the result. Page numbers start at 1. A list names no
+A PDF with form fields can only be the first file of `append`. `FORM_NOT_FIRST`: one file
+has fields, so put that file, `document`, first. `SEVERAL_FORMS`: more than one has fields,
+and only one can. Every page of the files stays in the result. Page numbers start at 1. A list names no
 page twice. `reorderPages` names every page. `rotatePages` turns clockwise from the
 current position. `document` in errors and notices counts the files from 0.
 
@@ -43,29 +45,30 @@ not read bookmarks, layers and what the pages draw, so a damaged file can pass h
 ## Show what was lost
 
 Always handle `notices`. Write the texts in the application. Codes of `PdfNotice`:
-`signature_invalidated`, `form_field_renamed`, `form_look_changed`, `attachments_removed`,
+`signature_invalidated`, `comment_look_changed`, `attachments_removed`,
 `xfa_removed`, `bookmarks_removed`, `links_removed`, `destinations_removed`, `tags_removed`,
 `reading_order_unchanged`, `metadata_removed`, `document_entry_removed`,
 `document_entry_shared`, `standard_unverified` and `multiple_invoices`.
 
-With `form_look_changed` a viewer may show less of the fields of that file, so ask the person
-to look at the result. The values are kept.
+With `comment_look_changed` text comments of that file may get another font, so ask the
+person to look at the result.
 
-The first file of `append` keeps its title, settings, scripts and tags. Fields, attached
+The first file of `append` keeps its title, settings, scripts, tags and form. Attached
 files, bookmarks, links, layers and page labels come from all files.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
-`OutputIntents`, `ResetForm`, `SigFieldLock` or `JavaScript`, that now also counts for the pages
-and fields of the other files.
+`OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is an article or a tag of an appended file. A button that names a field which its
-own file does not have goes as well, so that it does not act on another file. A page that
+usual reason is an article or a tag of an appended file. An action of an
+appended file that resets, sends, fills or hides fields goes as well, because only the first
+file has fields. A page that
 another program took out before, but left in the file, is not in the result.
 
 ## Errors and limits
 
 Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPORTED`,
-`TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
+`TOO_LARGE`, `TOO_MANY_PAGES`, `FORM_NOT_FIRST`, `SEVERAL_FORMS`,
+`INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
 peer). There is no partial result.
 
 | Limit | Default |
