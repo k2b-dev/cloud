@@ -292,8 +292,27 @@ test("a color goes from one field into the others, and an unreadable one says so
   });
 }, 60_000);
 
+/**
+ * Takes what the page copies, so a test can read it in every browser. WebKit knows no clipboard permission, so the
+ * real clipboard cannot be read there.
+ */
+const recordClipboard = (page: Page) =>
+  page.addInitScript(() => {
+    let text = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          text = value;
+        },
+        readText: async () => text,
+      },
+    });
+  });
+
 test("what the copy buttons of the color page give is one color the browser reads", async () => {
-  await visit({ permissions: ["clipboard-read", "clipboard-write"] }, async (page) => {
+  await visit({}, async (page) => {
+    await recordClipboard(page);
     await open(page, "/en/color/");
     const field = (name: string) => page.getByLabel(name);
     const copyButton = (name: string) => page.locator(".k2-field", { has: field(name) }).getByRole("button", { name: "Copy" });
@@ -301,6 +320,7 @@ test("what the copy buttons of the color page give is one color the browser read
     const copied = async (name: string) => {
       await copyButton(name).click();
       const text = await page.evaluate(() => navigator.clipboard.readText());
+      await settled(page);
       const rgb = await page.evaluate((color) => {
         if (!CSS.supports("color", color)) return null;
         const probe = document.body.appendChild(document.createElement("i"));
@@ -363,64 +383,63 @@ test("between the strength of a password and its chips stands the room between t
 test("a key pair is copied with its own buttons, the tabs underline their icon, and no word promises more", async () => {
   for (const width of [390, 1440])
     for (const locale of locales)
-      await visit(
-        { viewport: { width, height: 900 }, hasTouch: width === 390, permissions: ["clipboard-read", "clipboard-write"] },
-        async (page) => {
-          await open(page, `/${locale}/encryption/`);
-          const words = encryptionMessages.resolve([locale]).t;
-          await page.getByRole("button", { name: words.tabAsymmetric }).click();
-          // the underline is as wide as its tab, so the tab has to start where its icon starts
-          const icons = await page.locator(".k2-tabs > .k2-tab").evaluateAll((tabs) =>
-            tabs.map((tab) => {
-              const icon = tab.querySelector(".ti")!;
-              const box = icon.getBoundingClientRect();
-              return {
-                offset: box.left - tab.getBoundingClientRect().left,
-                width: box.width,
-                glyph: getComputedStyle(icon, "::before").content,
-              };
-            }),
-          );
-          expect(icons).toHaveLength(2);
-          for (const icon of icons) {
-            expect(icon.glyph).not.toBe("none");
-            expect(icon.width).toBeGreaterThan(0);
-            expect(Math.abs(icon.offset)).toBeLessThanOrEqual(0.5);
-          }
-          const copyPublic = page.getByRole("button", { name: words.copyPublicKey });
-          const copyPrivate = page.getByRole("button", { name: words.copyPrivateKey });
-          expect(await copyPrivate.isDisabled()).toBe(true);
-          expect(await page.getByText(words.pressForResult).count()).toBe(1);
-          expect(await page.locator('[data-k2-part="Pane"]').innerText()).not.toMatch(/\bsign|signatur|signier/i);
-          await page.getByRole("button", { name: words.generateKeys }).click();
-          const value = (label: string) => page.getByRole("textbox", { name: label }).inputValue();
-          await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((area) => area.value.startsWith("S01:")));
-          for (const [button, label] of [
-            [copyPublic, words.publicKeyLabel],
-            [copyPrivate, words.privateKeyLabel],
-          ] as const) {
-            await button.click();
-            expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await value(label));
-            await page
-              .getByText(toolMessages.resolve([locale]).t.copied)
-              .last()
-              .waitFor();
-          }
-          const secret = await value(words.privateKeyLabel);
-          const shown = await page.evaluate(() =>
-            [...document.querySelectorAll("*")].flatMap((element) => [...element.attributes].map((attribute) => attribute.value)).join(" "),
-          );
-          expect(shown.includes(secret) || page.url().includes(secret)).toBe(false);
-          // the copied keys open what they closed
-          await page.getByRole("textbox", { name: words.payloadLabel }).fill("made up message");
-          await page.getByRole("button", { name: words.encrypt, exact: true }).click();
-          const result = page.locator('[data-k2-part="Facts"] .k2-fact-value');
-          await result.waitFor();
-          await page.getByRole("textbox", { name: words.payloadLabel }).fill((await result.innerText()).trim());
-          await page.getByRole("button", { name: words.decrypt, exact: true }).click();
-          await page.getByText("made up message").last().waitFor();
-        },
-      );
+      await visit({ viewport: { width, height: 900 }, hasTouch: width === 390 }, async (page) => {
+        await recordClipboard(page);
+        await open(page, `/${locale}/encryption/`);
+        const words = encryptionMessages.resolve([locale]).t;
+        await page.getByRole("button", { name: words.tabAsymmetric }).click();
+        // the underline is as wide as its tab, so the tab has to start where its icon starts
+        await settled(page);
+        const icons = await page.locator(".k2-tabs > .k2-tab").evaluateAll((tabs) =>
+          tabs.map((tab) => {
+            const icon = tab.querySelector(".ti")!;
+            const box = icon.getBoundingClientRect();
+            return {
+              offset: box.left - tab.getBoundingClientRect().left,
+              width: box.width,
+              glyph: getComputedStyle(icon, "::before").content,
+            };
+          }),
+        );
+        expect(icons).toHaveLength(2);
+        for (const icon of icons) {
+          expect(icon.glyph).not.toBe("none");
+          expect(icon.width).toBeGreaterThan(0);
+          expect(Math.abs(icon.offset)).toBeLessThanOrEqual(0.5);
+        }
+        const copyPublic = page.getByRole("button", { name: words.copyPublicKey });
+        const copyPrivate = page.getByRole("button", { name: words.copyPrivateKey });
+        expect(await copyPrivate.isDisabled()).toBe(true);
+        expect(await page.getByText(words.pressForResult).count()).toBe(1);
+        expect(await page.locator('[data-k2-part="Pane"]').innerText()).not.toMatch(/\bsign|signatur|signier/i);
+        await page.getByRole("button", { name: words.generateKeys }).click();
+        const value = (label: string) => page.getByRole("textbox", { name: label }).inputValue();
+        await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((area) => area.value.startsWith("S01:")));
+        for (const [button, label] of [
+          [copyPublic, words.publicKeyLabel],
+          [copyPrivate, words.privateKeyLabel],
+        ] as const) {
+          await button.click();
+          expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await value(label));
+          await page
+            .getByText(toolMessages.resolve([locale]).t.copied)
+            .last()
+            .waitFor();
+        }
+        const secret = await value(words.privateKeyLabel);
+        const shown = await page.evaluate(() =>
+          [...document.querySelectorAll("*")].flatMap((element) => [...element.attributes].map((attribute) => attribute.value)).join(" "),
+        );
+        expect(shown.includes(secret) || page.url().includes(secret)).toBe(false);
+        // the copied keys open what they closed
+        await page.getByRole("textbox", { name: words.payloadLabel }).fill("made up message");
+        await page.getByRole("button", { name: words.encrypt, exact: true }).click();
+        const result = page.locator('[data-k2-part="Facts"] .k2-fact-value');
+        await result.waitFor();
+        await page.getByRole("textbox", { name: words.payloadLabel }).fill((await result.innerText()).trim());
+        await page.getByRole("button", { name: words.decrypt, exact: true }).click();
+        await page.getByText("made up message").last().waitFor();
+      });
 }, 120_000);
 
 test("an email link keeps @ and commas plain and opens as Markdown and as HTML", async () => {
