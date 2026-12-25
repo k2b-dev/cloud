@@ -62,9 +62,11 @@ See [Logging](/en/docs/platform/logging) for application APIs.
 
 A log entry, a trace, and a failed job name the SQLSTATE of a database error with
 the table, column, and constraint, when PostgreSQL supplies them. They never show
-the values of the row. To see which row it was, use the IDs in the same entry. For a code such as `22P02` the entry
-holds the name of the condition, because the message of PostgreSQL would quote the
-value. See [Log an error](/en/docs/platform/logging#log-an-error) for all fields.
+the values of the row. To find the row, use the IDs in the same entry.
+
+For a code such as `22P02`, the entry holds the name of the condition, because
+the message of PostgreSQL would quote the value. See
+[Log an error](/en/docs/platform/logging#log-an-error) for all fields.
 
 PostgreSQL writes a log of its own, which can hold the whole statement and the
 refused row. Cloud does not change it. Decide with `log_min_error_statement` and

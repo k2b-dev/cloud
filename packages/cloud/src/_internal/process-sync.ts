@@ -133,7 +133,8 @@ export const waitForNats = async <T>(
 /**
  * The process Sync around a fresh Sync instance: its workers follow maintenance quiesce
  * (`services/runtime-quiesce.ts`) over the stream byte limits (`sync-budget.ts`), and a failed
- * handler leaves no database values behind (`services/sync-failures.ts`), without the application opting in. Integration tests build their process Sync with it, so they cannot drift.
+ * handler leaves no database values behind (`services/sync-failures.ts`), without the application
+ * opting in. Integration tests build their process Sync with it, so they cannot drift.
  */
 export const wrapProcessSync = (
   sync: Sync,
