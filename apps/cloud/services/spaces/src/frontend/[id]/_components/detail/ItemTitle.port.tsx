@@ -90,8 +90,8 @@ export default function ItemTitle(props: {
     }),
   );
 
-  /** The change that waits while the focus is in the notice. Going on to anything but the title saves it. */
-  let left: Save | undefined;
+  /** The open change, while the focus is in the title or in its notice. Going on to anything else saves it. */
+  let open: Save | undefined;
   const inNotice = (target: EventTarget | null) => target instanceof Node && (place?.contains(target) ?? false);
 
   /** Ends the notice; a focus inside it goes back to the name. */
@@ -104,7 +104,7 @@ export default function ItemTitle(props: {
   const discard = () => {
     // A second press while the first one still saves changes nothing.
     if (saving.loading()) return;
-    left = undefined;
+    open = undefined;
     const writing = document.activeElement === field;
     forget();
     settle();
@@ -147,7 +147,7 @@ export default function ItemTitle(props: {
     !next ? t.titleEmpty : next.length > MAX_ITEM_TITLE_LENGTH ? t.titleTooLong({ max: MAX_ITEM_TITLE_LENGTH }) : undefined;
   /** Saves the words in the field, or says why they cannot be saved. */
   const commit = () => {
-    left = undefined;
+    open = undefined;
     if (!field) return;
     const next = written();
     if (next === replaced()) return discard();
@@ -163,12 +163,14 @@ export default function ItemTitle(props: {
     field.textContent = next;
     store({ itemId: props.itemId, base: replaced(), next });
   };
+  const track = () => {
+    open = { itemId: props.itemId, base: replaced(), next: written() };
+  };
   const leave = (event: FocusEvent) => {
-    // The window lost the focus, not the name.
-    if (!field || document.activeElement === field) return;
+    // The window lost the focus, not the name; or the item closed, which saved the change already.
+    if (closed || !field || document.activeElement === field) return;
     field.scrollLeft = 0;
-    if (!inNotice(event.relatedTarget)) return commit();
-    left = { itemId: props.itemId, base: replaced(), next: written() };
+    if (!inNotice(event.relatedTarget)) commit();
   };
   const retry = () => {
     if (saving.loading()) return;
@@ -176,10 +178,10 @@ export default function ItemTitle(props: {
     if (document.activeElement === field) heading?.focus({ preventScroll: true });
     else commit();
   };
-  /** The item closes or gives way to another one while the focus is still in the notice. */
+  /** The item closes or gives way to another one, such as with the browser's way back, before the focus left. */
   const flush = () => {
-    const intent = left;
-    left = undefined;
+    const intent = open;
+    open = undefined;
     if (!intent) return;
     if (!intent.next || intent.next === intent.base) forget(intent.itemId);
     else if (!refused(intent.next)) store(intent);
@@ -238,15 +240,17 @@ export default function ItemTitle(props: {
             enterkeyhint="done"
             textContent={untrack(text)}
             onFocus={() => {
-              left = undefined;
               // Also when the window gets the focus back: words already written keep the name they started from.
-              if (props.drafts.has(key(props.itemId))) return;
-              setBase(shown());
-              write();
+              if (!props.drafts.has(key(props.itemId))) {
+                setBase(shown());
+                write();
+              }
+              track();
             }}
             onInput={(event) => {
               props.drafts.set(key(props.itemId), event.currentTarget.textContent ?? "");
               props.drafts.set(baseKey(props.itemId), base());
+              track();
             }}
             onBlur={leave}
           />
@@ -262,12 +266,11 @@ export default function ItemTitle(props: {
             onMouseDown={(event) => {
               // A press on a button leaves the focus where the change is. Safari would give it to nothing at all, which
               // looks like leaving the title.
-              const changing = left || document.activeElement === field;
-              if (changing && event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+              if (open && event.target instanceof Element && event.target.closest("button")) event.preventDefault();
             }}
             onFocusOut={(event) => {
               const stays = inNotice(document.activeElement) || inNotice(event.relatedTarget) || event.relatedTarget === field;
-              if (left && !stays) commit();
+              if (open && !stays) commit();
             }}
           >
             <Notice

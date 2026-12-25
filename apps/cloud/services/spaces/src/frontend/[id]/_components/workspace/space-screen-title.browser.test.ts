@@ -431,7 +431,11 @@ test("a new title that arrives while the person types is not replaced unseen, al
 const HISTORY = `${PANE} .it-sec[aria-label="History"] h3`;
 /** Closes the item and opens it from the list, so that the browser's way back closes it. */
 const reopen = async (tab: Page) => {
-  await tab.getByRole("link", { name: "Close item details" }).click();
+  // On the phone the item is a page of its own, with one way back.
+  await (tab.viewportSize()!.width < 600
+    ? tab.locator(`${PANE} a`).first()
+    : tab.getByRole("link", { name: "Close item details" })
+  ).click();
   await tab.locator(PANE).waitFor({ state: "detached" });
   await tab.getByRole("link", { name: /^Count stock on shelf B/ }).click();
   await title(tab).waitFor();
@@ -588,6 +592,24 @@ for (const [where, go] of [
       await Promise.all([tab.waitForResponse((answer) => answer.request().method() === "PATCH"), go(tab)]);
       expect(writes).toEqual([saved]);
       expect(detail.item.title).toBe(saved.title);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: the browser's way back from inside the title saves it, once`, async () => {
+    const { context, tab, writes, errors } = await openItem(view, "Item05");
+    try {
+      await reopen(tab);
+      await title(tab).click();
+      await tab.keyboard.press("ControlOrMeta+A");
+      await tab.keyboard.type("Count stock twice");
+      await Promise.all([tab.waitForResponse((answer) => answer.request().method() === "PATCH"), tab.evaluate(() => history.back())]);
+      await tab.locator(PANE).waitFor({ state: "detached" });
+      await settled(tab);
+      expect(writes).toEqual([{ title: "Count stock twice", expectedTitle: "Count stock on shelf B" }]);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
