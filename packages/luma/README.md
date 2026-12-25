@@ -105,8 +105,8 @@ opening and saving early.
 - The preview has at most about three million pixels (2048 × 1536). Only saving
   reads the full photo, and only for as long as it takes.
 - The preview of a small crop therefore has few pixels. When a crop keeps an
-  eighth of the width of a photo with 48 megapixels, its preview is about 270
-  pixels wide. It is never enlarged; the saved file has all pixels.
+  eighth of the width of a photo with 48 megapixels, its preview is 256 pixels
+  wide. It is never enlarged; the saved file has all pixels.
 - A file that was cut off and then closed with a correct end, or whose image data
   was overwritten in the middle, still looks complete from the outside. A JPEG
   like this opens with visible damage, as it does in any browser.
