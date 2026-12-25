@@ -32,6 +32,7 @@ const rows = (page: Page) => page.locator(".luma-layers .k2-row-title").allInner
 const row = (page: Page, name: string) => page.locator(".luma-layers").getByRole("button", { name, exact: true });
 /** A place of the picture on the page, from shares of the picture. */
 const on = async (page: Page, [x, y]: Place) => {
+  await settled(page);
   const box = (await page.locator(".luma-marks").boundingBox())!;
   return [box.x + x * box.width, box.y + y * box.height] as const;
 };
@@ -164,7 +165,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
         [30, 30, 60, 70],
       ],
     ];
-    expect(await page.getByText("No marks yet").isVisible()).toBe(true);
+    await page.getByText("No marks yet").waitFor();
     for (const [name, key, places, ink] of gestures) {
       await page.keyboard.press(key);
       expect([name, await page.getByRole("radio", { name, exact: true }).isChecked()]).toEqual([name, true]);
@@ -248,6 +249,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await drag(page, [0.3, 0.3], [0.5, 0.5]);
     await shows(page, [40, 40, 60, 60]);
     const corner = async (index: number) => {
+      await settled(page);
       const box = (await page.locator(".luma-mark-corner").nth(index).boundingBox())!;
       return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
     };
@@ -387,6 +389,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     expect(Math.abs(start[0]! + start[2]! - 100)).toBeLessThanOrEqual(1);
     expect(Math.abs(start[1]! + start[3]! - 100)).toBeLessThanOrEqual(1);
     for (let press = 0; press < 5; press++) await page.keyboard.press("ArrowRight");
+    await settled(page);
     const step = (5 * 8 * 100) / (await page.locator(".luma-marks").boundingBox())!.width;
     const moved = [start[0]! + step, start[1]!, start[2]! + step, start[3]!];
     await shows(page, moved, 1.1);
@@ -500,6 +503,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await drag(page, [0.3, 0.2], [0.7, 0.2]);
     await shows(page, [30, 18, 70, 63], 2);
     await click(page, [0.5, 0.2]);
+    await settled(page);
     const held = (await frame(page).boundingBox())!;
     const [left, top] = await on(page, [0.3, 0.2]);
     expect(Math.abs(held.x - left)).toBeLessThan(14);
@@ -508,8 +512,10 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("t");
     await click(page, [0.2, 0.75]);
     await page.keyboard.type("Way out");
+    await settled(page);
     const written = (await page.getByRole("textbox").boundingBox())!;
     await page.keyboard.press("Enter");
+    await settled(page);
     const wide = (await frame(page).boundingBox())!;
     expect(Math.abs(wide.x + 6 - written.x)).toBeLessThan(3);
     expect(wide.width).toBeGreaterThan(wide.height * 1.5);
@@ -523,11 +529,13 @@ describe(`marks in the photo editor (${browserName})`, () => {
   test("beside the picture a drag still moves the photo, and comparing shows it without marks", async () => {
     const { page, errors } = await open();
     await drag(page, [0.2, 0.7], [0.7, 0.3]);
+    await settled(page);
     const before = (await page.locator(".luma-marks").boundingBox())!;
     await page.mouse.move(before.x + before.width / 2, before.y - 20);
     await page.mouse.down();
     await page.mouse.move(before.x + before.width / 2 + 60, before.y - 20, { steps: 3 });
     await page.mouse.up();
+    await settled(page);
     expect(Math.round((await page.locator(".luma-marks").boundingBox())!.x - before.x)).toBe(60);
     expect(await rows(page)).toEqual(["Arrow"]);
     await page.keyboard.down("o");
@@ -547,8 +555,9 @@ describe(`marks in the photo editor (${browserName})`, () => {
   test("every row can be reached in a low place, before and after the caller refused a file", async () => {
     const { page, errors } = await open({ viewport: { width: 1000, height: 600 } });
     for (let mark = 0; mark < 10; mark++) await drag(page, [0.05 + mark * 0.09, 0.2], [0.1 + mark * 0.09, 0.8]);
-    const hiddenRows = () =>
-      page.evaluate(() =>
+    const hiddenRows = async () => {
+      await settled(page);
+      return page.evaluate(() =>
         [...document.querySelectorAll<HTMLElement>(".luma-layers .k2-row")].flatMap((row) => {
           row.scrollIntoView({ block: "nearest" });
           const { left, top, width, height } = row.getBoundingClientRect();
@@ -557,6 +566,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
             : [row.textContent];
         }),
       );
+    };
     expect((await rows(page)).length).toBe(10);
     expect(await hiddenRows()).toEqual([]);
     await page.evaluate(() => {

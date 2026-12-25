@@ -127,7 +127,7 @@ export const LayerList = () => {
           onClick={() => marking.raise(marking.selected()?.id ?? 0, -1)}
         />
       </Show>
-      <Button variant="ghost" onClick={marking.clear}>
+      <Button danger={false /* undo brings them back */} variant="ghost" onClick={marking.clear}>
         {t().removeAll}
       </Button>
     </div>
@@ -166,7 +166,13 @@ export const LayerList = () => {
                               label={mark().hidden ? t().show({ name: name() }) : t().hide({ name: name() })}
                               onClick={() => marking.toggleHidden(id)}
                             />
-                            <Button icon="trash" variant="ghost" label={t().remove({ name: name() })} onClick={() => removeRow(id)} />
+                            <Button
+                              danger={false /* undo brings it back */}
+                              icon="trash"
+                              variant="ghost"
+                              label={t().remove({ name: name() })}
+                              onClick={() => removeRow(id)}
+                            />
                           </>
                         }
                       />
