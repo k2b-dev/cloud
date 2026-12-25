@@ -60,8 +60,9 @@ const calendarDay = (timeZone: string) => {
     resetsAt: dates.zonedDateTimeToInstant(`${nextDay.toISOString().slice(0, 10)}T00:00`, timeZone, { disambiguation: "compatible" }),
   };
 };
-const mailboxTimeZone = async (): Promise<string> =>
-  dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone"))?.trim(), "Europe/Berlin");
+/** With `db`, a read that misses the settings cache stays on the caller's transaction. */
+const mailboxTimeZone = async (db?: SqlClient): Promise<string> =>
+  dates.normalizeTimeZone((await coreSettings.get<string>("app.timezone", db && { cacheMissDb: db }))?.trim(), "Europe/Berlin");
 
 /** Every counter writer takes this lock first, including settlement and admin settings. */
 const lockMailbox = async (tx: SqlClient, mailboxId: string, includeDeleted = false) => {
@@ -118,7 +119,7 @@ export const reserveAiDailyBudget = async (
   }
   return tryCatch(
     async () => {
-      const timeZone = await mailboxTimeZone();
+      const timeZone = await mailboxTimeZone(params.db);
       return inTransaction(params.db, async (tx): Promise<AiDailyAdmission> => {
         const mailbox = await lockMailbox(tx, params.mailboxId);
         const existing = await readReservation(tx, params);
