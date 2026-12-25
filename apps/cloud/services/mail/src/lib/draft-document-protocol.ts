@@ -1,4 +1,4 @@
-import type { SharedTextProviderMessage } from "@k2b/cloud/browser/shared-text";
+import { type SharedTextProviderMessage, SharedTextUpdateSourceSchema } from "@k2b/cloud/browser/shared-text";
 import { i18n } from "@k2b/stdlib";
 import { z } from "zod";
 import { ResourceShortIdSchema } from "../contracts";
@@ -18,7 +18,12 @@ export const mailDraftDocumentRequestSchema = z.discriminatedUnion("type", [
   }),
   z.strictObject({
     type: z.literal("syncPublish"),
-    payload: draftDocumentUpdateSchema.extend({ ...doc, payload: bytes(MAX_DRAFT_DOCUMENT_PAYLOAD), retry: z.literal(true).optional() }),
+    payload: draftDocumentUpdateSchema.extend({
+      ...doc,
+      payload: bytes(MAX_DRAFT_DOCUMENT_PAYLOAD),
+      retry: z.literal(true).optional(),
+      source: SharedTextUpdateSourceSchema.optional().catch(undefined),
+    }),
   }),
   z.strictObject({
     type: z.literal("awarenessPublish"),

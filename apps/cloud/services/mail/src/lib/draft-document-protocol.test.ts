@@ -82,6 +82,12 @@ describe("Mail shared document normalized protocol", () => {
     expect(MAIL_DRAFT_DOCUMENT_TERMINAL_CODES).toContain("DOCUMENT_CLOSED");
   });
 
+  test("a source this version does not know never refuses the input", () => {
+    const parse = (source: string) => mailDraftDocumentRequestSchema.parse({ ...publish, payload: { ...publish.payload, source } }).payload;
+    expect(parse("typing")).toMatchObject({ source: "typing" });
+    expect(parse("from-a-newer-version")).toMatchObject({ source: undefined });
+  });
+
   test("awareness has a generation fence and no client identity or credentials", () => {
     const payload = { docId, generation, payload: "AA==" };
     expect(mailDraftDocumentRequestSchema.safeParse({ type: "awarenessPublish", payload }).success).toBe(true);

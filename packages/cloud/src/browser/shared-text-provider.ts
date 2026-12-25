@@ -1,6 +1,7 @@
 import { encoding } from "@k2b/stdlib";
 import * as awarenessProtocol from "y-protocols/awareness";
 import * as Y from "yjs";
+import type { SharedTextUpdateSource } from "../shared-text/source";
 import { createSharedTextActionHistory, type SharedTextInverseRequest } from "./shared-text-history";
 
 /** Application-independent error; adapters retain their own wire codes and messages. */
@@ -43,7 +44,17 @@ export type SharedTextProviderMessage<Event = never, Participant = never> =
 /** Normalized outbound packets; encode supplies the application's wire names and fields. */
 export type SharedTextProviderRequest =
   | { type: "replayRequest"; payload: { docId: string; fromCursor: string | null; generation: string | null } }
-  | { type: "syncPublish"; payload: { docId: string; payload: string; generation: string; baseCursor: string | null; retry?: true } }
+  | {
+      type: "syncPublish";
+      payload: {
+        docId: string;
+        payload: string;
+        generation: string;
+        baseCursor: string | null;
+        retry?: true;
+        source?: SharedTextUpdateSource;
+      };
+    }
   | { type: "awarenessPublish"; payload: { docId: string; payload: string; generation: string | null } }
   | { type: "subscribe"; payload: { fromCursor: string | null } };
 
@@ -94,6 +105,8 @@ export type SharedTextProviderOptions<Event = never, Participant = never> = {
   /** Existing transport's base64 payload limit; pending budget remains twice this limit. */
   maxSyncPayloadLength: number;
   terminalErrorCodes: readonly string[];
+  /** Names the source of a local change by its Yjs transaction origin, for the server's diagnosis. Without it, none is sent. */
+  updateSource?: (origin: unknown) => SharedTextUpdateSource;
   reconnectDelayMs: (failedAttempts: number) => number;
   /** Optional only for transports with ordered generations and retained pre-restore events. */
   isEarlierGeneration?: (incoming: string, current: string) => boolean;
@@ -266,6 +279,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     data: Uint8Array,
     baseCursor = unsentBase === undefined ? (unconfirmed.size ? unconfirmed.values().next().value! : lastCursor) : unsentBase,
     retry = false,
+    source?: SharedTextUpdateSource,
   ): boolean => {
     if (generation === null) return false;
     const payload = encoding.toBase64(data);
@@ -305,7 +319,14 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
     if (
       !send({
         type: "syncPublish",
-        payload: { docId: activeDocId, payload, generation, baseCursor, ...(retry ? { retry: true as const } : {}) },
+        payload: {
+          docId: activeDocId,
+          payload,
+          generation,
+          baseCursor,
+          ...(retry ? { retry: true as const } : {}),
+          ...(source ? { source } : {}),
+        },
       })
     )
       return false;
@@ -344,11 +365,12 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
 
   const sendLocalStateIfNeeded = () => {
     if (!replayReady || localStateSent) return;
+    const source = opts.updateSource && ("replay" as const);
     if (needsFullResync) {
       // The full state keeps its original base; replay must never relabel stale
       // unconfirmed input with the server's newly delivered cursor.
       const localState = Y.encodeStateAsUpdate(doc);
-      if (localState.length > 0 && !sendSyncPublish(localState, undefined, busyRecovery)) return;
+      if (localState.length > 0 && !sendSyncPublish(localState, undefined, busyRecovery, source)) return;
       covering.clear();
       covering.set(encoding.toBase64(localState), [...unconfirmed.keys()]);
     } else {
@@ -368,7 +390,10 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
         covering.set(payload, group.payloads);
         if (
           generation === null ||
-          !send({ type: "syncPublish", payload: { docId: activeDocId, payload, generation, baseCursor: group.baseCursor } })
+          !send({
+            type: "syncPublish",
+            payload: { docId: activeDocId, payload, generation, baseCursor: group.baseCursor, ...(source ? { source } : {}) },
+          })
         )
           return;
         for (const original of group.payloads) {
@@ -477,7 +502,7 @@ export function createSharedTextProvider<Event = never, Participant = never>(opt
       pendingChanged();
       return;
     }
-    if (!sendSyncPublish(update)) {
+    if (!sendSyncPublish(update, undefined, undefined, opts.updateSource?.(origin))) {
       if (unsentBase === undefined) unsentBase = unconfirmed.size ? unconfirmed.values().next().value : lastCursor;
       needsFullResync = true;
       pendingChanged();
