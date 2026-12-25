@@ -90,6 +90,36 @@ const composeInputs: Record<string, { value: string; doc: string; optional?: tru
     doc: "Development only: loopback host port for NATS; host-run processes and CLOUD_TEST_NATS_SERVERS must use the same port.",
     optional: true,
   },
+  CLOUD_DEV_PORT: {
+    value: "3000",
+    doc: "Development only: loopback host port for the gateway, the address the browser opens.",
+    optional: true,
+  },
+  CLOUD_DEV_NATS_MONITOR_PORT: {
+    value: "8222",
+    doc: "Development only: loopback host port for NATS monitoring.",
+    optional: true,
+  },
+  CLOUD_DEV_FILEGATE_PORT: {
+    value: "4000",
+    doc: "Development only: loopback host port for Filegate, used in its transfer links.",
+    optional: true,
+  },
+  CLOUD_DEV_GOTENBERG_PORT: {
+    value: "3001",
+    doc: "Development only: loopback host port for Gotenberg.",
+    optional: true,
+  },
+  CLOUD_DEV_COLLABORA_PORT: {
+    value: "9980",
+    doc: "Development only: loopback host port for Collabora.",
+    optional: true,
+  },
+  CLOUD_DEV_NAME_PREFIX: {
+    value: "",
+    doc: "Development only: prefix for the fixed container names, so a second stack can run beside the first.",
+    optional: true,
+  },
 };
 
 const composeKeys = async (file: string): Promise<string[]> =>
