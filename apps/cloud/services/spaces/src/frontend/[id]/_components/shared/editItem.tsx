@@ -7,6 +7,7 @@ import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
 import type { SpaceSign } from "./item-form/types";
+import { snapshotOf } from "./leaving";
 
 type EditItemParams = {
   space: SpaceSign;
@@ -101,12 +102,15 @@ const saveOccurrenceOverride = async (params: {
 export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFormData | null> => {
   const locale = params.dateConfig?.locale;
   const { t } = spaceMessages.resolve(locale ? [locale] : []);
+  // The page may show the item from a store that a live change writes into. What the person changed is measured against
+  // the item as it was when the form opened; only the claim and the completion are asked about as they are by now.
+  const opened = snapshotOf(params.item);
   let claim: ClaimFields = {};
   return (
     (await openDialog<ItemFormData | null>(locale ?? (document.documentElement.lang || "en"), (close) => (
       <ItemForm
         space={params.space}
-        item={params.item}
+        item={opened}
         single={Boolean(params.occurrence)}
         columns={params.columns}
         tags={params.tags}
@@ -115,10 +119,10 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
           // declining keeps the dialog open. One answer covers both.
           const completed = params.columns.find((column) => column.id === data.columnId)?.isDone ?? false;
           const nextClaim =
-            data.columnId !== params.item.columnId && completed !== Boolean(params.item.completedAt)
+            data.columnId !== opened.columnId && completed !== Boolean(params.item.completedAt)
               ? await resolveCompletionClaim(params.item.claim, params.currentUserId, completed, t)
               : data.assigneeIds
-                ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, params.item.assignees ?? [], data.assigneeIds, t)
+                ? await resolveAssigneeClaim(params.item.claim, params.currentUserId, opened.assignees ?? [], data.assigneeIds, t)
                 : {};
           if (!nextClaim) return false;
           claim = nextClaim;
@@ -130,7 +134,7 @@ export const openEditItemDialog = async (params: EditItemParams): Promise<ItemFo
               spaceId: params.space.id,
               ...params.occurrence,
               // unchanged people stay the series' people: the form sends them only when they change
-              data: { ...data, assigneeIds: data.assigneeIds ?? (params.item.assignees ?? []).map((assignee) => assignee.id) },
+              data: { ...data, assigneeIds: data.assigneeIds ?? (opened.assignees ?? []).map((assignee) => assignee.id) },
               locale,
               signal,
             });

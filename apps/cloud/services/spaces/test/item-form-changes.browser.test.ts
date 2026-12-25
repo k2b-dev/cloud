@@ -15,6 +15,13 @@ beforeAll(screen.start, launchHookMs);
 afterAll(screen.stop);
 
 const conflict = (code: string) => Response.json({ code, message: "Changed" }, { status: 409 });
+/** Someone else saved the item, and the page behind the open form shows it by now. */
+const elsewhere = async (tab: Page, server: { item: SpaceItem }, item: SpaceItem) => {
+  server.item = item;
+  await tab.evaluate((detail) => {
+    window.dispatchEvent(new CustomEvent("item-changed", { detail }));
+  }, item);
+};
 /** Opens the form over a stand-in server that keeps the item and applies a save as the real one does. */
 const withItem = async (state: string, run: (tab: Page, server: { item: SpaceItem; writes: UpdateItem[] }) => Promise<void>) => {
   const server = { item: scenes[state]!.item!, writes: [] as UpdateItem[] };
@@ -150,7 +157,7 @@ const timeChanges = (rule: SpaceItem["recurrence"]): Change[] => [
       startsAt: "2027-01-13T23:00:00.000Z",
       endsAt: "2027-01-14T23:00:00.000Z",
       allDay: true,
-      recurrence: rule && { ...rule, dtstart: "2027-01-13T23:00:00.000Z" },
+      recurrence: rule && { ...rule, dtstart: "2027-01-13T23:00:00.000Z", exdate: ["2027-01-27T23:00:00.000Z"] },
     },
   },
   {
@@ -160,7 +167,11 @@ const timeChanges = (rule: SpaceItem["recurrence"]): Change[] => [
       startsAt,
       endsAt,
       allDay,
-      recurrence: { rrule: rule ? "FREQ=DAILY;UNTIL=20270325T225959Z" : "FREQ=DAILY", dtstart: startsAt, exdate: [] },
+      recurrence: {
+        rrule: rule ? "FREQ=DAILY;UNTIL=20270325T225959Z" : "FREQ=DAILY",
+        dtstart: startsAt,
+        exdate: rule?.exdate ?? [],
+      },
     },
   },
 ];
@@ -192,7 +203,7 @@ describe("the form saves what the person changed in it", () => {
   test("another due date leaves the description and the priority someone else changed meanwhile", async () => {
     await withItem("edit-task", async (tab, server) => {
       const theirs = { ...server.item, description: "Bitte mit der Übersetzung abstimmen.", priority: "low" as const };
-      server.item = theirs;
+      await elsewhere(tab, server, theirs);
       await write(tab, "Fällig", "day", "12.01.2027");
       await save(tab);
       expect(server.item).toEqual({ ...theirs, deadline: "2027-01-12T11:00:00.000Z" });
@@ -215,7 +226,7 @@ describe("the form saves what the person changed in it", () => {
             // Another person came along, who stays whatever this one does to the list.
             assignees: [...server.item.assignees!, people[90]!],
           };
-          server.item = theirs;
+          await elsewhere(tab, server, theirs);
           await act(tab);
           await save(tab);
           expect({ name, writes: server.writes }).toEqual({ name, writes: [body] });
@@ -233,6 +244,27 @@ describe("the form saves what the person changed in it", () => {
           });
         });
     }, 90_000);
+
+  test("changed people leave someone who joined and works on the task meanwhile, without a question", async () => {
+    const { name, act, body } = taskChanges.find((change) => change.name === "people")!;
+    const joined = people[90]!;
+    await withItem("edit-task", async (tab, server) => {
+      await elsewhere(tab, server, {
+        ...server.item,
+        assignees: [...server.item.assignees!, joined],
+        claim: {
+          id: "11111111-1111-4111-8111-111111111111",
+          actor: { kind: "user", id: joined.id },
+          displayName: joined.displayName,
+          avatarHash: null,
+          claimedAt: FORM_NOW,
+        },
+      });
+      await act(tab);
+      await save(tab);
+      expect({ name, writes: server.writes }).toEqual({ name, writes: [body] });
+    });
+  }, 30_000);
 
   test("an emptied field is cleared, and no other one is sent", async () => {
     const [first, second] = task.tags!.map((tag) => tag.name) as [string, string];
@@ -327,7 +359,7 @@ describe("the form saves what the person changed in it", () => {
     await withItem("edit-event", async (tab, server) => {
       const status = tab.getByRole("dialog").locator(".k2-dialog-status");
       const retry = tab.getByRole("button", { name: "Erneut versuchen" });
-      server.item = { ...server.item, title: "Titel von jemand anderem", description: "Text von jemand anderem" };
+      await elsewhere(tab, server, { ...server.item, title: "Titel von jemand anderem", description: "Text von jemand anderem" });
       await title(tab).fill("Neuer Titel");
       await describeItem(tab, "Neuer Text");
       await tab.getByRole("button", { name: "Speichern", exact: true }).click();
