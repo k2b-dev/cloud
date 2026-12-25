@@ -1,10 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { testShardCounts } from "./affected-workspaces";
 import {
   discoverTestSuites,
   median,
   planShards,
   shardTargetMinutes,
+  suiteDrift,
   suiteWeight,
   type TestSuite,
   type TestWeights,
@@ -46,9 +48,11 @@ export const parseCutSuites = (log: string): Map<string, number> => {
   return cut;
 };
 
+/** The maintainer's agents use their own account through `gh-agent`; CI and everyone else have `gh`. */
 const github = (args: string[]): string => {
-  const result = Bun.spawnSync(["gh-agent", "api", ...args], { stdout: "pipe", stderr: "pipe" });
-  if (result.exitCode !== 0) throw new Error(`gh-agent api failed: ${result.stderr.toString().trim() || "could not fetch workflow data"}`);
+  const result = Bun.spawnSync([Bun.which("gh-agent") ?? "gh", "api", ...args], { stdout: "pipe", stderr: "pipe" });
+  if (result.exitCode !== 0)
+    throw new Error(`GitHub API request failed: ${result.stderr.toString().trim() || "could not fetch workflow data"}`);
   return result.stdout.toString();
 };
 
@@ -139,6 +143,35 @@ export const recommendShardCount = (
   return undefined;
 };
 
+/**
+ * The shards of one mode that the measured suite times load with more than `suiteDrift` times their weights, one
+ * Markdown line each. A whole table hides that: in thousands of seconds one grown suite hardly shows, in its shard it does.
+ */
+export const staleShards = (
+  mode: string,
+  suites: TestSuite[],
+  table: Record<string, number>,
+  times: Map<string, number>,
+  total: number,
+  rank = 0.5,
+): string[] =>
+  planShards(suites, total, table, rank).flatMap((shard, index) => {
+    const measured = shard.suites.map((suite) => {
+      const weight = suiteWeight(suite.name, table, rank);
+      return { name: suite.name, weight, seconds: times.get(suite.name) ?? weight };
+    });
+    const seconds = measured.reduce((sum, suite) => sum + suite.seconds, 0);
+    if (seconds <= shard.seconds * suiteDrift) return [];
+    const grown = measured
+      .filter((suite) => suite.seconds > suite.weight)
+      .sort((a, b) => b.seconds - b.weight - (a.seconds - a.weight))
+      .slice(0, 3)
+      .map((suite) => `\`${suite.name}\` ${suite.seconds.toFixed(0)} s instead of ${suite.weight.toFixed(0)} s`);
+    return [
+      `- ${mode} shard ${index + 1}/${total}: ${seconds.toFixed(0)} s measured, ${shard.seconds.toFixed(0)} s planned (${(seconds / shard.seconds).toFixed(2)}x). ${grown.join(", ")}`,
+    ];
+  });
+
 const run = async (): Promise<void> => {
   const args = Bun.argv.slice(2);
   if (args.includes("--help")) {
@@ -146,9 +179,10 @@ const run = async (): Promise<void> => {
 
 Usage: bun scripts/test-weights.ts --run <id> [<id>...] [--mode browser|unit|integration]
        bun scripts/test-weights.ts --run <id> --run <id>
+       bun scripts/test-weights.ts --check --run <id> [<id>...]
 
 Select at least three recent runs, slow and failed ones included, not only green
-runs. Requires gh-agent authentication. Writes scripts/test-weights.json with the
+runs. Requires gh or gh-agent to be signed in. Writes scripts/test-weights.json with the
 median seconds per suite over the selected runs, so one slow runner cannot set a
 weight, retaining previous measurements when the selected runs have no complete
 observation. Only completed suites count; a suite the time budget cut keeps at
@@ -156,12 +190,17 @@ least the time it had run when it was cut.
 Plans the current checkout, excluding Grids from integration, and prints the
 smallest shard count at or below 11 minutes for WebKit, 15 for unit/integration.
 The WebKit target reserves 2 minutes for warm-up and a measured 1.61x slowdown
-within the unchanged 20-minute execution budget (contributing/testing.md).`);
+within the unchanged 20-minute execution budget (contributing/testing.md).
+
+With --check, as nightly runs it, nothing is written. It prints each full-set CI
+shard whose suites took more than ${suiteDrift} times their weights, by the median of
+the selected runs, and nothing when every shard is within that.`);
     return;
   }
   let selectedModes: readonly (keyof TestWeights)[] = modes;
   const runs: string[] = [];
   let hasRun = false;
+  let check = false;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index]!;
     if (arg === "--mode") {
@@ -169,7 +208,8 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       const selected = modes.find((candidate) => candidate === mode);
       if (!selected) throw new Error("--mode expects browser, unit, or integration");
       selectedModes = [selected];
-    } else if (arg === "--run") {
+    } else if (arg === "--check") check = true;
+    else if (arg === "--run") {
       if (!/^\d+$/.test(args[index + 1] ?? "")) throw new Error("--run expects a workflow run id");
       hasRun = true;
     } else if (hasRun && /^\d+$/.test(arg)) runs.push(arg);
@@ -193,7 +233,16 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
             .split("\n")
             .filter((line) => line.trim())
             .map((line): unknown => JSON.parse(line)),
-          (jobId) => github([`repos/k2b-dev/cloud/actions/jobs/${jobId}/logs`]),
+          (jobId) => {
+            try {
+              return github([`repos/k2b-dev/cloud/actions/jobs/${jobId}/logs`]);
+            } catch (error) {
+              // GitHub keeps no log for some jobs. A check reads the other runs; an import asks for other runs.
+              if (!check) throw error;
+              console.error(`test-weights: job ${jobId} has no log: ${error instanceof Error ? error.message : String(error)}`);
+              return "";
+            }
+          },
           selectedModes,
         ),
       );
@@ -206,24 +255,31 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
       throw new Error(`no ${mode} suite times found; refusing to write scripts/test-weights.json`);
   }
   const weights: TestWeights = JSON.parse(readFileSync(new URL("./test-weights.json", import.meta.url), "utf8"));
+  const counts = check ? await testShardCounts() : undefined;
   for (const mode of selectedModes) {
     const suites = await discoverTestSuites(join(import.meta.dir, ".."), {
       integration: mode === "integration",
       browser: mode === "browser",
       exclude: mode === "integration" ? "grids" : undefined,
     });
+    const times = medianTimes(observed.map((run) => run[mode]));
+    const rank = unmeasuredRank(mode === "integration");
+    if (counts) {
+      const job = mode === "browser" ? "webkit" : mode;
+      for (const line of staleShards(job, suites, weights[mode], times, counts[job], rank)) console.log(line);
+      continue;
+    }
     const cut = new Map<string, number>();
     for (const run of observed) {
       for (const [name, seconds] of run.cut[mode]) cut.set(name, Math.max(cut.get(name) ?? 0, seconds));
     }
-    weights[mode] = refreshSuiteWeights(suites, weights[mode], medianTimes(observed.map((run) => run[mode])), cut);
+    weights[mode] = refreshSuiteWeights(suites, weights[mode], times, cut);
     console.log(`\n${mode}: predicted slowest shard`);
     if (suites.length === 0) {
       console.log("  No suites selected in the current checkout.");
       continue;
     }
     const target = shardTargetMinutes(mode === "browser");
-    const rank = unmeasuredRank(mode === "integration");
     const smallest = recommendShardCount(suites, weights[mode], target, 1, rank);
     if (smallest === undefined) {
       console.log(`  No fitting matrix; split any suite above ${target} min before adding shards.`);
@@ -235,6 +291,7 @@ within the unchanged 20-minute execution budget (contributing/testing.md).`);
     }
     console.log(`  Smallest count at or below ${target} min: ${smallest}`);
   }
+  if (check) return;
   writeFileSync(new URL("./test-weights.json", import.meta.url), `${JSON.stringify(weights, null, 2)}\n`);
   console.log("\nWrote scripts/test-weights.json");
 };
