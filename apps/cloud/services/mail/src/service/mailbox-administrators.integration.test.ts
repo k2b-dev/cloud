@@ -28,7 +28,7 @@ suiteFor(
   "database",
   "nats",
 )("mail keeps an active mailbox administrator", () => {
-  const suffix = crypto.randomUUID().slice(0, 8);
+  const suffix = crypto.randomUUID();
   const userIds: string[] = [];
   const groupIds: string[] = [];
   const serviceAccountIds: string[] = [];
@@ -62,7 +62,7 @@ suiteFor(
   };
 
   const createGroup = async (name: string, members: TestUser[] = []): Promise<string> => {
-    const groupName = `mail-admins-${name}-${crypto.randomUUID().slice(0, 8)}`;
+    const groupName = `mail-admins-${name}-${crypto.randomUUID()}`;
     const [group] = await sql<{ id: string }[]>`
       INSERT INTO auth.groups (cn, provider, name) VALUES (${groupName}, 'local', ${groupName}) RETURNING id
     `;
@@ -75,7 +75,7 @@ suiteFor(
   const createServiceAccount = async (status: "active" | "disabled"): Promise<string> => {
     const [row] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, status)
-      VALUES (${`mail-admins-${crypto.randomUUID().slice(0, 8)}`}, 'standalone', ${status})
+      VALUES (${`mail-admins-${crypto.randomUUID()}`}, 'standalone', ${status})
       RETURNING id
     `;
     serviceAccountIds.push(row!.id);
@@ -129,7 +129,7 @@ suiteFor(
   });
 
   beforeEach(async () => {
-    const mailbox = await createMailbox(owner.context, { name: `Administrators ${crypto.randomUUID().slice(0, 8)}` });
+    const mailbox = await createMailbox(owner.context, { name: `Administrators ${crypto.randomUUID()}` });
     if (!mailbox.ok) throw new Error(mailbox.error.message);
     mailboxId = mailbox.data.id;
     mailboxIds.push(mailboxId);
