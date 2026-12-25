@@ -263,7 +263,17 @@ test("the speed test contacts its measurement server and nobody else, and sends 
 }, 90_000);
 
 test("nothing a person enters is in an address, a request, stored data or the delivered pages", async () => {
-  const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816", "urlaub-2207", "73119"];
+  const typed = [
+    "geheim-4711",
+    "Werkstatt-Netz",
+    "#a1b2c3",
+    "161, 178, 195",
+    "suche-0815",
+    "dialog-0816",
+    "urlaub-2207",
+    "73119",
+    "strand-5309",
+  ];
   const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
   await visit({}, async (page, seen) => {
     await open(page, "/de/qr/");
@@ -301,6 +311,12 @@ test("nothing a person enters is in an address, a request, stored data or the de
     const picture = page.waitForEvent("download");
     await page.getByRole("button", { name: "1 Bild exportieren" }).last().click();
     expect((await picture).suggestedFilename()).toMatch(/^urlaub-2207\./);
+    expect(leaked(await stored(page))).toEqual([]);
+    await open(page, "/de/image/");
+    const photoChooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Foto öffnen" }).click();
+    await (await photoChooser).setFiles([{ name: "strand-5309.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") }]);
+    await page.locator(".luma-name").filter({ hasText: "strand-5309.png" }).waitFor();
     expect(leaked(await stored(page))).toEqual([]);
     await open(page, "/de/");
     await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("suche-0815");

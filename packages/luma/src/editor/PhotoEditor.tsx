@@ -22,6 +22,11 @@ export type PhotoEditorProps = {
   /** Name of the photo, to be shown. */
   name?: string;
   /**
+   * The media type of the chosen file, where `source` is a picture that the caller made from it, such as a decoded HEIC
+   * photo. The editor then offers and names formats as it does for the file itself.
+   */
+  originalType?: string;
+  /**
    * Stores the finished picture. The editor waits for the promise. If it rejects, the editor shows the message of the
    * error to the person, keeps the edits and offers another try. The signal ends when the editor goes away.
    */
@@ -40,6 +45,7 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
   const mayLeave = createLeave(model, t);
   const { shown, retry } = createOpening(
     () => props.source,
+    () => props.originalType,
     mayLeave,
     (source) => props.onSourceKept?.(source),
   );

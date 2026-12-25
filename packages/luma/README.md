@@ -55,6 +55,9 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   `mayLeave()`. It asks the same question, and resolves to `false` if the person
   stays. A page change inside the application and the browser's own
   way out are covered without it.
+- **A converted photo keeps its type.** If `source` is a picture that you made from the
+  chosen file, pass the media type of that file as `originalType`. Without it, a decoded
+  HEIC photo would count as a PNG.
 - **Another `source` replaces the photo.** Here too, the editor asks first if
   something would be lost. If the person stays, it calls `onSourceKept` with the photo that
   is still open. Set `source` back to that photo.
