@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, rm, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
@@ -238,6 +238,16 @@ test("another photo asks first, and a file that cannot be opened leaves the open
       await shown(page, "harbour.jpg");
       await page.locator(".luma-dot").waitFor();
     }
+    // Larger than the decoder takes; too large for the test to hand over as bytes, so it comes from the disk.
+    const huge = join(files, "huge.heic");
+    await Bun.write(huge, heic);
+    await truncate(huge, 64 * 1024 * 1024 + 1);
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Open photo" }).click();
+    await (await chooser).setFiles(huge);
+    await page.getByText("huge.heic is too large to edit here.").first().waitFor();
+    await shown(page, "harbour.jpg");
+    await page.locator(".luma-dot").waitFor();
     await choose(page, second);
     await question.getByRole("button", { name: "Discard" }).click();
     await shown(page, "second.png");
