@@ -90,7 +90,7 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
     "bun.lock",
     "package.json",
     "tsconfig.base.json",
-    "styles.css",
+    "packages/cloud/src/styles/global.css",
     ".github/workflows/ci.yml",
     "tests/a.test.ts",
     "patches/x.patch",

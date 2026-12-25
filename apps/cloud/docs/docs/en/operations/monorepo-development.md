@@ -5,7 +5,7 @@ section: Operations
 order: 1110
 description: Develop a built-in application inside the Cloud monorepo.
 tags: [development, monorepo, docker]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Monorepo development
@@ -314,7 +314,7 @@ the boundary changed by the task:
 | --- | --- |
 | `apps/cloud/services/<app>/src` | Restart the owning application |
 | `apps/cloud/services/gateway/src` | Restart `gateway` and `gateway-ops` |
-| `packages/cloud/src`, `packages/cloud/scripts`, or root `styles.css` | Restart all running Cloud services |
+| `packages/cloud/src` or `packages/cloud/scripts` | Restart all running Cloud services |
 | `packages/ui/src`, `packages/ssr/src`, or `packages/stdlib/src` | Rebuild only the consumers needed for the task |
 | Dependencies, package manifests, or Dockerfiles | Rebuild affected applications |
 

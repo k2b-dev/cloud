@@ -22,7 +22,6 @@ COPY packages/ packages/
 COPY apps/cloud/services/ apps/cloud/services/
 COPY apps/cloud/cli/ apps/cloud/cli/
 COPY apps/speedtest/ apps/speedtest/
-COPY styles.css ./
 COPY apps/cloud/docs apps/cloud/docs
 # The PR docs job also typechecks tests. This image ships only the built site.
 RUN bun packages/ui/scripts/build.ts \
