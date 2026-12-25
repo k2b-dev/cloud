@@ -263,6 +263,8 @@ test("a file that cannot be added keeps its reason and its removal, from a phone
           { cut: false, covered: false },
           { cut: false, covered: false },
         ]);
+        // the line under a failed row stands below its words and does not cross the row
+        expect(await rowOf(page, "notes.txt").evaluate((row) => getComputedStyle(row, "::after").gridRowStart)).toBe("4");
         // each row ends before the next one starts
         const [first, second] = await rows(page).evaluateAll((elements) =>
           elements.map((element) => element.getBoundingClientRect()).map(({ top, bottom }) => ({ top, bottom })),

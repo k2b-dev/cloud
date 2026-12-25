@@ -5525,6 +5525,10 @@
   margin: 0 calc(-1 * var(--k2-edge)) -8px 0;
   border-bottom: 1px solid var(--k2-row-edge);
 }
+/* a row with `states` ends under them, so its line does too and does not cross the row */
+.k2-ui .k2-virtual:is([data-lines="2"], [data-lines="3"]):not(.k2-sec *, [data-full-dividers]) > .k2-virtual-item:not([data-last]) > .k2-row[data-lead][data-states]::after {
+  grid-row: 4;
+}
 .k2-ui .k2-table-scroll[data-virtual] tr[data-last] > td {
   border-bottom-color: transparent;
 }
