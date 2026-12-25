@@ -316,7 +316,7 @@ export const undoConversationTriageCommands = async (params: {
   await finishUndoRequests({ mailboxId: params.mailboxId, commandIds: recorded }).catch((error) => {
     log.warn("Recorded Undo waits for the next command turn", {
       mailboxId: params.mailboxId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   });
   const records = await sql<

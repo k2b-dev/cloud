@@ -585,12 +585,16 @@ describe("Grids v2 trash services", () => {
       expect(warning.mock.calls).toContainEqual([
         "[grids:v2-purge-sweep]",
         "Interrupted base purge could not save retry state; the next pass retries",
-        expect.objectContaining({ baseId: ids[0], name: expect.any(String), message: "retry state unavailable" }),
+        expect.objectContaining({
+          baseId: ids[0],
+          name: expect.any(String),
+          error: expect.objectContaining({ code: "P0001", message: "raise_exception" }),
+        }),
       ]);
       expect(warning.mock.calls).toContainEqual([
         "[grids:v2-purge-sweep]",
         "Interrupted base purge failed; retry scheduled",
-        expect.objectContaining({ baseId: ids[1], code: "unavailable", name: "Error", message: "storage offline" }),
+        expect.objectContaining({ baseId: ids[1], code: "unavailable", name: "Error", error: "storage offline" }),
       ]);
     } finally {
       page.mockRestore();

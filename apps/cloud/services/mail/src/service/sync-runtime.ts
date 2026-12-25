@@ -3,6 +3,8 @@ import { lazySync, redis, sql } from "@k2b/cloud";
 import {
   createRuntimeLifecycle,
   createRuntimeTaskTracker,
+  databaseFailure,
+  errorText,
   logger,
   stopRuntimeJobs,
   stopRuntimeResources,
@@ -29,7 +31,7 @@ import { readJmapEmailBlobs } from "./connectors/jmap";
 import type { JmapTransportDependencies } from "./connectors/jmap-transport";
 import { keepLastKeptPlacements, retireKeptCopyPlacements } from "./conversation-keep-rules";
 import { isAutomaticSubmission } from "./conversation-work-state";
-import { databaseErrorCode, databaseErrorConstraint, databaseErrorFacts, isPermanentDataError } from "./database-errors";
+import { databaseErrorFacts, isPermanentDataError } from "./database-errors";
 import { retryPendingDraftSendCloses } from "./draft-document-send";
 import { draftDocumentSnapshots } from "./draft-document-snapshots";
 import {
@@ -2182,6 +2184,7 @@ const checkVanishedMessages = async (params: {
       log.warn("Mail could not count a folder's drafts and searches it for removed messages", {
         folderId: params.folderId,
         code: providerErrorCode(error, "DRAFT_COUNT_FAILED"),
+        ...databaseFailure(error),
       });
       return null;
     });
@@ -2950,7 +2953,7 @@ export const syncFolderBatch = async (
     }
     if (activeFence)
       await closeSyncClaim(sql, resource, activeFence, { state: "failed", code, message: "Mail synchronization failed" }).catch((cause) =>
-        log.error("Failed to close the sync claim", { code: databaseErrorCode(cause) }),
+        log.error("Failed to close the sync claim", { error: cause }),
       );
     if (
       fenced &&
@@ -3040,7 +3043,7 @@ const markFolderDegraded = async (folderId: string): Promise<void> => {
     if (!folder) return;
     await redis.send("SET", [syncGaveUpKey(folderId), String(folder.gave_up_at.getTime()), "PX", String(FOLDER_SYNC_REQUEST_MS)]);
   } catch (cause) {
-    log.error("Failed to mark a Mail folder as degraded", { folderId, error: cause instanceof Error ? cause.message : String(cause) });
+    log.error("Failed to mark a Mail folder as degraded", { folderId, error: cause });
   }
 };
 
@@ -3231,8 +3234,7 @@ const runSyncFolderJobOutcome = async (
       await markFolderDegraded(ctx.input.folderId);
       log.error("Mail folder sync stopped on data the database rejected", {
         folderId: ctx.input.folderId,
-        sqlState: databaseErrorCode(error),
-        constraint: databaseErrorConstraint(error),
+        error,
         recheckInMs: SYNC_FOLDER_DATA_ERROR_RECHECK_MS,
       });
       ctx.resubmit({ delayMs: SYNC_FOLDER_DATA_ERROR_RECHECK_MS });
@@ -3287,7 +3289,7 @@ export const onSyncFolderJobError = async ({
     code: normalizeSyncErrorCode(error),
   });
   await markFolderDegraded(context.input.folderId).catch(() => undefined);
-  return { action: "dead_letter", reason: error.message };
+  return { action: "dead_letter", reason: errorText(error) };
 };
 
 let syncFolderJobWorker: Worker | undefined;
@@ -3525,7 +3527,11 @@ const hydrateJmapSourceBatch = async (params: {
       code: "JMAP_ACCOUNT_UNAVAILABLE",
       reason: loaded.reason,
     });
-    log.warn(error.message, { remoteResourceId: message.remote_resource_id, code: error.code, reason: error.reason });
+    log.warn("JMAP account is unavailable for body hydration", {
+      remoteResourceId: message.remote_resource_id,
+      code: error.code,
+      reason: error.reason,
+    });
     throw error;
   }
   const { access } = loaded;

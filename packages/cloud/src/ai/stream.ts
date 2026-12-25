@@ -611,7 +611,7 @@ export const createAiConversationStreamResponse = (input: {
           if (!liveAbort.signal.aborted) {
             log.warn("AI conversation stream failed", {
               conversationId: input.conversation.id,
-              error: error instanceof Error ? error.message : "AI conversation stream failed",
+              error,
             });
           }
         } finally {

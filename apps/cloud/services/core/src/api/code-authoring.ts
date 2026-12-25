@@ -11,7 +11,7 @@ import {
   setRequestTimeout,
   v,
 } from "@k2b/cloud/server";
-import { logger } from "@k2b/cloud/services";
+import { errorStack, logger } from "@k2b/cloud/services";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
@@ -139,12 +139,7 @@ export function createCodeAuthoringRoutes() {
           if (failure.status === 500)
             logger("core:code-authoring").error("Code authoring command failed", {
               command: name,
-              error:
-                name === "secretSet"
-                  ? "private secret operation failed"
-                  : error instanceof Error
-                    ? { name: error.name, message: error.message, stack: error.stack }
-                    : "unknown",
+              ...(name === "secretSet" ? { error: "private secret operation failed" } : { error, stack: errorStack(error) }),
             });
           return c.json(failure.body, failure.status);
         } finally {

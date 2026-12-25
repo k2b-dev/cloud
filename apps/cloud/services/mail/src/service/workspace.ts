@@ -523,7 +523,7 @@ const loadRowImages = async (context: MailRequestContext, mailboxId: string, ite
     if (images.ok) return images.data;
     log.warn("Failed to load Mail list images", { mailboxId, code: images.error.code });
   } catch (error) {
-    log.warn("Failed to load Mail list images", { mailboxId, error: error instanceof Error ? error.message : String(error) });
+    log.warn("Failed to load Mail list images", { mailboxId, error });
   }
   return new Map();
 };
@@ -814,7 +814,7 @@ const loadAssignedGroups = async (params: {
   } catch (error) {
     log.warn("Failed to count the groups of a Mail Assigned to me list", {
       mailboxId: params.mailboxId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return null;
   }
@@ -853,7 +853,7 @@ const loadHiddenDone = async (params: {
   } catch (error) {
     log.warn("Failed to count the done conversations a Mail list leaves out", {
       mailboxId: params.mailboxId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return { count: null, more: false };
   }
@@ -1200,7 +1200,7 @@ export const loadDropAssigneesOrNull = async (
     if (result.ok) return result.data;
     log.warn("Failed to load the drag's people", { mailboxId, code: result.error.code });
   } catch (error) {
-    log.warn("Failed to load the drag's people", { mailboxId, error: error instanceof Error ? error.message : String(error) });
+    log.warn("Failed to load the drag's people", { mailboxId, error });
   }
   return null;
 };
@@ -1236,7 +1236,7 @@ export const loadMailboxPageData = async (pageParams: {
   } catch (error) {
     log.warn("Failed to capture the initial Mail live cursor", {
       mailboxId: params.mailboxId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 

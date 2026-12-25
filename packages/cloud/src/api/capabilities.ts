@@ -394,7 +394,7 @@ const runCapabilityDispatch = async (
     deadline.check();
     log.warn("Capability registry unavailable", {
       appId: params.appId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     const unavailable = errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable, messages.registryUnavailable, 503);
     return unavailable;
@@ -886,7 +886,7 @@ const runCapabilityDispatch = async (
       log.error("Capability idempotency claim failed", {
         appId: params.appId,
         capabilityId: params.capabilityId,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       return errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.internal, messages.cloudUnavailable, 503, { retrySafe: true });
     }
@@ -982,7 +982,7 @@ const runCapabilityDispatch = async (
       appId: params.appId,
       capabilityId: params.capabilityId,
       kind: params.kind,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     if (actionWithoutRetrySafety) return settle(outcomeUnknown(), "uncertain");
     if (params.request.signal.aborted) {
@@ -1338,7 +1338,7 @@ export const dispatchCapability = async (params: CapabilityDispatchParams): Prom
         log.error("Capability execution could not be recorded", {
           appId: params.appId,
           capabilityId: params.capabilityId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       });
       // Operational history must not extend a Query's response budget. The store
@@ -1422,7 +1422,7 @@ export const createCapabilityRoutes = (dependencies: CapabilityRouteDependencies
         try {
           return c.json(await loadCapabilityCatalogPage(query, dependencies, getLocale(c), appAccessAuthority(c)));
         } catch (error) {
-          log.warn("Capability catalog unavailable", { error: error instanceof Error ? error.message : String(error) });
+          log.warn("Capability catalog unavailable", { error });
           const unavailable = errorResponse(CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable, messages.registryUnavailable, 503);
           return capabilityJsonResponse(unavailable.body, unavailable.status);
         }

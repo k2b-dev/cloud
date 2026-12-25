@@ -992,7 +992,7 @@ const createActorCommandWithActor = async (params: CreateActorCommandInternalPar
   } catch (error) {
     if (isServiceError(error)) return fail(error);
     log.error("Failed to create mail command", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return fail(err.internal("Failed to create mail command"));
   }

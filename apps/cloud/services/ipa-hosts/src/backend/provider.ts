@@ -346,7 +346,7 @@ export const hostAddToGroup = async (ipaSession: string, fqdn: string, hostgroup
     providerLog.error("Mirror write after an accepted host-group addition failed", {
       fqdn,
       hostgroup: hostgroupCn,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return acceptedNotMirrored;
   }
@@ -367,7 +367,7 @@ const readDirectoryRecord = async (config: {
   method: "host_show" | "hostgroup_show";
   name: string;
 }): Promise<Record<string, unknown> | null> => {
-  let reason: string;
+  let reason: unknown;
   try {
     const response = await freeipa.client.call({
       url: config.url,
@@ -381,7 +381,7 @@ const readDirectoryRecord = async (config: {
     if (!response.error && record && typeof record === "object" && !Array.isArray(record)) return record as Record<string, unknown>;
     reason = response.error?.message ?? "invalid record payload";
   } catch (error) {
-    reason = error instanceof Error ? error.message : String(error);
+    reason = error;
   }
   providerLog.warn("FreeIPA record read failed", { method: config.method, name: config.name, error: reason });
   return null;

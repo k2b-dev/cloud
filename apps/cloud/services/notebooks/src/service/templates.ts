@@ -1,3 +1,4 @@
+import { errorText } from "@k2b/cloud/services";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import * as Y from "yjs";
 import { deriveNoteTitle, normalizeNoteTitle } from "../lib/note-title";
@@ -298,8 +299,7 @@ export const instantiate = async (
   } catch (error) {
     await notebooks.remove({ id: notebook.id });
     if (error instanceof TemplateError) return fail(error.resultError);
-    const message = error instanceof Error ? error.message : "unknown error";
-    console.error("template instantiation failed", { error: message });
+    console.error("template instantiation failed", { error: errorText(error) });
     return fail(err.internal(t.templateFailed));
   }
 };

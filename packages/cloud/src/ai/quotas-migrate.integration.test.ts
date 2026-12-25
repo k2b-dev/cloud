@@ -115,7 +115,7 @@ databaseSuite()("inference turn index migration", () => {
       expect(warn).toHaveBeenCalledWith(
         "[ai:quotas]",
         "The inference turn index was not built; queries run without it until the next attempt",
-        expect.objectContaining({ index: "inference_calls_all_turn", error: expect.any(String) }),
+        expect.objectContaining({ index: "inference_calls_all_turn", error: expect.objectContaining({ code: "57014" }) }),
       );
     } finally {
       await writer`ROLLBACK`.simple();

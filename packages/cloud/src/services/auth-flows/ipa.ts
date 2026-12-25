@@ -112,7 +112,7 @@ export const login = async (params: { username: string; password: string }): Pro
   const loginResult = await providers.ipa.auth.login(uid, params.password).catch((error) => {
     log.error("FreeIPA login transport failed", {
       uid,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return null;
   });
@@ -137,7 +137,7 @@ export const login = async (params: { username: string; password: string }): Pro
   const syncOutcome = await providers.ipa.sync.user(uid).catch((error) => {
     log.error("FreeIPA login verification failed", {
       uid,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return {
       status: "fetch_failed" as const,

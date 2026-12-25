@@ -155,7 +155,7 @@ const sendLegacy = async (params: SendNotificationParams): Promise<SendNotificat
     return { id, status };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
-    log.error("Failed to send", { type, recipient, error });
+    log.error("Failed to send", { type, recipient, error: e });
     return { id, status: "error", error };
   }
 };
@@ -524,6 +524,7 @@ export const resend = async (id: string): Promise<{ ok: true } | { ok: false; co
     await deliverLegacyMail(notification, { rawHtml: notification.content });
     return { ok: true };
   } catch (e) {
+    log.error("Failed to send again", { id, error: e });
     return { ok: false, code: "delivery_failed", error: e instanceof Error ? e.message : String(e) };
   }
 };
@@ -610,6 +611,7 @@ export const sendAllPendingSystem = async (): Promise<{
       sent++;
     } catch (e) {
       const error = e instanceof Error ? e.message : String(e);
+      log.error("Failed to send", { id, recipient, error: e });
       failed++;
       errors.push({ id, recipient, error });
     }

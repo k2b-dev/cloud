@@ -478,7 +478,9 @@ describe("k2b-ui recipe states keep the v2 rules in the browser", () => {
           if (!field || !action || !row || !history) throw new Error("Missing thread/composer geometry");
           expect(history.width - row.width).toBeLessThanOrEqual(48);
           expect(field.x + field.width).toBeLessThanOrEqual(action.x);
-          expect(Math.abs(field.y + field.height - action.y - action.height)).toBeLessThanOrEqual(2);
+          // the button belongs to the last line of 20 px: its middle on that line's, and it stays inside the frame
+          expect(Math.abs(action.y + action.height / 2 - (field.y + field.height - 10))).toBeLessThanOrEqual(0.5);
+          expect(action.y).toBeGreaterThanOrEqual(row.y);
           expect(action.y + action.height).toBeLessThanOrEqual(row.y + row.height);
           expect(row.y + row.height).toBeGreaterThanOrEqual(900 - 16);
           return field.height;

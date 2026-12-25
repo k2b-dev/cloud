@@ -501,7 +501,7 @@ const createMcpServer = (
         write: hasScope("write"),
       });
     } catch (error) {
-      log.error("Failed to list MCP tools", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Failed to list MCP tools", { error });
       throw new McpError(ErrorCode.InternalError, "Capability registry is currently unavailable", {
         code: CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable,
       });
@@ -522,7 +522,7 @@ const createMcpServer = (
           ? await listEvents(message.params.arguments, reader)
           : await readEvent(message.params.arguments, reader);
       } catch (error) {
-        log.error("Failed to read MCP event catalog", { error: error instanceof Error ? error.message : String(error) });
+        log.error("Failed to read MCP event catalog", { error });
         return boundedToolResult(
           { code: CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable, message: "Event catalog is currently unavailable" },
           true,
@@ -556,7 +556,7 @@ const createMcpServer = (
         args = { ...(message.params.arguments ?? {}) };
       }
     } catch (error) {
-      log.error("Failed to resolve MCP capability tool", { error: error instanceof Error ? error.message : String(error) });
+      log.error("Failed to resolve MCP capability tool", { error });
       throw new McpError(ErrorCode.InternalError, "Capability registry is currently unavailable", {
         code: CAPABILITY_FRAMEWORK_ERROR_CODES.appUnavailable,
       });
@@ -587,7 +587,7 @@ const createMcpServer = (
         inputMeta: capabilityValueMeta(message.params.arguments ?? {}),
         startedAt: at,
         completedAt: at,
-      }).catch((error) => log.error("MCP denial could not be recorded", { error: error instanceof Error ? error.message : String(error) }));
+      }).catch((error) => log.error("MCP denial could not be recorded", { error }));
       return boundedToolResult({ code: "FORBIDDEN", message: `OAuth scope ${requiredScope} is required` }, true);
     }
 
@@ -644,7 +644,7 @@ const createMcpServer = (
         );
         receiptText = capabilitySentenceText(receipt.data.text, receipt.data.slots ?? {}, { locale, timeZone });
       } catch (error) {
-        log.warn("MCP receipt text unavailable", { error: error instanceof Error ? error.message : String(error) });
+        log.warn("MCP receipt text unavailable", { error });
       }
     }
     let viewText: string | undefined;
@@ -659,7 +659,7 @@ const createMcpServer = (
           .filter(Boolean)
           .join("\n\n");
       } catch (error) {
-        log.warn("MCP view text unavailable", { error: error instanceof Error ? error.message : String(error) });
+        log.warn("MCP view text unavailable", { error });
       }
     }
     const resultFor = (value: Record<string, unknown>, withReceipt = true): CallToolResult => {

@@ -104,7 +104,7 @@ const codeInstallFailed = (baseId: string, error: unknown) => {
         : error instanceof Error
           ? error.name
           : "unknown",
-    message: error instanceof Error ? error.message : "Unexpected Code installation error",
+    error,
   });
   return false;
 };

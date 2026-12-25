@@ -327,6 +327,34 @@ for files of any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;
 keep the execution budget at 20 minutes.
 
+### How much slower a shard runs than planned
+
+A sample of 51 runs of 24 and 25 December 2026 compared each shard's finished
+suites with their weights:
+
+| Jobs | Shards | Median | Slowest 10 % | Slowest 1 % | Slowest |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| unit | 1,326 | 1.01x | 1.20x | 1.36x | 1.71x |
+| WebKit | 3,069 | 0.99x | 1.20x | 1.33x | 2.50x |
+
+At the slowest 1 % a unit shard stays within 20 minutes with up to 882 seconds of
+weights, and a WebKit shard with up to 886 seconds beside its warm-up of 22
+seconds. The full set needs 25 unit and 41 WebKit jobs for that, fewer than it
+uses; its heaviest shards weigh 778 and 576 seconds. No cut covers the rare
+slowest machines: at 2.5x a shard could hold only 480 seconds of weights.
+
+### Outdated weights
+
+The nightly `test-weights` job takes the median time of every suite over the
+last three successful merge queue runs and sums it for each shard of the full
+set. When a shard takes more than 1.2 times its weights, the job opens the issue
+"Test weights are stale", or adds to the open one, with the shards and their
+most grown suites. It compares shards, not whole tables: one grown suite hardly
+shows among all of them, but it can push its own shard past the budget. Only a
+run on `main` writes the issue. Refresh the table with
+`bun scripts/test-weights.ts --run <id>`, then close the issue. To see the
+current findings without writing anything, add `--check`.
+
 Inspect a selection without
 starting services with `bun run test --integration --exclude grids --shard 1/3 --list`.
 

@@ -842,7 +842,7 @@ export const defineApp = <
           try {
             await stop();
           } catch (error) {
-            log.error("Application cleanup failed", { appId: meta.id, error: error instanceof Error ? error.message : String(error) });
+            log.error("Application cleanup failed", { appId: meta.id, error });
           }
         }
       })());
@@ -974,12 +974,12 @@ export const defineApp = <
         onError: (error) =>
           log.error("Registry heartbeat failed", {
             appId: meta.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
         onStale: (error) => {
           log.error("Registry heartbeat could not renew the app lease; restarting", {
             appId: meta.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
           process.exit(1);
         },
@@ -999,12 +999,12 @@ export const defineApp = <
             onError: (error) =>
               log.error("Capability registry heartbeat failed", {
                 appId: meta.id,
-                error: error instanceof Error ? error.message : String(error),
+                error,
               }),
             onStale: (error) => {
               log.error("Capability registry lease expired; restarting", {
                 appId: meta.id,
-                error: error instanceof Error ? error.message : String(error),
+                error,
               });
               process.exit(1);
             },
@@ -1151,7 +1151,7 @@ export const defineApp = <
                   appId: meta.id,
                   kind,
                   capabilityId: c.req.param("capabilityId") ?? "",
-                  error: error instanceof Error ? error.message : String(error),
+                  error,
                 }),
             };
             const result =
@@ -1306,12 +1306,12 @@ export const defineApp = <
         onDrainErrors: (errors) =>
           log.warn("Background work did not drain completely for maintenance quiesce", {
             appId: meta.id,
-            errors: errors.map((error) => (error instanceof Error ? error.message : String(error))),
+            errors,
           }),
         onResumeFailed: (errors) => {
           log.error("Background work could not resume after maintenance quiesce; restarting", {
             appId: meta.id,
-            errors: errors.map((error) => (error instanceof Error ? error.message : String(error))),
+            errors,
           });
           void shutdown().finally(() => process.exit(1));
         },
@@ -1320,12 +1320,12 @@ export const defineApp = <
             appId: meta.id,
             attempt,
             retryInMs,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
         onReportError: (error) =>
           log.warn("Maintenance quiesce status unavailable", {
             appId: meta.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
       });
       cleanup.push(() => quiesce.stop());
@@ -1422,7 +1422,7 @@ export const defineApp = <
         void shutdown().then(
           () => process.exit(0),
           (error: unknown) => {
-            log.error("HTTP shutdown failed", { appId: meta.id, error: error instanceof Error ? error.message : String(error) });
+            log.error("HTTP shutdown failed", { appId: meta.id, error });
             process.exit(1);
           },
         );

@@ -5,7 +5,7 @@ section: Server
 order: 210
 description: Add the request context and transport policies an application needs.
 tags: [server, middleware, hono]
-updated: 2026-10-04
+updated: 2026-12-25
 ---
 
 # Request middleware
@@ -142,7 +142,8 @@ access outside a request.
 It includes method, the matched Hono route template, status, duration, and the
 user ID when available. When no route pattern answered, it falls back to the
 [redacted pathname](/en/docs/platform/logging). Query strings are omitted from
-both messages and metadata.
+both messages and metadata. When a database error caused the response, the entry
+also names its [code, table, and constraint](/en/docs/platform/logging#log-an-error).
 
 Static assets, SSR chunks, favicons, and branding paths are skipped.
 

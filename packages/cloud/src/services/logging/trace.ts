@@ -6,6 +6,7 @@ import { sql } from "../../runtime/clients";
 import { withoutRequestSql } from "../../runtime/request-sql";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
 import { type BackgroundLoop, registerBackgroundLoop, SYNC_SLOW_AFTER_MS } from "./background-loop-policy";
+import { databaseErrorFacts, errorText } from "./database-error";
 import { readQuery } from "./read";
 import { isSensitiveMetadataKey, REDACTED, redactLinkTokens, redactMetadata } from "./redaction";
 import { RUN_DURATION_BOUNDS, reportRunRollupError, runPercentile, runRollups } from "./run-rollups";
@@ -371,10 +372,14 @@ const sanitizeAttributes = (input: Record<string, unknown> | TraceAttributes | u
   return out;
 };
 
-const errorAttributes = (error: Error): TraceAttributes => ({
-  "exception.type": error.name || "Error",
-  "exception.message": error.message,
-});
+const errorAttributes = (error: unknown): TraceAttributes => {
+  const { message = errorText(error), ...database } = databaseErrorFacts(error) ?? {};
+  return {
+    ...(error instanceof Error ? { "exception.type": error.name || "Error" } : {}),
+    "exception.message": message,
+    ...Object.fromEntries(Object.entries(database).map(([field, value]) => [`db.${field}`, value])),
+  };
+};
 
 const mapSpanRow = (row: DbTraceSpanRow): TraceSpan => {
   const context = contextFor(row.trace_id, row.span_id);
@@ -479,7 +484,7 @@ const updateSpan = async (
       END,
       updated_at = now()
     WHERE trace_id = ${context.traceId} AND span_id = ${context.spanId}
-  `.catch((error: Error) => console.error("[logging:trace] span update failed:", error.message));
+  `.catch((error: unknown) => console.error("[logging:trace] span update failed:", errorText(error)));
 };
 
 const start = async (params: TraceStartParams, preservePresentation = false): Promise<TraceContext> => {
@@ -540,8 +545,8 @@ const start = async (params: TraceStartParams, preservePresentation = false): Pr
       duration_ms = CASE WHEN ${preservePresentation} THEN NULL ELSE logging.trace_spans.duration_ms END,
       updated_at = now()
     RETURNING trace_id, span_id
-  `.catch((error: Error) => {
-    console.error("[logging:trace] span start failed:", error.message);
+  `.catch((error: unknown) => {
+    console.error("[logging:trace] span start failed:", errorText(error));
     return [];
   });
   return stored ? contextFor(stored.trace_id, stored.span_id) : context;
@@ -627,8 +632,8 @@ const complete = async (params: TraceCompleteParams, preservePresentation = fals
       ),
       updated_at = now()
     RETURNING trace_id, span_id
-  `.catch((error: Error) => {
-    console.error("[logging:trace] completed span write failed:", error.message);
+  `.catch((error: unknown) => {
+    console.error("[logging:trace] completed span write failed:", errorText(error));
     return [];
   });
   return stored ? contextFor(stored.trace_id, stored.span_id) : context;
@@ -667,7 +672,7 @@ const record = async (params: TraceRecordParams, preservePresentation = false): 
       ${body},
       ${occurredAt}
     )
-  `.catch((error: Error) => console.error("[logging:trace] event write failed:", error.message));
+  `.catch((error: unknown) => console.error("[logging:trace] event write failed:", errorText(error)));
   if (params.status || params.statusMessage || params.summary) {
     await updateSpan(context, { status: params.status, statusMessage: params.statusMessage, summary: params.summary });
   }
@@ -707,14 +712,8 @@ const withSpan = async <T>(
     await end({ context: span, status: "ok", summary: options?.summarize?.(result) });
     return result;
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    await record({
-      context: span,
-      event: "exception",
-      severity: "error",
-      attributes: error instanceof Error ? errorAttributes(error) : { "exception.message": message },
-    });
-    await end({ context: span, status: "error", statusMessage: message, summary: options?.onError?.(error) });
+    await record({ context: span, event: "exception", severity: "error", attributes: errorAttributes(error) });
+    await end({ context: span, status: "error", statusMessage: errorText(error), summary: options?.onError?.(error) });
     throw error;
   }
 };
@@ -1150,7 +1149,7 @@ const backgroundLoop = <Context extends { attempt: number }, Result>(
       summary = summarize(result);
     } catch (error) {
       // The domain work already completed; diagnostic failures must never retry it.
-      console.error("[logging:trace] background summary failed:", error instanceof Error ? error.message : String(error));
+      console.error("[logging:trace] background summary failed:", errorText(error));
       return;
     }
     if (summary === null) return;
@@ -1455,7 +1454,7 @@ const enqueueSyncTraceWrite = (key: string, writeTrace: () => Promise<unknown>):
       await withoutRequestSql(writeTrace);
     })
     .catch((error: unknown) => {
-      console.error("[logging:trace] sync event failed:", error instanceof Error ? error.message : String(error));
+      console.error("[logging:trace] sync event failed:", errorText(error));
     })
     .finally(() => {
       pendingSyncWriteCount--;
@@ -1473,7 +1472,9 @@ export const observeSyncEvent = (event: SyncEvent, application?: string): void =
   // synchronously, so an immediate withSpan/end enriches the deferred run
   // instead of racing the queued observer into a successful database insert.
   if ((event.type === "handler_started" && (detailNumber(detail, "attempt") ?? 1) === 1) || event.type === "pump_run_started") {
-    void traceSyncEvent(event, application).catch((error: unknown) => console.error("[logging:trace] sync start failed:", error));
+    void traceSyncEvent(event, application).catch((error: unknown) =>
+      console.error("[logging:trace] sync start failed:", errorText(error)),
+    );
     return;
   }
   const id =

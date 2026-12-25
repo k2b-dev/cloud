@@ -254,7 +254,7 @@ export const startAttachmentFileBackfill = (): void => {
       const progress = await backfillAttachmentFiles(signal);
       if (progress?.completed) log.debug("Mail attachment file index is complete", progress);
     },
-    onError: (error) => log.warn("Mail attachment file backfill paused; the next run resumes it", { error: String(error) }),
+    onError: (error) => log.warn("Mail attachment file backfill paused; the next run resumes it", { error }),
   });
 };
 

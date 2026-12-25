@@ -36,7 +36,7 @@ export default ssr<AuthContext>(async (c) => {
         append: true,
       });
     } catch (error) {
-      log.warn("Mail could not move this browser's mailbox lists", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("Mail could not move this browser's mailbox lists", { error });
     }
   }
   const landing = await loadMailLanding(context, workspacePreferences.lastMailboxId);

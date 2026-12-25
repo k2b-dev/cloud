@@ -102,17 +102,12 @@ export const startLiveDelivery = async (appId: string): Promise<(() => Promise<v
   dispatchers.set(appId, () => void outbox.notify());
   // runtime-timer: serves open live connections (request side); quiesce stops background work only.
   const staleCheck = setInterval(() => {
-    logStaleRows(appId).catch((error) =>
-      log.warn("Live outbox check failed", { appId, error: error instanceof Error ? error.message : String(error) }),
-    );
+    logStaleRows(appId).catch((error) => log.warn("Live outbox check failed", { appId, error }));
   }, STALE_CHECK_INTERVAL_MS);
   staleCheck.unref();
   let heartbeat: ReturnType<typeof setInterval> | undefined;
   if (appId === "core") {
-    const beat = () =>
-      void writeIdentityHeartbeat().catch((error) =>
-        log.warn("Identity heartbeat failed", { error: error instanceof Error ? error.message : String(error) }),
-      );
+    const beat = () => void writeIdentityHeartbeat().catch((error) => log.warn("Identity heartbeat failed", { error }));
     // A restarted Core is heard at once, not one interval later.
     beat();
     // runtime-timer: followers of Core's topic watch this heartbeat for the identity changes open connections need.

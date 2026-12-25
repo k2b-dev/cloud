@@ -17,7 +17,7 @@ export default ssr<AuthContext>(async (c) => {
   const requested = c.req.query("bucket");
   const [items, defaultEntries, documentationBase] = await Promise.all([
     storageBucketStore.list().catch((error: unknown) => {
-      console.error("[admin] storage buckets could not be read", error instanceof Error ? error.message : error);
+      console.error("[admin] storage buckets could not be read", error);
       return null;
     }),
     Promise.all([buildEntries("storage", locale), buildEntries("previews", locale)]).then((groups) => groups.flat()),
