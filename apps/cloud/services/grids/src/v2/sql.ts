@@ -556,7 +556,7 @@ export async function runSql(
       if (signal.aborted) return stopped();
       if (deadline.aborted) admitted = { ok: false, error: { code: "timeout" } };
       else if (error instanceof GridsDbError) {
-        log.error("SQL console query check failed", { baseId, error: error.message });
+        log.error("SQL console query check failed", { baseId, error });
         return unavailable();
       } else throw error;
     }

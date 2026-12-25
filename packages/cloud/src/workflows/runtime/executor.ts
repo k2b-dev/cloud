@@ -1,3 +1,4 @@
+import { errorText } from "../../services/logging/database-error";
 import type {
   WorkflowCondition,
   WorkflowControlTraversal,
@@ -156,8 +157,6 @@ const executionError = (code: string, message: string, retryable = false): Workf
   message,
   retryable,
 });
-
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 const optionalOutput = (output: WorkflowJsonValue | undefined): { output?: WorkflowJsonValue } => (output === undefined ? {} : { output });
 
@@ -645,7 +644,7 @@ const restoreStep = async (
       await traceCancellation(state, error.cancellation);
       return { state: "canceled", ...optionalMessage(error.cancellation.message), step };
     }
-    return invalidRestoration(state, step, `restoring step "${step.key}" failed: ${errorMessage(error)}`);
+    return invalidRestoration(state, step, `restoring step "${step.key}" failed: ${errorText(error)}`);
   }
   if (
     collectPlanningOutcome &&
@@ -846,7 +845,7 @@ const evaluateControl = async (
     } catch (error) {
       if (state.options.mode !== "dryRun") throw error;
       control = { kind: "if", branches: ["then", "else"] };
-      flow = await analyzeUnknownBranches(state, scope, irStep, iterationPath, errorMessage(error));
+      flow = await analyzeUnknownBranches(state, scope, irStep, iterationPath, errorText(error));
     }
   } else if (irStep.kind === "switch") {
     try {
@@ -863,7 +862,7 @@ const evaluateControl = async (
     } catch (error) {
       if (state.options.mode !== "dryRun") throw error;
       control = { kind: "switch", branches: [...irStep.cases.map((_, index) => index), "default"] };
-      flow = await analyzeUnknownBranches(state, scope, irStep, iterationPath, errorMessage(error));
+      flow = await analyzeUnknownBranches(state, scope, irStep, iterationPath, errorText(error));
     }
   } else {
     const resolved = await resolveReference(state, scope, irStep.reference, [...irStep.sourcePath, "forEach"]);
@@ -954,12 +953,12 @@ const evaluateStep = async (
         const name = irStep.action === "setVariable" ? irStep.config.name : irStep.config.saveAs;
         if (typeof name === "string") scope.markUnknown(name);
       }
-      const outcome: WorkflowPlanningOutcome = { state: "indeterminate", reason: errorMessage(error) };
+      const outcome: WorkflowPlanningOutcome = { state: "indeterminate", reason: errorText(error) };
       return { flow: { state: "indeterminate", reason: outcome.reason, step }, result: { mode: "dryRun", outcome } };
     }
     const outcome: WorkflowStepOutcome = {
       state: "failed",
-      error: executionError(error instanceof WorkflowValueError ? error.code : "WORKFLOW_ACTION_ERROR", errorMessage(error), false),
+      error: executionError(error instanceof WorkflowValueError ? error.code : "WORKFLOW_ACTION_ERROR", errorText(error), false),
     };
     return { flow: { state: "failed", error: outcome.error, step }, result: { mode: "execute", outcome } };
   }

@@ -44,7 +44,7 @@ export const startAppCatalogMaintenance = (tables?: readonly AppCatalogTable[]):
     try {
       await refresh(true);
     } catch (error) {
-      log.error("App catalog cleanup failed; retrying", { error: String(error) });
+      log.error("App catalog cleanup failed; retrying", { error });
       // runtime-timer: retries a registry-driven catalog cleanup; registry reactions keep running while quiet.
       if (!controller.signal.aborted) timer = setTimeout(() => void retry(), 60_000);
     }
@@ -54,7 +54,7 @@ export const startAppCatalogMaintenance = (tables?: readonly AppCatalogTable[]):
     name: "App catalog maintenance",
     signal: controller.signal,
     run: (signal) => watchAppRegistry({ signal, onChange: refresh }),
-    onError: ({ error, retryInMs }) => log.error("App catalog registry watch failed; retrying", { error: String(error), retryInMs }),
+    onError: ({ error, retryInMs }) => log.error("App catalog registry watch failed; retrying", { error, retryInMs }),
   });
   return async () => {
     controller.abort();

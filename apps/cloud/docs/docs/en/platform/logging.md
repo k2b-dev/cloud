@@ -5,7 +5,7 @@ section: Platform services
 order: 520
 description: Write structured application logs with safe metadata.
 tags: [logging, observability, operations]
-updated: 2026-07-26
+updated: 2026-12-25
 ---
 
 # Structured logging
@@ -54,7 +54,7 @@ context.
 
 ## Add safe metadata
 
-Prefer IDs, counts, durations, state names, and bounded error messages:
+Prefer IDs, counts, durations, and state names. Pass a caught error itself:
 
 ```ts
 try {
@@ -63,7 +63,7 @@ try {
   log.error("Stock reservation failed", {
     itemId,
     quantity,
-    error: error instanceof Error ? error.message : "Unknown failure",
+    error,
   });
   throw error;
 }
@@ -100,8 +100,46 @@ request URL.
 Do not log request bodies, credentials, or personal records. Redaction is only
 a safety net.
 
-Metadata must be JSON-serializable. Do not pass circular objects, `BigInt`
-values, request objects, or full error objects.
+Metadata must be JSON-serializable, apart from errors. Do not pass circular
+objects, `BigInt` values, or request objects.
+
+## Log an error
+
+Pass the error itself, not its message. The log stores the message of an
+ordinary error. For a database error, it stores an object with these fields when
+PostgreSQL supplies them:
+
+| Field | Content |
+| --- | --- |
+| `code` | The SQLSTATE, such as `23505` |
+| `message` | PostgreSQL's message, or the name of the condition when the message can quote a value |
+| `severity`, `routine` | How PostgreSQL rated the error, and which of its functions reported it |
+| `schema`, `table`, `column`, `constraint` | What the statement ran into |
+
+The values of the row never reach the log. PostgreSQL's `detail`, `hint`, and
+`where` quote them, so Cloud leaves these fields out. Some messages quote a value
+as well: a wrong UUID is stored as `invalid_text_representation` with the code
+`22P02`. The text of a `RAISE EXCEPTION` becomes the name of its condition too,
+because a trigger can write anything into it.
+
+The same applies to an error that has a database error as its `cause`, at any
+depth. The log then holds the fields of the database error, and not the message of
+the error around it.
+
+When you need text, such as for a status column that an operator reads, use
+`errorText(error)` from `@k2b/cloud/services`. It returns one line:
+
+```text
+duplicate key value violates unique constraint "items_sku_key" (23505, table inventory.items, constraint items_sku_key)
+```
+
+`errorStack(error)` returns the stack with that line in place of the message.
+
+Cloud applies the same rule to [traces](/en/docs/platform/tracing), to the dead
+letters and stored errors of [jobs](/en/docs/automation/jobs-and-queues), and to
+what the process prints. A route without an error handler needs no code for this.
+A message that you put into text yourself, such as `` `Failed: ${error.message}` ``,
+is out of Cloud's reach.
 
 ## Log delivery
 

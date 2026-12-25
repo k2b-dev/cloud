@@ -14,6 +14,7 @@
  * shape that cannot occur.
  */
 import { SQL } from "bun";
+import { errorText } from "../../services/logging/database-error";
 import { workflowEffectKey } from "../../shared/effect-key";
 import { type WorkflowDependency, type WorkflowJsonValue, type WorkflowStepOutcome, workflowPathKey } from "../contracts";
 import type { ErasedWorkflowAction, WorkflowActionContext } from "../definition";
@@ -246,7 +247,7 @@ const runDeclaredAction = async (
       } catch (error) {
         return {
           state: "failed",
-          error: asError(error instanceof Error ? error.message : String(error), true, "WORKFLOW_EFFECT_RECONCILE_FAILED"),
+          error: asError(errorText(error), true, "WORKFLOW_EFFECT_RECONCILE_FAILED"),
         };
       }
       if (verdict.state === "succeeded") {
@@ -330,7 +331,7 @@ const runDeclaredAction = async (
     await journal.settle(journalStep, "ambiguous");
     return {
       state: "needs_attention",
-      error: asError(error instanceof Error ? error.message : String(error), false, "WORKFLOW_EFFECT_OUTCOME_UNKNOWN"),
+      error: asError(errorText(error), false, "WORKFLOW_EFFECT_OUTCOME_UNKNOWN"),
     };
   }
 

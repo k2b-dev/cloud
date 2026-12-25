@@ -23,7 +23,7 @@ export const createAppIconRoutes = (icons: Pick<typeof appIcons, "version" | "re
         const icon = await icons.render(variant);
         return c.body(icon.png, 200, { ...headers, ETag: icon.etag, "Content-Type": "image/png" });
       } catch (error) {
-        log.error("App icon rendering failed", { variant, error: error instanceof Error ? error.message : "UnknownError" });
+        log.error("App icon rendering failed", { variant, error });
         return c.body(null, 503, { "Cache-Control": "no-store", "Retry-After": String(APP_ICON_RETRY_SECONDS) });
       }
     });

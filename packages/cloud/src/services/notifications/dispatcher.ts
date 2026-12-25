@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { sql } from "../../runtime/clients";
 import { accountLockedSql } from "../account-lock";
+import { errorText } from "../logging/database-error";
 import { publishMailSettled } from "../outgoing-mail/dispatcher";
 import { decryptSecret } from "../secrets";
 import { getNotificationChannel } from "./channels";
@@ -198,7 +199,7 @@ export const processNotificationDelivery = async (
     const activatedIds = delivery.required ? [] : await activateNextFallback(delivery.event_id);
     return { status: "delivered", activatedIds };
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Notification delivery failed";
+    const message = errorText(error);
     const code = error && typeof error === "object" && "code" in error ? String(error.code) : "provider_error";
     const outgoingMailId =
       error && typeof error === "object" && "outgoingMailId" in error ? (z.uuid().safeParse(error.outgoingMailId).data ?? null) : null;

@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeLifecycle, logger } from "@k2b/cloud/services";
+import { createRuntimeLifecycle, errorText, logger } from "@k2b/cloud/services";
 import type { Lock, Mutex } from "@k2b/sync";
 import { parseConnectorCapabilities } from "../contracts";
 import { sha256Json } from "./canonical";
@@ -112,7 +112,7 @@ export class ImapPushLeaseLostError extends Error {
   }
 }
 
-const errorDetail = (error: unknown): string | null => safeErrorDetail(error instanceof Error ? error.message : String(error));
+const errorDetail = (error: unknown): string | null => safeErrorDetail(errorText(error));
 
 /** Log fields that say why a listener stopped, including the original error behind a generic code. */
 export const imapPushFailureFields = (error: unknown): Record<string, unknown> => {

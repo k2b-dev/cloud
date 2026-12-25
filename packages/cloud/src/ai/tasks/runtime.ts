@@ -2,6 +2,7 @@ import { StructuredOutputError } from "@k2b/nessi";
 import { type Job, StoreFullError, type Worker } from "@k2b/sync";
 import { lazySync } from "../../_internal/process-sync";
 import { DEFAULT_WORKFLOW_AI_BUDGET } from "../../config/workflow-ai";
+import { errorText } from "../../services/logging/database-error";
 import { startRuntimeInterval } from "../../services/runtime-lifecycle";
 import { coreSettings } from "../../services/settings/api";
 import { AiBackgroundCostError } from "../inference-calls";
@@ -13,7 +14,6 @@ import { resolveApplicationAiTaskModel } from "../task-model";
 import { isAiSettingsError } from "../validate";
 import { WorkflowAiAdmissionError, workflowAiModelHash } from "./policy";
 import { getWorkflowAiBudget } from "./settings";
-
 import {
   claimWorkflowAiTask,
   completeWorkflowAiTask,
@@ -224,7 +224,7 @@ export const processWorkflowAiTask = async (
     }
     throw new WorkflowAiAttemptError(
       errorCode(error),
-      error instanceof Error ? error.message : "Workflow AI provider call failed.",
+      error instanceof Error ? errorText(error) : "Workflow AI provider call failed.",
       retryableError(error),
     );
   } finally {
@@ -280,7 +280,7 @@ export const startWorkflowAiRuntime = async (input: WorkflowAiRuntimeOptions = {
         const error =
           caught instanceof WorkflowAiAttemptError
             ? caught
-            : new WorkflowAiAttemptError("WORKFLOW_AI_RUNTIME_ERROR", caught instanceof Error ? caught.message : String(caught), true);
+            : new WorkflowAiAttemptError("WORKFLOW_AI_RUNTIME_ERROR", errorText(caught), true);
         const outcome = await settleWorkflowAiAttemptFailure(context.input.taskId, error, context.failureCount, options.maxAttempts);
         if (outcome === "retry") throw error;
         // Postgres owns the terminal result, including intentional cancellation.

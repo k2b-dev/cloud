@@ -16,6 +16,7 @@ export { authFlows } from "./auth-flows";
 export { toPgIntArray, toPgTextArray, toPgUuidArray, escapeLikePattern, isUniqueViolation } from "./postgres";
 
 export { logger, logging, TRACE_STUCK_AFTER_MS, trace, withObservabilityRead } from "./logging";
+export { errorStack, errorText } from "./logging/database-error";
 export { redactSensitivePath } from "./logging/redaction";
 export {
   createRuntimeLifecycle,

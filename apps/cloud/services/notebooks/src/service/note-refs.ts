@@ -59,7 +59,7 @@ export const reindexNoteRefsSafe = async (
     log.warn("Failed to reindex note refs", {
       noteId: params.noteId,
       notebookId: params.notebookId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };
@@ -95,7 +95,7 @@ export const reindexNotebook = async (params: {
         log.warn("Failed to reindex note during notebook walk", {
           noteId: note.id,
           notebookId: params.notebookId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
       try {
@@ -105,7 +105,7 @@ export const reindexNotebook = async (params: {
         log.warn("Failed to repair note data properties", {
           noteId: note.id,
           notebookId: params.notebookId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
       if (noteFailed) failed += 1;

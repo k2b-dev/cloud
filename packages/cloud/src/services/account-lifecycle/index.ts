@@ -14,6 +14,7 @@ import { getIpaUrl } from "../ipa/guard";
 import { createIpaRuntimeCheckpoint, type IpaSyncRuntime } from "../ipa/runtime";
 import { getServiceIpaSession } from "../ipa/service-account";
 import { logger } from "../logging";
+import { errorText } from "../logging/database-error";
 import { parsePgJsonRecord } from "../postgres";
 import { providers } from "../providers";
 import { session } from "../session";
@@ -463,7 +464,7 @@ export const accountLifecycle = {
         log.error("Failed to demote expired IPA account", {
           uid,
           userId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -520,7 +521,7 @@ export const accountLifecycle = {
         log.error("Failed to delete expired guest account", {
           uid,
           userId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -577,7 +578,7 @@ export const accountLifecycle = {
         log.error("Failed to delete expired local user account", {
           uid,
           userId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       }
     }
@@ -635,15 +636,14 @@ export const accountLifecycle = {
           await markReminderSuccess(attempt.id);
           changed += 1;
         } catch (error) {
-          const message = error instanceof Error ? error.message : String(error);
-          await markReminderError(attempt.id, message);
+          await markReminderError(attempt.id, errorText(error));
           failed += 1;
           log.error("Failed to send expiry reminder", {
             userId: candidate.userId,
             uid: candidate.uid,
             kind: candidate.kind,
             thresholdDays,
-            error: message,
+            error,
           });
         }
       }

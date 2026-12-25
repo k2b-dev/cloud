@@ -175,7 +175,7 @@ export const loadSelectedNoteRouteState = async (params: LoadSelectedNoteParams)
       .catch((error: unknown) => {
         log.error("Activity snapshot failed", {
           requestId: params.requestId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         return null;
       }),

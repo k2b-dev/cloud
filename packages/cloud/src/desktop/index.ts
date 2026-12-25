@@ -406,7 +406,7 @@ export const createDesktopTaskSupervisor = (options: {
     record.timer = setTimeout(() => {
       record.timer = null;
       void runTask(id, record).catch((error) => {
-        logger.error(`Task "${id}" failed`, { error: errorMessage(error) });
+        logger.error(`Task "${id}" failed`, { error });
       });
     }, record.definition.intervalMs);
   };

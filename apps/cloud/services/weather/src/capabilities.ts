@@ -390,7 +390,7 @@ const placeWeather = async (location: { id: string; name: string; lat: number; l
   } catch (error) {
     log.warn("Forecast of a saved place failed", {
       locationId: location.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return { ...place, current: null };
   }
@@ -410,7 +410,7 @@ const runSavedPlacesWeather = async (_input: z.infer<typeof SavedPlacesWeatherIn
     const places = await Promise.all(saved.items.map((location) => placeWeather(location, saved.items.length === 1)));
     return ok({ data: { places, total: saved.total }, ...currentWeatherAnswer(places, saved.total, options) });
   } catch (error) {
-    log.warn("Saved places could not be read", { error: error instanceof Error ? error.message : String(error) });
+    log.warn("Saved places could not be read", { error });
     // a tile says so in its own words; every other caller gets the failure
     return size
       ? ok({ data: { places: [], total: 0 }, ...placesFailedAnswer(context.locale) })

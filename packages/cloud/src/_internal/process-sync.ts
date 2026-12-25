@@ -16,6 +16,7 @@ import { DEPENDENCY_STARTUP_BUDGET_MS } from "../runtime/startup-budget";
 import { logger } from "../services/logging";
 import { flushSyncTraceEvents, observeSyncEvent } from "../services/logging/trace";
 import { processQuiesce, type QuiesceController, withQuiesce } from "../services/runtime-quiesce";
+import { withSafeFailures } from "../services/sync-failures";
 import { connectNats } from "./nats-connection";
 import { withSyncBudgets } from "./sync-budget";
 
@@ -44,8 +45,7 @@ export const bindProcessSync = (sync: Sync, connection?: NatsConnection): void =
 
 export const unbindProcessSync = (): void => {
   readerController.abort();
-  for (const stop of readerStops)
-    void stop().catch((error: unknown) => logger("sync").error("Registry reader cleanup failed", { error: errorMessage(error) }));
+  for (const stop of readerStops) void stop().catch((error: unknown) => logger("sync").error("Registry reader cleanup failed", { error }));
   readerStops.clear();
   current = undefined;
   processNats = undefined;
@@ -92,8 +92,6 @@ export type ProcessSync = {
 // About 1 s, doubling to 20 s, each ±50 % so processes that restarted together spread their retries.
 const NATS_STARTUP_BACKOFF = { baseMs: 1_000, maxMs: 20_000, jitter: 0.5 };
 
-const errorMessage = (error: unknown): string => (error instanceof Error ? error.message : String(error));
-
 /**
  * Run `attempt` until it succeeds, with exponential backoff and jitter. A
  * `SyncError` describes the server or the declarations (unsupported version,
@@ -121,12 +119,12 @@ export const waitForNats = async <T>(
           application,
           attempts,
           budgetMs,
-          error: errorMessage(error),
+          error,
         });
         process.exit(1);
       }
       const retryInMs = Math.min(remainingMs, expBackoff(attempts, NATS_STARTUP_BACKOFF));
-      log.warn("NATS or JetStream is not ready; retrying", { application, attempt: attempts, retryInMs, error: errorMessage(error) });
+      log.warn("NATS or JetStream is not ready; retrying", { application, attempt: attempts, retryInMs, error });
       await Bun.sleep(retryInMs);
     }
   }
@@ -134,14 +132,14 @@ export const waitForNats = async <T>(
 
 /**
  * The process Sync around a fresh Sync instance: its workers follow maintenance quiesce
- * (`services/runtime-quiesce.ts`) over the stream byte limits (`sync-budget.ts`), without the
- * application opting in. Integration tests build their process Sync with it, so they cannot drift.
+ * (`services/runtime-quiesce.ts`) over the stream byte limits (`sync-budget.ts`), and a failed
+ * handler leaves no database values behind (`services/sync-failures.ts`), without the application opting in. Integration tests build their process Sync with it, so they cannot drift.
  */
 export const wrapProcessSync = (
   sync: Sync,
   streams: { connection: NatsConnection; namespace: string },
   controller: QuiesceController = processQuiesce,
-): Sync => withQuiesce(withSyncBudgets(sync, streams), controller);
+): Sync => withQuiesce(withSafeFailures(withSyncBudgets(sync, streams)), controller);
 
 /** One start attempt: connect, bind a new Sync instance, and wait for `ready()`; release both when it fails. */
 const connectReadySync = async (application: string): Promise<{ sync: Sync; connection: NatsConnection }> => {

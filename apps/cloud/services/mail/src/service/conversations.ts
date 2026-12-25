@@ -551,7 +551,7 @@ export const mergeConversations = async ({
       mailboxId: params.mailboxId,
       targetConversationId: params.targetConversationId,
       sourceConversationId: input.sourceConversationId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return fail(err.internal("Failed to merge conversations"));
   }
@@ -722,7 +722,7 @@ export const reassignConversationMessage = async ({
       sourceConversationId: params.sourceConversationId,
       targetConversationId: input.targetConversationId,
       messageId: params.messageId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return fail(err.internal("Failed to reassign conversation message"));
   }

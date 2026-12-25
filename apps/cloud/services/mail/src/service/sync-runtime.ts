@@ -3,6 +3,7 @@ import { lazySync, redis, sql } from "@k2b/cloud";
 import {
   createRuntimeLifecycle,
   createRuntimeTaskTracker,
+  errorText,
   logger,
   stopRuntimeJobs,
   stopRuntimeResources,
@@ -3040,7 +3041,7 @@ const markFolderDegraded = async (folderId: string): Promise<void> => {
     if (!folder) return;
     await redis.send("SET", [syncGaveUpKey(folderId), String(folder.gave_up_at.getTime()), "PX", String(FOLDER_SYNC_REQUEST_MS)]);
   } catch (cause) {
-    log.error("Failed to mark a Mail folder as degraded", { folderId, error: cause instanceof Error ? cause.message : String(cause) });
+    log.error("Failed to mark a Mail folder as degraded", { folderId, error: cause });
   }
 };
 
@@ -3287,7 +3288,7 @@ export const onSyncFolderJobError = async ({
     code: normalizeSyncErrorCode(error),
   });
   await markFolderDegraded(context.input.folderId).catch(() => undefined);
-  return { action: "dead_letter", reason: error.message };
+  return { action: "dead_letter", reason: errorText(error) };
 };
 
 let syncFolderJobWorker: Worker | undefined;
@@ -3525,7 +3526,11 @@ const hydrateJmapSourceBatch = async (params: {
       code: "JMAP_ACCOUNT_UNAVAILABLE",
       reason: loaded.reason,
     });
-    log.warn(error.message, { remoteResourceId: message.remote_resource_id, code: error.code, reason: error.reason });
+    log.warn("JMAP account is unavailable for body hydration", {
+      remoteResourceId: message.remote_resource_id,
+      code: error.code,
+      reason: error.reason,
+    });
     throw error;
   }
   const { access } = loaded;

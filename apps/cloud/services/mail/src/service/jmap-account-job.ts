@@ -1,5 +1,5 @@
 import { redis } from "@k2b/cloud";
-import { createRuntimeTaskTracker, logger, stopRuntimeJobs, trace } from "@k2b/cloud/services";
+import { createRuntimeTaskTracker, errorText, logger, stopRuntimeJobs, trace } from "@k2b/cloud/services";
 import type { JobContext, JobFailureDecision, Worker } from "@k2b/sync";
 import { resolvePublicEndpoint } from "./connectors/endpoint-policy";
 import type { JmapAccountScan } from "./connectors/jmap-account-state";
@@ -435,7 +435,7 @@ export const onJmapAccountJobError = ({
     attempt: context.attempt,
     code: providerErrorCode(error, "JMAP_SYNC_FAILED"),
   });
-  return { action: "dead_letter", reason: error.message };
+  return { action: "dead_letter", reason: errorText(error) };
 };
 
 const tasks = createRuntimeTaskTracker();

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { lazySync, sql } from "@k2b/cloud";
-import { isScheduleConfigurationError, type LogEntry, logger, get as settingsGet, settingsService } from "@k2b/cloud/services";
+import { errorText, isScheduleConfigurationError, type LogEntry, logger, get as settingsGet, settingsService } from "@k2b/cloud/services";
 import { isNetworkTargetBlocked, NetworkTargetBlockedError } from "@k2b/cloud/services/network-security";
 import { parsePgJsonRecord } from "@k2b/cloud/services/postgres";
 import { decryptValue, encryptValue } from "@k2b/cloud/services/settings/crypto";
@@ -179,11 +179,11 @@ const summarizeProviderText = (value: string): string => {
 };
 
 const describeErrorObject = (error: Error, fallback: string): string => {
-  const errorText = summarizeProviderText(error.message);
+  const text = summarizeProviderText(errorText(error));
   const errorName = error.name && error.name !== "Error" ? `(${error.name})` : "";
   const cause = (error as { cause?: unknown }).cause;
   const causeText = cause ? describeSnapshotError(cause, "") : "";
-  const message = [errorText, errorName, causeText ? `Cause: ${causeText}` : ""].filter(Boolean).join(" ").trim();
+  const message = [text, errorName, causeText ? `Cause: ${causeText}` : ""].filter(Boolean).join(" ").trim();
   return !message || message === "(S3Error)" ? fallback : message;
 };
 
@@ -512,7 +512,7 @@ const writeSnapshotRunLogBestEffort = async (
   try {
     await writeSnapshotRunLog(level, message, metadata);
   } catch (error) {
-    console.error(`[${SNAPSHOT_LOG_SOURCE}] Failed to persist snapshot run log:`, error instanceof Error ? error.message : String(error));
+    console.error(`[${SNAPSHOT_LOG_SOURCE}] Failed to persist snapshot run log:`, errorText(error));
   }
 };
 
@@ -700,7 +700,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
         configuredCron: resolvedCron,
         fallbackCron: DEFAULT_SNAPSHOT_CRON,
         timezone: tz,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       await createSchedule(DEFAULT_SNAPSHOT_CRON, tz);
       registered = true;

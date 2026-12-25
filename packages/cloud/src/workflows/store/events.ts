@@ -13,6 +13,7 @@
 import { Buffer } from "node:buffer";
 import type { SQL } from "bun";
 import { sql } from "../../runtime/clients";
+import { errorText } from "../../services/logging/database-error";
 import type { WorkflowJsonValue } from "../contracts";
 import { createWorkflowRun } from "./runs";
 import { withTransaction } from "./transaction";
@@ -336,7 +337,7 @@ export const dispatchPendingWorkflowEvents = async (
       const [recorded] = await db<{ dispatch_failed_at: Date | null }[]>`
         UPDATE workflows.event
         SET attempts = attempts + 1,
-            last_error = ${error instanceof Error ? error.message : String(error)},
+            last_error = ${errorText(error)},
             dispatch_after = now() + (
               LEAST(
                 ${EVENT_DISPATCH_MAX_BACKOFF_MS}::double precision,

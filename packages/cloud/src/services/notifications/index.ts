@@ -7,6 +7,7 @@ import { logger } from "../logging";
 import { escapeLikePattern } from "../postgres";
 import { notificationMailOutcome, sendNotificationMail } from "./email-mail";
 import "./browser";
+import { errorText } from "../logging/database-error";
 import { notificationObservability } from "./observability";
 import { sendTypedNotification, type TypedNotificationSendResult } from "./platform";
 import { userNotifications } from "./user";
@@ -122,7 +123,7 @@ const deliverLegacyMail = async (row: LegacyMailRow, body: { content?: string; r
       WHERE id = ${row.id}::uuid AND mail_generation = ${row.mail_generation}`;
     return "sent" as const;
   } catch (error) {
-    await sql`UPDATE notifications.messages SET sent_at = NULL, error = ${error instanceof Error ? error.message : String(error)}
+    await sql`UPDATE notifications.messages SET sent_at = NULL, error = ${errorText(error)}
       WHERE id = ${row.id}::uuid AND mail_generation = ${row.mail_generation}`;
     throw error;
   }
@@ -155,7 +156,7 @@ const sendLegacy = async (params: SendNotificationParams): Promise<SendNotificat
     return { id, status };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
-    log.error("Failed to send", { type, recipient, error });
+    log.error("Failed to send", { type, recipient, error: e });
     return { id, status: "error", error };
   }
 };

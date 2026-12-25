@@ -1,5 +1,5 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeTaskTracker, stopRuntimeJobs } from "@k2b/cloud/services";
+import { createRuntimeTaskTracker, errorText, stopRuntimeJobs } from "@k2b/cloud/services";
 import { toPgTextArray } from "@k2b/cloud/services/postgres";
 import type { JobContext, Worker } from "@k2b/sync";
 import { expBackoff } from "@k2b/sync/retry";
@@ -56,7 +56,7 @@ const errorCode = (error: unknown): string => {
 };
 
 const errorMessage = (error: unknown): string =>
-  (error instanceof Error ? error.message : "Mail maintenance command failed").slice(0, 1_000);
+  (error instanceof Error ? errorText(error) : "Mail maintenance command failed").slice(0, 1_000);
 
 const claimMaintenanceCommand = async (commandId: string): Promise<DbMaintenanceCommand | null> =>
   sql.begin(async (tx) => {

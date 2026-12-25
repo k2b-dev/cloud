@@ -346,7 +346,7 @@ export const hostAddToGroup = async (ipaSession: string, fqdn: string, hostgroup
     providerLog.error("Mirror write after an accepted host-group addition failed", {
       fqdn,
       hostgroup: hostgroupCn,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return acceptedNotMirrored;
   }

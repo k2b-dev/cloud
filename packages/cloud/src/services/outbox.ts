@@ -3,6 +3,7 @@ import { sql } from "../runtime/clients";
 import { withoutRequestSql } from "../runtime/request-sql";
 
 import { logger } from "./logging";
+import { errorText } from "./logging/database-error";
 import { processQuiesce, type QuiesceParticipant } from "./runtime-quiesce";
 
 /**
@@ -205,7 +206,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
 
   const retryLater = async (rows: readonly Row[], error: unknown) => {
     const deferred = error instanceof PgOutboxDeferred;
-    const message = error instanceof Error ? error.message : String(error);
+    const message = errorText(error);
     const [schedule] = await sql<{ wake_after_ms: number }[]>`
       WITH retry AS (
         SELECT * FROM jsonb_to_recordset(${JSON.stringify(
@@ -228,7 +229,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
       ) SELECT extract(epoch FROM (min(next_attempt_at) - clock_timestamp()))::double precision * 1000 AS wake_after_ms FROM updated
     `;
     wakeAfter(schedule?.wake_after_ms ?? null);
-    if (!deferred) log.warn("Outbox delivery failed", { outboxIds: rows.map((row) => row.id), error: message });
+    if (!deferred) log.warn("Outbox delivery failed", { outboxIds: rows.map((row) => row.id), error });
   };
 
   const dispatch: PgOutbox<Row>["dispatch"] = async (row, publish = config.publish) => {
@@ -318,7 +319,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
   const run = async () => {
     if (processQuiesce.quiesced) return;
     await reconcile().catch((error) => {
-      log.warn("Outbox reconcile failed", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("Outbox reconcile failed", { error });
     });
   };
 
@@ -364,7 +365,7 @@ export const createPgOutbox = <Row extends OutboxRow>(config: PgOutboxConfig<Row
         if (running) void run();
       });
     } catch (error) {
-      log.warn("Outbox wake subscription failed; safety scan will recover", { error: String(error) });
+      log.warn("Outbox wake subscription failed; safety scan will recover", { error });
     }
     // runtime-timer: run() starts no pass while quiesced; resume runs one.
     timer = setInterval(() => {

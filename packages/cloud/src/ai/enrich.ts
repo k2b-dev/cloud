@@ -2,6 +2,7 @@ import { z } from "zod";
 import { coreSettings } from "../services";
 import type { TraceContext } from "../services/logging";
 import { logger, trace } from "../services/logging";
+import { errorText } from "../services/logging/database-error";
 import { aiUserWordsForModel } from "./chat/message-utils";
 import { AiBackgroundCostError } from "./inference-calls";
 import { aiConversations } from "./store";
@@ -147,7 +148,7 @@ export const enrichDirtyAiConversations = async (input: {
     resolved = await (input.deps?.resolveModel ?? resolveAiBackgroundModel)({ class: "fast" });
   } catch (error) {
     log.info("Enrichment skipped: no background model available", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return summary;
   }
@@ -259,15 +260,14 @@ export const enrichDirtyAiConversations = async (input: {
           // Stays dirty; the failure marker backs it off so one poison chat
           // cannot burn a model call every single slot.
           summary.failed += 1;
-          const message = error instanceof Error ? error.message : String(error);
           await store.markEnrichmentFailed({ conversationId: conversation.id }).catch(() => undefined);
           await store
-            .recordEnrichmentRun({ conversationId: conversation.id, status: "failed", trigger, error: message })
+            .recordEnrichmentRun({ conversationId: conversation.id, status: "failed", trigger, error: errorText(error) })
             .catch(() => undefined);
           log.warn("Conversation enrichment failed", {
             conversationId: conversation.id,
             failCount: conversation.enrichFailCount + 1,
-            error: message,
+            error,
           });
         }
         await input.heartbeat?.();

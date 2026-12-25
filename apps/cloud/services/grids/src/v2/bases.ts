@@ -511,14 +511,11 @@ export const createBase = async (
       }
     }
   } catch (error) {
-    if (error instanceof GridsDbError && error.code !== "fts_protection_unavailable")
-      creationLog.warn("Base creation failed", {
-        baseId: created.data.id,
-        phase,
-        code: error.code,
-        // Storage codes survive the generic response; free-form messages can contain record or schema content.
-        cause: /^(rsql_timeout|rsql_unavailable|rsql_limit|database_busy|sql_timeout)(?::|$)/.exec(error.message)?.[1] ?? error.code,
-      });
+    if (error instanceof GridsDbError && error.code !== "fts_protection_unavailable") {
+      // Storage codes survive the generic response; free-form messages can contain record or schema content.
+      const cause = /^(rsql_timeout|rsql_unavailable|rsql_limit|database_busy|sql_timeout)(?::|$)/.exec(error.message)?.[1] ?? error.code;
+      creationLog.warn("Base creation failed", { baseId: created.data.id, phase, code: error.code, cause });
+    }
     await removeDirectoryEntry(created.data.id);
     await host.remove(created.data.id).catch(() => undefined);
     if (error instanceof GridsDbError && error.code === "fts_protection_unavailable") {
@@ -645,7 +642,7 @@ export const deleteBase = async (id: string, caller: BaseCaller): Promise<Result
       wakeChanges();
       if (drained)
         await acknowledgeChanges(drained.store, drained.batch).catch((error) =>
-          log.warn("Trash drain acknowledgement failed", { baseId: id, error: String(error) }),
+          log.warn("Trash drain acknowledgement failed", { baseId: id, error }),
         );
     }
     return result;
@@ -880,7 +877,7 @@ export async function sweepPendingBasePurges(probes: { skipped?: (id: string) =>
               retryAt: retry.purge_retry_at.toISOString(),
               code: error instanceof GridsDbError ? error.code : "unavailable",
               name: error instanceof Error ? error.name : typeof error,
-              message: error instanceof Error ? error.message : String(error),
+              error,
             });
         }
       });
@@ -890,7 +887,7 @@ export async function sweepPendingBasePurges(probes: { skipped?: (id: string) =>
         baseId: id,
         code: error instanceof GridsDbError ? error.code : "unavailable",
         name: error instanceof Error ? error.name : typeof error,
-        message: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
   }
@@ -1123,7 +1120,7 @@ export const restoreBackup = async (
           // Publication and the switch already committed; this acknowledgement cannot change that outcome.
           log.warn("Restored base cursor acknowledgement failed; the committed drain remains authoritative", {
             baseId: id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
       }
@@ -1148,7 +1145,7 @@ export const restoreBackup = async (
         before: input.before,
         version: input.version,
         code: error.code,
-        error: error.message,
+        error,
       });
       return fail(err.unavailable("The backup could not be brought back. Try again."));
     }

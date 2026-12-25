@@ -1,5 +1,12 @@
 import { lazySync, sql } from "@k2b/cloud";
-import { createRuntimeLifecycle, createRuntimeTaskTracker, logger, stopRuntimeJobs, stopRuntimeResources } from "@k2b/cloud/services";
+import {
+  createRuntimeLifecycle,
+  createRuntimeTaskTracker,
+  errorText,
+  logger,
+  stopRuntimeJobs,
+  stopRuntimeResources,
+} from "@k2b/cloud/services";
 import { toPgIntArray, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services/postgres";
 import type { JobContext, Worker } from "@k2b/sync";
 import { expBackoff } from "@k2b/sync/retry";
@@ -152,7 +159,7 @@ const normalizeCode = (error: unknown, fallback: string): string => {
 };
 
 const errorMessage = (error: unknown, fallback: string): string => {
-  const message = error instanceof Error ? error.message : fallback;
+  const message = error instanceof Error ? errorText(error) : fallback;
   return message.slice(0, 1_000);
 };
 

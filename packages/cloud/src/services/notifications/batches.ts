@@ -8,6 +8,7 @@ import { markdown } from "../../shared/markdown";
 import { accountLockedSql } from "../account-lock";
 import { type AuditActor, audit } from "../audit";
 import { logger, trace } from "../logging";
+import { errorText } from "../logging/database-error";
 import { enqueueMail } from "../outgoing-mail/enqueue";
 import { outgoingMailStore } from "../outgoing-mail/store";
 import { parsePgJsonValue, toPgTextArray, toPgUuidArray } from "../postgres";
@@ -445,8 +446,8 @@ const startBatchWorker = () =>
     {
       onError: async ({ context, error }) => {
         if (context.attempt < 4) return { action: "retry" };
-        const message = error instanceof Error ? error.message : String(error);
-        log.error("Notification batch job failed", { batchId: context.input.batchId, attempt: context.attempt, error: message });
+        const message = errorText(error);
+        log.error("Notification batch job failed", { batchId: context.input.batchId, attempt: context.attempt, error });
         await sql`
       UPDATE notifications.batches
       SET status = 'failed', completed_at = now(), last_error = ${message}

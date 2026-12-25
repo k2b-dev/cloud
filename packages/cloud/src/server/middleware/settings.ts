@@ -55,7 +55,7 @@ export const preloadLayoutAnnouncements = async (c: import("hono").Context): Pro
       const active = await announcements.active.forState({ state: cookieState });
       (c as unknown as { set: (k: string, v: unknown) => void }).set("announcements", { ...active, cookieState });
     } catch (error) {
-      log.warn("Failed to preload announcements", { error: error instanceof Error ? error.message : String(error) });
+      log.warn("Failed to preload announcements", { error });
     }
   }
 };

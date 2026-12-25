@@ -1,4 +1,4 @@
-import { AccountIdentityError } from "@k2b/cloud/services";
+import { AccountIdentityError, errorText } from "@k2b/cloud/services";
 import { FilegateError } from "@k2b/filegate";
 import { FilesError } from "../service";
 import { filegateErrorCode } from "./filegate-error";
@@ -32,7 +32,7 @@ export function describeError(error: unknown): Record<string, unknown> {
   if (!(error instanceof Error)) return { message: String(error) };
   return {
     name: error.name,
-    message: error.message,
+    message: errorText(error),
     ...(error instanceof FilegateError ? { status: error.status, filegateCode: error.code } : {}),
     ...(error.cause === undefined ? {} : { cause: describeError(error.cause) }),
   };

@@ -54,7 +54,7 @@ const create = async (config: {
     return ok(location);
   } catch (error) {
     log.error("Failed to create location", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return fail(err.internal("Failed to create location"));
   }
@@ -78,7 +78,7 @@ const remove = async (config: { id: string; userId: string }): Promise<Result<vo
     return ok();
   } catch (error) {
     log.error("Failed to delete location", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return fail(err.internal("Failed to delete location"));
   }

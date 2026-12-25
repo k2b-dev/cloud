@@ -3611,7 +3611,7 @@ export const recoverQuarantinedDraft = async (params: {
       });
     log.error("Quarantined draft recovery failed", {
       draftId: params.draftId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return fail({
       code: "DRAFT_QUARANTINE_RECOVERY_UNAVAILABLE",

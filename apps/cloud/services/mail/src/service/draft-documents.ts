@@ -1,4 +1,4 @@
-import { logger } from "@k2b/cloud/services";
+import { errorStack, logger } from "@k2b/cloud/services";
 import {
   applySharedTextEvent,
   MalformedSharedTextEventError,
@@ -746,8 +746,7 @@ export const readDraftDocument = async (params: Target): Promise<Result<DraftDoc
       requestId: params.context.requestId,
       error,
       errorName: error instanceof Error ? error.name : undefined,
-      errorMessage: error instanceof Error ? error.message : String(error),
-      errorStack: error instanceof Error ? error.stack : undefined,
+      errorStack: errorStack(error),
     });
     if (isDraftDocumentStreamFull(error)) return draftDocumentStreamFull();
     if (error instanceof RetentionGapError || error instanceof CursorMismatchError)

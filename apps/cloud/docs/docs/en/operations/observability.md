@@ -5,7 +5,7 @@ section: Operations
 order: 1160
 description: Use logs, traces, metrics, and health data to operate Cloud applications.
 tags: [observability, health, logs]
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 
 # Observability
@@ -57,6 +57,18 @@ Do not log secrets, session tokens, authorization headers, prompts, or model
 output.
 
 See [Logging](/en/docs/platform/logging) for application APIs.
+
+### Find the cause of a database error
+
+A log entry, a trace, and a failed job name the SQLSTATE of a database error with
+the table, column, and constraint, when PostgreSQL supplies them. They never show
+the values of the row. To see which row it was, use the IDs in the same entry. For a code such as `22P02` the entry
+holds the name of the condition, because the message of PostgreSQL would quote the
+value. See [Log an error](/en/docs/platform/logging#log-an-error) for all fields.
+
+PostgreSQL writes a log of its own, which can hold the whole statement and the
+refused row. Cloud does not change it. Decide with `log_min_error_statement` and
+`log_error_verbosity` what it keeps, and limit who can read it.
 
 ### Diagnose Mail send attempts
 

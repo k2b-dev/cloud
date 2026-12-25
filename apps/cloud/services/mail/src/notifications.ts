@@ -4,6 +4,7 @@ import {
   coreSettings,
   createRuntimeLifecycle,
   createRuntimeTaskTracker,
+  errorText,
   logger,
   notifications,
   stopRuntimeJobs,
@@ -336,7 +337,7 @@ const completeClaimedDelivery = async (delivery: DeliveryRow, claimId: string): 
 };
 
 const retryClaimedDelivery = async (delivery: DeliveryRow, claimId: string, error: unknown): Promise<void> => {
-  const message = error instanceof Error ? error.message : "Notification delivery failed";
+  const message = errorText(error);
   if (delivery.attempt >= MAX_DELIVERY_ATTEMPTS) {
     await skipClaimedDelivery(delivery, claimId, `Giving up after ${delivery.attempt} attempts: ${message}`);
     return;
@@ -508,7 +509,7 @@ export const createMailNotificationService = (
         await trace.end({
           spanKey,
           status: "error",
-          statusMessage: error instanceof Error ? error.message : "Notification delivery failed",
+          statusMessage: errorText(error),
           summary: { outcome: "retry_scheduled" },
         });
         return;
@@ -546,7 +547,7 @@ export const createMailNotificationService = (
           deliveryId: delivery.id,
           kind: delivery.kind,
           mailboxId: delivery.mailbox_id,
-          error: error instanceof Error ? error.message : "Notification delivery failed",
+          error,
         });
       }
     }

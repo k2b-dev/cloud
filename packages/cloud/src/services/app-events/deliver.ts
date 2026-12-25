@@ -3,6 +3,7 @@ import type { getCapability } from "../../_internal/registry";
 import type { AppEventEnvelope } from "../../contracts/app-events";
 import { audit } from "../audit";
 import { signAppEventInvocation } from "../identity/invocation-token";
+import { errorText } from "../logging/database-error";
 import { toPgTextArray } from "../postgres";
 import { authorizeResourceEvent, ResourceEventBindingSchema, resourceEventConsumer } from "./resources";
 
@@ -28,7 +29,7 @@ type Dependencies = {
   authorizeResource?: typeof authorizeResourceEvent;
   resourceConsumer?: typeof resourceEventConsumer;
 };
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 1000);
+const message = (error: unknown) => errorText(error).slice(0, 1000);
 async function auditFailure(tx: SQL, row: Delivery, code: string | null) {
   await audit.record(
     {

@@ -45,8 +45,7 @@ export default await app.start({
       cleanup = startRuntimeInterval({
         run: () => cleanupOAuthStorage(),
         intervalMs: OAUTH_CLEANUP_INTERVAL_MS,
-        onError: (error) =>
-          ctx.logger("oauth:cleanup").warn("OAuth cleanup failed", { error: error instanceof Error ? error.message : String(error) }),
+        onError: (error) => ctx.logger("oauth:cleanup").warn("OAuth cleanup failed", { error }),
       });
     },
     stop: async () => {
