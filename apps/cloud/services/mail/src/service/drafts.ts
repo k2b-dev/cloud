@@ -54,7 +54,7 @@ import {
   requireVisibleMessages,
 } from "./access";
 import { attachmentMimeOrder } from "./attachment-order";
-import { actorRefFromRequest, type MailRequestContext } from "./auth";
+import { actorRefFromRequest, type MailRequestContext, onlyForPeople } from "./auth";
 import { readableMailObject } from "./blob-objects";
 import { sha256Json } from "./canonical";
 import { codeAuthorLabels } from "./code-author-labels";
@@ -2295,12 +2295,17 @@ export const moveDraft = async (params: {
   }
 };
 
+/** Only the person who was shown the notice can clear it, not a service account, also one acting for a person. */
+export const requireConsolidationReader = (context: MailRequestContext) =>
+  context.actor.kind === "user" ? ok() : fail(onlyForPeople("acknowledgement", "Only a person can acknowledge draft consolidation"));
+
 export const acknowledgeDraftConsolidation = async (params: {
   context: MailRequestContext;
   mailboxId: string;
   draftId: string;
 }): Promise<Result<MailDraft>> => {
-  if (params.context.actor.kind !== "user") return fail(err.forbidden("Only a person can acknowledge draft consolidation"));
+  const person = requireConsolidationReader(params.context);
+  if (!person.ok) return person;
   const result = await sql.begin(async (tx) => {
     const allowed = await requireDraftAccess(params.context, params.mailboxId, params.draftId, "write", tx);
     if (!allowed.ok) return allowed;
