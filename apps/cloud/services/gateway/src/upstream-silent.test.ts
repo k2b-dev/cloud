@@ -101,7 +101,8 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
     const busy = await openSilentAddress(FIRST, other.port, { room: true });
     const waiting = expectWaiting(target("busy", other.port));
     // The request took the last place, so every new connection stays silent, also a probe.
-    await Bun.sleep(200);
+    const deadline = performance.now() + 1_000;
+    while (!(await kernelConnections(FIRST, other.port))?.established && performance.now() < deadline) await Bun.sleep(5);
     let probed = false;
     const probe = connect(other.port, FIRST, () => {
       probed = true;
@@ -165,7 +166,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
       const deadline = performance.now() + 1_000;
       while ((await kernelConnections(FIRST, other.port))?.connecting && performance.now() < deadline) await Bun.sleep(5);
       expect(await kernelConnections(FIRST, other.port)).toEqual({ established: false, connecting: false, unanswered: false });
-      // Past the moment at which the gateway would have looked.
+      // fixed wait: nothing may happen any more, also past the moment at which the gateway would have looked.
       await Bun.sleep(1_700);
       expect(other.requests).toEqual([]);
     } finally {

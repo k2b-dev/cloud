@@ -93,8 +93,10 @@ describe.skipIf(process.platform !== "linux")("a replica that accepts no connect
         .on("error", () => events.push("error")),
     );
     try {
-      // Long enough for a second connection request of the kernel, which it sends after one second.
-      await Bun.sleep(1_200);
+      // The kernel repeats a connection request after one second, so this address got two and answered none.
+      const deadline = performance.now() + 4_000;
+      while (!(await kernelConnections("127.0.0.2", holder.port!))?.unanswered && performance.now() < deadline) await Bun.sleep(20);
+      expect(await kernelConnections("127.0.0.2", holder.port!)).toEqual({ established: false, connecting: true, unanswered: true });
       expect(events).toEqual([]);
       expect(sockets.map((socket) => socket.connecting)).toEqual(Array(5).fill(true));
     } finally {
