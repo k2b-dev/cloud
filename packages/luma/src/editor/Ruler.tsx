@@ -1,3 +1,4 @@
+import { useLocale } from "@k2b/ui/v2";
 import { For } from "solid-js";
 import { drag } from "./drag";
 import { useMessages } from "./messages";
@@ -16,10 +17,11 @@ const middle = widest * pixelsPerDegree;
  */
 export const Ruler = () => {
   const t = useMessages();
+  const locale = useLocale();
   const { session } = useModel();
   const angle = () => session.state().straighten;
   const turn = (straighten: number) => (state: ReturnType<typeof session.state>) => ({ ...state, straighten: clamp(straighten) });
-  const text = () => `${angle().toLocaleString(document.documentElement.lang || undefined, { signDisplay: "exceptZero" })}°`;
+  const text = () => `${angle().toLocaleString(locale(), { signDisplay: "exceptZero" })}°`;
   const move = drag(() => {
     const start = angle();
     return {

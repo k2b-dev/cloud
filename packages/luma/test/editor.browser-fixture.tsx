@@ -1,4 +1,5 @@
 import { installPageSwap } from "@k2b/ssr/nav";
+import { LocaleProvider } from "@k2b/ui";
 import { Button, Dialog } from "@k2b/ui/v2";
 import { createSignal, lazy, Match, Show, Suspense, Switch } from "solid-js";
 import { render } from "solid-js/web";
@@ -105,4 +106,16 @@ const App = () => {
 };
 // An application changes its pages in place.
 if (query.has("nav")) installPageSwap();
-render(() => <App />, document.getElementById("root")!);
+const provided = query.get("provider");
+render(
+  () => (
+    <Show when={provided} fallback={<App />}>
+      {(locale) => (
+        <LocaleProvider locale={locale()}>
+          <App />
+        </LocaleProvider>
+      )}
+    </Show>
+  ),
+  document.getElementById("root")!,
+);

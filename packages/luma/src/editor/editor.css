@@ -93,6 +93,9 @@
   width: 100%;
   height: 100%;
 }
+.luma-detail {
+  position: absolute;
+}
 .luma-before {
   position: absolute;
   inset: 0;
@@ -626,6 +629,11 @@
   }
   .luma-section {
     padding: 0 0 12px;
+  }
+  .luma-turns {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
   }
   .luma-shapes,
   .luma-settings {

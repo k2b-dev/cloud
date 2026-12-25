@@ -37,6 +37,7 @@ export const StrengthSlider = () => {
       <Slider
         value={strengthScale.toSlider(session.state().lookStrength)}
         resetValue={100}
+        unit="%"
         disabled={session.state().look === "original"}
         onChange={(value) => session.follow((state) => ({ ...state, lookStrength: strengthScale.toState(value) }))}
         onCommit={session.settle}

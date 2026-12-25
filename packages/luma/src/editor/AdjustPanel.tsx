@@ -64,7 +64,7 @@ const OneByOne = () => {
   const value = (of: Setting) => {
     const { look, lookStrength, adjustments } = session.state();
     if (of === "look") return t()[lookTexts[look]];
-    if (of === "strength") return `${strengthScale.toSlider(lookStrength)}`;
+    if (of === "strength") return `${strengthScale.toSlider(lookStrength)} %`;
     return signed(scales[of].toSlider(adjustments[of]));
   };
   const adjustment = () => {
@@ -87,6 +87,7 @@ const OneByOne = () => {
                 label={t()[of]}
                 description={value(of)}
                 checked={setting() === of}
+                disabled={of === "strength" && session.state().look === "original"}
                 onChange={setSetting}
               />
             </div>

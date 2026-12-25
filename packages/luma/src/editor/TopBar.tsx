@@ -8,8 +8,8 @@ import { formatName } from "./values";
 /** What is open: the way out, the name, the size of the result, and in a narrow place the way to save. */
 export const TopBar = (props: { name?: string }) => {
   const t = useMessages();
-  const { close, session, result, format, view } = useModel();
-  const size = () => `${result().width} × ${result().height} px`;
+  const { close, session, output, view } = useModel();
+  const size = () => `${output.result().width} × ${output.result().height} px`;
   return (
     <div class="luma-top">
       <Show when={close}>
@@ -32,7 +32,7 @@ export const TopBar = (props: { name?: string }) => {
         </Show>
         <span class="luma-size">{size()}</span>
         <Show when={!view.narrow()}>
-          <span class="luma-size">{formatName(format())}</span>
+          <span class="luma-size">{formatName(output.format())}</span>
         </Show>
       </div>
       <Show when={view.narrow()}>

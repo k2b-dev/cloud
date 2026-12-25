@@ -1,4 +1,6 @@
 import { createEffect, createMemo, createSignal, onCleanup, Show } from "solid-js";
+import { outputSize, type Section } from "../geometry";
+import { previewEdge } from "../photo";
 import { neutralAdjustments } from "../state";
 import { CropFrame } from "./CropFrame";
 import { Divider } from "./Divider";
@@ -8,9 +10,10 @@ import { useModel } from "./model";
 import { Picture } from "./Picture";
 import type { Preview } from "./preview";
 
-/** After the last step of a zoom, the picture is drawn once more with exactly the pixels that the screen shows. */
-const zoomSettles = 120;
-const step = 40;
+/** So long after the last step of a zoom or a move, the picture is drawn with exactly the pixels that the screen shows. */
+const viewRests = 120;
+const step = 48;
+const largeStep = 240;
 
 /** The place where the photo lies. Everything else stands over it. */
 export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
@@ -20,31 +23,58 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
   let stage!: HTMLDivElement;
   createGestures(() => stage, model);
 
-  const [zoom, setZoom] = createSignal(1);
+  /** The view as it was when it last came to rest. */
+  const [rested, setRested] = createSignal(view.view());
   createEffect(() => {
-    const next = view.view().zoom;
-    const timer = setTimeout(() => setZoom(next), zoomSettles);
+    const next = view.view();
+    const timer = setTimeout(() => setRested(next), viewRests);
     onCleanup(() => clearTimeout(timer));
   });
   const edge = createMemo(() => {
     const { width, height } = model.picture();
     const long = Math.max(width, height);
     // A photo that fits is drawn at once, also when a crop or the place changed. While a person zooms, it waits.
-    return Math.max(1, Math.min(long, Math.ceil(long * (view.untouched() ? view.view().zoom : zoom()) * view.screen())));
+    return Math.max(1, Math.min(long, Math.ceil(long * (view.untouched() ? view.view() : rested()).zoom * view.screen())));
   });
+  /** What the place shows of a photo that has more pixels at this zoom than one copy for the preview. */
+  const section = createMemo(
+    (): Section | undefined => {
+      if (view.untouched() || edge() <= previewEdge(photo, model.shown()) * 1.05) return undefined;
+      const { zoom, x, y } = rested();
+      const picture = model.picture();
+      const drawn = outputSize(photo, model.shown(), edge());
+      // From one whole pixel to another, so that at 100 % each pixel of the photo has exactly one on the screen.
+      const side = (at: number, place: number, length: number, pixels: number) => {
+        const from = Math.max(0, Math.floor((-at / (length * zoom)) * pixels));
+        const to = Math.min(pixels, Math.ceil(((place - at) / (length * zoom)) * pixels));
+        return { from: from / pixels, length: (to - from) / pixels };
+      };
+      const across = side(x, view.area().width, picture.width, drawn.width);
+      const down = side(y, view.area().height, picture.height, drawn.height);
+      if (across.length <= 0 || down.length <= 0) return undefined;
+      return { x: across.from, y: down.from, width: across.length, height: down.length };
+    },
+    undefined,
+    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
   const box = () => {
     const { x, y, zoom } = view.view();
     const { width, height } = model.picture();
-    return { width: `${width * zoom}px`, height: `${height * zoom}px`, transform: `translate(${x}px, ${y}px)` };
+    // On whole pixels of the screen, because the browser would mix neighboring ones otherwise.
+    const place = (at: number) => Math.round(at * view.screen()) / view.screen();
+    return { width: `${width * zoom}px`, height: `${height * zoom}px`, transform: `translate(${place(x)}px, ${place(y)}px)` };
   };
+  /** Both halves of a comparison ask for the same pixels, so that they differ only in what the person changed. */
+  const sharpen = () => model.area() !== "crop";
   const photoBefore = () => ({ ...model.shown(), adjustments: neutralAdjustments, look: "original" as const });
 
   const keys = (event: KeyboardEvent) => {
     if (event.target !== stage || event.ctrlKey || event.metaKey || event.altKey) return;
-    const [dx, dy] = { ArrowLeft: [step, 0], ArrowRight: [-step, 0], ArrowUp: [0, step], ArrowDown: [0, -step] }[event.key] ?? [0, 0];
+    const [dx, dy] = { ArrowLeft: [1, 0], ArrowRight: [-1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[event.key] ?? [0, 0];
     if (!dx && !dy) return;
     event.preventDefault();
-    view.pan(dx!, dy!);
+    const by = event.shiftKey ? largeStep : step;
+    view.pan(dx! * by, dy! * by);
   };
 
   return (
@@ -55,14 +85,23 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
             photo={photo}
             state={model.shown}
             edge={edge}
-            format={model.format}
+            section={section}
+            format={model.output.format}
             moving={session.moving}
-            sharpen={() => model.area() !== "crop"}
+            sharpen={sharpen}
             ref={props.onPreview}
           />
           <Show when={model.before() || model.split() !== undefined}>
             <div class="luma-before" style={{ "clip-path": model.before() ? "none" : `inset(0 ${(1 - (model.split() ?? 0)) * 100}% 0 0)` }}>
-              <Picture photo={photo} state={photoBefore} edge={edge} format={model.format} moving={session.moving} />
+              <Picture
+                photo={photo}
+                state={photoBefore}
+                edge={edge}
+                section={section}
+                format={model.output.format}
+                moving={session.moving}
+                sharpen={sharpen}
+              />
             </div>
           </Show>
         </div>

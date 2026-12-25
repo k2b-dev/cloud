@@ -11,13 +11,13 @@ import type { SaveHandler } from "./saving";
 /** What the caller can ask an open editor. */
 export type PhotoEditorHandle = {
   /**
-   * Whether the editor may go away now. With unsaved edits it asks the person, and resolves to false if they stay. Call it
-   * before you close the place around the editor.
+   * Whether the editor may go away now. With unsaved edits, or while a picture is saved, it asks the person, and resolves
+   * to false if they stay. Call it before you close the place around the editor.
    */
   mayLeave: () => Promise<boolean>;
 };
 export type PhotoEditorProps = {
-  /** The photo to edit. Another one replaces it, after a question if there are unsaved edits. */
+  /** The photo to edit. Another one replaces it, after a question if something would be lost. */
   source: Blob;
   /** Name of the photo, to be shown. */
   name?: string;
@@ -26,7 +26,7 @@ export type PhotoEditorProps = {
    * error to the person, keeps the edits and offers another try. The signal ends when the editor goes away.
    */
   onSave: SaveHandler;
-  /** Shows a way to close, and is called when the person takes it and agreed to lose unsaved edits. */
+  /** Shows a way to close, and is called when the person takes it and agreed to what would be lost. */
   onClose?: () => void;
   /** The person kept the edits of this photo instead of opening the new `source`. Set `source` back to it. */
   onSourceKept?: (source: Blob) => void;
@@ -37,7 +37,7 @@ export type PhotoEditorProps = {
 export const PhotoEditor = (props: PhotoEditorProps) => {
   const t = useMessages();
   const [model, setModel] = createSignal<EditorModel>();
-  const mayLeave = createLeave(() => model()?.session.unsaved() ?? false, t);
+  const mayLeave = createLeave(model, t);
   const { shown, retry } = createOpening(
     () => props.source,
     mayLeave,
@@ -56,10 +56,10 @@ export const PhotoEditor = (props: PhotoEditorProps) => {
           </div>
         }
       >
-        <Match when={shown().photo} keyed>
-          {(photo) => (
+        <Match when={shown().opened} keyed>
+          {(opened) => (
             <Editor
-              photo={photo}
+              {...opened}
               name={props.name}
               onSave={props.onSave}
               close={props.onClose ? () => void close() : undefined}

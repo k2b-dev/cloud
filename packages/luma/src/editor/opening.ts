@@ -1,10 +1,12 @@
 import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { LumaError } from "../error";
 import { openPhoto, type Photo } from "../photo";
+import { ownFormat, type SaveFormat } from "../save";
 import type { FailureCode } from "./errors";
 import { painted } from "./painted";
 
-type Shown = { source: Blob; photo?: Photo; failure?: FailureCode };
+type Opened = { photo: Photo; format: SaveFormat };
+type Shown = { source: Blob; opened?: Opened; failure?: FailureCode };
 
 /**
  * The photo that the editor shows. When the caller hands over another one, unsaved edits are asked about first. If the
@@ -24,8 +26,10 @@ export const createOpening = (source: () => Blob, mayLeave: () => Promise<boolea
       // WebKit holds the page while it reads a large photo, so the page says first that it opens one.
       await painted();
       const photo = await openPhoto(source, signal);
+      // Known before the photo is shown, so that the editor never names another format than the one it saves.
+      const format = await ownFormat(photo);
       if (signal.aborted) photo.close();
-      else setShown({ source, photo });
+      else setShown({ source, opened: { photo, format } });
     } catch (error) {
       if (signal.aborted) return;
       setShown({ source, failure: error instanceof LumaError ? error.code : "unknown" });

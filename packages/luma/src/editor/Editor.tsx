@@ -1,6 +1,7 @@
 import { announce } from "@k2b/ui/v2";
 import { createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import type { Photo } from "../photo";
+import type { SaveFormat } from "../save";
 import { useMessages } from "./messages";
 import { createModel, type EditorModel, ModelContext } from "./model";
 import { Problems } from "./Problems";
@@ -18,6 +19,8 @@ const air = 24;
 /** The editor of one open photo. It ends with the photo. */
 export const Editor = (props: {
   photo: Photo;
+  /** The format of the file as long as the person chooses no other one. */
+  format: SaveFormat;
   name?: string;
   onSave: SaveHandler;
   close?: () => void;
@@ -25,7 +28,7 @@ export const Editor = (props: {
 }) => {
   const t = useMessages();
   const { photo } = props;
-  const model = createModel(photo, { onSave: (...saved) => props.onSave(...saved), close: props.close });
+  const model = createModel(photo, { format: props.format, onSave: (...saved) => props.onSave(...saved), close: props.close });
   const [preview, setPreview] = createSignal<Preview>();
   let root!: HTMLDivElement;
   createShortcuts(() => root, model);

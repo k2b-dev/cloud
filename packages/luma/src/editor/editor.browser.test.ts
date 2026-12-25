@@ -446,4 +446,208 @@ describe(`the photo editor (${browserName})`, () => {
     expect(errors).toEqual([]);
     await page.close();
   });
+
+  /** Opens a photo of twelve million pixels whose columns are black and white in turn, which a smaller copy shows as gray. */
+  const openLarge = async (options?: Parameters<EditorPage["open"]>[2]) => {
+    const opened = await host.open(browser, {}, options);
+    await opened.page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 4000;
+      canvas.height = 3000;
+      const context = canvas.getContext("2d")!;
+      context.fillStyle = "#fff";
+      context.fillRect(0, 0, 4000, 3000);
+      context.fillStyle = "#000";
+      for (let x = 0; x < 4000; x += 2) context.fillRect(x, 0, 1, 3000);
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+      await window.host.choose("large", blob!);
+    });
+    await opened.page.locator(".luma-picture canvas").first().waitFor();
+    return opened;
+  };
+  const notice = "The saved picture is sharper than this preview.";
+
+  test("each pixel of a large photo gets one on the screen, also after a move and beside the photo before", async () => {
+    // A screen with two pixels for each one of the page shows every pixel of the photo with 50 %.
+    for (const [deviceScaleFactor, zoom] of [
+      [1, "100 %"],
+      [2, "50 %"],
+    ] as const) {
+      const { page, errors } = await openLarge({ deviceScaleFactor });
+      /** How many neighbors in a row of the screen in the middle of the place go from black to white or back. */
+      const changes = async () => {
+        const picture = (await page.screenshot({ clip: { x: 500, y: 440, width: 200, height: 4 } })).toString("base64");
+        return page.evaluate(async (picture) => {
+          const image = new Image();
+          image.src = `data:image/png;base64,${picture}`;
+          await image.decode();
+          const canvas = document.createElement("canvas");
+          canvas.width = image.width;
+          canvas.height = 1;
+          const context = canvas.getContext("2d")!;
+          context.drawImage(image, 0, 0);
+          const { data } = context.getImageData(0, 0, image.width, 1);
+          let changes = 0;
+          for (let x = 1; x < image.width; x++) if (Math.abs(data[x * 4]! - data[x * 4 - 4]!) > 200) changes++;
+          return changes / (image.width - 1);
+        }, picture);
+      };
+      const isSharp = async () => {
+        let share = 0;
+        for (let look = 0; look < 100 && share < 1; look++) {
+          await Bun.sleep(50);
+          share = await changes();
+        }
+        return share;
+      };
+      expect(await changes()).toBeLessThan(0.1);
+      await page.locator(".luma-zoom button").click();
+      await page.getByRole("menuitem", { name: zoom }).click();
+      expect(await isSharp()).toBe(1);
+      expect(await page.getByText(notice).count()).toBe(0);
+      await page.locator(".luma-stage").focus();
+      for (let press = 0; press < 3; press++) await page.keyboard.press("Shift+ArrowLeft");
+      expect(await isSharp()).toBe(1);
+      await button(page, "Compare").click();
+      expect(await isSharp()).toBe(1);
+      expect(await page.locator(".luma-detail").count()).toBe(2);
+      await page.keyboard.press("Shift+Digit1");
+      await page.locator(".luma-detail").first().waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("the editor says that the saved picture is sharper only while 100 % cannot show every pixel", async () => {
+    const { page, errors } = await openLarge();
+    await page.evaluate(() => {
+      const [read, Original] = [window.createImageBitmap, window.Worker];
+      Object.assign(window, {
+        heal: () => {
+          window.createImageBitmap = read;
+          window.Worker = Original;
+        },
+      });
+      window.createImageBitmap = () => Promise.reject(new DOMException("No memory"));
+      window.Worker = class {
+        constructor() {
+          throw new Error("No worker");
+        }
+      } as unknown as typeof Worker;
+    });
+    expect(await page.getByText(notice).count()).toBe(0);
+    await page.keyboard.press("Shift+Digit0");
+    await page.getByText(notice).waitFor();
+    await page.keyboard.press("Shift+Digit1");
+    await page.getByText(notice).waitFor({ state: "detached" });
+    await page.evaluate(() => (window as unknown as { heal: () => void }).heal());
+    await page.keyboard.press("Shift+Digit0");
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".luma-detail");
+      const { data } = canvas?.getContext("2d")?.getImageData(0, 0, 2, 1) ?? {};
+      return data && Math.abs(data[0]! - data[4]!) > 200;
+    });
+    expect(await page.getByText(notice).count()).toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("after a strong crop both halves of a comparison are equally sharp", async () => {
+    const { page, errors } = await openLarge();
+    // The comparison is on before the crop, so both halves have to become sharp.
+    await button(page, "Compare").click();
+    await page.keyboard.press("1");
+    const full = await box(page, ".luma-crop");
+    await drag(page, { x: full.right, y: full.bottom }, -full.width * 0.8, -full.height * 0.8);
+    await page.keyboard.press("2");
+    // Without an edit of the colors, both halves are the same picture.
+    const halves = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLCanvasElement>(".luma-picture canvas")].map((canvas) => {
+          const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+          let sum = 0;
+          for (let index = 4; index < data.length; index += 4) sum += Math.abs(data[index]! - data[index - 4]!);
+          return { width: canvas.width, contrast: Math.round(sum / (data.length / 4)) };
+        }),
+      );
+    await page.waitForFunction(() => {
+      const canvases = [...document.querySelectorAll<HTMLCanvasElement>(".luma-picture canvas")];
+      return canvases.length === 2 && canvases.every((canvas) => canvas.width > 700);
+    });
+    const [after, before] = await halves();
+    expect(before).toEqual(after!);
+    expect(after!.contrast).toBeGreaterThan(30);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the angle follows the language of the editor, also on a page in another one", async () => {
+    const { page, errors } = await open({ file: "photo", provider: "de" }, { lang: "en" });
+    await button(page, "Zuschnitt").click();
+    const ruler = slider(page, "Begradigen");
+    for (let press = 0; press < 3; press++) await ruler.press("ArrowRight");
+    expect(await ruler.getAttribute("aria-valuetext")).toBe("+1,5°");
+    expect(await page.locator(".luma-field", { has: ruler }).locator(".luma-value").innerText()).toBe("+1,5°");
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("on a phone every button of the crop shows its glyph, has a name and is in sight with all the other tools", async () => {
+    const { page, errors } = await open({ file: "photo" }, phone);
+    await button(page, "Crop").click();
+    await settled(page);
+    const buttons = await page.locator(".luma-turns button").evaluateAll((all) =>
+      all.map((button) => {
+        const glyph = button.querySelector("i");
+        const { width, height } = glyph?.getBoundingClientRect() ?? { width: 0, height: 0 };
+        // The sign comes from the font of the icons; without it, the element would only be an empty box.
+        const sign = glyph ? getComputedStyle(glyph, "::before").content : "none";
+        const icon = [...(glyph?.classList ?? [])].find((name) => name.startsWith("ti-"));
+        return `${button.getAttribute("aria-label")}: ${width >= 16 && height >= 16 && sign.length > 2 ? icon : "nothing"}`;
+      }),
+    );
+    expect(buttons).toEqual([
+      "Rotate left: ti-rotate-2",
+      "Rotate right: ti-rotate-clockwise-2",
+      "Mirror: ti-flip-horizontal",
+      "Flip: ti-flip-vertical",
+      "Swap portrait and landscape: ti-arrows-exchange",
+      "Reset crop: ti-restore",
+    ]);
+    const [tools, ruler] = [await box(page, ".luma-tools"), await box(page, ".luma-ruler")];
+    expect(ruler.bottom).toBeLessThanOrEqual(tools.bottom);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the settings of a phone name the chosen look, and its strength needs one", async () => {
+    const { page, errors } = await open({ file: "photo" }, phone);
+    const settings = page.getByRole("radiogroup", { name: "Setting" });
+    const look = settings.getByRole("radio", { name: /^Look/ });
+    const strength = settings.getByRole("radio", { name: /^Strength/ });
+    const text = () => settings.innerText();
+    expect(await text()).toMatch(/Look\s+Natural[\s\S]*Strength\s+100 %/);
+    expect([await look.isChecked(), await strength.isDisabled()]).toEqual([true, true]);
+    await page.getByRole("radio", { name: "Vivid", exact: true }).check({ force: true });
+    expect(await text()).toMatch(/Look\s+Vivid/);
+    expect(await strength.isDisabled()).toBe(false);
+    await strength.check({ force: true });
+    expect(await slider(page, "Strength").count()).toBe(1);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the photo keeps its place when the tool changes, and nothing is wider than the page", async () => {
+    for (const options of [{}, phone]) {
+      const { page, errors } = await open({ file: "photo" }, { ...options, dark: true });
+      const before = await box(page, ".luma-picture");
+      for (const tool of ["Crop", "Adjust", "Crop"]) {
+        await button(page, tool).click();
+        expect([tool, await box(page, ".luma-picture")]).toEqual([tool, before]);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
 });

@@ -10,7 +10,10 @@ const writes = (target: EventTarget | null) =>
   target instanceof HTMLElement &&
   (target.isContentEditable || (target.matches("input, textarea, select") && !target.matches("[type=radio], [type=range]")));
 
-/** Keys that work everywhere in the editor. Inside a menu, a dialog or a text field, they belong to those. */
+const isSave = (event: KeyboardEvent) =>
+  (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s";
+
+/** Keys that work everywhere in the editor. Inside a menu, a dialog or a text field, they belong to those, except for saving. */
 export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => {
   const { session, view, saving } = model;
   const rotate = (times: number) => {
@@ -18,7 +21,6 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     session.edit((state) => Array.from({ length: times }).reduce<typeof state>(rotateRight, state));
   };
   const plain: Record<string, () => void> = {
-    s: () => void saving.save(),
     r: () => rotate(1),
     o: () => model.setBefore(true),
     "+": view.zoomIn,
@@ -40,7 +42,8 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     const key = event.key.toLowerCase();
     if (event.ctrlKey || event.metaKey) {
       if (key === "z") return event.shiftKey ? session.redo : session.undo;
-      return key === "y" ? session.redo : undefined;
+      if (key === "y") return session.redo;
+      return isSave(event) ? () => void saving.save() : undefined;
     }
     if (event.altKey) return undefined;
     // Digits by their place on the keyboard: with Shift, `key` is another sign on every layout.
@@ -57,7 +60,7 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
       if (isComposingKey(event)) return;
       // A key that is held on a button presses it again and again.
       if (event.repeat && event.key === "Enter" && isMine(event) && !writes(event.target)) event.preventDefault();
-      if (event.defaultPrevented || writes(event.target) || !isMine(event)) return;
+      if (event.defaultPrevented || (writes(event.target) && !isSave(event)) || !isMine(event)) return;
       const action = actionFor(event);
       if (!action) return;
       event.preventDefault();

@@ -1,20 +1,13 @@
 import { batch, createSignal, onCleanup } from "solid-js";
 import { LumaError } from "../error";
 import type { Photo } from "../photo";
-import { type SavedPhoto, type SaveFormat, savePhoto } from "../save";
+import { type SavedPhoto, savePhoto } from "../save";
 import type { EditState } from "../state";
 import type { FailureCode } from "./errors";
+import type { Output, OutputSettings } from "./outputSettings";
 import { painted } from "./painted";
 import type { Session } from "./session";
 
-export type OutputSettings = {
-  /** Without a format, the photo keeps its own. */
-  format?: SaveFormat;
-  /** 0 to 1. */
-  quality: number;
-  /** Long edge in pixels, or nothing for every pixel. */
-  maxEdge?: number;
-};
 export type SaveFailure =
   /** The picture could not be made. `maxEdge` is a smaller size to offer. */
   | { code: FailureCode; maxEdge?: number }
@@ -29,8 +22,11 @@ const shownFor = 500;
 const wait = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
 /** Makes the file and hands it to the caller, once at a time. */
-export const createSaving = (photo: Photo, session: Session, settings: () => OutputSettings, onSave: SaveHandler) => {
+export const createSaving = (photo: Photo, session: Session, output: Output, onSave: SaveHandler) => {
+  const { settings } = output;
   const [running, setRunning] = createSignal(false);
+  /** From the press until the caller has the file. The button stays busy a little longer. */
+  const [underway, setUnderway] = createSignal(false);
   const [failure, setFailure] = createSignal<SaveFailure>();
   const [saved, setSaved] = createSignal<{ step: ReturnType<Session["step"]>; settings: OutputSettings }>();
   const stop = new AbortController();
@@ -40,7 +36,7 @@ export const createSaving = (photo: Photo, session: Session, settings: () => Out
     const { signal } = stop;
     let picture: SavedPhoto;
     try {
-      picture = await savePhoto(photo, state, { ...options, signal });
+      picture = await savePhoto(photo, state, { ...options, format: options.format ?? output.own, signal });
     } catch (error) {
       if (error instanceof LumaError) return { code: error.code, maxEdge: error.maxEdge };
       if (!signal.aborted) reportError(error);
@@ -60,20 +56,23 @@ export const createSaving = (photo: Photo, session: Session, settings: () => Out
   const save = async (maxEdge?: number) => {
     if (running()) return;
     session.settle();
-    if (done()) return;
+    if (!output.ready() || done()) return;
     const step = session.step();
     const chosen = settings();
     setFailure(undefined);
     setRunning(true);
+    setUnderway(true);
     // WebKit holds the page while it reads a large photo. Without this, it would hold back the message as well.
     const start = performance.now();
     await painted();
     const failure = await make(step.state, maxEdge ? { ...chosen, maxEdge } : chosen);
     if (stop.signal.aborted) return;
-    if (!failure) {
+    batch(() => {
+      setUnderway(false);
+      if (failure) return;
       session.markSaved(step);
       setSaved({ step, settings: chosen });
-    }
+    });
     // A press from the time when the page was held arrives only now, and must still find the button busy.
     await Promise.all([painted(), wait(shownFor - (performance.now() - start))]);
     // Together, because the message offers another try.
@@ -82,6 +81,6 @@ export const createSaving = (photo: Photo, session: Session, settings: () => Out
       setRunning(false);
     });
   };
-  return { save, running, failure, done };
+  return { save, running, underway, failure, done };
 };
 export type Saving = ReturnType<typeof createSaving>;

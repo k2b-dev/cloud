@@ -1,7 +1,9 @@
 import { createContext, createMemo, createSignal, useContext } from "solid-js";
 import { outputSize, turnedSize } from "../geometry";
 import type { Photo } from "../photo";
-import { createSaving, type OutputSettings, type SaveHandler } from "./saving";
+import type { SaveFormat } from "../save";
+import { createOutput } from "./outputSettings";
+import { createSaving, type SaveHandler } from "./saving";
 import { createSession } from "./session";
 import { createView } from "./view";
 
@@ -9,10 +11,10 @@ export type EditorArea = "crop" | "adjust";
 const whole = { x: 0, y: 0, width: 1, height: 1 };
 
 /** Everything that the parts of the editor share about one open photo. The parts only show it and call it. */
-export const createModel = (photo: Photo, options: { onSave: SaveHandler; close?: () => void }) => {
+export const createModel = (photo: Photo, options: { format: SaveFormat; onSave: SaveHandler; close?: () => void }) => {
   const session = createSession(photo);
   const [area, setArea] = createSignal<EditorArea>("adjust");
-  const [settings, setSettings] = createSignal<OutputSettings>({ quality: 0.9 });
+  const output = createOutput(photo, session, options.format);
   /** Where the line between before and after stands, as a share of the picture, while the person compares. */
   const [split, setSplit] = createSignal<number>();
   const [before, setBefore] = createSignal(false);
@@ -23,7 +25,7 @@ export const createModel = (photo: Photo, options: { onSave: SaveHandler; close?
     equals: (a, b) => a.width === b.width && a.height === b.height,
   });
   const view = createView(picture);
-  const saving = createSaving(photo, session, settings, options.onSave);
+  const saving = createSaving(photo, session, output, options.onSave);
 
   return {
     photo,
@@ -41,12 +43,8 @@ export const createModel = (photo: Photo, options: { onSave: SaveHandler; close?
     picture,
     /** Size of the photo with its quarter turns, which a crop has shares of. */
     turned: () => turnedSize(photo, session.state()),
-    settings,
-    change: (next: Partial<OutputSettings>) => setSettings((settings) => ({ ...settings, ...next })),
-    /** Size of the file that is saved now. */
-    result: () => outputSize(photo, session.state(), settings().maxEdge),
-    /** The format that is saved now, as far as it is known before saving. */
-    format: () => settings().format ?? photo.type,
+    /** Format, quality and size of the file. */
+    output,
     split: () => (area() === "crop" ? undefined : split()),
     setSplit,
     compare: () => setSplit((split) => (split === undefined ? 0.5 : undefined)),

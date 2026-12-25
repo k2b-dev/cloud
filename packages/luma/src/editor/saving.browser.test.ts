@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
+import { avif, gif } from "../../test/files";
 
 setDefaultTimeout(60_000);
 let browser: Browser;
@@ -224,6 +225,247 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.getByRole("link", { name: "Elsewhere" }).click();
     await question.getByRole("button", { name: "Discard" }).click();
     await page.waitForURL("**/elsewhere");
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  /** Opens a photo without an edit and saves it in another size, up to the moment at which the caller stores it. */
+  const storing = async (query: Record<string, string> = {}) => {
+    const opened = await host.open(browser, { file: "photo", ...query });
+    const { page } = opened;
+    await page.getByRole("button", { name: "Output" }).click();
+    await page.getByRole("textbox", { name: "Long edge" }).fill("800");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await page.evaluate(() => {
+      window.host.answer = "wait";
+    });
+    await button(page, "Save").click();
+    await page.waitForFunction(() => window.host.saved.length === 1);
+    expect(await isUnsaved(page)).toBe(false);
+    return { ...opened, question: page.getByRole("alertdialog", { name: "Stop saving?" }) };
+  };
+
+  test("while the caller stores a file without an edit, every way out asks first", async () => {
+    const { page, errors, question } = await storing({ nav: "yes" });
+    const address = page.url();
+    const ways: Record<string, () => Promise<unknown>> = {
+      close: () => button(page, "Close").click(),
+      escape: () => page.keyboard.press("Escape"),
+      link: () => page.getByRole("link", { name: "Elsewhere" }).click(),
+      photo: () => page.evaluate(() => window.host.choose("logo")),
+    };
+    for (const way of Object.values(ways)) {
+      await way();
+      await question.getByRole("button", { name: "Keep saving" }).click();
+      await question.waitFor({ state: "detached" });
+    }
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await page.waitForFunction(() => window.host.kept === 1);
+    expect(await page.evaluate(() => [window.host.closed, window.host.signal!.aborted])).toEqual([0, false]);
+    expect(page.url()).toBe(address);
+    // The file has arrived, so nothing is lost any more.
+    await page.evaluate(() => window.host.release());
+    await button(page, "Saved").waitFor();
+    expect(await asksBeforeUnload(page)).toBe(false);
+    await button(page, "Close").click();
+    await page.waitForFunction(() => window.host.closed === 1);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a dialog of the caller asks as well while the file is stored, and the person can stop it", async () => {
+    const { page, errors, question } = await storing({ place: "dialog" });
+    const dialog = page.getByRole("dialog", { name: "Edit the photo" });
+    await dialog.getByRole("button", { name: "Close" }).last().click();
+    await question.getByRole("button", { name: "Keep saving" }).click();
+    await question.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.host.signal!.aborted)).toBe(false);
+    await dialog.getByRole("button", { name: "Close" }).last().click();
+    await question.getByRole("button", { name: "Stop saving" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.waitForFunction(() => window.host.signal!.aborted);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("while the file is still being made, closing asks as well, and stopping it hands nothing over", async () => {
+    const { page, errors } = await host.open(browser, { file: "photo" });
+    await page.locator(".luma-picture canvas").first().waitFor();
+    await page.evaluate(() => {
+      const read = window.createImageBitmap.bind(window);
+      window.createImageBitmap = ((file: Blob) =>
+        new Promise<void>((resolve) => Object.assign(window, { goOn: resolve })).then(() => read(file))) as typeof read;
+    });
+    await button(page, "Save").click();
+    await page.waitForFunction(() => "goOn" in window);
+    expect(await asksBeforeUnload(page)).toBe(true);
+    await button(page, "Close").click();
+    await page.getByRole("alertdialog", { name: "Stop saving?" }).getByRole("button", { name: "Stop saving" }).click();
+    await page.waitForFunction(() => window.host.closed === 1);
+    await page.evaluate(() => (window as unknown as { goOn: () => void }).goOn());
+    await Bun.sleep(300);
+    expect(await files(page)).toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  const edge = (page: Page) => page.getByRole("textbox", { name: /^(Long edge|Lange Kante)/ });
+  const ways: Record<string, (page: Page) => Promise<unknown>> = {
+    "a click on Save": (page) => button(page, "Save").click(),
+    "a click beside the panel": async (page) => {
+      await page.locator(".luma-stage").click({ position: { x: 20, y: 400 } });
+      await edge(page).waitFor({ state: "hidden" });
+      await button(page, "Save").click();
+    },
+    Tab: async (page) => {
+      await page.keyboard.press("Tab");
+      await button(page, "Save").click();
+    },
+    Enter: async (page) => {
+      await page.keyboard.press("Enter");
+      await button(page, "Save").click();
+    },
+    "Ctrl+S in the field": (page) => page.keyboard.press("Control+s"),
+  };
+  test("a long edge that stands in the field counts, however the person goes on", async () => {
+    await Promise.all(
+      Object.entries(ways).map(async ([way, goOn]) => {
+        const { page, errors } = await host.open(browser, { file: "photo" });
+        await page.getByRole("button", { name: "Output" }).click();
+        await edge(page).click();
+        await page.keyboard.press("ControlOrMeta+a");
+        await page.keyboard.type("1200");
+        await goOn(page);
+        await page.waitForFunction(() => window.host.saved.length === 1);
+        const { width, height } = await page.evaluate(() => window.host.saved[0]!);
+        expect([way, width, height]).toEqual([way, 1200, 800]);
+        expect(errors).toEqual([]);
+        await page.close();
+      }),
+    );
+  });
+
+  test("a tap on Save takes the long edge as well", async () => {
+    const { page, errors } = await host.open(
+      browser,
+      { file: "photo" },
+      { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+    );
+    await page.getByRole("button", { name: "Output" }).tap();
+    await edge(page).tap();
+    await edge(page).fill("1200");
+    // The settings are a sheet here, and the first tap beside it only closes it.
+    const { x, y, width, height } = (await page.locator(".luma-save button").boundingBox())!;
+    await page.touchscreen.tap(x + width / 2, y + height / 2);
+    await edge(page).waitFor({ state: "hidden" });
+    await button(page, "Save").tap();
+    await page.waitForFunction(() => window.host.saved.length === 1);
+    expect(await page.evaluate(() => window.host.saved[0]!.width)).toBe(1200);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the long edge is read in the language of the editor, and the field shows the size that is used", async () => {
+    for (const [lang, text, width] of [
+      ["de", "1.200", 1200],
+      ["en", "1,200", 1200],
+      ["de", " 800 ", 800],
+      ["en", "", 1600],
+    ] as const) {
+      const { page, errors } = await host.open(browser, { file: "photo" }, { lang });
+      await page.getByRole("button", { name: lang === "de" ? "Ausgabe" : "Output" }).click();
+      await edge(page).fill(text);
+      await edge(page).press("Enter");
+      expect([text, await edge(page).inputValue()]).toEqual([text, String(width)]);
+      await button(page, lang === "de" ? "Speichern" : "Save").click();
+      await page.waitForFunction(() => window.host.saved.length === 1);
+      expect(await page.evaluate(() => window.host.saved[0]!.width)).toBe(width);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("a text that is no size of the picture is named, and nothing is saved in another size", async () => {
+    const { page, errors } = await host.open(browser, { file: "photo" });
+    await page.getByRole("button", { name: "Output" }).click();
+    const problem = page.getByText("Enter a whole number from 1 to 1,600.");
+    for (const text of ["abc", "0", "-5", "99999", "1.5", "1200 px"]) {
+      await edge(page).fill("900");
+      await problem.waitFor({ state: "detached" });
+      await edge(page).fill(text);
+      await problem.waitFor();
+      await edge(page).press("Enter");
+      expect(await edge(page).inputValue()).toBe(text);
+    }
+    expect(await edge(page).getAttribute("aria-invalid")).toBe("true");
+    // Save brings the person back to the field, also when the panel was closed before.
+    for (const goOn of [ways["a click on Save"]!, ways["a click beside the panel"]!, ways["Ctrl+S in the field"]!]) {
+      await goOn(page);
+      await problem.waitFor();
+      await edge(page).waitFor();
+      expect(await edge(page).inputValue()).toBe("1200 px");
+      await edge(page).focus();
+    }
+    await Bun.sleep(300);
+    expect([await files(page), await button(page, "Saving…").count()]).toEqual([0, 0]);
+    await edge(page).fill("1200");
+    await problem.waitFor({ state: "detached" });
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => window.host.saved.length === 1);
+    expect(await page.evaluate(() => window.host.saved[0]!.width)).toBe(1200);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the format that the editor names is the one of the file", async () => {
+    for (const [file, name, type] of [
+      ["photo", "JPEG", "image/jpeg"],
+      ["logo", "PNG", "image/png"],
+      ["avif", "JPEG", "image/jpeg"],
+      ["gif", "PNG", "image/png"],
+    ] as const) {
+      const { page, errors } = await host.open(browser, { file }, { files: { avif, gif } });
+      await page.locator(".luma-picture canvas").first().waitFor();
+      const summary = await page.locator(".luma-output-row .luma-hint").innerText();
+      expect([file, summary, await page.locator(".luma-facts").innerText()]).toEqual([
+        file,
+        name === "PNG" ? "PNG" : "JPEG · 90 %",
+        expect.stringMatching(new RegExp(`${name}$`)),
+      ]);
+      await page.getByRole("button", { name: "Output" }).click();
+      expect(await page.getByRole("combobox", { name: "Format" }).innerText()).toContain(name);
+      expect(await page.getByText(`This browser cannot save ${file.toUpperCase()}.`).count()).toBe(
+        type === `image/${file}` || ["photo", "logo"].includes(file) ? 0 : 1,
+      );
+      await page.keyboard.press("Escape");
+      await button(page, "Save").click();
+      await page.waitForFunction(() => window.host.saved.length === 1);
+      expect([file, await page.evaluate(() => window.host.saved[0]!.blob.type)]).toEqual([file, type]);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("Ctrl+S and Cmd+S save, and the browser does not take the key", async () => {
+    const { page, errors } = await edited();
+    await page.evaluate(() => {
+      const seen: boolean[] = [];
+      Object.assign(window, { seen });
+      window.addEventListener("keydown", (event) => {
+        if (event.key === "s") seen.push(event.defaultPrevented);
+      });
+    });
+    const seen = () => page.evaluate(() => (window as unknown as { seen: boolean[] }).seen);
+    await page.keyboard.press("s");
+    await Bun.sleep(300);
+    expect([await seen(), await files(page)]).toEqual([[false], 0]);
+    await page.keyboard.press("Control+s");
+    await button(page, "Saved").waitFor();
+    await page.getByRole("slider", { name: "Contrast" }).press("ArrowRight");
+    await page.keyboard.press("Meta+s");
+    await button(page, "Saved").waitFor();
+    expect([await seen(), await files(page)]).toEqual([[false, true, true], 2]);
     expect(errors).toEqual([]);
     await page.close();
   });

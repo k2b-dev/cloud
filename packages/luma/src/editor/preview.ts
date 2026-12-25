@@ -1,6 +1,6 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import { LumaError, type LumaErrorCode } from "../error";
-import { outputSize } from "../geometry";
+import { outputSize, type Section, sectionPixels } from "../geometry";
 import { drawPreview, type Photo, sharpenPreview } from "../photo";
 import type { EditState } from "../state";
 
@@ -19,6 +19,10 @@ export type Drawing = {
   state: () => EditState;
   /** Long edge in pixels of the screen. */
   edge: () => number;
+  /** The part of the picture that the person looks at closely, when the canvas cannot have all pixels that the screen shows. */
+  section?: () => Section | undefined;
+  /** A canvas for this part. It lies over the other one and covers everything that the person sees. */
+  detail?: () => HTMLCanvasElement | undefined;
   format?: () => string | undefined;
   /** Whether the state is still on its way, such as during a drag. */
   moving?: () => boolean;
@@ -31,26 +35,35 @@ export type Drawing = {
  * none is drawn that nobody would see. A finished edit is drawn at once and exactly: a page in the background has no
  * frames, and its canvas must not show an older state than the one that is saved.
  */
-export const createPreview = ({ photo, canvas, state, edge, format, moving = () => false, sharpen = () => false }: Drawing) => {
+export const createPreview = (drawing: Drawing) => {
+  const { photo, canvas, state, edge, format, section, detail, moving = () => false, sharpen = () => false } = drawing;
   const [failure, setFailure] = createSignal<LumaErrorCode>();
-  /** Why a crop could not be read once more; the preview then has fewer pixels than the saved photo. */
+  /** Why the photo could not be read once more; the preview then has fewer pixels than the saved photo. */
   const [coarse, setCoarse] = createSignal<LumaErrorCode>();
   let frame = 0;
   let movingPixels = mostMoving;
   let movingBefore = false;
   onCleanup(() => cancelAnimationFrame(frame));
 
+  const paint = (canvas: HTMLCanvasElement, section?: Section) => {
+    const next = state();
+    const size = outputSize(photo, next, edge());
+    const { width, height } = section ? sectionPixels(size, section) : size;
+    const factor = moving() ? Math.min(1, Math.sqrt(movingPixels / (width * height))) : 1;
+    const maxEdge = Math.max(1, Math.round(Math.max(size.width, size.height) * factor));
+    drawPreview(photo, next, canvas, { maxEdge, section, format: format?.() });
+  };
   const draw = () => {
     cancelAnimationFrame(frame);
     frame = 0;
     untrack(() => {
-      const next = state();
-      const { width, height } = outputSize(photo, next, edge());
       const isMoving = moving();
-      const factor = isMoving ? Math.min(1, Math.sqrt(movingPixels / (width * height))) : 1;
+      const [close, over] = [section?.(), detail?.()];
       const start = performance.now();
       try {
-        drawPreview(photo, next, canvas, { maxEdge: Math.max(1, Math.round(Math.max(width, height) * factor)), format: format?.() });
+        // On the way, nobody sees what lies below the section.
+        if (!isMoving || !close || !over) paint(canvas);
+        if (close && over) paint(over, close);
         setFailure(undefined);
       } catch (error) {
         if (!(error instanceof LumaError)) throw error;
@@ -64,32 +77,41 @@ export const createPreview = ({ photo, canvas, state, edge, format, moving = () 
     });
   };
   createEffect(
-    on([state, edge, () => format?.(), moving], () => {
+    on([state, edge, () => format?.(), moving, () => section?.(), () => detail?.()], () => {
       if (!moving()) draw();
       else if (!frame) frame = requestAnimationFrame(draw);
     }),
   );
 
-  const crop = createMemo(() => {
-    if (!sharpen() || moving()) return undefined;
+  /** Everything that decides which pixels of the photo the person looks at. While something moves, it waits. */
+  const place = createMemo((before: string | undefined): string | undefined => {
+    if (moving()) return before;
+    const close = section?.();
+    if (!sharpen() && !close) return undefined;
     const { crop, rotation, straighten, flipX, flipY } = state();
-    return JSON.stringify([edge(), crop, rotation, straighten, flipX, flipY]);
-  });
-  let open = true;
+    return JSON.stringify([edge(), sharpen(), close, crop, rotation, straighten, flipX, flipY]);
+  }, undefined);
+  let newest = 0;
   onCleanup(() => {
-    open = false;
+    newest = -1;
   });
   createEffect(
-    on(crop, (crop) => {
-      if (crop === undefined) return;
-      setCoarse(undefined);
-      sharpenPreview(photo, state(), { maxEdge: edge() }).then(
+    on(place, (place) => {
+      const run = ++newest;
+      if (place === undefined) return void setCoarse(undefined);
+      const [now, maxEdge, close] = [state(), edge(), section?.()];
+      Promise.all([
+        sharpen() && sharpenPreview(photo, now, { maxEdge }),
+        close !== undefined && sharpenPreview(photo, now, { maxEdge, section: close }),
+      ]).then(
         (sharper) => {
-          if (sharper && open) draw();
+          if (newest < 0) return;
+          if (sharper.some(Boolean)) draw();
+          if (run === newest) setCoarse(undefined);
         },
         (error: unknown) => {
           if (!(error instanceof LumaError)) throw error;
-          if (open) setCoarse(error.code);
+          if (run === newest) setCoarse(error.code);
         },
       );
     }),

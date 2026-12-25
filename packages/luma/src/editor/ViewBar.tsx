@@ -3,9 +3,10 @@ import { For, Show } from "solid-js";
 import { type EditorMessages, useMessages } from "./messages";
 import { useModel } from "./model";
 
-const keys = (t: EditorMessages): { label: string; keys: string[] }[] => [
+const keys = (t: EditorMessages, closes: boolean): { label: string; keys: string[] | string }[] => [
   { label: t.keysAreas, keys: ["1", "2"] },
-  { label: t.keysSave, keys: ["s"] },
+  { label: t.keysSave, keys: ["mod+s"] },
+  ...(closes ? [{ label: t.close, keys: ["escape"] }] : []),
   { label: t.undo, keys: ["mod+z"] },
   { label: t.redo, keys: ["mod+shift+z"] },
   { label: t.compare, keys: ["shift+o"] },
@@ -16,6 +17,8 @@ const keys = (t: EditorMessages): { label: string; keys: string[] }[] => [
   { label: t.keysFull, keys: ["shift+0"] },
   { label: t.keysRotate, keys: ["r", "shift+r"] },
   { label: t.keysAuto, keys: ["shift+a"] },
+  { label: t.keysDouble, keys: t.doubleClick },
+  { label: t.keysReset, keys: t.doubleClick },
 ];
 
 /** Undo and redo, compare, and how large the photo is shown. */
@@ -47,6 +50,8 @@ export const ViewBar = () => {
             { label: "50 %", onClick: () => view.zoomTo(0.5) },
             { label: "100 %", keys: menuKeys("shift+0"), onClick: () => view.zoomTo(1) },
             { label: "200 %", onClick: () => view.zoomTo(2) },
+            { label: t().zoomIn, keys: menuKeys("+"), onClick: view.zoomIn },
+            { label: t().zoomOut, keys: menuKeys("-"), onClick: view.zoomOut },
           ]}
         >
           {percent()}
@@ -63,13 +68,16 @@ export const ViewBar = () => {
           onOpenChange={model.showKeys}
           content={
             <Facts
-              items={keys(t()).map(({ label, keys }) => ({
+              items={keys(t(), model.close !== undefined).map(({ label, keys }) => ({
                 label,
-                value: (
-                  <span class="luma-keys">
-                    <For each={keys}>{(keys) => <Kbd keys={keys} />}</For>
-                  </span>
-                ),
+                value:
+                  typeof keys === "string" ? (
+                    keys
+                  ) : (
+                    <span class="luma-keys">
+                      <For each={keys}>{(keys) => <Kbd keys={keys} />}</For>
+                    </span>
+                  ),
               }))}
             />
           }

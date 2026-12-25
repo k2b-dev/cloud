@@ -1,6 +1,5 @@
 import { Field, Input, Popover, Select, Slider, Text } from "@k2b/ui/v2";
 import { createResource, Show } from "solid-js";
-import { outputSize } from "../geometry";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
@@ -8,29 +7,30 @@ import { formatName } from "./values";
 
 const Settings = () => {
   const t = useMessages();
-  const { photo, session, settings, change, result, format, view } = useModel();
+  const { photo, output, view } = useModel();
+  const { settings, change, edge } = output;
   // Every browser saves JPEG and PNG; the answer decides about WebP.
   const [formats] = createResource(supportedFormats, { initialValue: ["image/jpeg", "image/png"] satisfies SaveFormat[] });
-  const full = () => outputSize(photo, session.state());
-  const longest = () => Math.max(full().width, full().height);
+  const keepsFormat = output.own === photo.type;
+  const descriptions = (): Record<SaveFormat, string> => ({
+    "image/jpeg": t().formatJpeg,
+    "image/png": t().formatPng,
+    "image/webp": t().formatWebp,
+  });
   const choose = (value: string) => change({ format: saveFormats.find((format) => format === value) });
-  const resize = (value: string) => {
-    const edge = Math.round(Number(value));
-    change({ maxEdge: edge >= 1 && edge < longest() ? edge : undefined });
-  };
   return (
     <>
-      <Field label={t().format}>
+      <Field label={t().format} hint={keepsFormat ? undefined : t().otherFormat({ format: formatName(photo.type) })}>
         <Select
-          value={settings().format ?? "same"}
+          value={settings().format ?? (keepsFormat ? "same" : output.own)}
           onChange={choose}
           options={[
-            { value: "same", label: `${t().sameFormat} (${formatName(photo.type)})` },
-            ...formats.latest.map((format) => ({ value: format, label: formatName(format) })),
+            ...(keepsFormat ? [{ value: "same", label: `${t().sameFormat} (${formatName(photo.type)})` }] : []),
+            ...formats.latest.map((format) => ({ value: format, label: formatName(format), description: descriptions()[format] })),
           ]}
         />
       </Field>
-      <Show when={format() !== "image/png"} fallback={<Text>{t().lossless}</Text>}>
+      <Show when={output.format() !== "image/png"} fallback={<Text>{t().lossless}</Text>}>
         <Field label={t().quality}>
           <Slider
             min={40}
@@ -45,10 +45,11 @@ const Settings = () => {
       <Field
         label={t().longEdge}
         optional="px"
-        hint={t().result(result())}
-        action={settings().maxEdge ? { label: t().fullSize, onClick: () => change({ maxEdge: undefined }) } : undefined}
+        hint={t().result(output.result())}
+        error={edge.isWrong() ? t().longEdgeWrong({ longest: output.longest() }) : undefined}
+        action={settings().maxEdge ? { label: t().fullSize, onClick: edge.reset } : undefined}
       >
-        <Input inputMode="numeric" value={String(Math.max(result().width, result().height))} onCommit={resize} />
+        <Input inputMode="numeric" value={edge.text()} onInput={edge.type} onCommit={edge.finish} />
       </Field>
       <Show when={view.narrow()}>
         <Text>{t().metadata}</Text>
@@ -60,13 +61,22 @@ const Settings = () => {
 /** Format, quality and size of the file, behind one button. The size stands at the top, beside the name. */
 export const Output = () => {
   const t = useMessages();
-  const { format, settings } = useModel();
+  const { output } = useModel();
   const summary = () =>
-    [formatName(format()), ...(format() === "image/png" ? [] : [`${Math.round(settings().quality * 100)} %`])].join(" · ");
+    [formatName(output.format()), ...(output.format() === "image/png" ? [] : [`${Math.round(output.settings().quality * 100)} %`])].join(
+      " · ",
+    );
   return (
     <div class="luma-output-row">
       <span class="luma-hint">{summary()}</span>
-      <Popover variant="ghost" icon="adjustments-horizontal" title={t().output} content={<Settings />}>
+      <Popover
+        variant="ghost"
+        icon="adjustments-horizontal"
+        title={t().output}
+        open={output.shown()}
+        onOpenChange={output.show}
+        content={<Settings />}
+      >
         {t().output}
       </Popover>
     </div>

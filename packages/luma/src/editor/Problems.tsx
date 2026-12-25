@@ -9,7 +9,7 @@ import type { Preview } from "./preview";
 /** What did not work, over the photo and with a way on. */
 export const Problems = (props: { preview?: Preview }) => {
   const t = useMessages();
-  const { photo, session, saving, area } = useModel();
+  const { photo, session, saving } = useModel();
   const refused = () => {
     const failure = saving.failure();
     return failure?.code === "refused" ? failure : undefined;
@@ -47,7 +47,7 @@ export const Problems = (props: { preview?: Preview }) => {
           </Notice>
         )}
       </Show>
-      <Show when={props.preview?.coarse() && area() !== "crop"}>
+      <Show when={props.preview?.coarse()}>
         <Notice tone="neutral">{t().coarse}</Notice>
       </Show>
     </div>
