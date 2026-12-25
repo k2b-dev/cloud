@@ -13144,6 +13144,41 @@
     align-items: start;
   }
 }
+/* On a touch screen every button of a notice takes a finger in 44 px around it and keeps its own size. Two lines of
+   deeds then stand 16 px apart, so their areas meet half way and never overlap. A link in the words stays above any
+   area. */
+@media (any-pointer: coarse) {
+  .k2-ui :is(.k2-notice-end, .k2-notice-deeds) > .k2-btn,
+  .k2-ui .k2-notice-text > .k2-btn[data-variant="text"]:only-child {
+    position: relative;
+  }
+  .k2-ui :is(.k2-notice-end, .k2-notice-deeds) > .k2-btn::after,
+  .k2-ui .k2-notice-text > .k2-btn[data-variant="text"]:only-child::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2)) 0;
+  }
+  .k2-ui .k2-notice > .k2-notice-deeds {
+    row-gap: 16px;
+  }
+  .k2-ui .k2-notice-text a[href] {
+    position: relative;
+    z-index: 1;
+  }
+}
+/* A deed beside the words can stand 4 px under the band's top edge (beside a title or a wrapped sentence), and nearer
+   the taller it is: its area reaches up to that edge only and takes the rest of its 44 px below, so it never leaves its
+   message, where a pane's top would cut it. On a phone only a notice without sign and title keeps its deeds there. */
+@media (any-pointer: coarse) and (min-width: 1024px) {
+  .k2-ui .k2-notice > .k2-notice-end > .k2-btn::after {
+    inset-block: min(0px, 50% - 18px) min(0px, 50% - 26px);
+  }
+}
+@media (any-pointer: coarse) and (not (min-width: 1024px)) {
+  .k2-ui .k2-notice[data-bare]:not([data-title]) > .k2-notice-end > .k2-btn::after {
+    inset-block: min(0px, 50% - 18px) min(0px, 50% - 26px);
+  }
+}
 .k2-ui .k2-notice-deeds > .k2-btn:not([data-variant]) {
   padding-inline: 10px;
 }

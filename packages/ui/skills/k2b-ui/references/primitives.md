@@ -2283,7 +2283,9 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   deeds centre on the first text line, even when the message wraps. A
   phone deed under the text leaves the sign at that first line; a short
   band stays vertically centred. With a title, adjacent deeds align with
-  its first line; phone deeds below the text keep their place.
+  its first line; phone deeds below the text keep their place. On a touch
+  screen each of its buttons takes taps in an area at least 44 px high
+  around it, without growing; two lines of `deeds` then stand 16 px apart.
 
 ### Digest
 
