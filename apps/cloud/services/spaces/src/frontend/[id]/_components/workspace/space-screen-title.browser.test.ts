@@ -710,60 +710,70 @@ for (const view of [wide, phone])
   }, 60_000);
 
 for (const view of [wide, phone])
-  test(`${view.name}: the form that edits an item names a title someone else changed, and saves over it only then`, async () => {
-    const { context, tab, detail, writes, read, errors } = await openItem(view, "Item05");
-    const dialog = tab.locator('[data-k2-part="Dialog"]');
-    const status = dialog.locator(".k2-dialog-status");
-    const unread = `Not saved. ${TITLE_CHANGED}`;
-    const box = () => dialog.evaluate((element) => ["y", "height"].map((side) => element.getBoundingClientRect().toJSON()[side]));
-    try {
-      await tab.getByRole("button", { name: "More item actions" }).click();
-      await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
-      await dialog.getByRole("textbox", { name: "Title" }).fill("Count stock on Monday");
-      const reading = held();
-      read.gate = reading.gate;
-      detail.item = { ...detail.item, title: "Count stock at night" };
-      await dialog.getByRole("button", { name: "Save" }).click();
-      await says(status, unread);
-      await settled(tab);
-      await shoot(tab, `space-form-changed-${view.width}.png`);
-      const before = await box();
-      reading.release();
-      await says(status, `Not saved. ${titleNamed("Count stock at night")}`);
-      await settled(tab);
-      await shoot(tab, `space-form-changed-named-${view.width}.png`);
-      expect(await box()).toEqual(before);
-      // The sentence wraps in the dialog instead of running out of it.
-      const edges = await status.locator(".sp-if-changed").evaluate((text) => ({
-        cut: text.scrollWidth - text.clientWidth,
-        text: text.getBoundingClientRect().right,
-        dialog: text.closest('[data-k2-part="Dialog"]')?.getBoundingClientRect().right ?? 0,
-      }));
-      expect(edges.cut).toBe(0);
-      expect(edges.text).toBeLessThan(edges.dialog);
-      // A second change, unread at first, is named as well before it is replaced.
-      detail.item = { ...detail.item, title: "Count stock at noon" };
-      read.gate = unavailable;
-      await dialog.getByRole("button", { name: "Retry" }).click();
-      await says(status, unread);
-      read.gate = undefined;
-      await dialog.getByRole("button", { name: "Retry" }).click();
-      await says(status, `Not saved. ${titleNamed("Count stock at noon")}`);
-      expect(detail.item.title).toBe("Count stock at noon");
-      expect(await dialog.getByRole("textbox", { name: "Title" }).inputValue()).toBe("Count stock on Monday");
-      await dialog.getByRole("button", { name: "Retry" }).click();
-      await dialog.waitFor({ state: "detached" });
-      expect(writes.map((write) => (write as { expectedTitle: string }).expectedTitle)).toEqual([
-        "Count stock on shelf B",
-        "Count stock at night",
-        "Count stock at night",
-        "Count stock at noon",
-      ]);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+  for (const text of ["title", "description"] as const)
+    test(`${view.name}: the form that edits an item names a ${text} someone else changed, and saves over it only then`, async () => {
+      const { context, tab, detail, writes, read, errors } = await openItem(view, "Item05", "&description");
+      const original = detail.item[text];
+      const dialog = tab.locator('[data-k2-part="Dialog"]');
+      const status = dialog.locator(".k2-dialog-status");
+      const input = dialog.getByRole("textbox", { name: text === "title" ? "Title" : "Description", exact: true });
+      const unread = `Not saved. Someone changed the ${text}. Retry loads the new one first.`;
+      const named = (words: string) => `Not saved. Someone changed the ${text} to “${words}”. Retry replaces it with yours.`;
+      const box = () => dialog.evaluate((element) => ["y", "height"].map((side) => element.getBoundingClientRect().toJSON()[side]));
+      try {
+        await tab.getByRole("button", { name: "More item actions" }).click();
+        await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
+        await input.focus();
+        if (text === "description") await dialog.locator(".cm-content").waitFor();
+        await tab.keyboard.press("ControlOrMeta+A");
+        await tab.keyboard.type("Count stock on Monday");
+        const reading = held();
+        read.gate = reading.gate;
+        detail.item = { ...detail.item, [text]: "Count stock at night" };
+        await dialog.getByRole("button", { name: "Save" }).click();
+        await says(status, unread);
+        await settled(tab);
+        await shoot(tab, `space-form-${text}-changed-${view.width}.png`);
+        const before = await box();
+        reading.release();
+        await says(status, named("Count stock at night"));
+        await settled(tab);
+        await shoot(tab, `space-form-${text}-changed-named-${view.width}.png`);
+        expect(await box()).toEqual(before);
+        // The sentence wraps in the dialog instead of running out of it.
+        const edges = await status.locator(".sp-if-changed").evaluate((words) => ({
+          cut: words.scrollWidth - words.clientWidth,
+          text: words.getBoundingClientRect().right,
+          dialog: words.closest('[data-k2-part="Dialog"]')?.getBoundingClientRect().right ?? 0,
+        }));
+        expect(edges.cut).toBe(0);
+        expect(edges.text).toBeLessThan(edges.dialog);
+        // A second change, unread at first, is named as well before it is replaced.
+        detail.item = { ...detail.item, [text]: "Count stock at noon" };
+        read.gate = unavailable;
+        await dialog.getByRole("button", { name: "Retry" }).click();
+        await says(status, unread);
+        read.gate = undefined;
+        await dialog.getByRole("button", { name: "Retry" }).click();
+        await says(status, named("Count stock at noon"));
+        expect(detail.item[text]).toBe("Count stock at noon");
+        expect(await input.evaluate((field) => (field instanceof HTMLTextAreaElement ? field.value : field.textContent))).toBe(
+          "Count stock on Monday",
+        );
+        await dialog.getByRole("button", { name: "Retry" }).click();
+        await dialog.waitFor({ state: "detached" });
+        const expected = text === "title" ? "expectedTitle" : "expectedDescription";
+        expect(writes).toEqual(
+          [original, "Count stock at night", "Count stock at night", "Count stock at noon"].map((seen) => ({
+            [text]: "Count stock on Monday",
+            [expected]: seen,
+          })),
+        );
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
 test("a reader without the right to write reads the title as plain text", async () => {
   const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05&reader");

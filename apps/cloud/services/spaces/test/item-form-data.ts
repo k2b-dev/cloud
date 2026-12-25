@@ -109,7 +109,12 @@ const event = item({
   description: "Entwürfe für Startseite und Kontakt durchgehen. Offene Fragen vorher in die Aufgabe schreiben.",
   startsAt: start,
   endsAt: "2027-01-14T10:30:00.000Z",
-  recurrence: { rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20270325T225959Z", dtstart: start, exdate: [] },
+  // The second event is cancelled.
+  recurrence: {
+    rrule: "FREQ=WEEKLY;INTERVAL=2;BYDAY=TH;UNTIL=20270325T225959Z",
+    dtstart: start,
+    exdate: ["2027-01-28T09:00:00.000Z"],
+  },
   location: "Besprechungsraum 2",
   url: "https://meet.example.com/agentur",
   tags: tagged(9),

@@ -55,6 +55,12 @@ export const createEventTime = (initial: EventTime, dateConfig: FormDateContext)
     setTime(value);
     if (value.allDay && value.startsAt && value.endsAt) dayCount = days();
   };
+  /** What the form shows of a time: its days, or its moments to the minute. */
+  const seen = (value: EventTime) => {
+    const { start, end } = dateOnlyRange(value.startsAt, value.endsAt, dateConfig);
+    const minute = (moment: string) => (moment ? Math.floor(Date.parse(moment) / MINUTE) : "");
+    return value.allDay ? `${start} ${end}` : `${minute(value.startsAt)} ${minute(value.endsAt)}`;
+  };
   const setStart = (value: string) => {
     const startsAt = instant(value);
     change(startsAt ? { startsAt, endsAt: later(startsAt, length) } : { startsAt });
@@ -99,8 +105,8 @@ export const createEventTime = (initial: EventTime, dateConfig: FormDateContext)
     days,
     /** The length in minutes, 0 while it has none. */
     minutes: () => Math.round((lengthOf(time()) ?? 0) / MINUTE),
-    /** Whether anyone changed the time since the form opened. */
-    changed: () => time() !== initial,
+    /** Whether the time is another one than when the form opened; changed and changed back is the same one. */
+    changed: () => time().allDay !== initial.allDay || seen(time()) !== seen(initial),
     /** The time as an item keeps it; whole days always run from midnight to midnight. */
     span: (): EventTime =>
       time().allDay
