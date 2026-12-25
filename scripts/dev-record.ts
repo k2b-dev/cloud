@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
  * dev:record — open a page of the running development Cloud in Chromium and keep what happened: a video and a
- * picture at the end, light mode. A steps file does what a person would do; see .agents/skills/verify-cloud.
+ * picture at the end, light mode. A steps file does what a person would do; see skills/verify-cloud.
  */
 import { mkdir } from "node:fs/promises";
 import { resolve } from "node:path";

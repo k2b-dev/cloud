@@ -135,7 +135,7 @@ bun run dev:instance remove            # only this stack, with its volumes and i
 
 `start` writes a project name, a prefix for the container names, and free ports to
 the checkout's `.env`, so each instance needs its own checkout. The
-[`verify-cloud`](https://github.com/k2b-dev/cloud/blob/main/.agents/skills/verify-cloud/SKILL.md)
+[`verify-cloud`](https://github.com/k2b-dev/cloud/blob/main/skills/verify-cloud/SKILL.md)
 skill shows how to try a change on such a stack.
 
 ## Serve the stack under another address

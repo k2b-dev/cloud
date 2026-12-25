@@ -51,7 +51,7 @@ It fills the running apps among Notebooks, Spaces, Grids and Mail, and leaves al
 ## Act and record
 
 ```bash
-bun run dev:record /app/notebooks --steps .agents/skills/verify-cloud/steps/notebooks.ts
+bun run dev:record /app/notebooks --steps skills/verify-cloud/steps/notebooks.ts
 ```
 
 It writes `video.webm` and `page.png` to `.local/verify/` and fails when a step, the page or the server fails. A
@@ -61,7 +61,7 @@ yourself before you hand them on.
 
 The five features people use most:
 
-| Feature | Path | Steps file in `.agents/skills/verify-cloud/steps/` | It works when |
+| Feature | Path | Steps file in `skills/verify-cloud/steps/` | It works when |
 | --- | --- | --- | --- |
 | Sign-in | `/auth/login?method=admin`, with `--signed-out` | `sign-in.ts` | the Dashboard greets Admin |
 | Notebooks | `/app/notebooks` | `notebooks.ts` | the line typed into the note is there after a reload |
@@ -82,10 +82,10 @@ data. Your steps files stay. The old `package.json` may lack the commands above,
 
 ```bash
 old=$(git merge-base HEAD origin/main)
-git restore --source "$old" --staged --worktree -- apps/cloud/services packages patches styles.css bun.lock '*package.json'
+git restore --source "$old" --staged --worktree -- apps/cloud/services packages patches bun.lock '*package.json'
 bun scripts/dev-instance.ts start <app...> && bun scripts/dev-instance.ts check
 bun scripts/dev-record.ts <path> --steps <file> --out .local/verify/before
-git restore --source HEAD --staged --worktree -- apps/cloud/services packages patches styles.css bun.lock '*package.json'
+git restore --source HEAD --staged --worktree -- apps/cloud/services packages patches bun.lock '*package.json'
 ```
 
 Start the apps again to get back to your version. When your change migrates the database, record "before" first:

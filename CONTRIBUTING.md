@@ -23,7 +23,7 @@ This project follows the [code of conduct](CODE_OF_CONDUCT.md).
 | `apps/cloud/deploy/` | The files an operator needs to run Cloud: `compose.prod.yml`, `.env.prod.example`, and the security profiles of the Code runner |
 | `apps/notes/`, `apps/speedtest/` | The standalone web apps |
 | `apps/tools/` | The tools website. It needs no Cloud and is not released yet |
-| `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer |
+| `skills/` | Skills for coding agents. `bash scripts/install-skills.sh` links them on your computer, except `verify-cloud`, which is only for work on this repository |
 | `scripts/checks/` | Repository rules, one file each. `bun scripts/check.ts --help` lists them |
 | `.github/workflows/` | The checks of a pull request (`ci.yml`), the nightly run (`nightly.yml`), and the release (`main.yml`, `release.yml`) |
 
