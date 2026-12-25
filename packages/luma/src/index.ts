@@ -1,5 +1,5 @@
 export { type SuggestedAdjustments, suggestAdjustments } from "./auto";
-export { type Aspect, type Corner, type Crop, largestCrop, moveCrop, resizeCrop } from "./crop";
+export { type Aspect, type Corner, type Crop, type CropHandle, largestCrop, moveCrop, resizeCrop } from "./crop";
 export { LumaError, type LumaErrorCode } from "./error";
 export { flip, type Matrix, outputSize, pictureMatrix, rotateRight, type Size, toPhoto, toPicture, turnedSize } from "./geometry";
 export {

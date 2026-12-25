@@ -1,0 +1,43 @@
+import { Button, VisuallyHidden } from "@k2b/ui/v2";
+import { Show } from "solid-js";
+import { useMessages } from "./messages";
+import { useModel } from "./model";
+import { SaveButton } from "./SaveButton";
+import { formatName } from "./values";
+
+/** What is open: the way out, the name, the size of the result, and in a narrow place the way to save. */
+export const TopBar = (props: { name?: string }) => {
+  const t = useMessages();
+  const { close, session, result, format, view } = useModel();
+  const size = () => `${result().width} × ${result().height} px`;
+  return (
+    <div class="luma-top">
+      <Show when={close}>
+        {(close) => (
+          <div class="luma-glass luma-round">
+            <Button icon="x" variant="ghost" label={t().close} onClick={() => close()()} />
+          </div>
+        )}
+      </Show>
+      <div class="luma-glass luma-facts">
+        <Show when={session.unsaved()}>
+          <span class="luma-dot" title={t().unsaved}>
+            <VisuallyHidden>{t().unsaved}</VisuallyHidden>
+          </span>
+        </Show>
+        <Show when={props.name}>
+          <span class="luma-name" title={props.name}>
+            {props.name}
+          </span>
+        </Show>
+        <span class="luma-size">{size()}</span>
+        <Show when={!view.narrow()}>
+          <span class="luma-size">{formatName(format())}</span>
+        </Show>
+      </div>
+      <Show when={view.narrow()}>
+        <SaveButton />
+      </Show>
+    </div>
+  );
+};
