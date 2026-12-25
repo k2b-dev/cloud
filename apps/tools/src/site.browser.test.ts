@@ -439,6 +439,15 @@ test("in use, the fields of a tool start and end on the same edges and nothing i
         await open(page, `/de/${id}/`);
         await use(page);
         await aligned(page, `${id} ${width}`);
+        if (id === "encoding") {
+          // very long text without a place to break it
+          await page.getByLabel("Eingabetext").fill("Grüße🌱".repeat(2000));
+          await aligned(page, `${id} with very long text ${width}`);
+          await page.getByRole("radio", { name: "Dekodieren" }).check();
+          await page.getByLabel("Base64-Eingabe").fill(btoa("erste Zeile\nzweite Zeile"));
+          // a text of two lines reads as two lines
+          expect(await page.locator('[data-k2-part="Facts"] .k2-fact-value').innerText()).toBe("erste Zeile\nzweite Zeile");
+        }
         if (id !== "encryption") return;
         await asymmetric(page);
         await aligned(page, `${id} with a key pair ${width}`);
@@ -616,6 +625,9 @@ test("without https a tool says what the browser does not do there", async () =>
     }
     await page.getByPlaceholder("Text zum Hashen...").fill("abc");
     await page.getByText("1a47e90b").waitFor();
+    // no clipboard either: the copy button at a value says so
+    await page.getByRole("button", { name: "Kopieren: FNV-1a" }).click();
+    await page.getByText("Nicht kopiert").first().waitFor();
     expect(errors).toEqual([]);
   } finally {
     await context.close();
