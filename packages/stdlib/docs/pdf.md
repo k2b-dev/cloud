@@ -13,6 +13,9 @@ bun add @k2b/stdlib @cantoo/pdf-lib@2.11.1
 stdlib loads it. Reading invoices with [`einvoice.parsePdf`](./einvoice.md) still uses
 `pdf-lib`.
 
+`@cantoo/pdf-lib` is under the MIT license, with parts from pdf.js under Apache-2.0, and it
+installs `tslib` under 0BSD.
+
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
 
