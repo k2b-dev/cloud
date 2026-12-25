@@ -11184,6 +11184,11 @@
   max-width: 320px;
   min-width: 0;
 }
+/* in a form's field the swatch and the code end where the other controls end; a row of a few swatches and the compact
+   picker keep their own width */
+.k2-ui .k2-field:not([data-setting]) > .k2-color:not([data-compact], [data-swatches-only]) {
+  max-width: none;
+}
 .k2-ui .k2-color-head {
   display: flex;
   align-items: center;

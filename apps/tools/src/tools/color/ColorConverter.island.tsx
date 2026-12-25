@@ -4,7 +4,7 @@ import { toolMessages } from "../../frame/messages";
 import ToolScreen, { ToolPane } from "../../frame/ToolScreen";
 import { useToolCopy } from "../../frame/tool-copy";
 import type { Site } from "../../site";
-import { contrast, hexToRgb, hslToRgb, luminance, parseHsl, parseRgb, rgbToHex, rgbToHsl } from "./convert";
+import { contrast, hexToRgb, hslToRgb, luminance, parseHsl, parseRgb, rgbToHex, rgbToHsl, shownRatio } from "./convert";
 import { colorMessages } from "./messages";
 
 type Source = "hex" | "rgb" | "hsl" | "picker";
@@ -96,7 +96,7 @@ export default function ColorConverter(props: { site: Site }) {
     const rgb = hexToRgb(pickerColor());
     if (!rgb) return "–";
     const result = contrast(luminance(rgb), ground);
-    return t().ratio({ ratio: number(result.ratio), grade: result.grade });
+    return t().ratio({ ratio: number(shownRatio(result.ratio)), grade: result.grade });
   };
   const copyButton = (value: () => string) => <Button variant="ghost" icon="copy" label={w().copy} onClick={() => void copy(value())} />;
   return (
@@ -112,10 +112,14 @@ export default function ColorConverter(props: { site: Site }) {
               <span
                 style={{
                   display: "block",
+                  // the border counts into the height, so the drawing does not cut it off
+                  "box-sizing": "border-box",
                   height: "100%",
-                  margin: "0 20px",
-                  "border-radius": "8px",
-                  border: "1px solid rgb(0 0 0 / 0.1)",
+                  // on the text edge of the page, which is narrower on the phone
+                  margin: "0 var(--k2-edge)",
+                  "border-radius": "var(--k2-r-control)",
+                  // of the text colour, so a white area has an edge on a light page and a black one on a dark page
+                  border: "1px solid color-mix(in srgb, currentColor 12%, transparent)",
                   "background-color": pickerColor(),
                 }}
               />
@@ -143,7 +147,6 @@ export default function ColorConverter(props: { site: Site }) {
             </Field>
             <Field label="HEX" hint={t().hexDescription} error={hexError()}>
               <Input
-                icon="hash"
                 placeholder="#000000"
                 value={hex()}
                 end={copyButton(hex)}
