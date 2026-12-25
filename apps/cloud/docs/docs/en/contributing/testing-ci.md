@@ -612,14 +612,21 @@ from `scripts/fixtures/test-infra.ts`. Without all three `CLOUD_TEST_*` targets
 it skips; configured but unreachable targets fail. The measured stacks own
 fresh infrastructure so release and main do not share schemas, caches or
 broker state. No installation settings or credentials are used. The fixture
-is explicitly invoked by nightly and is outside ordinary test discovery:
+is explicitly invoked by nightly and is outside ordinary test discovery.
+
+The job runs only on `main`, so a branch run on GitHub skips it. Try a change
+to it by hand before it lands, with the usual test-infrastructure variables and
+a main commit whose images have been published:
 
 ```bash
-bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
+GITHUB_SHA=$(git rev-parse origin/main) bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
 ```
 
-Run with the usual test-infrastructure variables and `GITHUB_SHA` set to the
-full main commit whose images have been published. The fixture cleans up its
+A newer Docker can accept what the older one on GitHub's machines refuses, so
+use the runner's Docker version when a change touches how containers or
+networks start. The two stacks use `10.231.71.0/24` and `10.231.72.0/24`.
+Docker refuses to create them while another of its networks overlaps, and the
+run stops with that error. The fixture cleans up its
 containers, volumes and networks on success, failure and normal interruption;
 private scratch is retained under `.local/` and excluded from the artifact.
 
