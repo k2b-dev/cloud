@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer } from "node:net";
 import { kernelConnections } from "./kernel-connections";
@@ -38,6 +38,53 @@ describe.skipIf(process.platform !== "linux")("what the kernel says about connec
     } finally {
       client.destroy();
       silent.close();
+      await holder.stop(true);
+    }
+  });
+
+  test("many requests that ask at the same moment cost one pass through the table, and each gets its own address", async () => {
+    const server = createServer((socket) => socket.on("error", () => {}));
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const { port } = server.address() as AddressInfo;
+    const client = connect(port, "127.0.0.1");
+    await once(client, "connect");
+    const split = spyOn(String.prototype, "split");
+    const passes = () => split.mock.contexts.filter((text) => String(text).trimStart().startsWith("sl ")).length;
+    try {
+      const questions = Array.from({ length: 50 }, () => [
+        kernelConnections("127.0.0.1", port),
+        kernelConnections("127.0.0.2", port),
+        kernelConnections("127.0.0.1", port - 1),
+      ]);
+      for (const answers of await Promise.all(questions.map((group) => Promise.all(group))))
+        expect(answers.map((answer) => answer?.established)).toEqual([true, false, false]);
+      expect(passes()).toBe(1);
+      // Nothing outlives its read: the next question gets a new table.
+      await kernelConnections("127.0.0.1", port);
+      expect(passes()).toBe(2);
+    } finally {
+      split.mockRestore();
+      client.destroy();
+      server.close();
+    }
+  });
+
+  test("all connections to one address count together", async () => {
+    const holder = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const port = holder.port!;
+    const busy = await openSilentAddress("127.0.0.2", port, { room: true });
+    const accepted = connect(port, "127.0.0.2").on("error", () => {});
+    await once(accepted, "connect");
+    const waiting = connect(port, "127.0.0.2").on("error", () => {});
+    try {
+      const deadline = performance.now() + 4_000;
+      while (!(await kernelConnections("127.0.0.2", port))?.unanswered && performance.now() < deadline) await Bun.sleep(20);
+      expect(await kernelConnections("127.0.0.2", port)).toEqual({ established: true, connecting: true, unanswered: true });
+    } finally {
+      accepted.destroy();
+      waiting.destroy();
+      busy.close();
       await holder.stop(true);
     }
   });
