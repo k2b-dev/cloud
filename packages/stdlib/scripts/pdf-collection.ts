@@ -20,7 +20,7 @@ import { type PdfNotice, pdf } from "../src/pdf";
 import { comments, invoice, large, readable, type Sample, signed } from "../test/pdf/collection";
 import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
 import { png } from "../test/pdf/pictures";
-import { placesFor, wrongDots } from "../test/pdf/placed";
+import { placesFor, wrongAround, wrongInside } from "../test/pdf/placed";
 import { checkSignatures, distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { drawPdfjs, type ReadPdf, readPdfjs } from "../test/pdf/readers";
 import sourceList from "./pdf-collection-sources.json";
@@ -159,16 +159,24 @@ const pictureProblems = async (bytes: Uint8Array, read: ReadPdf, seen: PopplerPd
   for (const { code } of result.data.notices) codes.add(code);
   const undrawn = (file: ReadPdf) => ({ ...file, pages: file.pages.map((page) => ({ ...page, drawn: "" })) });
   if (!isDeepStrictEqual(undrawn(read), undrawn(await readPdfjs(result.data.bytes)))) problems.push("pdf.js finds something else");
-  const compare = (reader: string, before: PopplerPdf["pages"][number]["picture"][], after: typeof before) => {
-    for (const [index, page] of pages.entries())
-      for (const wrong of wrongDots(before[index]!, after[index]!, page, [places[index]!], { hole: true }))
-        problems.push(`${reader}: page ${index + 1}: ${wrong}`);
+  type Pictures = PopplerPdf["pages"][number]["picture"][];
+  const compare = async (reader: string, before: Pictures, after: Pictures, bare: (file: Uint8Array) => Promise<Pictures>) => {
+    const wrong = (check: typeof wrongInside, before: Pictures, after: Pictures) =>
+      pages.flatMap((page, index) =>
+        check(before[index]!, after[index]!, page, [places[index]!], { hole: true }).map(
+          (problem) => `${reader}: page ${index + 1} of ${page.width} x ${page.height}: ${problem}`,
+        ),
+      );
+    problems.push(...wrong(wrongAround, before, after));
+    // Comments and form fields lie above the picture and can hide it. Without them it must be there.
+    if (wrong(wrongInside, before, after).length > 0)
+      problems.push(...wrong(wrongInside, await bare(bytes), await bare(result.data.bytes)));
   };
-  compare("pdf.js", await drawPdfjs(bytes), await drawPdfjs(result.data.bytes));
+  await compare("pdf.js", await drawPdfjs(bytes), await drawPdfjs(result.data.bytes), (file) => drawPdfjs(file, { annotations: false }));
   if (!seen) return problems;
   const after = await readPoppler(result.data.bytes);
   const pictures = (file: PopplerPdf) => file.pages.map(({ picture }) => picture);
-  compare("Poppler", pictures(seen), pictures(after));
+  await compare("Poppler", pictures(seen), pictures(after), async (file) => pictures(await readPoppler(file, { annotations: false })));
   const rest = ({ pages, attachments }: PopplerPdf) => [attachments, pages.map(({ picture, ...page }) => page)];
   if (!isDeepStrictEqual(rest(seen), rest(after))) problems.push("Poppler finds something else");
   const said = result.data.notices.flatMap((notice) => (notice.code === "signature_invalidated" ? [notice.field] : []));

@@ -75,8 +75,9 @@ const drawing = async (page: PDFPageProxy): Promise<string> => {
 };
 
 type Canvas = { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D };
-/** The pages as pdf.js draws them, at 96 dpi like those of Poppler. */
-export const drawPdfjs = async (bytes: Uint8Array): Promise<Picture[]> => {
+/** The pages as pdf.js draws them, at 96 dpi like those of Poppler. `annotations: false` leaves out comments and form fields. */
+export const drawPdfjs = async (bytes: Uint8Array, { annotations = true } = {}): Promise<Picture[]> => {
+  const { AnnotationMode } = await pdfjs();
   const pdf = await openPdfjs(bytes);
   try {
     const canvases = pdf.canvasFactory as { create(width: number, height: number): Canvas };
@@ -86,7 +87,8 @@ export const drawPdfjs = async (bytes: Uint8Array): Promise<Picture[]> => {
       const viewport = page.getViewport({ scale: 96 / 72 });
       const [width, height] = [Math.ceil(viewport.width), Math.ceil(viewport.height)];
       const { canvas, context } = canvases.create(width, height);
-      await page.render({ canvas, canvasContext: context, viewport }).promise;
+      const annotationMode = annotations ? AnnotationMode.ENABLE : AnnotationMode.DISABLE;
+      await page.render({ canvas, canvasContext: context, viewport, annotationMode }).promise;
       const { data } = context.getImageData(0, 0, width, height);
       const pixels = new Uint8Array(width * height * 3);
       for (let from = 0, to = 0; to < pixels.length; from++) if (from % 4 !== 3) pixels[to++] = data[from]!;

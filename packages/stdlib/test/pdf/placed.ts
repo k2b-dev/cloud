@@ -40,19 +40,9 @@ export const nearest = (color: Color, list: readonly Color[] = QUARTERS) => {
   return distances.indexOf(Math.min(...distances));
 };
 
-/**
- * What is wrong with a page that got the picture. Outside the places every dot must be as before. At the edge of a place
- * readers mix the colors of 2 dots. `hole`: the picture covers nothing in its middle.
- */
-export const wrongDots = (
-  before: Picture,
-  after: Picture,
-  page: Size,
-  places: readonly Place[],
-  { hole = false, tolerance = 3 } = {},
-): string[] => {
+/** What is wrong around the places of a page that got the picture. At the edge of a place readers mix the colors of 2 dots. */
+export const wrongAround = (before: Picture, after: Picture, page: Size, places: readonly Place[]): string[] => {
   if (before.width !== after.width || before.height !== after.height) return ["the page has another size"];
-  const wrong: string[] = [];
   const scale = after.width / page.width;
   const boxes = places.map((place) => ({
     left: place.x * scale - 2,
@@ -67,7 +57,19 @@ export const wrongDots = (
       if (a[at] === b[at] && a[at + 1] === b[at + 1] && a[at + 2] === b[at + 2]) continue;
       if (!boxes.some((box) => x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)) changed++;
     }
-  if (changed > 0) wrong.push(`${changed} dots outside the picture changed`);
+  return changed > 0 ? [`${changed} dots outside the picture changed`] : [];
+};
+
+/** What is wrong with the picture itself. `hole`: it covers nothing in its middle. */
+export const wrongInside = (
+  before: Picture,
+  after: Picture,
+  page: Size,
+  places: readonly Place[],
+  { hole = false, tolerance = 3 } = {},
+): string[] => {
+  const wrong: string[] = [];
+  const scale = after.width / page.width;
   for (const place of places) {
     for (const [index, color] of quartersAt(after, page, place).entries())
       if (apart(color, QUARTERS[index]!) > tolerance) wrong.push(`quarter ${index + 1} is ${color}`);
@@ -83,3 +85,8 @@ export const wrongDots = (
   }
   return wrong;
 };
+
+export const wrongDots = (...[before, after, page, places, options]: Parameters<typeof wrongInside>) => [
+  ...wrongAround(before, after, page, places),
+  ...wrongInside(before, after, page, places, options),
+];
