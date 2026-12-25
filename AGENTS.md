@@ -44,8 +44,10 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
   approvals, including the files of an application that decide access; secrets and service
   accounts, including those of Code projects; migrations of stored data. Of the repository
   checks in `scripts/checks/`, only those that guard CI (`ci-*`) are critical. Screens,
-  texts, and commands for access are not, because the server decides. If your change is of
-  such a kind but no path matches, say so in the pull request.
+  texts, and commands for access are not, because the server decides, unless they lie in a
+  folder that the list names as a whole, such as the shared access dialogs and their texts
+  in `packages/cloud/src/access/`. If your change is of such a kind but no path matches, say
+  so in the pull request.
 - **Breaking changes** need a yes from the product lead before they are built.
 - **Release:** the [release process](apps/cloud/docs/docs/en/contributing/release-process.md#decide-on-a-release)
   says who decides. It replaces the go for a deploy. Never create or move a tag.
