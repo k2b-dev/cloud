@@ -138,6 +138,7 @@ test("forwards the Bun server and owns capability JSON timeouts until success or
       instanceId: "0123456789abcdef",
       register: async () => {},
       leave: async () => {},
+      withdraw: async () => true,
       join: async () => {},
       publish: async () => {},
       adopt: async () => {},

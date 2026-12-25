@@ -5,7 +5,7 @@ section: Operations
 order: 1165
 description: Inspect NATS infrastructure, investigate Sync failures, and configure independent outage monitoring.
 tags: [nats, sync, observability, operations]
-updated: 2026-12-08
+updated: 2026-12-25
 ---
 
 # NATS operations
@@ -228,11 +228,50 @@ or the default `Always` in Kubernetes. Repeated restarts with this error mean
 that NATS or its JetStream cluster is not recovering; inspect the NATS nodes
 before the application.
 
+### When NATS stops answering during a start
+
+An application that has reached NATS still needs the app registry several times
+before it is ready: to read the registered apps, to register itself, and to
+prepare its streams. When NATS does not answer one of these requests, the
+application tries again after about 2 seconds, then after longer pauses of up to
+15 seconds. The pauses are random, so applications that started together do not
+ask again together. Each failed attempt logs
+`The app registry did not answer; trying again` once, with the step and the
+reason.
+
+All these steps together may wait for **120 seconds**. Then the process logs one
+line and exits with status 1:
+
+```text
+App "mail" stops: the app registry in NATS did not answer for 120 seconds while it waited to register the app (last error: timeout)
+```
+
+During the wait, nothing listens on the application's port. The health check
+fails, Docker shows `starting`, and the gateway has no route to this instance.
+The limit is shorter than the health check of the supplied Compose files, which
+reports `unhealthy` after 90 failed checks, about 180 seconds. An application
+that takes less than a minute for the rest of its start therefore ends, and
+starts again, before Docker reports it as unhealthy. If you write your own
+health check or a Kubernetes startup probe, allow at least 180 seconds.
+
+The wait covers what the platform asks of the registry. An application's own
+`lifecycle.start` hook runs once: when one of its requests to NATS gets no
+answer and the hook does not handle that, the process exits with status 1. The
+restart policy starts it again, and the new process waits for NATS as described
+above.
+
+An application that gets `SIGTERM` during the wait exits with status 0 within
+about a second. Its instance key leaves the registry as soon as NATS answers
+again.
+
+### When NATS stops answering later
+
 After a successful start, the NATS client keeps reconnecting for the life of
 the process. When an outage keeps the application from renewing its
 180-second registry lease, it exits shortly before the lease expires, about
 165 seconds after its last successful renewal. Its next start waits for NATS
-again.
+again. Until then, the application keeps running: it watches the registry again
+after each timeout and logs `Registry watcher failed; restarting`.
 
 A broker can also stall briefly without an outage, for example while a
 snapshot backup freezes its file system. Requests then time out until the

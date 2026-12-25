@@ -35,6 +35,7 @@ test("the published OpenAPI spec describes the validation error body Cloud sends
       instanceId: "0123456789abcdef",
       register: async () => {},
       leave: async () => {},
+      withdraw: async () => true,
       join: async () => {},
       publish: async () => {},
       adopt: async () => {},

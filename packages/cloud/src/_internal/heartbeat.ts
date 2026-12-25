@@ -8,10 +8,12 @@ const HEARTBEAT_INTERVAL_MS = 60_000;
 const HEARTBEAT_WRITE_TIMEOUT_MS = 10_000;
 const HEARTBEAT_RETRY_MS = 5_000;
 const HEARTBEAT_STALE_MARGIN_MS = 15_000;
+/** Bounds the farewell of a start that ends while the registry may not answer; Docker kills after 10 seconds. */
+const WITHDRAW_TIMEOUT_MS = 1_000;
 
 /** The subset of a @k2b/sync `Ephemeral<T>` the heartbeat needs. */
 type HeartbeatRegistry<T> = {
-  upsert: (input: { key: string; value: T }) => Promise<unknown>;
+  upsert: (input: { key: string; value: T; ttlMs?: number }) => Promise<unknown>;
   /** Renews the lease; false when the key is absent. */
   touch: (input: { key: string }) => Promise<boolean>;
   delete: (input: { key: string }) => Promise<unknown>;
@@ -177,6 +179,24 @@ export const createRegistryMembership = (
         });
       }
     },
+    /**
+     * End a start that did not finish; false when the registry does not answer. A delete reads first, so it cannot
+     * be left behind in a connection that hangs. This single write can: NATS applies it after every earlier write of
+     * this connection, also once the process is gone, and the liveness key then expires within a second.
+     */
+    withdraw: async (): Promise<boolean> => {
+      left = true;
+      return Promise.race([
+        options
+          .registry()
+          .upsert({ key, value, ttlMs: 1_000 })
+          .then(
+            () => true,
+            () => false,
+          ),
+        Bun.sleep(WITHDRAW_TIMEOUT_MS).then(() => false),
+      ]);
+    },
     leave: async (): Promise<void> => {
       left = true;
       // A failed delete must never lead to shared removal: leave routing to its TTL.
@@ -211,6 +231,8 @@ type HeartbeatOptions<T> = {
   retryMs?: number;
   staleAfterMs?: number;
   writeTimeoutMs?: number;
+  /** Runs the first registration, repeating it as needed; without it, `start()` tries once within `writeTimeoutMs`. */
+  startup?: (register: () => Promise<void>) => Promise<void>;
   onError?: (error: unknown) => void;
   onStale?: (error: unknown) => void;
 } & (
@@ -351,7 +373,7 @@ export const createHeartbeat = <T>(appId: string, entry: T, options: HeartbeatOp
       }
       running = true;
       needsMembershipCleanup = options.membership !== undefined;
-      const operation = writeWithTimeout(register());
+      const operation = options.startup ? options.startup(register) : writeWithTimeout(register());
       inFlight = operation;
       try {
         await operation;

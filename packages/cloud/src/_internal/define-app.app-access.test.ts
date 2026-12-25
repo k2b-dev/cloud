@@ -36,6 +36,7 @@ test.each(["roles", "resources"] as const)(
         instanceId: "0123456789abcdef",
         register: async () => {},
         leave: async () => {},
+        withdraw: async () => true,
         join: async () => {},
         publish: async () => {},
         adopt: async () => {},

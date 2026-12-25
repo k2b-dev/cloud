@@ -143,6 +143,7 @@ import { getProcessSync, startProcessSync } from "./process-sync";
 import { readPwaStaticAssets } from "./pwa-assets";
 import { APP_READINESS_PATH, appReadinessResponse } from "./readiness";
 import { appInstanceRegistry, appMembershipLock, appRegistry, type CapabilityRegistryRecord, capabilityRegistry, getApp } from "./registry";
+import { createRegistryStartup, RegistryStartupEndedError } from "./registry-startup";
 import { canonicalRoute, isOwnAppPath, validateAppRegistryEntry } from "./registry-validation";
 import { ensureRuntimeWatcher, getCurrentRuntime, registeredCoreRelease, stopRuntimeWatcher } from "./runtime-watcher";
 import { runSetupExclusively } from "./setup-lock";
@@ -846,6 +847,7 @@ export const defineApp = <
           }
         }
       })());
+    let withdrawInstance: (() => Promise<boolean>) | undefined;
     try {
       await registerApplicationPackage(meta.id, packageName);
       bindProcessApplicationId(meta.id, meta.platformPermissions, packageName);
@@ -954,11 +956,15 @@ export const defineApp = <
         startedAt: entry.startedAt,
         bootstrap: connections().bootstrap,
       });
+      withdrawInstance = membership.withdraw;
+      // Every registry step of this start shares one allowance.
+      const registryStartup = createRegistryStartup({ appId: meta.id });
       const publishSkills = createCatalogPublication();
       // Heartbeat
       const heartbeat = createHeartbeat(meta.id, entry, {
         registry: appRegistry(),
         membership,
+        startup: (register) => registryStartup.run("register the app", register),
         beforeWrite: async (force = false) => {
           const current = force ? null : await getApp(meta.id);
           if (appSkills && skillsManifestHash)
@@ -996,6 +1002,7 @@ export const defineApp = <
             key: `capabilities/${meta.id}`,
             registry: capabilityRegistry(),
             membership,
+            startup: (register) => registryStartup.run("register its capabilities", register),
             onError: (error) =>
               log.error("Capability registry heartbeat failed", {
                 appId: meta.id,
@@ -1020,7 +1027,7 @@ export const defineApp = <
       // the lifecycle context below see populated cluster state. Idempotent: the
       // watcher is a module-level singleton, only one runs per process.
       cleanup.push(() => stopRuntimeWatcher());
-      await ensureRuntimeWatcher();
+      await registryStartup.run("read the registered apps", ensureRuntimeWatcher);
 
       // Build Hono server. Framework owns these mounts (registered first so
       // they take precedence over any catch-all in the user's fetch):
@@ -1372,7 +1379,7 @@ export const defineApp = <
       // never runs under an earlier approval.
       if (compiledCapabilities) await applyCapabilityRevisions(meta.id, compiledCapabilities.manifest);
       // The instance can obtain its credential before workers run; routes remain undiscoverable.
-      await membership.register();
+      await registryStartup.run("register this instance", membership.register);
       workloadCredential = createAppWorkloadCredential({
         appId: meta.id,
         instanceId: membership.instanceId,
@@ -1395,7 +1402,7 @@ export const defineApp = <
       cleanup.push(await startPreviewsRuntime());
 
       // Provision resources declared during application setup before exposing readiness.
-      await processSync.sync.ready();
+      await registryStartup.run("prepare its NATS resources", () => processSync.sync.ready());
 
       // Only advertise after setup, workers, and their declared resources are ready.
       // Publish supporting entries first; the app entry makes them discoverable.
@@ -1438,6 +1445,14 @@ export const defineApp = <
           http.fetch(request, bunServer, (request) => withRequestSql(request, () => server.fetch(request, bunServer))),
       };
     } catch (error) {
+      if (error instanceof RegistryStartupEndedError) {
+        const stopped = error.reason === "stopped";
+        if (stopped) log.info(error.message);
+        else log.error(error.message);
+        // Without an answer every further release would only wait; the leases in NATS end by themselves.
+        if (await withdrawInstance?.()) await stopStartedResources();
+        process.exit(stopped ? 0 : 1);
+      }
       await stopStartedResources();
       throw error;
     }

@@ -190,6 +190,29 @@ describe("createHeartbeat", () => {
     await waitUntil(() => removals === 1);
   });
 
+  test("a startup policy repeats the first registration, and stop removes it", async () => {
+    let attempts = 0;
+    let removals = 0;
+    const heartbeat = createHeartbeat("test", entry, {
+      registry: withoutTouch({
+        upsert: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("registry unavailable");
+          return upsertResult();
+        },
+        delete: async () => {
+          removals += 1;
+          return true;
+        },
+      }),
+      startup: (register) => register().catch(register),
+    });
+    await heartbeat.start();
+    expect(attempts).toBe(2);
+    await heartbeat.stop();
+    expect(removals).toBe(1);
+  });
+
   test("reports lease risk once while retries continue", async () => {
     let attempts = 0;
     let unavailable = true;
@@ -634,6 +657,22 @@ describe("replica membership", () => {
     await replica.membership.leave();
     expect(await f.keys(f.instances, "instances/")).toEqual([]);
     expect(await f.keys(f.apps, "apps/")).toEqual([]);
+  });
+
+  test("a withdrawal sends one short-lived instance write, and says when the registry does not answer", async () => {
+    const f = fixture();
+    const replica = f.process("0123456789abcdef");
+    await replica.membership.register();
+    const writes: { key: string; ttlMs?: number }[] = [];
+    f.instances.upsert = (input) => {
+      writes.push(input);
+      return new Promise(() => {});
+    };
+    expect(await replica.membership.withdraw()).toBe(false);
+    expect(writes).toMatchObject([{ key: `${appInstancePrefix("test")}0123456789abcdef`, ttlMs: 1_000 }]);
+    // Whatever still runs for this process writes nothing after its farewell.
+    await replica.membership.publish("apps/test");
+    expect(writes).toHaveLength(1);
   });
 
   test("capability repair gates both shared entries on app publication after registry recreation", async () => {

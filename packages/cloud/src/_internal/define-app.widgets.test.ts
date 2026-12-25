@@ -87,6 +87,7 @@ test("internal invocation widgets receive runtime, settings, actor and locale li
       instanceId: "0123456789abcdef",
       register: async () => {},
       leave: async () => {},
+      withdraw: async () => true,
       join: async () => {},
       publish: async () => {},
       adopt: async () => {},

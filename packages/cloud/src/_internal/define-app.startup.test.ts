@@ -11,6 +11,7 @@ import { defineApp } from "./define-app";
 import * as heartbeat from "./heartbeat";
 import * as processSync from "./process-sync";
 import * as registry from "./registry";
+import * as registryStartup from "./registry-startup";
 import * as watcher from "./runtime-watcher";
 import * as workload from "./workload-credential";
 
@@ -24,6 +25,7 @@ describe("application startup readiness", () => {
     "ready",
     "advertise",
     "workload",
+    "unanswered",
     "calendar",
     null,
     "skip",
@@ -44,7 +46,8 @@ describe("application startup readiness", () => {
       const previousListeners = signals.map((signal) => new Set(process.listeners(signal)));
       const step = async (name: string) => {
         events.push(name);
-        if (name === failure) throw new Error(`failed:${name}`);
+        // Any other error of a registry step counts as a missing answer, which the start waits for.
+        if (name === failure) throw new registryStartup.RegistrationRefusedError(`failed:${name}`);
       };
       // Only the methods used by startup are implemented; heartbeat transport is stubbed.
       const sync = {
@@ -104,6 +107,7 @@ describe("application startup readiness", () => {
           instanceId: "0123456789abcdef",
           register: () => step("register-instance"),
           leave: () => step("leave-instance"),
+          withdraw: () => step("withdraw").then(() => true),
           join: async () => {},
           publish: async () => {},
           adopt: async () => {},
@@ -130,6 +134,20 @@ describe("application startup readiness", () => {
             events.push("stop-notifications");
           };
         }),
+        ...(mode === "unanswered"
+          ? [
+              spyOn(registryStartup, "createRegistryStartup").mockReturnValue({
+                run: async (step, attempt) => {
+                  if (step === "prepare its NATS resources") throw new registryStartup.RegistryStartupEndedError("no answer", "unanswered");
+                  await attempt();
+                },
+              }),
+              spyOn(process, "exit").mockImplementation((code) => {
+                events.push(`exit-${code}`);
+                throw new Error("failed:unanswered");
+              }),
+            ]
+          : []),
         spyOn(settingsService, "loadCache").mockImplementation((signal) => {
           settingsSignal = signal;
           if (mode === "budget") expect(timeout.mock.calls.at(-1)).toEqual([60_000]);
@@ -173,6 +191,14 @@ describe("application startup readiness", () => {
         } else if (failure) {
           await expect(started).rejects.toThrow(`failed:${failure}`);
           if (failure !== "links") expect(events).toContain("setup-lock-release");
+          // A start that waited in vain withdraws its instance first and ends without a stack trace.
+          expect(events.filter((event) => event === "withdraw" || event.startsWith("exit-"))).toEqual(
+            failure === "unanswered" ? ["withdraw", "exit-1"] : [],
+          );
+          if (failure === "unanswered") {
+            expect(events.indexOf("withdraw")).toBeLessThan(events.indexOf("stop-lifecycle"));
+            expect(events.pop()).toBe("exit-1");
+          }
           expect(events.at(-1)).toBe("disconnect");
           expect(events).toContain("stop-lifecycle");
           expect(events).toContain("stop-watch");
