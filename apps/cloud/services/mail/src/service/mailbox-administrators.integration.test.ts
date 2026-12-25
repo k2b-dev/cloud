@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import { migrate } from "../migrate";
 import {
   grantMailboxAccess,
@@ -233,12 +234,15 @@ suiteFor("database", "nats")("mail keeps an active mailbox administrator", () =>
     let pending: Promise<[A, B]> | undefined;
     await sql.begin(async (tx) => {
       await tx`SELECT id FROM mail.mailboxes WHERE id = ${mailboxId}::uuid FOR UPDATE`;
-      pending = Promise.all([first(), other()]);
+      pending = asAnotherRequest(() => Promise.all([first(), other()]));
       for (let tries = 0; ; tries += 1) {
-        const [row] = await sql<{ waiting: number }[]>`
-          SELECT count(*)::int AS waiting FROM pg_stat_activity
-          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM mail.mailboxes%FOR UPDATE%'
-        `;
+        const [row] = await asAnotherRequest(
+          async () =>
+            await sql<{ waiting: number }[]>`
+              SELECT count(*)::int AS waiting FROM pg_stat_activity
+              WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%FROM mail.mailboxes%FOR UPDATE%'
+            `,
+        );
         if (row!.waiting >= 2) return;
         if (tries > 200) throw new Error("Both changes did not reach the mailbox lock");
         await Bun.sleep(25);
