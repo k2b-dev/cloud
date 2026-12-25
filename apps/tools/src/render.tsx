@@ -48,7 +48,14 @@ for (const locale of locales) {
           {withoutScript()}
         </>
       ),
-      { locale, title: `${name} · ${t.siteName}`, description, alternates: alternates(tool.id), wasmWorker: tool.wasmWorker },
+      {
+        locale,
+        title: `${name} · ${t.siteName}`,
+        description,
+        alternates: alternates(tool.id),
+        connect: tool.connect,
+        wasmWorker: tool.wasmWorker,
+      },
     );
   }
 }

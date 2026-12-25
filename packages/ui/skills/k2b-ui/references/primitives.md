@@ -2374,7 +2374,7 @@ move focus to `h1[data-k2-name]`, so a screen reader says what opened.
   `meta` (wraps in the expanded head), `actions` at the end, `facts: { label, value,
   hint?, status?, wideOnly?, lead? }[]` (usually up to four; every fact given shows, folding to a second line where the room ends;
   label over value, 36 px apart, no box; each value on the face line of 24 px, a word, a face and a control centred
-  on it. Give one short text or numeric fact `lead: true` for the large app-colored value. It stays beside the name when the head scrolls away on desktop. Text wraps. Phones fit two facts per row when possible and keep the arrow, number and currency of
+  on it. Give one short text or numeric fact `lead: true` for the large app-colored value. It stays beside the name when the head scrolls away on desktop. Its `hint` stays small on the same baseline and moves below where both do not fit side by side; the lead value breaks only where it is longer than the whole row. Text wraps. Phones fit two facts per row when possible and keep the arrow, number and currency of
   an amount together on one line. `wideOnly` leaves a fact out on the phone, where the app keeps it elsewhere), `problem` (one line in the waiting tone), `note: { tone, icon, title, text?, action? }`
   (a problem or a fact to know first: what it is over what follows from it, its one deed at the end, under the words on
   the phone; `RecordNote`) and
