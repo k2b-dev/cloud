@@ -293,6 +293,9 @@ test("every kind of path has one owner", () => {
     "apps/cloud/cli/src/index.ts": product,
     "apps/speedtest/src/index.ts": product,
     "apps/notes/src/main.tsx": product,
+    // nobody releases the tools site yet
+    "apps/tools/src/site.ts": undefined,
+    "apps/tools/package.json": undefined,
     // nobody releases the photo editor yet
     "packages/luma/src/render.ts": undefined,
     "packages/luma/package.json": undefined,

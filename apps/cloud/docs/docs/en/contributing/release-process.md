@@ -19,7 +19,8 @@ Merging it publishes. Nobody edits version numbers or a changelog by hand.
 
 `main` is protected. Work on a feature branch, open a pull request, and let the
 `gate` check pass. An independent review then looks at exactly this commit, and a
-change to a path in `factory.json` also needs an approval from the project lead.
+change to a path in `factory.json` also needs a second, separate approval of this
+commit. The maintainers take care of it.
 [CONTRIBUTING.md](https://github.com/k2b-dev/cloud/blob/main/CONTRIBUTING.md#open-a-pull-request)
 lists the steps, and the
 [software factory](https://github.com/k2b-dev/software-factory) defines the

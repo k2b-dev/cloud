@@ -36,8 +36,9 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
   wide. See [Browser testing](apps/cloud/docs/docs/en/contributing/testing-browsers.md).
   To start, use and record the applications you changed, follow the skill
   [`verify-cloud`](.agents/skills/verify-cloud/SKILL.md).
-- **Critical changes** need the project lead's approval. [`factory.json`](factory.json)
-  lists the paths of these kinds: the `AGENTS.md` and `CLAUDE.md` of every folder, the
+- **Critical changes** need an approval of exactly the commit that lands.
+  [`factory.json`](factory.json) lists the paths of these kinds: the `AGENTS.md` and
+  `CLAUDE.md` of every folder, the
   workflows, and the scripts that decide what is checked, tested, and released; sign-in,
   accounts, sessions, and identity, including the sign-in pages of Core, the vault of Cloud
   Login, the credential of an application process, and child invocations; permissions and
@@ -48,6 +49,17 @@ roles, the terms, and the way from an issue to `main`. Rules in this file take p
   the server decides, unless they lie in a folder that the list names as a whole, such as
   the access dialogs in `packages/cloud/src/access/`. If no path matches such a change, say
   so in the pull request.
+- **Who approves:** the approver of the factory run approves a critical change; the skill
+  `software-factory` says how. The project lead decides instead in these cases:
+  - a doubt remains, or the approver cannot prove that the change is safe;
+  - rules, issues or earlier decisions contradict each other;
+  - a business rule changes, and no decision in the issue says so;
+  - someone gets more rights or access;
+  - a migration changes or deletes existing data;
+  - the rules for critical changes, reviews, approvals or the queue change.
+
+  The project lead also approves the release pull request and every critical change that no
+  factory run handles, such as a fix in a private security advisory.
 - **Breaking changes** need a yes from the product lead before they are built.
 - **Release:** the [release process](apps/cloud/docs/docs/en/contributing/release-process.md#decide-on-a-release)
   says who decides. It replaces the go for a deploy. Never create or move a tag.

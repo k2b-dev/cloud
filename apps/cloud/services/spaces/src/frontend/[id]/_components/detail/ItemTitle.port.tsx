@@ -15,8 +15,9 @@ type Problem = { say: string; text?: string; retry?: boolean; refused?: boolean 
 
 /**
  * The name of the open item, changed where it stands: a press on it, or Enter while it has the focus. Enter and leaving
- * it save, Escape brings the old name back. A name that could not be saved keeps its place and says why. The heading
- * itself is the target the focus steps to with J and K, so those keys never write into the name.
+ * it save, Escape brings the old name back. A name that could not be saved keeps its place and says why. The buttons of
+ * that notice belong to the change: going to them saves nothing, only going on from there does. The heading itself is
+ * the target the focus steps to with J and K, so those keys never write into the name.
  */
 export default function ItemTitle(props: {
   itemId: string;
@@ -50,9 +51,9 @@ export default function ItemTitle(props: {
   const startedFrom = () => props.drafts.get(baseKey(props.itemId)) ?? props.value;
   /** The name the change started from, or the one the notice named when it was saved over. */
   const [base, setBase] = createSignal(startedFrom());
-  const forget = () => {
-    props.drafts.delete(key(props.itemId));
-    props.drafts.delete(baseKey(props.itemId));
+  const forget = (itemId = props.itemId) => {
+    props.drafts.delete(key(itemId));
+    props.drafts.delete(baseKey(itemId));
   };
   const changed = () => {
     const kept = problem();
@@ -75,6 +76,7 @@ export default function ItemTitle(props: {
     on(
       createMemo(() => props.itemId),
       () => {
+        flush();
         setBase(startedFrom());
         setProblem(waiting());
         write();
@@ -88,18 +90,27 @@ export default function ItemTitle(props: {
     }),
   );
 
+  /** The open change, while the focus is in the title or in its notice. Going on to anything else saves it. */
+  let open: Save | undefined;
+  const inNotice = (target: EventTarget | null) => target instanceof Node && (place?.contains(target) ?? false);
+
   /** Ends the notice; a focus inside it goes back to the name. */
   const settle = () => {
-    const held = place?.contains(document.activeElement) ?? false;
+    const held = inNotice(document.activeElement);
     setProblem(undefined);
     if (held) heading?.focus({ preventScroll: true });
   };
+  /** Back to the saved name, also from inside the field or the notice. */
   const discard = () => {
     // A second press while the first one still saves changes nothing.
     if (saving.loading()) return;
+    open = undefined;
+    const writing = document.activeElement === field;
     forget();
     settle();
+    setBase(shown());
     write();
+    if (writing) heading?.focus({ preventScroll: true });
   };
 
   const saving = mutations.create<unknown, Save, Save>({
@@ -107,10 +118,7 @@ export default function ItemTitle(props: {
     mutation: ({ itemId, base: expected, next }) => props.save(itemId, next, expected),
     onSuccess: (_, saved) => {
       if (!saved) return;
-      if (props.drafts.get(key(saved.itemId)) === saved.next) {
-        props.drafts.delete(key(saved.itemId));
-        props.drafts.delete(baseKey(saved.itemId));
-      }
+      if (props.drafts.get(key(saved.itemId)) === saved.next) forget(saved.itemId);
       if (closed || saved.itemId !== props.itemId) return;
       setShown(saved.next);
       settle();
@@ -128,33 +136,57 @@ export default function ItemTitle(props: {
         });
     },
   });
-  const store = (next: string) => {
-    props.drafts.set(key(props.itemId), next);
-    void saving.mutate({ itemId: props.itemId, base: replaced(), next });
-  };
-  const retry = () => {
-    if (!saving.loading()) store(text());
+  const store = (intent: Save) => {
+    props.drafts.set(key(intent.itemId), intent.next);
+    void saving.mutate(intent);
   };
 
   /** One line, whatever was pasted. */
   const written = () => (field?.textContent ?? "").replace(/\s+/g, " ").trim();
   const refused = (next: string) =>
     !next ? t.titleEmpty : next.length > MAX_ITEM_TITLE_LENGTH ? t.titleTooLong({ max: MAX_ITEM_TITLE_LENGTH }) : undefined;
-  const leave = () => {
-    // The window lost the focus, not the name.
-    if (!field || document.activeElement === field) return;
+  /** Saves the words in the field, or says why they cannot be saved. */
+  const commit = () => {
+    open = undefined;
+    if (!field) return;
     const next = written();
-    field.scrollLeft = 0;
     if (next === replaced()) return discard();
     const why = refused(next);
     if (why) {
+      const held = inNotice(document.activeElement);
       if (!next) forget();
       setProblem({ say: why, text: next || undefined });
-      return write();
+      write();
+      if (held) heading?.focus({ preventScroll: true });
+      return;
     }
     field.textContent = next;
-    store(next);
+    store({ itemId: props.itemId, base: replaced(), next });
   };
+  const track = () => {
+    open = { itemId: props.itemId, base: replaced(), next: written() };
+  };
+  const leave = (event: FocusEvent) => {
+    // The window lost the focus, not the name; or the item closed, which saved the change already.
+    if (closed || !field || document.activeElement === field) return;
+    field.scrollLeft = 0;
+    if (!inNotice(event.relatedTarget)) commit();
+  };
+  const retry = () => {
+    if (saving.loading()) return;
+    // Leaving the field saves, as Enter does.
+    if (document.activeElement === field) heading?.focus({ preventScroll: true });
+    else commit();
+  };
+  /** The item closes or gives way to another one, such as with the browser's way back, before the focus left. */
+  const flush = () => {
+    const intent = open;
+    open = undefined;
+    if (!intent) return;
+    if (!intent.next || intent.next === intent.base) forget(intent.itemId);
+    else if (!refused(intent.next)) store(intent);
+  };
+  onCleanup(flush);
   const press = (event: KeyboardEvent) => {
     if (isComposingKey(event) || !field || !heading) return;
     if (event.target === heading) {
@@ -174,11 +206,7 @@ export default function ItemTitle(props: {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      forget();
-      setProblem(undefined);
-      setBase(shown());
-      write();
-      heading.focus({ preventScroll: true });
+      discard();
     }
   };
   // Escape ends the change before the detail hears it and closes.
@@ -213,13 +241,16 @@ export default function ItemTitle(props: {
             textContent={untrack(text)}
             onFocus={() => {
               // Also when the window gets the focus back: words already written keep the name they started from.
-              if (props.drafts.has(key(props.itemId))) return;
-              setBase(shown());
-              write();
+              if (!props.drafts.has(key(props.itemId))) {
+                setBase(shown());
+                write();
+              }
+              track();
             }}
             onInput={(event) => {
               props.drafts.set(key(props.itemId), event.currentTarget.textContent ?? "");
               props.drafts.set(baseKey(props.itemId), base());
+              track();
             }}
             onBlur={leave}
           />
@@ -227,7 +258,21 @@ export default function ItemTitle(props: {
       </h2>
       <Show when={props.canEdit && problem()}>
         {(kept) => (
-          <div ref={place} id={note} class="it-h1-note">
+          // biome-ignore lint/a11y/noStaticElementInteractions: the buttons inside take the press and the keys; the wrapper only follows the focus.
+          <div
+            ref={place}
+            id={note}
+            class="it-h1-note"
+            onMouseDown={(event) => {
+              // A press on a button leaves the focus where the change is. Safari would give it to nothing at all, which
+              // looks like leaving the title.
+              if (open && event.target instanceof Element && event.target.closest("button")) event.preventDefault();
+            }}
+            onFocusOut={(event) => {
+              const stays = inNotice(document.activeElement) || inNotice(event.relatedTarget) || event.relatedTarget === field;
+              if (open && !stays) commit();
+            }}
+          >
             <Notice
               tone="bad"
               deeds={

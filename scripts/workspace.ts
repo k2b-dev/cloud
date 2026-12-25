@@ -20,14 +20,14 @@ type WorkspaceManifest = { name?: string; version?: string; private?: boolean };
 /** Folders that hold the platform's code: the libraries, every Cloud service, the `cld` host and Speedtest. */
 export const packageRoots = ["packages", "apps/cloud/services", "apps/cloud/cli", "apps/speedtest"];
 
-/** Folders of the standalone websites that ship with Cloud: Cloud Login and Notes. */
-export const siteRoots = ["apps/cloud/pwas", "apps/notes"];
+/** Folders of the standalone websites: Cloud Login, Notes and the tools site. */
+export const siteRoots = ["apps/cloud/pwas", "apps/notes", "apps/tools"];
 
 /**
  * Private workspaces that nobody releases yet: no image, no npm package and no part of a Cloud release, so a change
  * needs no entry in `.changeset/`. A workspace leaves this list with the pull request that releases it.
  */
-export const unreleasedWorkspaces = ["packages/luma"];
+export const unreleasedWorkspaces = ["apps/tools", "packages/luma"];
 
 const servicesDir = "apps/cloud/services/";
 const librariesDir = "packages/";
