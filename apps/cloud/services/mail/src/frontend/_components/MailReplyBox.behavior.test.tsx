@@ -129,6 +129,7 @@ describe("MailReplyBox", () => {
         text: () => typed,
         changed: () => typed !== "",
         appendText: spyOn({ fn: (_text: string) => undefined }, "fn"),
+        changeText: spyOn({ fn: (_change: (current: string) => string) => undefined }, "fn"),
         quoteText: spyOn({ fn: (_text: string) => undefined }, "fn"),
         release: spyOn({ fn: async () => undefined }, "fn"),
         forgetLocal: spyOn({ fn: () => undefined }, "fn"),
@@ -607,8 +608,11 @@ describe("MailReplyBox", () => {
     Array.from(dom.root.querySelectorAll<HTMLButtonElement>("[data-mail-reply-meanwhile] button"))
       .find((button) => button.textContent === "Restore changes")!
       .click();
-    await waitFor(() => (mounts[1]!.controls.appendText as Mock<(text: string) => void>).mock.calls.length === 1);
-    expect(mounts[1]!.controls.appendText).toHaveBeenCalledWith("Written during the undo window");
+    const { changeText } = mounts[1]!.controls;
+    await waitFor(() => (changeText as Mock<typeof changeText>).mock.calls.length === 1);
+    expect((changeText as Mock<typeof changeText>).mock.calls[0]![0]("The restored reply")).toBe(
+      "The restored reply\n\nWritten during the undo window",
+    );
     // The other order: the window ends and the hold lifts, so the seed's own autosave creates the next draft.
     setMessages([message]);
     expect(mounts[1]!.host.box!.holdCreate()).toBe(false);

@@ -188,10 +188,10 @@ test("a shared reply whose first save fails after its conversation closed comes 
   }
 }, 60_000);
 
-test("a shared reply comes back with its text when the page reloads before the first save of its closed conversation ends", async () => {
+test("a shared reply comes back with its text when the page reloads before the first save of its closed conversation reaches the server", async () => {
   const { page, room, first, text } = await leaveDuringFirstSave();
   try {
-    // The reload ends the request, and the server never sees it.
+    // Here the server never sees the request; the tests below cover a server that stored it.
     room.fail("POST /draft-seeds/materialize");
     await page.goto(new URL(MAIL_V2_PATH, page.url()).href);
     first.release();
@@ -234,3 +234,88 @@ for (const mode of ["shared", "lock"] as const)
       await page.close();
     }
   }, 60_000);
+
+const kept = (page: Page) => page.locator("[data-mail-reply-meanwhile]");
+/** The server stores the first save, but the page never hears of it. Comes back to the conversation after that. */
+const comeBackUnanswered = async (ending: "a reload" | "a lost connection" | "a gateway error", more: string) => {
+  const { page, room } = await openFirst();
+  const save = room.storeUnanswered(ending === "a gateway error" ? "error" : "lost");
+  await startReply(page);
+  await textOf(page).click();
+  // Entered at once: the first save starts while someone types, and here it has to hold the whole sentence.
+  await page.keyboard.insertText(WRITTEN);
+  await save.reached;
+  expect(room.content()?.body).toBe(WRITTEN);
+  await page.keyboard.type(more);
+  await openAnother(page);
+  if (ending === "a reload") {
+    await page.goto(new URL(MAIL_V2_PATH, page.url()).href);
+    await waitForMailV2(page);
+  }
+  save.release();
+  return { page, room, text: `${WRITTEN}${more}` };
+};
+
+for (const ending of ["a reload", "a lost connection", "a gateway error"] as const) {
+  test(`a stored reply whose first save ends in ${ending} opens without a copy of what it already holds`, async () => {
+    const { page, room } = await comeBackUnanswered(ending, "");
+    try {
+      await comeBack(page);
+      await shown(page, WRITTEN);
+      expect(await kept(page).count()).toBe(0);
+      await stored(room, WRITTEN);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test(`a stored reply whose first save ends in ${ending} takes what was typed since once, beside another person's words`, async () => {
+    const { page, room, text } = await comeBackUnanswered(ending, " Bis bald.");
+    let second: Page | undefined;
+    try {
+      second = await openSecond(room);
+      await comeBack(second);
+      await shown(second, WRITTEN);
+      await comeBack(page);
+      await shown(page, WRITTEN);
+      await textOf(second).click();
+      await second.keyboard.press("ControlOrMeta+End");
+      await second.keyboard.type(" Ada ist dabei.");
+      await shown(page, `${WRITTEN} Ada ist dabei.`);
+      expect(await kept(page).textContent()).toContain(`Dieser Text steht noch nicht vollständig in der Antwort. „${text}“`);
+      await kept(page).getByRole("button", { name: "Änderungen wiederherstellen", exact: true }).click();
+      await shown(page, `${text} Ada ist dabei.`);
+      await stored(room, `${text} Ada ist dabei.`);
+      await shown(second, `${text} Ada ist dabei.`);
+      expect(await kept(page).count()).toBe(0);
+      neverEmptied(room);
+    } finally {
+      await second?.close();
+      await page.close();
+    }
+  }, 60_000);
+}
+
+test("a kept text follows the whole reply when another person changed what the first save had stored", async () => {
+  const { page, room, text } = await comeBackUnanswered("a gateway error", " Bis bald.");
+  let second: Page | undefined;
+  try {
+    second = await openSecond(room);
+    await comeBack(second);
+    await shown(second, WRITTEN);
+    await textOf(second).click();
+    await second.keyboard.press("ControlOrMeta+End");
+    await second.keyboard.press("Backspace");
+    await second.keyboard.type(" besser.");
+    const changed = `${WRITTEN.slice(0, -1)} besser.`;
+    await stored(room, changed);
+    await comeBack(page);
+    await shown(page, changed);
+    await kept(page).getByRole("button", { name: "Änderungen wiederherstellen", exact: true }).click();
+    await shown(page, `${changed}\n\n${text}`);
+    await stored(room, `${changed}\n\n${text}`);
+  } finally {
+    await second?.close();
+    await page.close();
+  }
+}, 60_000);

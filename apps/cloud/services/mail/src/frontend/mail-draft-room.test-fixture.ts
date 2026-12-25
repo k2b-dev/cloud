@@ -56,6 +56,7 @@ export const answerDraftRoom = async (
 ) => {
   const gates = new Map<string, HeldGate>();
   const failing = new Map<string, number>();
+  let unanswered: { how: "error" | "lost"; gate: HeldGate } | undefined;
   const lines = new Map<Page, Line>();
   let document: Y.Doc | undefined;
   let durable: Uint8Array | undefined;
@@ -130,6 +131,20 @@ export const answerDraftRoom = async (
   const push = (socket: WebSocketRoute, type: string, payload: object) =>
     socket.send(JSON.stringify({ type, payload: { docId: DRAFT, generation: GENERATION, ...payload } }));
 
+  const heldGate = (onRelease: VoidFunction): HeldGate => {
+    const reached = Promise.withResolvers<void>();
+    const released = Promise.withResolvers<void>();
+    return {
+      reached: reached.promise,
+      arrive: reached.resolve,
+      released: released.promise,
+      release: () => {
+        onRelease();
+        released.resolve();
+      },
+    };
+  };
+
   /** Answers one page. Every page the test sets up works on the same draft, as people in one mailbox do. */
   const join = async (page: Page) => {
     const line: Line = { sockets: new Set(), state: "open", waiting: [] };
@@ -182,6 +197,13 @@ export const answerDraftRoom = async (
         seedId = body.idempotencyKey;
         saved = body.draft;
         if (options.mode === "shared") openRoom(body.draft);
+        if (unanswered) {
+          unanswered.gate.arrive();
+          await unanswered.gate.released;
+          return unanswered.how === "lost"
+            ? route.abort("connectionreset")
+            : route.fulfill({ status: 502, json: { code: "BAD_GATEWAY", message: "Mail antwortet gerade nicht." } });
+        }
         return route.fallback({
           postData: JSON.stringify({ ...body, draft: { ...body.draft, editMode: options.mode, generation: GENERATION } }),
         });
@@ -286,18 +308,17 @@ export const answerDraftRoom = async (
      * whoever asks next: where two composers make the same call, wait for the first one's before you hold the second's.
      */
     hold: (call: string): Gate => {
-      const reached = Promise.withResolvers<void>();
-      const released = Promise.withResolvers<void>();
-      const gate: HeldGate = {
-        reached: reached.promise,
-        arrive: reached.resolve,
-        released: released.promise,
-        release: () => {
-          gates.delete(call);
-          released.resolve();
-        },
-      };
+      const gate = heldGate(() => void gates.delete(call));
       gates.set(call, gate);
+      return gate;
+    },
+    /**
+     * The server stores the first save, but its answer never says so: after `release` the page gets a gateway error
+     * (`error`) or no answer at all (`lost`). `reached` resolves once the draft is stored.
+     */
+    storeUnanswered: (how: "error" | "lost"): Gate => {
+      const gate = heldGate(() => undefined);
+      unanswered = { how, gate };
       return gate;
     },
     /** The next `times` answers to `call` are a server error. */

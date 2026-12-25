@@ -23,6 +23,21 @@ export type MailTextEditorActions = {
   format: (command: "bold" | "italic" | "bulletList" | "link") => void;
   /** Appends text after a blank line, as one step of the person's undo history, also in a shared draft. */
   appendText: (text: string) => void;
+  /** Changes the text as the editor holds it now, in the same way; only the place that differs is written. */
+  changeText: (change: (current: string) => string) => void;
+};
+
+/** The one place where two texts differ, as an edit of the first. */
+const changeBetween = (before: string, next: string) => {
+  let from = 0;
+  while (from < before.length && from < next.length && before[from] === next[from]) from++;
+  let to = before.length,
+    end = next.length;
+  while (to > from && end > from && before[to - 1] === next[end - 1]) {
+    to--;
+    end--;
+  }
+  return { from, to, insert: next.slice(from, end) };
 };
 
 /** Mail owns templates, attachments and draft replacement; the shared editor owns text and tables. */
@@ -115,18 +130,10 @@ export default function MailTextEditor(props: {
     untrack(() => {
       const before = current.view.state.doc.toString();
       if (before === value) return;
-      let from = 0;
-      while (from < before.length && from < value.length && before[from] === value[from]) from++;
-      let oldEnd = before.length,
-        newEnd = value.length;
-      while (oldEnd > from && newEnd > from && before[oldEnd - 1] === value[newEnd - 1]) {
-        oldEnd--;
-        newEnd--;
-      }
       applying = true;
       try {
         current.view.dispatch({
-          changes: { from, to: oldEnd, insert: value.slice(from, newEnd) },
+          changes: changeBetween(before, value),
           annotations: Transaction.addToHistory.of(false),
         });
       } finally {
@@ -298,6 +305,14 @@ export default function MailTextEditor(props: {
                 const before = doc.toString();
                 value.view.dispatch({
                   changes: { from: doc.length, insert: `${before.endsWith("\n") || !before ? "" : "\n\n"}${text}` },
+                  userEvent: "input.paste",
+                  annotations: isolateHistory.of("full"),
+                });
+              },
+              changeText: (change) => {
+                const before = value.view.state.doc.toString();
+                value.view.dispatch({
+                  changes: changeBetween(before, change(before)),
                   userEvent: "input.paste",
                   annotations: isolateHistory.of("full"),
                 });

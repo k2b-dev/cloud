@@ -150,6 +150,8 @@ export type MailInlineDraftControls = {
   changed: () => boolean;
   /** Appends text after a blank line as one undo step, through the editor, so it saves like typing. */
   appendText: (text: string) => void;
+  /** Changes the text as it stands now as one undo step, in the same way. */
+  changeText: (change: (current: string) => string) => void;
   /** Appends a quoted selection as text; the whole original then stays out, so nothing goes along twice. */
   quoteText: (text: string) => void;
   /** Saves what is typed and gives the edit lease back; the draft stays mounted and takes input again later. */
@@ -182,8 +184,11 @@ export type MailReplyBoxHost = {
   restored: boolean;
   /** A draft that started as a local seed now exists on the server. */
   materialized: (draft: MailDraft) => void;
-  /** The box closes before the server has the draft of its seed: `saved` resolves with that draft, null if it failed. */
-  closing: (saved: Promise<MailDraft | null>, text: string) => void;
+  /**
+   * The box closes before the server has the draft of its seed: `saved` resolves with that draft, null if it failed.
+   * `sent` is the text its first save sends, which the server may have stored also when `saved` is null.
+   */
+  closing: (saved: Promise<MailDraft | null>, text: string, sent: string) => void;
   /**
    * "Open in a window" or "Write large": the draft is saved and released; the box hands it to a compose window. With
    * `large` that window is maximized with the conversation and preview beside it, and has all it needs to take the next
@@ -418,7 +423,7 @@ export default function MailComposer(props: {
     onRecovered: () => toast(t().unsavedChangesRestored, { title: t().draftRecovered }),
     // The draft already left the screen: the error says so, and opening the draft again brings back what is saved.
     onClosedUnsaved: () => toast.error(t().closedUnsaved, { title: t().draftNotSavedTitle }),
-    onSeedClosing: (saved) => props.host?.box?.closing(saved, untrack(body)),
+    onSeedClosing: (saved, sent) => props.host?.box?.closing(saved, untrack(body), sent ?? untrack(body)),
     holdCreate: () => props.host?.box?.holdCreate() ?? false,
     onMaterialized: (materialized) => {
       props.host?.box?.materialized(materialized);
@@ -1908,6 +1913,10 @@ export default function MailComposer(props: {
     appendText: (text) => {
       if (editorActions) editorActions.appendText(text);
       else setBody((current) => `${current}${current.endsWith("\n") || !current ? "" : "\n\n"}${text}`);
+    },
+    changeText: (change) => {
+      if (editorActions) editorActions.changeText(change);
+      else setBody(change);
     },
     quoteText: (text) => {
       setQuoteSource(null);

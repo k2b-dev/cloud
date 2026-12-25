@@ -116,8 +116,11 @@ export const createMailDraftSession = (options: {
    * local journal and the draft is created only once this turns false.
    */
   holdCreate?: Accessor<boolean>;
-  /** A seed closed with typing its draft does not hold yet; resolves once that was saved, null when it failed. */
-  onSeedClosing?: (saved: Promise<MailDraft | null>) => void;
+  /**
+   * A seed closed with typing its draft does not hold yet; `saved` resolves once that was saved, null when it failed.
+   * `sent` is the text of a first save without a definite answer: the server may have a draft with it.
+   */
+  onSeedClosing?: (saved: Promise<MailDraft | null>, sent: string | null) => void;
   /** A shared draft closed inside the page with text that neither the server nor this device holds. */
   onClosedUnsaved?: () => void;
   locale: Accessor<string>;
@@ -165,6 +168,8 @@ export const createMailDraftSession = (options: {
   let seedAbandoned = false;
   /** A first save went out without a definite answer (connection lost, server error): the server may hold its draft. */
   let materializationUnresolved = false;
+  /** The text of the first save that may have reached the server, until an answer says it did not store it. */
+  let sentSeedText: string | null = null;
   let lastSavedContent = seedBaseline ?? observedInput;
   const [confirmedContent, setConfirmedContent] = createSignal(lastSavedContent);
   const [journalContent, setJournalContent] = createSignal<string | null>(null);
@@ -862,6 +867,8 @@ export const createMailDraftSession = (options: {
         setStatus("saving");
         setStatusMessage(t().savingDraft);
         materializationUnresolved = true;
+        // The server keeps the first text it got for this seed, so a repeated save does not change what it may hold.
+        sentSeedText ??= nextContent.body;
         const response = await apiClient.mailboxes[":mailboxId"]["draft-seeds"].materialize
           .$post({
             param: { mailboxId: options.mailboxId },
@@ -877,6 +884,7 @@ export const createMailDraftSession = (options: {
           });
         // Only a server error leaves open whether the draft was stored; every other answer is definite.
         materializationUnresolved = response.status >= 500;
+        if (!response.ok && !materializationUnresolved) sentSeedText = null;
         if (!response.ok) {
           if (options.isDisposed()) return null;
           if (response.status === 401) {
@@ -1447,7 +1455,7 @@ export const createMailDraftSession = (options: {
           () => draft(),
           () => draft(),
         );
-      options.onSeedClosing?.(saved);
+      options.onSeedClosing?.(saved, sentSeedText);
       return;
     }
     void closeShared();
