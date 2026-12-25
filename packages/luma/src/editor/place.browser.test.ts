@@ -138,6 +138,9 @@ describe(`the place of the editor (${browserName})`, () => {
     // The longest texts: a look with a strength, an edit that is not saved, and three digits of the zoom.
     await page.getByRole("radio", { name: words[lang].look, exact: true }).check({ force: true });
     await page.keyboard.press("Shift+Digit0");
+    // A tooltip that opens in the frame of the first new size would be reported as a "ResizeObserver loop" in WebKit.
+    await page.mouse.move(0, 0);
+    await settled(page);
     const resize = async ([width, height]: readonly [number, number]) => {
       if (by === "phone") return page.setViewportSize({ width, height });
       await page

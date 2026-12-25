@@ -207,6 +207,7 @@ describe(`the strip with several pictures (${browserName})`, () => {
     await tile(page, 1).focus();
     await page.keyboard.press("End");
     expect(await page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Add pictures");
+    await settled(page);
     expect(await inSight(page, ":focus")).toBe("in sight");
     // Also after the window got another width.
     await page.setViewportSize({ width: 1300, height: 900 });
@@ -217,9 +218,11 @@ describe(`the strip with several pictures (${browserName})`, () => {
     await page.keyboard.press("ArrowLeft");
     expect(await tile(page, 28).evaluate((tile) => tile === document.activeElement)).toBe(true);
     await page.keyboard.press("Home");
+    await settled(page);
     expect(await inSight(page, ":focus")).toBe("in sight");
     for (let step = 1; step < 28; step++) {
       await page.keyboard.press("ArrowRight");
+      await settled(page);
       expect([step, await inSight(page, ":focus")]).toEqual([step, "in sight"]);
     }
     expect(errors).toEqual([]);
@@ -254,6 +257,7 @@ describe(`the strip with several pictures (${browserName})`, () => {
     await button(page, /1 of 28/).click();
     await tile(page, 1).focus();
     await page.keyboard.press("ArrowDown");
+    await settled(page);
     const [first, below] = await page.evaluate(() =>
       [document.querySelector(".luma-tile")!, document.activeElement!].map((tile) => {
         const { x, y } = tile.getBoundingClientRect();
@@ -265,6 +269,7 @@ describe(`the strip with several pictures (${browserName})`, () => {
     await page.keyboard.press("End");
     const add = button(page, "Add pictures");
     expect(await add.evaluate((add) => add === document.activeElement)).toBe(true);
+    await settled(page);
     const box = (await add.boundingBox())!;
     expect(box.y + box.height).toBeLessThanOrEqual(844);
     expect(await overlaps(page)).toBe(false);
@@ -430,6 +435,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     await page.keyboard.press("Enter");
     await page.keyboard.press("Escape");
     await page.keyboard.press("1");
+    await settled(page);
     const { x, y } = (await page.locator('.luma-crop-handle[data-handle="nw"]').boundingBox())!;
     await page.mouse.move(x + 22, y + 22);
     await page.mouse.down();
