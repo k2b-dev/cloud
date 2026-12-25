@@ -79,8 +79,10 @@ checkout: a checkout in `cloud` runs as project `cloud`. A worktree in another
 folder is a project of its own, with its own containers and volumes, so its
 commands never change or remove the stack of the first checkout. The two stacks
 have the same ports and container names. Stop one with
-`bun run dev:down --infra` before you start the other. To choose another name, set
-`COMPOSE_PROJECT_NAME` in your shell or in the checkout's `.env`.
+`bun run dev:down --infra` before you start the other, or
+[run a second stack beside the first](#run-a-second-stack-beside-the-first). To
+choose another name, set `COMPOSE_PROJECT_NAME` in your shell or in the checkout's
+`.env`.
 
 The two files, `apps/cloud/compose.yml` for the infrastructure and
 `apps/cloud/compose.dev.yml` for the applications, have no name of their own. When
@@ -93,7 +95,8 @@ docker compose -f apps/cloud/compose.yml -p cloud ps
 Without a name, Compose stops with an error. In the commands on this page,
 replace `cloud` with the folder name of your checkout. Compose does not read the
 checkout's `.env` in a direct call. If you have one, add `--env-file .env` before a
-command that starts containers.
+command that starts containers. If `COMPOSE_PROJECT_NAME` is in it, as after
+`bun run dev:instance start`, always add it and leave out `-p`.
 
 ## Change host ports
 
