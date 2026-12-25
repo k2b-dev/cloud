@@ -1057,3 +1057,29 @@ test("a live hub gap retries the transport without replacing pending echoes or s
     await f.connection.close();
   }
 });
+
+test("the log keeps the source a browser names, an unknown one is dropped, and no other browser receives it", async () => {
+  const f = fixture();
+  const doc = new Y.Doc();
+  doc.clientID = 42;
+  try {
+    await f.join();
+    await f.ready;
+    let baseCursor = "s6t.room.0";
+    for (const source of ["replay", "from-a-newer-version", undefined]) {
+      const vector = Y.encodeStateVector(doc);
+      doc.getText("codemirror").insert(0, "x");
+      await f.room.handle(f.ctx, {
+        type: "edit",
+        payload: { docId: "public", payload: toBase64(Y.encodeStateAsUpdate(doc, vector)), baseCursor, restoreRevision: "0", source },
+      });
+      baseCursor = f.entries.at(-1)!.cursor;
+    }
+    expect(f.entries.map((entry) => ("source" in entry.data ? entry.data.source : null))).toEqual(["replay", null, null]);
+    expect(f.sent.filter((message) => message.type === "error")).toEqual([]);
+    expect(JSON.stringify(f.sent)).not.toContain("replay");
+  } finally {
+    doc.destroy();
+    await f.connection.close();
+  }
+});

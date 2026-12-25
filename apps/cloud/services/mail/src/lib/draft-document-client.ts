@@ -20,7 +20,14 @@ import {
   draftGenerationSchema,
   MAX_DRAFT_DOCUMENT_PAYLOAD,
 } from "../draft-document-contracts";
-import { DRAFT_BODY, draftRecipientConfirmation, joinDraftContents, readDraftDocument, writeLocalDraftHeaders } from "./draft-document";
+import {
+  DRAFT_BODY,
+  DRAFT_PAGE_WRITE,
+  draftRecipientConfirmation,
+  joinDraftContents,
+  readDraftDocument,
+  writeLocalDraftHeaders,
+} from "./draft-document";
 import { draftRecoveryRequestId } from "./draft-document-client-recovery";
 import { decodeMailDraftDocumentMessage, MAIL_DRAFT_DOCUMENT_TERMINAL_CODES } from "./draft-document-protocol";
 import { compileDraftTextChanges } from "./draft-document-text-diff";
@@ -358,7 +365,7 @@ export async function openMailDraftDocumentClient(options: {
     let projection = readDraftDocument(doc);
     const awareness = new Awareness(doc);
     cleanupAwareness = awareness;
-    const undoManager = new Y.UndoManager(doc.getText(DRAFT_BODY), { trackedOrigins: new Set([null, "mail-headers"]) });
+    const undoManager = new Y.UndoManager(doc.getText(DRAFT_BODY), { trackedOrigins: new Set([null, DRAFT_PAGE_WRITE]) });
     cleanupManager = undoManager;
     const closed = outdated || authorization.frozen !== null || authorization.lifecycle !== "draft";
     // The authorized fresh state is the SQL snapshot plus the retained JetStream log,
@@ -574,6 +581,7 @@ export async function openMailDraftDocumentClient(options: {
           : undefined,
       maxSyncPayloadLength: MAX_DRAFT_DOCUMENT_PAYLOAD,
       terminalErrorCodes: MAIL_DRAFT_DOCUMENT_TERMINAL_CODES,
+      updateSource: (origin) => (origin === DRAFT_PAGE_WRITE ? "page" : origin === undoManager ? "undo" : "typing"),
       transport: {
         url: socketUrl.href,
         encode: (packet) => packet,
@@ -706,7 +714,7 @@ export async function openMailDraftDocumentClient(options: {
       doc.transact(() => {
         writeLocalDraftHeaders(doc, before, next);
         applyDraftTextChanges(doc.getText(DRAFT_BODY), bodyChanges);
-      }, "mail-headers");
+      }, DRAFT_PAGE_WRITE);
     };
     const edit = (next: DraftEditableContent) => {
       if (!disposed && !state.terminal) write(next);

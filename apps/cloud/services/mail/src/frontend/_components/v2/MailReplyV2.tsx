@@ -42,6 +42,9 @@ export function createMailV2Reply(props: {
   const phone = usePhone();
   const c = () => props.controller;
   const data = () => c().data;
+  // The reply belongs to the conversation it was made for. While it closes, the workspace already names the next one.
+  const mailboxId = data().mailbox.id;
+  const conversationId = data().selectedConversationId!;
   const latest = () => data().detailMessages.at(-1);
   const identities = () => data().identities;
   const senderMissing = () => !identities().some((identity) => identity.status === "verified");
@@ -215,8 +218,8 @@ export function createMailV2Reply(props: {
     label: () => props.text().replyTo({ name: toLabel() }),
     box: (start: () => JSX.Element) => (
       <MailReplyBox
-        mailboxId={data().mailbox.id}
-        conversationId={data().selectedConversationId!}
+        mailboxId={mailboxId}
+        conversationId={conversationId}
         subject={data().selectedSubject}
         messages={data().detailMessages}
         conversationDrafts={data().conversationDrafts}

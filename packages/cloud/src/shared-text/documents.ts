@@ -6,6 +6,7 @@ import { validateChanges } from "./changes";
 import { compareStreamCursor, maxStreamCursor } from "./cursor";
 import { createSharedTextEventCache } from "./event-cache";
 import { applySharedTextEvent, SHARED_TEXT_NAME, sharedTextNodeId, toBase64 } from "./events";
+import type { SharedTextUpdateSource } from "./source";
 import {
   createStructuralIngressValidation,
   planStructuralInverse,
@@ -371,6 +372,7 @@ export const bindDocuments = <Saved, Context>(
         restoreRevision: string;
         originNodeId: string;
         originPeerId: string | null;
+        source?: SharedTextUpdateSource;
         signal?: AbortSignal;
         validate?: () => Promise<boolean>;
         /** Application-owned limit on the merged canonical UTF-16 text. */
@@ -477,6 +479,7 @@ export const bindDocuments = <Saved, Context>(
             restoreRevision: options.restoreRevision,
             originNodeId: options.originNodeId,
             originPeerId: options.originPeerId,
+            ...(options.source ? { source: options.source } : {}),
           };
           const published = await handle.publish({ tenantId: docId, expectedAfter: target, data: event });
           await confirm?.();

@@ -119,24 +119,30 @@ export const stopDraftDocumentPruning = async (): Promise<void> => {
 };
 const snapshots = new WeakSet<typeof sql>();
 const fullTransactions = new WeakSet<typeof sql>();
+const committed = new WeakMap<typeof sql, VoidFunction[]>();
+/** Runs once the outer transaction committed; what a rolled back one asked for never runs. */
+export const onDraftDocumentCommit = (db: typeof sql, run: VoidFunction): void => {
+  committed.set(db, [...(committed.get(db) ?? []), run]);
+};
 export const draftDocumentSnapshotWritten = (db: typeof sql): void => {
   snapshots.add(db);
 };
 /** Call only around the outer transaction: publication alone never schedules a prune. */
 export const afterDraftDocumentCommit = async <T>(transaction: (observe: (db: typeof sql) => void) => Promise<T>): Promise<T> => {
   let db: typeof sql | undefined;
-  let committed = false;
+  let done = false;
   try {
     const result = await transaction((value) => {
       db = value;
     });
-    committed = true;
+    done = true;
     return result;
   } finally {
     if (db) {
       const wrote = snapshots.delete(db);
       const full = fullTransactions.delete(db);
-      if ((committed && wrote) || full) requestDraftDocumentPrune();
+      if (done) for (const run of committed.get(db) ?? []) run();
+      if ((done && wrote) || full) requestDraftDocumentPrune();
     }
   }
 };

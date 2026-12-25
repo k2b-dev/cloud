@@ -753,6 +753,7 @@ export function createSharedTextRoom<
       originNodeId: NODE_ID,
       originPeerId: ctx.peerId,
       actor: adapter.actor(ctx.user!),
+      source: payload.source,
       signal: streamAbort?.signal,
       maxLength: config.maxLength,
       validateState: config.validateState ? (state) => config.validateState!(state, ctx) : undefined,
