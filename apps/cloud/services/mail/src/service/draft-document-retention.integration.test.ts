@@ -7,6 +7,7 @@ import { findTables } from "@k2b/ui/text-editor/model";
 import { DiscardPolicy, type JetStreamManager, jetstreamManager } from "@nats-io/jetstream";
 import * as Y from "yjs";
 import { connectTestNats, suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import { prepareDraftSendBinding } from "../../test/fixtures/draft-send";
 import { newShortId } from "../lib/short-id";
 import type { MailRequestContext } from "./auth";
@@ -336,7 +337,7 @@ suite("Mail snapshot-covered retention on real JetStream and Postgres", () => {
             }),
           );
           expect(admitted.status).toBe("accepted");
-          expect(await pruneDraftDocumentLog()).toBeNull();
+          expect(await asAnotherRequest(pruneDraftDocumentLog)).toBeNull();
           expect(value(await handle.read()).fresh.content.body).toBe("Racing Base");
         } finally {
           local.destroy();

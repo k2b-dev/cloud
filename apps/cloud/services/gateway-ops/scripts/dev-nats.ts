@@ -9,7 +9,7 @@ import { nkeys } from "@nats-io/transport-node";
  * at once (the Notebooks legacy topic migration test recreates three Sync 6
  * per-note topics). Parallel agents run up to four
  * integration runs against this broker at once (the Postgres note in
- * `compose.yml`), so 50 GiB holds four runs at their peak plus the streams a
+ * `apps/cloud/compose.yml`), so 50 GiB holds four runs at their peak plus the streams a
  * killed test process leaves behind until the one-hour sweep in
  * `scripts/fixtures/test-sync.ts` deletes them. A single server enables
  * JetStream only when this limit fits into its storage, 75% of the free disk

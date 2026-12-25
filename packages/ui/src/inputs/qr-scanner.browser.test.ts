@@ -65,6 +65,8 @@ type Probe = {
   retryPlaces: { x: number; y: number }[];
   /** How often a stream was attached to the preview. */
   attaches: number;
+  /** The preview's transform each time the camera picture played; an accepted code switches the camera off again. */
+  playedAs: string[];
 };
 
 /**
@@ -99,6 +101,14 @@ function stubDevice({
       },
       true,
     );
+  probe.playedAs = [];
+  document.addEventListener(
+    "playing",
+    ({ target }) => {
+      if (target instanceof HTMLVideoElement && target.srcObject) probe.playedAs.push(target.style.transform);
+    },
+    true,
+  );
   probe.retryPlaces = [];
   new MutationObserver((records) => {
     for (const record of records)
@@ -426,10 +436,10 @@ describe("@k2b/ui QrScanner in a browser", () => {
   test("takes any camera when no rear camera fits, and mirrors it", async () => {
     const page = await open({ detector: "none", camera: "rear-overconstrained" });
     try {
-      await page.waitForFunction(() => document.querySelector("video")?.srcObject != null);
-      expect(await page.locator("video").evaluate((video: HTMLVideoElement) => video.style.transform)).toBe("scaleX(-1)");
       await settled(page);
       expect(await calls(page)).toEqual({ results: [CODE], errors: [], stops: 0 });
+      // The preview was mirrored every time it played: once, or twice when the scanner restarted a frozen picture.
+      expect(new Set(await page.evaluate(() => (globalThis as unknown as Probe).playedAs))).toEqual(new Set(["scaleX(-1)"]));
       expect((await probe(page)).requests).toEqual([
         { width: { min: 1024 }, facingMode: { exact: "environment" } },
         { width: { min: 768 }, facingMode: { exact: "environment" } },
@@ -465,9 +475,9 @@ describe("@k2b/ui QrScanner in a browser", () => {
         expect(await calls(page)).toEqual({ results: [], errors: [], stops: 0 });
         await retry.click();
         if (play === "hang") {
-          // A picture that stalls again after "Try again" offers it again.
-          await retry.waitFor({ state: "hidden" });
-          await retry.waitFor({ timeout: 10_000 });
+          // A picture that stalls again after "Try again" offers it again. The button is gone for only as long as the
+          // scanner waits for the picture, so this counts its appearances instead of watching for it to hide.
+          await page.waitForFunction(() => (globalThis as unknown as Probe).retryPlaces.length === 2, undefined, { timeout: 10_000 });
           expect(await calls(page)).toEqual({ results: [], errors: [], stops: 0 });
           await retry.click();
         }

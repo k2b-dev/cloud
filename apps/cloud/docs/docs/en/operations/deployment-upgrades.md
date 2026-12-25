@@ -5,12 +5,147 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-12
+updated: 2026-12-25
 ---
 
 # Coordinate deployment upgrades
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
+
+## Move to the new deployment folder
+
+The files that run an installation are now together in one folder of the
+repository, `apps/cloud/deploy`. The services and your data stay the same. The
+[migration note](/en/docs/reference/deprecations-and-migrations#clouds-deployment-files-are-in-one-folder)
+lists the old and the new places.
+
+Read the part that fits your installation. If you deploy with Kubernetes or with
+Compose files of your own, you have nothing to move.
+
+### If you run your own copy of the files
+
+Your folder, its `.env`, `secrets/` and your own Compose files stay where they
+are. Only the place that you copy from changes.
+
+1. Copy `compose.prod.yml` and `seccomp.json` from `apps/cloud/deploy` of the new
+   release into your folder. The two files now belong next to each other. Older
+   releases read `seccomp.json` from the subfolder `apps/cloud/services/runner`.
+   Keep that subfolder until you no longer need to go back.
+2. [Check the installation before you start it](#check-the-installation-before-you-start-it).
+
+### If you run from a checkout
+
+Compose names an installation after the folder of its first Compose file. This
+folder is now `deploy`. Under a new name, Compose starts every service a second
+time, with new and empty volumes. Step 3 keeps the old name.
+
+1. Before you check out the new release, note the name of your installation. It is
+   usually the name of the checkout's folder, such as `cloud`:
+
+   ```bash
+   docker compose ls --all
+   ```
+
+   After `docker compose down`, your installation is missing from this list. Its
+   volumes still carry the name, in the first column of:
+
+   ```bash
+   docker volume ls --format '{{.Label "com.docker.compose.project"}}  {{.Name}}'
+   ```
+
+2. Check out the new release. Then move `.env`, `secrets/` and your own Compose
+   files from the top folder to `apps/cloud/deploy`:
+
+   ```bash
+   mv .env secrets apps/cloud/deploy/
+   ```
+
+   Compose reads the relative paths of all files from the folder of the first
+   one. If your own Compose files mount a folder such as `./data`, stop the
+   installation and move that folder too, or change the path. Otherwise Compose
+   creates an empty folder in the new place.
+3. Set the name from step 1 in `apps/cloud/deploy/.env`:
+
+   ```bash
+   COMPOSE_PROJECT_NAME=cloud
+   ```
+
+4. Change the folder in every script, timer and service unit that starts Compose
+   or loads the AppArmor profile. The profile itself has not changed.
+5. Change to `apps/cloud/deploy` and
+   [check the installation before you start it](#check-the-installation-before-you-start-it).
+
+### Check the installation before you start it
+
+In the folder of `compose.prod.yml`, list the containers. Pass the same `-f`
+options as for a start:
+
+```bash
+docker compose -f compose.prod.yml ps --all
+```
+
+The list must show the containers that run now. If it is empty, do not start.
+Compose then uses another name than your installation. Find the right one with
+`docker compose ls --all`, set it as `COMPOSE_PROJECT_NAME` in `.env` and list the
+containers again.
+
+If you removed the containers with `docker compose down`, the list stays empty, also
+under the right name. Compare two names instead. The first command shows the one
+that Compose uses, the second one the project of each volume in its first column:
+
+```bash
+docker compose -f compose.prod.yml config --no-interpolate | grep '^name:'
+docker volume ls --format '{{.Label "com.docker.compose.project"}}  {{.Name}}'
+```
+
+If the volumes of your installation carry the name that Compose uses, you can start.
+
+In a checkout with Bun, a command looks for the same mistake. Run it in the top
+folder and name every Compose file that you start, with its path from there. In
+this example, your own file is `compose.infra.yml`:
+
+```bash
+bun run release:preflight --project-only \
+  --compose apps/cloud/deploy/compose.prod.yml \
+  --compose apps/cloud/deploy/compose.infra.yml
+```
+
+It stops when Cloud is on this host under another name and nothing sets the name of
+these files, or when the name you set has no containers or volumes yet. When both
+names have some, it only tells you. It does not see data in a folder or in a volume
+with a fixed name. What you compared above stays the proof.
+
+A note that it cannot tell whether volumes of other projects belong to an
+installation that was shut down is no failure: the files you named have no
+volumes after the project, and nothing sets the name. Name every Compose file
+that you start with `--compose` and run it again. If the note stays and you named
+them all, compare the two names as above before you start.
+
+Then start with your usual command. Compose replaces the existing containers.
+Afterwards, `docker compose ls` shows your installation once and under its old
+name, and Cloud opens with your data.
+
+### If a second installation started
+
+The first installation and its volumes are untouched. Remove the containers of
+the second one with the same `-f` options as for the start. Then set
+`COMPOSE_PROJECT_NAME` and check again:
+
+```bash
+docker compose -p deploy -f compose.prod.yml down
+```
+
+`-p` is the name of the second installation. Do not add `--volumes` before you
+have seen your data in the first one.
+
+### Go back to the previous release
+
+Moving the files changes no data, so you can move them back. In your own copy,
+restore the previous `compose.prod.yml`. In a checkout, check out the previous
+release, move `.env`, `secrets/` and your own Compose files back to the top
+folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`. Whether the
+previous release can run with the database of the new one depends on the release;
+see [Roll back](/en/docs/contributing/release-process#roll-back).
 
 ## Upgrade Assistant Action policies
 

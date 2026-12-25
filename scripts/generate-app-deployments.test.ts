@@ -7,7 +7,7 @@ test("production and dev templates wire only app key and Core origin into every 
     const name = `compose.${development ? "dev" : "prod"}.yml`;
     const rendered = renderAppDeployment(await Bun.file(new URL(`./templates/${name}`, import.meta.url)).text(), development);
     expect(rendered).toContain(development ? "explicit oauth:issue grant" : "keys create oauth --grant oauth:issue");
-    expect(rendered).toBe(await Bun.file(new URL(`../${name}`, import.meta.url)).text());
+    expect(rendered).toBe(await Bun.file(new URL(`../apps/cloud/${development ? "" : "deploy/"}${name}`, import.meta.url)).text());
     const parsed = Bun.YAML.parse(rendered) as {
       services: Record<
         string,
@@ -33,7 +33,7 @@ test("production and dev templates wire only app key and Core origin into every 
       expect(mountedKey).toBeDefined();
       expect(parsed.secrets[mountedKey!.source]?.file).toBeDefined();
       expect(service.depends_on?.["app-core"]).toEqual(id === "runner" ? undefined : { condition: "service_healthy" });
-      expect(parsed.secrets[`${id}-app-key`]?.file).toBe(`./${development ? ".local/dev-app-keys" : "secrets"}/${id}.key`);
+      expect(parsed.secrets[`${id}-app-key`]?.file).toBe(`${development ? "../../.local/dev-app-keys" : "./secrets"}/${id}.key`);
     }
   }
 });

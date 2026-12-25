@@ -5,7 +5,7 @@ section: Operations
 order: 1150
 description: Run multiple application instances and shut them down without losing work.
 tags: [scaling, lifecycle, shutdown]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Scaling and shutdown
@@ -31,10 +31,28 @@ body and with an idempotent method tries another address. Peer resets, timeouts
 and HTTP error responses are not retried, because the replica may already have
 handled the request. Existing request deadlines cover all attempts.
 
-The gateway remembers every refused or unreachable address per service origin for
-ten seconds, matching its DNS-wait budget. New requests prefer the other currently
-resolved addresses while that timer runs. When no other address is left, the
-gateway tries a remembered one again, so a service with only one returned address
+An address can also stay silent: it neither accepts nor refuses the connection,
+as the address of a stopped container does while Docker removes its network. A
+GET or HEAD without a body leaves such an address after 1.5 seconds and goes to
+another replica. The gateway does not decide this by the time alone, because a
+slow page looks the same. It reads its own connections from the Linux kernel
+(`/proc/net/tcp`):
+
+- Its request for a connection got no answer, and it has no open connection to
+  that address. Then no replica has received the request, and another one gets it.
+- A connection is open. Then a replica may be working on the request, and the
+  gateway waits as long as before. Slow pages, long polls, event streams, and
+  downloads are sent once.
+
+The gateway repeats this look every second while a connection request to that
+address is waiting. Other methods, uploads, and a service with only one address
+wait as before. A request that is answered within 1.5 seconds causes no extra
+connection, DNS lookup, or look at the kernel's table.
+
+The gateway remembers every refused, unreachable, or silent address per service
+origin for ten seconds, matching its DNS-wait budget. New requests prefer the other
+currently resolved addresses while that timer runs. When no other address is left,
+the gateway tries a remembered one again, so a service with only one returned address
 can reconnect there immediately.
 
 ## Known limits during replica replacement
@@ -43,22 +61,49 @@ Fresh resolution removes the runtime cache delay, but Docker DNS lists a
 container from its start, before the application listens, and briefly after its
 stop, while its network detaches. When a service scales up, several new replicas
 can refuse connects at the same time; the gateway skips all of them. During a
-stop, a connect may first be refused, then stall on the same address. The gateway
-retries the refusal under the rules above; it does not replay a timeout with
-unknown delivery.
+stop, the address first refuses connects, then stays silent. The gateway handles
+both under the rules above.
 
-A Docker/Core test with probes every 50 ms measured 137/0/0 failed probes and
-a nine-second cache outage before the fix. With DNS refresh alone, an instrumented
-three-switch series measured 1/0/1 failed probes, each at the two-second client
-deadline, while other probes continued succeeding. Both failures started after
-container termination but before Docker stop completed; that interval measured
-203/301/265 ms. With the address preference, a repeated three-switch series had zero failed
-probes in all runs (1,391 total probes), with maximum post-stop response times
-of 46/32/56 ms and request distribution of 26/24, 24/26 and 24/26.
+The silent moment exists because Docker first removes the network interface of the
+container, then writes to its own database on disk, and only then takes the address
+out of DNS. It lasts longer on a machine with a busy disk. In a test, Docker could
+write to disk 170 times per second. Eight services with three replicas each got a new
+replica and lost an old one 181 times, with one reading request every 150 ms per
+service and gateway:
 
-The short address preference covers this observed sequence of refusals before
-a stalled connect. A first connection that stalls without an earlier refusal
-can still fail; the gateway does not replay a timeout with unknown delivery.
+| Six gateways each, same stops | Before | After |
+| --- | --- | --- |
+| Reading requests | 85,304 | 85,303 |
+| Hung until the client gave up after 5 seconds | 5 | 0 |
+| Slowest answer | none for 5 requests | 1.6 s |
+
+On a fast disk, 762 stops with a request every 20 ms or 150 ms made no request hang,
+before or after. There, a refused connection almost always came first.
+
+A reading request can still wait until the client gives up in these cases:
+
+- The gateway has another open connection to the silent address, for example a
+  download that a slow client is still reading. It cannot see which connection
+  belongs to which request, so it waits until that connection ends.
+- An app is so busy that its queue of new connections is full. The next request
+  gets no connection and stays silent too. While the app works on another request
+  from the gateway, the new one waits. New requests go to the other replicas.
+- Every other address is silent as well. If the others refuse, the request returns
+  to the silent address and waits there.
+- The gateway does not run on Linux, or cannot read `/proc/net/tcp`.
+
+When DNS itself does not answer, a request waits for up to ten seconds, even after a
+silent or refused address when the gateway already knows another one, because Docker
+may meanwhile have given that address to another application.
+
+Between the gateway's last look at its connections and the end of the attempt lies a
+gap of milliseconds: if the silent address starts to answer exactly then, a GET or
+HEAD can reach two replicas.
+
+Docker can give the address of a stopped container to a new one. A connection
+request that is still being repeated then reaches the new container, whichever
+application it runs. A reading request that leaves the silent address after 1.5
+seconds also ends that repetition.
 
 Publish only ready replicas in service DNS and remove retiring addresses
 before stopping them. Drain accepted work before termination: a request that

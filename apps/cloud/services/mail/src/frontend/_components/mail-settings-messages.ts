@@ -102,7 +102,8 @@ export const mailSettingsMessages = i18n.define({
       loadingMailboxHealth: "Loading mailbox health",
       managePermissions: "Manage permissions",
       managePermissionsFor: ({ name }: { name: string }) => `Manage permissions for ${name}`,
-      mailboxAccessRepairDescription: "Repair access without opening mailbox content. A mailbox must keep at least one administrator.",
+      mailboxAccessRepairDescription:
+        "Repair access without opening mailbox content. A mailbox must keep at least one administrator with an active account.",
       failedLoadMailboxPermissions: "Failed to load mailbox permissions.",
       failedGrantMailboxAccess: "Failed to grant mailbox access.",
       failedUpdateMailboxAccess: "Failed to update mailbox access.",
@@ -1000,7 +1001,7 @@ export const mailSettingsMessages = i18n.define({
       managePermissions: "Berechtigungen verwalten",
       managePermissionsFor: ({ name }) => `Berechtigungen für ${name} verwalten`,
       mailboxAccessRepairDescription:
-        "Berechtigungen korrigieren, ohne Postfachinhalte zu öffnen. Jedes Postfach muss mindestens eine Person mit Verwaltungsrechten behalten.",
+        "Berechtigungen korrigieren, ohne Postfachinhalte zu öffnen. Jedes Postfach muss mindestens eine Person mit Verwaltungsrechten und aktivem Konto behalten.",
       failedLoadMailboxPermissions: "Postfachberechtigungen konnten nicht geladen werden.",
       failedGrantMailboxAccess: "Der Zugriff auf das Postfach konnte nicht erteilt werden.",
       failedUpdateMailboxAccess: "Der Zugriff auf das Postfach konnte nicht geändert werden.",

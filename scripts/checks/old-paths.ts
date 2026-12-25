@@ -10,9 +10,15 @@ const history = [
   /^(?:\.github\/workflows\/release\.yml|scripts\/release-workflows\.test\.ts)$/,
 ];
 
+// Deployment files that moved to apps/cloud, apps/cloud/deploy and scripts/fixtures. Compose commands for
+// compose.prod.yml name no folder, because an operator may run them in a copy of apps/cloud/deploy.
+const runnerProfiles = "apps/cloud/services/runner/(?:seccomp|apparmor)[.]";
+const composeFiles = "compose -f (?:[.]/)?compose[.](?:dev|test-s3|sync-test|scale-test)[.]yml";
+const topFolder = /^(?:Dockerfile.*|compose.*[.]ya?ml|[.]env[.].*example)$/;
+
 export const rule: Rule = {
   name: "old-paths",
-  description: "Files and texts use the folders under apps/ instead of the ones from before the move",
+  description: "Files and texts use the places under apps/ instead of the ones from before the moves",
   run: async ({ workspaceRoot }) => {
     const moved = `packages/(${[...appIds(workspaceRoot), "cloud-cli", "speedtest"].sort((a, b) => b.length - a.length).join("|")})`;
     const old = new RegExp(`(?<![\\w@-])docs[-]site(?![\\w-])|(?<![\\w@/-])pwas[/]|${moved}(?![\\w-])`, "g");
@@ -29,9 +35,19 @@ export const rule: Rule = {
         const target = id ? packageDir(id) : match.startsWith("docs") ? "apps/cloud/docs" : "apps/cloud/pwas or apps/notes";
         findings.push({ file: join(workspaceRoot, path), line, message: `${match} is now ${target}` });
       }
+      for (const [match] of text.matchAll(new RegExp(`${runnerProfiles}|${composeFiles}`, "g"))) {
+        const target = match.startsWith("apps") ? "in apps/cloud/deploy" : "in apps/cloud or scripts/fixtures";
+        findings.push({ file: join(workspaceRoot, path), line, message: `${match} is now ${target}` });
+      }
     };
-    for (const path of git("ls-files", "-z").split("\0")) report(path, path);
-    for (const hit of git("grep", "-InzE", `docs[-]site|pwas[/]|${moved}`).split("\n")) {
+    for (const path of git("ls-files", "-z").split("\0")) {
+      report(path, path);
+      if (topFolder.test(path))
+        findings.push({ file: join(workspaceRoot, path), message: `${path} belongs in apps/cloud, apps/cloud/deploy or scripts/fixtures` });
+    }
+    for (const hit of git("grep", "-InzE", `docs[-]site|pwas[/]|${moved}|${runnerProfiles}|${composeFiles}`.replaceAll("(?:", "(")).split(
+      "\n",
+    )) {
       const [path = "", line, text = ""] = hit.split("\0");
       report(path, text, Number(line));
     }

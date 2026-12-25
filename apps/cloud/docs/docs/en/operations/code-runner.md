@@ -5,7 +5,7 @@ section: Operations
 order: 1155
 description: Configure, scale, and stop the stateless workerd runner for Code.
 tags: [code, runner, scaling, shutdown]
-updated: 2026-12-06
+updated: 2026-12-24
 ---
 
 # Scaling runners
@@ -205,7 +205,9 @@ From the deployment directory, with Core already running and the app key mounted
 docker compose -f compose.prod.yml up -d --scale runner=3 runner
 ```
 
-For development, use `compose.dev.yml` with `--profile runner` and `--build`.
+For development, use `apps/cloud/compose.dev.yml` with `--profile runner` and `--build`;
+see [Keep one stack per checkout](/en/docs/operations/monorepo-development#keep-one-stack-per-checkout)
+for the project name that this command needs.
 This separate opt-in profile keeps `dev:full` usable before the runner key has
 been provisioned; start the runner directly with Compose.
 The runner has no `container_name`, instance-specific key, disk cache, or
@@ -530,18 +532,17 @@ limited to one page each; only `/tmp` receives the 16 MiB workspace budget.
 The job's separate lease key stays in the supervisor; no
 bridge token reaches the job or is issued for it.
 
-Before starting runners, obtain `apps/cloud/services/runner/apparmor.profile` and
-`apps/cloud/services/runner/seccomp.json` from the Cloud release tag matching the runner
-image. Install the AppArmor policy once on each Linux Docker host:
+Before starting runners, obtain `apparmor.profile` and `seccomp.json` from
+`apps/cloud/deploy` at the Cloud release tag matching the runner image. In that
+folder, install the AppArmor policy once on each Linux Docker host:
 
 ```sh
-sudo apparmor_parser -r apps/cloud/services/runner/apparmor.profile
+sudo apparmor_parser -r apparmor.profile
 ```
 
 Both Compose templates require that named policy and the checked-in seccomp
-profile. When copying a Compose template into a deployment directory, also copy
-`apps/cloud/services/runner/seccomp.json` to that same relative path, or update its
-`security_opt` path to the installed file. The templates remove Docker's locked
+profile. When copying `compose.prod.yml` into a deployment directory, also copy
+`seccomp.json` next to it, or update its `security_opt` path to the installed file. The templates remove Docker's locked
 system-path submounts so a job can mount
 its private procfs; the named policy preserves read-only kernel controls and
 blocks access to sensitive proc/sysfs paths. It permits only the proc/tmpfs

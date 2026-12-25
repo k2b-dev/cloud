@@ -5,10 +5,43 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-16
+updated: 2026-12-24
 ---
 
 # Deprecations and migrations
+
+## Cloud's deployment files are in one folder
+
+The files for an installation, for development and for tests moved out of the
+top folder of the repository. The old places hold no link and no copy.
+
+| File | Before | Now |
+| --- | --- | --- |
+| `compose.prod.yml`, `.env.prod.example` | Top folder | `apps/cloud/deploy/` |
+| `seccomp.json`, `seccomp.NOTICE`, `apparmor.profile` | `apps/cloud/services/runner/` | `apps/cloud/deploy/` |
+| `compose.yml`, `compose.dev.yml`, `.env.example` | Top folder | `apps/cloud/` |
+| `Dockerfile`, `Dockerfile.dev` | Top folder | `apps/cloud/` |
+| `compose.test-s3.yml`, `compose.sync-test.yml`, `compose.scale-test.yml` | Top folder | `scripts/fixtures/` |
+
+- **You run your own copy of the files.** Copy `compose.prod.yml` and
+  `seccomp.json` from the new folder, next to each other. Nothing else changes.
+- **You run from a checkout.** Move `.env`, `secrets/` and your own Compose files
+  to `apps/cloud/deploy`, and set `COMPOSE_PROJECT_NAME` in that `.env` to the name
+  that `docker compose ls --all` shows. Without it, Compose starts a second, empty
+  installation. Follow the steps in
+  [Move to the new deployment folder](/en/docs/operations/deployment-upgrades#move-to-the-new-deployment-folder).
+- **You develop Cloud.** The `bun run dev` commands keep your containers, volumes
+  and the `.env` in the top folder. A `docker compose` command of your own needs the
+  new path and the project name. If you open the checkout through a symbolic link,
+  the project now has the name of the real folder. Set `COMPOSE_PROJECT_NAME` in the
+  `.env` of the top folder to keep the old one. See
+  [Keep one stack per checkout](/en/docs/operations/monorepo-development#keep-one-stack-per-checkout).
+- **You build the images.** Build in the top folder with
+  `docker build -f apps/cloud/Dockerfile .`
+
+`bun run release:preflight` now reads the `.env` beside the first Compose file that
+it checks, instead of the one in the top folder. Without `--compose`, this is
+`apps/cloud/deploy/.env`.
 
 ## Resource operations require permission contexts
 
@@ -602,11 +635,17 @@ resource by granting a new manager first. Pulse, Venue, and Contacts now also
 check under the same lock that the person who makes the change still manages
 the resource.
 
-Spaces, mailboxes, notebooks, Assistant projects and skills, and Studio
+Spaces, notebooks, Assistant projects and skills, and Studio
 artifacts keep their own older checks for now. They also refuse to
 remove the last admin, but they count every `admin` entry, including API keys
 bound to the resource, and answer with their own status and message, not
 `LAST_MANAGER`.
+
+Mailboxes use the shared guard too, and count only managers with an active
+account: a person who is neither locked nor expired, an active service account,
+or a group with such a member. A refused removal or lowering of the last one
+now answers `409` with code `LAST_MANAGER` instead of `400`. API keys bound to
+the mailbox no longer count. Existing mailboxes are not changed.
 
 `PermissionEditor` locks the row of the only manager in every application,
 including third-party applications on this release. Add the server check with
