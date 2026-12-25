@@ -45,6 +45,8 @@ export function createSpeedtest(props: SpeedtestProps) {
   const [json, setJson] = createSignal(false);
   const [copyFailed, setCopyFailed] = createSignal(false);
   let controller: AbortController | undefined;
+  /** The server refused the test before it began: its reason is only the wait. A failed measurement keeps its own. */
+  let refused = false;
   let phaseStart = 0;
   let previousPhase = "";
   const done = (phase: string) => completed().includes(phase);
@@ -73,8 +75,7 @@ export function createSpeedtest(props: SpeedtestProps) {
   const errorMessage = () => {
     const value = error();
     if (value instanceof SpeedtestError) {
-      if (value.status === 429)
-        return value.retryAfter && Number.isFinite(value.retryAfter) ? t().rateLimited({ seconds: waiting() }) : t().rateLimitedUnknown;
+      if (value.status === 429) return waiting() ? t().rateLimited({ seconds: waiting() }) : t().rateLimitedUnknown;
       if (value.code === "capacity") return t().capacity;
       if (value.code === "slow_server") return t().slow;
       if (value.code === "invalid_server") return t().invalid;
@@ -216,11 +217,19 @@ export function createSpeedtest(props: SpeedtestProps) {
       setState("ping");
     });
     previousPhase = "";
+    const transport = createBrowserTransport(server());
+    let admitted = false;
     try {
       const next = await runSpeedtest({
         server: server(),
         mode: mode(),
-        transport: createBrowserTransport(server()),
+        transport: {
+          ...transport,
+          begin: async (...args) => {
+            await transport.begin?.(...args);
+            admitted = true;
+          },
+        },
         signal: current.signal,
         onProgress: update,
       });
@@ -236,6 +245,7 @@ export function createSpeedtest(props: SpeedtestProps) {
       clearIncomplete();
       if (current.signal.aborted) setState("cancelled");
       else {
+        refused = !admitted;
         batch(() => {
           setError(value);
           setState("error");
@@ -259,9 +269,10 @@ export function createSpeedtest(props: SpeedtestProps) {
     const timer = setInterval(() => {
       if (!retryAt()) return;
       if (Date.now() < retryAt()) return void setNow(Date.now());
-      // the wait is over, and its reason with it: no "0 s until the next test" stays on the page
+      // the wait is over; with a refused test its reason leaves too, so no "0 s until the next test" stays on the page
       batch(() => {
         setRetryAt(0);
+        if (!refused) return;
         setError(undefined);
         if (state() === "error") setState("idle");
       });
