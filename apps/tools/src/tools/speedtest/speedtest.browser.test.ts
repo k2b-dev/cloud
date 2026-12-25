@@ -48,7 +48,7 @@ const restart = async () => {
   server = startMeasurementServer(port);
 };
 
-const visit = async (width: number, address: string, run: (page: Page, requests: string[]) => Promise<void>) => {
+const visit = async (width: number, address: string, run: (page: Page, requests: string[], errors: string[]) => Promise<void>) => {
   const context = await browser.newContext({ viewport: { width, height: width < 600 ? 844 : 900 }, reducedMotion: "reduce" });
   try {
     const page = await context.newPage();
@@ -57,7 +57,7 @@ const visit = async (width: number, address: string, run: (page: Page, requests:
     page.on("request", (request) => requests.push(request.url()));
     await page.goto(address);
     await settled(page);
-    await run(page, requests);
+    await run(page, requests, errors);
     expect(errors).toEqual([]);
   } finally {
     await context.close();
@@ -98,7 +98,12 @@ test("the page says that it contacts a server, and contacts it only when a test 
 
 test("a server that stops in a measurement is named as unreachable, and the next test works once it is back", async () => {
   await restart();
-  await visit(1440, speedtestPage(), async (page) => {
+  await visit(1440, speedtestPage(), async (page, _requests, errors) => {
+    await page.evaluate(() =>
+      addEventListener("unhandledrejection", (event) => {
+        document.documentElement.dataset.unhandled = String(event.reason);
+      }),
+    );
     await start(page).click();
     await page.locator(".spd-phase", { hasText: "Download wird gemessen" }).waitFor();
     await server.stop();
@@ -106,10 +111,16 @@ test("a server that stops in a measurement is named as unreachable, and the next
     // without the server a new test says the same and stays ready for the next
     await start(page).click();
     await notice(page).filter({ hasText: "Der Messserver ist nicht erreichbar." }).waitFor();
+    // WebKit reports every refused request to the stopped server as a page error, although the page catches each one.
+    // Only what it reported while the server was down is let through; nothing may be left unhandled.
+    const refused = (error: string) =>
+      error.startsWith(`Fetch API cannot load ${server.origin}/`) && error.endsWith(" due to access control checks.");
+    errors.splice(0, errors.length, ...errors.filter((error) => !refused(error)));
     server = startMeasurementServer(port);
     await start(page).click();
     await finished(page);
     expect(await notice(page).count()).toBe(0);
+    expect(await page.locator("html").getAttribute("data-unhandled")).toBeNull();
   });
 }, 90_000);
 
