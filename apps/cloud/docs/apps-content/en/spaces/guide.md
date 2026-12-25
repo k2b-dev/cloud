@@ -198,12 +198,19 @@ or a click elsewhere saves it, **Escape** keeps the old one. An empty title is
 not saved. If saving fails, your text stays and **Retry** saves it again. For a
 repeating event, use **… → Edit**.
 
+If another person changed the title since you opened it, the notice says so and
+names their title. Your text stays: **Retry** replaces their title with yours,
+**Discard** keeps theirs. If their title cannot be loaded yet, **Retry** loads
+it first and replaces nothing you have not seen. The form that edits an item
+does the same. In the mobile app, **Save** takes the place of **Retry**.
+
 Select the description or the **Add description** placeholder and type
 Markdown. Leaving the field saves your text. **Escape**, **Ctrl+Enter** and
 **Cmd+Enter** also finish and save. Use undo to reverse an edit. If another
-person changed the description, compare their text with your draft before
-choosing **Retry** to replace it or **Discard** to keep theirs. For an
-occurrence in a series, choose which events to edit first.
+person changed the description, the notice shows their text as it does for a
+title. Compare it with your draft before choosing **Retry** to replace it or
+**Discard** to keep theirs. For an occurrence in a series, choose which events
+to edit first.
 
 Use **Checklist**, **File**, **Link** or **Cloud resource** below the description.
 Once a task has a checklist, use **+** beside its heading to add the next subtask.

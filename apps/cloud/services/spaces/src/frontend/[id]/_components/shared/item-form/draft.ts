@@ -111,7 +111,6 @@ export const createItemDraft = (props: ItemFormProps, dateConfig: FormDateContex
     priority: PRIORITIES.find((known) => known === fields.priority) ?? (item ? null : undefined),
     ...peopleData(),
     tagIds: item || fields.tagIds.length > 0 ? [...fields.tagIds] : undefined,
-    ...(item ? { expectedTitle: item.title } : {}),
     ...(!item && fields.references.length > 0 ? { references: [...fields.references] } : {}),
     ...(!item && kind() === "task" && fields.checklist.length > 0 ? { checklist: [...fields.checklist] } : {}),
     ...(!item && fields.assignCreator ? { assignCreator: true } : {}),

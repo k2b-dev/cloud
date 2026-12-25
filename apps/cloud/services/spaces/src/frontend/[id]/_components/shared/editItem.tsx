@@ -2,7 +2,7 @@ import type { DateContext } from "@k2b/stdlib";
 import { apiClient } from "@/api/client";
 import type { SpaceColumn, SpaceItem, SpaceTag } from "@/contracts";
 import { openDialog } from "../../../lib/open-dialog";
-import { readResponseError } from "../../../lib/response";
+import { readResponseError, readSaveError } from "../../../lib/response";
 import { spaceMessages } from "../../messages";
 import { type ClaimFields, resolveAssigneeClaim, resolveCompletionClaim } from "./claim/claim";
 import ItemForm, { type ItemFormData } from "./ItemForm";
@@ -71,7 +71,7 @@ export const saveItemFormData = async (params: {
     },
     { init: { signal: params.signal } },
   );
-  if (!res.ok) throw new Error(await readResponseError(res, t.itemUpdateFailed));
+  if (!res.ok) throw await readSaveError(res, "TITLE_CONFLICT", { changed: t.titleChanged, failed: t.itemUpdateFailed });
 };
 
 /** Stores one generated event of a series as its own override: the series' event at `recurrenceId`, now with `data`. */

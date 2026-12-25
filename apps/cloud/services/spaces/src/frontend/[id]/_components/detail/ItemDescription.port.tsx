@@ -1,7 +1,8 @@
 import { MarkdownField } from "@k2b/editor/field";
 import { mutation } from "@k2b/stdlib/solid";
 import { Notice, Prose, useToast } from "@k2b/ui/v2";
-import { createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
+import { ChangedMeanwhileError, changedMeanwhile } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
 
 type Props = {
@@ -47,8 +48,20 @@ function DescriptionField(props: Props) {
   const [shown, setShown] = createSignal(props.value);
   const [draft, setDraft] = createSignal(drafts.get(key));
   const [error, setError] = createSignal(drafts.has(key) ? t.descriptionNotSaved : undefined);
+  /** Whether the server refused the last save because someone else changed the description. */
+  const [refused, setRefused] = createSignal(false);
+  /** The text the change started from, or the one the notice named when it was saved over. */
+  const [base, setBaseText] = createSignal(drafts.get(baseKey) ?? null);
   const value = () => draft() ?? shown() ?? "";
-  const base = () => drafts.get(baseKey) ?? null;
+  const changed = () => changedMeanwhile(base(), shown(), refused());
+  const say = () => {
+    const state = changed();
+    return state === "named"
+      ? t.descriptionChangedMeanwhile({ description: shown() ?? "" })
+      : state === "unread"
+        ? t.descriptionChangedUnread
+        : error();
+  };
   createEffect(() => setShown(props.value));
   let closed = false;
   onCleanup(() => {
@@ -58,6 +71,7 @@ function DescriptionField(props: Props) {
   const setBase = (text: string | null) => {
     if (text === null) drafts.delete(baseKey);
     else drafts.set(baseKey, text);
+    setBaseText(text);
   };
   const change = (text: string) => {
     if (!drafts.has(key)) setBase(shown());
@@ -69,6 +83,7 @@ function DescriptionField(props: Props) {
     drafts.delete(baseKey);
     setDraft(undefined);
     setError(undefined);
+    setRefused(false);
   };
   type Save = { title: string; next: string | null; expected: string | null };
   const saving = mutation.create<void, Save, Save>({
@@ -80,8 +95,13 @@ function DescriptionField(props: Props) {
       if ((drafts.get(key)?.trim() ? drafts.get(key) : null) === saved.next) clear();
     },
     onError: (failure, intent) => {
-      if (closed) toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true });
-      else setError(failure.message);
+      if (!closed && intent)
+        batch(() => {
+          setBase(intent.expected);
+          setRefused(failure instanceof ChangedMeanwhileError);
+          setError(failure.message);
+        });
+      else toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true });
     },
   });
   const save = (retry = false) => {
@@ -89,8 +109,8 @@ function DescriptionField(props: Props) {
     const next = value().trim() ? value() : null;
     if (next === shown() || (!retry && next === base())) return clear();
     if (!retry && base() !== shown()) return setError(t.descriptionNotSaved);
-    if (retry) setBase(shown());
-    void saving.mutate({ title: props.itemTitle, next, expected: base() });
+    // The notice names any other text than the one the change started from, so Retry replaces it knowingly.
+    void saving.mutate({ title: props.itemTitle, next, expected: shown() });
   };
 
   return (
@@ -109,23 +129,23 @@ function DescriptionField(props: Props) {
         }}
       />
       <Show when={error()}>
-        {(message) => (
-          <Notice
-            tone="bad"
-            deeds={[
-              { label: t.retry, icon: "refresh", onClick: () => save(true) },
-              {
-                label: t.discard,
-                danger: true,
-                onClick: () => {
-                  if (!saving.loading()) clear();
-                },
+        <Notice
+          tone="bad"
+          deeds={[
+            { label: t.retry, icon: "refresh", onClick: () => save(true) },
+            {
+              label: t.discard,
+              danger: true,
+              onClick: () => {
+                if (!saving.loading()) clear();
               },
-            ]}
-          >
-            {base() !== shown() ? t.descriptionChangedMeanwhile({ description: shown() ?? "" }) : message()}
-          </Notice>
-        )}
+            },
+          ]}
+        >
+          <Show when={changed()} fallback={say()}>
+            <span class="it-changed">{say()}</span>
+          </Show>
+        </Notice>
       </Show>
     </>
   );

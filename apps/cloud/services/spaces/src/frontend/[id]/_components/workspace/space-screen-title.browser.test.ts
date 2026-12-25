@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
-import type { Page } from "playwright";
+import type { Locator, Page } from "playwright";
 import { hoverInPlace, launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, type View, wide } from "../../../../../test/v2-screen-browser";
 import { spaceOpener } from "./space-screen.browser-open";
@@ -20,25 +20,54 @@ const PANE = '[data-k2-part="Pane"][data-detail]';
 const heading = (tab: Page) => tab.locator(`${PANE} .it-dhead h2`);
 const title = (tab: Page) => heading(tab).getByRole("textbox", { name: "Title", exact: true });
 const said = (tab: Page) => tab.locator(`${PANE} .it-dhead [data-k2-part="Notice"]`);
+/** Waits until a notice says this sentence. In vain, the error gives the words that stand there instead. */
+const says = async (notice: Locator, sentence: string) => {
+  try {
+    await notice.getByText(sentence, { exact: true }).waitFor();
+  } catch (error) {
+    const stands = await notice.allTextContents();
+    throw new Error(`Expected the notice “${sentence}”, but there stands ${stands.length ? `“${stands.join("”, “")}”` : "no notice"}.`, {
+      cause: error,
+    });
+  }
+};
 
 /** The one done status of the Space. */
 const DONE = "Col004";
 
-/** The open item on a stand-in server that keeps its title, and refuses the next write with what `refuse` holds. */
+const conflict = (code: string) => Response.json({ code, message: "Changed" }, { status: 409 });
+
+/**
+ * The open item on a stand-in server that keeps its title and description. It refuses the next write with what `refuse`
+ * holds, and a write over a text that changed meanwhile as the real one does. `read.gate` runs before each later read of
+ * the item: it holds the answer back, or gives another one. `read.comments` answers the read of the comments beside it.
+ */
 const openItem = async (view: View, id: string, extra = "") => {
   const address = `/app/spaces/Space1?view=list&item=${id}${extra}`;
   const detail = spaceScreenProps(address).state.selectedItemDetail!;
   const writes: unknown[] = [];
   const refuse: Response[] = [];
+  const read: { gate?: () => Promise<Response | undefined>; comments?: () => Response } = {};
   const opened = await open(view, address, "usual", {
-    api: (url, route) => {
-      if (url.pathname === `/api/spaces/Space1/items/${id}/detail`) return detail;
-      if (url.pathname !== `/api/spaces/Space1/items/${id}` || route.request().method() !== "PATCH") return undefined;
+    api: async (url, route) => {
+      const path = `/api/spaces/Space1/items/${id}`;
+      if (url.pathname === `${path}/detail` || (url.pathname === path && route.request().method() === "GET")) {
+        return (await read.gate?.()) ?? (url.pathname === path ? detail.item : detail);
+      }
+      if (url.pathname === `${path}/comments/page`) return read.comments?.() ?? detail.comments;
+      if (url.pathname !== path || route.request().method() !== "PATCH") return undefined;
       const body = route.request().postDataJSON();
       writes.push(body);
       const refusal = refuse.shift();
       if (refusal) return refusal;
-      detail.item = { ...detail.item, ...(body.title === undefined ? {} : { title: body.title }) };
+      if (body.expectedTitle !== undefined && body.expectedTitle !== detail.item.title) return conflict("TITLE_CONFLICT");
+      if (body.expectedDescription !== undefined && body.expectedDescription !== detail.item.description)
+        return conflict("DESCRIPTION_CONFLICT");
+      detail.item = {
+        ...detail.item,
+        ...(body.title === undefined ? {} : { title: body.title }),
+        ...(body.description === undefined ? {} : { description: body.description }),
+      };
       // The server completes an item with a done status and reopens it with an open one.
       if (body.columnId)
         detail.item = { ...detail.item, columnId: body.columnId, completedAt: body.columnId === DONE ? "2026-10-15T07:00:00.000Z" : null };
@@ -46,7 +75,35 @@ const openItem = async (view: View, id: string, extra = "") => {
     },
   });
   await title(opened.tab).waitFor();
-  return { ...opened, detail, writes, refuse };
+  return { ...opened, detail, writes, refuse, read };
+};
+/** Holds reads back until `release`. */
+const held = () => {
+  let release = () => {};
+  const opened = new Promise<undefined>((done) => {
+    release = () => done(undefined);
+  });
+  return { gate: () => opened, release };
+};
+const unavailable = () => Promise.resolve(Response.json({ message: "Spaces is unavailable" }, { status: 503 }));
+/** The page reads the open item again, as after a live change, and shows it. */
+const refresh = async (tab: Page) => {
+  await tab.evaluate(async () => {
+    const reads: Promise<void>[] = [];
+    const cover = (one: Promise<void>) => reads.push(one);
+    window.dispatchEvent(
+      new CustomEvent("spaces-data-invalidated", { detail: { domains: ["detail"], cursor: null, itemId: null, cover } }),
+    );
+    await Promise.allSettled(reads);
+  });
+  await settled(tab);
+};
+/** Writes `words` over the title and leaves the field with Enter. */
+const rename = async (tab: Page, words: string) => {
+  await title(tab).click();
+  await tab.keyboard.press("ControlOrMeta+A");
+  await tab.keyboard.type(words);
+  await tab.keyboard.press("Enter");
 };
 
 /** Where the words stand, and where what follows them starts: neither moves between reading and changing. */
@@ -229,16 +286,15 @@ test("a title that could not be saved stays with its reason, and Retry saves it"
   }
 }, 60_000);
 
+const TITLE_CHANGED = "Someone changed the title. Retry loads the new one first.";
+const titleNamed = (name: string) => `Someone changed the title to “${name}”. Retry replaces it with yours.`;
+
 test("a title someone else changed meanwhile is named before it is replaced", async () => {
-  const { context, tab, detail, writes, refuse } = await openItem(wide, "Item05");
+  const { context, tab, detail, writes } = await openItem(wide, "Item05");
   try {
-    await title(tab).click();
-    await tab.keyboard.press("ControlOrMeta+A");
-    await tab.keyboard.type("Count stock on Monday");
     detail.item = { ...detail.item, title: "Count stock at night" };
-    refuse.push(Response.json({ code: "TITLE_CONFLICT", message: "Title changed" }, { status: 409 }));
-    await tab.keyboard.press("Enter");
-    await said(tab).getByText("Someone changed the title to “Count stock at night”. Retry replaces it with yours.").waitFor();
+    await rename(tab, "Count stock on Monday");
+    await says(said(tab), titleNamed("Count stock at night"));
     expect(await heading(tab).textContent()).toBe("Count stock on Monday");
     await said(tab).getByRole("button", { name: "Discard" }).click();
     await said(tab).waitFor({ state: "detached" });
@@ -248,6 +304,278 @@ test("a title someone else changed meanwhile is named before it is replaced", as
     await context.close();
   }
 }, 60_000);
+
+for (const view of [wide, phone])
+  for (const [length, changed] of [
+    ["short", "Count stock at night"],
+    ["long", "Count the stock on every shelf of the second hall at night, ".repeat(3).trim()],
+  ] as const)
+    test(`${view.name}: the notice says at once that the title was changed, and a ${length} new title moves nothing`, async () => {
+      const { context, tab, detail, writes, read, errors } = await openItem(view, "Item05");
+      try {
+        const reading = held();
+        read.gate = reading.gate;
+        detail.item = { ...detail.item, title: changed };
+        await rename(tab, "Count stock on Monday");
+        await says(said(tab), TITLE_CHANGED);
+        expect(await heading(tab).textContent()).toBe("Count stock on Monday");
+        await tab.mouse.move(0, 0);
+        await settled(tab);
+        const box = await said(tab).boundingBox();
+        const before = await places(tab);
+        if (length === "short") await shoot(tab, `space-title-changed-${view.width}.png`);
+        reading.release();
+        await says(said(tab), titleNamed(changed));
+        await settled(tab);
+        await shoot(tab, `space-title-changed-named-${length}-${view.width}.png`);
+        expect(await said(tab).boundingBox()).toEqual(box);
+        expect(await places(tab)).toEqual(before);
+        expect(await tab.locator(PANE).evaluate((pane) => pane.scrollWidth <= pane.clientWidth + 1)).toBe(true);
+        await said(tab).getByRole("button", { name: "Retry" }).click();
+        await said(tab).waitFor({ state: "detached" });
+        expect(writes).toEqual([
+          { title: "Count stock on Monday", expectedTitle: "Count stock on shelf B" },
+          { title: "Count stock on Monday", expectedTitle: changed },
+        ]);
+        expect(await heading(tab).textContent()).toBe("Count stock on Monday");
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+test("a title refused as changed is named also when another part of the page cannot be read", async () => {
+  const { context, tab, detail, read } = await openItem(wide, "Item05");
+  try {
+    // The comments fail first; the item with its new title arrives after that.
+    const reading = held();
+    read.gate = reading.gate;
+    read.comments = () => Response.json({ message: "Spaces is unavailable" }, { status: 503 });
+    detail.item = { ...detail.item, title: "Count stock at night" };
+    await rename(tab, "Count stock on Monday");
+    await tab.locator(`${PANE} .it-sec[aria-label="Comments"]`).getByRole("alert").waitFor();
+    reading.release();
+    await says(said(tab), titleNamed("Count stock at night"));
+    // The notice stays when the item is read again.
+    await refresh(tab);
+    await says(said(tab), titleNamed("Count stock at night"));
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a title refused as changed says so while the item cannot be read, and Retry replaces it only once it was named", async () => {
+  const { context, tab, detail, writes, read } = await openItem(wide, "Item05");
+  const retry = said(tab).getByRole("button", { name: "Retry" });
+  const start = { title: "Count stock on Monday", expectedTitle: "Count stock on shelf B" };
+  try {
+    read.gate = unavailable;
+    detail.item = { ...detail.item, title: "Count stock at night" };
+    await rename(tab, "Count stock on Monday");
+    await says(said(tab), TITLE_CHANGED);
+    // An answer from before the change arrives late: it does not take the notice away.
+    const before = { ...detail, item: { ...detail.item, title: "Count stock on shelf B" } };
+    read.gate = () => Promise.resolve(Response.json(before));
+    await refresh(tab);
+    await says(said(tab), TITLE_CHANGED);
+    read.gate = unavailable;
+    // Nobody has read the new title yet, so Retry asks again and replaces nothing.
+    await Promise.all([tab.waitForResponse((answer) => answer.request().method() === "PATCH"), retry.click()]);
+    await settled(tab);
+    await says(said(tab), TITLE_CHANGED);
+    expect(detail.item.title).toBe("Count stock at night");
+    read.gate = undefined;
+    await retry.click();
+    await says(said(tab), titleNamed("Count stock at night"));
+    expect(detail.item.title).toBe("Count stock at night");
+    expect(await heading(tab).textContent()).toBe("Count stock on Monday");
+    await retry.click();
+    await said(tab).waitFor({ state: "detached" });
+    expect(writes).toEqual([start, start, start, { ...start, expectedTitle: "Count stock at night" }]);
+    expect(detail.item.title).toBe("Count stock on Monday");
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a new title that arrives while the person types is not replaced unseen, also after the window was left", async () => {
+  const { context, tab, detail, writes } = await openItem(wide, "Item05");
+  try {
+    await title(tab).click();
+    await tab.keyboard.press("ControlOrMeta+A");
+    await tab.keyboard.type("Count stock on");
+    detail.item = { ...detail.item, title: "Count stock at night" };
+    await refresh(tab);
+    // Another window takes the focus and gives it back: the page hears both, and the field stays the active element.
+    await title(tab).evaluate((field) => {
+      field.dispatchEvent(new FocusEvent("blur"));
+      field.dispatchEvent(new FocusEvent("focus"));
+    });
+    await tab.keyboard.type(" Monday");
+    await tab.keyboard.press("Enter");
+    await says(said(tab), titleNamed("Count stock at night"));
+    expect(await heading(tab).textContent()).toBe("Count stock on Monday");
+    expect(writes).toEqual([{ title: "Count stock on Monday", expectedTitle: "Count stock on shelf B" }]);
+    // Writing on in the field and Enter replace the named title as Retry does.
+    await title(tab).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.type(" morning");
+    await tab.keyboard.press("Enter");
+    await said(tab).waitFor({ state: "detached" });
+    expect(writes.slice(1)).toEqual([{ title: "Count stock on Monday morning", expectedTitle: "Count stock at night" }]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a title changed after a failed save is named before Retry replaces it", async () => {
+  const { context, tab, detail, writes, refuse } = await openItem(wide, "Item05");
+  try {
+    refuse.push(Response.json({ message: "Spaces is unavailable" }, { status: 503 }));
+    await rename(tab, "Count stock on Monday");
+    await says(said(tab), "Spaces is unavailable");
+    detail.item = { ...detail.item, title: "Count stock at night" };
+    await refresh(tab);
+    await says(said(tab), titleNamed("Count stock at night"));
+    // The text waits while another item is open; the title it started from waits with it.
+    await tab.keyboard.press("j");
+    await tab.waitForURL((url) => url.searchParams.get("item") !== "Item05");
+    detail.item = { ...detail.item, title: "Count stock at noon" };
+    await tab.keyboard.press("k");
+    await tab.waitForURL((url) => url.searchParams.get("item") === "Item05");
+    await says(said(tab), titleNamed("Count stock at noon"));
+    await said(tab).getByRole("button", { name: "Retry" }).click();
+    await said(tab).waitFor({ state: "detached" });
+    expect(writes.at(-1)).toEqual({ title: "Count stock on Monday", expectedTitle: "Count stock at noon" });
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("a title refused for another reason keeps the server's words", async () => {
+  const { context, tab, refuse } = await openItem(wide, "Item05");
+  try {
+    refuse.push(Response.json({ message: "Item moved to another Space" }, { status: 409 }));
+    await rename(tab, "Count stock on Monday");
+    await says(said(tab), "Item moved to another Space");
+    expect(await heading(tab).textContent()).toBe("Count stock on Monday");
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: a description refused as changed says so at once, and the new one moves nothing when it is added`, async () => {
+    const { context, tab, detail, writes, read, refuse, errors } = await openItem(view, "Item05", "&description");
+    const original = detail.item.description;
+    const section = tab.locator(`${PANE} .it-desc`);
+    const notice = section.locator('[data-k2-part="Notice"]');
+    const retry = notice.getByRole("button", { name: "Retry" });
+    const unread = "Someone changed the description. Retry loads the new one first.";
+    const box = () => notice.evaluate((element) => element.getBoundingClientRect().height);
+    try {
+      const reading = held();
+      read.gate = reading.gate;
+      const changed = "Domestic parcels 5.90 €, everyone else 15.90 €. ".repeat(12).trim();
+      detail.item = { ...detail.item, description: changed };
+      await section.getByRole("textbox").focus();
+      await section.locator(".cm-content").waitFor();
+      await tab.keyboard.press("ControlOrMeta+A");
+      await tab.keyboard.type("Parcels cost 6 €");
+      await tab.keyboard.press("Escape");
+      await says(notice, unread);
+      await settled(tab);
+      const before = await box();
+      await notice.scrollIntoViewIfNeeded();
+      await shoot(tab, `space-description-changed-${view.width}.png`);
+      reading.release();
+      await says(notice, `Someone changed the description to “${changed}”. Retry replaces it with yours.`);
+      await settled(tab);
+      await shoot(tab, `space-description-changed-named-${view.width}.png`);
+      expect(await box()).toBe(before);
+
+      // It changes once more, and the item cannot be read: Retry replaces only the text the notice named.
+      detail.item = { ...detail.item, description: "Changed once more" };
+      read.gate = unavailable;
+      await retry.click();
+      await says(notice, unread);
+      expect(detail.item.description).toBe("Changed once more");
+      read.gate = undefined;
+      await retry.click();
+      await says(notice, "Someone changed the description to “Changed once more”. Retry replaces it with yours.");
+      refuse.push(Response.json({ message: "Item moved to another Space" }, { status: 409 }));
+      await retry.click();
+      await says(notice, "Item moved to another Space");
+      await retry.click();
+      await notice.waitFor({ state: "detached" });
+      const next = "Parcels cost 6 €";
+      expect(writes).toEqual([
+        { description: next, expectedDescription: original },
+        { description: next, expectedDescription: changed },
+        { description: next, expectedDescription: changed },
+        ...Array(2).fill({ description: next, expectedDescription: "Changed once more" }),
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+for (const view of [wide, phone])
+  test(`${view.name}: the form that edits an item names a title someone else changed, and saves over it only then`, async () => {
+    const { context, tab, detail, writes, read, errors } = await openItem(view, "Item05");
+    const dialog = tab.locator('[data-k2-part="Dialog"]');
+    const status = dialog.locator(".k2-dialog-status");
+    const unread = `Not saved. ${TITLE_CHANGED}`;
+    const box = () => dialog.evaluate((element) => ["y", "height"].map((side) => element.getBoundingClientRect().toJSON()[side]));
+    try {
+      await tab.getByRole("button", { name: "More item actions" }).click();
+      await tab.getByRole("menuitem", { name: /^Edit item/ }).click();
+      await dialog.getByRole("textbox", { name: "Title" }).fill("Count stock on Monday");
+      const reading = held();
+      read.gate = reading.gate;
+      detail.item = { ...detail.item, title: "Count stock at night" };
+      await dialog.getByRole("button", { name: "Save" }).click();
+      await says(status, unread);
+      await settled(tab);
+      await shoot(tab, `space-form-changed-${view.width}.png`);
+      const before = await box();
+      reading.release();
+      await says(status, `Not saved. ${titleNamed("Count stock at night")}`);
+      await settled(tab);
+      await shoot(tab, `space-form-changed-named-${view.width}.png`);
+      expect(await box()).toEqual(before);
+      // The sentence wraps in the dialog instead of running out of it.
+      const edges = await status.locator(".sp-if-changed").evaluate((text) => ({
+        cut: text.scrollWidth - text.clientWidth,
+        text: text.getBoundingClientRect().right,
+        dialog: text.closest('[data-k2-part="Dialog"]')?.getBoundingClientRect().right ?? 0,
+      }));
+      expect(edges.cut).toBe(0);
+      expect(edges.text).toBeLessThan(edges.dialog);
+      // A second change, unread at first, is named as well before it is replaced.
+      detail.item = { ...detail.item, title: "Count stock at noon" };
+      read.gate = unavailable;
+      await dialog.getByRole("button", { name: "Retry" }).click();
+      await says(status, unread);
+      read.gate = undefined;
+      await dialog.getByRole("button", { name: "Retry" }).click();
+      await says(status, `Not saved. ${titleNamed("Count stock at noon")}`);
+      expect(detail.item.title).toBe("Count stock at noon");
+      expect(await dialog.getByRole("textbox", { name: "Title" }).inputValue()).toBe("Count stock on Monday");
+      await dialog.getByRole("button", { name: "Retry" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(writes.map((write) => (write as { expectedTitle: string }).expectedTitle)).toEqual([
+        "Count stock on shelf B",
+        "Count stock at night",
+        "Count stock at night",
+        "Count stock at noon",
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
 
 test("a reader without the right to write reads the title as plain text", async () => {
   const { context, tab, errors } = await open(wide, "/app/spaces/Space1?view=list&item=Item05&reader");

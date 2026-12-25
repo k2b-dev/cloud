@@ -16,5 +16,12 @@
 .sp-if-words { margin: -4px 0 0; color: var(--k2-text-2); font: var(--k2-t-meta); }
 /* a text button begins with its words: its own edge of 9 px stands outside the fields' */
 .sp-if-end { display: flex; margin-inline-start: -9px; }
+/* what someone else changed takes its own line above the buttons and its room from the start: the new title moves nothing
+   when it is added; a longer one scrolls there, and half a line more shows that it goes on. The foot lets its parts grow
+   out of the dialog, so the width ends at the window: 72 px are the dialog's distance to it and its edges */
+.sp-if-changed { width: min(640px, calc(100vw - 72px)); height: 2.5lh; overflow-y: auto; white-space: normal; }
 /* the phone's sheet has one column; the number and the unit of an interval stay side by side */
-@media not all and (min-width: 1024px) { .sp-if-pair { grid-template-columns: minmax(0, 1fr); } }
+@media not all and (min-width: 1024px) {
+  .sp-if-pair { grid-template-columns: minmax(0, 1fr); }
+  .sp-if-changed { height: 3.5lh; }
+}
