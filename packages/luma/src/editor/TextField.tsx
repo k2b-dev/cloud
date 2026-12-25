@@ -54,10 +54,11 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
     };
   };
   const keys = (event: KeyboardEvent) => {
-    if (isComposingKey(event) || (event.key !== "Enter" && event.key !== "Escape")) return;
+    // Escape is one of the keys of the editor, because a dialog around it would take that one first.
+    if (isComposingKey(event) || event.key !== "Enter") return;
     event.preventDefault();
     event.stopPropagation();
-    marking.close(event.key === "Enter");
+    marking.close();
   };
   return (
     <input

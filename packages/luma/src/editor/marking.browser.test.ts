@@ -612,6 +612,78 @@ describe(`marks in the photo editor (${browserName})`, () => {
     }
   });
 
+  test("in a dialog, Escape takes back the text and the selection before it closes anything", async () => {
+    const { page, errors } = await open({}, { place: "dialog" });
+    const editor = page.locator(".luma-editor");
+    const question = page.getByRole("alertdialog");
+    const field = page.getByRole("textbox", { name: "Text on the picture" });
+    await page.keyboard.press("r");
+    await drag(page, [0.2, 0.2], [0.6, 0.6]);
+    await page.keyboard.press("t");
+    await click(page, [0.3, 0.8]);
+    await page.keyboard.type("Hello");
+    await page.keyboard.press("Escape");
+    expect(await rows(page)).toEqual(["Rectangle"]);
+    expect([await field.count(), await question.count()]).toEqual([0, 0]);
+    // What is open in the editor closes first, and the mark stays selected.
+    await row(page, "Rectangle").click();
+    for (const name of ["Output", "Keyboard shortcuts"]) {
+      const panel = page.getByRole("dialog", { name, exact: true });
+      await button(page, name).click();
+      await panel.waitFor();
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      expect(await frame(page).count()).toBe(1);
+    }
+    await page.keyboard.press("Escape");
+    expect([await frame(page).count(), await question.count()]).toEqual([0, 0]);
+    // The next one means the dialog, and it asks because of the rectangle.
+    await page.keyboard.press("Escape");
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await save(page);
+    await row(page, "Rectangle").click();
+    // A key that is held clears the selection and does not go on to the dialog.
+    await page.keyboard.down("Escape");
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    await settled(page);
+    expect([await frame(page).count(), await question.count(), await editor.count()]).toEqual([0, 0, 1]);
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the line between before and after moves in every area that has it, and draws nothing", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+O");
+    const grip = page.getByRole("slider", { name: "Line between before and after" });
+    const middle = async () => {
+      await settled(page);
+      const { x, y, width, height } = (await grip.boundingBox())!;
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    // The rectangle is selected at first, so its frame lies around the grip as well.
+    for (const key of ["", "2", "3"]) {
+      if (key) await page.keyboard.press(key);
+      for (const way of [128, -128]) {
+        const { x, y } = await middle();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + way, y, { steps: 4 });
+        await page.mouse.up();
+        expect([key, Math.round((await middle()).x - x)]).toEqual([key, way]);
+      }
+    }
+    expect(await rows(page)).toEqual(["Rectangle"]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("marks stay on their place of the photo through crop, turns and zoom, and the file looks like the preview", async () => {
     const { page, errors } = await open();
     await page.keyboard.press("r");

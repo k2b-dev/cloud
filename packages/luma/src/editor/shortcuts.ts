@@ -1,7 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { onCleanup, onMount } from "solid-js";
 import { rotateRight } from "../geometry";
-import { markAction } from "./markKeys";
+import { markAction, takeBack } from "./markKeys";
 import type { EditorModel } from "./model";
 
 /** The editor that a person used last. With two of them on one page, only this one hears keys pressed outside of both. */
@@ -71,6 +71,20 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
       if (event.repeat && !["+", "=", "-"].includes(event.key)) return;
       action();
     };
+    let isTaken = false;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || isComposingKey(event) || event.defaultPrevented || !isMine(event)) return;
+      // While the key is held, it does nothing more, and the dialog does not close either.
+      if (!event.repeat) {
+        const isPanelOpen = root().querySelector('[aria-expanded="true"]') !== null;
+        const action = model.area() === "mark" && !isPanelOpen ? takeBack(model.marking) : undefined;
+        action?.();
+        isTaken = action !== undefined;
+      }
+      if (!isTaken) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
     const release = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === "o") model.setBefore(false);
     };
@@ -84,11 +98,14 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     // On the window, after the document: there `@k2b/ui` closes what is open with Escape, wherever the focus is. An open
     // panel, list or dialog takes the key first, and the editor closes only when there is none.
     window.addEventListener("keydown", press);
+    // What a person takes back inside the editor comes first: before a dialog of the caller, which listens on the document.
+    document.addEventListener("keydown", escape, true);
     document.addEventListener("keyup", release);
     window.addEventListener("blur", away);
     onCleanup(() => {
       if (used === root()) used = undefined;
       window.removeEventListener("keydown", press);
+      document.removeEventListener("keydown", escape, true);
       document.removeEventListener("keyup", release);
       window.removeEventListener("blur", away);
     });
