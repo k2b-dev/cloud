@@ -5,7 +5,7 @@ section: Contributing
 order: 1308
 description: Run isolated integration suites with explicit test infrastructure and bounded fixtures.
 tags: [contributing, testing, ci]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Integration testing
@@ -15,7 +15,7 @@ Continue from [Testing](/en/docs/contributing/testing).
 ## Run integration tests
 
 Disposable PostgreSQL containers in CI, nightly, release smoke checks, and the local
-`compose.sync-test.yml` and `compose.scale-test.yml` fixtures keep their data on
+`compose.sync-test.yml` and `compose.scale-test.yml` fixtures in `scripts/fixtures` keep their data on
 a tmpfs capped at 4 GiB, with `fsync`, `synchronous_commit`, and
 `full_page_writes` disabled. Their data is lost when the container stops; they
 do not exercise crash durability. These settings reduce storage work during
@@ -47,11 +47,11 @@ the targets that the suite you run needs:
 | `CLOUD_TEST_S3_REGION` | `garage` |
 
 The object-store suite uses a disposable Garage 2.3 instance. Start only that
-fixture with `docker compose -f compose.test-s3.yml up -d --wait`; its Compose
+fixture with `docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait`; its Compose
 file declares the test-only key, secret, bucket, and loopback port. Export those
 values as the five `CLOUD_TEST_S3_*` entries above, then run
 `bun run test --integration --filter object-store`. Stop it with
-`docker compose -f compose.test-s3.yml down --volumes`. CI and nightly do this
+`docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes`. CI and nightly do this
 automatically. Missing S3 configuration skips the suite; an endpoint with
 missing credentials, region, a bucket without the `-test` suffix, or unusable
 storage fails. The suite also needs the database and Valkey test targets. It

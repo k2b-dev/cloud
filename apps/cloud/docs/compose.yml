@@ -6,7 +6,7 @@ services:
   fibel:
     build:
       context: ../../..
-      dockerfile: Dockerfile.dev
+      dockerfile: apps/cloud/Dockerfile.dev
     working_dir: /app
     restart: unless-stopped
     ports:

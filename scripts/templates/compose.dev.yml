@@ -9,7 +9,12 @@
 #
 # Gateway replaces Traefik — routes are discovered dynamically from the NATS
 # app registry, so ad-hoc containers joining the same docker network (= same
-# compose project name = folder name "cloud") are picked up automatically.
+# compose project) are picked up automatically.
+#
+# The dev commands name the project after the checkout's folder, so every worktree
+# has a stack of its own. Compose would take `cloud` from this folder in all of them.
+# Paths count from this file's folder.
+name: ${COMPOSE_PROJECT_NAME:?use the bun run dev commands or add -p with the folder name of this checkout}
 
 x-env: &env
   NODE_ENV: development
@@ -26,8 +31,8 @@ x-env: &env
 
 x-app: &app
   build:
-    context: .
-    dockerfile: Dockerfile.dev
+    context: ../..
+    dockerfile: apps/cloud/Dockerfile.dev
   working_dir: /app
   restart: unless-stopped
   healthcheck:
@@ -46,7 +51,7 @@ services:
   runner:
     init: true
     build:
-      context: .
+      context: ../..
       dockerfile: apps/cloud/services/runner/Dockerfile
     profiles: [runner]
     restart: unless-stopped
@@ -62,7 +67,7 @@ services:
     cap_drop: [ALL]
     # DAC_OVERRIDE is entrypoint-only; the supervisor retains the other four.
     cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE]
-    security_opt: ["no-new-privileges:true", "seccomp=./apps/cloud/services/runner/seccomp.json", "apparmor=cloud-code-runner", "systempaths=unconfined"]
+    security_opt: ["no-new-privileges:true", "seccomp=./deploy/seccomp.json", "apparmor=cloud-code-runner", "systempaths=unconfined"]
     mem_limit: 1g
     pids_limit: 256
     # Keep this above the largest Code wall-clock budget plus completion transport time.
@@ -79,10 +84,10 @@ services:
     ports:
       - "127.0.0.1:${CLOUD_DEV_PORT:-3000}:3000"
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/gateway/src:/app/apps/cloud/services/gateway/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/gateway/src:/app/apps/cloud/services/gateway/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/gateway/src/index.ts
 
   app-gateway-ops:
@@ -92,12 +97,12 @@ services:
     <<: *app
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-gateway-ops
     volumes:
-      - ./.local/nats/admin.seed:/run/secrets/nats-admin.seed:ro
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/gateway/src:/app/apps/cloud/services/gateway/src
-      - ./apps/cloud/services/gateway-ops/src:/app/apps/cloud/services/gateway-ops/src
-      - ./styles.css:/app/styles.css
+      - ../../.local/nats/admin.seed:/run/secrets/nats-admin.seed:ro
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/gateway/src:/app/apps/cloud/services/gateway/src
+      - ./services/gateway-ops/src:/app/apps/cloud/services/gateway-ops/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/gateway-ops/src/index.ts
 
   app-core:
@@ -112,42 +117,42 @@ services:
       CLOUD_OAUTH_BROKER_SECRET: ${CLOUD_OAUTH_BROKER_SECRET:-abababababababababababababababababababababababababababababababab}
       CLOUD_IDENTITY_KEY_ENCRYPTION_KEY: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./packages/cloud/public:/app/packages/cloud/public
-      - ./apps/cloud/services/core/src:/app/apps/cloud/services/core/src
-      - ./apps/cloud/services/core/scripts:/app/apps/cloud/services/core/scripts
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ../../packages/cloud/public:/app/packages/cloud/public
+      - ./services/core/src:/app/apps/cloud/services/core/src
+      - ./services/core/scripts:/app/apps/cloud/services/core/scripts
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/core/src/index.ts
 
   app-dashboard:
     <<: *app
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-dashboard
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/dashboard/src:/app/apps/cloud/services/dashboard/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/dashboard/src:/app/apps/cloud/services/dashboard/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/dashboard/src/index.ts
 
   app-pwa:
     <<: *app
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-pwa
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/pwa/src:/app/apps/cloud/services/pwa/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/pwa/src:/app/apps/cloud/services/pwa/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/pwa/src/index.ts
 
   app-accounts:
     <<: *app
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-accounts
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/accounts/src:/app/apps/cloud/services/accounts/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/accounts/src:/app/apps/cloud/services/accounts/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/accounts/src/index.ts
 
   app-assistant:
@@ -157,10 +162,10 @@ services:
     security_opt: [no-new-privileges:true]
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-assistant
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/assistant/src:/app/apps/cloud/services/assistant/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/assistant/src:/app/apps/cloud/services/assistant/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/assistant/src/index.ts
 
   # ══════════════════════════════════════════════════════════════════
@@ -172,10 +177,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-notebooks
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/notebooks/src:/app/apps/cloud/services/notebooks/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/notebooks/src:/app/apps/cloud/services/notebooks/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/notebooks/src/index.ts
 
   app-chat:
@@ -183,10 +188,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-chat
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/chat/src:/app/apps/cloud/services/chat/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/chat/src:/app/apps/cloud/services/chat/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/chat/src/index.ts
 
   app-contacts:
@@ -194,10 +199,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-contacts
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/contacts/src:/app/apps/cloud/services/contacts/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/contacts/src:/app/apps/cloud/services/contacts/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/contacts/src/index.ts
 
   app-grids:
@@ -205,10 +210,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-grids
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/grids/src:/app/apps/cloud/services/grids/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/grids/src:/app/apps/cloud/services/grids/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/grids/src/index.ts
 
   app-filesv2:
@@ -216,10 +221,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-filesv2
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/filesv2/src:/app/apps/cloud/services/filesv2/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/filesv2/src:/app/apps/cloud/services/filesv2/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/filesv2/src/index.ts
 
   app-ipa-hosts:
@@ -227,10 +232,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-ipa-hosts
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/ipa-hosts/src:/app/apps/cloud/services/ipa-hosts/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/ipa-hosts/src:/app/apps/cloud/services/ipa-hosts/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/ipa-hosts/src/index.ts
 
   app-mail:
@@ -238,10 +243,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-mail
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/mail/src:/app/apps/cloud/services/mail/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/mail/src:/app/apps/cloud/services/mail/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/mail/src/index.ts
 
   app-oauth:
@@ -249,10 +254,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-oauth
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/oauth/src:/app/apps/cloud/services/oauth/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/oauth/src:/app/apps/cloud/services/oauth/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/oauth/src/index.ts
 
   app-proxy-auth:
@@ -260,10 +265,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-proxy-auth
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/proxy-auth/src:/app/apps/cloud/services/proxy-auth/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/proxy-auth/src:/app/apps/cloud/services/proxy-auth/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/proxy-auth/src/index.ts
 
   app-quotes:
@@ -271,10 +276,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-quotes
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/quotes/src:/app/apps/cloud/services/quotes/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/quotes/src:/app/apps/cloud/services/quotes/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/quotes/src/index.ts
 
   app-pulse:
@@ -282,10 +287,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-pulse
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/pulse/src:/app/apps/cloud/services/pulse/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/pulse/src:/app/apps/cloud/services/pulse/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/pulse/src/index.ts
 
   app-spaces:
@@ -293,10 +298,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-spaces
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/spaces/src:/app/apps/cloud/services/spaces/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/spaces/src:/app/apps/cloud/services/spaces/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/spaces/src/index.ts
 
   app-tools:
@@ -304,10 +309,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-tools
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/tools/src:/app/apps/cloud/services/tools/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/tools/src:/app/apps/cloud/services/tools/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/tools/src/index.ts
 
   app-venue:
@@ -315,10 +320,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-venue
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/venue/src:/app/apps/cloud/services/venue/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/venue/src:/app/apps/cloud/services/venue/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/venue/src/index.ts
 
   app-weather:
@@ -326,10 +331,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-weather
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/weather/src:/app/apps/cloud/services/weather/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/weather/src:/app/apps/cloud/services/weather/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/weather/src/index.ts
 
   app-api-docs:
@@ -337,10 +342,10 @@ services:
     container_name: ${CLOUD_DEV_NAME_PREFIX:-}app-api-docs
     profiles: [extra]
     volumes:
-      - ./packages/cloud/src:/app/packages/cloud/src
-      - ./packages/cloud/scripts:/app/packages/cloud/scripts
-      - ./apps/cloud/services/api-docs/src:/app/apps/cloud/services/api-docs/src
-      - ./styles.css:/app/styles.css
+      - ../../packages/cloud/src:/app/packages/cloud/src
+      - ../../packages/cloud/scripts:/app/packages/cloud/scripts
+      - ./services/api-docs/src:/app/apps/cloud/services/api-docs/src
+      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/api-docs/src/index.ts
 
 networks:

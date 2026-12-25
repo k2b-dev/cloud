@@ -32,11 +32,11 @@ export const rule: Rule = {
       else findings.push({ file: reservationFile, message: "built-in app ID reservations differ from workspace; run app-set --fix" });
     }
 
-    const devFile = join(workspaceRoot, "compose.dev.yml");
+    const devFile = join(workspaceRoot, "apps/cloud/compose.dev.yml");
     const devServices = [...readFileSync(devFile, "utf8").matchAll(/^ {2}(gateway|runner|app-[a-z0-9-]+):/gm)].map((match) => match[1]!);
     compareSets(devFile, "compose.dev.yml", apps.map(devServiceName), devServices, findings);
 
-    const prodFile = join(workspaceRoot, "compose.prod.yml");
+    const prodFile = join(workspaceRoot, "apps/cloud/deploy/compose.prod.yml");
     const prodImages = [...readFileSync(prodFile, "utf8").matchAll(/image:\s*ghcr\.io\/k2b-dev\/(cloud-[a-z0-9-]+):/g)].map(
       (match) => match[1]!,
     );

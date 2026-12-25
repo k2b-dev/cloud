@@ -258,7 +258,7 @@ export async function run(options: Options) {
     const [commit, status, image] = await Promise.all([
       command(["git", "rev-parse", "HEAD"]),
       command(["git", "status", "--porcelain"]),
-      readFile(join(repository, "Dockerfile"), "utf8"),
+      readFile(join(repository, "apps/cloud/Dockerfile"), "utf8"),
     ]);
     Object.assign(result.metadata, { commit, dirty: status.length > 0, runtimeImage: runtimeImage(image) });
     runtime = new Runtime(await freeLoopbackPort(), result.metadata.runtimeImage, controller.signal);
