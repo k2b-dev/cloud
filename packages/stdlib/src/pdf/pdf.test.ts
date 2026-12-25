@@ -129,6 +129,30 @@ describe("damaged and protected files", () => {
       /\/Extra \[ \+5 -\.5 4\. 007 1 0 \d+ 0 R \/A \]/,
     );
   });
+  test("a changed letter in the words around an object is never a silent loss", async () => {
+    const accepted: string[] = [];
+    const bytes = file("form-odd-again");
+    const words = [
+      ...Buffer.from(bytes)
+        .toString("latin1")
+        .matchAll(/\b(?:obj|stream|endstream|endobj)\n/g),
+    ];
+    expect(words.length).toBeGreaterThan(90);
+    for (const { 0: word, index } of words)
+      for (const [place, letter] of [
+        [0, "8"],
+        [0, "x"],
+        [0, "/"],
+        [word.length - 2, "8"],
+      ] as const) {
+        const changed = bytes.slice();
+        changed[index + place] = letter.charCodeAt(0);
+        const result = await pdf.append([changed]);
+        if (result.ok) accepted.push(`${word.trim()} at ${index}: ${letter} at ${place}`);
+        else expect(result.error.code).toBe("DAMAGED");
+      }
+    expect(accepted).toEqual([]);
+  });
   test("wrong bytes give a result or a named error", async () => {
     // The same places in every run: a row of numbers that looks random.
     let seed = 1;

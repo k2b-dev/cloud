@@ -223,24 +223,29 @@ class FileParser extends PDFParser {
     if (this.read > this.input.length * 2) throw overlap();
     return object;
   }
-  private readObject(offset: number, number?: number) {
-    this.bytes.moveTo(offset);
+  /** The words an object starts with, such as `12 0 obj`. */
+  private readStart(): { number: number; generation: number } | undefined {
     this.skipWhitespaceAndComments();
     if (!isDigit(this.bytes.peek())) return undefined;
-    const found = this.parseRawInt();
+    const number = this.parseRawInt();
     this.skipWhitespaceAndComments();
     if (!isDigit(this.bytes.peek())) return undefined;
     const generation = this.parseRawInt();
     this.skipWhitespaceAndComments();
-    if (readWord(this.bytes) !== "obj" || (number !== undefined && found !== number)) return undefined;
+    return readWord(this.bytes) === "obj" ? { number, generation } : undefined;
+  }
+  private readObject(offset: number, number?: number) {
+    this.bytes.moveTo(offset);
+    const start = this.readStart();
+    if (!start || (number !== undefined && start.number !== number)) return undefined;
     this.skipWhitespaceAndComments();
     // An object without a value counts as missing, as readers do it.
     const empty = this.matchKeyword(ENDOBJ);
     const value = empty ? PDFNull : this.parseObject();
     const end = this.bytes.offset();
-    this.checkEnd(found, empty);
+    this.checkEnd(start.number, empty);
     this.bytes.moveTo(end);
-    return { number: found, generation, value };
+    return { ...start, value };
   }
   override parseObject(): PDFObject {
     this.skipWhitespaceAndComments();
@@ -255,18 +260,20 @@ class FileParser extends PDFParser {
   }
   /**
    * Behind an object stands its end mark and then the next object or table. Some programs forget the mark. Anything else
-   * belongs to a value that was read too short, or to an object that lost its beginning.
+   * belongs to a value that was read too short, or to an object that lost its beginning. Without the mark a digit is not
+   * enough: in `<< /Length 5 >> 8tream` it is a damaged word of this object.
    */
   private checkEnd(number: number, ended: boolean) {
-    const next = () => {
+    const end = this.bytes.offset();
+    const table = () => {
       this.skipWhitespaceAndComments();
-      return (
-        this.bytes.done() || isDigit(this.bytes.peek()) || ["xref", "trailer", "startxref"].some((word) => this.matchKeyword(ascii(word)))
-      );
+      return this.bytes.done() || ["xref", "trailer", "startxref"].some((word) => this.matchKeyword(ascii(word)));
     };
-    if (!ended && next()) return;
+    if (!ended && (table() || this.readStart())) return;
+    this.bytes.moveTo(end);
+    this.skipWhitespaceAndComments();
     if (!ended && !this.matchKeyword(ENDOBJ)) throw damaged(`Object ${number} does not end where its value ends.`);
-    if (!next()) throw damaged(`Something unknown stands behind object ${number}.`);
+    if (!table() && !isDigit(this.bytes.peek())) throw damaged(`Something unknown stands behind object ${number}.`);
   }
   /** Takes the length from the file. The library searches for "endstream" when the length is another object. */
   protected override parseDictOrStream(): PDFDict | PDFRawStream {
