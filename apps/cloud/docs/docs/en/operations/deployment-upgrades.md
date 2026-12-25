@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Coordinate deployment upgrades
@@ -114,6 +114,12 @@ It stops when Cloud is on this host under another name and nothing sets the name
 these files, or when the name you set has no containers or volumes yet. When both
 names have some, it only tells you. It does not see data in a folder or in a volume
 with a fixed name. What you compared above stays the proof.
+
+A note that it cannot tell whether volumes of other projects belong to an
+installation that was shut down is no failure: the files you named have no
+volumes after the project, and nothing sets the name. Name every Compose file
+that you start with `--compose` and run it again. If the note stays and you named
+them all, compare the two names as above before you start.
 
 Then start with your usual command. Compose replaces the existing containers.
 Afterwards, `docker compose ls` shows your installation once and under its old
