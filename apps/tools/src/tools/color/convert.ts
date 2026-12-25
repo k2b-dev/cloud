@@ -52,8 +52,9 @@ export const hslToRgb = (h: number, s: number, l: number): [number, number, numb
   return [Math.round(hue2rgb(p, q, h + 1 / 3) * 255), Math.round(hue2rgb(p, q, h) * 255), Math.round(hue2rgb(p, q, h - 1 / 3) * 255)];
 };
 
+/** Three numbers in a text such as `rgb(1, 2, 3)`; never a part of a longer or a negative number. */
 export const parseRgb = (s: string): [number, number, number] | null => {
-  const m = s.match(/(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})/);
+  const m = s.match(/(?<![\d-])(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})(?!\d)/);
   if (!m) return null;
   const [r, g, b] = [parseInt(m[1]!), parseInt(m[2]!), parseInt(m[3]!)];
   if (r > 255 || g > 255 || b > 255) return null;
@@ -61,7 +62,7 @@ export const parseRgb = (s: string): [number, number, number] | null => {
 };
 
 export const parseHsl = (s: string): [number, number, number] | null => {
-  const m = s.match(/(\d{1,3})\s*[,\s]\s*(\d{1,3})%?\s*[,\s]\s*(\d{1,3})%?/);
+  const m = s.match(/(?<![\d-])(\d{1,3})\s*[,\s]\s*(\d{1,3})%?\s*[,\s]\s*(\d{1,3})(?!\d)%?/);
   if (!m) return null;
   const [h, sat, l] = [parseInt(m[1]!), parseInt(m[2]!), parseInt(m[3]!)];
   if (h > 360 || sat > 100 || l > 100) return null;

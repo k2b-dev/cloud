@@ -21,6 +21,11 @@ test("an unreadable color is no color", () => {
   expect(hexToRgb("#12345z")).toBeNull();
   expect(parseRgb("300, 0, 0")).toBeNull();
   expect(parseHsl("blue")).toBeNull();
+  // not the colour of the digits that are left of a longer or a negative number
+  for (const text of ["1000, 0, 0", "0, 0, 2550", "-5, 0, 0"]) expect(parseRgb(text)).toBeNull();
+  expect(parseHsl("1217, 91%, 60%")).toBeNull();
+  expect(parseRgb("rgb(1, 2, 3)")).toEqual([1, 2, 3]);
+  expect(parseHsl("hsl(217, 91%, 60%)")).toEqual([217, 91, 60]);
 });
 
 test("the contrast follows WCAG: black on white is 21 : 1, a mid blue reaches AA on white only", () => {
