@@ -152,6 +152,10 @@ person may author or activate mailbox-owned Code.
 
 ## Code access at a mailbox
 
+Personal reminders and `draft.consolidation.acknowledge` are only for people.
+A mailbox's Code is refused with `ONLY_FOR_PEOPLE` whatever access its service
+account has, so its Code page offers no access for them.
+
 A mailbox manager grants the Code service account View or Edit through the
 mailbox's normal share dialog, using its exact handle. The same services add,
 change and revoke these shares. Assigned-only access does not make a person a

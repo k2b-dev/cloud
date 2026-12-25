@@ -1440,6 +1440,21 @@ See [Show the result to people](/en/docs/platform/capability-contracts#show-the-
 
 See [Result envelope](/en/docs/platform/capability-contracts#result-envelope).
 
+### Refuse a caller that is not a person
+
+Some operations exist only for people, such as a personal reminder. When a
+service account without a person calls one, no grant changes the outcome, so
+do not answer 403 or 404: Cloud reads those from an operation as a missing
+right, and the Code page then offers **Give access**. Answer with status 400
+and code `ONLY_FOR_PEOPLE`, before you look up any resource:
+
+```ts
+return fail({ code: "ONLY_FOR_PEOPLE", status: 400, message: "Personal reminders are only for people" });
+```
+
+Translate `message` for direct callers. Code receives only the code and the
+status, and the Code page shows the refused call as **Only for people**.
+
 ## Deadlines and cancellation
 
 See [Deadlines and cancellation](/en/docs/platform/capability-invocation#deadlines-and-cancellation).

@@ -26,6 +26,18 @@ const PERMISSION_RANK: Record<PermissionLevel, number> = {
 const minPermission = (left: PermissionLevel, right: PermissionLevel): PermissionLevel =>
   PERMISSION_RANK[left] <= PERMISSION_RANK[right] ? left : right;
 
+/**
+ * The refusal for a caller that can never use something made for people. A 400, not a 403: no grant changes it, and Cloud
+ * reads a 403 as a missing right, so Code would offer to give access. Code receives only the error code and status, and
+ * the Code page puts `ONLY_FOR_PEOPLE` into words. `subject` picks Mail's own sentence.
+ */
+export const onlyForPeople = (subject: "reminders" | "acknowledgement", message: string) => ({
+  code: "ONLY_FOR_PEOPLE" as const,
+  status: 400 as const,
+  message,
+  subject,
+});
+
 export const userBackedActor = (context: MailRequestContext) =>
   context.actor.kind === "user" ? context.actor.user : context.actor.delegatedUser;
 

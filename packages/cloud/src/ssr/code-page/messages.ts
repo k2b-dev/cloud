@@ -266,6 +266,7 @@ export const codePageMessages = i18n.define({
       aiOwnerDailyBudgetRefused:
         "The owner’s daily AI budget across all Code is spent or reserved. Wait for running calls or the next installation calendar day, or ask an administrator to review the limit.",
       aiBudgetRefused: "The Code AI budget for this attempt is spent. No AI call was started.",
+      onlyForPeople: "Only for people",
       policyRefusedDetail: "The Cloud admin sets the policy for Code.",
       approvalRefusedTitle: "This version needs the Cloud admin's approval.",
       approvalRefusedDetail: "The Cloud admin approves versions where the policy requires it.",
@@ -860,6 +861,7 @@ export const codePageMessages = i18n.define({
       aiOwnerDailyBudgetRefused:
         "Das KI-Tagesbudget des Besitzers für alle Codes ist verbraucht oder reserviert. Das Ende laufender Aufrufe oder den nächsten Kalendertag der Installation abwarten. Alternativ einen Admin um Prüfung des Limits bitten.",
       aiBudgetRefused: "Das KI-Budget dieses Code-Versuchs ist verbraucht. Es wurde kein KI-Aufruf gestartet.",
+      onlyForPeople: "Nur für Personen",
       policyRefusedDetail: "Die Richtlinie für Code legt der Cloud-Admin fest.",
       approvalRefusedTitle: "Diese Version braucht die Freigabe des Cloud-Admins.",
       approvalRefusedDetail: "Der Cloud-Admin gibt Versionen frei, wo seine Richtlinie es verlangt.",
