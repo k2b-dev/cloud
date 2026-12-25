@@ -204,7 +204,12 @@ export const SpeedtestView = (props: {
           <section class="spd-block">
             <h3>
               <span class="spd-title">{props.terminal.title}</span>
-              <em>{props.terminal.hint}</em>
+              <em>
+                {/* a flag such as `--json` never breaks at its hyphens */}
+                <For each={props.terminal.hint.split(/(--[a-z]+)/)}>
+                  {(part) => (part.startsWith("--") ? <span class="spd-flag">{part}</span> : part)}
+                </For>
+              </em>
               <span class="spd-end">{props.terminal.actions}</span>
             </h3>
             {props.terminal.code}

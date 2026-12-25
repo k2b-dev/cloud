@@ -317,6 +317,9 @@
   color: var(--k2-subtle);
   font-variant-numeric: tabular-nums;
 }
+.spd-flag {
+  white-space: nowrap;
+}
 /* under the terminal, quiet: the runtime of the command, as text in one row (the mockup draws the terminal as the end
    of the column; the terminal is @k2b/ui's `Code terminal`, whose button copies the command) */
 .spd-run {
@@ -392,6 +395,6 @@
   }
   /* the command and the reason wrap here: the terminal has the rows to show them */
   .spd .k2-codeline[data-terminal] {
-    --k2-codeline-rows: 15 !important;
+    --k2-codeline-rows: 14 !important;
   }
 }
