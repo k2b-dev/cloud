@@ -1,7 +1,7 @@
 import { createComponent, type JSX, onCleanup } from "solid-js";
 import { render } from "solid-js/web";
 import { returnFocus } from "../internal/focus-return";
-import { standAbove } from "../internal/open-layers";
+import { popoverInFront, standAbove } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { applyUiScope, readUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
@@ -563,8 +563,8 @@ export const createDialogCore = () => {
     // WebKit was seen to right after a dialog opened (#3916), the level is dismissed once the key has been handled,
     // unless something took it: a popover in front of the dialog, or a handler that prevented the key.
     // Only a person's key can become the browser's cancel event; a script's key event is no close request.
-    if (!event.isTrusted || !event.cancelable || document.querySelector(":popover-open")) return;
     const dialog = state.element;
+    if (!event.isTrusted || !event.cancelable || !dialog || popoverInFront(dialog)) return;
     state.escapeRouted = false;
     state.cancelRouted = false;
     // After the next frame the browser's own cancel task has run, so the fallback never asks a guard a second time.
@@ -572,7 +572,7 @@ export const createDialogCore = () => {
       setTimeout(() => {
         if (typeof document === "undefined" || state.escapeRouted || event.defaultPrevented) return;
         if (state.stack[state.stack.length - 1] !== top) return;
-        if (!dialog?.open || state.element !== dialog) return;
+        if (!dialog.open || state.element !== dialog) return;
         void requestDismiss(top);
       }, 0),
     );
