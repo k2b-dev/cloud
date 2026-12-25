@@ -21,11 +21,21 @@ const keys = (t: EditorMessages, closes: boolean): { label: string; keys: string
   { label: t.keysReset, keys: t.doubleClick },
 ];
 
-/** Undo and redo, compare, and how large the photo is shown. */
+/** Width of the menu with the zoom, with some reserve for a wide font, and the space at both ends of the bar. */
+const zoomWidth = 90;
+const ends = 8;
+const gap = 2;
+
+/**
+ * Undo and redo, compare, and how large the photo is shown. Where the place is too small for all buttons, the list of
+ * shortcuts goes first, and then the buttons that the menu of the zoom has as well.
+ */
 export const ViewBar = () => {
   const t = useMessages();
   const model = useModel();
   const { session, view } = model;
+  /** Whether the place has room for this many buttons beside the menu of the zoom. */
+  const fits = (buttons: number) => buttons * (view.control() + gap) + zoomWidth + ends <= view.barRoom();
   const percent = () => `${Math.round(view.view().zoom * 100)} %`;
   return (
     <div class="k2b-overlay-surface luma-view" role="toolbar" aria-label={t().view}>
@@ -40,7 +50,9 @@ export const ViewBar = () => {
         disabled={model.area() === "crop"}
         onClick={model.compare}
       />
-      <Button icon="minus" variant="ghost" label={t().zoomOut} onClick={view.zoomOut} />
+      <Show when={fits(6)}>
+        <Button icon="minus" variant="ghost" label={t().zoomOut} onClick={view.zoomOut} />
+      </Show>
       <div class="luma-zoom">
         <Menu
           variant="ghost"
@@ -57,9 +69,13 @@ export const ViewBar = () => {
           {percent()}
         </Menu>
       </div>
-      <Button icon="plus" variant="ghost" label={t().zoomIn} onClick={view.zoomIn} />
-      <Button icon="maximize" variant="ghost" label={t().fit} onClick={view.fit} />
-      <Show when={!view.narrow()}>
+      <Show when={fits(6)}>
+        <Button icon="plus" variant="ghost" label={t().zoomIn} onClick={view.zoomIn} />
+      </Show>
+      <Show when={fits(4)}>
+        <Button icon="maximize" variant="ghost" label={t().fit} onClick={view.fit} />
+      </Show>
+      <Show when={!view.narrow() && fits(7)}>
         <Popover
           icon="keyboard"
           label={t().shortcuts}

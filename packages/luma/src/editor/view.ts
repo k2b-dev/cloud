@@ -3,8 +3,13 @@ import type { Size } from "../geometry";
 import type { Point } from "../state";
 import { clampView, fitView, type Insets, isSameView, type View, zoomView } from "../viewport";
 
-/** Up to this width of the editor, the tools stand under the photo instead of beside it. */
-export const narrowUpTo = 640;
+const isLow = ({ height }: Size) => height < 480;
+
+/**
+ * Whether the tools stand under the photo instead of beside it. A low place, such as a phone held sideways, has no height for
+ * both, so there they stand beside it as long as the width is enough for the photo as well.
+ */
+const isNarrow = (size: Size) => size.width <= 640 && !(isLow(size) && size.width >= 560);
 const glideTime = 220;
 const zoomFactor = 1.25;
 
@@ -13,6 +18,7 @@ export const createView = (picture: () => Size) => {
   const [area, setArea] = createSignal<Size>({ width: 0, height: 0 });
   const [insets, setInsets] = createSignal<Insets>({ top: 0, right: 0, bottom: 0, left: 0 });
   const [screen, setScreen] = createSignal(1);
+  const [control, setControl] = createSignal(44);
   const fit = createMemo(() => fitView(picture(), area(), insets()));
   /** The person's own view, or nothing while the photo fits its place. */
   const [own, setOwn] = createSignal<View>();
@@ -62,14 +68,21 @@ export const createView = (picture: () => Size) => {
     /** Pixels of the screen for each pixel of the page. */
     screen,
     /** Whether the tools stand under the photo. It follows the place of the editor, never the window. */
-    narrow: () => area().width <= narrowUpTo,
+    narrow: () => isNarrow(area()),
+    /** Whether the place has little height. */
+    low: () => isLow(area()),
+    /** Width of a button in the bar with the zoom, which depends on the finger or the mouse. */
+    control,
+    /** Width that the place has for this bar: 8 px stay free at each end, or 12 px beside the tools. */
+    barRoom: () => (isNarrow(area()) ? area().width - 16 : area().width - insets().right),
     measured: () => area().width > 0,
-    measure: (size: Size, room: Insets) =>
+    measure: (size: Size, room: Insets, control: number) =>
       batch(() => {
         const same = (a: Size, b: Size) => a.width === b.width && a.height === b.height;
         setArea((before) => (same(before, size) ? before : size));
         setInsets((before) => (JSON.stringify(before) === JSON.stringify(room) ? before : room));
         setScreen(window.devicePixelRatio || 1);
+        setControl(control);
       }),
     /** Whether the person has not moved or zoomed the photo. */
     untouched: () => own() === undefined,

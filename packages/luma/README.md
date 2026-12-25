@@ -38,9 +38,11 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
 - **Load it when a person opens it.** With `import()` as above, a page that does
   not open the editor loads none of its code.
 - **Give it a place with a height.** The editor fills its place and follows the
-  size of that place, not of the window. Up to 640 pixels of width, the tools
-  stand under the photo. The place needs the styles of `@k2b/ui/v2.css` and its
-  class `k2-ui`. A Cloud application has both.
+  size of that place, not of the window. It needs a width of at least 320 pixels.
+  Up to 640 pixels of width, the tools stand under the photo. In a low place, such
+  as a phone held sideways, they stand beside it from 560 pixels on. The place
+  needs the styles of `@k2b/ui/v2.css` and its class `k2-ui`. A Cloud application
+  has both.
 - **`onSave` stores the file.** The editor waits for the promise and says so. If
   the promise rejects, the person reads the message of the error, keeps the edits,
   and can try again. Write that message for people and in their language.

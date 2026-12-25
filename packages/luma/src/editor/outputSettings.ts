@@ -1,6 +1,6 @@
 import { decimal } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui/v2";
-import { batch, createSignal } from "solid-js";
+import { batch, createEffect, createMemo, createSignal } from "solid-js";
 import { outputSize } from "../geometry";
 import type { Photo } from "../photo";
 import type { SaveFormat } from "../save";
@@ -18,22 +18,22 @@ export type OutputSettings = {
 /**
  * Format, quality and size of the file. What stands in the field for the long edge counts at once and not only when the
  * person leaves the field: WebKit leaves it without a word when a panel closes or a button is pressed. A text that is no
- * size of this picture stays there, is named, and `ready` holds back the save until it is gone.
+ * size of this picture stays there, is named, and `ready` holds back the save. Whether it is one depends on the crop, so
+ * the size in use always comes from the text that stands there and never from a copy of it.
  */
 export const createOutput = (photo: Photo, session: Session, own: SaveFormat) => {
   const locale = useLocale();
-  const [settings, setSettings] = createSignal<OutputSettings>({ quality: 0.9 });
-  const change = (next: Partial<OutputSettings>) => setSettings((settings) => ({ ...settings, ...next }));
+  const [chosen, setChosen] = createSignal<OutputSettings>({ quality: 0.9 });
+  const change = (next: Partial<OutputSettings>) => setChosen((chosen) => ({ ...chosen, ...next }));
   const [shown, show] = createSignal(false);
 
-  const result = () => outputSize(photo, session.state(), settings().maxEdge);
   const longest = () => {
     const { width, height } = outputSize(photo, session.state());
     return Math.max(width, height);
   };
 
-  /** The text of the field while the person writes, and the size from before. */
-  const [typed, setTyped] = createSignal<{ text: string; before?: number }>();
+  /** The text of the field while the person writes, and as long as it is no size of the picture. */
+  const [typed, setTyped] = createSignal<string>();
   /** The size that a text means in the language of the editor, or nothing for a text that is no size of this picture. */
   const read = (text: string): number | undefined => {
     try {
@@ -44,20 +44,28 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
     }
   };
   const isWrong = () => {
-    const text = typed()?.text.trim();
+    const text = typed()?.trim();
     return Boolean(text) && read(text!) === undefined;
   };
-  const type = (text: string) =>
-    batch(() => {
-      const before = typed() ? typed()!.before : settings().maxEdge;
-      setTyped({ text, before });
-      const edge = text.trim() ? read(text) : longest();
-      change({ maxEdge: edge === undefined ? before : edge < longest() ? edge : undefined });
-    });
+  /** The settings in use. An empty field means every pixel, and a wrong one changes nothing. */
+  const settings = createMemo((): OutputSettings => {
+    const text = typed()?.trim();
+    return text === undefined || isWrong() ? chosen() : { ...chosen(), maxEdge: text ? read(text) : undefined };
+  });
+  const result = () => outputSize(photo, session.state(), settings().maxEdge);
+  const usedEdge = () => Math.max(result().width, result().height);
   /** The person is done with the field. A size then stands there as it is used. */
   const finish = () => {
-    if (!isWrong()) setTyped(undefined);
+    if (typed() === undefined || isWrong()) return;
+    batch(() => {
+      setChosen(settings());
+      setTyped(undefined);
+    });
   };
+  // A size that was too large fits after the crop became wider, also while the panel is closed.
+  createEffect(() => {
+    if (!shown()) finish();
+  });
 
   return {
     settings,
@@ -67,12 +75,16 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
     format: () => settings().format ?? own,
     /** Size of the file that is saved now. */
     result,
+    /** Says which file is saved now. Two settings with the same file, such as "As original" and "JPEG", are the same. */
+    file: () => JSON.stringify([settings().format ?? own, settings().quality, result()]),
     longest,
     edge: {
-      text: () => typed()?.text ?? String(Math.max(result().width, result().height)),
-      type,
+      text: () => typed() ?? String(usedEdge()),
+      type: (text: string) => void setTyped(text),
       finish,
       isWrong,
+      /** Whether the field stands as it does without a person. */
+      isFull: () => !isWrong() && usedEdge() === longest(),
       reset: () =>
         batch(() => {
           setTyped(undefined);
@@ -80,10 +92,7 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
         }),
     },
     shown,
-    show: (open: boolean) => {
-      if (!open) finish();
-      show(open);
-    },
+    show,
     /** Whether the settings can be used as they stand. If not, it shows where the mistake is. */
     ready: () => {
       if (!isWrong()) return true;

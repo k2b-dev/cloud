@@ -5,7 +5,7 @@ import { AdjustSlider, StrengthSlider } from "./AdjustSlider";
 import { Looks } from "./Looks";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
-import { groups, lookTexts, scales, strengthScale } from "./values";
+import { groups, lookName, scales, strengthScale } from "./values";
 
 const signed = (value: number) => (value > 0 ? `+${value}` : String(value));
 
@@ -63,7 +63,7 @@ const OneByOne = () => {
   const name = createUniqueId();
   const value = (of: Setting) => {
     const { look, lookStrength, adjustments } = session.state();
-    if (of === "look") return t()[lookTexts[look]];
+    if (of === "look") return lookName(t(), look);
     if (of === "strength") return `${strengthScale.toSlider(lookStrength)} %`;
     return signed(scales[of].toSlider(adjustments[of]));
   };

@@ -13,11 +13,12 @@
 }
 .luma-editor {
   --luma-gap: 12px;
-  --luma-pane: 300px;
+  --luma-pane: min(300px, 50%);
   /* The dark line around what is white on the photo. A photo is light or dark in both themes, so the line stays the same. */
   --luma-line: rgb(9 9 11 / 0.45);
   position: absolute;
   inset: 0;
+  container: luma-editor / size;
   outline: none;
   user-select: none;
   -webkit-user-select: none;
@@ -323,9 +324,11 @@
   min-width: 0;
   min-height: var(--k2-h-control);
   box-sizing: border-box;
+  overflow: hidden;
   padding: 0 14px;
 }
 .luma-name {
+  flex-shrink: 1000;
   min-width: 0;
   overflow: hidden;
   font-weight: 500;
@@ -333,10 +336,40 @@
   white-space: nowrap;
 }
 .luma-size {
-  flex: none;
+  min-width: 0;
+  overflow: hidden;
   color: var(--k2-muted);
   font-variant-numeric: tabular-nums;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* A small place keeps the size whole, and gives up what the panel of the output says as well. */
+@container luma-editor (width < 380px) or (height < 480px) {
+  .luma-facts {
+    gap: 6px;
+    padding: 0 10px;
+  }
+}
+@container luma-editor (width < 380px) {
+  .luma-unit {
+    display: none;
+  }
+}
+@container luma-editor (width < 350px) {
+  .luma-top {
+    gap: 4px;
+  }
+  .luma-facts {
+    padding: 0 8px;
+  }
+  .luma-name {
+    display: none;
+  }
+}
+@container luma-editor (width < 600px) {
+  .luma-format {
+    display: none;
+  }
 }
 .luma-dot {
   flex: none;
@@ -478,6 +511,17 @@
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+/* "Original" stands in one line, also in a wide font. */
+.luma-editor:not([data-narrow]) .luma-shapes > * {
+  gap: 6px;
+  padding-inline: 8px;
+}
+@container luma-editor (width < 600px) {
+  .luma-editor:not([data-narrow]) .luma-shapes > * {
+    gap: 4px;
+    padding-inline: 6px;
+  }
+}
 .luma-glyph {
   display: inline-grid;
   place-items: center;
@@ -505,9 +549,13 @@
   align-content: start;
   flex: none;
   gap: 4px;
+  /* A long name takes a second line, so every look keeps its size. */
+  grid-template-columns: minmax(0, 1fr);
   width: 76px;
+  overflow-wrap: anywhere;
   text-align: center;
   font: var(--k2-t-meta);
+  font-size: 11.5px;
   color: var(--k2-muted);
 }
 .luma-look[data-chosen] {
@@ -591,6 +639,7 @@
     bottom: 0;
     left: 0;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--luma-gap);
     pointer-events: none;
   }
@@ -611,7 +660,8 @@
   }
   .luma-tools {
     flex: none;
-    height: 190px;
+    /* In a low place the tools give height to the photo, and scroll. */
+    height: clamp(72px, 100cqh - 370px, 190px);
     padding-top: 8px;
   }
   .luma-foot {
@@ -633,6 +683,7 @@
   .luma-turns {
     display: flex;
     justify-content: space-between;
+    gap: 4px;
     margin-bottom: 8px;
   }
   .luma-shapes,
@@ -651,10 +702,11 @@
     width: auto;
   }
   .luma-look {
-    width: 64px;
+    width: 72px;
+    font-size: 11px;
   }
   .luma-look .luma-canvas {
-    max-width: 56px;
+    max-width: 64px;
     max-height: 56px;
   }
 }

@@ -47,11 +47,11 @@ const Settings = () => {
         optional="px"
         hint={t().result(output.result())}
         error={edge.isWrong() ? t().longEdgeWrong({ longest: output.longest() }) : undefined}
-        action={settings().maxEdge ? { label: t().fullSize, onClick: edge.reset } : undefined}
+        action={edge.isFull() ? undefined : { label: t().fullSize, onClick: edge.reset }}
       >
         <Input inputMode="numeric" value={edge.text()} onInput={edge.type} onCommit={edge.finish} />
       </Field>
-      <Show when={view.narrow()}>
+      <Show when={view.narrow() || view.low()}>
         <Text>{t().metadata}</Text>
       </Show>
     </>

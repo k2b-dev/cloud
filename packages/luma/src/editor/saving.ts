@@ -28,7 +28,7 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
   /** From the press until the caller has the file. The button stays busy a little longer. */
   const [underway, setUnderway] = createSignal(false);
   const [failure, setFailure] = createSignal<SaveFailure>();
-  const [saved, setSaved] = createSignal<{ step: ReturnType<Session["step"]>; settings: OutputSettings }>();
+  const [saved, setSaved] = createSignal<{ step: ReturnType<Session["step"]>; file: string }>();
   const stop = new AbortController();
   onCleanup(() => stop.abort());
 
@@ -50,7 +50,7 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     }
   };
   /** Whether the caller has the picture exactly as it is shown and with the present settings. */
-  const done = () => saved()?.step === session.step() && saved()?.settings === settings() && !session.moving();
+  const done = () => !output.edge.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
 
   /** `maxEdge` is the smaller size that the person agreed to, for this file only. */
   const save = async (maxEdge?: number) => {
@@ -59,6 +59,7 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     if (!output.ready() || done()) return;
     const step = session.step();
     const chosen = settings();
+    const file = output.file();
     setFailure(undefined);
     setRunning(true);
     setUnderway(true);
@@ -71,7 +72,7 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
       setUnderway(false);
       if (failure) return;
       session.markSaved(step);
-      setSaved({ step, settings: chosen });
+      setSaved({ step, file });
     });
     // A press from the time when the page was held arrives only now, and must still find the button busy.
     await Promise.all([painted(), wait(shownFor - (performance.now() - start))]);

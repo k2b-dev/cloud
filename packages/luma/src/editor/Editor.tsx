@@ -47,7 +47,8 @@ export const Editor = (props: {
       const bottom = box.bottom - part("luma-view").top + air;
       const top = part("luma-top").bottom - box.top + air;
       const right = !view.narrow() ? box.right - part("luma-pane").left + air : air;
-      view.measure(size, { top, right, bottom, left: air });
+      const control = root.querySelector(".luma-view button")?.getBoundingClientRect().width ?? 0;
+      view.measure(size, { top, right, bottom, left: air }, control);
     };
     // A narrow place changes where the tools stand, and that changes the room for the photo.
     measure();

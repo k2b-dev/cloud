@@ -222,7 +222,7 @@ const messages = i18n.define({
       lookNatural: "Natürlich",
       lookVivid: "Lebendig",
       lookSoft: "Weich",
-      lookMono: "Schwarzweiß",
+      lookMono: "Schwarz\u00adweiß",
       lookWarm: "Warm",
       lookCool: "Kühl",
       lookMonoHard: "Kontrast-SW",

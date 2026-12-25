@@ -28,7 +28,7 @@ export const groups = [
   { title: "effect", keys: ["vignette", "grain"] },
 ] as const satisfies readonly { title: keyof EditorMessages; keys: readonly (keyof Adjustments)[] }[];
 
-export const lookTexts = {
+const lookTexts = {
   original: "lookNatural",
   vivid: "lookVivid",
   soft: "lookSoft",
@@ -39,6 +39,10 @@ export const lookTexts = {
   faded: "lookFaded",
   vintage: "lookVintage",
 } as const satisfies Record<Look, keyof EditorMessages>;
+
+/** `parted` keeps the soft hyphen, where a long name takes a second line. Everywhere else nobody should find one in the name. */
+export const lookName = (t: EditorMessages, look: Look, parted = false): string =>
+  parted ? t[lookTexts[look]] : t[lookTexts[look]].replaceAll("\u00ad", "");
 
 const formatNames: Record<string, string> = {
   "image/jpeg": "JPEG",

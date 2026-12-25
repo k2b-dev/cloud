@@ -31,7 +31,9 @@ export const ToolPane = () => {
         <Output />
         <Show when={!view.narrow()}>
           <SaveButton />
-          <span class="luma-hint">{t().metadata}</span>
+          <Show when={!view.low()}>
+            <span class="luma-hint">{t().metadata}</span>
+          </Show>
         </Show>
       </div>
     </div>

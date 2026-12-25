@@ -4,7 +4,7 @@ import { type Look, lookNames } from "../state";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 import { Picture } from "./Picture";
-import { lookTexts } from "./values";
+import { lookName } from "./values";
 
 /** Long edge of a small picture on the page. */
 const thumbnail = 68;
@@ -41,7 +41,7 @@ export const Looks = () => {
               labelHidden
               name={name}
               value={look}
-              label={t()[lookTexts[look]]}
+              label={lookName(t(), look)}
               visual={
                 <Picture
                   photo={photo}
@@ -52,7 +52,7 @@ export const Looks = () => {
               checked={session.state().look === look}
               onChange={choose}
             />
-            <span aria-hidden="true">{t()[lookTexts[look]]}</span>
+            <span aria-hidden="true">{lookName(t(), look, true)}</span>
           </div>
         )}
       </For>

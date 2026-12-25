@@ -1,0 +1,202 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Browser, Page } from "playwright";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { buildEditorPage, type EditorPage } from "../../test/editor-page";
+
+setDefaultTimeout(120_000);
+let browser: Browser;
+let host: EditorPage;
+beforeAll(async () => {
+  [browser, host] = await Promise.all([launchBrowser(), buildEditorPage()]);
+}, launchHookMs);
+afterAll(() => browser?.close());
+
+/** Every width of a phone, then low places such as a phone held sideways, then the tools beside the photo. */
+const places = [
+  ...Array.from({ length: 12 }, (_, step) => [320 + step * 10, 700] as const),
+  [344, 882],
+  [375, 548],
+  [360, 460],
+  [400, 400],
+  [568, 320],
+  [640, 360],
+  [667, 375],
+  [740, 360],
+  [844, 390],
+  [932, 430],
+  [641, 800],
+  [660, 800],
+  [690, 800],
+  [1024, 700],
+  [1440, 900],
+] as const;
+
+/** What is cut off, covered, out of its row or out of its tile. It measures the box of the editor, never the window. */
+const faults = (page: Page) =>
+  page.evaluate(() => {
+    const wrong: string[] = [];
+    const editor = document.querySelector(".luma-editor")!;
+    const place = editor.getBoundingClientRect();
+    const slack = 0.6;
+    const seen = (element: Element) => element.getClientRects().length > 0 && getComputedStyle(element).visibility === "visible";
+    const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(seen);
+    const name = (element: Element) =>
+      element.getAttribute("aria-label") || element.textContent?.trim().slice(0, 30) || element.className.toString();
+    const inside = (inner: DOMRect, outer: DOMRect) => inner.left >= outer.left - slack && inner.right <= outer.right + slack;
+    const meet = (a: DOMRect, b: DOMRect) =>
+      Math.min(a.right, b.right) - Math.max(a.left, b.left) > slack && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > slack;
+    const text = (element: Element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return range.getBoundingClientRect();
+    };
+
+    // The parts over the photo stay inside the editor and clear of each other.
+    const parts = all(".luma-top > *, .luma-view, .luma-pane");
+    for (const part of parts) {
+      const box = part.getBoundingClientRect();
+      if (!inside(box, place) || box.top < place.top - slack || box.bottom > place.bottom + slack)
+        wrong.push(`${part.className} leaves the editor: ${Math.round(box.left)} to ${Math.round(box.right)}`);
+      for (const other of parts)
+        if (other !== part && meet(box, other.getBoundingClientRect())) wrong.push(`${part.className} meets ${other.className}`);
+    }
+
+    // Every control can be reached: it lies in the editor, or in a row or a panel that scrolls to it, and nothing covers it.
+    const open = all("[popover], dialog").filter((panel) => panel.matches(":popover-open, dialog[open]"));
+    // The frame of the crop lies on the photo and moves with it, so it is not one of them.
+    const controls = all(
+      "button, [role=combobox], input:not([type=radio], [aria-hidden=true], [tabindex='-1']), .luma-ruler, label:has(input[type=radio])",
+    ).filter((control) => !control.closest(".luma-stage") && (open.length === 0 || open.some((panel) => panel.contains(control))));
+    for (const control of controls) {
+      control.scrollIntoView({ block: "nearest", inline: "nearest" });
+      const box = control.getBoundingClientRect();
+      const panel = open.find((panel) => panel.contains(control));
+      const around = panel?.getBoundingClientRect() ?? control.closest(".k2b-overlay-surface")?.getBoundingClientRect() ?? place;
+      if (!inside(box, around)) wrong.push(`${name(control)} is cut off: ${Math.round(box.left)} to ${Math.round(box.right)}`);
+      const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      const disabled = control.matches(":disabled, :has(:disabled)");
+      if (!disabled && !(top && (control.contains(top) || top.contains(control))))
+        wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
+      if (!control.matches("input, .luma-ruler") && !inside(text(control), box)) wrong.push(`${name(control)} is longer than its button`);
+      for (const other of control.parentElement!.children)
+        if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
+          wrong.push(`${name(control)} meets ${name(other)}`);
+    }
+    for (const scroller of all(".luma-looks, .luma-settings, .luma-shapes, .luma-tools")) {
+      scroller.scrollLeft = 0;
+      scroller.scrollTop = 0;
+    }
+
+    // The tiles of a row are even, and no name leaves its own.
+    const sizes = (selector: string, sides: ("width" | "height")[]) => {
+      for (const side of sides) {
+        const found = new Set(all(selector).map((element) => Math.round(element.getBoundingClientRect()[side])));
+        if (found.size > 1) wrong.push(`${selector} has the ${side}s ${[...found]}`);
+      }
+    };
+    sizes(".luma-look", ["width", "height"]);
+    sizes(".luma-look label", ["width", "height"]);
+    sizes(".luma-turns button", ["width", "height"]);
+    sizes(".luma-settings > *", ["height"]);
+    sizes(".luma-shapes > *", ["height"]);
+    if (new Set(all(".luma-look label").map((tile) => Math.round(tile.getBoundingClientRect().top))).size > 1)
+      wrong.push("the looks stand on different heights");
+    for (const look of all(".luma-look > span")) {
+      if (!inside(text(look), look.parentElement!.getBoundingClientRect())) wrong.push(`${look.textContent} leaves its tile`);
+      if (look.scrollWidth > look.clientWidth) wrong.push(`${look.textContent} is cut off`);
+    }
+    for (const part of all(".luma-size, .luma-output-row .luma-hint, .luma-field-head > *, .luma-head > *"))
+      if (part.scrollWidth > part.clientWidth + 1) wrong.push(`${name(part)} is cut off`);
+    if (document.documentElement.scrollWidth > innerWidth) wrong.push(`the page is ${document.documentElement.scrollWidth} wide`);
+    return wrong;
+  });
+
+describe(`the place of the editor (${browserName})`, () => {
+  const words = {
+    en: { crop: "Crop", adjust: "Adjust", output: "Output", look: "Mono hard", save: "Save" },
+    de: { crop: "Zuschnitt", adjust: "Anpassen", output: "Ausgabe", look: "Schwarzweiß", save: "Speichern" },
+  };
+  /**
+   * The place is the window of a phone, or a box that the caller has in a wide window, where only the box says how much room
+   * there is. Not every phone has the font of this machine, so the phone writes a sixth wider.
+   */
+  const open = async (lang: "en" | "de", by: "phone" | "box") => {
+    const { page, errors } = await host.open(
+      browser,
+      by === "box" ? { file: "photo", place: "1200x800" } : { file: "photo" },
+      by === "box" ? { lang, viewport: { width: 1600, height: 1000 } } : { lang, isMobile: true, hasTouch: true },
+    );
+    await page.locator(".luma-picture canvas").first().waitFor();
+    if (by === "phone") await page.addStyleTag({ content: "body { letter-spacing: 0.1em; }" });
+    // The longest texts: a look with a strength, an edit that is not saved, and three digits of the zoom.
+    await page.getByRole("radio", { name: words[lang].look, exact: true }).check({ force: true });
+    await page.keyboard.press("Shift+Digit0");
+    const resize = async ([width, height]: readonly [number, number]) => {
+      if (by === "phone") return page.setViewportSize({ width, height });
+      await page
+        .locator(".luma")
+        .evaluate((element, size) => Object.assign(element.parentElement!.style, size), { width: `${width}px`, height: `${height}px` });
+    };
+    const found: string[] = [];
+    const look = async ([width, height]: readonly [number, number], state: string) => {
+      await settled(page);
+      for (const fault of await faults(page)) found.push(`${width} × ${height}, ${state}: ${fault}`);
+    };
+    return { page, errors, found, resize, look };
+  };
+
+  for (const lang of ["en", "de"] as const)
+    for (const by of ["phone", "box"] as const) {
+      test(`every control is in reach, clear of the others and as large as its name (${lang}, ${by})`, async () => {
+        const t = words[lang];
+        // Three pages share the places, because each place is looked at with three panels.
+        const lanes = [0, 1, 2].map(async (lane) => {
+          const { page, errors, found, resize, look } = await open(lang, by);
+          for (const place of places.filter((_, index) => index % 3 === lane)) {
+            await resize(place);
+            for (const area of [t.crop, t.adjust]) {
+              await page.getByRole("button", { name: area, exact: true }).click();
+              await look(place, area);
+            }
+            await page.getByRole("button", { name: t.output }).click();
+            await page.getByRole("textbox").fill("99999");
+            await look(place, t.output);
+            await page.getByRole("textbox").fill("");
+            await page.keyboard.press("Escape");
+            await page.getByRole("textbox").waitFor({ state: "hidden" });
+          }
+          await page.close();
+          return [...found, ...errors];
+        });
+        expect((await Promise.all(lanes)).flat()).toEqual([]);
+      });
+    }
+
+  for (const lang of ["en", "de"] as const)
+    test(`the size stays whole beside every word of the button that saves (${lang})`, async () => {
+      const { page, errors, found, resize, look } = await open(lang, "phone");
+      await page.keyboard.press("1");
+      for (const place of [
+        [320, 700],
+        [360, 700],
+        [390, 700],
+        [568, 320],
+      ] as const) {
+        await resize(place);
+        await page.evaluate(() => {
+          window.host.answer = "wait";
+          window.host.saved = [];
+        });
+        await page.getByRole("button", { name: words[lang].save, exact: true }).click();
+        await page.waitForFunction(() => window.host.saved.length === 1);
+        await look(place, "saving");
+        await page.evaluate(() => window.host.release());
+        await page.getByRole("button", { name: lang === "de" ? "Gespeichert" : "Saved", exact: true }).waitFor();
+        await look(place, "saved");
+        // A turn, so that the next place has something to save again.
+        await page.keyboard.press("r");
+      }
+      expect([...found, ...errors]).toEqual([]);
+      await page.close();
+    });
+});

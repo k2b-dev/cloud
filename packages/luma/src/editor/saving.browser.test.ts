@@ -419,6 +419,107 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.close();
   });
 
+  test("after every change of the crop, the field, the line below it and the saved file have the same size", async () => {
+    type Step = (page: Page) => Promise<unknown>;
+    const shape =
+      (name: string): Step =>
+      (page) =>
+        page.getByRole("radio", { name, exact: true }).check({ force: true });
+    const drag =
+      (share: number): Step =>
+      async (page) => {
+        await settled(page);
+        const [whole, crop] = [(await page.locator(".luma-picture").boundingBox())!, (await page.locator(".luma-crop").boundingBox())!];
+        await page.mouse.move(crop.x + crop.width, crop.y + crop.height);
+        await page.mouse.down();
+        await page.mouse.move(whole.x + whole.width * share, whole.y + whole.height * share, { steps: 3 });
+        await page.mouse.up();
+      };
+    const press =
+      (name: string): Step =>
+      (page) =>
+        button(page, name).click();
+    const write =
+      (text: string): Step =>
+      async (page) => {
+        await page.getByRole("button", { name: "Output" }).click();
+        await edge(page).fill(text);
+        await page.keyboard.press("Escape");
+        await edge(page).waitFor({ state: "hidden" });
+      };
+    const format: Step = async (page) => {
+      await page.getByRole("button", { name: "Output" }).click();
+      await page.getByRole("combobox", { name: "Format" }).click();
+      await page.getByRole("option", { name: "PNG" }).click();
+      await page.keyboard.press("Escape");
+    };
+    /** Half of each length leaves about 800 pixels, so 1200 does not fit. */
+    const tooLarge = [drag(0.5), write("1200")];
+    const table: [name: string, steps: Step[], expected: number | "wrong" | "full"][] = [
+      ["nothing", tooLarge, "wrong"],
+      ["undo", [...tooLarge, press("Undo")], 1200],
+      ["undo and redo", [...tooLarge, press("Undo"), press("Redo")], "full"],
+      ["reset", [...tooLarge, press("Reset crop")], 1200],
+      ["wider", [...tooLarge, drag(0.95)], 1200],
+      ["a little wider", [...tooLarge, drag(0.6)], "wrong"],
+      ["a shape", [...tooLarge, shape("Original")], 1200],
+      ["rotate", [...tooLarge, press("Rotate right")], "wrong"],
+      ["rotate back and forth, then undo all", [...tooLarge, press("Rotate right"), press("Undo"), press("Undo")], 1200],
+      ["straighten", [...tooLarge, (page) => page.getByRole("slider", { name: "Straighten" }).press("Shift+ArrowRight")], "wrong"],
+      ["another format", [...tooLarge, format], "wrong"],
+      ["another format, then reset", [...tooLarge, format, press("Reset crop")], 1200],
+      [
+        "another photo",
+        [
+          ...tooLarge,
+          async (page) => {
+            await page.evaluate(() => window.host.choose("logo"));
+            await page.getByRole("alertdialog").getByRole("button", { name: "Discard" }).click();
+            await page.getByText("logo", { exact: true }).waitFor();
+          },
+        ],
+        "full",
+      ],
+      ["narrower than the size", [write("600"), drag(0.25)], "full"],
+      ["narrower and back", [write("600"), drag(0.25), press("Undo")], 600],
+      ["the size of the crop, then wider", [drag(0.5), write("700"), press("Reset crop")], 700],
+      ["full size of the crop, then wider", [drag(0.5), write(""), press("Reset crop")], 1600],
+    ];
+    const agree = async ([name, steps, expected]: (typeof table)[number]) => {
+      const { page, errors } = await host.open(browser, { file: "photo" });
+      await page.locator(".luma-picture canvas").first().waitFor();
+      await page.keyboard.press("1");
+      for (const step of steps) await step(page);
+      await page.getByRole("button", { name: "Output" }).click();
+      const field = Number(await edge(page).inputValue());
+      const isWrong = (await edge(page).getAttribute("aria-invalid")) === "true";
+      expect([name, await page.getByText("Enter a whole number").count()]).toEqual([name, isWrong ? 1 : 0]);
+      const line = isWrong
+        ? undefined
+        : (await page.getByText("The saved picture has").innerText())
+            .match(/(\d+) × (\d+)/)!
+            .slice(1)
+            .map(Number);
+      await page.keyboard.press("Escape");
+      await edge(page).waitFor({ state: "hidden" });
+      await button(page, "Save").click();
+      if (isWrong) {
+        await edge(page).waitFor();
+        expect([name, expected, field, await files(page)]).toEqual([name, "wrong", 1200, 0]);
+      } else {
+        await page.waitForFunction(() => window.host.saved.length === 1);
+        const saved = await page.evaluate(() => [window.host.saved[0]!.width, window.host.saved[0]!.height]);
+        expect([name, saved, Math.max(...saved)]).toEqual([name, line!, field]);
+        if (typeof expected === "number") expect([name, field]).toEqual([name, expected]);
+        else expect([name, expected]).toEqual([name, "full"]);
+      }
+      expect(errors).toEqual([]);
+      await page.close();
+    };
+    // A few at a time, because each has a browser page with a photo.
+    for (let row = 0; row < table.length; row += 5) await Promise.all(table.slice(row, row + 5).map(agree));
+  });
+
   test("the format that the editor names is the one of the file", async () => {
     for (const [file, name, type] of [
       ["photo", "JPEG", "image/jpeg"],

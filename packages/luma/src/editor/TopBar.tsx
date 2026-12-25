@@ -9,7 +9,7 @@ import { formatName } from "./values";
 export const TopBar = (props: { name?: string }) => {
   const t = useMessages();
   const { close, session, output, view } = useModel();
-  const size = () => `${output.result().width} × ${output.result().height} px`;
+  const size = () => `${output.result().width} × ${output.result().height}`;
   return (
     <div class="luma-top">
       <Show when={close}>
@@ -30,9 +30,12 @@ export const TopBar = (props: { name?: string }) => {
             {props.name}
           </span>
         </Show>
-        <span class="luma-size">{size()}</span>
+        <span class="luma-size">
+          {size()}
+          <span class="luma-unit"> px</span>
+        </span>
         <Show when={!view.narrow()}>
-          <span class="luma-size">{formatName(output.format())}</span>
+          <span class="luma-size luma-format">{formatName(output.format())}</span>
         </Show>
       </div>
       <Show when={view.narrow()}>
