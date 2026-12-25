@@ -141,7 +141,7 @@ jobs:
             echo "grids=$(match '^apps/cloud/services/grids/')"
             echo "mail=$(match "$shared|^apps/cloud/services/mail/")"
             echo "stdlib=$(match '^packages/stdlib/')"
-            echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|fixtures/ui-ssr/)')"
+            echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|tests/fixtures/ui-ssr/)')"
             echo "docs=$(match '^(apps/cloud/docs/|skills/)')"
             echo "images=$(match '^(apps/speedtest/|apps/cloud/Dockerfile|\.dockerignore|apps/cloud/docs/Dockerfile|apps/cloud/services/runner/|apps/cloud/pwas/|apps/notes/|apps/cloud/deploy/|apps/cloud/compose[^/]*\.yml|scripts/fixtures/compose[^/]*\.yml)')"
             echo "runner=$(match "$shared|^apps/cloud/services/runner/|^apps/cloud/deploy/|^apps/cloud/compose[^/]*\.yml$")"

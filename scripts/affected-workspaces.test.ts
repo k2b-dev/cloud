@@ -98,7 +98,7 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
     "scripts/checks/other-rule.baseline",
     ".github/README.md",
     "biome.json",
-    "fixtures/ui-ssr/src/fixture.ts",
+    "tests/fixtures/app-color.ts",
     "apps/cloud/services/a",
   ])
     expect({ file, selected: affectedWorkspaces(["apps/cloud/services/e/x.ts", file], graph) }).toEqual({ file, selected: "all" });
@@ -110,6 +110,9 @@ test("shared workspaces, configuration, scripts, workflows and shared fixtures s
     "apps/cloud/deploy/seccomp.json",
   ])
     expect({ file, selected: affectedWorkspaces([file], real) }).toEqual({ file, selected: "all" });
+  // The project below tests/ is a workspace: a change to it is no change to the shared fixtures beside it.
+  expect(affectedWorkspaces(["tests/fixtures/ui-ssr/src/page.tsx"], real)).toContain("tests/fixtures/ui-ssr");
+  expect(affectedWorkspaces(["tests/fixtures/app-color.ts"], real)).toBe("all");
   expect(fullSetWorkspaces).toEqual([
     "packages/cloud",
     "apps/cloud/services/core",
