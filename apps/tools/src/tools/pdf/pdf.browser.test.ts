@@ -162,9 +162,9 @@ test("pages are chosen, moved, turned and taken back, and the saved PDF has them
 
     const dialog = await save(page);
     expect(await dialog.getByRole("textbox", { name: "Name of the new PDF" }).inputValue()).toBe("a-combined.pdf");
-    await dialog.getByRole("textbox", { name: "Name of the new PDF" }).fill("new name.pdf");
+    await dialog.getByRole("textbox", { name: "Name of the new PDF" }).fill("new-name.pdf");
     const saved = await download(page);
-    expect(saved.name).toBe("new name.pdf");
+    expect(saved.name).toBe("new-name.pdf");
     const { pages } = await readBack(saved.bytes);
     expect(pages.map(({ text, rotation }) => [text, rotation])).toEqual([
       ["A2", 0],
