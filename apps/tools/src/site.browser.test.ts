@@ -415,6 +415,29 @@ test("a key pair is copied with its own buttons, the tabs underline their icon, 
         await page.getByRole("button", { name: words.generateKeys }).click();
         const value = (label: string) => page.getByRole("textbox", { name: label }).inputValue();
         await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((area) => area.value.startsWith("S01:")));
+        await settled(page);
+        for (const button of [copyPublic, copyPrivate]) {
+          await button.scrollIntoViewIfNeeded();
+          const at = await button.evaluate((element) => {
+            const area = element.closest(".k2-input")!.querySelector("textarea")!;
+            const icon = element.querySelector(".ti")!.getBoundingClientRect();
+            const box = element.getBoundingClientRect();
+            const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+            const line = area.getBoundingClientRect().top + Number.parseFloat(getComputedStyle(area).lineHeight) / 2;
+            return {
+              off: icon.top + icon.height / 2 - line,
+              // where a finger still reaches the button: 22 px from its middle, measured 1 px inside
+              reaches: [
+                [0, -21],
+                [0, 21],
+                [-21, 0],
+                [21, 0],
+              ].every(([dx, dy]) => element.contains(document.elementFromPoint(x + dx!, y + dy!))),
+            };
+          });
+          expect(Math.abs(at.off)).toBeLessThanOrEqual(0.5);
+          if (width === 390) expect(at.reaches).toBe(true);
+        }
         for (const [button, label] of [
           [copyPublic, words.publicKeyLabel],
           [copyPrivate, words.privateKeyLabel],
