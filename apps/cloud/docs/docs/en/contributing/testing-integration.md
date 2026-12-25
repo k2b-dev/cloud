@@ -5,7 +5,7 @@ section: Contributing
 order: 1308
 description: Run isolated integration suites with explicit test infrastructure and bounded fixtures.
 tags: [contributing, testing, ci]
-updated: 2026-12-12
+updated: 2026-12-24
 ---
 
 # Integration testing
@@ -15,7 +15,7 @@ Continue from [Testing](/en/docs/contributing/testing).
 ## Run integration tests
 
 Disposable PostgreSQL containers in CI, nightly, release smoke checks, and the local
-`compose.sync-test.yml` and `compose.scale-test.yml` fixtures keep their data on
+`compose.sync-test.yml` and `compose.scale-test.yml` fixtures in `scripts/fixtures` keep their data on
 a tmpfs capped at 4 GiB, with `fsync`, `synchronous_commit`, and
 `full_page_writes` disabled. Their data is lost when the container stops; they
 do not exercise crash durability. These settings reduce storage work during
@@ -47,11 +47,11 @@ the targets that the suite you run needs:
 | `CLOUD_TEST_S3_REGION` | `garage` |
 
 The object-store suite uses a disposable Garage 2.3 instance. Start only that
-fixture with `docker compose -f compose.test-s3.yml up -d --wait`; its Compose
+fixture with `docker compose -f scripts/fixtures/compose.test-s3.yml up -d --wait`; its Compose
 file declares the test-only key, secret, bucket, and loopback port. Export those
 values as the five `CLOUD_TEST_S3_*` entries above, then run
 `bun run test --integration --filter object-store`. Stop it with
-`docker compose -f compose.test-s3.yml down --volumes`. CI and nightly do this
+`docker compose -f scripts/fixtures/compose.test-s3.yml down --volumes`. CI and nightly do this
 automatically. Missing S3 configuration skips the suite; an endpoint with
 missing credentials, region, a bucket without the `-test` suffix, or unusable
 storage fails. The suite also needs the database and Valkey test targets. It
@@ -500,6 +500,25 @@ statements too. A fix lowers the number in the same pull request. Current budget
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
 (2 per signed-in request) and
 `apps/cloud/services/notebooks/src/ws-edit-budget.integration.test.ts` (8 per edit, target 0).
+
+### Transactions and the connection pool
+
+A transaction holds one connection. A query inside it that uses the global
+`sql` asks the pool for a second one (DATA-03). When the pool is full, a
+background job can wait for it forever, and a request fails after its time limit.
+With free connections nobody notices.
+`bindTransactionPoolGuard()` from `scripts/fixtures/transaction-pool-guard`
+refuses such a query at once with `TRANSACTION_POOL_GUARD`, whatever the size of
+the pool. Mail binds it in its integration preload, together with
+`afterEach(expectNoSecondPoolConnection)`, which fails the test also when the
+code catches the error.
+
+Fix the code by passing `tx` to the helper. For a setting, use
+`{ cacheMissDb: tx }`. A test that holds a transaction as one person and calls
+the service as another one wraps that call in `asAnotherRequest()`.
+
+The guard sees only the paths that a test runs. It does not cover a pool that
+code creates with `createSql()`.
 
 ### Denied requests, shared rules, and upgrades
 

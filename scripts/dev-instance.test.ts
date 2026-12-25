@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { chmod, cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 import { containerPaths } from "./dev-instance";
 
 type Run = { code: number; stderr: string; projects: string[] };
@@ -69,13 +69,13 @@ test("an instance starts and removes only the stack of its own checkout", async 
 
 test("check compares everything an app's container takes from the checkout", async () => {
   const root = join(import.meta.dir, "..");
-  const copied = (await readFile(join(root, "Dockerfile.dev"), "utf8"))
+  const copied = (await readFile(join(root, "apps/cloud/Dockerfile.dev"), "utf8"))
     .split("\n")
     .filter((line) => line.startsWith("COPY "))
     .flatMap((line) => line.split(/\s+/).slice(1, -1))
     // The workspace's package.json files only serve the install, whose result bun.lock names.
     .filter((path) => !path.startsWith("--") && !path.includes("*"));
-  const { services } = Bun.YAML.parse(await readFile(join(root, "compose.dev.yml"), "utf8")) as {
+  const { services } = Bun.YAML.parse(await readFile(join(root, "apps/cloud/compose.dev.yml"), "utf8")) as {
     services: Record<string, { volumes?: string[] }>;
   };
   // Every app has its own folder there. The CLI and Speedtest run elsewhere.
@@ -83,7 +83,13 @@ test("check compares everything an app's container takes from the checkout", asy
   expect(shared).toContain("bun.lock");
   for (const [service, { volumes = [] }] of Object.entries(services)) {
     const app = service.replace(/^app-/, "");
-    const mounted = volumes.flatMap((volume) => /^\.\/([^:]+):\/app\//.exec(volume)?.[1] ?? []);
+    // Compose counts the paths from the folder of its file.
+    const mounted = volumes.flatMap((volume) => {
+      const source = /^(\.[^:]*):\/app\//.exec(volume)?.[1];
+      return source ? [posix.join("apps/cloud", source)] : [];
+    });
+    // The runner holds its code in its image. Every app has at least its own source mounted.
+    if (service !== "runner") expect(mounted).toContain(`apps/cloud/services/${app}/src`);
     const missed = [...shared, ...mounted].filter(
       (path) => !containerPaths(app).some((covered) => `${path}/`.replace("//", "/").startsWith(`${covered}/`)),
     );

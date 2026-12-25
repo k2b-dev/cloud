@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/stdlib";
 import * as Y from "yjs";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import { type DraftEditableContent, draftEditableContentInputSchema } from "../contracts";
 import { createDraftRevisionUpdate, readDraftDocument as readModel } from "../lib/draft-document";
 import { newShortId } from "../lib/short-id";
@@ -918,19 +919,23 @@ suite("Mail shared draft transaction store", () => {
       const locked = value(await lockDraftDocumentInTransaction({ db, context: owner, mailboxId, draftId: created.id }));
       // A separate connection proves this is a real Postgres row lock.
       await expect(
-        sql.begin(async (other) => {
-          await other`SET LOCAL lock_timeout = '100ms'`;
-          await other`UPDATE mail.drafts SET subject = subject WHERE id = ${created.id}::uuid`;
-        }),
+        asAnotherRequest(() =>
+          sql.begin(async (other) => {
+            await other`SET LOCAL lock_timeout = '100ms'`;
+            await other`UPDATE mail.drafts SET subject = subject WHERE id = ${created.id}::uuid`;
+          }),
+        ),
       ).rejects.toThrow();
-      waiting.late = acceptDraftDocumentUpdate({
-        context: owner,
-        mailboxId,
-        draftId: created.id,
-        generation: "1",
-        baseCursor: base.fresh.cursor,
-        update: bytes,
-      });
+      waiting.late = asAnotherRequest(() =>
+        acceptDraftDocumentUpdate({
+          context: owner,
+          mailboxId,
+          draftId: created.id,
+          generation: "1",
+          baseCursor: base.fresh.cursor,
+          update: bytes,
+        }),
+      );
       const frozen = value(await locked.freeze({ generation: "1" }));
       marker = frozen.cursor;
       expect(frozen.content).toEqual(created.content);

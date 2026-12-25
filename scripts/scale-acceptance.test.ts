@@ -228,7 +228,7 @@ describe("scale acceptance configuration", () => {
         expect(contents).not.toContain(value);
       expect(composeEnvironment("scale-test", "deadbeef").APP_SECRET).not.toBe(env.APP_SECRET);
       // Cover every interpolation variable, including optional settings of apps we do not boot.
-      const production = readFileSync(new URL("../compose.prod.yml", import.meta.url), "utf8");
+      const production = readFileSync(new URL("../apps/cloud/deploy/compose.prod.yml", import.meta.url), "utf8");
       for (const [, key] of production.matchAll(/\$\{([A-Z_]+)/g)) expect(env).toHaveProperty(key!);
     } finally {
       for (const key of Object.keys(process.env)) if (!(key in before)) delete process.env[key];

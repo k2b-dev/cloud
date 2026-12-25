@@ -1,4 +1,7 @@
 # Infrastructure services – started by `bun run dev` (stopped with `bun run dev:down --infra`)
+# It shares the project of compose.dev.yml; the dev commands name it after the checkout's folder.
+# Paths count from this file's folder.
+name: ${COMPOSE_PROJECT_NAME:?use the bun run dev commands or add -p with the folder name of this checkout}
 
 # Persistent single-node JetStream for local development. Cluster failure tests
 # belong to the dedicated Sync test cluster, not the everyday app stack.
@@ -20,7 +23,7 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.9.19.9
     restart: unless-stopped
-    env_file: ./.local/clickhouse/credentials.env
+    env_file: ../../.local/clickhouse/credentials.env
     volumes:
       - pulse_clickhouse_data:/var/lib/clickhouse
     ports:
@@ -36,7 +39,7 @@ services:
   rsql:
     image: ghcr.io/k2b-dev/rsql:1.4.0
     restart: unless-stopped
-    env_file: ./.local/rsql/credentials.env
+    env_file: ../../.local/rsql/credentials.env
     environment:
       # Match Grids' RSQL_STATEMENT_MS so successful operations can return their response.
       RSQL_WRITE_TIMEOUT_MS: 30000
@@ -143,7 +146,7 @@ services:
     security_opt: [no-new-privileges:true]
     # Filegate reads its configuration only on start, and Compose does not hash config file contents.
     # This digest of the generated configuration makes `up` recreate Filegate after it changes.
-    env_file: ./.local/filegate/conf.env
+    env_file: ../../.local/filegate/conf.env
     configs:
       - source: filegate_config
         target: /etc/filegate/conf.yaml
@@ -189,10 +192,10 @@ services:
 configs:
   # Prepared by `bun run dev` from `scripts/dev-filegate.ts`; allows the configured APP_URL as a browser origin.
   filegate_config:
-    file: ./.local/filegate/conf.yaml
+    file: ../../.local/filegate/conf.yaml
   # Prepared by `bun run dev`; defines the DEV, TEST, and $SYS accounts with public keys only.
   nats_system_config:
-    file: ./.local/nats/system.conf
+    file: ../../.local/nats/system.conf
   nats_config:
     content: |
       include system.conf
@@ -206,7 +209,7 @@ configs:
 
 secrets:
   filegate_token:
-    file: ./.local/filegate/token
+    file: ../../.local/filegate/token
 
 volumes:
   pulse_clickhouse_data:

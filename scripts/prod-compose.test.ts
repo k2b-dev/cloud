@@ -2,12 +2,12 @@ import { describe, expect, test } from "bun:test";
 import { env } from "../packages/cloud/src/config/env";
 import { appIds } from "./workspace";
 
-const compose = await Bun.file(new URL("../compose.prod.yml", import.meta.url)).text();
+const compose = await Bun.file(new URL("../apps/cloud/deploy/compose.prod.yml", import.meta.url)).text();
 
 describe("production Compose release set", () => {
   test("isolates the OAuth broker secret to Core during the key-mode rollout in both stacks", async () => {
-    for (const file of ["compose.dev.yml", "compose.prod.yml"]) {
-      const source = await Bun.file(new URL(`../${file}`, import.meta.url)).text();
+    for (const file of ["compose.dev.yml", "deploy/compose.prod.yml"]) {
+      const source = await Bun.file(new URL(`../apps/cloud/${file}`, import.meta.url)).text();
       const receivers: string[] = [];
       let service = "";
       for (const line of source.split(/\r?\n/)) {
@@ -25,6 +25,16 @@ describe("production Compose release set", () => {
       expect(source).not.toContain("CLOUD_MAIL_APP_CREDENTIAL");
       expect(source).not.toMatch(/CLOUD_[A-Z]+_APP_CREDENTIAL/);
     }
+  });
+  test("finds every file in its own folder, which an operator can copy as a whole", async () => {
+    const paths = [...compose.matchAll(/(?:file: |seccomp=|- )(\.{1,2}\/[^\s":]+)/g)].map((match) => match[1]!);
+    expect(new Set(paths.filter((path) => !path.startsWith("./secrets/")))).toEqual(new Set(["./seccomp.json"]));
+    expect(await Bun.file(new URL("../apps/cloud/deploy/seccomp.json", import.meta.url)).exists()).toBeTrue();
+  });
+  test("leaves the project name to the folder: a fixed one would give copied files a second, empty stack", async () => {
+    expect(compose).not.toMatch(/^name:/m);
+    const example = await Bun.file(new URL("../apps/cloud/deploy/.env.prod.example", import.meta.url)).text();
+    expect(example).toMatch(/docker compose ls.*\n(?:#.*\n)*COMPOSE_PROJECT_NAME=cloud$/m);
   });
   test("preserves the gateway host admission and private ingress listener", () => {
     const gateway = compose.split("  gateway:\n")[1]?.split("  app-gateway-ops:")[0];
