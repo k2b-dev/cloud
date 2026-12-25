@@ -5,7 +5,7 @@ export const hashMessages = i18n.define({
   messages: {
     en: {
       failed: "Could not calculate the checksums.",
-      inputDescription: "The text will be hashed in real-time as you type",
+      inputDescription: "The checksums are updated as you type.",
       inputPlaceholder: "Text to hash...",
       notCryptographic: "Not cryptographic",
       unavailable:
@@ -13,7 +13,7 @@ export const hashMessages = i18n.define({
     },
     de: {
       failed: "Die Prüfsummen konnten nicht berechnet werden.",
-      inputDescription: "Der Hash wird während der Eingabe aktualisiert",
+      inputDescription: "Die Prüfsummen werden während der Eingabe aktualisiert.",
       inputPlaceholder: "Text zum Hashen...",
       notCryptographic: "Nicht kryptografisch",
       unavailable:

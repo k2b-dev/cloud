@@ -9,8 +9,9 @@ import { staticFile } from "../scripts/static-files";
 import "./test-ssr";
 import { categories } from "./frame/categories";
 import { findTools } from "./frame/find-tools";
-import { siteMessages } from "./frame/messages";
+import { siteMessages, toolMessages } from "./frame/messages";
 import { type Locale, locales, pageHref, siteFor } from "./site";
+import { encryptionMessages } from "./tools/encryption/messages";
 
 const { tools } = await import("./tools");
 
@@ -288,6 +289,155 @@ test("a color goes from one field into the others, and an unreadable one says so
       .getByText(/^(?:Copied|Not copied)$/)
       .first()
       .waitFor();
+  });
+}, 60_000);
+
+test("what the copy buttons of the color page give is one color the browser reads", async () => {
+  await visit({ permissions: ["clipboard-read", "clipboard-write"] }, async (page) => {
+    await open(page, "/en/color/");
+    const field = (name: string) => page.getByLabel(name);
+    const copyButton = (name: string) => page.locator(".k2-field", { has: field(name) }).getByRole("button", { name: "Copy" });
+    /** Copies a field and lets the browser read what came as a color. */
+    const copied = async (name: string) => {
+      await copyButton(name).click();
+      const text = await page.evaluate(() => navigator.clipboard.readText());
+      const rgb = await page.evaluate((color) => {
+        if (!CSS.supports("color", color)) return null;
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = color;
+        const read = getComputedStyle(probe)
+          .color.match(/\d+(?:\.\d+)?/g)!
+          .map(Number);
+        probe.remove();
+        return read;
+      }, text);
+      return { text, rgb };
+    };
+    const hex = async () => (await field("HEX").inputValue()).match(/[0-9a-f]{2}/gi)!.map((pair) => Number.parseInt(pair, 16));
+    for (const [name, typed, text] of [
+      ["RGB", "rgb(12, 30, 40)", "rgb(12, 30, 40)"],
+      ["RGB", "12.5, 30, 40", "rgb(13, 30, 40)"],
+      ["RGB", "rgb(100% 0% 0% / 50%)", "rgb(255, 0, 0)"],
+      ["HSL", "hsl(217, 91%, 60%)", "hsl(217, 91%, 60%)"],
+      ["HSL", "217.2deg 91.2% 59.8%", "hsl(217.2, 91.2%, 59.8%)"],
+      ["HSL", "217.2, 91%, 60%", "hsl(217.2, 91%, 60%)"],
+    ] as const) {
+      await field(name).fill("");
+      await field(name).pressSequentially(typed);
+      expect(await field(name).inputValue(), typed).toBe(typed);
+      expect(await field(name).getAttribute("aria-invalid"), typed).toBeNull();
+      const made = await copied(name);
+      expect(made.text, typed).toBe(text);
+      // browsers round a color's channels their own way
+      for (const [channel, value] of (await hex()).entries()) expect(Math.abs(made.rgb![channel]! - value), typed).toBeLessThanOrEqual(1);
+    }
+    for (const [name, typed] of [
+      ["RGB", "255.6, 0, 0"],
+      ["HSL", "100, 100.1%, 50%"],
+    ] as const) {
+      await field(name).fill(typed);
+      expect(await field(name).getAttribute("aria-invalid"), typed).toBe("true");
+      expect(await copyButton(name).isDisabled(), typed).toBe(true);
+    }
+    await field("HEX").fill("#12");
+    expect(await copyButton("HEX").isDisabled()).toBe(true);
+    await field("HEX").fill("3b82f6");
+    expect((await copied("HEX")).text).toBe("#3b82f6");
+  });
+}, 60_000);
+
+test("between the strength of a password and its chips stands the room between two chips", async () => {
+  for (const width of [390, 1440])
+    await visit({ viewport: { width, height: 900 }, hasTouch: width === 390 }, async (page) => {
+      await open(page, "/de/password/");
+      const measured = await page.evaluate(() => {
+        const line = document.querySelector(".k2-progress")!.parentElement!.getBoundingClientRect();
+        const [first, second] = [...document.querySelectorAll(".k2-chip")].map((chip) => chip.getBoundingClientRect());
+        return { above: first!.top - line.bottom, between: second!.left - first!.right };
+      });
+      expect(measured.between, `${width}`).toBeGreaterThan(0);
+      expect(Math.abs(measured.above - measured.between), `${width}`).toBeLessThanOrEqual(0.5);
+    });
+}, 60_000);
+
+test("a key pair is copied with its own buttons, the tabs underline their icon, and no word promises more", async () => {
+  for (const width of [390, 1440])
+    for (const locale of locales)
+      await visit(
+        { viewport: { width, height: 900 }, hasTouch: width === 390, permissions: ["clipboard-read", "clipboard-write"] },
+        async (page) => {
+          await open(page, `/${locale}/encryption/`);
+          const words = encryptionMessages.resolve([locale]).t;
+          await page.getByRole("button", { name: words.tabAsymmetric }).click();
+          // the underline is as wide as its tab, so the tab has to start where its icon starts
+          const icons = await page.locator(".k2-tabs > .k2-tab").evaluateAll((tabs) =>
+            tabs.map((tab) => {
+              const icon = tab.querySelector(".ti")!;
+              const box = icon.getBoundingClientRect();
+              return {
+                offset: box.left - tab.getBoundingClientRect().left,
+                width: box.width,
+                glyph: getComputedStyle(icon, "::before").content,
+              };
+            }),
+          );
+          expect(icons).toHaveLength(2);
+          for (const icon of icons) {
+            expect(icon.glyph).not.toBe("none");
+            expect(icon.width).toBeGreaterThan(0);
+            expect(Math.abs(icon.offset)).toBeLessThanOrEqual(0.5);
+          }
+          const copyPublic = page.getByRole("button", { name: words.copyPublicKey });
+          const copyPrivate = page.getByRole("button", { name: words.copyPrivateKey });
+          expect(await copyPrivate.isDisabled()).toBe(true);
+          expect(await page.getByText(words.pressForResult).count()).toBe(1);
+          expect(await page.locator('[data-k2-part="Pane"]').innerText()).not.toMatch(/\bsign|signatur|signier/i);
+          await page.getByRole("button", { name: words.generateKeys }).click();
+          const value = (label: string) => page.getByRole("textbox", { name: label }).inputValue();
+          await page.waitForFunction(() => [...document.querySelectorAll("textarea")].some((area) => area.value.startsWith("S01:")));
+          for (const [button, label] of [
+            [copyPublic, words.publicKeyLabel],
+            [copyPrivate, words.privateKeyLabel],
+          ] as const) {
+            await button.click();
+            expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(await value(label));
+            await page
+              .getByText(toolMessages.resolve([locale]).t.copied)
+              .last()
+              .waitFor();
+          }
+          const secret = await value(words.privateKeyLabel);
+          const shown = await page.evaluate(() =>
+            [...document.querySelectorAll("*")].flatMap((element) => [...element.attributes].map((attribute) => attribute.value)).join(" "),
+          );
+          expect(shown.includes(secret) || page.url().includes(secret)).toBe(false);
+          // the copied keys open what they closed
+          await page.getByRole("textbox", { name: words.payloadLabel }).fill("made up message");
+          await page.getByRole("button", { name: words.encrypt, exact: true }).click();
+          const result = page.locator('[data-k2-part="Facts"] .k2-fact-value');
+          await result.waitFor();
+          await page.getByRole("textbox", { name: words.payloadLabel }).fill((await result.innerText()).trim());
+          await page.getByRole("button", { name: words.decrypt, exact: true }).click();
+          await page.getByText("made up message").last().waitFor();
+        },
+      );
+}, 120_000);
+
+test("an email link keeps @ and commas plain and opens as Markdown and as HTML", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/en/mailto/");
+    await page.locator('input[type="email"]').first().fill('"Berg, Anna" <a@example.com>, 100%+x@example.com');
+    const values = page.locator('[data-k2-part="Facts"] .k2-fact-value');
+    await values.first().waitFor();
+    const [href, markdown, html] = (await values.allInnerTexts()) as [string, string, string];
+    expect(href).toBe("mailto:a@example.com,100%25%2Bx@example.com");
+    for (const form of [Bun.markdown.html(markdown), html]) {
+      const link = await page.evaluate((source) => {
+        const anchor = new DOMParser().parseFromString(source, "text/html").querySelector("a")!;
+        return { href: anchor.getAttribute("href"), words: anchor.textContent };
+      }, form);
+      expect(link).toEqual({ href, words: "Email a@example.com, 100%+x@example.com" });
+    }
   });
 }, 60_000);
 

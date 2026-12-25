@@ -98,7 +98,23 @@ export default function ColorConverter(props: { site: Site }) {
     const result = contrast(luminance(rgb), ground);
     return t().ratio({ ratio: number(shownRatio(result.ratio)), grade: result.grade });
   };
-  const copyButton = (value: () => string) => <Button variant="ghost" icon="copy" label={w().copy} onClick={() => void copy(value())} />;
+  // What is copied is written from the color the field was read as, never from its text, so it is always one CSS color.
+  // A field that holds no color has nothing to copy.
+  const copyButton = (value: () => string | undefined) => (
+    <Button variant="ghost" icon="copy" label={w().copy} disabled={!value()} onClick={() => void copy(value()!)} />
+  );
+  const hexCopy = () => {
+    const c = hexToRgb(hex());
+    return c ? rgbToHex(...c) : undefined;
+  };
+  const rgbCopy = () => {
+    const c = parseRgb(rgb());
+    return c ? `rgb(${c.join(", ")})` : undefined;
+  };
+  const hslCopy = () => {
+    const c = parseHsl(hsl());
+    return c ? `hsl(${c[0]}, ${c[1]}%, ${c[2]}%)` : undefined;
+  };
   return (
     <ToolScreen site={props.site}>
       <ToolPane
@@ -149,7 +165,7 @@ export default function ColorConverter(props: { site: Site }) {
               <Input
                 placeholder="#000000"
                 value={hex()}
-                end={copyButton(hex)}
+                end={copyButton(hexCopy)}
                 onInput={(value) => {
                   setHex(value);
                   syncFrom("hex");
@@ -160,7 +176,7 @@ export default function ColorConverter(props: { site: Site }) {
               <Input
                 placeholder="255, 255, 255"
                 value={rgb()}
-                end={copyButton(() => `rgb(${rgb()})`)}
+                end={copyButton(rgbCopy)}
                 onInput={(value) => {
                   setRgb(value);
                   syncFrom("rgb");
@@ -171,7 +187,7 @@ export default function ColorConverter(props: { site: Site }) {
               <Input
                 placeholder="360, 100%, 100%"
                 value={hsl()}
-                end={copyButton(() => `hsl(${hsl()})`)}
+                end={copyButton(hslCopy)}
                 onInput={(value) => {
                   setHsl(value);
                   syncFrom("hsl");

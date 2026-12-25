@@ -4,6 +4,7 @@ import { createSignal, onMount, Show } from "solid-js";
 import { forgetOnLeave } from "../../frame/forget-on-leave";
 import { toolMessages } from "../../frame/messages";
 import ToolScreen, { ToolPane } from "../../frame/ToolScreen";
+import { useToolCopy } from "../../frame/tool-copy";
 import type { Site } from "../../site";
 import { decryptText, decryptWith, encryptFor, encryptText, fastKeyFits, type Problem, type Result } from "./cipher";
 import { encryptionMessages } from "./messages";
@@ -15,6 +16,7 @@ export default function EncryptionTool(props: { site: Site }) {
   const locale = useLocale();
   const t = () => encryptionMessages.resolve([locale()]).t;
   const w = () => toolMessages.resolve([locale()]).t;
+  const copy = useToolCopy();
   const [tab, setTab] = createSignal<Tab>("symmetric");
   const [symPayload, setSymPayload] = createSignal("");
   const [symKey, setSymKey] = createSignal("");
@@ -80,6 +82,10 @@ export default function EncryptionTool(props: { site: Site }) {
   });
   const blocked = () => !!running() || !available();
   const symReady = () => !!symPayload() && !!symKey() && !blocked();
+  // the name says which key, never what it holds
+  const copyKey = (label: () => string, key: () => string) => (
+    <Button variant="ghost" icon="copy" label={label()} disabled={!key()} onClick={() => void copy(key())} />
+  );
   return (
     <ToolScreen site={props.site}>
       <ToolPane
@@ -91,7 +97,7 @@ export default function EncryptionTool(props: { site: Site }) {
             label={w().kind}
             items={[
               { label: t().tabSymmetric, icon: "key", current: tab() === "symmetric", onClick: () => switchTo("symmetric") },
-              { label: t().tabAsymmetric, icon: "keys", current: tab() === "asymmetric", onClick: () => switchTo("asymmetric") },
+              { label: t().tabAsymmetric, icon: "lock-share", current: tab() === "asymmetric", onClick: () => switchTo("asymmetric") },
             ]}
           />
         }
@@ -163,7 +169,7 @@ export default function EncryptionTool(props: { site: Site }) {
               </Section>
             </Show>
             <Show when={tab() === "asymmetric"}>
-              <Section icon="keys" title={t().keyPair} measure>
+              <Section icon="lock-share" title={t().keyPair} measure>
                 <Field
                   hint={`${t().exampleLabel} ${t().exampleAlice} ${t().exampleKeyPair} ${t().exampleEncrypt} ${t().exampleDecrypt} ${t().exampleNobody}`}
                 >
@@ -197,6 +203,7 @@ export default function EncryptionTool(props: { site: Site }) {
                     autocapitalize="off"
                     placeholder={t().publicKeyPlaceholder}
                     value={asymPubKey()}
+                    end={copyKey(() => t().copyPublicKey, asymPubKey)}
                     onInput={change(setAsymPubKey)}
                   />
                 </Field>
@@ -208,6 +215,7 @@ export default function EncryptionTool(props: { site: Site }) {
                     autocapitalize="off"
                     placeholder={t().privateKeyPlaceholder}
                     value={asymPrivKey()}
+                    end={copyKey(() => t().copyPrivateKey, asymPrivKey)}
                     onInput={change(setAsymPrivKey)}
                   />
                 </Field>
@@ -251,7 +259,7 @@ export default function EncryptionTool(props: { site: Site }) {
         result={
           <>
             <Show when={failed()}>{(deed) => <Notice tone="bad">{deed() === "keys" ? t().errKeyGenFailed : t().errFailed}</Notice>}</Show>
-            <Section icon="file-code" title={t().output} summary={output() ? undefined : w().nothingYet} measure>
+            <Section icon="file-code" title={t().output} summary={output() ? undefined : t().pressForResult} measure>
               <Show when={output()}>
                 {(made) => (
                   <Facts

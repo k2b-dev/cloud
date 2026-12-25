@@ -52,21 +52,43 @@ export const hslToRgb = (h: number, s: number, l: number): [number, number, numb
   return [Math.round(hue2rgb(p, q, h + 1 / 3) * 255), Math.round(hue2rgb(p, q, h) * 255), Math.round(hue2rgb(p, q, h - 1 / 3) * 255)];
 };
 
-/** Three numbers in a text such as `rgb(1, 2, 3)`; never a part of a longer or a negative number. */
-export const parseRgb = (s: string): [number, number, number] | null => {
-  const m = s.match(/(?<![\d-])(\d{1,3})\s*[,\s]\s*(\d{1,3})\s*[,\s]\s*(\d{1,3})(?!\d)/);
-  if (!m) return null;
-  const [r, g, b] = [parseInt(m[1]!), parseInt(m[2]!), parseInt(m[3]!)];
-  if (r > 255 || g > 255 || b > 255) return null;
-  return [r, g, b];
+/**
+ * The three values of an RGB or HSL field. The whole field has to be one color, as CSS writes it (`rgb(12, 30, 40)`,
+ * `hsl(217deg 91% 60%)`) or the three values alone; a number is never looked for inside other text. Commas or spaces
+ * stand between the values, and a `;` may close the line. The transparency of `rgb()` and `hsl()` is left out, as the
+ * color field leaves it out.
+ */
+const values = (text: string, name: "rgb" | "hsl") => {
+  const color = text.trim().replace(/\s*;$/, "");
+  const call = color.match(new RegExp(`^${name}a?\\(([^()]*)\\)$`, "i"))?.[1];
+  let body = (call ?? color).trim();
+  if (call !== undefined) {
+    // `… / 50%`, or a fourth value after three commas
+    const alpha = body.match(/\s*\/\s*(?:\d+(?:\.\d+)?|\.\d+)%?$/) ?? body.match(/(?<=^(?:[^,]*,){2}[^,]*),\s*(?:\d+(?:\.\d+)?|\.\d+)%?$/);
+    if (alpha) body = body.slice(0, alpha.index);
+  }
+  const parts = body.split(/\s*,\s*|\s+/).map((part) => part.match(/^(\+?(?:\d+(?:\.\d+)?|\.\d+))(%|deg)?$/i));
+  if (parts.length !== 3) return null;
+  const [first, second, third] = parts.map((part) => part && { value: Number(part[1]), unit: (part[2] ?? "").toLowerCase() });
+  return first && second && third ? ([first, second, third] as const) : null;
 };
 
-export const parseHsl = (s: string): [number, number, number] | null => {
-  const m = s.match(/(?<![\d-])(\d{1,3})\s*[,\s]\s*(\d{1,3})%?\s*[,\s]\s*(\d{1,3})(?!\d)%?/);
-  if (!m) return null;
-  const [h, sat, l] = [parseInt(m[1]!), parseInt(m[2]!), parseInt(m[3]!)];
-  if (h > 360 || sat > 100 || l > 100) return null;
-  return [h, sat, l];
+/** Red, green and blue from 0 to 255, or in percent; decimals are rounded. Nothing for a value outside that range. */
+export const parseRgb = (text: string): [number, number, number] | null => {
+  const read = values(text, "rgb");
+  if (!read?.every(({ value, unit }) => (unit === "" && value <= 255) || (unit === "%" && value <= 100))) return null;
+  const [r, g, b] = read.map(({ value, unit }) => Math.round(unit === "%" ? (value * 255) / 100 : value));
+  return [r!, g!, b!];
+};
+
+/** Hue from 0 to 360, saturation and lightness from 0 to 100, decimals kept. Nothing for a value outside that range. */
+export const parseHsl = (text: string): [number, number, number] | null => {
+  const read = values(text, "hsl");
+  if (!read) return null;
+  const [h, s, l] = read;
+  const percent = ({ value, unit }: typeof s) => (unit === "" || unit === "%") && value <= 100;
+  if (!(h.unit === "" || h.unit === "deg") || h.value > 360 || !percent(s) || !percent(l)) return null;
+  return [h.value, s.value, l.value];
 };
 
 /** Relative luminance (WCAG 2.x) of an sRGB colour. */
