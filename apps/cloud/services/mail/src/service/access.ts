@@ -17,6 +17,7 @@ import {
   defineFactLoader,
   defineRule,
   deleteAccess,
+  ensureManagerRemains,
   getEffectivePermissions,
   hasPermission,
   listUsersWithAccess,
@@ -759,10 +760,45 @@ const grantMailboxAccessWithAuthority = async (params: {
   );
 };
 
-const lockAccessEntries = async (mailboxId: string, db: SqlClient): Promise<DbAccess[]> =>
-  db<DbAccess[]>`
+/**
+ * Whether someone can act through the grant `a` today: a person who is neither locked nor expired, an active service
+ * account, or a group with such a member, also through nested groups. Membership is followed as access resolution does.
+ */
+const grantHasActiveAccount = () => sql`(
+  a.authenticated_only
+  OR EXISTS (
+    SELECT 1 FROM auth.users person
+    WHERE person.id = a.user_id AND person.status = 'active'
+      AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
+  )
+  OR EXISTS (SELECT 1 FROM auth.service_accounts machine WHERE machine.id = a.service_account_id AND machine.status = 'active')
+  OR EXISTS (
+    WITH RECURSIVE granted_groups AS (
+      SELECT g.id, g.provider FROM auth.groups g WHERE g.id = a.group_id
+      UNION
+      SELECT child.id, child.provider
+      FROM granted_groups parent
+      JOIN auth.group_groups_v2 gg ON gg.parent_group_id = parent.id
+      JOIN auth.groups child ON child.id = gg.child_group_id AND child.provider = parent.provider
+    )
+    SELECT 1 FROM granted_groups
+    JOIN auth.user_groups_v2 membership ON membership.group_id = granted_groups.id
+    JOIN auth.users person ON person.id = membership.user_id
+    WHERE person.status = 'active' AND (person.account_expires IS NULL OR person.account_expires > statement_timestamp())
+    UNION ALL
+    SELECT 1 FROM granted_groups
+    JOIN auth.service_account_groups membership ON membership.group_id = granted_groups.id
+    JOIN auth.service_accounts machine ON machine.id = membership.service_account_id
+    WHERE granted_groups.provider = 'local' AND machine.status = 'active' AND machine.kind IN ('standalone', 'agent')
+  )
+)`;
+
+type DbLockedAccess = DbAccess & { has_active_account: boolean };
+
+const lockAccessEntries = async (mailboxId: string, db: SqlClient): Promise<DbLockedAccess[]> =>
+  db<DbLockedAccess[]>`
     SELECT a.id, a.user_id, a.group_id, a.service_account_id, a.authenticated_only, a.permission, a.created_at, grants.scope,
-      account.kind AS service_account_kind
+      account.kind AS service_account_kind, ${grantHasActiveAccount()} AS has_active_account
     FROM (${accessRows(mailboxId)}) grants
     JOIN auth.access a ON a.id = grants.access_id
     LEFT JOIN auth.service_accounts account ON account.id = a.service_account_id
@@ -770,20 +806,18 @@ const lockAccessEntries = async (mailboxId: string, db: SqlClient): Promise<DbAc
     FOR UPDATE OF a
   `;
 
-/** Only a mailbox-wide `admin` manages the mailbox; an assigned-only grant never does. */
-const ensureAdminRemains = (
-  entries: DbAccess[],
-  accessId: string,
-  next: { permission: PermissionLevel; scope: MailboxAccessScope } | null,
-): Result<void> => {
-  const current = entries.find((entry) => entry.id === accessId);
-  if (!current) return fail(err.notFound("Mailbox access"));
-  const manages = (entry: { permission: PermissionLevel; scope: MailboxAccessScope; service_account_kind?: ServiceAccountKind | null }) =>
-    entry.permission === "admin" && entry.scope === "mailbox" && entry.service_account_kind !== "code";
-  if (!manages(current) || (next && manages({ ...current, ...next }))) return ok();
-  if (entries.some((entry) => entry.id !== accessId && manages(entry))) return ok();
-  return fail(err.badInput("A mailbox must keep at least one administrator"));
-};
+/**
+ * The grants that can manage the mailbox today, for the shared last-manager guard: mailbox-wide only, because an
+ * assigned-only grant never manages, and only with an active account behind them.
+ */
+const managerCandidates = (entries: DbLockedAccess[]) =>
+  entries
+    .filter((entry) => entry.scope === "mailbox" && entry.has_active_account)
+    .map((entry) => ({
+      principal: principalFromRow(entry),
+      permission: entry.permission,
+      serviceAccountKind: entry.service_account_kind,
+    }));
 
 const updateMailboxAccessWithAuthority = async (params: {
   context: MailRequestContext;
@@ -806,7 +840,8 @@ const updateMailboxAccessWithAuthority = async (params: {
         if (!current) unwrap(fail(err.notFound("Mailbox access")));
         const scope = params.scope ?? current!.scope;
         unwrap(assertGrantShape(principalFromRow(current!), params.permission, scope));
-        unwrap(ensureAdminRemains(entries, params.accessId, { permission: params.permission, scope }));
+        const after = entries.map((entry) => (entry === current ? { ...entry, permission: params.permission, scope } : entry));
+        unwrap(ensureManagerRemains({ before: managerCandidates(entries), after: managerCandidates(after) }));
         unwrap(await updateAccess({ id: params.accessId, permission: params.permission }, tx));
         if (scope !== current!.scope) {
           await deleteGrantLinks(tx, params.mailboxId, params.accessId);
@@ -880,7 +915,9 @@ const revokeMailboxAccessWithAuthority = async (params: {
         if (!(await lockMailbox(params.mailboxId, tx))) unwrap(fail(err.notFound("Mailbox")));
         unwrap(await authorizeAccessManagement(params.context, params.mailboxId, params.authority, tx));
         const entries = await lockAccessEntries(params.mailboxId, tx);
-        unwrap(ensureAdminRemains(entries, params.accessId, null));
+        if (!entries.some((entry) => entry.id === params.accessId)) unwrap(fail(err.notFound("Mailbox access")));
+        const after = entries.filter((entry) => entry.id !== params.accessId);
+        unwrap(ensureManagerRemains({ before: managerCandidates(entries), after: managerCandidates(after) }));
         await deleteGrantLinks(tx, params.mailboxId, params.accessId);
         unwrap(await deleteAccess({ id: params.accessId }, tx));
         await pruneMailboxViews(params.mailboxId, tx);
