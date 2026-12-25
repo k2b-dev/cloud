@@ -4,6 +4,7 @@ import { Pane, Workspace } from "@k2b/ui/v2";
 import type { SpaceColumn, SpaceDetail, SpaceTag, SpaceWormhole } from "@/contracts";
 import ItemDetailPane from "../src/frontend/[id]/_components/detail/ItemDetailPane";
 import type { useItemDetailRoute } from "../src/frontend/[id]/_components/detail/item-detail-route";
+import { ItemDrafts } from "../src/frontend/[id]/_components/detail/item-drafts";
 import type { SpaceItemDetail } from "../src/frontend/[id]/_components/workspace/workspace-types";
 
 /**
@@ -23,7 +24,8 @@ export function DetailPaneFixture(props: {
 }) {
   const base = "/app/spaces/Space1?view=list";
   const route: ReturnType<typeof useItemDetailRoute> = {
-    commentDrafts: new Map(),
+    drafts: new ItemDrafts(props.currentUserId, props.detail().item.spaceId),
+    restoredDraft: () => undefined,
     detail: () => props.detail(),
     open: () => true,
     error: () => null,

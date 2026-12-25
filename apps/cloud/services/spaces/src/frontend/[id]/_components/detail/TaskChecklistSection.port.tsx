@@ -1,17 +1,23 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { mutation as mutations, optimistic } from "@k2b/stdlib/solid";
 import { Button, Input, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { SpaceTaskChecklistEntry } from "@/contracts";
 import { createRetryToasts } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
+import type { ItemDrafts } from "./item-drafts";
 import Tick from "./Tick.port";
+import { createTypedChange } from "./typed-change";
+import { type SubtaskWords, useSubtaskWords } from "./use-subtask-words";
 
 type Props = {
   spaceId: string;
   itemId: string;
+  /** The item's name, for new words that fail after the item was closed. */
+  itemTitle: string;
+  drafts: ItemDrafts;
   entries: SpaceTaskChecklistEntry[];
   canWrite: boolean;
   /** The row for a new subtask is open; the button that opens it stands with the other ways to add something. */
@@ -39,16 +45,41 @@ export default function TaskChecklistSection(props: Props) {
     key: (shown) => shown.id,
     onError: (error, failure) => retryToast(error.message, () => void failure.retry()),
   });
-  const update = (id: string, change: { label?: string; completed?: boolean }) => {
+  const onChanged = props.onChanged;
+  const tick = (id: string, completed: boolean) => {
     const target = { id: props.spaceId, itemId: props.itemId, entryId: id };
-    updates.change(id, change, async () => {
-      const response = await apiClient[":id"].items[":itemId"].checklist[":entryId"].$patch({ param: target, json: change });
+    updates.change(id, { completed }, async () => {
+      const response = await apiClient[":id"].items[":itemId"].checklist[":entryId"].$patch({ param: target, json: { completed } });
       if (!response.ok) throw new Error(await readResponseError(response, t.checklistUpdateFailed));
       const saved = await response.json();
-      props.onChanged();
-      return change.label === undefined ? { completed: saved.completed } : { label: saved.label };
+      onChanged();
+      return { completed: saved.completed };
     });
   };
+  const subtasks = useSubtaskWords(props.drafts);
+  let closed = false;
+  onCleanup(() => {
+    closed = true;
+  });
+  const typed = createTypedChange<SubtaskWords>((words, leaving) => {
+    const current = entry(words.entryId)?.label ?? words.base;
+    forget(words.entryId);
+    const next = { ...words, text: words.text.trim() };
+    // Empty words are no subtask, so the saved ones come back.
+    if (!next.text || next.text === current) return;
+    // The page may be gone before a tick on its way is answered, so these words do not queue behind it.
+    if (leaving === "gone") return void subtasks.sendOrTell(next);
+    updates.change(next.entryId, { label: next.text }, async () => {
+      try {
+        const saved = await subtasks.send(next);
+        onChanged();
+        return { label: saved.label };
+      } catch (error) {
+        if (!closed || !(error instanceof Error)) throw error;
+        subtasks.tell(next, error.message);
+      }
+    });
+  });
 
   // Rows follow the subtask, not its data: a live update keeps the field, its focus and what is typed.
   const ids = createMemo(() => entries().map((entry) => entry.id), undefined, {
@@ -68,6 +99,7 @@ export default function TaskChecklistSection(props: Props) {
     const snapshot = { itemId: props.itemId, entries: props.entries };
     setEntries([...snapshot.entries]);
     if (snapshot.itemId !== currentItemId) {
+      typed.settle();
       currentItemId = snapshot.itemId;
       setDraft({});
       setNewLabel("");
@@ -109,12 +141,6 @@ export default function TaskChecklistSection(props: Props) {
   });
 
   const forget = (id: string) => setDraft(({ [id]: _, ...rest }) => rest);
-  /** Enter or leaving the field saves; empty words are no subtask, so the saved ones come back. */
-  const commitLabel = (id: string) => {
-    const label = draft()[id]?.trim();
-    forget(id);
-    if (label && label !== entry(id)?.label) update(id, { label });
-  };
   const add = () => {
     const label = newLabel().trim();
     if (label && !createEntry.loading()) createEntry.mutate(label);
@@ -156,7 +182,7 @@ export default function TaskChecklistSection(props: Props) {
                 label={entry(id)?.label ?? ""}
                 checked={!!entry(id)?.completed}
                 disabled={!props.canWrite}
-                onChange={(completed) => update(id, { completed })}
+                onChange={(completed) => tick(id, completed)}
               />
               <Show when={props.canWrite} fallback={<span class="it-cwords">{entry(id)?.label}</span>}>
                 <span class="it-cfield">
@@ -166,8 +192,19 @@ export default function TaskChecklistSection(props: Props) {
                     rows={1}
                     label={t.checklistEntryLabel}
                     value={draft()[id] ?? entry(id)?.label ?? ""}
-                    onInput={(value) => setDraft((current) => ({ ...current, [id]: value }))}
-                    onCommit={() => commitLabel(id)}
+                    onInput={(value) => {
+                      setDraft((current) => ({ ...current, [id]: value }));
+                      typed.hold({
+                        spaceId: props.spaceId,
+                        itemId: props.itemId,
+                        itemTitle: props.itemTitle,
+                        entryId: id,
+                        text: value,
+                        base: entry(id)?.label ?? null,
+                      });
+                    }}
+                    // Enter or leaving the field saves.
+                    onCommit={typed.left}
                     onKeyDown={(event) => {
                       if (isComposingKey(event)) return;
                       if (event.key === "Enter") {
@@ -176,6 +213,7 @@ export default function TaskChecklistSection(props: Props) {
                       } else if (event.key === "Escape" && draft()[id] !== undefined) {
                         event.preventDefault();
                         event.stopPropagation();
+                        typed.drop();
                         forget(id);
                       }
                     }}

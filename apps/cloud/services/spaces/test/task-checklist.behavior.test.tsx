@@ -2,6 +2,7 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
+import { ItemDrafts } from "../src/frontend/[id]/_components/detail/item-drafts";
 
 let entries = [
   {
@@ -81,6 +82,8 @@ describe("Spaces task checklist", () => {
         createComponent(TaskChecklistSection, {
           spaceId: "Space1",
           itemId: "Item01",
+          itemTitle: "Count stock",
+          drafts: new ItemDrafts("user", "Space1"),
           entries,
           canWrite: true,
           get adding() {
@@ -169,6 +172,8 @@ describe("Spaces task checklist", () => {
         createComponent(TaskChecklistSection, {
           spaceId: "Space1",
           itemId: "Item01",
+          itemTitle: "Count stock",
+          drafts: new ItemDrafts("user", "Space1"),
           entries: [],
           canWrite: true,
           get adding() {
@@ -189,7 +194,7 @@ describe("Spaces task checklist", () => {
     dom.cleanup();
   });
 
-  test("preserves an unfinished subtask draft while live entries refresh", async () => {
+  test("preserves an unfinished subtask draft while live entries refresh, and saves it when the item closes", async () => {
     const dom = createDomTestHarness();
     dom.root.className = "k2b-ui";
     const { default: TaskChecklistSection } = await import("../src/frontend/[id]/_components/detail/TaskChecklistSection.port");
@@ -199,6 +204,8 @@ describe("Spaces task checklist", () => {
         createComponent(TaskChecklistSection, {
           spaceId: "Space1",
           itemId: "Item01",
+          itemTitle: "Count stock",
+          drafts: new ItemDrafts("user", "Space1"),
           get entries() {
             return liveEntries();
           },
@@ -223,7 +230,10 @@ describe("Spaces task checklist", () => {
     expect(words.value).toBe("Half a new name");
     expect(words.isConnected).toBe(true);
 
+    // The item closes with the new words still in the field: they are saved.
     dispose();
+    await flush();
+    expect(entries[0]?.label).toBe("Half a new name");
     dom.cleanup();
   });
 });
