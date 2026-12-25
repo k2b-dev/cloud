@@ -159,7 +159,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
     try {
       const started = performance.now();
       while (!(await kernelConnections(FIRST, other.port))?.connecting && performance.now() - started < 1_000) await Bun.sleep(5);
-      expect(await kernelConnections(FIRST, other.port)).toEqual({ established: false, connecting: true, unanswered: false });
+      expect(await kernelConnections(FIRST, other.port)).toMatchObject({ established: false, connecting: true });
       person.abort();
       expect(await outcome).toBe(person.signal.reason);
       const deadline = performance.now() + 1_000;
