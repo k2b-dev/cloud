@@ -9,6 +9,8 @@ export const summarizeCallResult = (result: unknown, locale = "en"): string | nu
   if (typeof result === "object" && !Array.isArray(result)) {
     const record = result as Record<string, unknown>;
     const error = record.error && typeof record.error === "object" ? (record.error as Record<string, unknown>) : null;
+    // An app's refusal for a caller that is not a person; Code receives no message with it, so the page words it.
+    if (error?.code === "only_for_people") return codePageMessages.resolve([locale]).t.onlyForPeople;
     if (error?.code === "code_ai_budget_reserved") return codePageMessages.resolve([locale]).t.aiBudgetReserved;
     if (error?.code === "code_ai_daily_budget_limit") return codePageMessages.resolve([locale]).t.aiDailyBudgetRefused;
     if (error?.code === "code_ai_owner_daily_budget_limit") return codePageMessages.resolve([locale]).t.aiOwnerDailyBudgetRefused;

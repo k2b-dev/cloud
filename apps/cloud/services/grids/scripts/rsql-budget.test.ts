@@ -26,7 +26,7 @@ for (const name of ["ci", "nightly"]) {
 }
 
 test("local infrastructure lets RSQL return within Grids' statement budget", () => {
-  const source = readFileSync(resolve(import.meta.dir, "../../../../../compose.yml"), "utf8");
+  const source = readFileSync(resolve(import.meta.dir, "../../../compose.yml"), "utf8");
   const config = z.object({ services: z.object({ rsql: z.object({ environment: writeBudget }) }) }).parse(Bun.YAML.parse(source));
   expect(config.services.rsql.environment.RSQL_WRITE_TIMEOUT_MS).toBeGreaterThanOrEqual(RSQL_STATEMENT_MS);
 });

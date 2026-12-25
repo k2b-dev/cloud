@@ -1,4 +1,11 @@
 # Production deployment template — single host, behind an existing Traefik.
+# This folder holds every file the stack needs. Run Compose here or in a copy of
+# the folder, with `.env` and `secrets/` next to this file.
+#
+# Compose names the stack after the folder, unless .env sets COMPOSE_PROJECT_NAME.
+# An installation that already runs keeps the name `docker compose ls` shows:
+# under another name, `up` starts a second, empty installation beside it.
+#
 # Before starting apps, enroll OAuth explicitly (repeat the grant on rotation):
 # cld --profile operator admin apps keys create oauth --grant oauth:issue --out-dir ./secrets
 #
@@ -9,7 +16,7 @@
 # infrastructure" says what each of them needs:
 # apps/cloud/docs/docs/en/operations/deployment-infrastructure.md or
 # https://cloud.k2b.dev/en/docs/operations/deployment-infrastructure
-# compose.yml is for local development only.
+# apps/cloud/compose.yml is for local development only.
 #
 # Configure via .env (see .env.prod.example). Set CLOUD_IMAGE_TAG to a release
 # tag (`vX.Y.Z`) or an immutable `sha-<commit>` tag listed in that release's
@@ -60,7 +67,7 @@ services:
     cap_drop: [ALL]
     # DAC_OVERRIDE is entrypoint-only; the supervisor retains the other four.
     cap_add: [SETUID, SETGID, KILL, CHOWN, DAC_OVERRIDE]
-    security_opt: ["no-new-privileges:true", "seccomp=./apps/cloud/services/runner/seccomp.json", "apparmor=cloud-code-runner", "systempaths=unconfined"]
+    security_opt: ["no-new-privileges:true", "seccomp=./seccomp.json", "apparmor=cloud-code-runner", "systempaths=unconfined"]
     mem_limit: 1g
     pids_limit: 256
     # Keep this above the largest Code wall-clock budget plus completion transport time.

@@ -198,6 +198,13 @@ before WebKit updates the hover. See `pointAt` in
 `apps/cloud/services/filesv2/src/frontend/UploadPanel.browser.test.ts` and the held toasts
 in `packages/ui/src/feedback/toast.ts`.
 
+To read the pixels of an `<img>` that stands in the page, make a bitmap from its
+file: `createImageBitmap(await (await fetch(image.src)).blob())`. Do not pass
+the element to `drawImage`. While WebKit decodes the picture to paint it on the
+page, `drawImage` draws nothing and reports no error, even right after
+`await image.decode()`. An `<img>` that was never added to the page is safe. See
+`pagePicture` in `packages/ui/src/v2/lightbox.browser.test.ts`.
+
 A fake server started by a test records a request when it arrives. The page
 may have changed already, as seen in WebKit on a loaded machine. Never read
 the newest recorded request after a click or key press. Note how many requests

@@ -19,7 +19,7 @@ const unreleasedAppIds = (source: string): string[] =>
   [...source.matchAll(/^  (app-[a-z0-9-]+):\n((?: {4}.*\n)*)/gm)]
     .filter((match) => /^ {4}profiles: \["unreleased"\]$/m.test(match[2]!))
     .map((match) => match[1]!.replace(/^app-/, ""));
-const unreleased = unreleasedAppIds(await Bun.file(new URL("compose.prod.yml", root)).text());
+const unreleased = unreleasedAppIds(await Bun.file(new URL("apps/cloud/deploy/compose.prod.yml", root)).text());
 
 const composeAppIds = async (file: string): Promise<string[]> => {
   const source = await Bun.file(new URL(file, root)).text();
@@ -32,8 +32,8 @@ const composeAppIds = async (file: string): Promise<string[]> => {
 describe("deployment requirements coverage", () => {
   test("documents every development service exactly once and covers production", async () => {
     expect(new Set(appIds).size).toBe(appIds.length);
-    expect([...appIds].sort()).toEqual(await composeAppIds("compose.dev.yml"));
-    for (const appId of await composeAppIds("compose.prod.yml")) expect(appIds).toContain(appId);
+    expect([...appIds].sort()).toEqual(await composeAppIds("apps/cloud/compose.dev.yml"));
+    for (const appId of await composeAppIds("apps/cloud/deploy/compose.prod.yml")) expect(appIds).toContain(appId);
   });
 
   test("every application catalog page can reach the canonical requirements", async () => {

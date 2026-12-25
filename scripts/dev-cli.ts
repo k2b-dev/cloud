@@ -5,8 +5,9 @@
  * logs, status, help):
  *
  *   COMPOSE_FILE          path to the dev compose file
+ *   composeIn(file)       `docker` arguments for one compose file in this checkout's project
  *   ensureInfra()         prepare credentials and start the infrastructure stack
- *   compose(...args)      wrap `docker compose -f … --profile extra <args>`
+ *   compose(...args)      wrap `docker compose … --profile extra <args>`
  *   composeUpAndWait(...) start services and require their healthchecks
  *   listAppServices()     all app-* services declared in the compose file
  *   listRunningDevServices() services with running containers
@@ -30,29 +31,44 @@
  *  - Colors only on TTY. When `dev:status` is piped (e.g. into a tool or
  *    captured by an agent), no ANSI escapes leak into the output.
  */
+import { basename, join } from "node:path";
 import { $ } from "bun";
 import { prepareDevAppKeys } from "./dev-app-keys";
 import { prepareDevClickhouse } from "./dev-clickhouse";
 import { prepareDevFilegate } from "./dev-filegate";
 import { prepareDevRsql } from "./dev-rsql";
 
-export const COMPOSE_FILE = "compose.dev.yml";
-export const INFRA_COMPOSE_FILE = "compose.yml";
+export const COMPOSE_FILE = "apps/cloud/compose.dev.yml";
+export const INFRA_COMPOSE_FILE = "apps/cloud/compose.yml";
 
-/** Prepare local credentials and start every infrastructure service in compose.yml. */
+/**
+ * The Compose project of a checkout: its folder name, spelled the way Compose does. Left to itself, Compose would take
+ * `cloud` from apps/cloud in every worktree, and each one would act on the containers and volumes of the running stack.
+ * `COMPOSE_PROJECT_NAME` from the shell or the checkout's `.env` wins.
+ */
+export const composeProject = (checkout: string, chosen = process.env.COMPOSE_PROJECT_NAME): string =>
+  chosen ||
+  basename(checkout)
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "")
+    .replace(/^[_-]+/, "");
+
+export const composeIn = (file: string): string[] => ["compose", "-f", file, "-p", composeProject(join(import.meta.dir, ".."))];
+
+/** Prepare local credentials and start every infrastructure service in apps/cloud/compose.yml. */
 export const ensureInfra = async (): Promise<void> => {
   await prepareDevAppKeys();
   await prepareDevClickhouse();
   await prepareDevRsql();
   await prepareDevFilegate();
   await $`bun apps/cloud/services/gateway-ops/scripts/dev-nats.ts`;
-  await $`docker compose -f ${INFRA_COMPOSE_FILE} up -d --wait --wait-timeout 60`;
+  await $`docker ${composeIn(INFRA_COMPOSE_FILE)} up -d --wait --wait-timeout 60`;
 };
 
 /** Always include `--profile extra` so all app services are visible even
  *  before they're explicitly started. The base profile alone would
  *  hide the optional apps and break validation for any extra service. */
-export const compose = (args: string[]) => $`docker compose -f ${COMPOSE_FILE} --profile extra ${args}`;
+export const compose = (args: string[]) => $`docker ${composeIn(COMPOSE_FILE)} --profile extra ${args}`;
 
 const startupFailurePattern = /\b(?:error|failed|failure|enoent|exception|panic|cannot|could not)\b/i;
 
@@ -112,14 +128,14 @@ export const listDevServices = async (): Promise<string[]> => {
  *  the core stack and `profiles: [extra]`. */
 export const listCoreDevServices = async (): Promise<string[]> => {
   if (_coreServicesCache) return _coreServicesCache;
-  const raw = await $`docker compose -f ${COMPOSE_FILE} config --services`.text();
+  const raw = await $`docker ${composeIn(COMPOSE_FILE)} config --services`.text();
   _coreServicesCache = raw.trim().split("\n").filter(Boolean).sort();
   return _coreServicesCache;
 };
 
 /** Keep only services declared by this Compose file. `compose ps` can include
- *  separately composed infrastructure as orphans when both files share the
- *  default project name. */
+ *  separately composed infrastructure as orphans because both files share
+ *  the project of the checkout. */
 export const filterDeclaredServices = (services: string[], declared: string[]): string[] => {
   const allowed = new Set(declared);
   return [...new Set(services.filter((service) => allowed.has(service)))].sort();

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { filterDeclaredServices } from "./dev-cli";
 
 const packageJson = await Bun.file(new URL("../package.json", import.meta.url)).json();
-const composeDev = await Bun.file(new URL("../compose.dev.yml", import.meta.url)).text();
+const composeDev = await Bun.file(new URL("../apps/cloud/compose.dev.yml", import.meta.url)).text();
 const restartScript = await Bun.file(new URL("./dev-restart.ts", import.meta.url)).text();
 
 describe("development restart contract", () => {

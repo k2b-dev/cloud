@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { cameraExif, imageBytes, imageText, jpegSegment, tinyJpeg } from "../../../../../../scripts/fixtures/image-metadata";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
+import { asAnotherRequest } from "../../../../../../scripts/fixtures/transaction-pool-guard";
 import { logoPng } from "../../test/mailbox-logo-fixtures";
 import {
   type ComposeFormattingWarning,
@@ -410,10 +411,11 @@ const draftModeTests = (draftEditMode: "shared" | "lock") => {
         const locked = await currentMailboxLogoMetadata(tx, mailboxId, true);
         if (!locked) throw new Error("Logo missing before lock");
         oldVersionId = locked.id;
-        expect(await updateMailboxComposeLogo({ context: owner, mailboxId, input: { ...input, displayWidth: 300 } })).toMatchObject({
-          ok: true,
-        });
-        expect(await deleteUnusedMailboxLogoVersions({ mailboxId, limit: 10 })).toBe(0);
+        const updated = await asAnotherRequest(() =>
+          updateMailboxComposeLogo({ context: owner, mailboxId, input: { ...input, displayWidth: 300 } }),
+        );
+        expect(updated).toMatchObject({ ok: true });
+        expect(await asAnotherRequest(() => deleteUnusedMailboxLogoVersions({ mailboxId, limit: 10 }))).toBe(0);
         expect(await tx`SELECT id FROM mail.mailbox_logo_versions WHERE id = ${oldVersionId}::uuid`).toHaveLength(1);
       });
       expect(await deleteUnusedMailboxLogoVersions({ mailboxId, limit: 10 })).toBe(1);

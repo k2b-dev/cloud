@@ -100,8 +100,10 @@ open http://localhost:3000
 Run these commands in the root of the repository. Development requires Bun 1.4.4
 or newer, Docker, and Docker Compose v2. The development
 stack gets its local database, Valkey, app-secret, and admin-token values from
-`compose.dev.yml`; no `.env` file is required. `.env.example` is a per-process
-reference for running directly on the host; production uses `.env.prod.example`.
+[`compose.dev.yml`](compose.dev.yml); no `.env` file is required.
+[`.env.example`](.env.example) is a per-process reference for running directly on the
+host. The files for a production installation are in [`deploy/`](deploy), see
+[Roll out a release](docs/docs/en/operations/build-and-deploy.md#roll-out-a-release).
 
 Dev admin login: open `/auth/login?method=admin` and paste `dev-admin` into the
 token field.
