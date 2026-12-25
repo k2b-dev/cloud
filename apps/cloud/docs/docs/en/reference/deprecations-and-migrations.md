@@ -39,8 +39,9 @@ top folder of the repository. The old places hold no link and no copy.
 - **You build the images.** Build in the top folder with
   `docker build -f apps/cloud/Dockerfile .`
 
-`bun run release:preflight` now reads `apps/cloud/deploy/.env` instead of the
-`.env` in the top folder.
+`bun run release:preflight` now reads the `.env` beside the first Compose file that
+it checks, instead of the one in the top folder. Without `--compose`, this is
+`apps/cloud/deploy/.env`.
 
 ## Resource operations require permission contexts
 

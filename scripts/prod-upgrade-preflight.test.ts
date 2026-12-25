@@ -1,4 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import { chmod, cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import cloudPackage from "../packages/cloud/package.json";
 import {
   assessComposeProject,
@@ -291,3 +294,90 @@ describe("the Compose project of an installation", () => {
         );
   });
 });
+
+// The real command and the real Compose decide which name counts; only what is on the host is made up.
+const composeCli =
+  Boolean(process.env.CI) || Bun.spawnSync(["docker", "compose", "version"], { stdout: "ignore", stderr: "ignore" }).success;
+test.skipIf(!composeCli)(
+  "checks the project that Compose starts, for this checkout and for a copy in another folder",
+  async () => {
+    const parent = await mkdtemp(join(tmpdir(), "cloud-preflight-"));
+    try {
+      const checkout = join(parent, "checkout");
+      const deploy = join(checkout, "apps/cloud/deploy");
+      const copy = join(parent, "copy");
+      for (const folder of [deploy, copy, join(parent, "bin")]) await mkdir(folder, { recursive: true });
+      const source = join(import.meta.dir, "..");
+      await cp(import.meta.dir, join(checkout, "scripts"), { recursive: true });
+      await cp(join(source, "package.json"), join(checkout, "package.json"));
+      for (const path of ["packages", "node_modules", "apps/cloud/services"]) await symlink(join(source, path), join(checkout, path));
+      const compose =
+        "services: { app-core: { image: ghcr.io/k2b-dev/cloud-core:v1.2.3, env_file: ./core.env, volumes: [postgres:/data] } }\nvolumes: { postgres: {} }\n";
+      for (const folder of [deploy, copy]) {
+        await writeFile(join(folder, "compose.prod.yml"), compose);
+        await writeFile(join(folder, "core.env"), "A=b\n");
+      }
+      const docker = join(parent, "bin/docker");
+      await writeFile(
+        docker,
+        `#!/bin/sh\ncase "$1" in\n  compose) exec "${Bun.which("docker")}" "$@" ;;\n  volume) for name in $PROJECTS; do printf '%s\\tpostgres\\n' "$name"; done ;;\nesac\n`,
+      );
+      await chmod(docker, 0o755);
+
+      const { COMPOSE_PROJECT_NAME: _, ...shell } = process.env;
+      type Case = { top?: string; deploy?: string; copy?: string; shell?: string; projects: string };
+      const check = async (input: Case) => {
+        for (const [folder, text] of [
+          [checkout, input.top],
+          [deploy, input.deploy],
+          [copy, input.copy],
+        ] as const)
+          await (text === undefined ? rm(join(folder, ".env"), { force: true }) : writeFile(join(folder, ".env"), text));
+        const files = input.copy === undefined ? [] : ["--compose", join(copy, "compose.prod.yml")];
+        const child = Bun.spawnSync([process.execPath, "run", "release:preflight", "--project-only", ...files], {
+          cwd: checkout,
+          env: {
+            ...shell,
+            ...(input.shell === undefined ? {} : { COMPOSE_PROJECT_NAME: input.shell }),
+            PATH: `${join(parent, "bin")}:${process.env.PATH}`,
+            PROJECTS: input.projects,
+          },
+        });
+        const output = `${child.stdout}${child.stderr}`;
+        return {
+          project: /^Compose project: (.*)$/m.exec(output)?.[1],
+          passed: child.success,
+          unnamed: output.includes("Nothing sets the name"),
+        };
+      };
+      const cloud = "COMPOSE_PROJECT_NAME=cloud\n";
+
+      // The name in the checkout's .env says nothing about a copy, for better or for worse.
+      expect(await check({ deploy: cloud, copy: "CLOUD_HOST=a.example\n", projects: "cloud staging" })).toEqual({
+        project: "copy",
+        passed: false,
+        unnamed: true,
+      });
+      expect(await check({ deploy: cloud, copy: "COMPOSE_PROJECT_NAME=staging\n", projects: "staging" })).toEqual({
+        project: "staging",
+        passed: true,
+        unnamed: false,
+      });
+      const named = { project: "cloud", passed: true, unnamed: false };
+      const fromFolder = { project: "deploy", passed: false, unnamed: true };
+      const projects = "cloud deploy";
+      expect(await check({ deploy: cloud, projects })).toEqual(named);
+      expect(await check({ shell: "cloud", projects })).toEqual(named);
+      expect(await check({ top: cloud, projects })).toEqual(fromFolder);
+      // Compose takes an empty value as none, whatever stands in the next line.
+      for (const empty of ["COMPOSE_PROJECT_NAME=\nCLOUD_HOST=a.example\n", 'COMPOSE_PROJECT_NAME=""\n'])
+        expect(await check({ deploy: empty, projects }), empty).toEqual(fromFolder);
+      expect(await check({ deploy: cloud, shell: "", projects })).toEqual(fromFolder);
+      await writeFile(join(deploy, "compose.prod.yml"), `name: cloud\n${compose}`);
+      expect(await check({ projects })).toEqual(named);
+    } finally {
+      await rm(parent, { recursive: true, force: true });
+    }
+  },
+  60_000,
+);

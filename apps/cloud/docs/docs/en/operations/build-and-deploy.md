@@ -828,7 +828,8 @@ release is still running. It needs `CLOUD_IMAGE_TAG`, `SYNC_NAMESPACE`,
 administrator bearer credential). Supply these through the process environment;
 do not confuse that API credential with Core's temporary `ADMIN_LOGIN_TOKEN`
 used on the sign-in page. `bun run release:preflight` also reads
-`apps/cloud/deploy/.env`. If you adapt Compose, adapt the preflight's Compose
+`apps/cloud/deploy/.env`, or the `.env` beside the first file that you name with
+`--compose`. If you adapt Compose, adapt the preflight's Compose
 target and expected service inventory too.
 
 Set `CLOUD_IMAGE_TAG` to the same value as in the deployment: a release tag

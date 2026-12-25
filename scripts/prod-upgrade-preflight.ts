@@ -1,4 +1,7 @@
-import { dirname, relative, resolve } from "node:path";
+import { mkdtemp, rmdir, symlink, unlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, dirname, join, relative, resolve } from "node:path";
+import { parseEnv } from "node:util";
 import cloudPackage from "../packages/cloud/package.json";
 import { assessRuntimeCompatibility } from "../packages/cloud/src/_internal/runtime-compatibility";
 import type { AppRegistryEntry } from "../packages/cloud/src/contracts/registry";
@@ -79,6 +82,7 @@ const HELP = `Usage: bun run release:preflight [--project-only] [--compose <file
 Compare a running installation with the release in CLOUD_IMAGE_TAG. Changes nothing.
 
   --compose <file>  Compose file of the installation, repeatable, relative to the top folder.
+                    Values come from the shell and from the .env beside the first file.
                     Default: ${DEFAULT_COMPOSE_FILE}
   --project-only    Only check that these files belong to the installation that already runs here,
                     before you start them. Needs Docker and nothing else.
@@ -303,17 +307,43 @@ const textOf = (path: string) =>
     .text()
     .catch(() => "");
 
-/** Whether the shell, the `.env` that Compose reads, or a Compose file sets the project name. */
-const projectIsNamed = async (envFile: string, composeFiles: readonly string[]): Promise<boolean> => {
-  if (process.env.COMPOSE_PROJECT_NAME?.trim()) return true;
-  if (/^\s*(?:export\s+)?COMPOSE_PROJECT_NAME\s*=\s*["']?[^\s"'#]/m.test(await textOf(envFile))) return true;
-  const files = await Promise.all(composeFiles.map((file) => textOf(resolve(topFolder, file))));
-  return files.some((text) => /^name\s*:/m.test(text));
+const composeCommand = (composeFiles: readonly string[], options: readonly string[] = []) => [
+  "docker",
+  "compose",
+  ...options,
+  ...composeFiles.flatMap((file) => ["-f", file]),
+];
+
+/** Compose reads the `.env` beside its first file, so an installation's values are there and in no other `.env`. */
+const envFileOf = (composeFiles: readonly string[]) => resolve(topFolder, dirname(composeFiles[0] ?? DEFAULT_COMPOSE_FILE), ".env");
+
+/** The script's own values, found as Compose finds its values: the shell wins over the `.env`. */
+const settingsOf = async (envFile: string) => {
+  const inFile = parseEnv(await textOf(envFile));
+  return (name: string) => (process.env[name] ?? inFile[name])?.trim();
+};
+
+/**
+ * Whether the shell, the `.env` or a Compose file sets the project name. Compose answers it: only a name that nothing
+ * sets changes when the same folder is reached under another name.
+ */
+const projectIsNamed = async (project: string, folder: string, composeConfig: (options: string[]) => Promise<Record<string, unknown>>) => {
+  const parent = await mkdtemp(join(tmpdir(), "cloud-preflight-"));
+  const link = join(parent, basename(parent));
+  try {
+    await symlink(folder, link);
+    return (await composeConfig(["--project-directory", link])).name === project;
+  } finally {
+    await unlink(link).catch(() => {});
+    await rmdir(parent);
+  }
 };
 
 /** Without interpolation the output holds no secrets, and a missing `.env` does not hide a wrong project name. */
-const checkComposeProject = async (compose: readonly string[], composeFiles: readonly string[]): Promise<string[]> => {
-  const config = record(JSON.parse(await run([...compose, "config", "--no-interpolate", "--format", "json"])));
+const checkComposeProject = async (composeFiles: readonly string[]): Promise<string[]> => {
+  const composeConfig = async (options: string[] = []) =>
+    record(JSON.parse(await run([...composeCommand(composeFiles, options), "config", "--no-interpolate", "--format", "json"])));
+  const config = await composeConfig();
   const project = string(config.name);
   const configured = Object.entries(record(config.volumes ?? {}));
   const inProject = ["--filter", "label=com.docker.compose.project"];
@@ -346,8 +376,8 @@ const checkComposeProject = async (compose: readonly string[], composeFiles: rea
     '{{.Label "com.docker.compose.project"}}\t{{.Label "com.docker.compose.volume"}}',
   ]);
   console.log(`Compose project: ${project}`);
-  const folder = dirname(resolve(topFolder, composeFiles[0] ?? DEFAULT_COMPOSE_FILE));
-  const envFile = resolve(folder, ".env");
+  const envFile = envFileOf(composeFiles);
+  const folder = dirname(envFile);
   const elsewhere = new Set(
     containers.flatMap((entry) => (entry.project === project && entry.folder !== folder ? entry.folder || [] : [])),
   );
@@ -357,7 +387,7 @@ const checkComposeProject = async (compose: readonly string[], composeFiles: rea
     );
   const { failure, note } = assessComposeProject({
     project,
-    named: await projectIsNamed(envFile, composeFiles),
+    named: await projectIsNamed(project, folder, composeConfig),
     envFile: relative(topFolder, envFile).startsWith("..") ? envFile : relative(topFolder, envFile),
     configuredVolumes: configured.filter(([key, value]) => record(value ?? {}).name === `${project}_${key}`).map(([key]) => key),
     containers,
@@ -417,23 +447,24 @@ export const main = async (argv: readonly string[] = Bun.argv.slice(2)): Promise
     console.error(error instanceof Error ? error.message : String(error));
     return 1;
   }
-  const compose = ["docker", "compose", ...options.composeFiles.flatMap((file) => ["-f", file])];
+  const compose = composeCommand(options.composeFiles);
   const projectFailures = () =>
-    checkComposeProject(compose, options.composeFiles).catch((error) => [error instanceof Error ? error.message : String(error)]);
+    checkComposeProject(options.composeFiles).catch((error) => [error instanceof Error ? error.message : String(error)]);
   if (options.projectOnly) {
     const failures = await projectFailures();
     if (failures.length) return blocked(failures);
     console.log("The check of the Compose project passed.");
     return 0;
   }
-  const expectedTag = process.env.CLOUD_IMAGE_TAG?.trim();
+  const setting = await settingsOf(envFileOf(options.composeFiles));
+  const expectedTag = setting("CLOUD_IMAGE_TAG");
   if (!expectedTag || !RELEASE_TAG.test(expectedTag)) {
     console.error("CLOUD_IMAGE_TAG must be a release tag (vX.Y.Z) or an immutable sha-<commit> tag.");
     return 1;
   }
-  const coreUrl = process.env.CLOUD_CORE_URL?.trim();
-  const token = process.env.CLOUD_ADMIN_TOKEN?.trim();
-  const namespace = process.env.SYNC_NAMESPACE?.trim();
+  const coreUrl = setting("CLOUD_CORE_URL");
+  const token = setting("CLOUD_ADMIN_TOKEN");
+  const namespace = setting("SYNC_NAMESPACE");
   if (!coreUrl || !token || !namespace) {
     console.error("CLOUD_CORE_URL, CLOUD_ADMIN_TOKEN and SYNC_NAMESPACE are required for the read-only v6 fleet check.");
     return 1;
