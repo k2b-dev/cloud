@@ -129,7 +129,11 @@ describe("Mail v2 when only the reload after an action fails", () => {
         const notice = toasts(page).filter({ hasText: title });
         await notice.waitFor();
         expect(await notice.textContent()).toContain(said);
-        expect(await toasts(page).filter({ hasText: /konnten? nicht (zugewiesen|geändert|verschoben)/ }).count()).toBe(0);
+        expect(
+          await toasts(page)
+            .filter({ hasText: /konnten? nicht (zugewiesen|geändert|verschoben)/ })
+            .count(),
+        ).toBe(0);
         const before = { ...asked };
         expect(before.writes).toBe(1);
         const reload = page.waitForResponse((response) => /\/workspace-/.test(response.url()));
@@ -153,7 +157,11 @@ describe("Mail v2 when only the reload after an action fails", () => {
         const notice = toasts(page).filter({ hasText: "Das Postfach konnte noch nicht aktualisiert werden." });
         await notice.first().waitFor();
         expect(await notice.first().getByRole("button", { name: "Erneut versuchen" }).count()).toBe(0);
-        expect(await toasts(page).filter({ hasText: /konnten? nicht (zugewiesen|geändert|verschoben)/ }).count()).toBe(0);
+        expect(
+          await toasts(page)
+            .filter({ hasText: /konnten? nicht (zugewiesen|geändert|verschoben)/ })
+            .count(),
+        ).toBe(0);
         expect(asked.writes).toBe(1);
         expect(errors).toEqual([]);
       } finally {
