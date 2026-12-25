@@ -1,11 +1,11 @@
-type Moves = { start?: () => void; move: (dx: number, dy: number, event: PointerEvent) => void; end: () => void; cancel: () => void };
+type Moves = { move: (dx: number, dy: number) => void; end: () => void; cancel: () => void };
 
 /** One drag with a mouse, a pen or a finger, from the press to the release. It returns the handler for `onPointerDown`. */
-export const drag = (begin: (event: PointerEvent) => Moves) => (event: PointerEvent & { currentTarget: HTMLElement }) => {
+export const drag = (begin: () => Moves) => (event: PointerEvent & { currentTarget: HTMLElement }) => {
   if (event.button !== 0 || !event.isPrimary) return;
   const element = event.currentTarget;
   const { clientX, clientY, pointerId } = event;
-  const moves = begin(event);
+  const moves = begin();
   let moved = false;
   element.setPointerCapture(pointerId);
   const stop = new AbortController();
@@ -19,7 +19,7 @@ export const drag = (begin: (event: PointerEvent) => Moves) => (event: PointerEv
   };
   on("pointermove", (event) => {
     moved = true;
-    moves.move(event.clientX - clientX, event.clientY - clientY, event);
+    moves.move(event.clientX - clientX, event.clientY - clientY);
   });
   on("pointerup", () => end(true));
   on("pointercancel", () => end(false));
