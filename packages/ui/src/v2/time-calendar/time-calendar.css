@@ -1386,7 +1386,6 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
   border-top: 1px solid var(--k2-line);
   padding: 0 20px 24px;
 }
