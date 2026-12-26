@@ -8,6 +8,7 @@ import type { ComponentProps } from "solid-js";
 import { createComponent, renderToString } from "solid-js/web";
 import * as Y from "yjs";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
@@ -419,10 +420,13 @@ beforeAll(async () => {
       const preview = renderToString(() =>
         createComponent(NotePreview, { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete }),
       );
+      // The fonts come before the first frame, as on Cloud's own pages. WebKit paints nothing while they are missing and the
+      // editor's code is held, so a person could not press anything.
+      const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${parity ? fonts : ""}<style>${css}${parity ? v2 : ""}</style>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
         <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
@@ -1296,7 +1300,8 @@ const recordFrames = (page: Page) =>
 for (const [note, width, height, mode] of [
   ["kinds", 1440, 900, "write"],
   ["kinds", 390, 844, "readonly"],
-  ["long", 1440, 900, "write"],
+  // With `parity` the page has the styles of the real one, where no bar takes room from the text.
+  ["long&parity", 1440, 900, "write"],
 ] as const)
   test(`every frame of the takeover shows the same rows, also on a slow device: ${note}, ${width}px, ${mode}`, async () => {
     const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
@@ -1317,7 +1322,8 @@ for (const [note, width, height, mode] of [
       expect(first.length).toBeGreaterThan(3);
       const moved = frames.flatMap((frame, index) => {
         const rows = frame.split("\n");
-        if (rows.length !== first.length) return [`frame ${index}: ${rows.length} rows instead of ${first.length}`];
+        if (rows.length !== first.length)
+          return [`frame ${index}: ${rows.length} rows instead of ${first.length}, the last one "${rows.at(-1)}"`];
         return rows.flatMap((row, at) => {
           const [seen, wanted] = [row.split(" "), first[at]!.split(" ")];
           const far = seen.slice(0, 6).some((place, side) => Math.abs(Number(place) - Number(wanted[side])) > 1);

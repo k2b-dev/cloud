@@ -30,16 +30,17 @@ const BOLD_PRELOAD_LINK = preloadLink("onest-latin-700");
 const MONO_PRELOAD_LINK = preloadLink("geist-mono-latin-400");
 /**
  * The preload tags of one page: the faces above, and the 700 face when the server's text is bold somewhere (`strong`,
- * `b`, a table's header cell), and Geist Mono when it holds code (`code`, `pre`, `kbd`). Without them the bold words and
+ * `b`, a table's header cell), and Geist Mono when it holds code (`code`, `pre`). Without them the bold words and
  * the code of a note or an answer stay in the fallback font beside Onest on every visit, also with the face in the
  * cache, because layout asks for it after the first frame has begun; a stylesheet that a script adds later then makes
- * them change their width. A page without such text does not load them.
+ * them change their width. A page without such text does not load them. Keys (`kbd`) do not count: the frame of every
+ * page holds the shortcut of the search, and no page should load a face for that alone.
  */
 export const fontPreloadLinks = (body: string) =>
   [
     FONT_PRELOAD_LINKS,
     ...(/<(?:strong|b|th)[\s>]/.test(body) ? [BOLD_PRELOAD_LINK] : []),
-    ...(/<(?:code|pre|kbd)[\s>]/.test(body) ? [MONO_PRELOAD_LINK] : []),
+    ...(/<(?:code|pre)[\s>]/.test(body) ? [MONO_PRELOAD_LINK] : []),
   ].join("\n    ");
 
 /**

@@ -41,7 +41,8 @@ test("asks for the bold face only where the server's text is bold", () => {
 });
 
 test("asks for the mono face only where the server's text holds code", () => {
-  for (const body of ["<p>Run <code>cld</code></p>", '<code class="cm-md-code">x</code>', "<pre>\n</pre>", "<kbd>K</kbd>"])
+  for (const body of ["<p>Run <code>cld</code></p>", '<code class="cm-md-code">x</code>', "<pre>\n</pre>"])
     expect(hrefsOf(body), body).toEqual([...hrefsOf(""), expect.stringMatching(/\/geist-mono-latin-400-normal-[0-9a-f]+\.woff2$/)]);
-  expect(fontPreloadLinks("&lt;code&gt; <codec></codec>")).toBe(FONT_PRELOAD_LINKS);
+  // The frame of every page holds the keys of the search.
+  for (const body of ["&lt;code&gt; <codec></codec>", "<kbd>K</kbd>"]) expect(fontPreloadLinks(body), body).toBe(FONT_PRELOAD_LINKS);
 });

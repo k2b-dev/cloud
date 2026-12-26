@@ -13,5 +13,5 @@ editor. Links work before the editor has loaded, and a task pressed early is don
 `HtmlWidget` draw the same markup in both places. `tableGridHtml()` from `@k2b/ui/text-editor` does this for the shared
 table grid, and a `TableHost` accepts `settling` for a document that is still opening.
 
-A Cloud page whose first HTML holds code (`code`, `pre` or `kbd`) also preloads Geist Mono, so the code does not change its
+A Cloud page whose first HTML holds code (`code` or `pre`) also preloads Geist Mono, so the code does not change its
 width after the page has opened.
