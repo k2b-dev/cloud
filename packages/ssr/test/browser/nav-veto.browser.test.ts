@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { join } from "node:path";
 import { toJSON } from "seroval";
 import { createRoot, onMount } from "solid-js";
 import { disposeIslands, mount } from "../../src/mount";
-import { type BeforeLeaveEvent, installPageSwap, listenPopState, onBeforeLeave, swapPage } from "../../src/nav";
+import { type BeforeLeaveEvent, beginNavigation, installPageSwap, listenPopState, onBeforeLeave, swapPage } from "../../src/nav";
 import { allowsLeave } from "../../src/nav-veto";
 
 const markerKey = "@k2b/ssr/nav";
@@ -105,6 +106,8 @@ test("registration order, separate events, and first veto wins", () => {
   expect(seen).toHaveLength(2);
   expect(seen[0]).not.toBe(seen[1]);
   expect(seen[0]?.restored).toBe(seen[1]?.restored);
+  // A check that edits its URL must not change where the next one thinks the person goes.
+  expect(seen[0]?.url).not.toBe(seen[1]?.url);
   expect(seen[0]?.url.href).toBe("https://example.test/app/B");
   expect(seen[0]?.delta).toBe(-1);
   expect(last).not.toHaveBeenCalled();
@@ -550,6 +553,30 @@ test("absolute rollback uses the departure key's current index after eviction", 
   arrive("B", 61);
   expect(check.mock.calls[0]?.[0].delta).toBe(-1);
   expect(traverseTo).toHaveBeenCalledWith("A");
+});
+
+test("Back onto an unmarked entry can be vetoed where the Navigation API knows the distance", () => {
+  const { navigation, traverseTo } = navigationFixture();
+  const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
+  register(check);
+  departing(navigation, "B");
+  navigation.currentEntry = { key: "B", index: 1 };
+  History.prototype.replaceState.call(history, null, "", "/app/B");
+  window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+  expect(check.mock.calls[0]?.[0].delta).toBe(-1);
+  expect(traverseTo).toHaveBeenCalledWith("A");
+});
+
+test("a second copy of the package shares leave checks and the pending navigation", async () => {
+  const source = join(import.meta.dir, "../../src");
+  const veto: typeof import("../../src/nav-veto") = await import(`${source}/nav-veto.ts?second-copy`);
+  const intent: typeof import("../../src/nav-intent") = await import(`${source}/nav-intent.ts?second-copy`);
+  disposers.push(veto.onBeforeLeave((event) => event.preventDefault()));
+  expect(ask()).toBe(false);
+  const first = beginNavigation();
+  const second = intent.startIntent();
+  expect(first.signal.aborted).toBe(true);
+  second.finish();
 });
 
 test("restored stays pending when no check vetoes", async () => {

@@ -76,13 +76,15 @@ beforeAll(async () => {
       // does not render, before the others.
       const prefill = url.searchParams.get("prefill") ?? "";
       const note = url.searchParams.has("note") ? `<input type="text" aria-label="Note" id="note">` : "";
+      // A second field of the same type, name and label, which the island does not render.
+      const twin = url.searchParams.has("twin") ? `<input type="text" aria-label="Code" id="twin">` : "";
       const props = `<!--ssr-props:${JSON.stringify(toJSON({}))}-->`;
       const another = url.searchParams.has("repeat")
         ? `<solid-island data-id="${nameId}"><!--ssr-props:${JSON.stringify(toJSON({ id: "another" }))}--><input type="text" aria-label="Name" id="another"></solid-island>`
         : "";
       return new Response(
         `<!doctype html><html><body><script>${TYPED_INPUT_SCRIPT}</script>
-        <solid-island data-id="${formId}">${props}<form>${note}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password"><input type="text" aria-label="Code" id="code"></form></solid-island>
+        <solid-island data-id="${formId}">${props}<form>${note}${twin}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password"><input type="text" aria-label="Code" id="code"></form></solid-island>
         <solid-island data-id="${nameId}">${props}<input type="text" aria-label="Name" id="name"></solid-island>
         ${another}
         <script type="module">window.mountIslands = () => Promise.all([import('/_ssr/v1/${formId}.js'), import('/_ssr/v1/${nameId}.js')]);</script>
@@ -231,12 +233,14 @@ test("a draft the island restores stays, and the text typed before follows it", 
   }
 });
 
-test("a disabled counterpart and a value the browser set by itself take nothing", async () => {
+test("a disabled counterpart and a value that no person typed take nothing", async () => {
   const page = await open("", async (page) => {
     await page.evaluate(() => {
       (window as unknown as { lockCode: boolean }).lockCode = true;
-      // Like form restoration: the value changes without the person's input.
-      (document.getElementById("search") as HTMLInputElement).value = "Wiederhergestellt";
+      // Like form restoration or a script: the value changes, even with an event, but without the person's input.
+      const search = document.getElementById("search") as HTMLInputElement;
+      search.value = "Wiederhergestellt";
+      search.dispatchEvent(new InputEvent("input", { bubbles: true }));
     });
     await page.focus("#code");
     await page.keyboard.insertText("4711");
@@ -244,6 +248,19 @@ test("a disabled counterpart and a value the browser set by itself take nothing"
   try {
     const result = await state(page);
     expect([result.code, result.search, result.heard.codeInput, result.heard.searchInput]).toEqual(["", "Lager", undefined, undefined]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("text from one of two equal fields goes nowhere when the island renders only one of them", async () => {
+  const page = await open("?twin", async (page) => {
+    await page.focus("#twin");
+    await page.keyboard.insertText("4711");
+  });
+  try {
+    const result = await state(page);
+    expect([result.code, result.heard.codeInput]).toEqual(["", undefined]);
   } finally {
     await page.close();
   }

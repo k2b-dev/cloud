@@ -292,6 +292,44 @@ describe("buildIslands()", () => {
     }
   });
 
+  test("two files with the same island ID fail the build instead of sharing one bundle", async () => {
+    const workspaceRoot = makeTempRoot();
+    // IDs are the first 48 bits of an MD5 hash; these two names were searched for because they share them.
+    const files = ["I38f7a6ae98a9.island.tsx", "Ibac9cbf67f50.island.tsx"];
+    for (const file of files) writeTempFile(join(workspaceRoot, file), `export default () => <b>Ready</b>;`);
+    expect(islandIdFromFile(join(workspaceRoot, files[0]!), workspaceRoot)).toBe(
+      islandIdFromFile(join(workspaceRoot, files[1]!), workspaceRoot),
+    );
+
+    const build = buildIslands({
+      pattern: "**/*.{island,client}.tsx",
+      cwd: workspaceRoot,
+      outdir: join(workspaceRoot, "_ssr"),
+      verbose: false,
+      dev: true,
+    });
+    await expect(build).rejects.toThrow("Island ID collision");
+  });
+
+  test("production builds emit no source maps, also with a development source map option", async () => {
+    const workspaceRoot = makeTempRoot();
+    const outdir = join(workspaceRoot, "_ssr");
+    writeTempFile(join(workspaceRoot, "Counter.island.tsx"), `export default () => <button>Count</button>;`);
+
+    await buildIslands({
+      pattern: "**/*.{island,client}.tsx",
+      cwd: workspaceRoot,
+      outdir,
+      verbose: false,
+      dev: false,
+      devSourcemap: "inline",
+    });
+
+    const files = [...new Bun.Glob("*").scanSync({ cwd: outdir })];
+    expect(files.filter((file) => file.endsWith(".map"))).toEqual([]);
+    for (const file of files) expect(readFileSync(join(outdir, file), "utf8")).not.toContain("sourceMappingURL");
+  });
+
   test("supports explicit inline development source maps", async () => {
     const workspaceRoot = makeTempRoot();
     const outdir = join(workspaceRoot, "_ssr");
@@ -634,6 +672,22 @@ describe("buildIslands() asset manifest", () => {
     writeTempFile(join(cwd, "lazy.ts"), `export const load = () => console.log("Changed lazy-only code");`);
     await build();
     expect(JSON.parse(readFileSync(join(outdir, "manifest.json"), "utf8")).version).not.toBe(manifest.version);
+  });
+
+  test("variants with the same JavaScript still get versions of their own", async () => {
+    const cwd = makeTempRoot();
+    const outdir = join(cwd, "_ssr");
+    writeTempFile(join(cwd, "App.island.tsx"), `export default () => <b>App</b>;`);
+    await buildIslands({
+      pattern: "**/*.{island,client}.tsx",
+      cwd,
+      outdir,
+      dev: false,
+      verbose: false,
+      variants: { names: ["en", "de", "fr"], transform: (source) => source },
+    });
+    const { version, variants = {} }: AssetManifest = JSON.parse(readFileSync(join(outdir, "manifest.json"), "utf8"));
+    expect(new Set([version, variants.de!.version, variants.fr!.version]).size).toBe(3);
   });
 
   test("production with zero islands writes an empty manifest after removing stale assets", async () => {

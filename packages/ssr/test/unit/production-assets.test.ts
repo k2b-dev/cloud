@@ -249,6 +249,9 @@ test("production manifests are required, validated, and memoized only after a su
       mkdirSync(directory);
       writeFileSync(join(directory, "entry.js"), "export const answer = 42;");
       const missing = "[ssr] Missing " + path;
+      // Build scripts load application modules before any island exists: creating a config or routes reads no manifest.
+      for (const create of [() => createConfig(), () => honoRoutes(config), () => bunRoutes(config), () => elysiaRoutes(config)])
+        assert.doesNotThrow(create);
       await assert.rejects(html(() => ""), error => error.message.startsWith(missing));
       for (const handle of [request => hono.fetch(request), bun[config.ssrPath + "/:version/:filename"], request => elysia.fetch(request)]) {
         try {

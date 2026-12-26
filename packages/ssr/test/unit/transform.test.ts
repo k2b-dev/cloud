@@ -82,6 +82,20 @@ describe("transform() - Island wrapping in SSR mode", () => {
     expect(result).not.toContain('import Widget from "./Widget.client"');
   });
 
+  test("names the source file for the dev overlay in development only", async () => {
+    const input = `
+      import Counter from "./Counter.island";
+      import Widget from "./Widget.client";
+      export default () => <><Counter /><Widget /></>;
+    `;
+
+    const development = await transform(input, "/test/Page.tsx", "ssr", true);
+    expect(development.match(/data-file=/g)).toHaveLength(2);
+    expect(development).toMatch(/data-file=\S*Counter\.island/);
+    expect(development).toMatch(/data-file=\S*Widget\.client/);
+    expect(await transform(input, "/test/Page.tsx", "ssr", false)).not.toContain("data-file");
+  });
+
   test("should NOT wrap regular imports", async () => {
     const input = `
       import Button from "./Button";
@@ -427,6 +441,11 @@ test("spread attributes reach the island props in JSX order", async () => {
     count: 2,
     hidden: "override",
   });
+});
+
+test("the props comment comes first in its wrapper, before the island's own markup", async () => {
+  // Focus and typed text are matched by place in the island's markup, so nothing else may stand before it.
+  expect(await renderProbe("{ label: 1 }")).toMatch(/<solid-island [^>]*><!--ssr-props:[^>]*--><p>server<\/p><\/solid-island>/);
 });
 
 test("island props travel as JSON data without attribute escaping", async () => {
