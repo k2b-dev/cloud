@@ -36,7 +36,14 @@ describe("size and place", () => {
     expect(size({ width: 5000, height: 1 }, { width: 100, height: 1 })).toEqual({ width: 100, height: 1 });
     // Every width and height of pictures in many shapes comes out as it was asked for, and the other length keeps the shape.
     const wrong: string[] = [];
-    for (const [width, height] of [[1600, 1067], [1067, 1600], [997, 991], [1000, 1000], [1999, 7], [13, 1777]] as const) {
+    for (const [width, height] of [
+      [1600, 1067],
+      [1067, 1600],
+      [997, 991],
+      [1000, 1000],
+      [1999, 7],
+      [13, 1777],
+    ] as const) {
       for (let limit = 1; limit <= width; limit++) {
         const made = size({ width, height }, { width: limit });
         if (made.width !== limit || Math.abs(made.height - Math.max(1, (limit * height) / width)) > 0.5001)

@@ -28,11 +28,9 @@ const SizeInput = (props: { field: SizeField }) => {
     if (!size.isFieldWrong(props.field)) return;
     const revealError = () => reveal(input?.closest(".k2-field"));
     revealError();
-    // It stays in sight when the room changes, for example because the person turns the phone.
-    const settings = input?.closest(".luma-export");
-    if (!settings) return;
+    // It stays in sight when the room changes, for example because the person turns the phone, and when its words wrap anew.
     const watch = new ResizeObserver(revealError);
-    watch.observe(settings);
+    for (const part of [input?.closest(".luma-export"), input?.closest(".k2-field")]) if (part) watch.observe(part);
     onCleanup(() => watch.disconnect());
   });
   return (

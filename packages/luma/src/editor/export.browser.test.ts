@@ -233,7 +233,8 @@ describe(`the area "Export" (${browserName})`, () => {
             const { left, top, bottom } = words.getBoundingClientRect();
             const view = element.closest(".luma-export")!.getBoundingClientRect();
             const isOnTop = [top + 1, bottom - 1].every((y) => element.contains(document.elementFromPoint(left + 4, y)));
-            return isOnTop && top >= view.top && bottom <= view.bottom;
+            const isWhole = top >= view.top && bottom <= view.bottom;
+            return (isOnTop && isWhole) || `${top} to ${bottom} in ${view.top} to ${view.bottom}, ${isOnTop ? "on top" : "covered"}`;
           });
         };
         /** The new size reaches a busy page late. Everything after it belongs to that size. */
