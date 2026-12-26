@@ -15,8 +15,8 @@ export type CloudFirstPicture<T> = { items: T[]; omittedByDay?: Record<string, n
 /**
  * What the month's first HTML carries (#6092): of a crowded day only the entries its cell can draw at any height, with
  * the rest counted per day for "+N". The browser reads those days again once it took over. The day, the week and the
- * list draw everything they read, so they stay whole. `keep` stays in the picture whatever its cell draws, such as the
- * entry the status row names; its days then count it no more.
+ * list draw everything they read, and two to four weeks have taller cells, so they stay whole. `keep` stays in the
+ * picture whatever its cell draws, such as the entry the status row names; its days then count it no more.
  */
 export const planCloudFirstPicture = <T extends ShownCalendarItem>(
   items: readonly T[],
