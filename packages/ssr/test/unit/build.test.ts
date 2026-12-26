@@ -860,6 +860,46 @@ describe("buildIslands() barrel imports", () => {
     expect(existsSync(join(cwd, "_ssr", "de"))).toBe(true);
   });
 
+  test("does not warn about a barrel that nothing imports statically", async () => {
+    const cwd = makeTempRoot();
+    writeBarrelProject(cwd);
+    for (const name of ["Static", "Lazy"])
+      writeTempFile(join(cwd, "src", `${name}.island.tsx`), `export default () => <span>${name}</span>;`);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("fixture-ui")).used()}>Load</button>;`,
+    );
+    expect(await warnings(() => buildIslands(options(cwd)))).toEqual([]);
+  });
+
+  test("does not warn about a package entry with code of its own", async () => {
+    const cwd = makeTempRoot();
+    writeBarrelProject(cwd);
+    writeTempFile(
+      join(cwd, "node_modules", "fixture-ui", "index.js"),
+      `export { Sheet } from "./layout/Sheet.js"; export { used } from "./used.js"; export function own() { return "OWN_CODE"; }`,
+    );
+    writeTempFile(join(cwd, "src", "Static.island.tsx"), `import { own } from "fixture-ui"; export default () => <span>{own()}</span>;`);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("fixture-ui")).own()}>Load</button>;`,
+    );
+    expect(await warnings(() => buildIslands(options(cwd)))).toEqual([]);
+  });
+
+  test("does not warn about a re-export module of the application itself", async () => {
+    const cwd = makeTempRoot();
+    writeTempFile(join(cwd, "src", "one.ts"), `export const one = () => "ONE_CODE";`);
+    writeTempFile(join(cwd, "src", "two.ts"), `export const two = () => "TWO_CODE";`);
+    writeTempFile(join(cwd, "src", "both.ts"), `export { one } from "./one"; export { two } from "./two";`);
+    writeTempFile(join(cwd, "src", "Static.island.tsx"), `import { one } from "./both"; export default () => <span>{one()}</span>;`);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("./both")).two()}>Load</button>;`,
+    );
+    expect(await warnings(() => buildIslands(options(cwd)))).toEqual([]);
+  });
+
   test("warns once when a dependency imports a statically imported barrel on demand", async () => {
     const cwd = makeTempRoot();
     writeBarrelProject(cwd);
