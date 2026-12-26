@@ -88,15 +88,6 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
-  spies.push(
-    spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, anchors }) => {
-      const text = note.contentMd ?? "";
-      const lines = extractHeadingLines(text);
-      const places = new Map(anchors?.map(({ id, line }) => [line, id]));
-      const head = noteHeadOf(text, { noteAuthors, updatedAt: note.updatedAt });
-      return { ...head, tocItems: head.tocItems.map((item, index) => ({ ...item, anchor: places.get(lines[index]!.line) })) };
-    }),
-  );
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(...mockNoteTree([]));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
@@ -238,6 +229,15 @@ const renderBookPage = async (
       { ...page("note03", "Kapitel 2"), hasChildren: true, children: [{ ...home, children: [] }] },
       { ...page("note01", "Anhang"), children: [] },
     ]),
+  );
+  spies.push(
+    spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, anchors }) => {
+      const text = note.contentMd ?? "";
+      const lines = extractHeadingLines(text);
+      const places = new Map(anchors?.map(({ id, line }) => [line, id]));
+      const head = noteHeadOf(text, { noteAuthors, updatedAt: note.updatedAt });
+      return { ...head, tocItems: head.tocItems.map((item, index) => ({ ...item, anchor: places.get(lines[index]!.line) })) };
+    }),
   );
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(home));
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue(home));
@@ -773,8 +773,8 @@ test("source mode includes line numbers and the literal Markdown markers", async
   const rows = await select(html, "#notebook-note-preview .notebook-note-preview__line");
   expect(rows.map((row) => row.text)).toEqual(previewMarkdown.split("\n"));
   const numbers = await select(html, "#notebook-note-preview .notebook-note-preview__number");
-  // The hidden spacer first, sized for the last line number like CodeMirror's gutter.
-  expect(numbers.map((row) => row.text)).toEqual(["9", "1", "2", "3", "4"]);
+  // The hidden spacer first, sized for the last line number like CodeMirror's gutter; what stands under the title has none.
+  expect(numbers.map((row) => row.text)).toEqual(["9", "1", "", "2", "3", "4"]);
   expect(numbers.every((row) => row.attributes["aria-hidden"] === "true")).toBe(true);
 });
 

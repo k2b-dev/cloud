@@ -9,7 +9,6 @@ import type { apiClient } from "@/api/client";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
 import { TASK_TOGGLE_EVENT } from "../head/head-events";
-import { noteHeadOf } from "../head/note-head.fixture";
 import type { NoteEditorProps } from "./NoteEditor";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
 
@@ -20,7 +19,8 @@ const load = async () => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { yjs } = await import("../../../lib/yjs");
     const offline = await import("../../../lib/yjs/offline");
-    return { NoteEditor, LocaleProvider, yjs, offline };
+    const { noteHeadOf } = await import("../head/note-head.fixture");
+    return { NoteEditor, LocaleProvider, yjs, offline, noteHeadOf };
   } finally {
     dom.cleanup();
   }
@@ -66,7 +66,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
   }
   const href = "/app/notebooks/Book01/notes/Note01?mode=write";
   window.history.replaceState({}, "", href);
-  const { NoteEditor, LocaleProvider, yjs } = loaded!;
+  const { NoteEditor, LocaleProvider, yjs, noteHeadOf } = loaded!;
   // The editor and its sources reach the notebook API through fetch: each answer has its route's response type, and a
   // request outside the table or an error the editor only logs (a completion source that throws) fails the test.
   const unexpected: string[] = [];
@@ -323,6 +323,7 @@ describe("Notebook attachment and recovery surface integration", () => {
 
   test("what stands under the title follows the page while the note is written, keeps its buttons and never touches the text", async () => {
     const { headState, noteHeadHtml } = await import("../head/note-head");
+    const { noteHeadOf } = loaded!;
     const html = (by: string, at: string) =>
       noteHeadHtml(
         headState(

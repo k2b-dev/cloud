@@ -57,8 +57,6 @@ describe("Notebook settings", () => {
       <FeaturesSection settings={createSettings()} notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} />
     ));
     expect(html).toContain("Only for you");
-    // "Full width" stands from the first render; the browser says from the app host when it applies (FeaturesSection.behavior.test.tsx).
-    expect(html).toContain("Full width");
     expect(html).toContain('type="checkbox"');
     expect(html).toContain("Tab moves focus instead of indenting");
     expect(html).toContain("Press Esc, then Tab to leave the editor.");

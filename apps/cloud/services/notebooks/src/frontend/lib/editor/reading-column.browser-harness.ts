@@ -85,7 +85,7 @@ if (mode !== "book")
                 editor.katexExtension(),
                 editor.codeFontExtension(),
                 editor.tagPillExtension("book01", "de"),
-                params.has("title") ? titleLineExtension(null) : [],
+                params.has("title") ? titleLineExtension(null, { rich: true }) : [],
               ],
         ],
       }),

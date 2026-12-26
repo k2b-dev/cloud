@@ -5,15 +5,16 @@ import { createDomTestHarness } from "../../../../../../../../packages/ui/test/d
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
 import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
 import type { NoteEditorProps } from "./editor/NoteEditor";
-import { headState, noteHeadHtml } from "./head/note-head";
-import { noteHeadOf } from "./head/note-head.fixture";
 import type { NoteView } from "./NoteWorkspace";
 import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
 
 const domTest = isServer ? test.skip : test;
 const noteId = "N00000";
+/** What reads a note's text loads with the page: its modules need the document. */
+const loadHead = async () => ({ ...(await import("./head/note-head")), ...(await import("./head/note-head.fixture")) });
 /** The open note as the page hands it over. */
 const noteView = (
+  { headState, noteHeadHtml, noteHeadOf }: Awaited<ReturnType<typeof loadHead>>,
   ctx: ReturnType<typeof notesContext>,
   text: string,
   {
@@ -97,6 +98,7 @@ for (const [mode, works] of [
       delegateEvents(["click"], dom.document);
       const loader = await import("./editor/load-editor");
       const { default: Workspace } = await import("./NoteWorkspace");
+      const heads = await loadHead();
       const load = spyOn(loader, "loadNoteEditor").mockRejectedValue(new Error("offline"));
       const warn = spyOn(console, "warn").mockImplementation(() => {});
       const reload = spyOn(dom.window.location, "reload").mockImplementation(() => {});
@@ -111,7 +113,7 @@ for (const [mode, works] of [
               mode,
               canEdit: true,
               emptyText: "",
-              note: noteView(ctx, text, { mode }),
+              note: noteView(heads, ctx, text, { mode }),
             }),
           dom.root,
         );
@@ -180,6 +182,7 @@ domTest("the last change, the people here and the text's mode are current when t
   delegateEvents(["click"], dom.document);
   const loader = await import("./editor/load-editor");
   const { default: Workspace } = await import("./NoteWorkspace");
+  const heads = await loadHead();
   const load = spyOn(loader, "loadNoteEditor").mockRejectedValue(new Error("offline"));
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   const person = (name: string) => ({ kind: "user" as const, id: name, displayName: name, avatarHash: null });
@@ -220,9 +223,9 @@ domTest("the last change, the people here and the text's mode are current when t
         mode: "edit",
         canEdit: true,
         emptyText: "",
-        note: noteView(ctx, text, {
+        note: noteView(heads, ctx, text, {
           mode: "edit",
-          head: noteHeadOf(text, { noteId, noteAuthors: { createdBy: null, lastEditedBy }, updatedAt: NOTES_NOW }),
+          head: heads.noteHeadOf(text, { noteId, noteAuthors: { createdBy: null, lastEditedBy }, updatedAt: NOTES_NOW }),
           details: {
             mode: "edit",
             initiallyOpen: false,
@@ -298,6 +301,7 @@ for (const canWrite of [true, false])
     delegateEvents(["click"], dom.document);
     const loader = await import("./editor/load-editor");
     const { default: Workspace } = await import("./NoteWorkspace");
+    const heads = await loadHead();
     const load = spyOn(loader, "loadNoteEditor").mockResolvedValue(() => null);
     const ctx = notesContext(sampleNotes(), canWrite ? "write" : "read");
     const dispose = render(
@@ -307,7 +311,7 @@ for (const canWrite of [true, false])
           mode: "read",
           canEdit: false,
           emptyText: "",
-          note: noteView(ctx, "Text", { mode: "read", canWrite }),
+          note: noteView(heads, ctx, "Text", { mode: "read", canWrite }),
         }),
       dom.root,
     );

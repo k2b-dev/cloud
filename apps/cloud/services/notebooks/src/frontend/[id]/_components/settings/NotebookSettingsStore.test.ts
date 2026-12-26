@@ -66,6 +66,7 @@ describe("NotebookSettingsStore", () => {
       expect(parseSettings(cookieHeader(), "first")).toEqual(readSettings("first"));
     };
     expectDefaults();
+    setTabMovesFocus(false);
     expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({});
     expectDefaults();
 

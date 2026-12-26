@@ -20,7 +20,6 @@ import {
   SYNC_STATE_REQUEST_EVENT,
   type SyncStateEventDetail,
 } from "../detail/events";
-import { noteHeadOf } from "../head/note-head.fixture";
 
 const refreshCurrentPath = mock(async () => "refreshed" as const);
 const load = async () => {
@@ -58,7 +57,9 @@ const load = async () => {
     const ui = await import("@k2b/ui");
     const { tableHost, runMenuAction } = await import("@k2b/ui/text-editor");
     const { clipboard } = await import("@k2b/stdlib/browser");
+    const { noteHeadOf } = await import("../head/note-head.fixture");
     return {
+      noteHeadOf,
       ...sync,
       ...ui,
       ...softNavigation,
@@ -85,7 +86,7 @@ const detail = (id: string) => ({
   historyIncomplete: false,
   isLocked: false,
   tags: [],
-  head: noteHeadOf("", { noteId: id }),
+  head: loaded!.noteHeadOf("", { noteId: id }),
   namedBlocks: [],
 });
 /** The saved text the route state answers for each note; tests set it to model a save by someone else. */

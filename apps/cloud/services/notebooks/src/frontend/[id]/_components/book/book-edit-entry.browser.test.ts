@@ -168,6 +168,7 @@ test(`${browserName}: a soft Book snapshot to a locked note swaps Write for Open
       locked: true,
       historyIncomplete: false,
       cursor: null,
+      head: null,
     };
     await page.evaluate(({ event, detail }) => window.dispatchEvent(new CustomEvent(event, { detail })), {
       event: BOOK_SNAPSHOT_EVENT,

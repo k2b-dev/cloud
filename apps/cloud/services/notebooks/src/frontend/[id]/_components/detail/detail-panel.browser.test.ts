@@ -182,7 +182,7 @@ for (const state of ["readonly", "locked"]) {
   test(`a ${state} note offers no "+ Tag"`, async () => {
     const page = await open(1440, state);
     try {
-      await page.locator(".nb-tags .nb-chip").first().waitFor();
+      await page.locator(".nb-chips .nb-chip").first().waitFor();
       expect(await page.locator(".nb-chip-add").count()).toBe(0);
     } finally {
       await page.close();

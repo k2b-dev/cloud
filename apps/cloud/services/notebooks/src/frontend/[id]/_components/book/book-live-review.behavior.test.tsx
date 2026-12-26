@@ -17,6 +17,7 @@ const metadata: BookMetadata = {
   locked: false,
   historyIncomplete: false,
   cursor: null,
+  head: null,
 };
 
 describe("independent Book live metadata regression", () => {
@@ -73,7 +74,7 @@ describe("independent Book live metadata regression", () => {
       expect(back()).toBe("/app/notebooks/book01/notes/note02?mode=readonly");
       const versions = () => document.querySelector('[role="menuitem"][href*="mode=versions"], [role="menu"] a[href*="mode=versions"]');
       bar()!.querySelector<HTMLButtonElement>('button[aria-label="More actions"]')!.click();
-      while (!document.querySelector('[role="menuitemcheckbox"]')) await Bun.sleep(5);
+      while (!document.querySelector('[role^="menuitem"]')) await Bun.sleep(5);
       expect(versions()).not.toBeNull();
       window.dispatchEvent(new CustomEvent(BOOK_SNAPSHOT_EVENT, { detail: { ...metadata, canWrite: false } }));
       expect(bar()?.querySelector("a.nb-back")).toBeNull();

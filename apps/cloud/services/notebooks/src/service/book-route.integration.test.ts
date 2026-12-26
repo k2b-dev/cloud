@@ -47,6 +47,7 @@ suite("Book's switch route", () => {
       const params = {
         notebookId: notebook.id,
         notebookShortId: notebook.shortId,
+        requestId: "book-switch",
         userId,
         locale: "de",
         origin: "http://cloud.test",

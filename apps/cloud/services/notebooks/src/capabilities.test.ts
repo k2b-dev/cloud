@@ -1043,6 +1043,7 @@ describe("notebooks capabilities", () => {
         notebookId: notebook.shortId,
         notebookName: notebook.name,
         updatedAt: createdAt,
+        icon: null,
       },
     ]);
     const links = await notebooksCapabilities.queries["note.links"].run({ noteId: note.shortId, direction: "all", limit: 25 }, userContext);
