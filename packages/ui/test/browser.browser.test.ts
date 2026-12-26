@@ -549,7 +549,11 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       await waitInPageAsync(
         page,
         "asked three times",
-        async (wanted: number) => (document.body.dataset.asked = String(Number(document.body.dataset.asked ?? 0) + 1)) === String(wanted),
+        async (wanted: number) => {
+          const count = Number(document.body.dataset.asked ?? 0) + 1;
+          document.body.dataset.asked = String(count);
+          return count === wanted;
+        },
         { arg: 3, polling: 10 },
       );
       expect(await asked()).toBe(3);
