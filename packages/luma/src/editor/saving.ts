@@ -56,10 +56,11 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     }
   };
   /** Whether the caller has the picture exactly as it is shown and with the present settings. */
-  const done = () => !output.edge.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
+  const done = () => !output.size.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
 
   /** Whether that picture was handed over without a word about its arrival. */
   const started = () => done() && saved()?.started === true;
+
   /**
    * Whether nothing of a try that failed is left to save: the caller has the picture as it is shown, or the person went back
    * to a photo without edits and without settings of their own. A try of just that photo still counts.

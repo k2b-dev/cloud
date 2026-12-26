@@ -29,7 +29,7 @@ export const groups = [
 ] as const satisfies readonly { title: keyof EditorMessages; keys: readonly (keyof Adjustments)[] }[];
 
 const lookTexts = {
-  original: "lookNatural",
+  original: "lookNone",
   vivid: "lookVivid",
   soft: "lookSoft",
   mono: "lookMono",
