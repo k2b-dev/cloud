@@ -109,7 +109,7 @@ export default function PdfEditor(props: { site: Site }) {
     loading ??= import("./previews").then(
       (module) => {
         previews = module.createPreviews({
-          bytes: (id) => source(id)?.bytes,
+          bytes: (id) => (layout().sources.includes(id) ? source(id)?.bytes : undefined),
           width: () => Math.round(200 * Math.min(devicePixelRatio, 2)),
           onChange: setPictures,
         });
@@ -217,7 +217,17 @@ export default function PdfEditor(props: { site: Site }) {
     for (const chosen of current ? [current, ...queue] : queue) chosen.since = Math.max(0, chosen.since + steps);
   };
   const putFirst = (file: Opened) => act((history) => step(history, addSource(history.now, file, true)));
-  const leaveOut = (file: Opened) => setHeld((all) => all.filter((each) => each.id !== file.id));
+  /** Forgets what a removed file left behind: its bytes, its open document and its pictures. */
+  const forget = () => {
+    const needed = new Set([...history().before, history().now].flatMap((each) => each.sources));
+    for (const file of held()) needed.add(file.id);
+    setOpened((all) => new Map([...all].filter(([id]) => needed.has(id))));
+    previews?.keep(layout().sources);
+  };
+  const leaveOut = (file: Opened) => {
+    setHeld((all) => all.filter((each) => each.id !== file.id));
+    forget();
+  };
 
   // ---- changing pages ----
 
@@ -235,7 +245,10 @@ export default function PdfEditor(props: { site: Site }) {
     change((current) => rotatePages(current, keys, by));
     announce(t().turned({ count: keys.size }));
   };
-  const back = () => act(undo, -1);
+  const back = () => {
+    act(undo, -1);
+    forget();
+  };
   // The key belongs to the pages. A registered shortcut takes it from text fields too, so there is none while the save
   // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand.
   const dialogOpen = createMemo(() => saving() !== undefined);
@@ -579,7 +592,14 @@ export default function PdfEditor(props: { site: Site }) {
             </Prose>
           </Show>
           <Field label={t().nameLabel} hint={t().originalsStay} error={validName(name()) ? undefined : t().nameInvalid}>
-            <Input value={name()} onInput={setName} />
+            {/* several lines, so a long name is seen whole; a name has no line breaks */}
+            <Input
+              multiline
+              rows={1}
+              value={name()}
+              onInput={(value) => setName(value.replace(/[\r\n]+/g, ""))}
+              onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+            />
           </Field>
         </Show>
       </Dialog>

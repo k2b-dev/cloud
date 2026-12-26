@@ -13094,6 +13094,8 @@
 .k2-ui .k2-notice-title {
   font-weight: 600;
   grid-column: words;
+  /* a long name without a space, such as a file's, breaks instead of running out of the notice */
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-notice-title > .k2-notice-meta {
   font: var(--k2-t-meta);
@@ -13105,6 +13107,7 @@
   font: var(--k2-t-row);
   color: var(--k2-text-2);
   grid-column: words;
+  overflow-wrap: anywhere;
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
   grid-column: words-start / -1;

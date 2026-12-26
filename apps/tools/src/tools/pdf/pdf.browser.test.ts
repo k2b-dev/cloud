@@ -153,6 +153,89 @@ const addLetters = async (page: Page, add: Visit["add"]) => {
   await tile(page, "Page 5: page 2 of b.pdf").waitFor();
 };
 
+/**
+ * Counts in the page what stays open for pictures: workers, documents in them (as pdf.js asks its reader to open and to
+ * end them) and addresses of pictures. `breakNext` hands the next document to pdf.js damaged.
+ */
+const counted = () => {
+  const running = new Map<Worker, number>();
+  const pictures = new Set<string>();
+  const Native = Worker;
+  globalThis.Worker = class extends Native {
+    constructor(address: string | URL, options?: WorkerOptions) {
+      super(address, options);
+      running.set(this, 0);
+    }
+    override postMessage(message: unknown, options?: StructuredSerializeOptions | Transferable[]): void {
+      const action = typeof message === "object" && message !== null ? Reflect.get(message, "action") : undefined;
+      if (action === "GetDocRequest") {
+        running.set(this, (running.get(this) ?? 0) + 1);
+        if (Reflect.get(globalThis, "breakNext")) {
+          Reflect.set(globalThis, "breakNext", false);
+          Reflect.set(Reflect.get(message as object, "data"), "data", new Uint8Array([1, 2, 3]));
+        }
+      }
+      if (action === "Terminate") running.set(this, (running.get(this) ?? 0) - 1);
+      if (Array.isArray(options)) super.postMessage(message, options);
+      else super.postMessage(message, options);
+    }
+    override terminate() {
+      running.delete(this);
+      super.terminate();
+    }
+  };
+  const create = URL.createObjectURL;
+  const revoke = URL.revokeObjectURL;
+  URL.createObjectURL = (object) => {
+    const address = create(object);
+    if (object instanceof Blob && object.type === "image/jpeg") pictures.add(address);
+    return address;
+  };
+  URL.revokeObjectURL = (address) => {
+    pictures.delete(address);
+    revoke(address);
+  };
+  Reflect.set(globalThis, "resources", () => ({
+    workers: running.size,
+    documents: [...running.values()].reduce((sum, each) => sum + each, 0),
+    pictures: pictures.size,
+  }));
+};
+type Resources = { workers: number; documents: number; pictures: number };
+const resources = (page: Page) => page.evaluate(() => Reflect.get(globalThis, "resources")() as Resources);
+/** Workers and documents end a moment after what made them go. */
+const comesTo = (page: Page, expected: Partial<Resources>) =>
+  page.waitForFunction(
+    (expected) => {
+      const now = Reflect.get(globalThis, "resources")() as Record<string, number>;
+      return Object.entries(expected).every(([key, value]) => now[key] === value);
+    },
+    expected,
+    { timeout: 10_000 },
+  );
+/** Scrolls to this part of the grid's way and waits until every page in view has its picture. */
+const scrolledTo = async (page: Page, part: number) => {
+  await page.evaluate((part) => {
+    const grid = document.querySelector(".pdf-grid")!;
+    for (let box = grid.parentElement; box; box = box.parentElement)
+      if (box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))
+        return box.scrollTo(0, (box.scrollHeight - box.clientHeight) * part);
+    scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * part);
+  }, part);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.waitForFunction(
+    () =>
+      [...document.querySelectorAll(".pdf-tile")].every((tile) => {
+        const box = tile.getBoundingClientRect();
+        return box.bottom < 0 || box.top > innerHeight || tile.querySelector("img") !== null;
+      }),
+    undefined,
+    { timeout: 60_000 },
+  );
+};
+/** The worker of the PDF functions, and a pair of workers for each of at most three open files. */
+const MOST_WORKERS = 7;
+
 test("pages are chosen, moved, turned and taken back, and the saved PDF has them so", async () => {
   await visit({}, async ({ page, add, loaded }) => {
     expect(loaded.filter((path) => path.endsWith(".js")).length).toBeGreaterThan(0);
@@ -282,7 +365,8 @@ test("what was downloaded is not called lost, until the pages change again", asy
     await addLetters(page, add);
     await save(page);
     await download(page);
-    await page.getByText("PDF downloaded").waitFor();
+    // the toast, which a screen reader also hears
+    await page.getByText("PDF downloaded").first().waitFor();
     const warns = () =>
       page.evaluate(() => {
         const event = new Event("beforeunload", { cancelable: true });
@@ -548,7 +632,7 @@ test("a file made to cause harm leaves the page reacting and is cancelled at onc
 
 test("a page that takes forever to paint freezes nothing, and the next file still gets its picture", async () => {
   const bytes = await fixtures.endlessDrawing();
-  await visit({}, async ({ page, add }) => {
+  await visit({ init: counted }, async ({ page, add }) => {
     await add([["plain.pdf", await fixtures.words(["PLAIN"])]]);
     await drawn(page, 1);
     await page.evaluate(() => {
@@ -575,6 +659,8 @@ test("a page that takes forever to paint freezes nothing, and the next file stil
         `${(await drawing.locator("img").count()) ? "painted" : "given up"} after ${Math.round(performance.now() - started)} ms`,
     );
     expect(longest).toBeLessThan(1000);
+    // a drawing that was given up leaves only the other file open
+    if ((await drawing.locator("img").count()) === 0) await comesTo(page, { documents: 1 });
     await add([["after.pdf", await fixtures.words(["AFTER"])]]);
     await tile(page, "Page 3: page 1 of after.pdf").locator("img").waitFor({ timeout: 30_000 });
   });
@@ -633,6 +719,118 @@ test("200 pages with pictures on a phone: only the pages near the view are drawn
         `tiles ${start.tiles} then at most ${Math.max(...sizes.map((size) => size.tiles))}, page heap MB ${start.heap}, ${sizes.map((size) => size.heap).join(", ")}`,
     );
   });
+}, 180_000);
+
+test("of 120 files of one page only a few are open at a time, also after scrolling through all of them", async () => {
+  const chosen: [string, Uint8Array][] = [];
+  for (let number = 1; number <= 120; number++) chosen.push([`scan${number}.pdf`, await fixtures.words([`S${number}`])]);
+  await visit({ viewport: { width: 390, height: 844 }, hasTouch: true, init: counted }, async ({ page, add }) => {
+    await add(chosen);
+    await tile(page, "Page 1: page 1 of scan1.pdf").locator("img").waitFor({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Cancel" }).waitFor({ state: "hidden", timeout: 120_000 });
+    const most = { workers: 0, documents: 0, pictures: 0 };
+    for (let step = 0; step <= 20; step++) {
+      await scrolledTo(page, step / 20);
+      const now = await resources(page);
+      for (const key of ["workers", "documents", "pictures"] as const) most[key] = Math.max(most[key], now[key]);
+    }
+    await tile(page, "Page 120: page 1 of scan120.pdf").locator("img").waitFor();
+    console.log(`${browserName}: 120 files of one page, at most ${JSON.stringify(most)}`);
+    expect(most.workers).toBeLessThanOrEqual(MOST_WORKERS);
+    expect(most.documents).toBeLessThanOrEqual(3);
+    // 60 kept besides the pages in view and around them, of which there are at most 34
+    expect(most.pictures).toBeLessThanOrEqual(94);
+    await page.getByRole("button", { name: "Start over" }).click();
+    await page.getByRole("alertdialog", { name: "Start over" }).getByRole("button", { name: "Start over" }).click();
+    await comesTo(page, { documents: 0, pictures: 0, workers: 1 });
+  });
+}, 300_000);
+
+test("a file that is taken back, cancelled or cannot be drawn leaves nothing open", async () => {
+  // the reading of the third file never answers
+  const init = () => {
+    let asked = 0;
+    const post = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (this: Worker, message: unknown, options?: unknown) {
+      if (typeof message === "object" && message !== null && Reflect.get(message, "type") === "inspect" && ++asked === 3) return;
+      Reflect.apply(post, this, [message, options]);
+    };
+  };
+  await visit({ init: counted }, async ({ page, add }) => {
+    await page.evaluate(init);
+    await add(await letters());
+    await tile(page, "Page 5: page 2 of b.pdf").locator("img").waitFor();
+    await comesTo(page, { documents: 2, pictures: 5 });
+    await add([["c.pdf", await fixtures.words(["C1"])]]);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    // the worker that hung is ended; the pairs of the two files stay
+    await comesTo(page, { documents: 2, workers: 4 });
+    const back = page.getByRole("button", { name: "Undo" }).last();
+    await back.click();
+    await comesTo(page, { documents: 1, pictures: 3 });
+    await back.click();
+    await comesTo(page, { documents: 0, pictures: 0, workers: 0 });
+    await page.evaluate(() => Reflect.set(globalThis, "breakNext", true));
+    await add([["d.pdf", await fixtures.words(["D1"])]]);
+    await tile(page, "Page 1: page 1 of d.pdf").getByText("No preview").waitFor({ timeout: 30_000 });
+    await comesTo(page, { documents: 0, pictures: 0, workers: 1 });
+  });
+}, 120_000);
+
+/** Every place where `part` of a file name is written shows it whole: inside the screen, nothing hidden by its box. */
+const namesWhole = async (page: Page, part: string, where: string) => {
+  const cut = await page.evaluate((part) => {
+    const found: string[] = [];
+    let written = 0;
+    for (const element of document.querySelectorAll<HTMLElement>("body *")) {
+      if (!element.checkVisibility() || element.closest("script, style")) continue;
+      const own =
+        element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement
+          ? element.value
+          : [...element.childNodes].flatMap((node) => (node.nodeType === Node.TEXT_NODE ? [node.textContent] : [])).join("");
+      if (!own.includes(part)) continue;
+      written++;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const right = Math.max(element.getBoundingClientRect().right, ...[...range.getClientRects()].map((box) => box.right));
+      let hidden = false;
+      for (let box: HTMLElement | null = element; box && box !== document.body; box = box.parentElement)
+        if (box.scrollWidth > box.clientWidth + 1 && getComputedStyle(box).overflowX !== "visible") hidden = true;
+      if (right > innerWidth + 1 || hidden) found.push(`${element.tagName} ${element.className}: ${Math.round(right)}`);
+    }
+    return written === 0 ? ["not written anywhere"] : found;
+  }, part);
+  expect(cut, where).toEqual([]);
+};
+
+test("long names without a space stand whole on a phone, in every notice, in the list and in the save dialog", async () => {
+  const long = (start: string, length: number) => `${start}_${"Rechnung_2026_12_24_Nr_004711_".repeat(5)}`.slice(0, length - 4) + ".pdf";
+  for (const length of [60, 145]) {
+    await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, add }) => {
+      const [plain, broken, form, other] = ["Brief", "Kaputt", "Formular", "Zweites"].map((start) => long(start, length));
+      await add([
+        [plain!, await fixtures.words(["PLAIN"])],
+        [broken!, new TextEncoder().encode("not a PDF")],
+        [form!, await fixtures.form("F1")],
+        [other!, await fixtures.form("F2")],
+      ]);
+      await page.getByText("has form fields").first().waitFor();
+      await page.getByText("is damaged").waitFor();
+      await settled(page);
+      await namesWhole(page, "Kaputt_", `${length}: refused`);
+      await namesWhole(page, "Formular_", `${length}: waiting form file`);
+      await page.getByRole("button", { name: "Put it first" }).first().click();
+      await page.getByText("cannot be put into one PDF").waitFor();
+      await settled(page);
+      await namesWhole(page, "Zweites_", `${length}: two forms`);
+      await namesWhole(page, "Brief_", `${length}: list of files`);
+      const dialog = await save(page);
+      await settled(page);
+      await namesWhole(page, "Formular_", `${length}: save dialog`);
+      expect(await dialog.getByRole("textbox", { name: "Name of the new PDF" }).inputValue()).toContain("-combined.pdf");
+      expect((await measureV2Layout(page)).problems, `${length}`).toEqual([]);
+    });
+  }
 }, 180_000);
 
 test("nothing is cut off and the grid starts and ends where the other parts do", async () => {
