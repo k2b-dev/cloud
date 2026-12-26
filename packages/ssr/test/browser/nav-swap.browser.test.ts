@@ -320,6 +320,12 @@ test("an uninstall clears data-nav-pending while a module import still waits", a
   }
 });
 
+/** Collects what a host hears of the next fallback. */
+const nextFallback = () => {
+  const heard: unknown[] = [];
+  window.addEventListener("ssr:nav-fallback", (event) => heard.push((event as CustomEvent).detail), { once: true });
+  return heard;
+};
 const failures = [
   ["non-HTML", () => response("plain", { headers: { "content-type": "text/plain" } })],
   ["403", () => response(html(), { status: 403 })],
@@ -343,12 +349,12 @@ test.each(failures)("%s falls back once with the mounted old column and history 
   const old = document.querySelector("main");
   const before = window.history.length;
   const order: string[] = [];
-  window.addEventListener("ssr:nav-fallback", () => order.push("reported"), { once: true });
+  window.addEventListener("ssr:nav-fallback", (event) => order.push(`reported ${(event as CustomEvent).detail.url}`), { once: true });
   assign.mockImplementation(() => void order.push("loaded"));
   spyOn(globalThis, "fetch").mockResolvedValue(make());
   await swapPage("/app/requested");
   // A host counts the fallback before the document goes away.
-  expect(order).toEqual(["reported", "loaded"]);
+  expect(order).toEqual(["reported https://example.test/app/requested", "loaded"]);
   expect(assign).toHaveBeenCalledTimes(1);
   expect(assign).toHaveBeenCalledWith("https://example.test/app/requested");
   expect(replace).not.toHaveBeenCalled();
@@ -767,8 +773,10 @@ test("a column replaced while modules load falls back once without committing hi
     await loading.promise;
     const replacement = document.createElement("main");
     document.querySelector("main")!.replaceWith(replacement);
+    const reported = nextFallback();
     window.dispatchEvent(new Event("nav-module-release"));
     await pending;
+    expect(reported).toEqual([{ reason: "commit", url: "https://example.test/app/requested" }]);
     expect(document.querySelector("main")).toBe(replacement);
     expect(window.history.length).toBe(before);
     expect(window.location.pathname).toBe("/app/old");
@@ -787,7 +795,9 @@ test("commit failure after push replaces the requested document exactly once", a
     throw new Error("commit scroll failed");
   });
   const before = window.history.length;
+  const reported = nextFallback();
   await swapPage("/app/requested");
+  expect(reported).toEqual([{ reason: "commit", url: "https://example.test/app/requested" }]);
   expect(assign).not.toHaveBeenCalled();
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith("https://example.test/app/requested");
@@ -953,7 +963,9 @@ test.each(["replace root", "uninstall"])("disposal can %s without committing the
   window.addEventListener("ssr:island-dispose", dispose, { once: true });
   try {
     spyOn(globalThis, "fetch").mockResolvedValue(response());
+    const reported = nextFallback();
     await swapPage("/app/requested");
+    expect(reported).toEqual([{ reason: "commit", url: "https://example.test/app/requested" }]);
     // Application cleanup invalidates ownership before history, title or the root may commit.
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith("https://example.test/app/requested");
@@ -1665,6 +1677,18 @@ test("listenPopState installed before nav handles same-page entries and hides cr
   } finally {
     stop();
   }
+});
+
+test("a page back from the back-forward cache drops the swap it left pending", async () => {
+  install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/requested");
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  requests[0]!.resolve(response());
+  await pending;
+  expect(window.location.pathname).toBe("/app/old");
+  expect(document.querySelector("main b")!.textContent).toBe("old");
+  expect(assign).not.toHaveBeenCalled();
 });
 
 test("persisted pageshow on a foreign entry starts a traversal swap", async () => {
