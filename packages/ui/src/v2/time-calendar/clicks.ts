@@ -1,6 +1,6 @@
 import type { Calendar } from "./calendar";
 import type { SaveChange } from "./changes";
-import { dayOfKey, keyOfDay } from "./days";
+import { clamp, dayOfKey, keyOfDay } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
 import { type Pressed, watchPress } from "./press";
@@ -63,8 +63,10 @@ export const watchClicks = (
     }
     const beside = element.dataset.look === "block";
     const now = () => (element.isConnected ? element : find(id));
+    // New events can push it behind "+n more" between pressing and letting go. Its card then stands at its day.
+    const day = keyOfDay(clamp(calendar.from(), entry.first, entry.until));
     calendar.openWindow(
-      { kind: "card", entry, anchor: () => now()?.getBoundingClientRect(), beside, ...(x !== undefined && { x }) },
+      { kind: "card", entry, anchor: () => (now() ?? dayCell(day))?.getBoundingClientRect(), beside, ...(x !== undefined && { x }) },
       () => now() ?? anyDay(),
     );
     return true;
