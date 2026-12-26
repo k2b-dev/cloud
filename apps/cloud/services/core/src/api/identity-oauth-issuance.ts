@@ -311,7 +311,7 @@ const resolveAuthorityState = async (params: { request: OAuthTokenRequest; db?: 
         WHERE NOT EXISTS (SELECT 1 FROM auth.personal_groups p WHERE p.group_id = g.id)
         ORDER BY g.name), ARRAY[]::text[]) AS groups,
       sa.id AS service_account_id, sa.kind AS service_account_kind, sa.status AS service_account_status,
-      sa.access AS service_account_access, sa.app_id, sa.resource_type, sa.resource_id
+      sa.account_access AS service_account_access, sa.app_id, sa.resource_type, sa.resource_id
     FROM oauth.clients c
     LEFT JOIN auth.users u ON u.id = ${grantUserId}::uuid
     LEFT JOIN auth.service_accounts sa ON sa.id = c.service_account_id

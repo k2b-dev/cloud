@@ -22,10 +22,10 @@ export const enrollDevelopmentAppKeys = async (db: SQL, { enabled = env.CLOUD_DE
       // Idempotent enrollment preserves disabled accounts and revoked keys.
       let [account] = await tx<{ id: string }[]>`SELECT id FROM auth.service_accounts
         WHERE kind = 'resource_bound' AND app_id = ${key.appId} AND resource_type = 'cloud.app' AND resource_id = ${key.appId}
-        ORDER BY managed_by IS NULL, created_at, id LIMIT 1`;
+        ORDER BY managed_by_app IS NULL, created_at, id LIMIT 1`;
       if (!account)
         [account] = await tx<{ id: string }[]>`INSERT INTO auth.service_accounts
-          (name, kind, app_id, resource_type, resource_id, owner_type, owner_id, access, managed_by)
+          (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app)
         VALUES (${`${key.appId} development workload`}, 'resource_bound', ${key.appId}, 'cloud.app', ${key.appId},
           'cloud.app', ${key.appId}, 'own', ${key.appId}) RETURNING id`;
       if (!account) throw new Error("Development account creation failed");

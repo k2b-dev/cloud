@@ -145,7 +145,7 @@ export const registerAppKey = async (params: {
     const [locked] = await db<{ id: string; status: AppKeyMetadata["accountStatus"] }[]>`
       SELECT id, status FROM auth.service_accounts
       WHERE kind = 'resource_bound' AND app_id = ${params.appId} AND resource_type = 'cloud.app' AND resource_id = ${params.appId}
-      ORDER BY managed_by IS NULL, created_at ASC, id ASC
+      ORDER BY managed_by_app IS NULL, created_at ASC, id ASC
       LIMIT 1
       FOR UPDATE`;
     if (!locked) return fail(err.notFound("Service account"));

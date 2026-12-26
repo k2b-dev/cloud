@@ -82,11 +82,11 @@ export const appAdminFacts = async (authority: RequestAuthority, appIds: readonl
       }[]
     >`
       WITH accounts AS (
-        SELECT id, app_id, status, created_at, managed_by FROM auth.service_accounts
+        SELECT id, app_id, status, created_at, managed_by_app FROM auth.service_accounts
         WHERE kind = 'resource_bound' AND resource_type = 'cloud.app' AND resource_id = app_id
           AND app_id IN ${sql(ids)}
       ), canonical_accounts AS (
-        SELECT DISTINCT ON (app_id) app_id, status FROM accounts ORDER BY app_id, managed_by IS NULL, created_at, id
+        SELECT DISTINCT ON (app_id) app_id, status FROM accounts ORDER BY app_id, managed_by_app IS NULL, created_at, id
       )
       SELECT sa.app_id,
         count(*) FILTER (WHERE c.kind = 'app_key' AND c.status = 'active'

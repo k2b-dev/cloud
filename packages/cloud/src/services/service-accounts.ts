@@ -55,38 +55,38 @@ export type ServiceAccountFacts = {
 };
 
 export type ServiceAccountFactsRow = {
-  owner_user_id: string | null;
-  owner_type: string | null;
-  owner_id: string | null;
-  access: ServiceAccountAccess;
-  managed_by: string | null;
+  owned_by_user_id: string | null;
+  owned_by_type: string | null;
+  owned_by_id: string | null;
+  account_access: ServiceAccountAccess;
+  managed_by_app: string | null;
   managed_for_type: string | null;
   managed_for_id: string | null;
 };
 
 /** The columns behind {@link ServiceAccountFacts}, for a query that calls `auth.service_accounts` `sa`. */
 export const serviceAccountFactsSql = () =>
-  sql`sa.owner_user_id, sa.owner_type, sa.owner_id, sa.access, sa.managed_by, sa.managed_for_type, sa.managed_for_id`;
+  sql`sa.owned_by_user_id, sa.owned_by_type, sa.owned_by_id, sa.account_access, sa.managed_by_app, sa.managed_for_type, sa.managed_for_id`;
 
 export const serviceAccountFacts = (row: ServiceAccountFactsRow): ServiceAccountFacts => ({
   owner:
-    row.owner_user_id !== null
-      ? { kind: "person", userId: row.owner_user_id }
-      : row.owner_type !== null && row.owner_id !== null
-        ? { kind: "resource", ref: { type: row.owner_type, id: row.owner_id } }
+    row.owned_by_user_id !== null
+      ? { kind: "person", userId: row.owned_by_user_id }
+      : row.owned_by_type !== null && row.owned_by_id !== null
+        ? { kind: "resource", ref: { type: row.owned_by_type, id: row.owned_by_id } }
         : { kind: "organization" },
-  access: row.access,
+  access: row.account_access,
   managedBy:
-    row.managed_by === null
+    row.managed_by_app === null
       ? null
       : {
-          appId: row.managed_by,
+          appId: row.managed_by_app,
           for: row.managed_for_type !== null && row.managed_for_id !== null ? { type: row.managed_for_type, id: row.managed_for_id } : null,
         },
 });
 
 /** Joins as `u` the person whose current rights the account `sa` uses. An account with access of its own has none. */
-export const serviceAccountPersonJoin = () => sql`LEFT JOIN auth.users u ON sa.access = 'owner' AND u.id = sa.owner_user_id`;
+export const serviceAccountPersonJoin = () => sql`LEFT JOIN auth.users u ON sa.account_access = 'owner' AND u.id = sa.owned_by_user_id`;
 
 type DbServiceAccount = ServiceAccountFactsRow & {
   id: string;
@@ -140,7 +140,7 @@ export const getByResource = async (params: {
       AND app_id = ${params.appId}
       AND resource_type = ${params.resourceType}
       AND resource_id = ${params.resourceId}
-    ORDER BY sa.managed_by IS NULL, sa.created_at ASC, sa.id ASC
+    ORDER BY sa.managed_by_app IS NULL, sa.created_at ASC, sa.id ASC
     LIMIT 1
   `;
   return row ? mapServiceAccount(row) : null;
@@ -176,7 +176,7 @@ export const createUserDelegated = async (params: {
 
   try {
     const [row] = await sql<DbServiceAccount[]>`
-      INSERT INTO auth.service_accounts AS sa (name, kind, delegated_user_id, owner_user_id, access, created_by)
+      INSERT INTO auth.service_accounts AS sa (name, kind, delegated_user_id, owned_by_user_id, account_access, created_by)
       VALUES (${name}, 'user_delegated', ${params.delegatedUserId}::uuid, ${params.delegatedUserId}::uuid, 'owner', ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
     `;
@@ -216,7 +216,7 @@ const insertResourceBound = async (params: ResourceBoundInput, claim: boolean): 
   try {
     const [row] = await sql<DbServiceAccount[]>`
       INSERT INTO auth.service_accounts AS sa
-        (name, kind, app_id, resource_type, resource_id, owner_type, owner_id, access, managed_by, created_by)
+        (name, kind, app_id, resource_type, resource_id, owned_by_type, owned_by_id, account_access, managed_by_app, created_by)
       VALUES (${name}, 'resource_bound', ${appId}, ${resourceType}, ${resourceId}, ${owner.type},
         ${owner.id}, 'own', ${managedBy}, ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
@@ -249,7 +249,7 @@ export const createStandalone = async (params: {
 
   try {
     const [row] = await sql<DbServiceAccount[]>`
-      INSERT INTO auth.service_accounts AS sa (name, kind, access, created_by)
+      INSERT INTO auth.service_accounts AS sa (name, kind, account_access, created_by)
       VALUES (${name}, ${params.kind}, 'own', ${params.createdBy ?? null}::uuid)
       RETURNING ${accountSql()}
     `;

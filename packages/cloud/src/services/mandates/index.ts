@@ -235,7 +235,7 @@ const checkSubject = async (subject: MandateSubject, db: SQL): Promise<Result<vo
     SELECT EXISTS (
       SELECT 1 FROM auth.service_accounts
       WHERE id = ${subject.id}::uuid
-        AND access = 'own'
+        AND account_access = 'own'
         AND status = 'active'
     ) AS active
   `;
@@ -758,7 +758,7 @@ export const validateMandateIssueAuthority = async (
           AND (user_account.account_expires IS NULL OR user_account.account_expires > now())
           AND NOT ${accountLockedSql(sql`user_account.id`)}
         WHEN 'service_account' THEN service_account.id IS NOT NULL
-          AND service_account.access = 'own'
+          AND service_account.account_access = 'own'
           AND service_account.status = 'active'
         ELSE false
       END AS subject_active

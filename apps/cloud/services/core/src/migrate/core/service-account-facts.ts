@@ -34,12 +34,12 @@ const factsOf = (row: "" | "NEW." | "a.") => {
 };
 
 const COLUMN_COMMENTS = {
-  owner_user_id: "The person who owns the account. Without a person and without an object the organization owns it.",
-  owner_type:
+  owned_by_user_id: "The person who owns the account. Without a person and without an object the organization owns it.",
+  owned_by_type:
     "Type of the object that owns the account. For an object of an app it is only the old names put together, <app_id>.<resource_type>, such as contacts.contact_book. The public type and id come when the app takes the account over. An app itself is cloud.app.",
-  owner_id: "Id of the object that owns the account; until the app takes the account over, the old resource_id.",
-  access: "own: only what was shared with this account. owner: all current rights of the person who owns it.",
-  managed_by:
+  owned_by_id: "Id of the object that owns the account; until the app takes the account over, the old resource_id.",
+  account_access: "own: only what was shared with this account. owner: all current rights of the person who owns it.",
+  managed_by_app:
     "Id of the app that looks after the account, empty for one created by hand. An account of Code gets it together with its Code.",
   managed_for_type: "Type of the thing that a managed account exists for, such as core.code.",
   managed_for_id: "Id of the thing that a managed account exists for.",
@@ -50,8 +50,8 @@ const BEFORE_COLUMNS = ["kind", "name", "delegated_user_id", "app_id", "resource
 
 const addFacts = async (tx: SQL) => {
   await tx`ALTER TABLE auth.service_accounts
-    ADD COLUMN owner_user_id UUID, ADD COLUMN owner_type TEXT, ADD COLUMN owner_id TEXT, ADD COLUMN access TEXT,
-    ADD COLUMN managed_by TEXT, ADD COLUMN managed_for_type TEXT, ADD COLUMN managed_for_id TEXT`.simple();
+    ADD COLUMN owned_by_user_id UUID, ADD COLUMN owned_by_type TEXT, ADD COLUMN owned_by_id TEXT, ADD COLUMN account_access TEXT,
+    ADD COLUMN managed_by_app TEXT, ADD COLUMN managed_for_type TEXT, ADD COLUMN managed_for_id TEXT`.simple();
   for (const [column, comment] of Object.entries(COLUMN_COMMENTS))
     await tx.unsafe(`COMMENT ON COLUMN auth.service_accounts.${column} IS '${comment}'`).simple();
 
@@ -68,14 +68,14 @@ const addFacts = async (tx: SQL) => {
         SELECT DISTINCT ON (a.app_id) a.id FROM auth.service_accounts a WHERE ${account.isAppAccount}
         ORDER BY a.app_id, a.created_at, a.id
       ), facts AS (
-        SELECT a.id, ${account.ownerUserId} AS owner_user_id, ${account.ownerType} AS owner_type, ${account.ownerId} AS owner_id,
-          ${account.access} AS access, ${code} AS code_id,
+        SELECT a.id, ${account.ownerUserId} AS owned_by_user_id, ${account.ownerType} AS owned_by_type, ${account.ownerId} AS owned_by_id,
+          ${account.access} AS account_access, ${code} AS code_id,
           CASE WHEN a.id IN (SELECT id FROM app_accounts) THEN a.app_id END AS managing_app
         FROM auth.service_accounts a
       )
-      UPDATE auth.service_accounts account SET owner_user_id = facts.owner_user_id, owner_type = facts.owner_type,
-        owner_id = facts.owner_id, access = facts.access,
-        managed_by = CASE WHEN facts.code_id IS NOT NULL THEN 'core' ELSE facts.managing_app END,
+      UPDATE auth.service_accounts account SET owned_by_user_id = facts.owned_by_user_id, owned_by_type = facts.owned_by_type,
+        owned_by_id = facts.owned_by_id, account_access = facts.account_access,
+        managed_by_app = CASE WHEN facts.code_id IS NOT NULL THEN 'core' ELSE facts.managing_app END,
         managed_for_type = CASE WHEN facts.code_id IS NOT NULL THEN 'core.code' END,
         managed_for_id = facts.code_id
       FROM facts WHERE facts.id = account.id`)
@@ -85,35 +85,36 @@ const addFacts = async (tx: SQL) => {
   const row = factsOf("");
   await tx
     .unsafe(`ALTER TABLE auth.service_accounts
-      ALTER COLUMN access SET NOT NULL,
       ADD CONSTRAINT service_accounts_owner_check CHECK (
-        (owner_type IS NULL) = (owner_id IS NULL) AND num_nonnulls(owner_user_id, owner_type) <= 1
+        (owned_by_type IS NULL) = (owned_by_id IS NULL) AND num_nonnulls(owned_by_user_id, owned_by_type) <= 1
       ),
-      ADD CONSTRAINT service_accounts_access_check CHECK (access = 'own' OR (access = 'owner' AND owner_user_id IS NOT NULL)),
+      ADD CONSTRAINT service_accounts_access_check CHECK (
+        account_access IS NOT NULL AND (account_access = 'own' OR (account_access = 'owner' AND owned_by_user_id IS NOT NULL))
+      ),
       ADD CONSTRAINT service_accounts_managed_check CHECK (
-        (managed_for_type IS NULL) = (managed_for_id IS NULL) AND (managed_by IS NOT NULL OR managed_for_type IS NULL)
+        (managed_for_type IS NULL) = (managed_for_id IS NULL) AND (managed_by_app IS NOT NULL OR managed_for_type IS NULL)
       ),
       ADD CONSTRAINT service_accounts_facts_check CHECK (
-        owner_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
-        AND owner_type IS NOT DISTINCT FROM ${row.ownerType}
-        AND owner_id IS NOT DISTINCT FROM ${row.ownerId}
-        AND access IS NOT DISTINCT FROM ${row.access}
-        AND (managed_by IS NULL OR COALESCE(
-          (${row.isAppAccount} AND managed_by = app_id AND managed_for_type IS NULL)
-          OR (kind = 'code' AND managed_by = 'core' AND managed_for_type = 'core.code'), false))
+        owned_by_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
+        AND owned_by_type IS NOT DISTINCT FROM ${row.ownerType}
+        AND owned_by_id IS NOT DISTINCT FROM ${row.ownerId}
+        AND account_access IS NOT DISTINCT FROM ${row.access}
+        AND (managed_by_app IS NULL OR COALESCE(
+          (${row.isAppAccount} AND managed_by_app = app_id AND managed_for_type IS NULL)
+          OR (kind = 'code' AND managed_by_app = 'core' AND managed_for_type = 'core.code'), false))
       )`)
     .simple();
   // A disabled account counts too: otherwise an app could walk around the block of an administrator with a second one.
   await tx`CREATE UNIQUE INDEX uniq_service_accounts_managed ON auth.service_accounts
-    (owner_user_id, owner_type, owner_id, managed_by, managed_for_type, managed_for_id) NULLS NOT DISTINCT
-    WHERE managed_by IS NOT NULL`.simple();
-  await tx`CREATE INDEX idx_service_accounts_owner_user ON auth.service_accounts(owner_user_id)
-    WHERE owner_user_id IS NOT NULL`.simple();
+    (owned_by_user_id, owned_by_type, owned_by_id, managed_by_app, managed_for_type, managed_for_id) NULLS NOT DISTINCT
+    WHERE managed_by_app IS NOT NULL`.simple();
+  await tx`CREATE INDEX idx_service_accounts_owner_user ON auth.service_accounts(owned_by_user_id)
+    WHERE owned_by_user_id IS NOT NULL`.simple();
   // Very old installations still have this index. It would refuse a second account at the same object.
   await tx`DROP INDEX IF EXISTS auth.uniq_service_accounts_resource_bound`.simple();
   // Last, because it also stops writes to the people until the transaction ends.
   await tx`ALTER TABLE auth.service_accounts ADD CONSTRAINT service_accounts_owner_user_id_fkey
-    FOREIGN KEY (owner_user_id) REFERENCES auth.users(id) ON DELETE CASCADE`.simple();
+    FOREIGN KEY (owned_by_user_id) REFERENCES auth.users(id) ON DELETE CASCADE`.simple();
 };
 
 /**
@@ -128,7 +129,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
   await withTableLock(db, ["auth.service_accounts", "auth.users"], async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.facts', 0))`;
     const [installed] = await tx`SELECT 1 FROM pg_attribute
-      WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'access' AND NOT attisdropped`;
+      WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'account_access' AND NOT attisdropped`;
     if (!installed) await addFacts(tx);
 
     const row = factsOf("NEW.");
@@ -145,25 +146,25 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         IF TG_OP = 'INSERT' THEN
           from_before := num_nonnulls${list("NEW", FACT_COLUMNS)} = 0;
         ELSE
-          IF OLD.managed_for_type = 'core.code' AND (NEW.kind, NEW.name, NEW.managed_by, NEW.managed_for_type, NEW.managed_for_id)
-            IS DISTINCT FROM (OLD.kind, OLD.name, OLD.managed_by, OLD.managed_for_type, OLD.managed_for_id) THEN
+          IF OLD.managed_for_type = 'core.code' AND (NEW.kind, NEW.name, NEW.managed_by_app, NEW.managed_for_type, NEW.managed_for_id)
+            IS DISTINCT FROM (OLD.kind, OLD.name, OLD.managed_by_app, OLD.managed_for_type, OLD.managed_for_id) THEN
             RAISE EXCEPTION 'The account of a Code keeps its kind, its name and its Code' USING ERRCODE = '23514';
           END IF;
           from_before := ${list("NEW", BEFORE_COLUMNS)} IS DISTINCT FROM ${list("OLD", BEFORE_COLUMNS)}
             AND ${list("NEW", FACT_COLUMNS)} IS NOT DISTINCT FROM ${list("OLD", FACT_COLUMNS)};
         END IF;
         IF from_before THEN
-          NEW.owner_user_id := ${row.ownerUserId};
-          NEW.owner_type := ${row.ownerType};
-          NEW.owner_id := ${row.ownerId};
-          NEW.access := ${row.access};
-          NEW.managed_by := CASE WHEN ${row.isAppAccount} AND NOT EXISTS (
+          NEW.owned_by_user_id := ${row.ownerUserId};
+          NEW.owned_by_type := ${row.ownerType};
+          NEW.owned_by_id := ${row.ownerId};
+          NEW.account_access := ${row.access};
+          NEW.managed_by_app := CASE WHEN ${row.isAppAccount} AND NOT EXISTS (
             SELECT 1 FROM auth.service_accounts other WHERE other.id <> NEW.id AND other.kind = 'resource_bound'
               AND other.app_id = NEW.app_id AND other.resource_type = 'cloud.app' AND other.resource_id = NEW.app_id
           ) THEN NEW.app_id END;
         END IF;
         -- Rows from before may lack the owner in their name; a new one is refused instead of guessed.
-        IF NEW.kind = 'code' AND NEW.owner_type IS NULL
+        IF NEW.kind = 'code' AND NEW.owned_by_type IS NULL
           AND (TG_OP = 'INSERT' OR (NEW.kind, NEW.name) IS DISTINCT FROM (OLD.kind, OLD.name)) THEN
           RAISE EXCEPTION 'The name of a Code account must be code:<type>:<id> or code:app:<app>' USING ERRCODE = '23514';
         END IF;

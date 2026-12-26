@@ -20,7 +20,7 @@ export async function createCodeServiceAccount(
   for (;;) {
     const handle = createCodeAccountHandle();
     const [account] = await db<{ id: string; handle: string }[]>`
-      INSERT INTO auth.service_accounts(name,kind,title,handle,created_by,owner_type,owner_id,access,managed_by,managed_for_type,managed_for_id)
+      INSERT INTO auth.service_accounts(name,kind,title,handle,created_by,owned_by_type,owned_by_id,account_access,managed_by_app,managed_for_type,managed_for_id)
       VALUES(${name},'code',${input.title},${handle},${input.createdBy}::uuid,${ref.type},${ref.id},'own','core','core.code',${input.codeId})
       ON CONFLICT (handle) DO NOTHING RETURNING id, handle`;
     if (account) return account;

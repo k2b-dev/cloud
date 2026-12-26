@@ -7,7 +7,7 @@ import { mandates } from "@k2b/cloud/services/mandates";
 import type { SQL } from "bun";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT } from "jose";
-import * as registry from "../../../../../../../packages/cloud/src/_internal/registry";
+import { useTestAppRegistry } from "../../../../../../../scripts/fixtures/app-registry";
 import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useMigratedDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate as migrateCode } from "./code";
@@ -60,8 +60,8 @@ const expected: Record<keyof typeof account, Facts> = {
   codeOddName: own(null),
 };
 
-const factsSql = sql`CASE WHEN owner_user_id IS NOT NULL THEN 'person ' || owner_user_id WHEN owner_type IS NOT NULL THEN owner_type || '/' || owner_id END AS owner,
-  access, managed_by || COALESCE(' for ' || managed_for_type || '/' || managed_for_id, '') AS managed`;
+const factsSql = sql`CASE WHEN owned_by_user_id IS NOT NULL THEN 'person ' || owned_by_user_id WHEN owned_by_type IS NOT NULL THEN owned_by_type || '/' || owned_by_id END AS owner,
+  account_access AS access, managed_by_app || COALESCE(' for ' || managed_for_type || '/' || managed_for_id, '') AS managed`;
 const facts = async (accountId: string) => {
   const [row] = await sql<Facts[]>`SELECT ${factsSql} FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
   return row ? { ...row } : null;
@@ -71,8 +71,8 @@ const facts = async (accountId: string) => {
 const toReleaseSchema = async () => {
   await sql`DROP TRIGGER IF EXISTS service_account_facts ON auth.service_accounts`.simple();
   await sql`DROP FUNCTION IF EXISTS auth.fill_service_account_facts()`.simple();
-  await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owner_user_id, DROP COLUMN IF EXISTS owner_type,
-    DROP COLUMN IF EXISTS owner_id, DROP COLUMN IF EXISTS access, DROP COLUMN IF EXISTS managed_by,
+  await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owned_by_user_id, DROP COLUMN IF EXISTS owned_by_type,
+    DROP COLUMN IF EXISTS owned_by_id, DROP COLUMN IF EXISTS account_access, DROP COLUMN IF EXISTS managed_by_app,
     DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id`.simple();
   await sql`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
     BEGIN
@@ -142,31 +142,22 @@ const schema = async () => {
 /** A refusal by a rule of the table, or by its trigger. Matchers do not start Bun's lazy SQL. */
 const refusal = (statement: { execute(): Promise<unknown> }) =>
   statement.execute().then(
-    () => null,
+    () => "accepted",
     (error: { errno?: string; constraint?: string; message: string }) => `${error.errno} ${error.constraint ?? error.message}`,
   );
 
 databaseSuite()("the facts about a service account", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
-  let apps: ReturnType<typeof spyOn<typeof registry, "getApp">>;
+  useTestAppRegistry(["core", "grids"]);
   let beforeMigration: Awaited<ReturnType<typeof table>>;
 
   beforeAll(async () => {
     database = await useMigratedDatabase("service_account_facts");
-    apps = spyOn(registry, "getApp").mockImplementation(async (appId) => ({
-      id: appId,
-      name: appId,
-      icon: "ti ti-folder",
-      description: "Fixture",
-      baseUrl: `http://${appId}.test`,
-      routes: [],
-    }));
     await toReleaseSchema();
     await fill();
     beforeMigration = await table();
   });
   afterAll(async () => {
-    apps?.mockRestore();
     await database?.drop();
   });
 
@@ -202,6 +193,21 @@ databaseSuite()("the facts about a service account", () => {
     expect(seen).toEqual(expected);
     expect(await sql`SELECT kind FROM events.outbox`).toHaveLength(0);
     for (const [index, { row }] of (await table()).entries()) expect(row).toMatchObject(beforeMigration[index]!.row);
+  });
+
+  test("no other table has a column of these names, so a query of an older version that joins accounts keeps its meaning", async () => {
+    const names = [
+      "owned_by_user_id",
+      "owned_by_type",
+      "owned_by_id",
+      "account_access",
+      "managed_by_app",
+      "managed_for_type",
+      "managed_for_id",
+    ];
+    const columns = await sql<{ place: string }[]>`SELECT DISTINCT table_schema || '.' || table_name AS place
+      FROM information_schema.columns WHERE column_name = ANY(${toPgTextArray(names)}::text[])`;
+    expect(columns.map((column) => column.place)).toEqual(["auth.service_accounts"]);
   });
 
   test("a second start writes no row and changes nothing about the table", async () => {
@@ -261,20 +267,11 @@ databaseSuite()("the facts about a service account", () => {
       return response.status === 200 ? ((await response.json()) as SignIn) : null;
     };
     const passedOn = async (authority: InvocationAuthority) => {
-      const now = Math.floor(Date.now() / 1_000);
       const resolved = await resolveInvocationAuthority({
         ...authority,
-        iss: ISSUER,
-        aud: "app:mail",
-        token_use: "invocation",
         act: { sub: "app:core" },
-        op: "runtime.http",
-        schema_hash: null,
-        ver: 1,
         jti: crypto.randomUUID(),
-        iat: now,
-        nbf: now,
-        exp: now + 60,
+        exp: Math.floor(Date.now() / 1_000) + 60,
       });
       if (resolved?.actor.kind !== "service_account") return null;
       const { serviceAccount, delegatedUser, scopes } = resolved.actor;
@@ -317,7 +314,7 @@ databaseSuite()("the facts about a service account", () => {
         const [mandate] = await sql<{ id: string }[]>`INSERT INTO auth.mandates
           (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
           VALUES ('service_account', ${accountId}::uuid, ${code ? "core" : "grids"}, ${code ? "code.version" : "grids.workflow"},
-            ${code ? VERSION : name}, ${{ version: 1, apps: ["grids"], operations: ["workflow.run"], actions: "deny" }}::jsonb) RETURNING id`;
+            ${code ? VERSION : name}, ${JSON.stringify({ version: 1, apps: ["grids"], operations: ["workflow.run"], actions: "deny" })}::text::jsonb) RETURNING id`;
         const background = async () => {
           const issued = await mandates.validateIssueAuthority({
             mandateId: mandate!.id,
@@ -448,43 +445,52 @@ databaseSuite()("the facts about a service account", () => {
     const MANAGED = "23514 service_accounts_managed_check";
     const FACTS = "23514 service_accounts_facts_check";
     // PostgreSQL names the first broken rule in alphabetical order, so these also show which rule holds alone.
-    expect(await insert("kind, access", "'agent', 'owner'")).toBe(ACCESS);
+    expect(await insert("kind, account_access", "'agent', 'owner'")).toBe(ACCESS);
     expect([OWNER, FACTS]).toContain(
-      await insert("kind, access, owner_user_id, owner_type, owner_id", `'agent', 'own', '${person}', 'mail.mailbox', 'm'`),
+      await insert(
+        "kind, account_access, owned_by_user_id, owned_by_type, owned_by_id",
+        `'agent', 'own', '${person}', 'mail.mailbox', 'm'`,
+      ),
     );
-    expect([OWNER, FACTS]).toContain(await insert("kind, access, owner_type", "'agent', 'own', 'mail.mailbox'"));
-    expect([MANAGED, FACTS]).toContain(await insert("kind, access, managed_for_type, managed_for_id", "'agent', 'own', 'core.code', 'c'"));
-    expect([MANAGED, FACTS]).toContain(await insert("kind, access, managed_by, managed_for_type", "'agent', 'own', 'core', 'core.code'"));
-    expect(await insert("kind, access, managed_by", "'agent', 'own', 'mail'")).toBe(FACTS);
-    expect(await insert("kind, access, owner_type, owner_id", "'agent', 'own', 'mail.mailbox', 'm'")).toBe(FACTS);
-    expect(await insert("kind, access, owner_user_id", `'agent', 'own', '${person}'`)).toBe(FACTS);
-    const bound = "kind, app_id, resource_type, resource_id, access, owner_type, owner_id";
+    expect([OWNER, FACTS]).toContain(await insert("kind, account_access, owned_by_type", "'agent', 'own', 'mail.mailbox'"));
+    expect([MANAGED, FACTS]).toContain(
+      await insert("kind, account_access, managed_for_type, managed_for_id", "'agent', 'own', 'core.code', 'c'"),
+    );
+    expect([MANAGED, FACTS]).toContain(
+      await insert("kind, account_access, managed_by_app, managed_for_type", "'agent', 'own', 'core', 'core.code'"),
+    );
+    expect(await insert("kind, account_access, managed_by_app", "'agent', 'own', 'mail'")).toBe(FACTS);
+    expect(await insert("kind, account_access, owned_by_type, owned_by_id", "'agent', 'own', 'mail.mailbox', 'm'")).toBe(FACTS);
+    expect(await insert("kind, account_access, owned_by_user_id", `'agent', 'own', '${person}'`)).toBe(FACTS);
+    const bound = "kind, app_id, resource_type, resource_id, account_access, owned_by_type, owned_by_id";
     expect(await insert(bound, "'resource_bound', 'mail', 'mailbox', 'm', 'own', 'mail.mailbox', 'other'")).toBe(FACTS);
-    expect(await insert(`${bound}, managed_by`, "'resource_bound', 'mail', 'mailbox', 'm', 'own', 'mail.mailbox', 'm', 'mail'")).toBe(
+    expect(await insert(`${bound}, managed_by_app`, "'resource_bound', 'mail', 'mailbox', 'm', 'own', 'mail.mailbox', 'm', 'mail'")).toBe(
       FACTS,
     );
 
     const update = (accountId: string, change: string) =>
       refusal(sql.unsafe(`UPDATE auth.service_accounts SET ${change} WHERE id = '${accountId}'`));
-    expect(await update(account.delegated, "access = 'own'")).toBe(FACTS);
-    expect(await update(account.delegated, "owner_user_id = NULL")).toBe(ACCESS);
-    expect(await update(account.agent, `access = 'owner', owner_user_id = '${person}'`)).toBe(FACTS);
-    expect(await update(account.object, "owner_id = 'other'")).toBe(FACTS);
-    expect(await update(account.object, "resource_id = 'other', owner_type = 'mail.folder'")).toBe(FACTS);
-    expect(await update(account.appSecond, "managed_by = 'mail'")).toBe(FACTS);
-    for (const change of ["name = 'code:grids.base:b_2'", "managed_for_id = 'c_ofapp'", "managed_by = NULL", "kind = 'agent'"])
+    expect(await update(account.delegated, "account_access = 'own'")).toBe(FACTS);
+    expect(await update(account.delegated, "owned_by_user_id = NULL")).toBe(ACCESS);
+    expect(await update(account.agent, `account_access = 'owner', owned_by_user_id = '${person}'`)).toBe(FACTS);
+    expect(await update(account.object, "owned_by_id = 'other'")).toBe(FACTS);
+    expect(await update(account.object, "resource_id = 'other', owned_by_type = 'mail.folder'")).toBe(FACTS);
+    expect(await update(account.appSecond, "managed_by_app = 'mail'")).toBe(FACTS);
+    for (const change of ["name = 'code:grids.base:b_2'", "managed_for_id = 'c_ofapp'", "managed_by_app = NULL", "kind = 'agent'"])
       expect(await update(account.codeOfObject, change)).toStartWith("23514 ");
     for (const [name, accountId] of Object.entries(account)) expect(await facts(accountId)).toEqual(expected[name as keyof typeof account]);
   });
 
   test("one managed account per owner and purpose, a blocked one counts, and accounts by hand stay free", async () => {
     const ONE = "23505 uniq_service_accounts_managed";
-    expect(await refusal(sql`UPDATE auth.service_accounts SET managed_by = 'inventory' WHERE id = ${account.appSecond}::uuid`)).toBe(ONE);
+    expect(await refusal(sql`UPDATE auth.service_accounts SET managed_by_app = 'inventory' WHERE id = ${account.appSecond}::uuid`)).toBe(
+      ONE,
+    );
     const code = (codeId: string) =>
-      refusal(sql`INSERT INTO auth.service_accounts(name, kind, access, owner_type, owner_id, managed_by, managed_for_type, managed_for_id)
+      refusal(sql`INSERT INTO auth.service_accounts(name, kind, account_access, owned_by_type, owned_by_id, managed_by_app, managed_for_type, managed_for_id)
         VALUES ('code:grids.base:b_1', 'code', 'own', 'grids.base', 'b_1', 'core', 'core.code', ${codeId})`);
     expect(await code("c_object")).toBe(ONE);
-    expect(await code("c_another")).toBeNull();
+    expect(await code("c_another")).toBe("accepted");
     for (const name of ["By hand", "By hand"]) {
       const created = await serviceAccounts.createResourceBound({ name, appId: "mail", resourceType: "mailbox", resourceId: "m_1" });
       if (!created.ok) throw new Error(created.error.message);
