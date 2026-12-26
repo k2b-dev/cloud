@@ -581,8 +581,8 @@ Any failure loads the requested URL as a normal document: a status other than
 200, a response that is not HTML, a redirect out of the scope, a missing shell
 or root, a different signature, a different module prefix, `<base>`, or stylesheet set,
 and a module that fails to load or to evaluate. The old column stays until
-then. Inline scripts in the fetched page do not run, and only the title of
-its head is used.
+then. Inline scripts in the fetched page do not run, and only the title and
+the description of its head are used.
 
 Back and Forward fetch another server page's column without a document load.
 Within the shown page, `listenPopState()` lets islands restore state from the
