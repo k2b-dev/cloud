@@ -243,10 +243,21 @@ test("the picture rolls on at its edges, and what is held keeps its length", asy
       return Math.abs(band.scrollTop - Math.round(band.scrollTop / row) * row);
     });
     expect(rest).toBeLessThan(1);
+    // where it stands now is where it lands: how far it rolled depends on the machine
+    const day = await page.evaluate(
+      ({ x, y }) =>
+        document
+          .elementsFromPoint(x, y)
+          .map((element) => element.closest<HTMLElement>("[data-day]")?.dataset.day)
+          .find(Boolean)!,
+      { x: from.x, y: band!.top + 300 },
+    );
     await page.mouse.up();
     const [, , start, end] = (await changes(page))[0]!.split(" ");
     expect(Date.parse(`${end}Z`) - Date.parse(`${start}Z`)).toBeGreaterThanOrEqual(7 * 864e5 - 36e5);
-    expect(start! > "2027-04").toBe(true);
+    const first = Date.parse(`${start!.slice(0, 10)}Z`);
+    expect([first <= Date.parse(`${day}Z`), Date.parse(`${end!.slice(0, 10)}Z`) >= Date.parse(`${day}Z`)]).toEqual([true, true]);
+    expect(day > "2027-03-28").toBe(true);
     expect(await leftovers(page)).toEqual([]);
   });
   await pages.open(week(), WIDE, async (page) => {
@@ -357,7 +368,7 @@ test("the menu shows what the application offers on an entry, and what a free pl
     await page.keyboard.press("Escape");
     await page.getByRole("menu").waitFor({ state: "detached" });
     expect(await focused(page)).toBe("tour");
-    await page.mouse.click(free.x, free.y, { button: "right" });
+    await page.mouse.click(rolled.x, rolled.y, { button: "right" });
     await page.getByRole("menuitem", { name: "Woche öffnen" }).click();
     await page.waitForTimeout(500);
     expect(await page.evaluate(() => window.calendarPage.calendar!.step())).toBe("week");
