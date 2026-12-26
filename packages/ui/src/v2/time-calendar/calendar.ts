@@ -30,6 +30,7 @@ import {
   WEEKDAYS_HEIGHT,
 } from "./measures";
 import { along, dayLookedAt, daysInView, firstDayFor, isNear, type Lens, properFirst, showsMonth, turned } from "./navigate";
+import { createRolls, type Rolls } from "./rolls";
 import { offeredSteps, PHONE_WIDTH, type Room, SCALE, type ScaleStep, shownStep, type ViewName, viewOf, WEEKS_OF } from "./steps";
 import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
 import type { ViewHandle } from "./view";
@@ -147,6 +148,9 @@ export type Calendar = CalendarWindows & {
    * up or down there. Until the returned function runs.
    */
   cover: (window: HTMLElement) => () => void;
+  /** Every view says with it that its picture moved, and a small window says that a new movement closes it (`rolls.ts`). */
+  readonly rolled: Rolls["rolled"];
+  readonly closeOnRoll: Rolls["closeOnRoll"];
 
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
@@ -536,6 +540,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     },
     // The frame holds the wheel and sets this.
     cover: () => () => {},
+    ...createRolls(clock),
     changed,
     setChanged,
     isOpen: createSelector(() => props.open),

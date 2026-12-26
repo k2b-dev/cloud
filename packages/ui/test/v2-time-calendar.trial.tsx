@@ -81,8 +81,11 @@ const Pages = (props: ViewProps) => {
         swipe.drop();
         if (how === "glide" && Math.abs(pageOf(calendar.from()) - position() / size()) < 3) turnTo(pageOf(calendar.from()));
         else {
+          // Too far for a glide, such as when a busy browser gets many clicks at once. It rests here.
           glide.stop();
+          delete root.dataset.gliding;
           place();
+          calendar.arrive(calendar.from(), true);
         }
       },
       spotAt(at) {
