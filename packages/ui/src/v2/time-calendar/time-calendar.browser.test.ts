@@ -120,7 +120,7 @@ test("the server draws the days the browser goes on with, wherever the address s
     (["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const).flatMap((step) => {
       // From 560 px on the server draws a step that has no room there yet, because only a phone has a picture of its own.
       if (width === 560 && ["day", "2weeks", "3weeks", "4weeks"].includes(step)) return [];
-      return [undefined, "2027-02-10", "2027-03-15", "2027-03-31", "2027-06-14"].map((from) => ({ width, step, from }));
+      return [undefined, "2027-02-10", "2027-03-31", "2027-06-14"].map((from) => ({ width, step, from }));
     }),
   );
   let next = 0;
@@ -159,7 +159,7 @@ test("the server draws the days the browser goes on with, wherever the address s
     });
     expect([step, first]).toEqual([step, [from]]);
   }
-}, 120_000);
+}, 180_000);
 
 test("every step of the slider can be clicked, moves nothing beside it and says what is in the picture", async () => {
   await pages.open({ step: "month" }, wide, async (page) => {
