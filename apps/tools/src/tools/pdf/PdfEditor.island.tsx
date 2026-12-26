@@ -23,7 +23,7 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { askBeforeLeaving } from "../../frame/leave-page";
 import ToolScreen from "../../frame/ToolScreen";
 import type { Site } from "../../site";
@@ -221,9 +221,15 @@ export default function PdfEditor(props: { site: Site }) {
     change((current) => rotatePages(current, keys, by));
     announce(t().turned({ count: keys.size }));
   };
-  // not behind the save dialog, whose PDF is made from the pages as they stand
-  const back = () => (saving() ? undefined : setHistory(undo));
-  hotkeys.create({ "mod+z": { label: t().undo, run: () => void back() } });
+  const back = () => setHistory(undo);
+  // The key belongs to the pages. A registered shortcut takes it from text fields too, so there is none while the save
+  // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand.
+  const dialogOpen = createMemo(() => saving() !== undefined);
+  createEffect(() => {
+    if (dialogOpen()) return;
+    const shortcut = hotkeys.create({ "mod+z": { label: t().undo, run: () => void back() } });
+    onCleanup(shortcut.dispose);
+  });
 
   const startOver = async () => {
     const confirmed = await Dialog.confirm({

@@ -215,6 +215,37 @@ test("a changed arrangement is asked about before the page is left through a lin
   });
 }, 90_000);
 
+test("the undo key takes back a step on the pages, and typing in the name of the new PDF", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add(await letters());
+    // as the shortcut itself decides between the two keys
+    const key = `${await page.evaluate(() => (/mac/i.test(navigator.userAgent) ? "Meta" : "Control"))}+z`;
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    expect(await order(page)).toBe("a2 a1 a3 b1 b2");
+    const dialog = await save(page);
+    const field = dialog.getByRole("textbox", { name: "Name of the new PDF" });
+    await field.click();
+    await field.press("End");
+    await field.pressSequentially("abc");
+    const typed = await field.inputValue();
+    await page.evaluate(() =>
+      addEventListener("keydown", (event) => {
+        if (event.key === "z") Reflect.set(globalThis, "undoKeyTaken", event.defaultPrevented);
+      }),
+    );
+    await page.keyboard.press(key);
+    expect(await page.evaluate(() => Reflect.get(globalThis, "undoKeyTaken"))).toBe(false);
+    // the WebKit of the tests has no key for undoing typing
+    if (browserName === "chromium") expect(await field.inputValue()).not.toBe(typed);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    expect(await order(page)).toBe("a2 a1 a3 b1 b2");
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe("a1 a2 a3 b1 b2");
+  });
+}, 90_000);
+
 test("what was downloaded is not called lost, until the pages change again", async () => {
   await visit({}, async ({ page, add }) => {
     await add(await letters());
