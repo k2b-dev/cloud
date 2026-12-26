@@ -67,7 +67,10 @@ const buttons = (page: Page) =>
       const words = document.createRange();
       words.selectNodeContents(button);
       const whole = [...words.getClientRects()].every((line) => line.left >= box.left - 0.5 && line.right <= box.right + 0.5);
+      const hit = (y: number) => document.elementFromPoint(box.left + box.width / 2, y) === button;
       return {
+        // a tap anywhere on the button, its upper and lower edge too, is this button's and no neighbor's tap area
+        takesTaps: hit(box.top + 1) && hit(box.top + box.height / 2) && hit(box.bottom - 1),
         top: box.top,
         bottom: box.bottom,
         left: box.left,
@@ -79,15 +82,21 @@ const buttons = (page: Page) =>
 
 for (const kind of ["confirm", "phrase", "alert", "form"])
   for (const [name, names] of Object.entries(labels))
-    test(`${kind}, ${name}: every label is whole at 1440, 390 and 320 px and with text at 200 %`, async () => {
+    test(`${kind}, ${name}: every label is whole and every button takes its taps, also narrow and with large text`, async () => {
       for (const [width, text] of [
         [1440, 100],
         [390, 100],
         [320, 100],
+        [390, 125],
+        [390, 150],
         [390, 200],
+        [320, 200],
       ] as const)
         await withPrompt(kind, width, text, names, async (page) => {
+          // on a phone the tap areas of touch screens apply, else the taps below would prove nothing
+          if (width < 500) expect(await page.evaluate(() => matchMedia("(any-pointer: coarse)").matches)).toBe(true);
           const all = await buttons(page);
+          expect(all.map((button) => button.takesTaps)).toEqual(all.map(() => true));
           expect(all.map((button) => button.whole)).toEqual(all.map(() => true));
           // reading order is the keyboard's order: each one stands after the one before it, or on a line under it
           for (let index = 1; index < all.length; index++) {
@@ -98,4 +107,4 @@ for (const kind of ["confirm", "phrase", "alert", "form"])
           // buttons that fit keep their own width, at the end of the line
           if (name === "short labels" && text === 100) for (const button of all) expect(button.width).toBeLessThan(120);
         });
-    }, 30_000);
+    }, 60_000);

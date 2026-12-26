@@ -412,8 +412,11 @@
   padding-top: var(--k2b-question-edge);
 }
 
+/* A question's buttons stay 36 px high while their 2.75rem tap area grows with the text: stacked, they stand as far
+ * apart as that area reaches beyond them, so a tap on one never starts the other. */
 .k2b-ui .k2b-dialog--question .k2b-dialog__actions {
-  gap: 8px;
+  column-gap: 8px;
+  row-gap: max(0.75rem, 1.375rem - 18px);
 }
 
 .k2b-ui .k2b-dialog--question .k2b-dialog__actions .k2b-button {
