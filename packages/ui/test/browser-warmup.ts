@@ -48,7 +48,7 @@ const script = await Bun.build({
   ],
 });
 if (!script.success) throw new AggregateError(script.logs, "Browser warm-up harness failed");
-const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../styles.css")], plugins: [tailwind] });
+const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../cloud/src/styles/global.css")], plugins: [tailwind] });
 if (!styles.success) throw new AggregateError(styles.logs, "Browser warm-up styles failed");
 const bundle = await script.outputs[0]!.text();
 const css = await styles.outputs[0]!.text();

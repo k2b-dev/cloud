@@ -114,9 +114,10 @@ export async function maintenanceBrowserFixture() {
   if (!bundle.success) throw new AggregateError(bundle.logs, "Could not compile the maintenance page");
   const script = await bundle.outputs[0]!.text();
   const styles = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map((entry) =>
-      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
-    ),
+    [
+      resolve(import.meta.dir, "../../../styles/app.css"),
+      resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css"),
+    ].map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })),
   );
   for (const build of styles) if (!build.success) throw new AggregateError(build.logs, "Could not compile page styles");
   const css = [

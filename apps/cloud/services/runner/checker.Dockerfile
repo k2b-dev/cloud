@@ -9,7 +9,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json tests/fixtures/*/package.json ./
 RUN bun scripts/ci-install.ts --image --ignore-scripts
 COPY packages/cloud/src packages/cloud/src
 COPY packages/cloud/scripts/code-check*.ts packages/cloud/scripts/

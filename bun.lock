@@ -738,20 +738,6 @@
         "typescript": "catalog:",
       },
     },
-    "fixtures/ui-ssr": {
-      "name": "@k2b/ui-ssr-fixture",
-      "version": "0.0.0",
-      "dependencies": {
-        "@k2b/ssr": "workspace:*",
-        "@k2b/ui": "workspace:*",
-        "hono": "catalog:",
-        "solid-js": "catalog:",
-      },
-      "devDependencies": {
-        "@types/bun": "catalog:",
-        "typescript": "catalog:",
-      },
-    },
     "packages/cloud": {
       "name": "@k2b/cloud",
       "version": "0.90.3",
@@ -1034,6 +1020,20 @@
       "optionalPeers": [
         "playwright",
       ],
+    },
+    "tests/fixtures/ui-ssr": {
+      "name": "@k2b/ui-ssr-fixture",
+      "version": "0.0.0",
+      "dependencies": {
+        "@k2b/ssr": "workspace:*",
+        "@k2b/ui": "workspace:*",
+        "hono": "catalog:",
+        "solid-js": "catalog:",
+      },
+      "devDependencies": {
+        "@types/bun": "catalog:",
+        "typescript": "catalog:",
+      },
     },
   },
   "trustedDependencies": [],
@@ -1487,7 +1487,7 @@
 
     "@k2b/ui": ["@k2b/ui@workspace:packages/ui"],
 
-    "@k2b/ui-ssr-fixture": ["@k2b/ui-ssr-fixture@workspace:fixtures/ui-ssr"],
+    "@k2b/ui-ssr-fixture": ["@k2b/ui-ssr-fixture@workspace:tests/fixtures/ui-ssr"],
 
     "@levischuck/tiny-cbor": ["@levischuck/tiny-cbor@0.2.11", "", {}, "sha512-llBRm4dT4Z89aRsm6u2oEZ8tfwL/2l6BwpZ7JcyieouniDECM5AqNgr/y08zalEIvW3RSK4upYyybDcmjXqAow=="],
 

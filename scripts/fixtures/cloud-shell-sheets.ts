@@ -24,7 +24,7 @@ export const cloudShellSheets = async (
   };
   const root = resolve(import.meta.dir, "../..");
   return {
-    "/public/global.css": await build(resolve(root, "styles.css"), [tailwind], true),
+    "/public/global.css": await build(resolve(root, "packages/cloud/src/styles/global.css"), [tailwind], true),
     [`/public/${app.id}/app.css`]: await build(app.css, [tailwind], false),
     ...(app.v2Page ? { "/public/v2.css": await build(resolve(root, "packages/cloud/src/styles/v2-page.css"), [], true) } : {}),
   };
