@@ -1,0 +1,405 @@
+/* The calendar of v2: its frame, the head with the slider, and the tones of the entries. Each view brings the rules of
+   its own picture in a section below. Color stands only on entries, on today and on the target of a movement. */
+.k2-ui .k2-tcal {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  container: k2-tcal / inline-size;
+  font: 400 13px / 20px var(--k2-font);
+  color: var(--k2-text);
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.k2-ui .k2-tcal :where(button) {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-tcal :where(button):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -2px;
+}
+
+/* The shades of an entry (`toneStyle`), light or dark like every other color of v2. */
+.k2-ui .k2-tcal-tone {
+  --tcal-fill: var(--tcal-fill-light);
+  --tcal-hover: var(--tcal-hover-light);
+  --tcal-ink: var(--tcal-ink-light);
+  --tcal-dot: var(--tcal-dot-light);
+}
+@media screen {
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-tcal-tone,
+  .k2-ui:is(.dark, [data-theme="dark"]) .k2-tcal-tone {
+    --tcal-fill: var(--tcal-fill-dark);
+    --tcal-hover: var(--tcal-hover-dark);
+    --tcal-ink: var(--tcal-ink-dark);
+    --tcal-dot: var(--tcal-dot-dark);
+  }
+}
+
+/* ---- The head ---- */
+.k2-ui .k2-tcal-head {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  height: 56px;
+  padding: 0 20px;
+}
+.k2-ui .k2-tcal-heading {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  /* What stands behind the title goes to a second line out of sight when there is no room for both, also on the server. */
+  flex-wrap: wrap;
+  gap: 0 10px;
+  height: 24px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+/* That days are missing is always there to read, so the title gives way. */
+.k2-ui .k2-tcal-heading[data-news] {
+  flex-wrap: nowrap;
+}
+.k2-ui .k2-tcal-heading > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 18px;
+  line-height: 24px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+}
+.k2-ui .k2-tcal-heading > small {
+  flex: none;
+  font-size: 13px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-heading > small > button {
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.k2-ui .k2-tcal-nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.k2-ui .k2-tcal-nav > button {
+  height: 30px;
+  border-radius: 7px;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-nav > .k2-tcal-arrow {
+  display: grid;
+  place-items: center;
+  width: 30px;
+}
+.k2-ui .k2-tcal-nav > .k2-tcal-today {
+  margin-right: 4px;
+  padding: 0 12px;
+  background: var(--k2-secondary);
+  font-weight: 500;
+  color: var(--k2-text);
+}
+/* Today is in the picture: quiet, but there. */
+.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here] {
+  background: none;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-nav > button:disabled {
+  opacity: 0.33;
+  cursor: default;
+}
+.k2-ui .k2-tcal-head .k2-icon {
+  font-size: 16px;
+}
+.k2-ui .k2-tcal-list-button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: -6px;
+  border-radius: 7px;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-list-button[aria-pressed="true"] {
+  background: var(--k2-secondary);
+  color: var(--k2-text);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-nav > button:hover:not(:disabled),
+  .k2-ui .k2-tcal-list-button:hover {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
+  .k2-ui .k2-tcal-nav > .k2-tcal-today:hover:not([data-here]) {
+    background: var(--k2-secondary-hover);
+  }
+}
+
+/* ---- The slider: always equally wide, with a white face that glides under the words ---- */
+.k2-ui .k2-tcal-slider {
+  position: relative;
+  flex: none;
+  display: flex;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--k2-secondary);
+  touch-action: none;
+}
+.k2-ui .k2-tcal-step {
+  position: relative;
+  height: 26px;
+  padding: 0 12px;
+  border-radius: 6px;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-step[aria-checked="true"] {
+  font-weight: 500;
+  color: var(--k2-text);
+}
+/* The room of the stronger word is there from the start, so nothing moves when it is chosen. */
+.k2-ui .k2-tcal-step:not([data-point]) > span::after {
+  content: attr(data-word);
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-face {
+  position: absolute;
+  inset: 2px 0 auto;
+  height: 26px;
+  /* shadow-tokens: allow the shadow of a shape that is cut out, as light as the one of a chosen step below */
+  filter: drop-shadow(0 1px 1px #0f172a24);
+}
+.k2-ui .k2-tcal-face > i {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  background: var(--k2-surface);
+  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-slider[data-placed]:not([data-listed]) > .k2-tcal-face > i {
+  visibility: visible;
+}
+.k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[aria-checked="true"] {
+  background: var(--k2-surface);
+  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
+  box-shadow: 0 1px 2px #0f172a24;
+}
+.k2-ui .k2-tcal-points {
+  position: relative;
+  display: grid;
+}
+.k2-ui .k2-tcal-points[hidden] {
+  display: none;
+}
+/* As wide as the widest word with the other points beside it, whichever of them is chosen. */
+.k2-ui .k2-tcal-points-room {
+  display: grid;
+  height: 26px;
+  overflow: hidden;
+  visibility: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-points-room > span {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-tcal-step[data-point] {
+  position: absolute;
+  top: 0;
+  padding: 0;
+}
+.k2-ui .k2-tcal-step[data-point] > span {
+  opacity: 0;
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-step[data-point][aria-checked="true"] > span {
+  opacity: 1;
+  transition: opacity 0.1s 0.03s;
+}
+.k2-ui .k2-tcal-step[data-point]::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 4px;
+  height: 4px;
+  margin: -2px;
+  border-radius: 50%;
+  background: var(--k2-n400);
+  outline: 1px solid transparent;
+  transition: outline-color 0.12s;
+}
+.k2-ui .k2-tcal-step[data-point][aria-checked="true"]::before {
+  opacity: 0;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-step:hover {
+    color: var(--k2-text);
+  }
+  .k2-ui .k2-tcal-step[data-point]:hover::before {
+    background: var(--k2-text);
+    outline-color: var(--k2-text);
+  }
+}
+.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face > i {
+  transition: none;
+}
+.k2-ui .k2-tcal-slider[data-dragging],
+.k2-ui .k2-tcal-slider[data-dragging] * {
+  cursor: grabbing;
+}
+.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face > i {
+  transition: none;
+}
+/* A point is too small for a finger: every step is a word there, and without room for all of them the words that the
+   points stand for go first. */
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-slider {
+    height: 44px;
+  }
+  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
+    height: 40px;
+  }
+  .k2-ui .k2-tcal-nav > button,
+  .k2-ui .k2-tcal-list-button {
+    min-width: 44px;
+    height: 44px;
+  }
+  .k2-ui .k2-tcal-points {
+    display: flex;
+  }
+  .k2-ui .k2-tcal-points-room {
+    display: none;
+  }
+  .k2-ui .k2-tcal-step[data-point] {
+    position: relative;
+    inset: auto !important;
+    width: auto !important;
+    padding: 0 12px;
+  }
+  .k2-ui .k2-tcal-step[data-point] > span {
+    opacity: 1;
+  }
+  .k2-ui .k2-tcal-step[data-point]::before {
+    display: none;
+  }
+  @container k2-tcal (width < 960px) {
+    .k2-ui .k2-tcal-points {
+      display: none;
+    }
+  }
+}
+@container k2-tcal (width < 720px) {
+  .k2-ui .k2-tcal-points {
+    display: none;
+  }
+}
+@container k2-tcal (width < 640px) {
+  .k2-ui .k2-tcal-step[data-step="day"] {
+    display: none;
+  }
+  .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
+    background: var(--k2-surface);
+    /* shadow-tokens: allow the slider's face, as above */
+    box-shadow: 0 1px 2px #0f172a24;
+  }
+}
+
+/* ---- The picture ---- */
+.k2-ui .k2-tcal-area,
+.k2-ui .k2-tcal-picture {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.k2-ui .k2-tcal [data-narrow] {
+  display: none;
+}
+
+/* ---- The phone: the slider gets a line of its own under the title ---- */
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-head {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    height: auto;
+    padding: 10px 16px 8px;
+  }
+  .k2-ui .k2-tcal-nav {
+    margin-right: -9px;
+  }
+  .k2-ui .k2-tcal-nav > button {
+    height: 34px;
+  }
+  .k2-ui .k2-tcal-nav > .k2-tcal-arrow {
+    width: 34px;
+    min-width: 34px;
+  }
+  .k2-ui .k2-tcal-slider {
+    width: 100%;
+    height: 34px;
+  }
+  .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
+    height: 30px;
+  }
+  .k2-ui .k2-tcal-step {
+    flex: 1 1 0;
+    padding: 0;
+  }
+  .k2-ui .k2-tcal-face > i {
+    transition: none;
+  }
+  .k2-ui .k2-tcal-list-button {
+    display: none;
+  }
+  /* Only the calendar's own parts: a part of v2 in a small window may have a `data-wide` as well. */
+  .k2-ui .k2-tcal-heading [data-wide],
+  .k2-ui .k2-tcal-picture[data-wide] {
+    display: none;
+  }
+  .k2-ui .k2-tcal-picture[data-narrow] {
+    display: flex;
+  }
+  .k2-ui .k2-tcal-heading [data-narrow] {
+    display: inline;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step::before, .k2-tcal-step > span) {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .k2-ui .k2-tcal-slider {
+    border: 1px solid ButtonText;
+  }
+  .k2-ui .k2-tcal-step[aria-checked="true"] {
+    text-decoration: underline;
+  }
+}
