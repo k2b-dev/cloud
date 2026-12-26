@@ -1,4 +1,17 @@
-import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import {
+  type Accessor,
+  batch,
+  createComputed,
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  on,
+  onCleanup,
+  onMount,
+  Show,
+  untrack,
+} from "solid-js";
 import { tipText } from "../../tips";
 import { BAND_ROWS, type Band, createBand } from "../band";
 import { useCalendar } from "../calendar";
@@ -23,15 +36,36 @@ import {
 } from "../week-plan";
 
 /** A week that stands in the band, and how it is drawn right now. */
-type Week = { readonly start: Day; readonly form: Accessor<WeekForm>; readonly setForm: (form: WeekForm) => void };
+type Week = {
+  readonly start: Day;
+  readonly form: Accessor<WeekForm>;
+  readonly setForm: (form: WeekForm) => void;
+  /** The height of a row that the form was made for. A higher one still shows and counts everything. */
+  height: number;
+};
 
 /** Weeks ready above and below the picture, how many of them a frame may draw, and how far away they are let go. */
 const STOCK_ABOVE = 5;
 const STOCK_BELOW = 5;
-const STOCK_A_FRAME = 2;
+const STOCK_A_FRAME = 1;
+/** While the rows stretch, so many of the weeks that have room for more now get it in a frame. The others follow. */
+const RICHER_A_FRAME = 2;
 const KEEP = 16;
 const COLUMNS = [0, 1, 2, 3, 4, 5, 6] as const;
 const RIGHT = 3;
+
+/**
+ * A value that hundreds of entries read. A memo would make all of them ask in every frame whether it changed; this wakes
+ * them only when it did.
+ */
+const createQuiet = <T,>(read: () => T): Accessor<T> => {
+  const [value, setValue] = createSignal(untrack(read));
+  createComputed(() => {
+    const next = read();
+    setValue(() => next);
+  });
+  return value;
+};
 
 /** Weeks from two to a whole month, below each other without an end. Only the height of its rows tells them apart. */
 const Weeks = (props: ViewProps) => {
@@ -43,9 +77,9 @@ const Weeks = (props: ViewProps) => {
   let text: TextWidth | undefined;
   const words = () => entryMessages(calendar.words().locale);
 
-  const createWeek = (start: Day, first: WeekForm): Week => {
+  const createWeek = (start: Day, first: WeekForm, height = 0): Week => {
     const [form, setForm] = createSignal(first, { equals: (a, b) => a.key === b.key });
-    return { start, form, setForm };
+    return { start, form, setForm, height };
   };
   // Before the size is known only the weeks of the picture are drawn, and the style sheet gives them their height.
   const firstForm = () => anyForm(showsCards(calendar.band().rowHeight, calendar.bandRoom()));
@@ -61,9 +95,9 @@ const Weeks = (props: ViewProps) => {
   );
   const [fonts, setFonts] = createSignal(0);
   /** Days of other months stand back while a whole month shows. */
-  const month = createMemo(() => (calendar.wholeMonth() ? focusMonth(shown().from, shown().weeks) : undefined));
+  const month = createQuiet(() => (calendar.wholeMonth() ? focusMonth(shown().from, shown().weeks) : undefined));
   /** The one day where the Tab key stops. */
-  const tabDay = createMemo(() => {
+  const tabDay = createQuiet(() => {
     const { from, weeks: count } = shown();
     const [day, inFocus] = [calendar.day(), month()];
     if (day >= from && day < from + 7 * count) return day;
@@ -88,7 +122,7 @@ const Weeks = (props: ViewProps) => {
       showsCards(view.rowHeight, calendar.bandRoom())
         ? cardsForm(view.rowHeight, calendar.columns().column)
         : rowsForm(rowsIn(view.rowHeight));
-    /** What is in the picture at once, and of the stock beside it only two weeks a frame. */
+    /** What is in the picture at once, and of the stock beside it only one week a frame. */
     const fill = () => {
       cancelStock?.();
       cancelStock = undefined;
@@ -96,15 +130,22 @@ const Weeks = (props: ViewProps) => {
       const form = formNow();
       const from = band.weekAt(view.top);
       let changed = false;
+      let richer = view.stretching ? RICHER_A_FRAME : Number.POSITIVE_INFINITY;
       const stand = (start: Day) => {
         const week = standing.get(start);
-        if (week) return week.setForm(form);
-        standing.set(start, createWeek(start, form));
+        if (week) {
+          if (view.rowHeight > week.height && week.form().key !== form.key && richer-- <= 0) return;
+          week.height = view.rowHeight;
+          return week.setForm(form);
+        }
+        standing.set(start, createWeek(start, form, view.rowHeight));
         changed = true;
       };
       const ready = (start: Day) => standing.get(start)?.form().key === form.key;
       batch(() => {
-        for (let row = -1; row <= view.weeks; row++) stand(from + 7 * row);
+        // The one that waits longest comes first, so that none stays behind.
+        const inPicture = Array.from({ length: view.weeks + 2 }, (_, row) => from + 7 * (row - 1));
+        for (const start of inPicture.sort((a, b) => (standing.get(a)?.height ?? 0) - (standing.get(b)?.height ?? 0))) stand(start);
         if (!view.stretching) {
           let left = STOCK_A_FRAME;
           for (let away = 1; away <= Math.max(STOCK_ABOVE, STOCK_BELOW) && !cancelStock; away++) {
@@ -136,10 +177,6 @@ const Weeks = (props: ViewProps) => {
         rows.append(snap);
       }
       snaps.replaceChildren(rows);
-      const rolled = () => {
-        calendar.rolled();
-        calendar.placeWindow();
-      };
       band = createBand({
         clock: calendar.clock,
         still: isStill,
@@ -153,8 +190,10 @@ const Weeks = (props: ViewProps) => {
           fill();
         },
         arrive: calendar.arrive,
-        onScrolled: rolled,
-        onMoved: rolled,
+        onMoved(rolled) {
+          if (rolled) calendar.rolled();
+          calendar.placeWindow();
+        },
       });
       return band;
     };
@@ -332,7 +371,7 @@ const WeekRow = (props: RowProps) => {
     { equals: (a, b) => a.key === b.key && a.entries === b.entries && a.omitted === b.omitted && a.fonts === b.fonts },
   );
   /** Only the week with the Tab key's day hears when that day changes. */
-  const tab = createMemo(() => (props.tabDay >= start && props.tabDay < start + 7 ? props.tabDay : undefined));
+  const tab = createQuiet(() => (props.tabDay >= start && props.tabDay < start + 7 ? props.tabDay : undefined));
   const name = () => entryMessages(calendar.words().locale).openWeek({ week: weekNumberOf(start, calendar.weekStart()) });
   const outside = (day: Day) => (props.month !== undefined && monthOfDay(day) !== props.month ? "" : undefined);
   return (
@@ -381,14 +420,8 @@ const WeekRow = (props: RowProps) => {
                 <For each={ids()}>
                   {(id) => {
                     // An item that is about to go away keeps what it was.
-                    const item = createMemo((last: WeekItem | undefined) => items().get(id) ?? last, undefined, {
-                      equals: (a, b) => a === b || (!!a && !!b && sameItem(a, b)),
-                    });
-                    return (
-                      <Show when={item()}>
-                        {(shown) => <WeekEntry item={shown()} tab={tab() !== undefined && tab()! >= day && tab()! < day + shown().days} />}
-                      </Show>
-                    );
+                    const item = createMemo((last: WeekItem) => items().get(id) ?? last, untrack(items).get(id)!, { equals: sameItem });
+                    return <WeekEntry item={item()} tab={tab() !== undefined && tab()! >= day && tab()! < day + item().days} />;
                   }}
                 </For>
                 <Show when={cards()}>{(first) => <Cards cards={first()} />}</Show>

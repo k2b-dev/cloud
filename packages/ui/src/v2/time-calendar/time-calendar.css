@@ -454,6 +454,10 @@
 .k2-ui .k2-tcal-snaps {
   display: contents;
 }
+/* Nothing snaps while the rows stretch, and laying out all of these in every frame is what takes longest then. */
+.k2-ui .k2-tcal-band[data-free] > .k2-tcal-snaps {
+  display: none;
+}
 /* A row for every week the browser can snap to. The few that are drawn stand on top of theirs. */
 .k2-ui .k2-tcal-snaps > div {
   grid-column: 1;
@@ -573,6 +577,10 @@
 .k2-ui .k2-tcal-entry:focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
+}
+/* What stands inside is drawn again when it changes. A press begins at the entry itself, so its click still counts. */
+.k2-ui .k2-tcal-entry > * {
+  pointer-events: none;
 }
 .k2-ui .k2-tcal-entry > .k2-icon {
   flex: none;

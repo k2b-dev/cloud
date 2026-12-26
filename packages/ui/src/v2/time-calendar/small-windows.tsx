@@ -67,9 +67,12 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   onMount(() => {
     root.showPopover();
     onCleanup(standAbove(root, () => root.matches(":popover-open")));
+    let placed = false;
     const place = () => {
       const anchor = props.shown.anchor();
-      if (!anchor) return calendar.closeWindow();
+      // What it belongs to rolled so far away that it is not drawn any more: the window stays where it was.
+      if (!anchor) return placed ? undefined : calendar.closeWindow();
+      placed = true;
       const at = placeOf(props.shown, anchor, { width: root.offsetWidth, height: root.offsetHeight });
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
@@ -274,6 +277,7 @@ export const SmallWindows = () => {
   const calendar = useCalendar();
   // Another picture or another step: what it belonged to is gone.
   createEffect(on([calendar.picture, calendar.step], () => calendar.closeWindow(), { defer: true }));
+  // One that opened while the picture still rolls goes along; a new movement closes it.
   createEffect(() => {
     if (calendar.window()) onCleanup(calendar.closeOnRoll(() => calendar.closeWindow()));
   });
