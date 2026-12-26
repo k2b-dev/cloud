@@ -30,10 +30,10 @@ export type BandOptions = {
   /** The first row of the band is another week now. */
   onBase: (base: Day) => void;
   /**
-   * What to draw: the first row in the picture, the number of weeks and their height. Called in the frame in which it
-   * changes, and never twice for the same.
+   * What to draw: the first row in the picture, the number of weeks and their height. `at` is the place of the upper edge in
+   * rows, between two of them while the band moves. Called in the frame in which it changes, and never twice for the same.
    */
-  draw: (view: { top: number; weeks: number; rowHeight: number; stretching: boolean }) => void;
+  draw: (view: { top: number; at: number; weeks: number; rowHeight: number; stretching: boolean }) => void;
   /** Another week is the first one, or the band rests at it. */
   arrive: (week: Day, resting: boolean) => void;
   /**
@@ -60,6 +60,7 @@ export const createBand = (options: BandOptions) => {
   /** Stretching: the first row is worked out, because reading it back would lay out the page in every frame. */
   let free = false;
   let top = MIDDLE;
+  let at = MIDDLE;
   /** The row the browser glides to. */
   let target: number | undefined;
   /** A row that was set while the page may be hidden, where the browser ignores it until the next frame that shows. */
@@ -79,7 +80,14 @@ export const createBand = (options: BandOptions) => {
   const weeksNow = () => (free ? Math.max(1, Math.round(options.room() / height)) : size.weeks);
   const topRow = () => (free ? top : (held ?? Math.round(scroller.scrollTop / height)));
   const weekOf = (row: number): Day => base + 7 * row;
-  const draw = () => options.draw({ top: topRow(), weeks: weeksNow(), rowHeight: height, stretching: free });
+  const draw = () =>
+    options.draw({
+      top: topRow(),
+      at: free ? at : (held ?? scroller.scrollTop / height),
+      weeks: weeksNow(),
+      rowHeight: height,
+      stretching: free,
+    });
   const setRest = (next: number) => {
     rest = next;
     head.style.height = `${options.headHeight + rest}px`;
@@ -203,7 +211,8 @@ export const createBand = (options: BandOptions) => {
   /** A height, with the row `row` (and its fraction) at `offset` px below the upper edge. */
   const stretch = (next: number, row: number, offset: number) => {
     setHeight(wholeRow(next));
-    top = clamp(Math.round(row - offset / height), 0, BAND_ROWS - weeksNow());
+    at = row - offset / height;
+    top = clamp(Math.round(at), 0, BAND_ROWS - weeksNow());
     draw();
     scroller.scrollTop = row * height - offset;
     options.arrive(weekOf(top), false);

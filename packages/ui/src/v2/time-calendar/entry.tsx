@@ -52,6 +52,8 @@ export type EntryLinkProps = {
   days?: number;
   before?: boolean;
   after?: boolean;
+  /** Only the first picture: the title may turn out to have one line, which the style sheet cuts with dots. */
+  first?: boolean;
   /** Whether the Tab key stops here. */
   tab?: boolean;
   style?: JSX.CSSProperties;
@@ -67,7 +69,15 @@ export const EntryLink = (props: EntryLinkProps) => {
   const title = () => props.entry.title || calendar.words().messages.untitled;
   // A week holds hundreds of entries, so the parts of one are drawn together instead of each listening by itself.
   const shown = createMemo(
-    () => ({ entry: props.entry, look: props.look, lines: props.lines, place: props.place, after: props.after, words: calendar.words() }),
+    () => ({
+      entry: props.entry,
+      look: props.look,
+      lines: props.lines,
+      place: props.place,
+      after: props.after,
+      first: props.first,
+      words: calendar.words(),
+    }),
     undefined,
     {
       equals: (a, b) =>
@@ -76,11 +86,12 @@ export const EntryLink = (props: EntryLinkProps) => {
         a.lines === b.lines &&
         a.place === b.place &&
         a.after === b.after &&
+        a.first === b.first &&
         a.words === b.words,
     },
   );
   const parts = createMemo(() => {
-    const { entry, look, lines, place, after, words } = shown();
+    const { entry, look, lines, place, after, first, words } = shown();
     const { event, from, clockEnd, allDay, last } = entry;
     const { busy, icon, repeats } = event;
     const card = look === "card";
@@ -95,7 +106,7 @@ export const EntryLink = (props: EntryLinkProps) => {
     const titleLines = card || block ? lines : undefined;
     const text = entry.title || words.messages.untitled;
     const name = (
-      <span class="k2-tcal-title" data-lines={titleLines}>
+      <span class="k2-tcal-title" data-lines={titleLines} data-line={first && card ? text : undefined}>
         {text}
       </span>
     );
