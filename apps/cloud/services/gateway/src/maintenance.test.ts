@@ -13,6 +13,7 @@ import { cloudHostSet, type DomainSnapshot } from "./app-domains";
 import { appIconColor, createAvailability, MAX_VANISHED_APPS, tintAppIcon, UPSTREAM_FAILURE_MS, VANISHED_APP_MS } from "./availability";
 import { createGatewayHandler } from "./handler";
 import { splitBypassParam, takeBypassCookie } from "./maintenance-bypass";
+import { GAME_SCRIPT_PATH } from "./maintenance-scripts";
 import { createProxyStats } from "./proxy";
 import { buildRouteTable } from "./trie";
 import { appUnavailableAnswer } from "./unavailable-answer";
@@ -297,6 +298,68 @@ test("the status endpoint answers from memory on the Cloud host and on app domai
   f.availability.setMaintenance({ state: open, updatedAt: NOW });
   expect(await status("/_cloud/gateway/status")).toEqual({ maintenance: { active: true, until: null } });
   expect(f.requests).toEqual([]);
+});
+
+test("the mini game's script answers from memory on every host, with and without maintenance", async () => {
+  const f = fixture();
+  for (const maintenance of [false, true]) {
+    if (maintenance) f.availability.setMaintenance({ state, updatedAt: NOW });
+    for (const host of ["cloud.test", "site.test"]) {
+      const full = await f.request(GAME_SCRIPT_PATH, {}, host);
+      const body = await full.arrayBuffer();
+      expect(full.status).toBe(200);
+      expect(full.headers.get("Content-Type")).toBe("text/javascript; charset=utf-8");
+      expect(full.headers.get("X-Content-Type-Options")).toBe("nosniff");
+      expect(full.headers.get("Cache-Control")).toBe("public, max-age=31536000, immutable");
+      expect(full.headers.get("Set-Cookie")).toBeNull();
+      // The name is the checksum of exactly these bytes.
+      const checksum = new Bun.CryptoHasher("sha256").update(body).digest("hex").slice(0, 16);
+      expect(GAME_SCRIPT_PATH).toBe(`/_cloud/gateway/game-${checksum}.js`);
+
+      const packed = await f.request(GAME_SCRIPT_PATH, { headers: { "Accept-Encoding": "gzip" } }, host);
+      expect(packed.headers.get("Content-Encoding")).toBe("gzip");
+      expect(packed.headers.get("Vary")).toBe("Accept-Encoding");
+      expect(Buffer.from(Bun.gunzipSync(await packed.arrayBuffer())).equals(Buffer.from(body))).toBe(true);
+
+      const head = await f.request(GAME_SCRIPT_PATH, { method: "HEAD" }, host);
+      expect({ status: head.status, length: head.headers.get("Content-Length"), body: await head.text() }).toEqual({
+        status: 200,
+        length: String(body.byteLength),
+        body: "",
+      });
+      // A page from before an update asks for a checksum that is gone.
+      const gone = await f.request("/_cloud/gateway/game-0123456789abcdef.js", {}, host);
+      expect({ status: gone.status, body: await gone.text() }).toEqual({ status: 404, body: "Not found" });
+      expect(gone.headers.get("Cache-Control")).toBe("no-store");
+      expect(gone.headers.get("Content-Type")).toBe("text/plain; charset=utf-8");
+      expect(gone.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    }
+  }
+  // No app was asked for any of it.
+  expect(f.requests).toEqual([]);
+});
+
+test("the mini game's address takes nothing but GET and HEAD for its one file", async () => {
+  const f = fixture({ publicSite: true });
+  const others = [
+    [GAME_SCRIPT_PATH, "POST"],
+    [GAME_SCRIPT_PATH, "OPTIONS"],
+    [`${GAME_SCRIPT_PATH}.map`, "GET"],
+    [`${GAME_SCRIPT_PATH}/x`, "GET"],
+    [`/app/site${GAME_SCRIPT_PATH}`, "GET"],
+    ["/_cloud/gateway/game-0123456789ABCDEF.js", "GET"],
+    ["/_cloud/gateway/game-..%2f..%2fserver.js", "GET"],
+    ["/_cloud/gateway/", "GET"],
+  ] as const;
+  for (const [path, method] of others) {
+    // On an app's domain the whole reserved path stays closed.
+    expect((await f.request(path, { method }, "site.test")).status).toBe(404);
+    // On the Cloud host the request goes on as before this address existed; the gateway answers it with no script.
+    const response = await f.request(path, { method });
+    expect(response.headers.get("Content-Type") ?? "").not.toContain("javascript");
+  }
+  f.availability.setMaintenance({ state, updatedAt: NOW });
+  for (const [path, method] of others) expect([404, 503]).toContain((await f.request(path, { method })).status);
 });
 
 test("an app that deregistered cleanly is updating; its paths get its page instead of Core's fallback", async () => {
