@@ -349,6 +349,22 @@ test("the ring of a task checks it off and never drags it, and the task itself m
   });
 }, 20_000);
 
+test("the mark of a task shows the place that it gets, also just before midnight", async () => {
+  const task = { id: "late", title: "Kasse", kind: "task" as const, start: "2027-03-10T21:00" };
+  for (const hour of [21.5, 23, 23.75]) {
+    await pages.open(week({ events: [task] }), WIDE, async (page) => {
+      await page.locator(".k2-tcal-hours-scroll").evaluate((scroll) => scroll.scrollTo(0, scroll.scrollHeight));
+      await atRest(page);
+      const [from, to] = [await atTime(page, "2027-03-10", 21), await atTime(page, "2027-03-11", hour)];
+      await pull(page, { x: from.x, y: from.y + 6 }, { x: to.x, y: to.y + 6 });
+      const [mark] = await boxes(page, ".k2-tcal-mark");
+      await page.mouse.up();
+      await nextFrames(page);
+      expect({ hour, mark }).toEqual({ hour, mark: (await pieces(page, "late"))[0] });
+    });
+  }
+});
+
 test("who may not change anything sees no sign of it", async () => {
   await pages.open(scene({ edits: undefined, events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
     expect(await page.locator("[data-grip], [data-movable]").count()).toBe(0);

@@ -93,6 +93,9 @@ const meet = (a: Omit<Part, "entry" | "lane">, b: Omit<Part, "entry" | "lane">):
 /** The line of the hour in which a time lies, which a short entry must not cover. */
 const hourEnd = (minute: number) => Math.max(1, Math.ceil(minute / 60)) * 60;
 
+/** Whether the words of a task stand above its line, because the day ends before there is room for them below. */
+export const isAbove = (from: number, hourHeight: number): boolean => from + (ROW_HEIGHT / hourHeight) * 60 > DAY_MINUTES;
+
 /** Below this height an entry has one row for everything, in its middle. */
 const isFlat = (height: number) => height < 36;
 
@@ -212,7 +215,7 @@ const layGroup = (group: readonly Part[], most: number, day: Day, hourHeight: nu
         columns,
         before: entry.from < day * DAY_MINUTES,
         after: entry.to > (day + 1) * DAY_MINUTES,
-        above: entry.task && part.top < from,
+        above: entry.task && isAbove(from, hourHeight),
         ...contentOf(entry, heightOf(part, hourHeight)),
       },
     ];
@@ -230,7 +233,7 @@ export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeigh
   const parts = entries.flatMap((entry): Part[] => {
     if (entry.bar || entry.first > day || entry.until < day) return [];
     const { from, to } = partOnDay(entry, day);
-    const top = from + line <= DAY_MINUTES ? from : Math.min(from + px, DAY_MINUTES) - line;
+    const top = isAbove(from, hourHeight) ? Math.min(from + px, DAY_MINUTES) - line : from;
     return [{ entry, from, to, ...(entry.task ? { top, bottom: top + line } : edgesOf({ from, to }, hourHeight)), lane: 0 }];
   });
   const begin = (part: Part) => Math.min(part.from, part.top);

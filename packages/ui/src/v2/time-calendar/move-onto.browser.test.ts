@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
-import { atTime, changes, leftovers, nextFrames, soon } from "../../../test/time-calendar-hand";
+import { atTime, changes, finger, leftovers, nextFrames, soon } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import type { TimeCalendarEvent } from "./types";
@@ -133,3 +133,43 @@ for (const [others, minutes, seed] of [
     90_000,
   );
 }
+
+test("a held finger drops an event on six others, and takes it again at once", async () => {
+  const day = "2027-03-10";
+  const others = Array.from({ length: 6 }, (_, at) => ({
+    id: `other ${at}`,
+    title: `Termin ${at}`,
+    start: `${day}T10:00`,
+    end: `${day}T11:00`,
+  }));
+  const events: TimeCalendarEvent[] = [
+    { id: "hand", title: "In der Hand", start: `${day}T08:00`, end: `${day}T08:30`, tone: "blue" },
+    ...others,
+  ];
+  for (const step of ["day", "week"] as const) {
+    // The narrowest picture that has hours.
+    await pages.open({ views: "real", step, date: day, events, edits: "apply" }, { width: 700, height: 780, touch: true }, async (page) => {
+      let was = 480;
+      for (const to of [600, 615, 480, 630, 600, 645, 540, 600]) {
+        const box = await stands(page);
+        expect({ step, to, count: box?.count, under: box?.under }).toEqual({ step, to, count: 1, under: "hand" });
+        const from = { x: box!.left + box!.width / 2, y: box!.top + box!.height / 2 };
+        const [old, goal] = [await atTime(page, day, was / 60), await atTime(page, day, to / 60)];
+        const at = { x: goal.x, y: from.y + goal.y - old.y };
+        const told = (await changes(page)).length;
+        await finger(page, "pointerdown", from);
+        await page.waitForTimeout(420);
+        await finger(page, "pointermove", at);
+        await finger(page, "pointerup", at);
+        const expected = [`move hand ${day}T${clock(to - 60)} ${day}T${clock(to - 30)}`];
+        expect({ step, to, told: await soon(async () => (await changes(page)).slice(told), expected) }).toEqual({
+          step,
+          to,
+          told: expected,
+        });
+        was = to;
+      }
+      expect(await leftovers(page)).toEqual([]);
+    });
+  }
+}, 60_000);
