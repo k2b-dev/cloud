@@ -171,6 +171,26 @@ describe(`the place of the editor (${browserName})`, () => {
     return { page, errors, found, resize, look };
   };
 
+  test("a tooltip goes with its button when the place gets too narrow for it, and the page reports nothing", async () => {
+    const { page, errors } = await host.open(browser, { file: "photo" }, { viewport: { width: 500, height: 390 } });
+    await page.locator(".luma-picture canvas").first().waitFor();
+    const zoom = page.locator(".luma-view").getByRole("button", { name: "Zoom out", exact: true });
+    await zoom.hover();
+    await page.locator(".k2-tip:visible").waitFor();
+    await settled(page);
+    // Playwright hands on this message only from WebKit, and there only the first one of a page.
+    await page.evaluate(() => {
+      window.addEventListener("error", (event) => document.body.setAttribute("data-reported", event.message));
+    });
+    await page.setViewportSize({ width: 360, height: 460 });
+    await zoom.waitFor({ state: "detached" });
+    await settled(page);
+    expect(await page.locator(".k2-tip:visible").count()).toBe(0);
+    expect(await page.locator("body").getAttribute("data-reported")).toBeNull();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   for (const lang of ["en", "de"] as const)
     for (const by of ["phone", "box"] as const) {
       test(`every control is in reach, clear of the others and as large as its name (${lang}, ${by})`, async () => {

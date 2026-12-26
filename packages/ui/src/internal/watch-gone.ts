@@ -4,7 +4,7 @@
  *
  * Its own size alone does not tell in time. Where another ResizeObserver's reaction takes the element away, the browser
  * skips this one: a delivery goes on only to elements deeper than the ones it just reported, and a removed element lies
- * nowhere. The news would come a frame late, and WebKit reports "ResizeObserver loop completed with undelivered
+ * nowhere. The news would come a frame late, and the browser reports "ResizeObserver loop completed with undelivered
  * notifications" (#6766). Such a reaction changes the page, and a MutationObserver hears that before the delivery goes on.
  * The size is still needed where only the window's size hides the element.
  */

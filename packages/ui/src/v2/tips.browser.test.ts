@@ -300,7 +300,7 @@ test("an open tip follows its button's new name and goes with the button", async
 
 // A tip that watched its button with a ResizeObserver missed a button that such a reaction took away: after a delivery the
 // browser goes on only with elements that lie deeper than the shallowest one it just reported. A removed button lies nowhere,
-// and a hidden one may lie higher. The tip then stood for one frame without its button, and WebKit reported "ResizeObserver
+// and a hidden one may lie higher. The tip then stood for one frame without its button, and the page reported "ResizeObserver
 // loop completed with undelivered notifications" (#6766).
 for (const [what, watched] of [
   ["leaves the page", "main"],
