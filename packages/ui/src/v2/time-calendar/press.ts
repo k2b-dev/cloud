@@ -193,8 +193,13 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   const held = (event: Event) => {
     if (state?.carried && event.cancelable) event.preventDefault();
   };
+  /** A held finger asks for no menu, and the other button of the mouse puts back what it carries. */
   const menu = (event: Event) => {
-    if (state?.finger) event.preventDefault();
+    if (!state) return;
+    const { carried, finger } = state;
+    if (carried || finger) event.preventDefault();
+    if (carried) event.stopImmediatePropagation();
+    if (!finger) cancel();
   };
 
   root.addEventListener("pointerdown", down);
@@ -204,7 +209,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("pointercancel", lost);
   root.addEventListener("click", click, true);
   root.addEventListener("dragstart", native);
-  root.addEventListener("contextmenu", menu);
+  root.addEventListener("contextmenu", menu, true);
   root.addEventListener("touchmove", held, { passive: false });
   window.addEventListener("keydown", escape, true);
   return {
@@ -224,7 +229,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("pointercancel", lost);
       root.removeEventListener("click", click, true);
       root.removeEventListener("dragstart", native);
-      root.removeEventListener("contextmenu", menu);
+      root.removeEventListener("contextmenu", menu, true);
       root.removeEventListener("touchmove", held);
       window.removeEventListener("keydown", escape, true);
     },

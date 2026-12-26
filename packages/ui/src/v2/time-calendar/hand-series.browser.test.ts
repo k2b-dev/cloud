@@ -124,6 +124,45 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         });
         await page.mouse.up();
       },
+      "copy with Alt": async () => {
+        // The key comes before the pointer or while it holds something, and goes after it.
+        const early = next(2) === 1;
+        if (early) await page.keyboard.down("Alt");
+        await hold(await anEntry(), somewhere());
+        if (!early) await page.keyboard.down("Alt");
+        await page.mouse.up();
+        await page.keyboard.up("Alt");
+      },
+      "pull an end": async () => {
+        const grips = await page.locator(".k2-tcal-area [data-grip]").evaluateAll((all) =>
+          all.flatMap((grip) => {
+            const { left, top, width, height } = grip.getBoundingClientRect();
+            const at = { x: left + width / 2, y: top + height / 2 };
+            return document.elementFromPoint(at.x, at.y) === grip ? [at] : [];
+          }),
+        );
+        const grip = grips[next(grips.length || 1)];
+        if (!grip) return;
+        await hold(grip, somewhere());
+        await page.mouse.up();
+      },
+      "wheel and keys during a drag": async () => {
+        await hold(await anEntry(), somewhere());
+        await page.mouse.wheel(0, 40 - next(80));
+        for (const key of ["h", "+", "n", "Control+z"]) await page.keyboard.press(key);
+        await page.mouse.up();
+      },
+      "Alt and an arrow": async () => {
+        const at = await anEntry();
+        const focused = await page.evaluate(({ x, y }) => {
+          const link = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-entry]");
+          link?.focus({ preventScroll: true });
+          return link !== undefined && link !== null;
+        }, at);
+        if (!focused) return;
+        const key = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"][next(4)]!;
+        await page.keyboard.press(`${next(3) ? "Alt" : "Alt+Shift"}+${key}`);
+      },
       "drag to the edge": async () => {
         await hold(await anEntry(), { x: 70 + next(1040), y: next(2) ? 815 : 104 });
         await page.waitForTimeout(500);
@@ -247,9 +286,24 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       expect(await page.locator(".k2-tcal-area [data-day]").count()).toBeGreaterThan(0);
       // Only what the application was told of has changed, and moving keeps the length.
       const changed = Object.keys(now).filter((id) => before[id] !== undefined && before[id] !== now[id]);
-      const meant = new Set(heard.map(({ id }) => id));
+      // A copy leaves the one it was made of alone.
+      const meant = new Set(heard.filter(({ what }) => what !== "copy").map(({ id }) => id));
       expect({ seed, last, changed: changed.filter((id) => !meant.has(id)) }).toEqual({ seed, last, changed: [] });
       for (const { what, id } of heard) {
+        if (what === "resize") {
+          // Only one end moves, and never past the shortest length.
+          const [old, new_] = [before[id]!, now[id]!].map((times) => times.split(" "));
+          const ends = ([from, length]: string[]) => [Number(from), Number(from) + Number(length)] as const;
+          const [[oldFrom, oldTo], [from, to]] = [ends(old!), ends(new_!)];
+          expect({ seed, last, id, one: from === oldFrom || to === oldTo, least: to - from >= 15, day: new_![2] }).toEqual({
+            seed,
+            last,
+            id,
+            one: true,
+            least: true,
+            day: old![2],
+          });
+        }
         if (what !== "move") continue;
         const [length, day] = now[id]!.split(" ").slice(1);
         expect({ seed, last, id, length, day }).toEqual({

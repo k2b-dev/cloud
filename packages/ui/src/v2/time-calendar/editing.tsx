@@ -111,6 +111,8 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       if (id === undefined || !event.key.startsWith("Arrow") || !["weeks", "hours", "phone"].includes(calendar.view())) return false;
       const entry = clicks.entryOf(id);
       const end = event.shiftKey;
+      // With the arrows sideways the browser would leave the page, and what is being saved with it.
+      if (calendar.isMade(id)) return true;
       if (!entry || !(end ? canResize(calendar, entry) : canMove(calendar, entry))) return false;
       const next = nudged(entry, event.key, { hours, end }, calendar.zone());
       if (!next) return true;

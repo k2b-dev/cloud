@@ -97,6 +97,8 @@ export type CalendarPage = {
   setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
+  /** `false`: from now on this person may not change anything any more. */
+  setWrites: (writes: boolean) => void;
 };
 
 declare global {
@@ -127,6 +129,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [events, setEvents] = createSignal(scene.events ?? []);
   const [weekStart, setWeekStart] = createSignal(scene.weekStart);
   const [steps, setSteps] = createSignal(scene.steps);
+  const [writes, setWrites] = createSignal(true);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
   const page: CalendarPage = {
@@ -149,6 +152,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     setOpen,
     setWeekStart,
     setSteps,
+    setWrites,
   };
   if (!isServer) window.calendarPage = page;
   const plain = ({ start, end, allDay }: TimeCalendarTimes) => ({ start: start.toISOString(), end: end.toISOString(), allDay });
@@ -215,7 +219,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
                 )
             : undefined
         }
-        {...edits}
+        {...(writes() ? edits : {})}
         createKinds={scene.createKinds}
         onCreateMore={
           scene.more ? ({ title, kind, ...times }) => page.heard.push(`more ${title} ${kind} ${plain(times).start}`) : undefined

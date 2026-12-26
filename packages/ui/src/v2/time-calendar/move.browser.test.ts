@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents, signEvents } from "../../../test/time-calendar-events";
 import {
+  atRest,
   atTime,
   boxes,
   changes,
@@ -286,3 +287,61 @@ test("who may not change anything sees no sign of it", async () => {
     expect([await changes(page), await leftovers(page)]).toEqual([[], []]);
   });
 }, 30_000);
+
+test("the picture rolls on at its edges, and what is held keeps its length", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const [band] = await boxes(page, ".k2-tcal-band");
+    const from = await inside(page, "holidays", 20);
+    await pull(page, from, { x: from.x, y: band!.bottom - 8 });
+    await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20906, undefined, { timeout: 8000 });
+    // it goes on without any movement of the pointer, and everything about it stays readable
+    const [box] = await boxes(page, ".k2-tcal-ghost");
+    expect(box!.bottom <= WIDE.height && box!.right <= WIDE.width).toBe(true);
+    await page.mouse.move(from.x, band!.top + 300);
+    // it comes to rest at the very week that it was rolling to
+    await page.waitForFunction(
+      (top) => {
+        const first = [...document.querySelectorAll<HTMLElement>(".k2-tcal-band [data-day]")].find(
+          (day) => Math.abs(day.getBoundingClientRect().top - top) < 1.5,
+        );
+        return first && Date.parse(first.dataset.day!) / 864e5 === window.calendarPage.calendar!.from();
+      },
+      band!.top,
+      { timeout: 5000 },
+    );
+    const rest = await page.locator(".k2-tcal-band").evaluate((band) => {
+      const row = Number.parseFloat(band.style.gridAutoRows);
+      return Math.abs(band.scrollTop - Math.round(band.scrollTop / row) * row);
+    });
+    expect(rest).toBeLessThan(1);
+    // where it stands now is where it lands: how far it rolled depends on the machine
+    const day = await page.evaluate(
+      ({ x, y }) =>
+        document
+          .elementsFromPoint(x, y)
+          .map((element) => element.closest<HTMLElement>("[data-day]")?.dataset.day)
+          .find(Boolean)!,
+      { x: from.x, y: band!.top + 300 },
+    );
+    await page.mouse.up();
+    const [, , start, end] = (await changes(page))[0]!.split(" ");
+    expect(Date.parse(`${end}Z`) - Date.parse(`${start}Z`)).toBeGreaterThanOrEqual(7 * 864e5 - 36e5);
+    const first = Date.parse(`${start!.slice(0, 10)}Z`);
+    expect([first <= Date.parse(`${day}Z`), Date.parse(`${end!.slice(0, 10)}Z`) >= Date.parse(`${day}Z`)]).toEqual([true, true]);
+    expect(day > "2027-03-28").toBe(true);
+    expect(await leftovers(page)).toEqual([]);
+  });
+  await pages.open(week(), WIDE, async (page) => {
+    const bar = (await pieces(page, "offers"))[0]!;
+    const to = (await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-10"]'))[0]!.left + 40;
+    await pull(page, { x: bar.left + 20, y: bar.top + 10 }, { x: WIDE.width - 4, y: bar.top + 10 });
+    await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20892, undefined, { timeout: 5000 });
+    await page.mouse.move(to, bar.top + 10);
+    await atRest(page);
+    await page.mouse.up();
+    // a Wednesday of a later week: how many pages it turned depends on the machine
+    const [what, id, start] = (await changes(page))[0]!.split(" ");
+    expect([what, id, new Date(`${start}Z`).getUTCDay(), start! > "2027-03-16"]).toEqual(["move", "offers", 2, true]);
+    expect(await leftovers(page)).toEqual([]);
+  });
+}, 40_000);

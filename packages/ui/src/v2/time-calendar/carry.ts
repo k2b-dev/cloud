@@ -1,4 +1,5 @@
 import type { Calendar } from "./calendar";
+import { canCreate } from "./creating";
 import { clamp, DAY_MINUTES, dayOfKey } from "./days";
 import { editMessages } from "./edit-messages";
 import { type Entry, STEP_MINUTES, spanDays } from "./entries";
@@ -86,16 +87,33 @@ export const createCarry = (options: CarryOptions) => {
       /** The element it was taken by, and where in it. */
       from?: { rect: DOMRect; row: number };
       start: Point;
+      /** Whether this person may still do it. The application can close an entry at any moment. */
+      may: (entry: Entry | undefined) => boolean;
       drop: (times: Times, keys: { alt: boolean }) => void;
     },
     { finger, alt: altHeld }: { finger: boolean; alt: boolean },
   ): Carried => {
+    // What still glides back to its old place is there now.
+    flying();
+    // An open zoom would come to rest under what is held, and the day below the pointer would be another one.
+    calendar.begin();
     let { hold } = held;
     let entry = held.entry;
     const copies = () => entry !== undefined && hold.kind === "move" && calendar.props.onCopy !== undefined;
     const known = entry !== undefined && calendar.index().get(entry.id) !== undefined;
     const moving = hold.kind === "move" || hold.kind === "incoming";
     const byMinutes = hold.kind !== "incoming" && hold.by === "minutes";
+    /** What is held is there and open to this person. The newest times count, because others may have changed them. */
+    const stillHeld = (): boolean => {
+      const now = entry && known ? calendar.index().get(entry.id) : entry;
+      if ((entry && !now) || !held.may(now)) return false;
+      if (!entry || !now || now === entry) return true;
+      // Whole days and hours are held in different ways, so one that turned into the other is let go.
+      if (now.allDay !== entry.allDay || now.bar !== entry.bar || now.task !== entry.task) return false;
+      entry = now;
+      if ("entry" in hold) hold = { ...hold, entry: now };
+      return true;
+    };
     const title = entry ? entry.title || words().messages.untitled : (held.item?.title ?? words().messages.newEvent);
     const release = calendar.keep();
     const stop = new AbortController();
@@ -120,16 +138,18 @@ export const createCarry = (options: CarryOptions) => {
       alt = now;
       showOld();
     };
-    const altChanged = (event: KeyboardEvent) => {
-      if (event.key !== "Alt" || !copies()) return;
-      // The browser would take the focus to its menu.
-      event.preventDefault();
-      setAlt(event.type === "keydown");
+    // Alt says copy, and Escape belongs to `press.ts`. Every other key would turn the picture, open something or take the
+    // last change back below what is held, so it does nothing. Only the browser keeps its own with Ctrl or ⌘.
+    const pressedKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") return;
+      event.stopPropagation();
+      if (!event.ctrlKey && !event.metaKey) event.preventDefault();
+      if (event.key === "Alt") setAlt(event.type === "keydown");
     };
     // Letting go asks the pointer, so what shows follows it as well: the page does not hear of a key while another window has the focus.
     window.addEventListener("pointermove", (event) => setAlt(event.altKey), { signal: stop.signal });
-    window.addEventListener("keydown", altChanged, { signal: stop.signal });
-    window.addEventListener("keyup", altChanged, { signal: stop.signal });
+    window.addEventListener("keydown", pressedKey, { capture: true, signal: stop.signal });
+    window.addEventListener("keyup", pressedKey, { capture: true, signal: stop.signal });
 
     /** In the hours an entry keeps its height; everywhere else a small card says what it is. */
     const makeGhost = () => {
@@ -164,7 +184,8 @@ export const createCarry = (options: CarryOptions) => {
       let text = target
         ? said(
             target,
-            byMinutes || (hold.kind === "incoming" && !target.allDay) ? "minutes" : "days",
+            // Without the hours only the text says at which day it lands.
+            (byMinutes && inHours()) || (hold.kind === "incoming" && !target.allDay) ? "minutes" : "days",
             hold.kind === "incoming" ? hold.task : (entry?.task ?? false),
           )
         : t.notHere;
@@ -208,6 +229,7 @@ export const createCarry = (options: CarryOptions) => {
     };
 
     const targetAt = (at: Point): Times | undefined => {
+      if (!CARRIES.has(calendar.view())) return undefined;
       const inside = area.getBoundingClientRect();
       const outside = at.x < inside.left || at.x > inside.right || at.y < inside.top || at.y > inside.bottom;
       if (held.item && outside) return undefined;
@@ -215,6 +237,8 @@ export const createCarry = (options: CarryOptions) => {
       const spot = calendar.handle()?.spotAt(at, calendar.view() === "phone");
       if (!spot) return undefined;
       const minute = hold.kind === "incoming" ? spot.minute : byMinutes ? minuteAt(at, spot.day)?.minute : undefined;
+      // The hours went away while someone draws in them. What was drawn stays.
+      if (hold.kind === "new" && byMinutes && minute === undefined) return target;
       return targetOf(hold, { day: spot.day, ...(minute !== undefined && { minute }) }, calendar.zone());
     };
 
@@ -228,7 +252,10 @@ export const createCarry = (options: CarryOptions) => {
     const putBack = () => {
       const gone = ghost;
       const rect = held.from?.rect;
+      let done = false;
       const finish = () => {
+        if (done) return;
+        done = true;
         gone?.remove();
         calendar.setCarried(undefined);
       };
@@ -243,19 +270,13 @@ export const createCarry = (options: CarryOptions) => {
         { duration: GLIDE.back, easing: "ease-out" },
       );
       glide.onfinish = glide.oncancel = finish;
-      flying = () => glide.finish();
+      // At once: the browser tells of the end only with its next picture, and something else may be held by then.
+      flying = finish;
     };
 
     return {
       move(at, { time, ms }) {
-        if (entry && known) {
-          const now = calendar.index().get(entry.id);
-          if (!now) return options.stop();
-          if (now !== entry && "entry" in hold) {
-            entry = now;
-            hold = { ...hold, entry: now };
-          }
-        }
+        if (!stillHeld()) return options.stop();
         roll(at, byMinutes, moving, { time, ms });
         target = targetAt(at);
         if (target) {
@@ -271,6 +292,11 @@ export const createCarry = (options: CarryOptions) => {
         else if (!byMinutes) showNote(at);
       },
       drop(at, keys) {
+        // New events can have come since the last picture.
+        if (!stillHeld()) {
+          end();
+          return putBack();
+        }
         target = targetAt(at);
         const goal = target;
         end();
@@ -315,7 +341,7 @@ export const createCarry = (options: CarryOptions) => {
     const at = { x: event.clientX, y: event.clientY };
     const link = event.target.closest<HTMLElement>("[data-entry]");
     if (link) return pressedEntry(link, event.target.closest<HTMLElement>("[data-grip]")?.dataset.grip, at);
-    if (!calendar.props.onCreate || !area.contains(event.target) || event.target.closest("button, a, .k2-tcal-times, .k2-tcal-corner"))
+    if (!canCreate(calendar) || !area.contains(event.target) || event.target.closest("button, a, .k2-tcal-times, .k2-tcal-corner"))
       return undefined;
     const spot = calendar.handle()?.spotAt(at, true);
     if (!spot) return undefined;
@@ -323,12 +349,14 @@ export const createCarry = (options: CarryOptions) => {
       spot.minute === undefined
         ? { kind: "new", by: "days", day: spot.day }
         : { kind: "new", by: "minutes", from: spot.day * DAY_MINUTES + Math.floor(spot.minute / STEP_MINUTES) * STEP_MINUTES };
-    return (start, how) => carry({ hold, start, drop: options.drawn }, how);
+    return (start, how) =>
+      canCreate(calendar) ? carry({ hold, start, may: () => canCreate(calendar), drop: options.drawn }, how) : undefined;
   };
   const pressedEntry = (link: HTMLElement, grip: string | undefined, at: Point): Pressed["lift"] => {
     const id = link.dataset.entry!;
+    const may = (entry: Entry | undefined) => entry !== undefined && (grip ? canResize : canMove)(calendar, entry);
     const first = options.entryOf(id);
-    if (!first || !(grip ? canResize(calendar, first) : canMove(calendar, first))) return undefined;
+    if (!first || !may(first)) return undefined;
     const listed = calendar.window();
     const inList = listed?.kind === "day" && link.closest(".k2-tcal-window") !== null;
     const by = inHours() && !first.bar && !first.allDay && !inList ? "minutes" : "days";
@@ -340,8 +368,8 @@ export const createCarry = (options: CarryOptions) => {
     const day = cell && calendar.handle()?.rectOf({ day: dayOfKey(cell.dataset.day!) });
     const row = day ? rect.top - day.top : 0;
     return (start, how) => {
-      flying();
-      const entry = options.entryOf(id) ?? first;
+      const entry = options.entryOf(id);
+      if (!entry || !may(entry)) return undefined;
       const kind = grip === "start" || grip === "end" ? grip : "move";
       const hold: Hold = { kind, by, entry, offset: offsetIn(entry, kind, by, aim) };
       return carry(
@@ -350,6 +378,7 @@ export const createCarry = (options: CarryOptions) => {
           entry,
           from: { rect, row },
           start,
+          may,
           drop: (times, { alt }) => {
             const kind = grip ? "size" : alt && calendar.props.onCopy ? "copy" : "move";
             void saving.change(options.entryOf(id) ?? entry, times, kind);
@@ -366,7 +395,7 @@ export const createCarry = (options: CarryOptions) => {
     incoming:
       (item: TimeCalendarIncoming, drop: (times: Times) => void): NonNullable<Pressed["lift"]> =>
       (start, how) =>
-        carry({ hold: { kind: "incoming", minutes: item.minutes, task: item.kind === "task" }, item, start, drop }, how),
+        carry({ hold: { kind: "incoming", minutes: item.minutes, task: item.kind === "task" }, item, start, may: () => true, drop }, how),
   };
 };
 export type Carry = ReturnType<typeof createCarry>;
