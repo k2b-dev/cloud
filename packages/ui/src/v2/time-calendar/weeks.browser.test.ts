@@ -809,6 +809,143 @@ test('"+n more" lists the whole day, and says inside when the rest loads or does
   });
 }, 30_000);
 
+test("the wheel scrolls the list of a full day and a long title in the card, and never the weeks behind them", async () => {
+  const dayWith = (key: string, count: number): TimeCalendarEvent[] =>
+    Array.from({ length: count }, (_, at) => ({
+      id: `${key} ${at}`,
+      title: `Termin ${at + 1}`,
+      start: `${key}T09:${String(at).padStart(2, "0")}`,
+      end: `${key}T10:00`,
+    }));
+  const long = { id: "long", title: "Ein sehr langer Name ".repeat(24), start: "2027-03-10T09:00", end: "2027-03-10T10:00" };
+  const events = [...dayWith("2027-03-17", 40), ...dayWith("2027-03-23", 14), ...dayWith("2027-03-02", 8), long];
+  await pages.open(scene({ events }), { width: 1200, height: 820 }, async (page) => {
+    const weeks = await top(page);
+    const list = ".k2-tcal-window-list";
+    /** How far a part of the window has scrolled, and how far it still can. */
+    const read = (part: string) =>
+      page.locator(`.k2-tcal-window ${part}`).evaluate((element) => {
+        const { scrollTop, scrollHeight, clientHeight } = element;
+        return { at: scrollTop, left: Math.round(scrollHeight - clientHeight - scrollTop) };
+      });
+    const turn = async (part: string, times: number, way: number) => {
+      await hoverInPlace(page.locator(`.k2-tcal-window ${part}`));
+      for (let step = 0; step < times; step++) await page.mouse.wheel(0, way);
+      await settled(page);
+      return read(part);
+    };
+    for (const [times, way] of [
+      [1, 120],
+      [4, 30],
+    ] as const) {
+      for (const [key, room] of [
+        ["2027-03-17", 700],
+        ["2027-03-23", 20],
+      ] as const) {
+        await day(page, key).locator(".k2-tcal-more").click();
+        expect((await read(list)).left).toBeGreaterThan(room);
+        expect((await turn(list, times, way)).at).toBeGreaterThan(19);
+        expect((await turn(list, times * 10, way)).left).toBe(0);
+        // at its end the weeks behind it do not go on instead
+        await turn(list, times, way);
+        expect([await shownWindow(page).count(), await top(page)]).toEqual([1, weeks]);
+        await turn(list, times * 10, -way);
+        await turn(list, times, -way);
+        expect([(await read(list)).at, await shownWindow(page).count(), await top(page)]).toEqual([0, 1, weeks]);
+        await page.keyboard.press("Escape");
+      }
+      await entry(page, "long").click();
+      expect((await turn("h4", times, way)).at).toBeGreaterThan(0);
+      // neither a line of the card nor a short list has something to scroll
+      await turn("> p", times * 3, way);
+      expect([await shownWindow(page).getAttribute("data-kind"), await top(page)]).toEqual(["card", weeks]);
+      await page.keyboard.press("Escape");
+      await day(page, "2027-03-02").locator(".k2-tcal-more").click();
+      await turn(list, times * 3, way);
+      expect([await shownWindow(page).getAttribute("data-kind"), await top(page)]).toEqual(["day", weeks]);
+      await page.keyboard.press("Escape");
+    }
+  });
+}, 60_000);
+
+test("the open card follows its event at every change, also at the first one since the page opened and while hidden", async () => {
+  const without = shopEvents().filter(({ id }) => id !== "costs");
+  const costs = shopEvents().find(({ id }) => id === "costs")!;
+  const changes = {
+    deleted: without,
+    moved: [...without, { ...costs, start: "2027-03-18T09:30", end: "2027-03-18T11:00" }],
+    changed: [...without, { ...costs, title: "Kalkulation neu" }],
+  };
+  const words = {
+    deleted: undefined,
+    moved: ["Kalkulation für den Herbst", "Do, 18. März 2027, 09:30–11:00"],
+    changed: ["Kalkulation neu", "Mi, 10. März 2027, 09:30–11:00"],
+  };
+  for (const step of ["month", "3weeks"] as const) {
+    for (const what of ["deleted", "moved", "changed"] as const) {
+      const places: unknown[] = [];
+      for (const [earlier, hidden] of [
+        [0, false],
+        [1, false],
+        [0, true],
+        [1, true],
+      ] as const) {
+        await pages.open(scene({ step, opens: true }), WIDE, async (page) => {
+          if (earlier) await page.evaluate((next) => window.calendarPage.setEvents(next), shopEvents());
+          await entry(page, "costs").click();
+          expect(await shownWindow(page).count()).toBe(1);
+          const show = (shown: boolean) =>
+            page.evaluate((shown) => {
+              document.querySelector<HTMLElement>("#root")!.style.display = shown ? "" : "none";
+            }, shown);
+          if (hidden) await show(false);
+          await settled(page);
+          await page.evaluate((next) => window.calendarPage.setEvents(next), changes[what]);
+          await settled(page);
+          if (hidden) await show(true);
+          await settled(page);
+          const card = await page.evaluate(() => {
+            const card = document.querySelector<HTMLElement>(".k2-tcal-window");
+            if (!card) return undefined;
+            const { left, top } = card.getBoundingClientRect();
+            return { words: card.innerText.split("\n").filter(Boolean).slice(0, 2), at: [left, top].map(Math.round) };
+          });
+          expect([step, what, earlier, hidden, card?.words]).toEqual([step, what, earlier, hidden, words[what]]);
+          places.push(card?.at);
+          // the focus does not get lost with the card
+          const held = await page.evaluate(() => document.activeElement?.closest(".k2-tcal-area, .k2-tcal-window") !== null);
+          if (!hidden) expect(held).toBe(true);
+        });
+      }
+      // beside its event in the same place, whatever came before
+      expect([step, what, new Set(places.map((place) => JSON.stringify(place))).size]).toEqual([step, what, 1]);
+    }
+  }
+}, 90_000);
+
+test("the points of the slider glide from where they stood, also at the first change of the step", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await page.evaluate(() => {
+      const ways: string[] = [];
+      Reflect.set(window, "ways", ways);
+      const { animate } = Element.prototype;
+      Element.prototype.animate = function (this: HTMLElement, frames, options) {
+        if (this.matches(".k2-tcal-step")) ways.push(`${this.dataset.step} ${JSON.stringify(frames)}`);
+        return animate.call(this, frames, options);
+      };
+    });
+    const change = async (to: string) => {
+      await page.locator(`.k2-tcal-step[data-step="${to}"]`).click();
+      await rested(page);
+      return page.evaluate(() => (Reflect.get(window, "ways") as string[]).splice(0));
+    };
+    const first = await change("2weeks");
+    await change("month");
+    expect(first).toEqual(await change("2weeks"));
+    expect(first.length).toBeGreaterThan(0);
+  });
+}, 20_000);
+
 test("the ring of a task answers at once, goes back when saving fails, and never opens the task", async () => {
   await pages.open(scene({ events: signEvents(), checks: true, opens: true }), WIDE, async (page) => {
     const state = (id: string) =>

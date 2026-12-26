@@ -972,6 +972,7 @@
   max-height: 126px;
   margin: 0 0 6px;
   overflow: auto;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
   font-size: 15px;
   line-height: 21px;

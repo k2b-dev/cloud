@@ -153,8 +153,8 @@ export type Calendar = CalendarWindows & {
   keep: () => () => void;
   readonly kept: Accessor<boolean>;
   /**
-   * A small window lies on the picture: swiping sideways and zooming over it go to the picture below, and nothing scrolls
-   * up or down there. Until the returned function runs.
+   * A small window lies on the picture: swiping sideways and zooming over it go to the picture below. Up and down
+   * scroll only what is longer than its place in the window. Until the returned function runs.
    */
   cover: (window: HTMLElement) => () => void;
   /** Every view says with it that its picture moved, and a small window says that a new movement closes it (`rolls.ts`). */

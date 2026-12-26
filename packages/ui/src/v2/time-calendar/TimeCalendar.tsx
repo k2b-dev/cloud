@@ -14,11 +14,19 @@ import type { ScaleStep } from "./steps";
 import type { TimeCalendarProps } from "./types";
 import type { ViewEntry, ViewHandle } from "./view";
 import { views } from "./views";
-import { createWheel, type WheelStep } from "./wheel";
+import { createWheel, type WheelCover, type WheelStep } from "./wheel";
 import { createZoom, placeOfWeeks } from "./zoom";
 
 /** Safari reports two fingers on a trackpad with events of its own. */
 type PinchEvent = UIEvent & { readonly scale: number; readonly clientX: number; readonly clientY: number };
+
+/** Something from `target` up to `window` holds more than it shows, and scrolls up and down. */
+const scrollsWithin = (window: HTMLElement, target: EventTarget | null): boolean => {
+  for (let part = target instanceof Element ? target : null; part && window.contains(part); part = part.parentElement) {
+    if (part.scrollHeight > part.clientHeight && /auto|scroll/.test(getComputedStyle(part).overflowY)) return true;
+  }
+  return false;
+};
 
 /** A calendar from one day to a year, in one picture that stretches, rolls and swipes. */
 export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {...props} views={views} />;
@@ -90,7 +98,7 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
       event.preventDefault();
       zoom.end();
     };
-    const listen = (element: HTMLElement, covered: boolean) => {
+    const listen = (element: HTMLElement, coverOf?: (event: Event) => WheelCover) => {
       const stop = new AbortController();
       const on = (type: string, run: (event: Event) => void) =>
         element.addEventListener(
@@ -102,14 +110,14 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
           },
           { passive: false, signal: stop.signal },
         );
-      on("wheel", (event) => wheel(event as WheelEvent & WheelStep, covered));
+      on("wheel", (event) => wheel(event as WheelEvent & WheelStep, coverOf?.(event)));
       on("gesturestart", pinchStart);
       on("gesturechange", pinch);
       on("gestureend", pinchEnd);
       return () => stop.abort();
     };
-    listen(area, false);
-    calendar.cover = (window) => listen(window, true);
+    listen(area);
+    calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
     const clicks = watchClicks(root, calendar, save);
     const unwatchKeys = watchKeys(root, calendar, clicks);
     onCleanup(() => {
