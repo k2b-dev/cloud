@@ -16,7 +16,17 @@ export type EditorPhoto = {
   source: Blob;
   /** Name of the photo, to be shown. */
   name?: string;
+  /**
+   * The media type of the chosen file, where `source` is a picture that the caller made from it, such as a decoded HEIC
+   * photo. The editor then offers and names formats as it does for the file itself.
+   */
+  originalType?: string;
 };
+/**
+ * Takes a finished file. The editor waits for it, and keeps the edits when it rejects. Resolve to `"started"` where nothing
+ * says whether the file arrived, as after a download: the editor then says that the download was started, never that the
+ * file was saved.
+ */
 export type SavePhoto = (saved: SavedPhoto, options: { photo: EditorPhoto; signal: AbortSignal }) => unknown;
 
 type Shown = {
@@ -55,6 +65,7 @@ export const createPictures = (
   /** The edits outlive the view of their photo, so they have a root of their own. */
   const keep = async (source: Blob, signal: AbortSignal) => {
     const photo = await openPhoto(source, signal);
+    photo.type = find(source)?.originalType ?? photo.type;
     // Known before the photo is shown, so that the editor never names another format than the one it saves.
     const format = await ownFormat(photo);
     if (signal.aborted) return photo.close();
@@ -63,9 +74,12 @@ export const createPictures = (
       const { saving } = edits;
       const isOpen = () => shown().source === source;
       createEffect(on(saving.running, (running) => running && isOpen() && announce(t().saving), { defer: true }));
-      createEffect(
-        on(saving.done, (done) => done && announce(isOpen() ? t().saved : t().savedOther({ name: nameOf(source) })), { defer: true }),
-      );
+      const arrived = () => {
+        const name = nameOf(source);
+        if (saving.started()) return isOpen() ? t().started : t().startedOther({ name });
+        return isOpen() ? t().saved : t().savedOther({ name });
+      };
+      createEffect(on(saving.done, (done) => done && announce(arrived()), { defer: true }));
       setKept((kept) => new Map(kept).set(source, { edits, dispose }));
     }, owner);
   };
