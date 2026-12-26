@@ -315,7 +315,7 @@ const bleed = (view: EditorView, wrap: HTMLElement): number => {
     }
   return Math.max(0, Math.min(wanted, Math.floor(start - limit)));
 };
-const measureScroll = (view: EditorView, wrap: HTMLElement) =>
+const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
   view.requestMeasure({
     key: wrap,
     read: () => ({
@@ -324,15 +324,26 @@ const measureScroll = (view: EditorView, wrap: HTMLElement) =>
       total: wrap.scrollWidth,
       bleed: bleed(view, wrap),
       height: wrap.getBoundingClientRect().height / view.scaleY,
+      scrollbar: wrap.offsetHeight > wrap.clientHeight,
     }),
-    write: ({ left, width, total, bleed, height }) => {
+    write: ({ left, width, total, bleed, height, scrollbar }) => {
       if (!wrap.isConnected) return;
+      if (scrollbar && total <= width) {
+        // WebKit keeps the scrollbar of a grid that fits again, and the lines below stay moved down by its height.
+        wrap.style.overflowX = "hidden";
+        void wrap.offsetHeight;
+        wrap.style.removeProperty("overflow-x");
+        if (wrap.offsetHeight === wrap.clientHeight) measureScroll(view, wrap);
+      }
       const drawn = drawnHeights.get(wrap);
       // A hidden editor has no height to remember.
       if (drawn && height > 0) drawn.height = height;
       wrap.toggleAttribute("data-scrolled", left > 0);
       wrap.toggleAttribute("data-more", left + width < total - 1);
+      if (wrap.style.getPropertyValue("--k2b-ste-bleed") === `${bleed}px`) return;
       wrap.style.setProperty("--k2b-ste-bleed", `${bleed}px`);
+      // The grid has another width now, so its height and its scrollbar can be others too.
+      measureScroll(view, wrap);
     },
   });
 
@@ -367,6 +378,8 @@ class GridWidget extends WidgetType {
     drawnHeights.set(wrap, this.drawn);
     setEditable(wrap, !this.readOnly, view);
     measureScroll(view, wrap);
+    // Text in the final font can be narrower, and nothing else would measure the grid again.
+    if (document.fonts?.status === "loading") void document.fonts.ready.then(() => measureScroll(view, wrap));
     return wrap;
   }
   override updateDOM(dom: HTMLElement, view: EditorView) {
