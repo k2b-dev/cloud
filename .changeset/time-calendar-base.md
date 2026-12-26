@@ -1,4 +1,5 @@
 ---
+"@k2b/ui": patch
 ---
 
-The base of a new calendar in `packages/ui`: its types, its calculations, its gestures and its head. Nothing exports it yet, and it draws no days, so no package or application changes.
+Adds the base of a new calendar for v2: its types, calculations, gestures and head. Nothing exports it yet, so nothing changes for an application.
