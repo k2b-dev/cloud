@@ -1537,6 +1537,9 @@ height and line. Only the shown words are there for assistive technology.
 ### TileButton
 
 Use one tile for an action, destination or choice. The parent owns layout.
+Tiles may stand one below the other directly in a section, a dialog, its form or
+a popover: they keep the text edge there, as a field does. Put them in
+`Inline wrap` to share a line.
 Give it a `label`, optional `description` and either `icon` or `visual`.
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
@@ -2512,6 +2515,10 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
   others leave; a `status` stands on a line of its own above them, short or
   long, so its coming or going leaves every button its size and place.
+  Buttons that do not fit side by side stand below each other in their
+  order, the main one last, and a label longer than a line wraps in its
+  button, so write each label in full. In a sheet too low for them the foot
+  scrolls, so the field in use keeps its room.
   The buttons stand as far from the right and the bottom as the title from
   the left (20 px, 16 px on the phone); `foot={null}` leaves no empty bar.
   Fields that Enter should send may stand in one `<form>` directly in the
