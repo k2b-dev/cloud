@@ -292,6 +292,53 @@ test("a swipe that hesitates after its first steps is still one page", async () 
   });
 }, 20_000);
 
+/** One strong swipe on a trackpad that rolls out for 70 steps. After 30 of them something else happens. */
+const swipeWith = (page: Page, axis: "X" | "Y", between: "next" | "previous" | "today" | "day" | "year") =>
+  page.evaluate(
+    ({ axis, between }) => {
+      const { clock, calendar } = window.calendarPage;
+      const area = document.querySelector(".k2-tcal-area")!;
+      const arrow = (at: number) => document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[at]!.click();
+      clock!.run(1000);
+      for (let at = 0; at < 78; at++) {
+        const way = at < 8 ? 5 * (at + 1) : 40 * 0.945 ** (at - 8);
+        const event = new WheelEvent("wheel", { [`delta${axis}`]: way, bubbles: true, cancelable: true });
+        clock!.run(8);
+        // The time of the steps is the test's own as well, so a busy machine changes nothing.
+        Object.defineProperty(event, "timeStamp", { value: clock!.now() });
+        area.dispatchEvent(event);
+        if (at !== 30) continue;
+        if (between === "next") arrow(1);
+        else if (between === "previous") arrow(0);
+        else if (between === "today") document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
+        else calendar!.open(between);
+      }
+      clock!.run(1000);
+    },
+    { axis, between },
+  );
+
+test("a click or another view while a swipe still rolls out counts once, and the rest of the swipe does nothing", async () => {
+  for (const [between, wanted] of [
+    ["next", "2027-06-28"],
+    ["previous", "2027-06-14"],
+    ["today", "2027-03-08"],
+    ["day", "2027-06-23"],
+  ] as const) {
+    await pages.open({ step: "week", date: "2027-06-16", manual: true }, wide, async (page) => {
+      await swipeWith(page, "X", between);
+      await settled(page);
+      expect([between, await shown(page), await from(page)]).toEqual([between, [wanted, true], wanted]);
+    });
+  }
+  // The wheel rolls the weeks, and the pages of a year lie below each other too.
+  await pages.open({ step: "month", date: "2027-06-16", manual: true }, wide, async (page) => {
+    await swipeWith(page, "Y", "year");
+    await settled(page);
+    expect(await shown(page)).toEqual(["2027-01-01", true]);
+  });
+}, 40_000);
+
 test("steps that come at uneven times stay one swipe", async () => {
   await pages.open({ step: "week" }, wide, async (page) => {
     const short = Array.from({ length: 12 }, (_, at) => Math.round((400 * Math.sin((Math.PI * (at + 0.6)) / 12.2) * 1.57) / 12));

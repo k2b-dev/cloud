@@ -8,6 +8,7 @@ import { TimeCalendarFrame } from "../src/v2/time-calendar/TimeCalendar";
 import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps } from "../src/v2/time-calendar/types";
 import type { ViewEntry } from "../src/v2/time-calendar/view";
 import { views } from "../src/v2/time-calendar/views";
+import { type ManualClock, manualClock } from "./manual-clock";
 import { trialViews } from "./v2-time-calendar.trial";
 
 /** What a test can choose. It travels as JSON, so that the server and the browser draw the same. */
@@ -22,6 +23,8 @@ export type CalendarScene = {
   weekStart?: 0 | 1;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
+  /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
+  manual?: boolean;
 };
 
 /** What the page heard from the calendar, and how a test changes what it gives. */
@@ -31,6 +34,7 @@ export type CalendarPage = {
   needs: { range: string; aborted: () => boolean }[];
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
+  clock?: ManualClock;
   setPlace: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
@@ -62,11 +66,13 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
-  const page: CalendarPage = { places: [], ranges: [], needs: [], setPlace, setLoad, setEvents };
+  const clock = scene.manual ? manualClock() : undefined;
+  const page: CalendarPage = { places: [], ranges: [], needs: [], clock, setPlace, setLoad, setEvents };
   if (!isServer) window.calendarPage = page;
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
       <TimeCalendarFrame
+        clock={clock}
         views={scene.views === "real" ? real : trial}
         events={events()}
         timeZone="Europe/Berlin"
