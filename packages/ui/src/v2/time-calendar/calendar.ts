@@ -188,6 +188,9 @@ export type Calendar = CalendarWindows & {
   /** The days in the picture. A list tells with `setListEnd` how far it reaches. */
   readonly visible: Accessor<DayRange>;
   setListEnd: (to: Day | undefined) => void;
+  /** Whether the list is scrolled away from its first day, which is today. */
+  readonly listAway: Accessor<boolean>;
+  setListAway: (away: boolean) => void;
   /** Whether the days in the picture are there. A day that is not claims nothing, such as that it is free. */
   readonly loading: Accessor<"loaded" | "loading" | "failed" | "unknown">;
   readonly isLoaded: (day: Day) => boolean;
@@ -320,6 +323,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   const [handle, setHandle] = createSignal<ViewHandle>();
   const [entrance, setEntrance] = createSignal<{ inwards: -1 | 0 | 1; at?: Point }>({ inwards: 0 });
   const [listEnd, setListEnd] = createSignal<Day>();
+  const [listAway, setListAway] = createSignal(false);
   const [keeps, setKeeps] = createSignal(0);
   /** The first day the calendar glides to by itself. What passes by on the way there is not where it stands. */
   let target: Day | undefined;
@@ -601,6 +605,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
       setListEnd(to);
       touch();
     },
+    listAway,
+    setListAway,
     loading: createMemo(() => stateOfRange(stateOf(), visible())),
     isLoaded: (at) => stateOf()(at) === "loaded",
     retry: () =>

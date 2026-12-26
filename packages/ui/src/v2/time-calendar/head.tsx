@@ -61,6 +61,8 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     { equals: (a, b) => a[0] === b[0] && a[1] === b[1] },
   );
   const isToday = createMemo(() => {
+    // Its days always begin today, whatever of them is on the screen.
+    if (calendar.view() === "list") return !calendar.listAway();
     const { from, to } = calendar.visible();
     return calendar.today() >= from && calendar.today() < to;
   });

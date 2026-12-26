@@ -108,6 +108,30 @@ test("it draws a few days, draws on while someone scrolls, and Today goes back u
   });
 }, 20_000);
 
+test("Today is quiet at the top of the list, and gray once someone scrolled away from it", async () => {
+  await pages.open(scene({ events: manyEvents(3000) }), WIDE, async (page) => {
+    const today = page.locator(".k2-tcal-today");
+    const here = () => page.evaluate(() => document.querySelector(".k2-tcal-today")!.hasAttribute("data-here"));
+    const scrollTo = (to: number) => page.locator(".k2-tcal-list").evaluate((list, top) => list.scrollTo({ top, behavior: "instant" }), to);
+    const turns = (quiet: boolean) =>
+      page.waitForFunction((value) => document.querySelector(".k2-tcal-today")!.hasAttribute("data-here") === value, quiet);
+    expect(await here()).toBe(true);
+    await scrollTo(900);
+    await turns(false);
+    await scrollTo(0);
+    await turns(true);
+    await scrollTo(900);
+    await turns(false);
+    await today.click();
+    await turns(true);
+    // it belongs to the list alone
+    await scrollTo(900);
+    await turns(false);
+    await page.locator('.k2-tcal-step[data-step="month"]').click();
+    expect(await here()).toBe(true);
+  });
+}, 20_000);
+
 test("all titles begin at the same place, with short and long times of every kind, large and on a phone", async () => {
   const at = (id: string, start: string, end?: string, rest = {}) => ({
     id,

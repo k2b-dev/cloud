@@ -11,6 +11,8 @@ import { listMessages } from "./list-messages";
 
 /** Days that are drawn at once. */
 const CHUNK = 12;
+/** Scrolled down this far, in px, it no longer stands at its first day. */
+const AWAY = 4;
 const NONE: readonly Entry[] = [];
 
 /** What is planned from today on, day by day without an end. Days without entries are left out. */
@@ -60,6 +62,7 @@ const List = (props: ViewProps) => {
           if (calendar.isHidden()) return;
           if (toFirst) scroller.scrollTo({ top: 0, behavior: "instant" });
           toFirst = false;
+          calendar.setListAway(scroller.scrollTop >= AWAY);
         },
         { defer: true },
       ),
@@ -69,6 +72,7 @@ const List = (props: ViewProps) => {
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
         if (calendar.isHidden()) return;
+        calendar.setListAway(scroller.scrollTop >= AWAY);
         calendar.rolled();
         calendar.placeWindow();
         more();
@@ -95,6 +99,7 @@ const List = (props: ViewProps) => {
       cancel?.();
       scroller.removeEventListener("scroll", scrolled);
       calendar.setListEnd(undefined);
+      calendar.setListAway(false);
     });
   });
 
