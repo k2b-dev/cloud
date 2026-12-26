@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as swap from "../../src/nav-swap";
 import { protectUnsavedInput } from "../../src/nav-unsaved";
-import { allowsLeave, onBeforeLeave } from "../../src/nav-veto";
+import { allowsLeave, carriedPass, onBeforeLeave } from "../../src/nav-veto";
 
 const target = "https://example.test/app/B";
 const disposers: Array<() => void> = [];
@@ -54,6 +54,19 @@ test.each([
   await settle();
   expect(asked).toBe(2);
   expect(swapped).toHaveBeenCalledTimes(1);
+});
+
+test("an older confirmed swap that ends does not take back the consent to the newer one", async () => {
+  disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => true }));
+  swapped.mockImplementation(async () => {});
+  expect(leave()).toBe(false);
+  await settle();
+  const endOlder = carriedPass();
+  allowsLeave(document.querySelector("main")!, new URL("https://example.test/app/C"))?.();
+  await settle();
+  expect(swapped).toHaveBeenCalledTimes(2);
+  endOlder();
+  expect(asksBeforeUnload()).toBe(false);
 });
 
 test("the document load of a confirmed swap still asks for an input that did not agree", async () => {

@@ -2752,12 +2752,17 @@ test("same-page traversal restores window before the island and leaves region sc
   }
 });
 
-test.each(["none", "scroll", "navigate"])("a clamped same-page restore retries after the island renders (island: %p)", async (island) => {
+const clampedCases = ["none", "scroll", "sideways", "navigate"];
+test.each(clampedCases)("a clamped same-page restore retries after the island renders (island: %p)", async (island) => {
   // Clamped to the top, the retry guard cannot tell a newer navigation from no change.
   let max = island === "navigate" ? 0 : 300;
+  let x = 0;
   let y = 0;
+  const previousScrollX = Object.getOwnPropertyDescriptor(window, "scrollX");
+  Object.defineProperty(window, "scrollX", { configurable: true, get: () => x });
   Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
-  spyOn(window, "scrollTo").mockImplementation(((x: number, top: number) => {
+  spyOn(window, "scrollTo").mockImplementation(((left: number, top: number) => {
+    x = left;
     y = Math.min(top, max);
   }) as typeof window.scrollTo);
   install();
@@ -2769,15 +2774,18 @@ test.each(["none", "scroll", "navigate"])("a clamped same-page restore retries a
     // The island renders the taller entry synchronously in its handler.
     max = 2000;
     if (island === "scroll") window.scrollTo(0, 50);
+    if (island === "sideways") window.scrollTo(40, y);
   });
   try {
     arrive(tall);
     // A newer navigation in the same frame owns the scroll; navigate(replace) keeps the entry and its top position.
     if (island === "navigate") navigate("/app/old?tab=edited", { replace: true, viewTransition: false });
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    expect(y).toBe({ none: 900, scroll: 50, navigate: 0 }[island]);
+    expect([x, y]).toEqual({ none: [0, 900], scroll: [0, 50], sideways: [40, 300], navigate: [0, 0] }[island]!);
   } finally {
     stop();
+    if (previousScrollX) Object.defineProperty(window, "scrollX", previousScrollX);
+    else Reflect.deleteProperty(window, "scrollX");
   }
 });
 
