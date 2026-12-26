@@ -440,7 +440,9 @@ test("a click right after a page turned or while the hours roll opens the card o
       let opened = 0;
       await page.mouse.move(600, 500);
       for (const [deed, run] of Object.entries(deeds)) {
-        for (const wait of [0, 40, 80, 130, 180, 260]) {
+        const tries = [0, 40, 80, 130, 180, 260].map((wait) => ({ wait, left: 4 }));
+        for (const { wait, left } of tries) {
+          const again = () => left > 1 && tries.push({ wait, left: left - 1 });
           await seen();
           await run();
           await page.waitForTimeout(wait);
@@ -449,9 +451,16 @@ test("a click right after a page turned or while the hours roll opens the card o
           await rested(page);
           const { hit, pause } = await seen();
           // the line between two days went by below the pointer
-          if (hit === undefined) continue;
+          if (hit === undefined) {
+            again();
+            continue;
+          }
           // nobody can tell a wheel that goes on after a machine stood still for so long from a new movement
-          if ((deed === "down" || deed === "up") && pause > 200) continue;
+          if ((deed === "down" || deed === "up") && pause > 200) {
+            await page.keyboard.press("Escape");
+            again();
+            continue;
+          }
           opened++;
           const shown = await card.locator("h4").allInnerTexts();
           expect({ step, deed, wait, shown }).toEqual({ step, deed, wait, shown: [`Tag ${hit}`] });
