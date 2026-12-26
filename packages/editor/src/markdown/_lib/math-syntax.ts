@@ -4,3 +4,6 @@
 export const blockMathPattern = (): RegExp => /\$\$([^$]+)\$\$|\\\[((?:(?!\\\[).)*?)\\\]/gs;
 export const inlineMathPattern = (): RegExp => /(?<!\$)\$(?!\$)([^\n$]+)\$(?!\$)|\\\(((?:(?!\\\()[^)\n])*?)\\\)/g;
 export const hasMathMarker = (text: string): boolean => /\$|\\[()[\]]/.test(text);
+/** What decides in these lines where formulas start and end, nothing for lines without a formula's mark. As long as it
+ *  stays the same, an edit only moves the formulas. */
+export const mathMarkers = (text: string): string => (hasMathMarker(text) ? String(text.match(/\$+|\\[()[\]]|\)|\n/g)) : "");

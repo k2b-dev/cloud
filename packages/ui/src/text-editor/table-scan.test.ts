@@ -37,6 +37,20 @@ tail without a pipe
 | broken | separator |
 | nothing here |
 
+Item | Price
+--- | ---
+Desk | 12
+–5 € | [a]
+
+a | b
+| x | y |
+| - | - |
+
+- one | two
+§ 12 <a@b.de> | \\| c
+2. three | four
+- | -
+
 # Heading
 | x | y |
 | :- | -: |`;
@@ -46,10 +60,41 @@ const random = (seed: number) => () => {
   seed = (seed * 1664525 + 1013904223) >>> 0;
   return seed / 2 ** 32;
 };
-const pieces = ["a", "word ", " ", "|", "\n", "-", ":", "`", "```\n", "<", ">", "</div>", "\\", "#", "1.", "\t", "**", "é", "=", "\n\n"];
+const pieces = [
+  "a",
+  "word ",
+  " ",
+  "|",
+  "\n",
+  "-",
+  ":",
+  "`",
+  "```\n",
+  "<",
+  ">",
+  "</div>",
+  "\\",
+  "#",
+  "1.",
+  "\t",
+  "**",
+  "é",
+  "=",
+  "\n\n",
+  "–",
+  "-5",
+  "+",
+  "|",
+  " | ",
+  "~",
+  "@",
+  "[a]:",
+  "...",
+  "_",
+];
 
 describe("tables followed through edits", () => {
-  test.each([1, 2, 3, 4])("agree with a new reading of the whole text after random edits, seed %d", (seed) => {
+  test.each([1, 2, 3, 4, 5, 6, 7, 8])("agree with a new reading of the whole text after random edits, seed %d", (seed) => {
     const next = random(seed);
     let doc = Text.of(note.split("\n"));
     let scan = scanTables(doc.toString());
@@ -104,7 +149,7 @@ describe("tables followed through edits", () => {
   test("typing in prose, in a list, in a heading and in a cell needs no new reading", () => {
     const doc = Text.of(note.split("\n"));
     const scan = scanTables(note);
-    for (const at of ["words", "inside", "task", "Heading", "Desk", "12", "bold", "b |"]) {
+    for (const at of ["words", "inside", "task", "Heading", "Desk", "12", "bold", "b |", "tail", "5 €", "pipe and", "a@b"]) {
       const from = note.indexOf(at) + 1;
       const changes = ChangeSet.of({ from, insert: "x" }, doc.length);
       expect(followTables(scan, changes, doc, changes.apply(doc)), at).not.toBeNull();
@@ -128,6 +173,35 @@ test("only an edit of words inside one line counts as a line edit", () => {
   expect(edit("Some words", 4, 4, "x")).toBe("text");
   expect(edit("- item", 6, 6, "s")).toBe("text");
   expect(edit("| a | b |", 3, 3, "x")).toBe("row");
+  // A line is words unless it is block syntax itself, whatever it starts with.
+  for (const words of [
+    "– dash",
+    "→ arrow",
+    "… and so on",
+    "€ 12",
+    "+49 731",
+    "-5 degrees",
+    "--flag",
+    "§ 12",
+    "~5 people",
+    "%done",
+    "#12 is open",
+    "@anna will call",
+    "<a@b.de> wrote",
+    "<3 it",
+    ":) well",
+    "=> next",
+    "[^1]: A source",
+    "$12 a month",
+    "🎉 done",
+    "} else {",
+    "A or B | C",
+    "if (a || b) {",
+    "- A | B",
+    "> | a | b |",
+    "email <a@b.de> now",
+  ])
+    expect(edit(words, words.length, words.length, "x"), words).toBe("text");
   // The first words of a paragraph that touches no block, and their removal.
   expect(edit("One\n\n\n\n# Two", 5, 5, "/")).toBe("text");
   expect(edit("One\n\n\n# Two", 4, 4, "w")).toBe("text");
@@ -149,4 +223,16 @@ test("only an edit of words inside one line counts as a line edit", () => {
   expect(edit("@name", 5, 5, "x")).toBeNull();
   expect(edit("| - | - |", 3, 3, "-")).toBeNull();
   expect(edit("text </di", 9, 9, "v>")).toBeNull();
+  expect(edit("text -->", 7, 8, "")).toBeNull();
+  expect(edit("a  b", 2, 2, "|")).toBeNull();
+  expect(edit("a | b\n- | -", 1, 1, "x")).toBeNull();
+  expect(edit("-", 1, 1, "-")).toBeNull();
+  expect(edit("``", 2, 2, "`")).toBeNull();
+  expect(edit("~~~j", 4, 4, "s")).toBeNull();
+  expect(edit("#", 1, 1, " ")).toBeNull();
+  expect(edit("tag", 0, 0, "#")).toBeNull();
+  expect(edit("12", 2, 2, ".")).toBeNull();
+  expect(edit("<div", 4, 4, " ")).toBeNull();
+  expect(edit("<div>", 4, 4, "x")).toBeNull();
+  expect(edit("    | a", 7, 7, "|")).toBeNull();
 });

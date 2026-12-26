@@ -22,10 +22,10 @@ import {
   revealedSelection,
 } from "./_lib/cursor-zone-field";
 import type { MarkdownRangeOptions } from "./_lib/list-structure";
-import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
+import { blockMathPattern, hasMathMarker, inlineMathPattern, mathMarkers } from "./_lib/math-syntax";
 import { findLigatures, frontMatterLength, type LigatureMatch } from "./lib/ligatures";
 
-type Span = { from: number; to: number };
+type Span = { from: number; to: number; math?: boolean };
 
 /** Syntax-tree nodes whose text is never prose. Children are not visited. */
 const EXCLUDED_NODES = new Set([
@@ -66,7 +66,7 @@ const notebookSyntax = (doc: DocText, options: MarkdownRangeOptions, cache: Weak
   if (frontMatter) spans.push({ from: 0, to: frontMatter });
   if (hasMathMarker(markdown)) {
     for (const pattern of [blockMathPattern(), inlineMathPattern()]) {
-      for (const match of markdown.matchAll(pattern)) spans.push({ from: match.index, to: match.index + match[0].length });
+      for (const match of markdown.matchAll(pattern)) spans.push({ from: match.index, to: match.index + match[0].length, math: true });
     }
   }
   spans.push(...(options.excludedRanges?.(markdown) ?? []));
@@ -74,14 +74,15 @@ const notebookSyntax = (doc: DocText, options: MarkdownRangeOptions, cache: Weak
   return spans;
 };
 
-/** Carries the spans over to the new text when an edit of words, on a line without math, only moves them. */
+/** Carries the spans over to the new text when an edit of words only moves them and leaves the marks of every formula. */
 const followNotebookSyntax = ({ changes, startState, state }: ViewUpdate, cache: WeakMap<DocText, Span[]>): void => {
   const spans = cache.get(startState.doc);
   const edit = spans && lineEdit(changes, startState.doc, state.doc);
-  if (!edit || hasMathMarker(edit.line.text) || hasMathMarker(startState.doc.lineAt(edit.line.from).text)) return;
+  if (!edit || mathMarkers(edit.line.text) !== mathMarkers(startState.doc.lineAt(edit.line.from).text)) return;
   cache.set(
     state.doc,
-    spans.map(({ from, to }) => ({ from: changes.mapPos(from, -1), to: changes.mapPos(to, 1) })),
+    // Words right beside a formula stay outside of it; words at the end of an open block belong to it.
+    spans.map(({ from, to, math }) => ({ from: changes.mapPos(from, math ? 1 : -1), to: changes.mapPos(to, math ? -1 : 1), math })),
   );
 };
 

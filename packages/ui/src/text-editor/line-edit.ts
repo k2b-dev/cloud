@@ -2,22 +2,37 @@ import type { ChangeSet, Line, Text } from "@codemirror/state";
 
 /** Everything before a line's own words that decides which Markdown block it belongs to. */
 const blockPrefix = /^[ \t]*(?:(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|#{1,6}[ \t]+|>[ \t]?)[ \t]*)*(?:\[[ xX]\][ \t]+)?/;
-/** Words, also behind inline marks, or the slash of a command: never a rule, a fence, a directive, an anchor, HTML or an empty list item. */
-const words = /^(?:\/|(?:[*_]{1,3}|~~|==|[[("'“”„‚‘«»$!¿¡]|`(?!`)|#(?=\p{L}))*[\p{L}\p{N}\p{So}])/u;
-const emptyItem = /^\d{1,9}[.)](?:\s|$)/;
+/**
+ * What can make, end or name a block at the place where the words of a line start: a rule, an underline, the second line
+ * of a table or an empty item; an empty numbered item or heading; a fence; a directive; an HTML tag, but no address in
+ * angle brackets; an anchor; the target of a link beside a pipe. Markdown knows no others, so every other line is words,
+ * whatever it starts with.
+ */
+const blockSyntax =
+  /^(?:[\s|:=*_+.-]*$|(?:\d{1,9}[.)]|#{1,6})(?:\s|$)|```|~~~|:::|<(?:[a-z][\w-]*(?:[\s/>]|$)|[/!?]|$)|@[\w-]+\s*$|\[[^\]]*\]:.*\|)/i;
 const row = /^ {0,3}\|/;
-/** A table's second line, or a row that holds nothing yet. */
-const delimiter = /^[\s|:-]*$/;
-/** The longest text that ends an HTML block, such as `</textarea>`. */
-const HTML_END = 11;
+/** The second line of a table, or a row that holds nothing yet. */
+const delimiter = /^[\s>|:-]*$/;
+/** The prefix of a quote or a list: a table in one is never a table of the note. */
+const nested = /^ {0,3}[>*+-]/;
+const pipe = /^(?:\\.|[^\\|])*\|/;
+/** What can end an HTML block, whose lines are literal. */
+const htmlEnds = /-->|\?>|]]>|<\/[a-z]+>|>/gi;
 
-const ROW = "|";
-/** What stands before the words of a line, `ROW` for a row of a table, or `null` in doubt. */
-const startOf = (text: string): string | null => {
+const ROW = "row";
+/**
+ * What decides about blocks in a line of words, `ROW` for a row of a table, or `null` for a line that is block syntax
+ * itself. A line with a pipe above the second line of a table is its header.
+ */
+const startOf = (text: string, next = ""): string | null => {
   if (row.test(text)) return delimiter.test(text) ? null : ROW;
   const prefix = blockPrefix.exec(text)![0];
   const rest = text.slice(prefix.length);
-  return !text.includes("|") && words.test(rest) && !emptyItem.test(rest) ? prefix : null;
+  if (blockSyntax.test(rest)) return null;
+  const pipes = pipe.test(rest);
+  if (pipes && !nested.test(prefix) && (rest[0] === "|" || (next.trim() && delimiter.test(next)))) return null;
+  // A list ends before a line that starts with one of these two, also without a heading or a tag.
+  return prefix + /^[#<]?/.exec(rest)![0] + (pipes ? "|" : "");
 };
 
 /**
@@ -37,7 +52,7 @@ const standsAlone = (doc: Text, { number }: Line): boolean => {
 };
 
 export type LineEdit = {
-  /** `text` for a line of words, `row` for a line that starts with a pipe. */
+  /** `row` for a line that starts with a pipe, `text` for any other. */
   kind: "text" | "row";
   /** The edited line, as it is now. */
   line: Line;
@@ -47,10 +62,10 @@ export type LineEdit = {
 
 /**
  * A change that only edits words inside one line, or `null`. Typing is almost always one: no line comes or goes, and
- * the start of the line, which alone decides about Markdown blocks and directives, stays as it was. So every block that
- * does not contain the line stays what it was and only moves, and nobody has to read the text again to know that. The
- * first words of a new paragraph count too, when it touches no block. In doubt the answer is `null`; the caller then
- * reads the whole text.
+ * what decides in the line about Markdown blocks and directives stays as it was. So every block that does not contain
+ * the line stays what it was and only moves, and nobody has to read the text again to know that. The first words of a
+ * new paragraph count too, when it touches no block. For block syntax itself the answer is `null`; the caller then reads
+ * the whole text.
  */
 export const lineEdit = (changes: ChangeSet, before: Text, after: Text): LineEdit | null => {
   let only: { fromA: number; toA: number; fromB: number; toB: number } | undefined;
@@ -63,11 +78,10 @@ export const lineEdit = (changes: ChangeSet, before: Text, after: Text): LineEdi
   const old = before.lineAt(only.fromA);
   const line = after.lineAt(only.fromB);
   if (only.toA > old.to || only.toB > line.to) return null;
-  const start = startOf(line.text || old.text);
+  const next = line.number < after.lines ? after.line(line.number + 1).text : "";
+  const start = startOf(line.text || old.text, next);
   if (start === null) return null;
-  if (!old.text !== !line.text ? start || !standsAlone(after, line) : startOf(old.text) !== start) return null;
-  const touchesHtml = (text: string, from: number, to: number) => /[<>]/.test(text.slice(Math.max(0, from - HTML_END), to + HTML_END));
-  if (touchesHtml(old.text, only.fromA - old.from, only.toA - old.from)) return null;
-  if (touchesHtml(line.text, only.fromB - line.from, only.toB - line.from)) return null;
+  if (!old.text !== !line.text ? start || !standsAlone(after, line) : startOf(old.text, next) !== start) return null;
+  if (String(old.text.match(htmlEnds)) !== String(line.text.match(htmlEnds))) return null;
   return { kind: start === ROW ? "row" : "text", line, delta: after.length - before.length };
 };

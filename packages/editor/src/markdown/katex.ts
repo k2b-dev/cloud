@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language";
-import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
+import type { EditorState, Extension, Range, Text, Transaction } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType } from "@codemirror/view";
 import katex from "katex";
@@ -12,7 +12,7 @@ import {
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
 import { showBlockSource } from "./_lib/drawn-block";
-import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
+import { blockMathPattern, inlineMathPattern, mathMarkers } from "./_lib/math-syntax";
 import { codeFenceLanguage } from "./lib/markdown-fences";
 
 // =============================================================================
@@ -146,23 +146,17 @@ class BlockMathWidget extends WidgetType {
   }
 }
 
-/** Predicate for the incremental cursor-zone mode. Cheap O(insert + 4)
- *  scan to decide whether a doc change might introduce or remove a
- *  math marker — `$` or a backslash delimiter in the inserted text or the ±2 char
- *  window around it. False positives (e.g. typing `$` inside code)
- *  fall back to a baseline rebuild; false negatives would leave
- *  stale decorations, so the predicate is intentionally generous. */
+/** Whether an edit can make, end or change the place of a formula: it changes the marks in its lines, or one of the lines
+ *  has the mark of a formula that stands alone, which only counts without words beside it. Edits inside a drawn formula
+ *  are found by its range. */
 const changesMightAffectMath = (tr: Transaction): boolean => {
   let might = false;
-  tr.changes.iterChanges((_fromA, _toA, fromB, toB, inserted) => {
+  tr.changes.iterChanges((fromA, toA, fromB, toB) => {
     if (might) return;
-    if (hasMathMarker(inserted.toString())) {
-      might = true;
-      return;
-    }
-    const from = Math.max(0, fromB - 2);
-    const to = Math.min(tr.state.doc.length, toB + 2);
-    might = hasMathMarker(tr.state.doc.sliceString(from, to));
+    const lines = (doc: Text, from: number, to: number) => doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to);
+    const before = lines(tr.startState.doc, fromA, toA);
+    const after = lines(tr.state.doc, fromB, toB);
+    might = mathMarkers(before) !== mathMarkers(after) || /\$\$|\\[[\]]/.test(after);
   });
   return might;
 };

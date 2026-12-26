@@ -22,7 +22,8 @@ export const followTables = (scan: TableScan, changes: ChangeSet, before: Text, 
   if (!edit) return null;
   const { line, delta } = edit;
   const index = scan.tables.findIndex((table) => line.from >= table.from && line.from <= table.to);
-  if ((edit.kind === "row") !== index >= 0) return null;
+  // A row outside every table belongs to a damaged one.
+  if (edit.kind === "row" && index < 0) return null;
   let edited: Table | undefined;
   const old = scan.tables[index];
   if (old) {

@@ -83,6 +83,67 @@ test("a key in the text changes the editor once, reads no whole note and leaves 
   }
 }, 60_000);
 
+/** `‸` is the caret. A line is words unless it is block syntax itself, whatever it starts with and whatever it holds. */
+const LINES = [
+  "– a dash ‸line",
+  "→ an arrow ‸line",
+  "… and so ‸on",
+  "€ 12 ‸costs",
+  "+49 731 12‸34",
+  "-5 degr‸ees",
+  "§ 12 of the ‸law",
+  "~5 peo‸ple",
+  "%done n‸ow",
+  "A or ‸B | C here",
+  "email <a@b.de>‸ now",
+  "<a@b.de> wro‸te",
+  "```js\nif (a ‸|| b) {\n}\n```",
+  "```js\nconst total = ‸5;\n```",
+  "- [x] A | ‸B",
+  "> Quoted | wor‸ds",
+  "#12 is ‸open",
+  "@anna will ‸call",
+  "$12 a mo‸nth",
+  "🎉 Fer‸tig",
+  "Übe‸r",
+  "(c‸) in brackets",
+  "[^1]: A sou‸rce",
+];
+
+/** Lines of random words, signs and code, the same in every run. */
+const randomLines = () => {
+  let seed = 6943;
+  const pick = <T>(from: readonly T[]) => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return from[Math.floor((seed / 2 ** 32) * from.length)]!;
+  };
+  const words = ["word", "Straße", "über", "naïve", "12", "a || b", "x => y", "5 < 6", "<b@c.de>", "f(x)", "arr[0]", "日本語"];
+  const signs = [..."–—→…€§%&„“»«()[]{}/;,.!?+-=~|*_\\", "🎉", "👩‍👩‍👧", "✓", "&&", "-5", "+49", "::", "--flag"];
+  return Array.from({ length: 12 }, () => `${pick([...signs, ...words])} ${pick(words)} ${pick(signs)} ${pick(words)} an‸d on`);
+};
+
+test("a key in a line reads no whole note, whatever the line starts with or holds", async () => {
+  const lines = [...LINES, ...randomLines()];
+  const plain = (text: string) => text.replaceAll("‸", "");
+  const note = longNote.replace(writingLine(3), () => `${writingLine(3)}\n\n${lines.map(plain).join("\n\n")}`);
+  const page = await openNote(browser, server.url, note, writingLine(3), { width: 1280, height: 2600 });
+  const errors = pageErrors(page);
+  try {
+    const found: Record<string, unknown> = {};
+    for (const line of lines) {
+      await page.evaluate(([text, offset]) => window.noteHarness.placeCaret(text, offset), [plain(line), line.indexOf("‸")] as const);
+      await page.keyboard.type("a");
+      await pause(page);
+      const { updates, noteReads, blocks } = summary(await count(page, () => page.keyboard.type("bc", { delay: 40 }), { typing: true }));
+      found[line] = { updates, noteReads, blocks };
+    }
+    expect(found).toEqual(Object.fromEntries(lines.map((line) => [line, { updates: 2, noteReads: 0, blocks: {} }])));
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 180_000);
+
 test("a key in a table cell changes the editor once, reads no whole note and leaves every other block alone", async () => {
   const { page, errors } = await open();
   try {

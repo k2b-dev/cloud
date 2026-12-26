@@ -57,14 +57,41 @@ source: notes
 
     indented code
 @tail
-Last words`;
+– Last words | here
+<a@b.de> and @tail too
+-5 of 12`;
 
 /** A small generator with a fixed seed, so every run makes the same edits. */
 const random = (seed: number) => () => {
   seed = (seed * 1664525 + 1013904223) >>> 0;
   return seed / 2 ** 32;
 };
-const pieces = ["\n", ":::", ":::note\n", "@", "@x\n", "|", "-", "- ", "`", "```\n", "<div>", ">", " ", "    ", "#", "# ", "\n\n", "1. "];
+const pieces = [
+  "\n",
+  ":::",
+  ":::note\n",
+  "@",
+  "@x\n",
+  "|",
+  "-",
+  "- ",
+  "`",
+  "```\n",
+  "<div>",
+  ">",
+  " ",
+  "    ",
+  "#",
+  "# ",
+  "\n\n",
+  "1. ",
+  "–",
+  "-5",
+  " | ",
+  "~",
+  "...",
+  "<a@b.de>",
+];
 
 describe("blocks followed through edits", () => {
   if (isServer) {
@@ -146,7 +173,7 @@ describe("blocks followed through edits", () => {
       return found;
     });
 
-  test.each([1, 2, 3])(
+  test.each([1, 2, 3, 4, 5, 6])(
     "show the same as in a newly opened note after random edits, seed %d",
     async (seed) => {
       using editor = await setup();
@@ -168,6 +195,39 @@ describe("blocks followed through edits", () => {
         const context = JSON.stringify({ before, from, to, insert });
         expect(places(state), context).toEqual(places(fresh));
         expect(RangeSet.eq(drawn(state), drawn(fresh)), context).toBe(true);
+      }
+    },
+    60_000,
+  );
+
+  test.each([1, 2, 3, 4])(
+    "marks and formulas show the same as in a newly opened note after random edits, seed %d",
+    async (seed) => {
+      using editor = await setup();
+      const [{ markExtension }, { subSupExtension }, { katexExtension }] = await Promise.all([
+        import("./mark"),
+        import("./sub-sup"),
+        import("./katex"),
+      ]);
+      const extensions = [markdownEditorFocused.init(() => true), markExtension(), subSupExtension(), katexExtension()];
+      const create = (doc: string, anchor: number) => EditorState.create({ doc, selection: { anchor }, extensions });
+      const text =
+        "A ==marked== word, a = b and H~2~O or x^2^.\n\nCosts $12 or ~5 people.\nInline $a^2$ and \\(b)\\) here.\n\n$$\nE = mc\n$$\n\n\\[ x \\]\n\n==two\nlines==";
+      const pieces = ["=", "==", "~", "^", "$", "$$", "\\(", "\\)", "\\[", "\\]", ")", " ", "\n"];
+      const next = random(seed);
+      expect(editor).toBeDefined();
+      let state = create(text, 0);
+      for (let step = 0; step < 1_000; step++) {
+        if (step % 50 === 0) state = create(text, 0);
+        const from = Math.floor(next() * (state.doc.length + 1));
+        const to = next() < 0.6 ? from : Math.min(state.doc.length, from + Math.floor(next() * 3));
+        const insert = next() < 0.5 ? "ab yz"[Math.floor(next() * 5)]! : pieces[Math.floor(next() * pieces.length)]!;
+        const before = state.doc.toString();
+        // The person puts the caret there first.
+        state = state.update({ selection: { anchor: to } }).state;
+        state = state.update({ changes: { from, to, insert }, selection: { anchor: from + insert.length } }).state;
+        const fresh = create(state.doc.toString(), state.selection.main.head);
+        expect(places(state), JSON.stringify({ before, from, to, insert })).toEqual(places(fresh));
       }
     },
     60_000,
