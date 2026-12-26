@@ -10,6 +10,8 @@ export type NoteHeadEventDetail = {
   words: number;
   /** The files of the text, by their short ids, in its order. */
   files: string[];
+  /** The notes the text names, by their short ids, in its order. */
+  links: string[];
   /** The text can be changed here; null while the editor still prepares to write. */
   writable: boolean | null;
 };

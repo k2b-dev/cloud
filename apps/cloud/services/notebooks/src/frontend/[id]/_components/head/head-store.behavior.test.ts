@@ -44,6 +44,7 @@ const openNote = (text: string) =>
               tasks: extractTasks(now),
               words: 0,
               files: [],
+              links: [],
               writable,
             },
           }),

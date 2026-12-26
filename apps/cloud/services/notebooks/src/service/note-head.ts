@@ -10,6 +10,7 @@ import {
   type OutlineItem,
   outlineSections,
 } from "../lib/note-insights";
+import { extractNoteLinks } from "../lib/note-links";
 import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
 import type { Backlink } from "./links";
@@ -60,7 +61,9 @@ export type NoteHeadData = {
   /** The first page of the readable notes that link here; `backlinksTotal` counts them all. */
   backlinks: Backlink[];
   backlinksTotal: number;
-  /** The readable notes this one links to. */
+  /** The notes the text names, by their short ids, also those the reader cannot open. */
+  linkedIds: string[];
+  /** The readable ones of them. */
   outgoing: Backlink[];
   /** The newest versions, for those who may write; the server opens versions for no one else. */
   versions: { items: Pick<NoteVersion, "id" | "createdAt" | "contributors">[]; total: number } | null;
@@ -88,11 +91,12 @@ export const loadNoteHead = async (params: {
     log.error("A part under the title failed", { requestId: params.requestId, part, error });
     return null;
   };
+  const linkedIds = extractNoteLinks(note.contentMd);
   const fileIds = attachment.extractIds(note.contentMd);
   const [files, backlinks, outgoing, noteAuthors, latest, versions, before] = await Promise.all([
     fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
-    notes.outgoingLinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
+    notes.outgoingLinks.list({ noteId: note.id, shortIds: linkedIds, ...reader, limit: NOTE_LINKS_PAGE }),
     activity.noteAuthors({ noteId: note.id }).catch(failed("authors")),
     activity.list({ notebookId: note.notebookId, noteId: note.id, ...reader, limit: NOTE_ACTIVITY_PAGE }).catch(failed("activity")),
     params.canWrite
@@ -147,6 +151,7 @@ export const loadNoteHead = async (params: {
     })),
     backlinks: backlinks.items,
     backlinksTotal: backlinks.total,
+    linkedIds,
     outgoing,
     versions: versions && {
       items: versions.versions.map(({ id, createdAt, contributors }) => ({ id, createdAt, contributors })),

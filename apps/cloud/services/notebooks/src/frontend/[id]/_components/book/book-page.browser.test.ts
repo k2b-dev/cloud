@@ -206,6 +206,14 @@ const SAMPLES: Record<string, Sample> = {
     noteTitle: "Fest",
     currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=belongs",
   },
+  // the text draws its own contents
+  contents: {
+    ...bookNote(
+      ["# Fest", ":::toc\n:::", ...["Ort", "Ablauf", "Regen"].map((title) => `## ${title}\n\n${sentence.repeat(60)}`)].join("\n\n"),
+    ),
+    noteTitle: "Fest",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=contents",
+  },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -1206,6 +1214,21 @@ for (const width of [1440, 390])
       await close(page);
     }
   }, 60_000);
+
+test("contents in the text count as the contents: the lines at the edge come once they are out of view", async () => {
+  const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book&data=contents");
+  try {
+    await page.locator("#notebook-book-content .notebook-book-toc").waitFor();
+    await settled(page);
+    expect(await page.locator(".nb-strokes").count()).toBe(0);
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+    await page.locator(".nb-strokes").waitFor();
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
+    await page.locator(".nb-strokes").waitFor({ state: "detached" });
+  } finally {
+    await close(page);
+  }
+}, 60_000);
 
 test("the text being read stays in place when the sidebar's seam moves", async () => {
   // the page is narrower than the text's widest line, so a wider sidebar rewraps it

@@ -1,4 +1,5 @@
 import { countWords, extractOutline, extractTasks, hasOwnContents } from "../../../../lib/note-insights";
+import { extractNoteLinks } from "../../../../lib/note-links";
 import type { NoteHeadData } from "../../../../service/note-head";
 
 /** What stands under the title of a note with this text, as the server reads it, for a person who may write. */
@@ -15,6 +16,7 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
   attachments: [],
   backlinks: [],
   backlinksTotal: 0,
+  linkedIds: extractNoteLinks(text),
   outgoing: [],
   versions: { items: [], total: 0 },
   yesterday: null,

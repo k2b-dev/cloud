@@ -45,6 +45,7 @@ import {
   headingAtLine,
   outlineSections,
 } from "../../../../lib/note-insights";
+import { extractNoteLinks } from "../../../../lib/note-links";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
@@ -57,6 +58,7 @@ import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
 import { notebookListOptions } from "../../../lib/editor/notebook-options";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
 import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
+import { openSectionsAt } from "../../../lib/editor/section-folding";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { taggedCells } from "../../../lib/editor/tag-inline";
 import {
@@ -1217,6 +1219,7 @@ function EditorInstance(
           tasks,
           words: countWords(md),
           files: extractAttachmentIds(md),
+          links: extractNoteLinks(md),
           writable: writable() || (props.readOnly || syncEnded.ended() ? false : null),
         },
       }),
@@ -1251,7 +1254,7 @@ function EditorInstance(
     const view = editorView();
     const at = view?.state.doc.toString().indexOf(`attach://${id}`) ?? -1;
     if (!view || at < 0) return;
-    view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "center" }) });
+    view.dispatch({ effects: [...openSectionsAt(view.state, at), EditorView.scrollIntoView(at, { y: "center" })] });
     // Drawn only once the text has moved there.
     requestAnimationFrame(() => requestAnimationFrame(() => !disposed && markFile(view.contentDOM, id)));
   };

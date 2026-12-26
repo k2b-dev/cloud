@@ -101,11 +101,11 @@ const drawn = (tab: Page) =>
     for (let index = 0; index < 5; index++) await frame();
   });
 
-const open = async (width: number, page: NotePage, options: { script?: boolean; held?: boolean } = {}) => {
+const open = async (width: number, page: NotePage, options: { script?: boolean; held?: boolean; touch?: boolean } = {}) => {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
     isMobile: width < 600,
-    hasTouch: width < 600,
+    hasTouch: options.touch ?? width < 600,
     javaScriptEnabled: options.script ?? true,
     colorScheme: "light",
   });
@@ -352,6 +352,41 @@ test("a task checked in the panel changes the text for everybody while someone t
   }
 }, 60_000);
 
+test("undo in both windows leads back to the text from the start, whoever typed and whoever checked", async () => {
+  const { tab, address, close } = await open(1440, plan);
+  const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  try {
+    const second = await other.newPage();
+    await second.goto(address);
+    await second.locator('.cm-content[contenteditable="true"] .nb-head').waitFor();
+    await part(tab, "tasks").click();
+    const box = panel(tab).getByRole("checkbox", { name: /Order lanterns/ });
+    await second.locator(".cm-line", { hasText: "Order lanterns" }).click();
+    await second.keyboard.press("End");
+    const typing = second.keyboard.type(" and Saturday morning", { delay: 40 });
+    for (let press = 0; press < 5; press++) {
+      await box.click();
+      await tab.waitForTimeout(120);
+    }
+    await typing;
+    await arrives("- [x] Order lanterns and Saturday morning");
+    await tab.keyboard.press("Escape");
+    for (const page of [second, tab]) {
+      await page.locator(".cm-content").focus();
+      // every typed letter can be a step of its own
+      const undone = page === second ? text.replace("[ ] Order", "[x] Order") : text;
+      while (site.text() !== undone) {
+        await page.keyboard.press("ControlOrMeta+z");
+        await page.waitForTimeout(50);
+      }
+    }
+    expect(site.text()).toBe(text);
+  } finally {
+    await other.close();
+    await close();
+  }
+}, 60_000);
+
 test("a file's button brings its place in the text into view", async () => {
   const { tab, close } = await open(1440, plan);
   try {
@@ -365,6 +400,54 @@ test("a file's button brings its place in the text into view", async () => {
       return box !== undefined && box.top > 0 && box.bottom < innerHeight;
     });
     expect(await panel(tab).count()).toBe(0);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a file and a heading inside a folded section open it", async () => {
+  const { tab, close } = await open(1440, plan);
+  try {
+    const picture = tab.locator(".cm-content img[src*='/attachments/File01/']");
+    const fold = async () => {
+      const heading = tab.locator(".cm-line.note-section-heading", { hasText: "Site" });
+      await heading.hover();
+      await heading.getByRole("button", { name: "Collapse section" }).click();
+      await picture.waitFor({ state: "detached" });
+    };
+    await fold();
+    await part(tab, "files").click();
+    await panel(tab)
+      .getByRole("button", { name: /Show site\.svg/ })
+      .click();
+    await picture.waitFor();
+    await tab.waitForFunction(() => {
+      const box = document.querySelector(".cm-content img[src*='/attachments/File01/']")?.getBoundingClientRect();
+      return box !== undefined && box.top > 0 && box.top < innerHeight;
+    });
+    await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
+    await fold();
+    await tab.locator(".nb-contents button", { hasText: "Rule 2" }).click();
+    await tab.locator(".cm-line", { hasText: "Rule 2" }).waitFor();
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("a tap on the lines at the edge opens the list, and a tap on an entry leads there", async () => {
+  const { tab, close } = await open(1180, plan, { touch: true });
+  try {
+    await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 900));
+    const strokes = tab.locator(".nb-strokes");
+    await strokes.locator(".nb-strokes-lines").tap();
+    await strokes.locator('button[data-nb-stroke-to="rule-7"]').tap();
+    await strokes.locator("ul").waitFor({ state: "detached" });
+    await tab.locator(".cm-line", { hasText: "Rule 7" }).waitFor();
+    // a second tap on the lines closes the list again
+    await strokes.locator(".nb-strokes-lines").tap();
+    await strokes.locator("ul").waitFor();
+    await strokes.locator(".nb-strokes-lines").tap();
+    await strokes.locator("ul").waitFor({ state: "detached" });
   } finally {
     await close();
   }
@@ -399,6 +482,72 @@ test("out of view the contents become lines at the edge; a line and its entry ma
     await tab.keyboard.press("Escape");
     expect(await strokes.locator("ul").count()).toBe(0);
     expect(await strokes.locator(".nb-strokes-lines").evaluate((button) => button === document.activeElement)).toBe(true);
+  } finally {
+    await close();
+  }
+}, 60_000);
+
+test("contents in the text count as the contents: the lines at the edge come once they are out of view", async () => {
+  const own = text.replace("## Tasks", ":::toc\n:::\n\n## Tasks");
+  for (const page of [
+    { ...plan, text: own },
+    { ...plan, text: own, as: "reader" as const },
+  ]) {
+    const { tab, close } = await open(1440, page);
+    try {
+      const strokes = tab.locator(".nb-strokes");
+      const toc = tab.locator(".cm-content .notebook-book-toc");
+      await toc.waitFor();
+      await settled(tab);
+      expect(await tab.locator(".nb-contents").count()).toBe(0);
+      expect(await strokes.count()).toBe(0);
+      const port = tab.locator(".notebook-document-surface .k2b-scroll-area");
+      await port.evaluate((element) => element.scrollTo(0, 1500));
+      await strokes.waitFor();
+      await port.evaluate((element) => element.scrollTo(0, 0));
+      await strokes.waitFor({ state: "detached" });
+    } finally {
+      await close();
+    }
+  }
+}, 60_000);
+
+test("a link written into the text is counted and listed at once, and one that cannot be looked up offers to try again", async () => {
+  const contacts = link("note08", "Contacts", null);
+  const written = `${text}\n\nCall [Contacts](note://note08).`;
+  const { tab, close } = await open(1440, {
+    ...plan,
+    text: written,
+    head: { ...plan.head, outgoing: [contacts] },
+    notes: [contacts, link("note09", "Weather", null), link("note10", "Harbour", null)],
+  });
+  try {
+    const says = (words: string) =>
+      tab.waitForFunction((now) => document.querySelector('.cm-content [data-nb-part="links"]')?.textContent?.trim() === now, words);
+    await says("2 links");
+    expect(site.calls.filter((call) => call.includes("/links?"))).toEqual([]);
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+    await tab.keyboard.press("End");
+    // a note this person cannot open is never told, and one of them asks the server once
+    await tab.keyboard.insertText(" See [Weather](note://note09) and [closed](note://closed).");
+    await says("3 links");
+    expect(site.calls.filter((call) => call.includes("/links?"))).toHaveLength(1);
+    await part(tab, "links").click();
+    expect(await panel(tab).locator(".nb-link .nb-nm").allInnerTexts()).toEqual(["Meeting", "Contacts", "Weather"]);
+    await tab.keyboard.press("Escape");
+    await tab.route("**/notes/note01/links?*", (route) => route.fulfill({ status: 503, json: { message: "Not now" } }));
+    await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.insertText(" Or [Harbour](note://note10).");
+    await part(tab, "links").click();
+    const retry = panel(tab).getByRole("button", { name: "Retry" });
+    await retry.waitFor();
+    expect(await panel(tab).locator(".nb-link .nb-nm").allInnerTexts()).toEqual(["Meeting", "Contacts", "Weather"]);
+    await tab.unroute("**/notes/note01/links?*");
+    await retry.click();
+    await says("4 links");
+    await retry.waitFor({ state: "detached" });
+    expect(await panel(tab).locator(".nb-link .nb-nm").allInnerTexts()).toEqual(["Meeting", "Contacts", "Weather", "Harbour"]);
   } finally {
     await close();
   }
@@ -559,6 +708,10 @@ test("the line, each panel, the contents and the lines at the edge pass the acce
         return result.violations.map((violation) => `${violation.id}: ${violation.nodes.map((node) => node.target.join(" ")).join(", ")}`);
       });
     expect(await violations()).toEqual([]);
+    // what a screen reader says for each part
+    const about = tab.locator(".cm-content").getByRole("group", { name: "About this note" });
+    for (const name of [/^Ada Renz · last changed/, "2 links", "2 files", "1 of 3 done"])
+      expect(await about.getByRole("button", { name, exact: true }).count(), String(name)).toBe(1);
     for (const name of ["change", "links", "files", "tasks"]) {
       await part(tab, name).click();
       await panel(tab).waitFor();

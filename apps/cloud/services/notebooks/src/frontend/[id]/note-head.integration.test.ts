@@ -90,6 +90,11 @@ suite("what stands under a note's title", () => {
           write: await read(await pages.request(`/app/notebooks/${note}?mode=write`, { headers })),
           readonly: await read(await pages.request(`/app/notebooks/${note}?mode=readonly`, { headers })),
           book: await read(await pages.request(`/app/notebooks/${note}?mode=book`, { headers })),
+          links: await read(
+            await notebooksApi.request(`/${team.shortId}/notes/${plan.shortId}/links?ids=${stock.shortId},${salaries.shortId}`, {
+              headers,
+            }),
+          ),
           backlinks: await read(await notebooksApi.request(`/${team.shortId}/notes/${plan.shortId}/backlinks`, { headers })),
           route: await read(
             await notebooksApi.request(
@@ -118,6 +123,8 @@ suite("what stands under a note's title", () => {
         data: [{ title: "Meeting", sentence: "We agreed on the plan at noon." }],
         pagination: { total: 1 },
       });
+      for (const answers of [byReader, byWriter])
+        expect(JSON.parse(answers.links)).toMatchObject([{ noteId: stock.shortId, title: "Stock list" }]);
       // only a person who writes opens another note in place, and reads what stands under its title that way
       expect(JSON.parse(byReader.route)).toEqual({ kind: "fallback", reason: "readonly" });
       expect(byWriter.write).toContain("<span>2 links</span>");
@@ -126,6 +133,7 @@ suite("what stands under a note's title", () => {
       // the owner may open both notebooks and sees all four
       const byOwner = await as(owner);
       expect(byOwner.write).toContain("<span>4 links</span>");
+      expect(JSON.parse(byOwner.links)).toHaveLength(2);
       expect(JSON.parse(byOwner.backlinks)).toMatchObject({ pagination: { total: 2 } });
       expect(byOwner.backlinks).toContain("Hidden words before the plan and after.");
       expect(JSON.parse(byOwner.route).state.detail.head).toMatchObject({ backlinksTotal: 2, versions: { total: expect.any(Number) } });

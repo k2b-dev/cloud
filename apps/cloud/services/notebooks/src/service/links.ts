@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
 import { linkSentence } from "../lib/link-sentence";
+import { extractNoteLinks } from "../lib/note-links";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 
 const log = logger("notebooks:links");
@@ -79,30 +80,6 @@ export type NoteGraph = {
 export const GRAPH_WHOLE_NOTES = 500;
 /** The most pages the graph around one page holds, their places in the tree included. */
 export const GRAPH_AROUND_NOTES = 400;
-
-// ==========================
-// Link extraction
-// ==========================
-
-/**
- * Matches internal note references of the form `note://<shortId>`
- * inside a markdown body. Public IDs have six readable characters.
- */
-export const NOTE_LINK_REGEX = /note:\/\/([0-9a-zA-Z]{6})/g;
-
-/**
- * Pull every distinct referenced-note short-id out of a markdown body.
- * Returns the short-id form (deduped); the caller resolves to UUIDs
- * before persisting into `note_links` (see `reindexLinks` below).
- */
-export const extractNoteLinks = (contentMd: string | null): string[] => {
-  if (!contentMd) return [];
-  const ids = new Set<string>();
-  for (const match of contentMd.matchAll(NOTE_LINK_REGEX)) {
-    if (match[1]) ids.add(match[1]);
-  }
-  return [...ids];
-};
 
 // ==========================
 // Index maintenance
@@ -278,34 +255,36 @@ export const listBacklinks = async (params: {
 };
 
 /**
- * List the notes `noteId` links to, at most `limit`, filtered by access on the *target* notebook like
- * `listBacklinks`, so a link never reveals a title its reader cannot open. `bypassAccess: true` lists every target,
- * for global admins.
+ * The notes a text links to, by the short IDs it names: newest change first and at most `limit`, without the note itself.
+ * They come from the text and not from `note_links`, which follows a save a little later. Filtered by access on the
+ * *target* notebook like `listBacklinks`, so a link never reveals a title its reader cannot open. `bypassAccess: true`
+ * lists every target, for global admins.
  */
 export const listOutgoingLinks = async (params: {
   noteId: string;
+  shortIds: readonly string[];
   userId: string | null;
+  serviceAccountId?: string | null;
+  boundNotebookId?: string | null;
   bypassAccess?: boolean;
   limit: number;
 }): Promise<Backlink[]> => {
-  if (!params.bypassAccess) {
-    const relations = await listNoteRelations({
-      noteId: params.noteId,
-      userId: params.userId,
-      direction: "outgoing",
-      pagination: { limit: params.limit, offset: 0 },
-    });
-    return relations.map((relation) => ({
-      noteId: relation.noteId,
-      title: relation.title,
-      notebookId: relation.notebookId,
-      notebookName: relation.notebookName,
-      updatedAt: relation.updatedAt,
-      icon: relation.icon,
-    }));
-  }
+  if (params.shortIds.length === 0 || !(await mayReadAcrossNotebooks(params))) return [];
+  const principalMatch = buildNotebookVisibleAccessCondition({ userId: params.userId, serviceAccountId: params.serviceAccountId });
+  const boundNotebookId = params.boundNotebookId ?? null;
+  const readable = params.bypassAccess
+    ? sql``
+    : sql`
+        AND (${boundNotebookId}::uuid IS NULL OR target.notebook_id = ${boundNotebookId}::uuid)
+        AND EXISTS (
+          SELECT 1
+          FROM notebooks.notebook_access na
+          JOIN auth.access a ON a.id = na.access_id
+          WHERE na.notebook_id = target.notebook_id
+            AND ${principalMatch}
+        )`;
   const rows = await sql<BacklinkRow[]>`
-    SELECT DISTINCT
+    SELECT
       target.id AS note_id,
       target.short_id AS note_short_id,
       target.title,
@@ -314,11 +293,11 @@ export const listOutgoingLinks = async (params: {
       nb.short_id AS notebook_short_id,
       nb.name AS notebook_name,
       target.updated_at
-    FROM notebooks.note_links nl
-    JOIN notebooks.notes target ON target.id = nl.target_note_id
+    FROM notebooks.notes target
     JOIN notebooks.notebooks nb ON nb.id = target.notebook_id
-    WHERE nl.source_note_id = ${params.noteId}::uuid
-    ORDER BY target.updated_at DESC
+    WHERE target.short_id = ANY(${toPgTextArray([...params.shortIds])}::text[])
+      AND target.id <> ${params.noteId}::uuid ${readable}
+    ORDER BY target.updated_at DESC, target.id
     LIMIT ${params.limit}
   `;
   return rows.map((row) => ({

@@ -8,7 +8,9 @@ import { renderToString } from "solid-js/web";
 import * as Y from "yjs";
 import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
+import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
+import type { Backlink } from "../../../../service/links";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
 import { earlyViewOf } from "../editor/early-view.fixture";
@@ -29,6 +31,8 @@ export type NotePage = {
   locale?: "en" | "de";
   mode?: "rich" | "source";
   annotations?: Annotation[];
+  /** The notes this person can open, for links written into the text. */
+  notes?: Backlink[];
 };
 
 /**
@@ -182,7 +186,7 @@ export const startNotePage = async () => {
     hostname: "127.0.0.1",
     port: 0,
     idleTimeout: 0,
-    fetch(request, server) {
+    async fetch(request, server) {
       const url = new URL(request.url);
       if (url.pathname === "/harness.js") return new Response(bundle, { headers: { "content-type": "text/javascript; charset=utf-8" } });
       if (/^\/(fonts\/)?[a-zA-Z0-9._-]+\.(woff2|css)$/.test(url.pathname))
@@ -206,7 +210,20 @@ export const startNotePage = async () => {
           items: served.annotations ?? [],
           nextCursor: null,
         });
-      if (url.pathname.endsWith("/block-preview")) return Response.json({ markdown: text(), blocks: [], diagnostics: [], headings: [] });
+      if (url.pathname.endsWith("/block-preview")) {
+        const { markdown = text() }: { markdown?: string } = await request.json();
+        const { blocks, headings } = renderNotebookBook({
+          markdown,
+          notebookId: "book01",
+          noteId: "note01",
+          locale: served.locale ?? "en",
+        });
+        return Response.json({ markdown, blocks, diagnostics: [], headings });
+      }
+      if (url.pathname === "/api/notebooks/book01/notes/note01/links") {
+        const asked = url.searchParams.get("ids")!.split(",");
+        return Response.json((served.notes ?? []).filter((note) => asked.includes(note.noteId)));
+      }
       if (url.pathname.endsWith("/versions")) {
         const versions = served.head?.versions ?? { items: [], total: 0 };
         return Response.json({ data: versions.items, pagination: { page: 1, per_page: 3, total: versions.total, has_next: false } });

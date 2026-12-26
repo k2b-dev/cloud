@@ -199,6 +199,9 @@ const LinksPanel = (props: Props) => {
     <>
       <Rows label={t().linkedBy} items={links.here()} paging={links.pages} />
       <Rows label={t().linksTo} items={links.out()} />
+      <Show when={links.outError()}>
+        <Failed text={t().backlinksLoadShort} onRetry={links.retryOut} />
+      </Show>
     </>
   );
 };

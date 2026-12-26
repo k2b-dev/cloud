@@ -22,6 +22,8 @@ const ACTIVITY_PAGE_SIZE = 10;
 /** Backlinks per page: the server's first page (`NOTE_LINKS_PAGE`) and the API's `per_page` maximum. */
 const BACKLINKS_PAGE = 100;
 const VERSIONS_SHOWN = 3;
+/** The most notes of a text the server is asked for (`LinkedNotesQuerySchema`). */
+const LINKED_IDS_ASKED = 500;
 /** "Changed since yesterday" compares with the newest version older than this. */
 const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
 
@@ -183,6 +185,32 @@ export const createNoteHead = (options: Options) => {
       .filter((page) => page.noteId === noteId())
       .at(-1)?.total ?? data().backlinksTotal;
 
+  /**
+   * The notes this text names. The server says which of them the reader may open; it did so for the page's own text,
+   * and is asked again once the text names others. Until then, and when that fails, the ones known before stay.
+   */
+  const linkedIds = createMemo(() => read()?.links ?? data().linkedIds, undefined, { equals: (a, b) => a.join() === b.join() });
+  const linksAsked = createMemo(() => ({ data: data(), ids: linkedIds() }));
+  const outgoing = query.create<ReturnType<typeof linksAsked>, Pick<NoteHeadData, "noteId" | "outgoing">>({
+    source: linksAsked,
+    initial: { source: linksAsked(), data: data() },
+    load: async (from, { abortSignal }) => {
+      const { noteId: id, linkedIds: here } = from.data;
+      if (from.ids.join() === here.join()) return from.data;
+      if (from.ids.length === 0) return { noteId: id, outgoing: [] };
+      const response = await apiClient[":id"].notes[":noteId"].links.$get(
+        { param: { id: options.notebookId, noteId: id }, query: { ids: from.ids.slice(0, LINKED_IDS_ASKED).join() } },
+        { init: { signal: abortSignal } },
+      );
+      if (!response.ok) throw new Error(t().backlinksLoadShort);
+      return { noteId: id, outgoing: await response.json() };
+    },
+  });
+  const linksOut = () => {
+    const loaded = outgoing.data();
+    return loaded?.noteId === noteId() ? loaded.outgoing : data().outgoing;
+  };
+
   // ── Files ──
   const fileIds = createMemo(() => read()?.files ?? data().attachments.map((file) => file.id), undefined, {
     equals: (a, b) => a.join() === b.join(),
@@ -302,7 +330,7 @@ export const createNoteHead = (options: Options) => {
   const state = createMemo<NoteHeadState>(() => ({
     ...headState(data()),
     change: change(),
-    links: linksHereTotal() + data().outgoing.length,
+    links: linksHereTotal() + linksOut().length,
     files: read() ? fileIds().length : data().attachments.length,
     tasks: { done: tasks().filter((task) => task.done).length, total: tasks().length },
     headings: headings(),
@@ -353,6 +381,8 @@ export const createNoteHead = (options: Options) => {
     data,
     html,
     headings,
+    /** The text draws its own contents. */
+    ownContents: () => state().ownContents,
     change,
     words: () => read()?.words ?? data().words,
     activity: {
@@ -380,7 +410,9 @@ export const createNoteHead = (options: Options) => {
     },
     links: {
       here: linksHere,
-      out: () => data().outgoing,
+      out: linksOut,
+      outError: outgoing.error,
+      retryOut: () => void outgoing.refresh(),
       pages: linkPages,
     },
     files: { shown: files, error: fileQuery.error, retry: () => void fileQuery.refresh() },

@@ -32,10 +32,14 @@ export function HeadStrokes(props: Props) {
   let frame: number | undefined;
   const look = () => {
     frame = undefined;
-    const contents = props.surface()?.querySelector<HTMLElement>(".nb-contents");
-    const top = props.scroller()?.getBoundingClientRect().top;
-    // Contents the editor does not draw, because they are far above, are out of view too.
-    setAway(top !== undefined && (!contents?.getClientRects().length || contents.getBoundingClientRect().bottom < top + 20));
+    const page = props.scroller()?.getBoundingClientRect();
+    // Contents in the text (`:::toc`) are contents too. What the editor does not draw, because it is far away, is out of view.
+    const contents = [...(props.surface()?.querySelectorAll<HTMLElement>(".nb-contents, .notebook-book-toc") ?? [])];
+    const seen = (element: HTMLElement) => {
+      const { top, bottom, height } = element.getBoundingClientRect();
+      return height > 0 && bottom >= page!.top + 20 && top <= page!.bottom;
+    };
+    setAway(page !== undefined && !contents.some(seen));
   };
   const soon = () => {
     frame ??= requestAnimationFrame(look);
@@ -56,6 +60,15 @@ export function HeadStrokes(props: Props) {
   createEffect(() => {
     headings();
     soon();
+  });
+
+  // The text draws its own contents when it gets to them: the editor asks the server for each block first.
+  createEffect(() => {
+    const surface = props.surface();
+    if (!surface || !props.head.ownContents()) return;
+    const drawn = new MutationObserver(soon);
+    drawn.observe(surface, { childList: true, subtree: true });
+    onCleanup(() => drawn.disconnect());
   });
 
   const close = (focus = false) => {
