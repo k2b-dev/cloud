@@ -101,6 +101,19 @@ test("a swipe that rolls out while the browser hangs is still one week", async (
   });
 }, 40_000);
 
+test("a swipe that hesitates for a moment at its start is one week, and not none", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    let at = 0;
+    for (const pause of [100, 110, 120, 130]) {
+      const ways = [6, 9, 12, ...new Array(24).fill(22)];
+      at += await swingUnevenly(page, SCROLLER, ways, [8, 8, pause, ...new Array(24).fill(8)]);
+      await rested(page);
+      expect({ pause, ...(await stand(page)) }).toMatchObject({ pause, day: week(at), off: 0 });
+    }
+    expect(at).toBe(4);
+  });
+}, 30_000);
+
 test("quick swipes and quick clicks all count, and a short or slanted way changes nothing", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await page.mouse.move(600, 500);
@@ -382,48 +395,56 @@ test("a click counts when new data arrives between pressing and letting go, and 
   });
 }, 20_000);
 
-test("a click counts while the hours still roll or a page still glides, and its card stays until the next roll", async () => {
+test("a click right after a page turned or while the hours roll opens the card of what lay there, until the next roll", async () => {
   // nearly everything is an entry, so that there is one below the pointer at any moment
-  const events = Array.from({ length: 60 }, (_, at) => {
-    const day = keyOfDay(dayOfKey("2027-02-10") + at);
+  const events = Array.from({ length: 200 }, (_, at) => {
+    const day = keyOfDay(dayOfKey("2026-12-01") + at);
     return { id: day, title: `Tag ${day}`, start: `${day}T01:00`, end: `${day}T23:00` };
   });
-  await pages.open(scene({ events, opens: true }), WIDE, async (page) => {
-    const card = page.locator(".k2-tcal-window");
-    await page.evaluate(() => {
-      window.addEventListener(
-        "pointerdown",
-        (event) => Object.assign(window, { hit: (event.target as Element).closest<HTMLElement>("[data-entry]")?.dataset.entry }),
-        true,
-      );
-    });
-    const deeds = [() => arrow(page, "on").click(), () => page.mouse.wheel(0, 120), () => page.mouse.wheel(0, -120)];
-    let opened = 0;
-    for (const [kind, deed] of deeds.entries()) {
-      for (const wait of [0, 30, 70, 120, 180]) {
-        await page.mouse.move(600, 500);
-        await deed();
-        await page.mouse.move(600, 500);
-        await page.waitForTimeout(wait);
-        await page.mouse.down();
-        await page.mouse.up();
-        await rested(page);
-        const hit = await page.evaluate(() => (window as unknown as { hit?: string }).hit);
-        if (hit === undefined) continue;
-        opened++;
-        expect({ kind, wait, card: await card.locator("h4").allInnerTexts() }).toEqual({ kind, wait, card: [`Tag ${hit}`] });
-        await page.keyboard.press("Escape");
+  for (const step of ["week", "day"] as const) {
+    await pages.open(scene({ step, events, opens: true }), WIDE, async (page) => {
+      const card = page.locator(".k2-tcal-window");
+      await page.evaluate(() => {
+        window.addEventListener(
+          "pointerdown",
+          (event) => Object.assign(window, { hit: (event.target as Element).closest<HTMLElement>("[data-entry]")?.dataset.entry }),
+          true,
+        );
+      });
+      const deeds = {
+        on: () => arrow(page, "on").evaluate((button: HTMLElement) => button.click()),
+        back: () => arrow(page, "back").evaluate((button: HTMLElement) => button.click()),
+        down: () => page.mouse.wheel(0, 120),
+        up: () => page.mouse.wheel(0, -120),
+      };
+      let opened = 0;
+      await page.mouse.move(600, 500);
+      for (const [deed, run] of Object.entries(deeds)) {
+        for (const wait of [0, 40, 80, 130, 180, 260]) {
+          await run();
+          await page.waitForTimeout(wait);
+          await page.mouse.down();
+          await page.mouse.up();
+          await rested(page);
+          const hit = await page.evaluate(() => (window as unknown as { hit?: string }).hit);
+          // the line between two days went by below the pointer
+          if (hit === undefined) continue;
+          opened++;
+          const shown = await card.locator("h4").allInnerTexts();
+          expect({ step, deed, wait, shown }).toEqual({ step, deed, wait, shown: [`Tag ${hit}`] });
+          await page.keyboard.press("Escape");
+        }
       }
-    }
-    expect(opened).toBeGreaterThanOrEqual(12);
-    // the next roll closes it
-    await page.mouse.click(600, 500);
-    expect(await card.count()).toBe(1);
-    await page.waitForTimeout(300);
-    await page.mouse.wheel(0, 60);
-    await rested(page);
-    expect(await card.count()).toBe(0);
-  });
+      expect(opened).toBeGreaterThanOrEqual(16);
+      await page.mouse.down();
+      await page.mouse.up();
+      expect(await card.count()).toBe(1);
+      await page.waitForTimeout(300);
+      await page.mouse.wheel(0, 60);
+      await rested(page);
+      expect(await card.count()).toBe(0);
+    });
+  }
 }, 60_000);
 
 /** Counts what was drawn or changed below an element while `run` was going on. */
