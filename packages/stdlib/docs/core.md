@@ -738,7 +738,8 @@ fuzzySearch("asas", tools, by);    // []
 over a long text. Use them for short names and abbreviations. `fuzzySearch` compares
 whole words: every typed word has to stand in the name or the text, and items
 with the words in their name come first. Only when nothing fits, it allows small
-typing mistakes: none up to 3 letters, one from 4 on and two from 8 on. Two
+typing mistakes: none up to 3 letters, one from 4 on and two from 8 on. The shorter
+of the typed and the found word counts, so "hand" does not find "and". Two
 swapped letters are one mistake. A whole name that is mistyped like this always counts.
 
 The `match` algorithm uses a fzf-inspired scoring heuristic that rewards

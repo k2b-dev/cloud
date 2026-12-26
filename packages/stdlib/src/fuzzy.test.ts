@@ -694,6 +694,11 @@ describe("fuzzySearch", () => {
     expect(fuzzySearch("color", near, { name: (item) => item.name, text: () => "" }).map((item) => item.name)).toEqual(["Color", "Colon"]);
   });
 
+  it("allows no mistake against a word of up to three letters, which stands in most texts", () => {
+    for (const word of ["hand", "land", "andy", "adn", "undo", "hund", "heex"]) expect(find(word), word).toEqual([]);
+    expect(find("and")).toEqual(["Photo", "Color", "Password", "QR Code"]);
+  });
+
   it("reads letters beyond ASCII and takes no pattern from the query", () => {
     expect(find("übersetzugn")).toEqual(["Übersetzung"]);
     expect(find("wörtr")).toEqual(["Übersetzung"]);

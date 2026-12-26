@@ -316,15 +316,16 @@ const levenshtein = (a: string, b: string): number => {
 // TYPING MISTAKES
 // ==========================
 
-/** How many mistakes a typed word may hold: none up to 3 letters, one up to 7, two from 8 on. */
+/** How many mistakes fit into a word: none up to 3 letters, one up to 7, two from 8 on. */
 const allowedMistakes = (length: number): number => (length < 4 ? 0 : length < 8 ? 1 : 2);
 
 /**
- * Whether `typed` is `word` with the few mistakes its length allows. A letter left out, added, or replaced is one
- * mistake, and so are two neighbours swapped (optimal string alignment), which Levenshtein counts as two.
+ * Whether `typed` is `word` with the few mistakes the shorter of the two allows: "hand" is no mistyped "and".
+ * A letter left out, added, or replaced is one mistake, and so are two neighbours swapped (optimal string
+ * alignment), which Levenshtein counts as two.
  */
 const isTypoOf = (typed: string, word: string): boolean => {
-  const allowed = allowedMistakes(typed.length);
+  const allowed = allowedMistakes(Math.min(typed.length, word.length));
   if (Math.abs(typed.length - word.length) > allowed) return false;
   if (allowed === 0) return typed === word;
   let beforePrevious: number[] = [];
@@ -528,11 +529,12 @@ export const closest = (
  * further up the item stands; items that are equal in this keep their order.
  * A name that is what was typed but for a small typing mistake counts as well.
  *
- * Only when nothing fits, words with a small typing mistake count too: none up
- * to 3 letters, one from 4 on, and two from 8 on. A letter left out, added, or
- * replaced is one mistake, and so are two swapped letters. The words are
- * compared as wholes, so letters that are merely scattered over a text find
- * nothing.
+ * Only when nothing fits, words with a small typing mistake count too. The
+ * shorter of the typed and the found word decides how many are allowed: none up
+ * to 3 letters, one from 4 on, and two from 8 on, so "hand" does not find
+ * "and". A letter left out, added, or replaced is one mistake, and so are two
+ * swapped letters. The words are compared as wholes, so letters that are merely
+ * scattered over a text find nothing.
  *
  * Case-insensitive. An empty query returns all items. It stands outside the `fuzzy` object, so a page that uses
  * only that does not load it.

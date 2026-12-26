@@ -697,8 +697,8 @@ fuzzySearch: <T>(query: string, items: readonly T[], by: { name: (item: T) => st
 
 `fuzzySearch` is an export of its own, for a catalog of named things: every typed word stands in the name or the
 text, and items with the words in their name come first. Only when nothing fits, it
-allows small typing mistakes per word (none up to 3 letters, one from 4, two from 8;
-two swapped letters are one). `fuzzy.filter` matches letters scattered over the whole text, so
+allows small typing mistakes per word (none up to 3 letters, one from 4, two from 8, by the
+shorter of the typed and the found word; two swapped letters are one). `fuzzy.filter` matches letters scattered over the whole text, so
 use it for short names only.
 
 ```text
