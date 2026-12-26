@@ -23,6 +23,7 @@ export type CalendarScene = {
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
   omitted?: Record<string, number>;
+  lastDay?: string;
   /** The entry that the page has open. */
   open?: string;
   /** `false`: a click opens at once. */
@@ -102,6 +103,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         place={place()}
         load={load()}
         omitted={scene.omitted}
+        lastDay={scene.lastDay}
         loadDay={(date, signal) =>
           new Promise((answer, refuse) =>
             page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),

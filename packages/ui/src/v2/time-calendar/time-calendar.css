@@ -1376,6 +1376,138 @@
   }
 }
 
+/* ---- The list: the day at the left, its entries at the right ---- */
+.k2-ui .k2-tcal-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  border-top: 1px solid var(--k2-line);
+  padding: 0 20px 24px;
+}
+.k2-ui .k2-tcal-list-day {
+  display: grid;
+  grid-template-columns: 190px minmax(0, 1fr);
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--k2-line);
+}
+.k2-ui .k2-tcal-list-day > h3 {
+  margin: 0;
+  font: inherit;
+}
+.k2-ui .k2-tcal-list-day > h3 > button {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: -8px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  text-align: left;
+}
+.k2-ui .k2-tcal-list-date {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  font-size: 22px;
+  line-height: 34px;
+  font-weight: 600;
+  text-align: center;
+  letter-spacing: -0.4px;
+}
+.k2-ui [data-today] > .k2-tcal-list-date {
+  border-radius: 50%;
+  background: var(--k2-blue);
+  font-size: 17px;
+  color: #fff;
+}
+.k2-ui .k2-tcal-list-day > h3 :is(b, small) {
+  display: block;
+  font-size: 13px;
+  line-height: 17px;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-list-day > h3 small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-list-day > div {
+  align-self: center;
+  min-width: 0;
+}
+.k2-ui .k2-tcal-list .k2-tcal-row {
+  margin-bottom: 3px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-row:last-child {
+  margin-bottom: 0;
+}
+.k2-ui .k2-tcal-list .k2-tcal-row > .k2-tcal-check {
+  width: 32px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry {
+  min-height: 32px;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-title {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-time {
+  min-width: 88px;
+  font-variant-numeric: tabular-nums;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-place {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry[data-bar] > :is(.k2-tcal-time, .k2-tcal-place) {
+  color: inherit;
+}
+.k2-ui .k2-tcal-list .k2-tcal-entry[data-bar] > .k2-tcal-time {
+  min-width: 0;
+  margin-left: auto;
+}
+.k2-ui .k2-tcal-list > p {
+  margin: 0;
+  padding: 22px 0;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-list > p > button {
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-list-day > h3 > button:hover {
+    background: var(--k2-secondary);
+  }
+}
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-list .k2-tcal-entry {
+    min-height: 44px;
+    padding-block: 11px;
+  }
+  .k2-ui .k2-tcal-list .k2-tcal-row > .k2-tcal-check {
+    width: 44px;
+  }
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-list {
+    padding-inline: 16px;
+  }
+  .k2-ui .k2-tcal-list-day {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+}
+
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */
 .k2-ui .k2-tcal-window {
   position: fixed;
