@@ -6,6 +6,12 @@ test("the chart sheet that v2.css carries has no v1 rule outside a chart", async
   expect(v1Leaks(await readFile(new URL("../src/styles/chart.css", import.meta.url), "utf8"))).toEqual([]);
 });
 
+test("the shared look of a segmented control only defines its tokens; anything else in it would be a leak", async () => {
+  const css = await readFile(new URL("../src/styles/segmented-tokens.css", import.meta.url), "utf8");
+  expect(v1Leaks(css)).toEqual([]);
+  expect(v1Leaks(".k2b-ui{--k2-seg-track:red;color:red}")).toEqual([".k2b-ui"]);
+});
+
 test("v2 rules and chart rules pass, in either scope and inside at-rules", () => {
   expect(
     v1Leaks(

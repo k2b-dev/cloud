@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
+import { type Recording, recordings } from "../test-recordings";
 
 // The v2 measurement on the real public page (production build and server). Only the measurement's network is a
 // fixture inside the page: sessions, pings, a download stream and an upload, so a run is the same in every engine and
@@ -331,3 +332,416 @@ for (const host of ["window", "side bar"] as const)
         await page.close();
       }
     }, 60_000);
+
+/**
+ * The measurement's endpoints inside the page, reporting the bytes of a recorded run window by window, as a browser
+ * reports them: an upload over a mobile network in a block every one and a half seconds.
+ */
+const recorded = ({ recording, line }: { recording: Recording; line?: Line }) => {
+  const token = "00000000-0000-4000-8000-000000000001";
+  // a mobile network: the ping jumps, also across the step from two digits to three
+  const pings = [68, 9, 8, 140, 190, 9, 210, 72, 8, 66, 180, 9, 75, 70, 69, 71, 73];
+  let asked = 0;
+  const buffer = new Uint8Array(32 * 1024 * 1024);
+  /** One clock per phase: each window of the recording hands its bytes to whichever request is open. */
+  const feeder = (rows: Recording["download"], deliver: (bytes: number) => void, first = 230) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let index = 0;
+    const next = () => {
+      // past its end the last six windows repeat, until the engine ends the phase
+      const [, mbps] = rows[index < rows.length ? index : rows.length - 6 + ((index - rows.length) % 6)]!;
+      timer = setTimeout(
+        () => {
+          deliver(Math.round(mbps * 1_000 * 31.25));
+          index++;
+          next();
+        },
+        index === 0 ? first : 250,
+      );
+    };
+    return {
+      start: () => {
+        if (timer === undefined) next();
+      },
+      stop: () => {
+        clearTimeout(timer);
+        timer = undefined;
+        index = 0;
+      },
+    };
+  };
+
+  const streams: { controller: ReadableStreamDefaultController<Uint8Array>; sent: number }[] = [];
+  const deliver = (bytes: number) => {
+    while (bytes > 0 && streams.length) {
+      const stream = streams[0]!;
+      const size = Math.min(bytes, 25 * 1024 * 1024 - stream.sent);
+      stream.controller.enqueue(buffer.subarray(0, size));
+      stream.sent += size;
+      bytes -= size;
+      if (stream.sent < 25 * 1024 * 1024) continue;
+      stream.controller.close();
+      streams.shift();
+    }
+  };
+  // a very slow line: the first byte of the download takes two seconds
+  const download = feeder(recording.download, deliver, line === "late" ? 2_000 : undefined);
+  const uploads: FixtureXhr[] = [];
+  const upload = feeder(recording.upload, (bytes) => {
+    while (bytes > 0 && uploads.length) {
+      const xhr = uploads[0]!;
+      const size = Math.min(bytes, 16 * 1024 * 1024 - xhr.loaded);
+      xhr.loaded += size;
+      bytes -= size;
+      if (size) xhr.upload.onprogress?.({ loaded: xhr.loaded });
+      if (xhr.loaded < 16 * 1024 * 1024) continue;
+      uploads.shift();
+      xhr.onload?.();
+    }
+  });
+  class FixtureXhr {
+    upload: { onprogress: ((event: { loaded: number }) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    withCredentials = false;
+    status = 200;
+    loaded = 0;
+    open() {}
+    setRequestHeader() {}
+    getResponseHeader() {
+      return null;
+    }
+    send() {
+      uploads.push(this);
+      upload.start();
+    }
+    abort() {
+      const index = uploads.indexOf(this);
+      if (index >= 0) uploads.splice(index, 1);
+      if (!uploads.length) upload.stop();
+      this.onabort?.();
+    }
+  }
+  Object.defineProperty(globalThis, "XMLHttpRequest", { value: FixtureXhr });
+
+  const nativeFetch = globalThis.fetch;
+  const fixtureFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (url.origin !== location.origin || url.pathname === "/" || url.pathname.startsWith("/_") || url.pathname.startsWith("/assets"))
+      return nativeFetch(input, init);
+    if (url.pathname === "/session" && init?.method === "POST") return Response.json({ token }, { status: 201 });
+    if (url.pathname === "/session") return Response.json({ limited: false });
+    if (url.pathname === "/session/end") return new Response(null, { status: 204 });
+    if (url.pathname.endsWith("/ping")) {
+      if (line === "mute") await new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason)));
+      await new Promise((resolve) => setTimeout(resolve, pings[asked++ % pings.length]));
+      return new Response(null, { status: 204 });
+    }
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          const stream = { controller, sent: 0 };
+          streams.push(stream);
+          download.start();
+          init?.signal?.addEventListener("abort", () => {
+            const index = streams.indexOf(stream);
+            if (index >= 0) streams.splice(index, 1);
+            if (!streams.length) download.stop();
+          });
+        },
+      }),
+    );
+  };
+  Object.defineProperty(globalThis, "fetch", { value: fixtureFetch });
+};
+
+/** How the line behaves beside its recording: no ping is ever answered, or the download begins late. */
+type Line = "mute" | "late";
+
+type Frame = { x: number; y: number; value: string; label: string };
+
+/** Opens the page with a recording and notes what the gauge shows in every frame from now on. */
+const play = async (recording: Recording, reducedMotion: "reduce" | "no-preference", line?: Line) => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion });
+  await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+  await page.addInitScript(recorded, { recording, line });
+  await page.goto(`${origin}/de`);
+  await page.locator('[data-k2-part="Workspace"]').waitFor();
+  await page.evaluate(() => {
+    const frames: Frame[] = [];
+    Reflect.set(globalThis, "frames_", frames);
+    const note = () => {
+      // without an arc its end is where it starts, at the left of the track
+      const d = document.querySelector(".spd-arc")?.getAttribute("d");
+      const [x = 30, y = 130] = d ? d.split(" ").slice(-2).map(Number) : [];
+      const text = (selector: string) => document.querySelector(selector)!.textContent!.trim();
+      frames.push({ x, y, value: text(".spd-value"), label: text(".spd-unit") });
+      requestAnimationFrame(note);
+    };
+    note();
+  });
+  return page;
+};
+const frames = (page: Awaited<ReturnType<typeof play>>) => page.evaluate(() => Reflect.get(globalThis, "frames_") as Frame[]);
+const furthest = (seen: readonly Frame[]) =>
+  Math.max(...seen.slice(1).map((frame, index) => Math.hypot(frame.x - seen[index]!.x, frame.y - seen[index]!.y)));
+
+/** The labels in the order they appear. */
+const steps = (seen: readonly Frame[]) => seen.map((frame) => frame.label).filter((label, index, all) => label !== all[index - 1]);
+const SPEED = /Mbit\/s$/;
+
+for (const [name, recording] of Object.entries(recordings))
+  test(`over a whole run on the ${name} line each phase starts at zero and the gauge ends at "Done"`, async () => {
+    const page = await play(recording, "no-preference");
+    try {
+      const errors = pageErrors(page);
+      await page.getByRole("button", { name: "Test starten", exact: true }).click();
+      await page.clock.runFor(16_000);
+      await page.getByRole("button", { name: "Erneut testen", exact: true }).waitFor();
+      await page.clock.runFor(1_000);
+      const all = await frames(page);
+      expect(all.length).toBeGreaterThan(500);
+      expect(furthest(all)).toBeLessThanOrEqual(12);
+      const seen = all.slice(all.findIndex((frame) => frame.label === "Ping wird gemessen"));
+      expect(steps(seen).filter((label) => label !== "Ergebnis wird geprüft")).toEqual([
+        "Ping wird gemessen",
+        "Ping",
+        "Download · Mbit/s",
+        "Upload wird gemessen",
+        "Upload · Mbit/s",
+        "Fertig",
+      ]);
+      // the ping stands with an empty arc: a figure, or a dash before the first one, and never a zero
+      const ping = seen.filter((frame) => frame.label.startsWith("Ping"));
+      expect(ping.filter((frame) => frame.x !== 30 || !/^(—|[1-9]\d{0,3}(,\d{1,2})?)$/.test(frame.value))).toEqual([]);
+      // the finished ping stays for at least one second, at 16 ms a frame, as the figure of the row above the curve
+      const finished = seen.filter((frame) => frame.label === "Ping");
+      expect(finished.length).toBeGreaterThanOrEqual(62);
+      expect([...new Set(finished.map((frame) => `${frame.value} ms`))]).toEqual([
+        (await page.locator(".spd-figs dd").nth(2).textContent())!.trim(),
+      ]);
+      // zero or a speed with at most one decimal in every other frame: no dash, and no tiny number on the way to zero
+      expect(seen.filter((frame) => !frame.label.startsWith("Ping") && !/^(0|\d{1,4}(,\d)?)$/.test(frame.value))).toEqual([]);
+      // and zero never stands under the name of a speed, not even while a phase's first speed appears
+      expect(seen.filter((frame) => SPEED.test(frame.label) && frame.value === "0")).toEqual([]);
+      for (const phase of ["Upload wird gemessen", "Fertig"]) {
+        const from = seen.findIndex((frame) => frame.label === phase || (phase === "Fertig" && frame.label === "Ergebnis wird geprüft"));
+        const back = seen.findIndex((frame, index) => index >= from && frame.y === 130 && frame.x === 30);
+        // the way back to zero takes about half a second, at 16 ms a frame
+        expect({ phase, frames: back - from >= 22 && back - from <= 42 }).toEqual({ phase, frames: true });
+        expect(seen[back]!.value).toBe("0");
+        // and it only goes down on the way
+        for (let index = from + 1; index <= back; index++) expect(seen[index]!.x).toBeLessThanOrEqual(seen[index - 1]!.x);
+      }
+      expect(seen.at(-1)).toEqual({ x: 30, y: 130, value: "0", label: "Fertig" });
+      // the results stand in the tiles
+      const tiles = await page.locator(".spd-figs dd").allTextContents();
+      expect(tiles.slice(0, 2).join(" | ")).toMatch(/^[\d,.]+ Mbit\/s \| [\d,.]+ Mbit\/s$/);
+      // and nothing moves any more: the loop has stopped, so the recorder is the one that still asks for frames
+      await page.evaluate(() => {
+        const request = window.requestAnimationFrame.bind(window);
+        Reflect.set(globalThis, "asked_", 0);
+        window.requestAnimationFrame = (callback) => {
+          Reflect.set(globalThis, "asked_", Number(Reflect.get(globalThis, "asked_")) + 1);
+          return request(callback);
+        };
+      });
+      const noted = (await frames(page)).length;
+      await page.clock.runFor(1_000);
+      const asked = await page.evaluate(() => Number(Reflect.get(globalThis, "asked_")));
+      expect(asked).toBeLessThanOrEqual((await frames(page)).length - noted + 1);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+/**
+ * Notes, in every frame while the ping runs, the place, size and opacity of every element of the page, and says which
+ * of them differ from the frame before.
+ */
+const watch = () => {
+  const changes: string[] = [];
+  const shown: { at: number; text: string }[] = [];
+  Reflect.set(globalThis, "changes_", changes);
+  Reflect.set(globalThis, "shown_", shown);
+  let before: Map<Element, string> | undefined;
+  let since: number | undefined;
+  const look = () => {
+    if (document.querySelector(".spd-unit")?.textContent?.trim() === "Ping wird gemessen") {
+      const at = performance.now();
+      since ??= at;
+      const text = document.querySelector(".spd-figs > div:nth-child(3) dd")!.textContent!.trim();
+      shown.push({ at, text });
+      // the gauge reads the same as the row above the curve
+      const gauge = `${document.querySelector(".spd-gauge .spd-value")?.textContent?.trim()} ${document.querySelector(".spd-ms")?.textContent}`;
+      if (gauge !== text) changes.push(`gauge "${gauge}" beside "${text}"`);
+      const now = new Map<Element, string>();
+      for (const element of document.querySelectorAll("body *")) {
+        // the terminal writes its lines anew, which is its content; the box that holds them is measured
+        if (element.closest(".k2-codeline-line")) continue;
+        const box = element.getBoundingClientRect();
+        now.set(element, [box.x, box.y, box.width, box.height].map(Math.round).join(" ") + " " + getComputedStyle(element).opacity);
+      }
+      const name = (element: Element) => `${element.tagName}.${element.getAttribute("class")} ${element.textContent?.slice(0, 30)}`;
+      if (before) {
+        for (const [element, state] of now)
+          if (before.get(element) !== state) changes.push(`${name(element)}: ${before.get(element) ?? "new"} → ${state}`);
+        for (const element of before.keys()) if (!now.has(element)) changes.push(`${name(element)}: gone`);
+      }
+      // what the press itself changes (the button that now stops the test) settles first
+      if (at - since >= 300) before = now;
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+};
+
+for (const width of [1440, 390])
+  test(`while the ping runs nothing changes its place, size or opacity, and the figure changes calmly at ${width}px`, async () => {
+    const page = await play(recordings.mobile, "no-preference");
+    try {
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+      await page.getByText("Genau · 29 s", { exact: true }).click();
+      await settled(page);
+      // watched from before the press: the test clock also runs with the real one, so a later start can miss the ping
+      await page.evaluate(watch);
+      await page.getByRole("button", { name: "Test starten", exact: true }).click();
+      await page.clock.runFor(4_000);
+      expect(await page.evaluate(() => Reflect.get(globalThis, "changes_"))).toEqual([]);
+      const shown = await page.evaluate(() => Reflect.get(globalThis, "shown_") as { at: number; text: string }[]);
+      const changed = shown.filter((frame, index) => index && frame.text !== shown[index - 1]!.text);
+      // the median so far, which changes at most twice a second (a frame may see a change 16 ms late)
+      expect(changed.length).toBeGreaterThan(0);
+      for (let index = 1; index < changed.length; index++) expect(changed[index]!.at - changed[index - 1]!.at).toBeGreaterThanOrEqual(450);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("with reduced motion the values stand at once, also when the setting changes while the page is open", async () => {
+  const page = await play(recordings.fibre, "no-preference");
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(3_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // the engine tells the page a few frames later
+    await page.clock.runFor(250);
+    const before = (await frames(page)).length;
+    await page.clock.runFor(2_000);
+    const seen = (await frames(page)).slice(before);
+    // without gliding the arc stands still between two readings and moves at most once per window of 250 ms
+    const moves = seen.slice(1).filter((frame, index) => frame.x !== seen[index]!.x).length;
+    expect(moves).toBeGreaterThan(0);
+    expect(moves).toBeLessThanOrEqual(9);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a stop and a new start show what they showed before, and nothing of the old run glides into the new one", async () => {
+  const page = await play(recordings.mobile, "no-preference");
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(8_000);
+    await page.getByRole("button", { name: "Stoppen", exact: true }).click();
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    const before = (await frames(page)).length;
+    await page.clock.runFor(200);
+    const seen = (await frames(page)).slice(before);
+    expect(seen.filter((frame) => frame.x !== 30 || frame.label.endsWith("Mbit/s"))).toEqual([]);
+    expect(seen.at(-1)).toMatchObject({ value: "—", label: "Ping wird gemessen" });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a stop while the finished ping stands clears the gauge, and the next run starts with its own ping", async () => {
+  const page = await play(recordings.mobile, "no-preference", "late");
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    // the download has no byte yet after one second and a half of it, so the ping still stands
+    await page.clock.runFor(3_000);
+    expect((await frames(page)).at(-1)).toMatchObject({ label: "Ping", x: 30 });
+    await page.getByRole("button", { name: "Stoppen", exact: true }).click();
+    await page.clock.runFor(100);
+    expect((await frames(page)).at(-1)).toMatchObject({ value: "—", label: "Noch keine Messung" });
+    const before = (await frames(page)).length;
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(8_000);
+    const seen = (await frames(page)).slice(before);
+    // from the press to the first speed of the download no zero stands in the gauge
+    const speed = seen.findIndex((frame) => frame.label === "Download · Mbit/s");
+    expect(speed).toBeGreaterThan(0);
+    expect(seen.slice(0, speed + 1).filter((frame) => frame.value === "0")).toEqual([]);
+    // the ping stands until the late download has a speed, longer than its one second
+    expect(seen.filter((frame) => frame.label === "Ping").length).toBeGreaterThan(125);
+    expect(steps(seen.slice(0, speed + 1)).filter((label) => label !== "Noch keine Messung")).toEqual([
+      "Ping wird gemessen",
+      "Ping",
+      "Download · Mbit/s",
+    ]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a ping without an answer shows no figure, and the test ends with its reason", async () => {
+  const page = await play(recordings.mobile, "no-preference", "mute");
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(4_000);
+    await page.getByRole("button", { name: "Erneut testen", exact: true }).waitFor();
+    const seen = await frames(page);
+    expect([...new Set(seen.map((frame) => frame.value))]).toEqual(["—"]);
+    expect(seen.at(-1)).toMatchObject({ x: 30, label: "Noch keine Messung" });
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("the copied command is one line, and a shell runs it for Node and for Bun", async () => {
+  // a small server in place of the measurement service: its script says what it was started with
+  const small = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    fetch: () => new Response("console.log(process.argv.slice(2).join(' '))"),
+  });
+  const directory = await mkdtemp(join(tmpdir(), "speedtest-command-"));
+  const page = await open("run", 1440);
+  try {
+    await page.evaluate(() => {
+      Object.defineProperty(navigator.clipboard, "writeText", {
+        configurable: true,
+        value: async (text: string) => Reflect.set(globalThis, "copied_", text),
+      });
+    });
+    for (const runtime of ["Node", "Bun"]) {
+      await page.getByRole("button", { name: /^Ausführen mit/ }).click();
+      await page.getByRole("menuitemradio", { name: runtime, exact: true }).click();
+      await page.evaluate(() => Reflect.set(globalThis, "copied_", undefined));
+      await page.getByRole("button", { name: /Befehl/ }).click();
+      await page.waitForFunction(() => Reflect.get(globalThis, "copied_") !== undefined);
+      const copied = await page.evaluate(() => String(Reflect.get(globalThis, "copied_")));
+      expect(copied).not.toContain("\n");
+      expect(copied).toContain(`&& ${runtime.toLowerCase()} speedtest.mjs`);
+      const command = copied.replaceAll(origin, `http://127.0.0.1:${small.port}`);
+      const shell = Bun.spawn(["sh", "-c", command], { cwd: directory, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+      const [code, stdout, stderr] = await Promise.all([
+        shell.exited,
+        new Response(shell.stdout).text(),
+        new Response(shell.stderr).text(),
+      ]);
+      expect({ code, stdout, stderr }).toEqual({
+        code: 0,
+        stdout: `--server http://127.0.0.1:${small.port} --mode quick\n`,
+        stderr: "",
+      });
+    }
+  } finally {
+    await page.close();
+    await small.stop(true);
+    await removeBuild(directory);
+  }
+}, 60_000);

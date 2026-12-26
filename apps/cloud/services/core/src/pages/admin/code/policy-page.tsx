@@ -59,7 +59,7 @@ export function PolicyForm(props: { editor: CodePolicyEditor; pausedHref: string
           <fieldset class="cpo-choice" role="radiogroup" aria-labelledby={`${name}-label`} disabled={e.saving()}>
             <For each={e.columns()}>
               {(cell) => (
-                <label data-never={cell === "never" ? "" : undefined} data-changed={changed() ? "" : undefined}>
+                <label>
                   <input
                     type="radio"
                     name={name}

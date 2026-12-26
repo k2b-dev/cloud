@@ -458,9 +458,9 @@ suiteFor(
   });
 
   test("a cold Core listener and a temporarily unavailable warm Core recover through real HTTP retries", async () => {
-    const reservation = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
-    const port = reservation.port!;
-    await reservation.stop(true);
+    // While Core is cold, this drops every connection and holds the number that Core takes over.
+    const cold = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (socket) => void socket.end(), data: () => {} } });
+    const port = cold.port;
     let server: ReturnType<typeof Bun.serve> | undefined;
     let requests = 0;
     try {
@@ -468,7 +468,8 @@ suiteFor(
         log: () => {},
         random: () => 0.5,
         sleep: async () => {
-          if (!server)
+          if (!server) {
+            cold.stop(true);
             server = Bun.serve({
               hostname: "127.0.0.1",
               port,
@@ -477,11 +478,13 @@ suiteFor(
                 return routes[1].fetch(request);
               },
             });
+          }
         },
       });
       expect(result.identity.keyId).toBe(key.keyId);
       expect(requests).toBe(2);
     } finally {
+      cold.stop(true);
       await server?.stop(true);
     }
   });
