@@ -230,7 +230,7 @@ test("the undo key takes back a step on the pages, and typing in the name of the
     await field.pressSequentially("abc");
     const typed = await field.inputValue();
     await page.evaluate(() =>
-      addEventListener("keydown", (event) => {
+      window.addEventListener("keydown", (event) => {
         if (event.key === "z") Reflect.set(globalThis, "undoKeyTaken", event.defaultPrevented);
       }),
     );
