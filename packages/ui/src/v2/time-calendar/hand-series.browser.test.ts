@@ -72,13 +72,13 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         const shown = window.calendarPage.calendar!.window();
         return shown?.kind === "card" && document.querySelector(".k2-tcal-window[data-kind='card']") ? shown.entry.id : undefined;
       });
-    const counted = { clicks: 0, menus: 0, checks: 0, made: 0 };
+    let clicks = 0;
     /** A click on an entry shows the card of just this one, however much still moves. */
     const clickOnAnEntry = async (at: At, last: readonly string[]) => {
       await page.mouse.click(at.x, at.y);
       const { entry } = await pressed();
       if (entry === undefined) return;
-      counted.clicks++;
+      clicks++;
       expect({ seed, last, card: await soon(card, entry) }).toEqual({ seed, last, card: entry });
     };
     const from = () => page.evaluate(() => window.calendarPage.calendar!.from());
@@ -136,7 +136,6 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await page.mouse.click(x, y, { button: "right" });
         const { entry, free } = await pressed();
         if (entry === undefined && !free) return;
-        counted.menus++;
         const first = page.getByRole("menuitem").first();
         await first.waitFor();
         expect((await first.innerText()) === "Duplizieren").toBe(entry !== undefined);
@@ -158,7 +157,6 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await page.mouse.click(at.x, at.y);
         const { check } = await pressed();
         if (check === undefined) return;
-        counted.checks++;
         expect({ seed, last: done.slice(-6), asked: await soon(asked, [...before, check]) }).toEqual({
           seed,
           last: done.slice(-6),
@@ -180,7 +178,6 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await nextFrames(page);
         const opened = (await newWindow(page)) !== undefined;
         if (free) {
-          counted.made++;
           expect({ seed, last: done.slice(-6), opened }).toEqual({ seed, last: done.slice(-6), opened: true });
         }
         if (opened) {
@@ -233,7 +230,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       // what was drawn opens its window a moment after the pointer let go
       await nextFrames(page);
       if (await newWindow(page)) await page.keyboard.press("Escape");
-      // Right after every deed a click counts, also while the picture still glides or a change is being saved.
+      // settled: a click right after every deed is the subject, while the picture still glides or a change is being saved
       await clickOnAnEntry(await anEntry(), done.slice(-6));
       await page.keyboard.press("Escape");
       if (next(3)) await page.waitForTimeout(next(200));
@@ -269,7 +266,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         expect({ seed, last, heard }).toEqual({ seed, last, heard: [] });
     }
     // Most rounds had something to click on. Otherwise the series would say nothing about lost clicks.
-    expect(counted.clicks).toBeGreaterThan(rounds / 2);
+    expect(clicks).toBeGreaterThan(rounds / 2);
     // After all of it a click still does what it says.
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-11" }));
