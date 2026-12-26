@@ -13,7 +13,9 @@ import { tableHost } from "./table";
 const inCode = (state: EditorState): boolean => {
   const { from, to } = state.selection.main;
   const lineEnd = state.doc.lineAt(from).to;
-  const tree = ensureSyntaxTree(state, Math.max(to, lineEnd)) ?? syntaxTree(state);
+  // Read as far as the selection however long it takes: half a tree would format a paste into code. Without a language
+  // there is nothing to read.
+  const tree = ensureSyntaxTree(state, Math.max(to, lineEnd), Infinity) ?? syntaxTree(state);
   for (const pos of [from, lineEnd]) {
     for (let node: typeof tree.topNode | null = tree.resolve(pos, -1); node; node = node.parent) {
       if (to > node.to) continue;

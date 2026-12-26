@@ -1,14 +1,17 @@
 import { type EditorState, type Extension, Prec, type Range, RangeSet, StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, keymap, WidgetType } from "@codemirror/view";
 import {
+  followBlocks,
+  followRange,
   holdsDecorations,
   markdownEditorFocused,
-  placeMarkdownCaret,
   refreshesMarkdownDecorations,
+  revealedRanges,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
-import { type DataBlock, extractDataBlocks, namedBlockBody, renderDataBlockHtml } from "./lib/named-blocks";
+import { showBlockSource } from "./_lib/drawn-block";
+import { extractDataBlocks, namedBlockBody, renderDataBlockHtml } from "./lib/named-blocks";
 import { blockAnchorsDrawnElsewhere } from "./named-blocks";
 
 type DataBlockRange = {
@@ -22,12 +25,15 @@ type DataBlocksState = {
   decorations: DecorationSet;
   blockWidgetDecorations: DecorationSet;
   ranges: DataBlockRange[];
+  revealed: string;
 };
 
 class DataBlockWidget extends WidgetType {
   constructor(
-    private block: DataBlock,
+    private name: string | null,
     private body: string,
+    /** Where the block starts behind its anchor line. */
+    private offset: number,
   ) {
     super();
   }
@@ -36,12 +42,11 @@ class DataBlockWidget extends WidgetType {
     const el = document.createElement("div");
     el.className = "cm-data-block-widget";
     el.setAttribute("contenteditable", "false");
-    el.innerHTML = renderDataBlockHtml(this.block.name, this.body);
+    el.innerHTML = renderDataBlockHtml(this.name, this.body);
     el.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      view.dispatch({ selection: { anchor: this.block.blockStart }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
+      showBlockSource(view, el, this.offset);
     };
     el.ondblclick = (event) => {
       event.stopPropagation();
@@ -50,12 +55,7 @@ class DataBlockWidget extends WidgetType {
   }
 
   override eq(other: WidgetType) {
-    return (
-      other instanceof DataBlockWidget &&
-      other.block.name === this.block.name &&
-      other.block.blockStart === this.block.blockStart &&
-      other.body === this.body
-    );
+    return other instanceof DataBlockWidget && other.name === this.name && other.body === this.body && other.offset === this.offset;
   }
 
   override get estimatedHeight() {
@@ -75,14 +75,22 @@ export const dataBlocksExtension = (): Extension => {
   const stateField = StateField.define<DataBlocksState>({
     create: scanDataBlocks,
     update(value, tr) {
-      if (refreshesMarkdownDecorations(tr)) return scanDataBlocks(tr.state);
-      if (tr.docChanged) return scanDataBlocks(tr.state);
-      if (holdsDecorations(tr)) return value;
-      if (!tr.selection) return value;
-      const oldKey = cursorDataBlockKey(tr.startState, value.ranges);
-      const newKey = cursorDataBlockKey(tr.state, value.ranges);
-      if (oldKey === newKey) return value;
-      return scanDataBlocks(tr.state);
+      const refresh = refreshesMarkdownDecorations(tr);
+      if (tr.docChanged) {
+        const ranges = refresh ? null : followBlocks(tr, value.ranges, value.decorations);
+        if (!ranges) return scanDataBlocks(tr.state);
+        return {
+          decorations: value.decorations.map(tr.changes),
+          blockWidgetDecorations: value.blockWidgetDecorations.map(tr.changes),
+          ranges: ranges.map((range) => {
+            const widget = followRange(tr, { from: range.widgetFrom, to: range.widgetTo });
+            return { ...range, widgetFrom: widget.from, widgetTo: widget.to };
+          }),
+          revealed: value.revealed,
+        };
+      }
+      if (!refresh && (holdsDecorations(tr) || !tr.selection)) return value;
+      return revealedRanges(tr.state, value.ranges) === value.revealed ? value : scanDataBlocks(tr.state);
     },
     provide(field) {
       return [
@@ -139,7 +147,7 @@ const scanDataBlocks = (state: EditorState): DataBlocksState => {
     ranges.push(range);
     if (selectionIntersectsRange(cursor, range.from, range.to)) continue;
     const widgetDecoration = Decoration.replace({
-      widget: new DataBlockWidget(block, namedBlockBody(text, block)),
+      widget: new DataBlockWidget(block.name, namedBlockBody(text, block), block.blockStart - block.handleStart),
       block: true,
     }).range(block.handleStart, block.blockEnd);
     decorations.push(widgetDecoration);
@@ -150,16 +158,8 @@ const scanDataBlocks = (state: EditorState): DataBlocksState => {
     decorations: decorations.length > 0 ? RangeSet.of(decorations, true) : Decoration.none,
     blockWidgetDecorations: blockWidgetDecorations.length > 0 ? RangeSet.of(blockWidgetDecorations, true) : Decoration.none,
     ranges,
+    revealed: revealedRanges(state, ranges),
   };
-};
-
-const cursorDataBlockKey = (state: EditorState, ranges: DataBlockRange[]): string | null => {
-  const cursor = revealedSelection(state)?.main;
-  const hits: number[] = [];
-  for (const range of ranges) {
-    if (selectionIntersectsRange(cursor, range.from, range.to)) hits.push(range.widgetFrom);
-  }
-  return hits.length > 0 ? hits.sort((a, b) => a - b).join(",") : null;
 };
 
 const isLineInBlockWidget = (state: DataBlocksState, from: number, to: number): DataBlockRange | null => {

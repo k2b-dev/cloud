@@ -1,0 +1,200 @@
+import { describe, expect, test } from "bun:test";
+import { ensureSyntaxTree } from "@codemirror/language";
+import { EditorState, type Extension, RangeSet } from "@codemirror/state";
+import { type DecorationSet, EditorView } from "@codemirror/view";
+import { createRoot } from "solid-js";
+import { isServer } from "solid-js/web";
+import { createDomTestHarness } from "../../../ui/test/dom";
+import { markdownEditorFocused } from "./_lib/cursor-zone-field";
+
+const note = `# Title
+
+Words with a -> arrow and #tag.
+
+@costs
+| Item | Price |
+| --- | --- |
+| Desk | 12 |
+
+:::warning Budget
+**Approve** the budget
+before the kickoff.
+:::
+
+@project
+:::data
+status: planned
+owner: Ada
+:::
+
+- first
+  - inside
+- [ ] task
+
+@list
+1. one
+2. two
+
+:::toc
+min-depth: 1
+:::
+
+\`\`\`md
+:::note
+not a notice
+:::
+\`\`\`
+
+<div>
+:::note
+inside html
+:::
+</div>
+
+:::query
+source: notes
+:::
+
+    indented code
+@tail
+Last words`;
+
+/** A small generator with a fixed seed, so every run makes the same edits. */
+const random = (seed: number) => () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 2 ** 32;
+};
+const pieces = ["\n", ":::", ":::note\n", "@", "@x\n", "|", "-", "- ", "`", "```\n", "<div>", ">", " ", "    ", "#", "# ", "\n\n", "1. "];
+
+describe("blocks followed through edits", () => {
+  if (isServer) {
+    test.skip("runs with browser export conditions", () => {});
+    return;
+  }
+
+  const setup = async () => {
+    const dom = createDomTestHarness();
+    const [{ markdownExtension }, { infoBlocksExtension }, { namedBlocksExtension }, { dataBlocksExtension }, { listsExtension }] =
+      await Promise.all([
+        import("./markdown"),
+        import("./info-blocks"),
+        import("./named-blocks"),
+        import("./data-blocks"),
+        import("./lists"),
+      ]);
+    const { createBlockPreviews } = await import("./block-previews");
+    const { extractNotebookDirectiveRanges } = await import("./lib/query-blocks");
+    const { chartSchema } = await import("../charts");
+    let previews: Extension = [];
+    const dispose = createRoot((dispose) => {
+      previews = createBlockPreviews({
+        source: () => "local",
+        readOnly: false,
+        initialMarkdown: note,
+        view: () => undefined,
+        enabled: () => false,
+        locale: () => "en",
+        charts: { maxBlocks: 10, maxSeries: 8, maxValues: 480, schema: chartSchema() },
+        messages: () => ({
+          query: "Query",
+          toc: "Contents",
+          chart: "Chart",
+          map: "Map",
+          loading: "Loading",
+          failed: "Failed",
+          savedChanged: "Changed",
+          reload: "Reload",
+          headingUnavailable: "Unavailable",
+          showSource: "Show source",
+          retry: "Retry",
+        }),
+        load: async () => ({ markdown: "", blocks: [], diagnostics: [], headings: [] }),
+      }).extension;
+      return dispose;
+    });
+    const extensions = [
+      // The person edits in the note.
+      markdownEditorFocused.init(() => true),
+      markdownExtension(),
+      infoBlocksExtension("en"),
+      namedBlocksExtension(),
+      dataBlocksExtension(),
+      listsExtension({ excludedRanges: extractNotebookDirectiveRanges }),
+      previews,
+    ];
+    const create = (doc: string, anchor: number) => {
+      const state = EditorState.create({ doc, selection: { anchor }, extensions });
+      ensureSyntaxTree(state, doc.length, 1000);
+      return state.update({}).state;
+    };
+    return {
+      create,
+      [Symbol.dispose]() {
+        dispose();
+        dom.cleanup();
+      },
+    };
+  };
+
+  const drawn = (state: EditorState) =>
+    state.facet(EditorView.decorations).filter((set): set is DecorationSet => typeof set !== "function");
+  const places = (state: EditorState) =>
+    drawn(state).map((set) => {
+      const found: string[] = [];
+      for (let cursor = set.iter(); cursor.value; cursor.next())
+        found.push(`${cursor.from}-${cursor.to} ${cursor.value.spec.widget?.constructor.name ?? cursor.value.spec.class ?? ""}`);
+      return found;
+    });
+
+  test.each([1, 2, 3])(
+    "show the same as in a newly opened note after random edits, seed %d",
+    async (seed) => {
+      using editor = await setup();
+      const next = random(seed);
+      let state = editor.create(note, 0);
+      for (let step = 0; step < 400; step++) {
+        if (step % 80 === 0) state = editor.create(note, 0);
+        const length = state.doc.length;
+        const from = Math.floor(next() * (length + 1));
+        const to = next() < 0.6 ? from : Math.min(length, from + Math.floor(next() * 3));
+        const insert = next() < 0.65 ? "ab yz"[Math.floor(next() * 5)]! : pieces[Math.floor(next() * pieces.length)]!;
+        // Sometimes another person writes: the caret stays where it is.
+        const selection = next() < 0.7 ? { anchor: from + insert.length } : undefined;
+        const before = state.doc.toString();
+        state = state.update({ changes: { from, to, insert }, selection }).state;
+        ensureSyntaxTree(state, state.doc.length, 1000);
+        state = state.update({}).state;
+        const fresh = editor.create(state.doc.toString(), state.selection.main.head);
+        const context = JSON.stringify({ before, from, to, insert });
+        expect(places(state), context).toEqual(places(fresh));
+        expect(RangeSet.eq(drawn(state), drawn(fresh)), context).toBe(true);
+      }
+    },
+    60_000,
+  );
+
+  test("show the same as in a newly opened note when a paragraph begins or ends on an empty line anywhere", async () => {
+    using editor = await setup();
+    const lines = note.split("\n");
+    for (let at = 0; at <= lines.length; at++) {
+      const gap = at % 2 ? ["", "", ""] : ["words", "", ""];
+      const doc = [...lines.slice(0, at), ...gap, ...lines.slice(at)].join("\n");
+      const from = [...lines.slice(0, at), gap[0]!, ""].join("\n").length;
+      let state = editor.create(doc, from);
+      for (const change of [
+        { from, insert: "/" },
+        { from: from + 1, insert: "t" },
+        { from, to: from + 2 },
+        { from, insert: "w" },
+      ]) {
+        state = state.update({ changes: change, selection: { anchor: from + (change.insert?.length ?? 0) } }).state;
+        ensureSyntaxTree(state, state.doc.length, 1000);
+        state = state.update({}).state;
+        const fresh = editor.create(state.doc.toString(), state.selection.main.head);
+        const context = JSON.stringify({ doc, at, change });
+        expect(places(state), context).toEqual(places(fresh));
+        expect(RangeSet.eq(drawn(state), drawn(fresh)), context).toBe(true);
+      }
+    }
+  }, 60_000);
+});

@@ -112,34 +112,29 @@ export const createEditorComments = (options: {
    * The server places comments in the text it read; the editor may be ahead of it by edits on their way. The places
    * move with those edits, as CodeMirror would have moved them.
    */
-  const placed = createMemo(
-    () => {
-      const projection = store.projection();
-      const view = options.view();
-      if (!projection || !view) return [] as AnnotationMark[];
-      void tick();
-      const current = view.state.doc.toString();
-      const changes: ChangeSet | null = projection.text === current ? null : changesBetween(projection.text, current);
-      const map = (pos: number, assoc: 1 | -1) =>
-        changes ? changes.mapPos(Math.min(pos, changes.length), assoc) : Math.min(pos, current.length);
-      return ui.visible().map((item): AnnotationMark => {
-        const from = map(item.from, 1);
-        const to = item.orphan ? from : Math.max(from, map(item.to, -1));
-        const name = item.author.kind === "user" && item.author.id === options.me.id ? t().you : item.author.name;
-        return {
-          id: item.id,
-          from,
-          to,
-          color: personColor(item.author.name),
-          resolved: !isOpen(item),
-          orphan: item.orphan || to <= from,
-          label: item.orphan || to <= from ? t().deletedPassage({ name }) : t().commentedBy({ names: name }),
-        };
-      });
-    },
-    [],
-    { equals: false },
-  );
+  const placed = (): AnnotationMark[] => {
+    const projection = store.projection();
+    const view = options.view();
+    if (!projection || !view) return [];
+    const current = view.state.doc.toString();
+    const changes: ChangeSet | null = projection.text === current ? null : changesBetween(projection.text, current);
+    const map = (pos: number, assoc: 1 | -1) =>
+      changes ? changes.mapPos(Math.min(pos, changes.length), assoc) : Math.min(pos, current.length);
+    return ui.visible().map((item): AnnotationMark => {
+      const from = map(item.from, 1);
+      const to = item.orphan ? from : Math.max(from, map(item.to, -1));
+      const name = item.author.kind === "user" && item.author.id === options.me.id ? t().you : item.author.name;
+      return {
+        id: item.id,
+        from,
+        to,
+        color: personColor(item.author.name),
+        resolved: !isOpen(item),
+        orphan: item.orphan || to <= from,
+        label: item.orphan || to <= from ? t().deletedPassage({ name }) : t().commentedBy({ names: name }),
+      };
+    });
+  };
 
   // A new projection replaces the places; edits in between move them inside the editor.
   createEffect(

@@ -105,6 +105,23 @@ export default function EditorToolbar(props: Props) {
   const view = () => props.editor.view();
   // A focused table cell takes inline formats; block formats would split its row, so they wait outside the table.
   const inCell = () => !!props.table?.tableActive();
+  // The menu of a table comes right after the frame that shows the caret in the cell: laying out the bar with another
+  // button takes longer than everything else a click into a cell does.
+  const [tableMenu, setTableMenu] = createSignal(false);
+  createEffect(() => {
+    if (!inCell()) {
+      setTableMenu(false);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      timer = setTimeout(() => setTableMenu(true));
+    });
+    onCleanup(() => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    });
+  });
   let openTablePicker = () => {};
   const action = (
     id: string,
@@ -221,7 +238,7 @@ export default function EditorToolbar(props: Props) {
     id: "table",
     render: () => (
       <Show
-        when={props.table && inCell()}
+        when={props.table && inCell() && tableMenu()}
         fallback={
           <TableSizePicker
             class="text-dimmed nb-picker-anchor"

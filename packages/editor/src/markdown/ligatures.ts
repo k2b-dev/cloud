@@ -7,12 +7,13 @@
  * Only visible ranges are scanned. The Markdown syntax tree decides what is
  * prose; code, HTML, URLs, links, marks and table rules are skipped. Notebook
  * syntax that the tree does not model (math, data, query and TOC blocks, YAML
- * front matter) is resolved once per document version, and only when a
- * visible candidate needs it.
+ * front matter) is read from the whole text, and only when a visible
+ * candidate needs it. An edit that cannot change it moves it along.
  */
 import { syntaxTree } from "@codemirror/language";
 import { type Text as DocText, type EditorSelection, type Extension, Prec, type Range } from "@codemirror/state";
 import { Decoration, type DecorationSet, type EditorView, ViewPlugin, type ViewUpdate, WidgetType } from "@codemirror/view";
+import { lineEdit } from "@k2b/ui/text-editor/model";
 import {
   holdsDecorations,
   markdownEditorFocused,
@@ -71,6 +72,17 @@ const notebookSyntax = (doc: DocText, options: MarkdownRangeOptions, cache: Weak
   spans.push(...(options.excludedRanges?.(markdown) ?? []));
   cache.set(doc, spans);
   return spans;
+};
+
+/** Carries the spans over to the new text when an edit of words, on a line without math, only moves them. */
+const followNotebookSyntax = ({ changes, startState, state }: ViewUpdate, cache: WeakMap<DocText, Span[]>): void => {
+  const spans = cache.get(startState.doc);
+  const edit = spans && lineEdit(changes, startState.doc, state.doc);
+  if (!edit || hasMathMarker(edit.line.text) || hasMathMarker(startState.doc.lineAt(edit.line.from).text)) return;
+  cache.set(
+    state.doc,
+    spans.map(({ from, to }) => ({ from: changes.mapPos(from, -1), to: changes.mapPos(to, 1) })),
+  );
 };
 
 /** Ligature candidates in the visible prose. */
@@ -172,6 +184,7 @@ export const ligaturesExtension = (options: MarkdownRangeOptions = {}): Extensio
           }
 
           update(update: ViewUpdate) {
+            if (update.docChanged) followNotebookSyntax(update, cache);
             const refresh = update.transactions.some(refreshesMarkdownDecorations);
             // While the button is down only pointer selections wait for the release; scrolling and edits keep the press-time selection.
             const held =

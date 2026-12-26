@@ -214,6 +214,34 @@ describe("query block previews", () => {
     }
   });
 
+  test("an edit above keeps the drawn previews, and their links and buttons follow the text", async () => {
+    let loads = 0;
+    const app = await mount(async (markdown) => {
+      loads++;
+      const text = markdown ?? DOCUMENT;
+      return { ...response(text), headings: [{ id: "heading", line: text.split("\n").indexOf("# Heading") + 1 }] };
+    });
+    try {
+      while (!app.dom.root.textContent?.includes("Result")) await Bun.sleep(10);
+      const drawn = [...app.dom.root.querySelectorAll(".cm-query-block-widget")];
+      expect(drawn).toHaveLength(2);
+      app.view().dispatch({ changes: { from: 0, insert: "First\n\n" } });
+      app.view().dispatch({ changes: { from: 5, insert: " words" } });
+      // Before the new preview arrives, the last one stays and points to where its targets are now.
+      expect([...app.dom.root.querySelectorAll(".cm-query-block-widget")]).toEqual(drawn);
+      const at = (text: string) => app.view().state.doc.toString().indexOf(text);
+      app.dom.root.querySelector<HTMLAnchorElement>('a[href="#heading"]')!.click();
+      expect(app.view().state.selection.main.anchor).toBe(at("# Heading"));
+      while (loads < 2) await Bun.sleep(10);
+      await Bun.sleep(20);
+      expect([...app.dom.root.querySelectorAll(".cm-query-block-widget")]).toEqual(drawn);
+      drawn[1]!.querySelector<HTMLButtonElement>("button[aria-pressed]")!.click();
+      expect(app.view().state.selection.main.anchor).toBe(at(":::toc"));
+    } finally {
+      app.cleanup();
+    }
+  });
+
   test("previews share Book typography without its page-sized container spacing", async () => {
     const app = await mount(async () => ({
       ...response(),

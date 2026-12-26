@@ -2,7 +2,8 @@ import { isolateHistory } from "@codemirror/commands";
 import { EditorView } from "@codemirror/view";
 import { makeOpener, TAG_REGEX } from "@k2b/editor/markdown";
 import { swapPage } from "@k2b/ssr/nav";
-import type { TableHost } from "@k2b/ui/text-editor";
+import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
+import type { Table } from "@k2b/ui/text-editor/model";
 import { tagTone } from "../../../lib/tag-tone";
 import { notebookWorkspaceMessages } from "../../[id]/messages";
 import { pickTag } from "./tag-picker";
@@ -53,7 +54,8 @@ export const inlineTag = (
   notebookId: string,
   tag: string,
   group: readonly string[] | undefined,
-  source: EditorView | { from: number; start: number; end: number },
+  /** The editor for a tag in the text; for a tag in a drawn block, where the block's own source starts now. */
+  source: EditorView | { start: () => number | undefined; offset: number; length: number },
 ) => {
   const t = notebookWorkspaceMessages.resolve([document.documentElement.lang]).t;
   const span = document.createElement("span");
@@ -82,16 +84,19 @@ export const inlineTag = (
   span.append(link);
 
   // The decoration may have moved since it was created. Resolve its current
-  // source only on activation. A rendered block is rebuilt when its source moves.
+  // source only on activation.
   const current = () => {
     const root = span.closest<HTMLElement>(".cm-editor");
     const view = root && EditorView.findFromDOM(root);
     if (!view || !span.isConnected || view.state.readOnly) return;
     const { doc } = view.state;
-    const from = source instanceof EditorView ? view.posAtDOM(span) : source.from;
+    const block = source instanceof EditorView ? null : source;
+    const start = block ? block.start() : view.posAtDOM(span);
+    if (start === undefined) return;
+    const from = start + (block?.offset ?? 0);
     const to = from + tag.length + 1;
     if (doc.sliceString(from, to).toLowerCase() !== "#" + tag) return;
-    const bounds = source instanceof EditorView ? doc.lineAt(from) : { from: source.start, to: source.end };
+    const bounds = block ? { from: start, to: start + block.length } : doc.lineAt(from);
     return { view, doc, from, to, bounds };
   };
   const remove = button(t.removeInlineTag({ tag }), "x", () => {
@@ -128,7 +133,7 @@ export const addTagButton = (notebookId: string, group: readonly string[], curre
 // A notice and an unfocused cell are block widgets. Work on the already
 // rendered text, keeping formatting, links and code intact. The source, not
 // the displayed width of an escaped pipe or a bold span, gives the offsets.
-export const tagBody = (notebookId: string) => (body: HTMLElement, raw: string, start: number) => {
+export const tagBody = (notebookId: string) => (body: HTMLElement, raw: string, _from: number, start: () => number | undefined) => {
   if (!raw.includes("#")) return;
   const protectedSpans = Array.from(raw.matchAll(/`[^`\n]+`|\[[^\]\n]+\]\([^)\n]+\)/g));
   const occurrences = tagOccurrences(raw, (from) => protectedSpans.some((m) => m.index <= from && from < m.index + m[0].length));
@@ -143,7 +148,7 @@ export const tagBody = (notebookId: string) => (body: HTMLElement, raw: string, 
   for (let i = hits.length - 1; i >= 0; i--) {
     const { node, index, name } = hits[i]!;
     const match = occurrences[i]!;
-    const el = inlineTag(notebookId, name, match.group, { from: start + match.from, start, end: start + raw.length });
+    const el = inlineTag(notebookId, name, match.group, { start, offset: match.from, length: raw.length });
     const old = node.parentElement?.closest(".cm-tag-pill");
     if (old) old.replaceWith(el);
     else {
@@ -159,7 +164,17 @@ export const taggedCells = (notebookId: string, render: NonNullable<TableHost["r
   return (element, raw, table, row, column) => {
     render(element, raw, table, row, column);
     if (!raw.includes("#") || raw.startsWith("=")) return;
-    const cell = table.lines[row === 0 ? 0 : row + 1]?.cells[column];
-    if (cell) decorate(element, raw, cell.from);
+    const cellIn = (table: Table) => table.lines[row === 0 ? 0 : row + 1]?.cells[column];
+    const cell = cellIn(table);
+    if (!cell) return;
+    // Edits elsewhere move the table without drawing its cells again, so the place is looked up when it matters.
+    decorate(element, raw, cell.from, () => {
+      const wrap = element.closest<HTMLElement>(".k2b-ste-table");
+      const view = wrap && EditorView.findFromDOM(wrap.closest<HTMLElement>(".cm-editor")!);
+      if (!view) return undefined;
+      const start = view.posAtDOM(wrap);
+      const drawn = tablesIn(view.state).find(({ from }) => from === start);
+      return drawn && cellIn(drawn)?.from;
+    });
   };
 };

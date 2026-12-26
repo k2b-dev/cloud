@@ -9,7 +9,7 @@ import { commands } from "./format";
 import { formattedView } from "./formatted";
 import { markdown } from "./language";
 import { cleanPaste } from "./paste";
-import { type TableHost, tableGrid, tableHost } from "./table";
+import { type TableHost, tableGrid, tableHost, tableScan } from "./table";
 
 export type TextEditorMode = "formatted" | "source" | "plain";
 export type TextEditorOptions = {
@@ -65,7 +65,7 @@ export function createTextEditor(options: TextEditorOptions) {
       ? [clipboardLoading(() => options.host), cleanPaste(options.onDroppedImages, true)]
       : [
           presentation(mode),
-          mode === "formatted" ? tableGrid() : clipboardLoading(() => options.host),
+          mode === "formatted" ? tableGrid() : [tableScan, clipboardLoading(() => options.host)],
           cleanPaste(options.onDroppedImages),
         ];
   const view = new EditorView({

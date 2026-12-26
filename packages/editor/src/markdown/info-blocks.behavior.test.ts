@@ -7,7 +7,11 @@ import { markdownEditorFocused } from "./_lib/cursor-zone-field";
 
 const doc = "Intro\n\n:::warning\nBack up **first**.\n:::\n\nOutro";
 
-const mount = async (anchor: number, source = doc, decorate?: (body: HTMLElement, source: string, from: number) => void) => {
+const mount = async (
+  anchor: number,
+  source = doc,
+  decorate?: (body: HTMLElement, source: string, from: number, current: () => number) => void,
+) => {
   const dom = createDomTestHarness();
   // @k2b/ui's browser build needs the DOM globals before it loads.
   const { infoBlocksExtension } = await import("./info-blocks");
@@ -49,19 +53,28 @@ describe("editor notice blocks", () => {
 
   test("a body decorator receives current source offsets after trimming and edits before the block", async () => {
     const source = "Intro\n\n:::note Title\n  \n   **first** #tag  \n:::\n\nEnd";
-    using editor = await mount(0, source, (body, raw, from) => {
-      body.dataset.offset = String(from);
+    let offset = () => -1;
+    const drawnAt: number[] = [];
+    using editor = await mount(0, source, (body, raw, from, current) => {
+      drawnAt.push(from);
+      offset = current;
       body.dataset.source = raw;
     });
     const check = () => {
       const body = editor.root.querySelector<HTMLElement>(".k2b-notice-card__body")!;
       expect(body.querySelector("strong")?.textContent).toBe("first");
       expect(body.dataset.source).toBe("**first** #tag");
-      expect(Number(body.dataset.offset)).toBe(editor.view.state.doc.toString().indexOf("**first**"));
+      expect(offset()).toBe(editor.view.state.doc.toString().indexOf("**first**"));
     };
     check();
+    const drawn = editor.root.querySelector(".cm-notice-card-widget");
     editor.view.dispatch({ changes: { from: 0, insert: "New " } });
     check();
+    editor.view.dispatch({ changes: { from: 0, insert: "First\n\n" } });
+    check();
+    // A notice that only moved stays as it is drawn.
+    expect(editor.root.querySelector(".cm-notice-card-widget")).toBe(drawn);
+    expect(drawnAt).toEqual([source.indexOf("**first**")]);
   });
 
   test("a titled notice shows its title like in the book view", async () => {

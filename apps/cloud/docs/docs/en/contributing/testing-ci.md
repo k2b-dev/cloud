@@ -841,6 +841,17 @@ with the minified islands in Chromium and WebKit. For now it only reports each
 median with the runner, the browser version, and the commit. Its budget comes from
 at least five of these nightly runs: their largest median times 1.1.
 
+The `notebook-typing` job types and clicks in a short and a long made-up note, in
+the minified editor in Chromium and WebKit. It prints the median of a key in the
+text, a key in a table cell, a click into a cell, and the opening of a column menu
+and of the menu after `/`, and it counts the tasks over 50 ms while typing. Bare
+CodeMirror types the same keys in the same run. The limits at the top of
+`typing-budget.test-fixture.ts` are multiples of its key, because a busy machine
+slows both down and only a slower editor changes the ratio. Take a new limit from
+at least five runs under load, with room above the largest. The gate holds the work
+behind these times: `typing-work.browser.test.ts` counts the changes, whole reads
+and redrawn blocks of a key.
+
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
 when certification fails, as the pull request Grids job does. Read these
