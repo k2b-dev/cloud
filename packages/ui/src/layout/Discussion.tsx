@@ -545,7 +545,8 @@ const DiscussionThread = (props: DiscussionThreadProps): JSX.Element => {
                 if (failed()) setFailed(null);
                 fit();
               }}
-              onKeyDown={(event) => {
+              // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+              on:keydown={(event) => {
                 if (isComposingKey(event)) return;
                 // Escape leaves an empty field; written text stays until "Cancel".
                 if (event.key === "Escape" && !text().trim()) {

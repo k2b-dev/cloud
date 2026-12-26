@@ -50,6 +50,7 @@ const draw = (photo: luma.Photo, state: luma.EditState, options?: luma.PreviewOp
 
 /** Preview and saved file of the same state, both as pictures. */
 const previewAgainstSaved = async (photo: luma.Photo, state: luma.EditState, options: luma.SaveOptions & { previewEdge?: number } = {}) => {
+  await luma.loadFonts(state);
   const preview = draw(photo, state, { maxEdge: options.previewEdge, format: options.format });
   const saved = await luma.savePhoto(photo, state, options);
   return {

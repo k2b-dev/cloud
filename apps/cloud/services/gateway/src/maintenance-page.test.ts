@@ -1,7 +1,7 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { MAINTENANCE_POLL_STEPS, maintenancePollDelay } from "@k2b/cloud/contracts/maintenance";
-import { LAUF_CSS, LAUF_SCRIPT } from "@k2b/cloud/maintenance-game";
 import { type MaintenancePageModel, renderMaintenancePage } from "./maintenance-page";
+import { GAME_SCRIPT_PATH, gameScriptAnswer, OFFER_SCRIPT } from "./maintenance-scripts";
 
 const NOW = Date.parse("2026-11-16T13:58:00+01:00");
 const at = (hm: string) => Date.parse(`2026-11-16T${hm}:00+01:00`);
@@ -28,16 +28,22 @@ const visible = (html: string) => {
   return start < 0 || end < 0 ? html : html.slice(0, start) + html.slice(end + "</script>".length);
 };
 const script = (html: string) => html.match(/<script nonce="[^"]*">([\s\S]*?)<\/script>/)?.[1] ?? "";
+/** What the server hands the client, exactly as it stands in the script. */
+const handed = (html: string) => {
+  const source = script(html);
+  return source.slice(source.lastIndexOf(')({"kind":') + 2, source.lastIndexOf(",window.__k2bOffer)"));
+};
 const config = (html: string) =>
-  JSON.parse(script(html).match(/\)\((\{[\s\S]*\})\)$/)?.[1] ?? "{}") as {
+  JSON.parse(handed(html)) as {
     state: string;
+    script: string;
     views: Record<string, { html: string; say: string }>;
   };
 const count = (text: string, part: string) => text.split(part).length - 1;
 
 test("the whole Cloud with note and end shows both, the end printed in the Cloud's zone", () => {
   const html = visible(render({ ...base, kind: "cloud", message: MESSAGE, until: at("14:30") }));
-  expect(html).toContain('<html lang="de" data-lauf="wait">');
+  expect(html).toContain('<html lang="de" data-offer>');
   expect(count(html, "<h1>")).toBe(1);
   expect(html).toContain("<h1>Wartungsmodus aktiv</h1>");
   expect(html).toContain("Die Cloud wird gerade aktualisiert.");
@@ -54,9 +60,14 @@ test("missing note and end take no space: no empty or placeholder elements are r
   expect(html).not.toContain("data-t");
   expect(html).not.toContain('class="foot"');
   expect(html).not.toContain('class="btn"');
-  // Only the drawn ring and the live region are empty on purpose.
-  const empty = [...html.matchAll(/<(\w+)([^>]*)><\/\1>/g)].map((m) => m[0]);
-  expect(empty).toEqual(['<span class="ring"></span>', '<p class="sr" id="a" role="status"></p>']);
+  // Only the drawn ring and the live region are empty on purpose, and in the offer of the game its own live region.
+  const words = html.replace(/<svg class="mini-game-robot".*?<\/svg>/s, "");
+  const empty = [...words.matchAll(/<(\w+)([^>]*)><\/\1>/g)].map((m) => m[0]);
+  expect(empty).toEqual([
+    '<span class="ring"></span>',
+    '<p class="mini-game-message" role="status"></p>',
+    '<p class="sr" id="a" role="status"></p>',
+  ]);
 
   const timeOnly = visible(render({ ...base, kind: "cloud", until: at("14:30") }));
   expect(count(timeOnly, 'class="when"')).toBe(2);
@@ -83,7 +94,7 @@ test("an end on another day names that day, so an end after midnight is not read
 
 test("English pages use calm English and a 12-hour time", () => {
   const html = visible(render({ ...base, locale: "en", kind: "cloud", message: MESSAGE, until: at("14:30") }));
-  expect(html).toContain('<html lang="en" data-lauf="wait">');
+  expect(html).toContain('<html lang="en" data-offer>');
   expect(html).toContain("<h1>Maintenance in progress</h1>");
   expect(html).toMatch(/Expected to be done by <span data-t>2:30\sPM<\/span>\./);
   expect(html).toContain("Note from your Cloud team");
@@ -133,8 +144,7 @@ test("every operator and app string is escaped, in the markup and in the templat
   });
   expect(html).not.toContain("<img src=x");
   expect(html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt;&#39;&amp;");
-  const source = script(html);
-  expect(source.slice(source.lastIndexOf(")({"))).not.toContain("<");
+  expect(handed(html)).not.toContain("<");
   expect(html).not.toContain("display:none");
   expect(html).not.toContain("x:y");
   expect(html).toContain("?app=x%22%26y");
@@ -155,7 +165,8 @@ test("every style and script carries the nonce, and nothing loads from elsewhere
   expect(count(html, "<style")).toBe(count(html, '<style nonce="n0nce">'));
   expect(count(html, "<script")).toBe(count(html, '<script nonce="n0nce">'));
   expect(count(html, "<script")).toBe(1);
-  expect(html).not.toMatch(/https?:|\/\/cdn|url\(|@import|<link|style="/);
+  // The robot's drawing refers to its own colours by `url(#…)`; nothing else has an address.
+  expect(html).not.toMatch(/https?:|\/\/cdn|url\((?!#)|@import|<link|style="/);
   expect(html).not.toContain("<img");
   expect(renderMaintenancePage({ ...base, kind: "cloud" }, { nonce: `a"b` })).toContain('nonce="a&quot;b"');
 });
@@ -190,31 +201,39 @@ test("the poll schedule slows down over time and spreads by 20 %", () => {
   expect(maintenancePollDelay("cloud", 0, 0.999_999)).toBeCloseTo(6_000, 0);
 });
 
-test("the game stays small: its script and style under 14 KB gzip", () => {
-  expect(Bun.gzipSync(LAUF_SCRIPT + LAUF_CSS).length).toBeLessThan(14 * 1024);
-});
-
-test("the whole-Cloud page shows the waiting game from the first paint; app pages only once it takes longer", () => {
+test("the page carries the offer and the address of the game, never the game itself", () => {
   const cloud = render({ ...base, kind: "cloud", message: MESSAGE, until: at("14:30") });
-  // The road sits below the content from the first paint, so the page does not move when the script runs.
-  expect(cloud).toContain('<html lang="de" data-lauf="wait">');
-  expect(script(cloud)).toContain('if(c.kind==="cloud")play()');
+  // The robot stands on its button from the first paint, so the page does not move when the script runs.
+  expect(cloud).toContain('<html lang="de" data-offer>');
+  expect(cloud).toContain('<div class="stage" id="g"><div class="mini-game-invitation">');
+  expect(script(cloud)).toContain('if(c.kind==="cloud")offer()');
+  expect(config(cloud).script).toBe(GAME_SCRIPT_PATH);
+  expect(OFFER_SCRIPT.length).toBeLessThan(4 * 1024);
   const views = config(cloud).views;
   for (const state of ["plain", "active", "late", "moved"])
     expect(views[state]?.html).toContain('<button type="button" class="tile maint" data-play="start" aria-label="Mini-Spiel starten">');
   for (const state of ["ended", "done"]) expect(views[state]?.html).not.toContain("data-play");
-  expect(views.ended?.html).toContain('<b>Wartung beendet</b></span><button type="button" class="btn primary" data-next>Weiter</button>');
-  expect(cloud).not.toContain("Kurz spielen");
+  expect(views.ended?.html).toContain('<h1>Wartung beendet</h1><button type="button" class="btn" data-next>Weiter</button>');
 
+  // An app's page offers it only once the restart takes longer than usual.
   const app = render({ ...base, locale: "en", kind: "app", app: mail, reason: "updating" });
   expect(app).toContain('<html lang="en">');
-  expect(script(app)).toContain("long=true;render();if(!done)play()");
+  expect(app).toContain('<div class="stage" id="g"><div hidden class="mini-game-invitation">');
+  expect(script(app)).toContain("long=true;render();if(!done)offer()");
   expect(config(app).views.ended?.html).toContain("data-next>Continue</button>");
-  // The game itself is part of the one script; the page starts no round on its own.
-  expect(script(cloud).startsWith(`const LAUF=${LAUF_SCRIPT};`)).toBe(true);
+  // A page that never recovers by itself has no script and offers nothing.
+  const failed = render({ ...base, kind: "app", app: mail, reason: "unavailable", requestFailure: "failed" });
+  expect(failed).not.toContain("<script");
+  expect(failed).not.toContain('mini-game-invitation"');
 });
 
-test("the page stays small: under 20 KB gzip with the game, a long note and a logo", () => {
+test("the game's script is minified and small", async () => {
+  const url = new URL(GAME_SCRIPT_PATH, "https://cloud.test");
+  const answer = gameScriptAnswer(new Request(url, { headers: { "Accept-Encoding": "gzip" } }), url);
+  expect((await answer.arrayBuffer()).byteLength).toBeLessThan(48 * 1024);
+});
+
+test("the page stays small: under 12 KB gzip with the offer, a long note and a logo", () => {
   const html = render({
     ...base,
     cloud: { name: "Musterverein Cloud", logo: { src: `data:image/png;base64,${"A".repeat(1_000)}` } },
@@ -222,7 +241,7 @@ test("the page stays small: under 20 KB gzip with the game, a long note and a lo
     message: "Wir spielen Version 2.4 ein. ".repeat(20),
     until: at("14:30"),
   });
-  expect(Bun.gzipSync(html).length).toBeLessThan(20 * 1024);
+  expect(Bun.gzipSync(html).length).toBeLessThan(12 * 1024);
 });
 
 type Timer = { fn: () => void; ms: number; id: number };
@@ -236,11 +255,22 @@ const runClient = (html: string, answer: () => Promise<unknown>) => {
   const urls: string[] = [];
   const location = { reloads: 0, reload: () => location.reloads++ };
   // The game runs in a real engine in maintenance-game.browser.test.ts; here it only records what the page asks of it.
-  const game = { opened: 0, round: false, open: () => game.opened++, start: () => {}, end: () => game.round };
-  const LAUF = () => game;
+  const game = { offered: 0, asked: [] as string[], round: false, updated: () => game.round, leave: () => {} };
+  const stage = { firstElementChild: { hidden: true } };
+  const window = {
+    __k2bOffer: {
+      offer: () => {
+        game.offered++;
+        return game;
+      },
+      load: (src: string, nonce: string) => game.asked.push(src, nonce),
+    },
+  };
   let next = 0;
   const document = {
-    getElementById: (id: string) => (id === "v" ? v : a),
+    getElementById: (id: string) => ({ v, a, g: stage })[id],
+    documentElement: { dataset: {} },
+    currentScript: { nonce: "n" },
     activeElement: null,
     visibilityState: "visible",
     addEventListener: (type: string, fn: () => void) => {
@@ -262,15 +292,15 @@ const runClient = (html: string, answer: () => Promise<unknown>) => {
   const addEventListener = (type: string, fn: () => void) => {
     listeners[type] = fn;
   };
-  const client = script(html).slice(`const LAUF=${LAUF_SCRIPT};`.length);
-  new Function("document", "fetch", "setTimeout", "clearTimeout", "addEventListener", "location", "LAUF", client)(
+  const client = script(html).slice(OFFER_SCRIPT.length);
+  new Function("document", "fetch", "setTimeout", "clearTimeout", "addEventListener", "location", "window", client)(
     document,
     fetch,
     setTimeout,
     clearTimeout,
     addEventListener,
     location,
-    LAUF,
+    window,
   );
   const settle = async () => {
     await new Promise((resolve) => setImmediate(resolve));
@@ -283,7 +313,9 @@ test("the client swaps a moved end in place, shows a lost connection, then reloa
   const html = renderMaintenancePage({ ...base, kind: "cloud", message: MESSAGE, until: at("14:30") }, { nonce: "n" });
   let answer: () => Promise<unknown> = () => Promise.resolve({ maintenance: { active: true, until: new Date(at("15:00")).toISOString() } });
   const page = runClient(html, () => answer());
-  expect(page.game.opened).toBe(1);
+  expect(page.game.offered).toBe(1);
+  // The page hands the address and its own nonce over; nothing is asked for before somebody starts.
+  expect(page.game.asked).toEqual([GAME_SCRIPT_PATH, "n"]);
   const first = page.timers.find((timer) => timer.ms >= 4_000 && timer.ms <= 6_000);
   expect(first).toBeDefined();
   expect(page.v.innerHTML).toBe("");
@@ -323,9 +355,9 @@ test("an app page asks for its app and waits until it is available outside maint
   expect(page.urls).toEqual(["/_cloud/gateway/status?app=mail"]);
   expect(page.v.innerHTML).toBe("");
 
-  expect(page.game.opened).toBe(0);
+  expect(page.game.offered).toBe(0);
   page.timers.find((timer) => timer.ms === 120_000)?.fn();
-  expect(page.game.opened).toBe(1);
+  expect(page.game.offered).toBe(1);
   expect(page.v.innerHTML).toContain('<span class="word">Dauert länger</span> als üblich.');
   expect(page.v.innerHTML).not.toContain('class="badge"');
 
