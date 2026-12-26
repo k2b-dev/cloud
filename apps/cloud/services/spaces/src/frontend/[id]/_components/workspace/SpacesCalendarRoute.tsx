@@ -201,7 +201,7 @@ export default function SpacesCalendarRoute(props: Props) {
     const url = addressWith({ filter: next });
     // Another color re-colors the same entries, so an open item stays open; another filter starts without one.
     if (!sameCalendarEntries(next, filter())) for (const key of ["item", "occurrence"]) url.searchParams.delete(key);
-    navigation.open(`${url.pathname}${url.search}`, { replace: true });
+    navigation.open(`${url.pathname}${url.search}`);
   };
   onMount(() => {
     onCleanup(subscribeToDetailSelection(({ selectionId }) => setSelectedItemId(selectionId ?? "")));

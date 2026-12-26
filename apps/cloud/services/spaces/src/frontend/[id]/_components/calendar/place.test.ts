@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { calendarViewSource } from "../workspace/calendar-query";
+import { calendarEntriesSource } from "../workspace/calendar-query";
 import { copyCalendarPlace, readCalendarPlace, writeCalendarPlace } from "./place";
 
 const berlin = { timeZone: "Europe/Berlin", locale: "de" };
@@ -43,8 +43,10 @@ describe("where the calendar stands, in its address", () => {
     expect(target.search).toBe("?view=calendar&ctype=task&cv=month&cd=2026-10-25&cf=2026-10-05");
   });
 
-  test("the picture's first day and hour change nothing about the entries it needs", () => {
-    const plain = "/app/spaces/Space1?view=calendar&cv=week&cd=2026-10-25";
-    expect(calendarViewSource(`${plain}&cf=2026-10-21&ct=600`)).toBe(calendarViewSource(plain));
+  test("where the calendar stands changes nothing about the entries it needs", () => {
+    const plain = "/app/spaces/Space1?view=calendar&cv=week&cd=2026-10-25&ctype=task";
+    expect(calendarEntriesSource(`${plain}&cf=2026-10-21&ct=600`)).toBe(calendarEntriesSource(plain));
+    expect(calendarEntriesSource("/app/spaces/Space1?cv=day&cd=2027-01-01&ctype=task")).toBe(calendarEntriesSource(plain));
+    expect(calendarEntriesSource(plain.replace("task", "event"))).not.toBe(calendarEntriesSource(plain));
   });
 });

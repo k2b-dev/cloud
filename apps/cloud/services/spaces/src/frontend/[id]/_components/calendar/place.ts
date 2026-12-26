@@ -9,8 +9,6 @@ const FIRST = "cf";
 const MINUTE = "ct";
 /** Everything in the address that says where the calendar stands. None of it changes which entries belong to it. */
 const PLACE = ["cv", "cd", FIRST, MINUTE] as const;
-/** What of it no view of the server needs, beside the step and the day. */
-export const CALENDAR_PICTURE_PARAMS = [FIRST, MINUTE] as const;
 
 const dayKey = (value: string | null, dateConfig?: DateContext) =>
   value && /^\d{4}-\d{2}-\d{2}$/.test(value) && dates.formatDateKey(dates.parseCalendarDate(value, dateConfig), dateConfig) === value
