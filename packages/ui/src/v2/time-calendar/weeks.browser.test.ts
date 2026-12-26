@@ -657,20 +657,44 @@ test("the ring of a task answers at once, goes back when saving fails, and never
     await ring.click();
     await page.evaluate(() => window.calendarPage.checks[1]!.answer(false));
     await page.waitForFunction(() => !document.querySelector('[data-entry="late-task"][data-done]'));
-    // the space bar checks off, and it stays until the application's own events arrive
+    // the space bar checks off, and it stays until the application's own events show it
     await entry(page, "late-task").focus();
     await page.keyboard.press("Space");
     await page.evaluate(() => window.calendarPage.checks[2]!.answer());
     await page.waitForTimeout(50);
     expect(await state("late-task")).toEqual([true, false, "true"]);
     expect(await focused(page)).toBe("late-task");
-    await page.evaluate((events) => window.calendarPage.setEvents(events), signEvents());
+    const give = (done: boolean, more: TimeCalendarEvent[] = []) =>
+      page.evaluate(
+        (events) => window.calendarPage.setEvents(events),
+        [...signEvents().map((event) => (event.id === "late-task" ? { ...event, done } : event)), ...more],
+      );
+    // someone else's event says nothing about it, but what is new about the task itself shows
+    const other = { id: "other", title: "Neu von jemand anderem", start: "2027-03-12T10:00" };
+    await give(false, [other]);
+    expect(await state("late-task")).toEqual([true, false, "true"]);
+    await give(true, [other]);
+    expect(await state("late-task")).toEqual([true, false, "true"]);
+    await give(false, [other]);
     expect(await state("late-task")).toEqual([false, true, "false"]);
     expect(await page.evaluate(() => window.calendarPage.checks.map(({ id, done }) => [id, done]))).toEqual([
       ["late-task", true],
       ["late-task", true],
       ["late-task", true],
     ]);
+    // the same when the other event comes while it still saves
+    await ring.click();
+    await give(false);
+    expect(await state("late-task")).toEqual([true, false, "true"]);
+    await page.evaluate(() => window.calendarPage.checks[3]!.answer());
+    await page.waitForTimeout(50);
+    expect(await state("late-task")).toEqual([true, false, "true"]);
+    // unchecking it fails, so it goes back to the last change that stands
+    await ring.click();
+    expect(await state("late-task")).toEqual([false, true, "false"]);
+    await page.evaluate(() => window.calendarPage.checks[4]!.refuse("Keine Verbindung."));
+    await page.getByText("Keine Verbindung.").first().waitFor();
+    expect(await state("late-task")).toEqual([true, false, "true"]);
     // a time that may only be seen as taken has nothing to open
     await entry(page, "busy").click();
     expect(await shownWindow(page).getByRole("button").count()).toBe(0);
