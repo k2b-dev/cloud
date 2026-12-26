@@ -1497,6 +1497,7 @@ test("a task pressed in the early view is not done in the next note", async () =
 
 /** Events of a finger, one right after the other, on what stands at this place now. */
 const finger = (page: Page, [x, y]: readonly [number, number], ...types: ("pointerdown" | "pointerup" | "click")[]) =>
+  // settled: a finger meets what stands there at this moment, also while the view is drawn anew, and that is the subject.
   page.evaluate(
     ({ types, x, y }) => {
       for (const type of types) {
@@ -1507,6 +1508,7 @@ const finger = (page: Page, [x, y]: readonly [number, number], ...types: ("point
     { types, x, y },
   );
 const middleOf = async (element: Locator) => {
+  // settled: openEarly has waited for the fonts and the first frames, and the page's code that could move the view is still held.
   const box = (await element.boundingBox())!;
   return [box.x + box.width / 2, box.y + box.height / 2] as const;
 };
