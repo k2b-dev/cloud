@@ -687,16 +687,18 @@ describe(`marks in the photo editor (${browserName})`, () => {
       picture: { left: x, top: y, right: x + width, bottom: y + height },
     };
   };
+  /** How far a side of the letters may move, in pixels. A field of WebKit has some small letters up to 2 pixels beside those of a canvas. */
+  const allowed = browserName === "webkit" ? 2 : 1.5;
   /** The picture follows with a later frame, so this asks until the letters stand at the place. */
   const standsAt = async (page: Page, wanted: Awaited<ReturnType<typeof letters>>["box"], name: string) => {
     const apart = (box: typeof wanted) =>
       Math.max(...(["left", "top", "right", "bottom"] as const).map((side) => Math.abs(box[side] - wanted[side])));
     let { box } = await letters(page);
-    for (let turn = 0; turn < 20 && apart(box) > 1.5; turn++) {
+    for (let turn = 0; turn < 20 && apart(box) > allowed; turn++) {
       await Bun.sleep(50);
       ({ box } = await letters(page));
     }
-    if (apart(box) > 1.5) expect({ name, ...box }).toEqual({ name, ...wanted });
+    if (apart(box) > allowed) expect({ name, ...box }).toEqual({ name, ...wanted });
   };
 
   const long = "Ein langer Satz über den See und die Berge";
