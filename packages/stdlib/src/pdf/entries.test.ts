@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFObject, PDFRawStream, PDFRef, PDFString } from "@cantoo/pdf-lib";
 import { Draft, readable } from "../../test/pdf/collection";
 import { type PdfFile, type PdfNotice, pdf } from ".";
-import { ACTIONS, ENTRIES } from "./entries";
+import { ACTIONS, ENTRIES, PAGE_ENTRIES } from "./entries";
 
 const append = async (...files: Uint8Array[]): Promise<PdfFile> => {
   const result = await pdf.append(files);
@@ -55,7 +55,7 @@ const code = (one: string) => [{ code: one, document: 1 } as PdfNotice];
 const CASES: Record<string, Case> = {
   Type: { value: "/Catalog", kept: /\/Type \/Catalog/ },
   Version: { value: "/2.0", kept: /^%PDF-2\.0/ },
-  Pages: { value: ({ draft }) => `${draft.tree} 0 R`, kept: /\/Mark \(on the page\)/ },
+  Pages: { value: ({ draft }) => `${draft.tree} 0 R`, kept: /\/ID \(on the page\)/ },
   PageLabels: { value: "<< /Nums [0 << /P (mark) >>] >>", kept: /\/PageLabels .*\/P \(mark\)/ },
   Outlines: {
     value: ({ draft, page }) => {
@@ -132,13 +132,14 @@ const CASES: Record<string, Case> = {
 };
 
 /** One page with a relative link and, if `form` says so, a field. `value` is the value of the entry. */
-const fileWith = (entry: string, value: Case["value"], { title = "mark", form = false } = {}) => {
+const fileWith = (entry: string, value: Case["value"], { title = "mark", form = false, pages = 1 } = {}) => {
   const draft = new Draft(title);
   const { pdf } = draft;
   const [page, link] = [pdf.reserve(), pdf.reserve()];
   const field = form ? `${pdf.add("<< /Type /Annot /Subtype /Widget /Rect [20 100 140 118] /FT /Tx /T (mark) >>")} 0 R` : "";
   pdf.set(link, "<< /Type /Annot /Subtype /Link /Rect [20 300 140 315] /A << /S /URI /URI (page) >> >>");
-  draft.page({ annotations: [`${link} 0 R`, field], entries: "/Mark (on the page)" }, page);
+  draft.page({ annotations: [`${link} 0 R`, field], entries: "/ID (on the page)" }, page);
+  for (let more = 1; more < pages; more++) draft.page();
   const text = typeof value === "string" ? value : value({ page, link, field, draft });
   const [part, key] = entry.split(".");
   if (entry === "Type" || entry === "Pages") return draft.build();
@@ -413,8 +414,92 @@ describe("only the first file can have form fields", () => {
   });
 });
 
-describe("positions of pages as numbers", () => {
-  // Without these, a file holds no positions: every other value refers to the page itself.
+/**
+ * What names pages by a position, a range or their order. ISO 32000-2 has no more in the catalog, in a page or in what hangs on
+ * them. Every other entry refers to the page itself. That is so for articles too: a part of one names its page and the part
+ * after it. `/Trans` and `/Dur` say how their own page appears, and `/StructParents` is a number in the list of tags.
+ *
+ * - Numbers in links, bookmarks, named places, jumps into attached files and `OpenAction`: they follow their page.
+ * - `PageLabels`: written anew.
+ * - `ViewerPreferences.PrintPageRange`, and `DPartRoot` with `DPart` of a page: gone when a page moves, with a notice.
+ * - `StructTreeRoot`: names pages, but its order is the order for reading. A notice says that it stays.
+ * - The mark for fast viewing in the web (`Linearized`): gone, it changes nothing for people.
+ * - Private data (`PieceInfo`): stays, and only the program that wrote it knows what it says.
+ * - Entries that the standard does not know: gone when a page moves, with a notice.
+ */
+describe("positions of pages", () => {
+  const swap = async (bytes: Uint8Array, order = [2, 1]) => {
+    const result = await pdf.reorderPages(bytes, order);
+    if (!result.ok) throw new Error(result.error.message);
+    return result.data;
+  };
+  const removed = (entry: string): PdfNotice => ({ code: "document_entry_removed", document: 0, entry });
+  const unknown = ["Unknown", "Names.Unknown", "AcroForm.Unknown"].map((entry): [string, Case] => [entry, { value: "(mark)" }]);
+  test("each entry of the document says what a new order does to it", async () => {
+    const special: Record<string, PdfNotice[]> = {
+      DPartRoot: [removed("DPartRoot")],
+      StructTreeRoot: [{ code: "reading_order_unchanged", document: 0 }],
+      Perms: [removed("Perms")],
+      "AcroForm.XFA": [{ code: "xfa_removed", document: 0 }],
+    };
+    for (const [entry, { value }] of [...Object.entries(CASES), ...unknown]) {
+      const bytes = fileWith(entry, value, { form: entry.startsWith("AcroForm"), pages: 2 });
+      const notices = ENTRIES.has(entry) ? (special[entry] ?? []) : [removed(entry)];
+      expect({ entry, notices: (await swap(bytes)).notices }).toEqual({ entry, notices });
+      if (!ENTRIES.has(entry)) expect((await swap(bytes, [1, 2])).notices).toEqual([]);
+    }
+  });
+  test("each entry of a page, and one that nobody knows", async () => {
+    const written = ["Type", "Parent", "Resources", "MediaBox", "Contents", "Annots"];
+    const values: Record<string, string> = { Rotate: "90", UserUnit: "2", CropBox: "[0 0 90 90]", AA: "<< >>", Tabs: "/R" };
+    for (const entry of [...PAGE_ENTRIES, "Unknown"]) {
+      if (written.includes(entry)) continue;
+      const draft = new Draft("page");
+      draft.page({ entries: `/${entry} ${values[entry] ?? "<< /Example 1 >>"}` });
+      draft.page();
+      const { bytes, notices } = await swap(draft.build());
+      const gone = { DPart: "DPartRoot", Unknown: "Page.Unknown" }[entry];
+      expect({ entry, notices }).toEqual({ entry, notices: gone ? [removed(gone)] : [] });
+      const document = await PDFDocument.load(bytes, { updateMetadata: false });
+      expect({ entry, kept: document.getPage(1).node.has(PDFName.of(entry)) }).toEqual({ entry, kept: !gone });
+      const turned = await pdf.rotatePages(draft.build(), { degrees: 90 });
+      expect(turned).toMatchObject({ ok: true, data: { notices: [] } });
+    }
+  });
+  test("the parts of a mailing go when pages move", async () => {
+    const draft = new Draft("letter");
+    const { pdf: raw } = draft;
+    const [root, node] = [raw.reserve(), raw.reserve()];
+    const pages = [0, 1, 2, 3].map(() => raw.reserve());
+    const parts = [0, 2].map((from) =>
+      raw.add(`<< /Type /DPart /Parent ${node} 0 R /Start ${pages[from]} 0 R /End ${pages[from + 1]} 0 R /DPM << /Name (Recipient) >> >>`),
+    );
+    raw.set(node, `<< /Type /DPart /Parent ${root} 0 R /DParts [[${parts.map((part) => `${part} 0 R`).join(" ")}]] >>`);
+    raw.set(root, `<< /Type /DPartRoot /DPartRootNode ${node} 0 R >>`);
+    const jump = `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /GoToDp /Dp ${parts[1]} 0 R >> >>`;
+    for (const [index, page] of pages.entries())
+      draft.page({ entries: `/DPart ${parts[index >> 1]} 0 R`, annotations: index === 0 ? [jump] : [] }, page);
+    const bytes = draft.build(`/DPartRoot ${root} 0 R`, { version: "2.0" });
+    for (const order of [
+      [1, 3, 2, 4],
+      [4, 3, 2, 1],
+    ]) {
+      const { bytes: result, notices } = await swap(bytes, order);
+      expect(notices).toEqual([{ code: "links_removed", document: 0, count: 1 }, removed("DPartRoot")]);
+      expect((await read(result)).all).not.toMatch(/DPart|Recipient/);
+    }
+    // With the pages in their places, everything stays.
+    const same = await swap(bytes, [1, 2, 3, 4]);
+    const behind = await append(bytes, plain);
+    for (const { bytes: result, notices } of [same, behind]) {
+      expect(notices).toEqual([]);
+      expect((await read(result)).all.match(/\/End page/g)?.length).toBeGreaterThanOrEqual(2);
+    }
+    expect((await append(plain, bytes)).notices).toEqual([
+      { code: "links_removed", document: 1, count: 1 },
+      { code: "document_entry_removed", document: 1, entry: "DPartRoot" },
+    ]);
+  });
   test("links, bookmarks, named places, jumps into attached files and the start of the document", async () => {
     const draft = new Draft("numbers");
     const { pdf: raw } = draft;
@@ -427,7 +512,7 @@ describe("positions of pages as numbers", () => {
       (target) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${target} >>`,
     );
     draft.page({ annotations: links });
-    draft.page({ annotations: [pin], entries: "/Mark (two)" });
+    draft.page({ annotations: [pin], entries: "/ID (two)" });
     const bytes = draft.build(`/OpenAction [1 /Fit] /Outlines ${root} 0 R /Names << /Dests << /Names [(mark) [1 /Fit]] >> >>`);
     const moved = await pdf.reorderPages(bytes, [2, 1]);
     if (!moved.ok) throw new Error(moved.error.message);
