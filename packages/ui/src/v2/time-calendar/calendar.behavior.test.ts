@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createRoot, createSignal } from "solid-js";
+import { createRoot, createSignal, mergeProps } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
 import type { Calendar } from "./calendar";
@@ -21,7 +22,12 @@ afterEach(async () => {
 });
 
 /** A calendar without a picture: it writes down what the application hears and what the view is asked to show. */
-const calendarAt = (place: TimeCalendarPlace, options: Partial<TimeCalendarProps> = {}, width = 1200) => {
+const calendarAt = (
+  place: TimeCalendarPlace,
+  options: Partial<TimeCalendarProps> = {},
+  width = 1200,
+  copies?: () => TimeCalendarEvent[],
+) => {
   const clock = manualClock();
   const heard: string[] = [];
   const asked: { range: string; signal: AbortSignal }[] = [];
@@ -29,29 +35,31 @@ const calendarAt = (place: TimeCalendarPlace, options: Partial<TimeCalendarProps
   const [given, setPlace] = createSignal(place);
   const [load, setLoad] = createSignal<TimeCalendarLoad[] | undefined>(options.load ? [...options.load] : undefined);
   const [events, setEvents] = createSignal<readonly TimeCalendarEvent[]>(options.events ?? []);
+  const [now, setNow] = createSignal<Date | string>("2027-03-10T09:24:00Z");
+  const [inputs, setInputs] = createSignal<Partial<TimeCalendarProps>>({});
   let calendar!: Calendar;
   createRoot((end) => {
     dispose = end;
-    calendar = createCalendar(
-      {
-        timeZone: "Europe/Berlin",
-        now: "2027-03-10T09:24:00Z",
-        onPlaceChange: ({ step, date, from }, { history }) => heard.push(`${history} ${step} ${date}${from ? ` from ${from}` : ""}`),
-        onVisibleChange: ({ from, to }) => heard.push(`shows ${from} ${to}`),
-        onNeed: ({ from, to }, signal) => asked.push({ range: `${from} ${to}`, signal }),
-        ...options,
-        get place() {
-          return given();
-        },
-        get load() {
-          return load();
-        },
-        get events() {
-          return events();
-        },
+    const base: TimeCalendarProps = {
+      timeZone: "Europe/Berlin",
+      onPlaceChange: ({ step, date, from }, { history }) => heard.push(`${history} ${step} ${date}${from ? ` from ${from}` : ""}`),
+      onVisibleChange: ({ from, to }) => heard.push(`shows ${from} ${to}`),
+      onNeed: ({ from, to }, signal) => asked.push({ range: `${from} ${to}`, signal }),
+      ...options,
+      get now() {
+        return now();
       },
-      clock,
-    );
+      get place() {
+        return given();
+      },
+      get load() {
+        return load();
+      },
+      get events() {
+        return copies ? copies() : events();
+      },
+    };
+    calendar = createCalendar(mergeProps(base, inputs), clock);
   });
   const handle: ViewHandle = {
     show: (how) => shown.push(`${how} ${keyOfDay(calendar.from())}`),
@@ -75,6 +83,8 @@ const calendarAt = (place: TimeCalendarPlace, options: Partial<TimeCalendarProps
     setPlace,
     setLoad,
     setEvents,
+    setNow,
+    setInputs,
     first: () => keyOfDay(calendar.from()),
     day: () => keyOfDay(calendar.day()),
   };
@@ -285,6 +295,155 @@ test("the year someone pages to keeps its request, and only one out of reach is 
   clock.run(200);
   // 2028 is on its way already, also its 366th day, and 2026 is out of reach now.
   expect(asked.map(({ signal }) => signal.aborted)).toEqual([false, true]);
+});
+
+test("copies of the events in a store, and its loaded days and place themselves, count when it changes in place", () => {
+  type Shape = { events: TimeCalendarEvent[]; load: TimeCalendarLoad[]; place: TimeCalendarPlace };
+  const event = (id: string, more: Partial<TimeCalendarEvent> = {}): TimeCalendarEvent => ({
+    id,
+    title: id,
+    start: "2027-03-10T09:00",
+    kind: "task",
+    done: false,
+    color: "#aa0000",
+    ...more,
+  });
+  const [store, setStore] = createStore<Shape>({
+    events: [event("a"), event("b")],
+    load: [{ from: "2027-02-01", to: "2027-05-01", state: "loading" }],
+    place: { step: "week", date: "2027-03-10" },
+  });
+  const { calendar, clock, asked, heard, first, setLoad } = calendarAt(store.place, { load: [] }, 1200, () =>
+    // What the contract asks for, because the calendar compares events by their objects.
+    store.events.map((event) => ({ ...event })),
+  );
+  setLoad(store.load);
+  clock.run(3_600_000);
+  const day = dayOfKey("2027-03-10");
+  const seen = () =>
+    calendar
+      .index()
+      .week(day)
+      .map(({ id, title, from, event }) => [id, title, (from / 60) % 24, event.color, event.done]);
+  const b = calendar.index().get("b");
+  let week = calendar.index().week(day);
+  const changed = (more: Partial<TimeCalendarEvent>) => {
+    setStore("events", 0, more);
+    // Another array of the week is what makes a view draw it again.
+    expect(calendar.index().week(day)).not.toBe(week);
+    expect(calendar.index().get("b")).toBe(b);
+    week = calendar.index().week(day);
+    return seen()[0];
+  };
+  expect(changed({ title: "a2" })).toEqual(["a", "a2", 9, "#aa0000", false]);
+  expect(changed({ color: "#00aa00" })).toEqual(["a", "a2", 9, "#00aa00", false]);
+  expect(changed({ done: true })).toEqual(["a", "a2", 9, "#00aa00", true]);
+  expect(changed({ start: "2027-03-10T08:00" })).toEqual(["a", "a2", 8, "#00aa00", true]);
+  // Another day, and the way a list from the server is put into a store.
+  setStore("events", reconcile([event("a", { start: "2027-03-17T11:00" }), event("b")], { key: "id" }));
+  expect([seen().length, calendar.index().week(dayOfKey("2027-03-17"))[0]!.id]).toEqual([1, "a"]);
+  setStore("events", (events) => events.filter(({ id }) => id !== "a"));
+  expect([calendar.index().get("a"), calendar.index().all.length]).toEqual([undefined, 1]);
+
+  expect([calendar.loading(), asked.length]).toEqual(["loading", 1]);
+  setStore("load", 0, "state", "loaded");
+  expect(calendar.loading()).toBe("loaded");
+  // Fewer days are there than before, so it asks for the rest.
+  setStore("load", 0, "to", "2027-03-15");
+  clock.run(200);
+  expect(asked.at(-1)!.range).toBe("2027-03-15 2027-03-29");
+
+  heard.length = 0;
+  setStore("place", "date", "2027-05-05");
+  clock.run(200);
+  expect([first(), heard]).toEqual(["2027-05-03", ["shows 2027-05-03 2027-05-10"]]);
+});
+
+test("another start of the week, other steps and days without times keep the day in the picture and load what it needs", () => {
+  const steps = ["week", "month", "year"] as const;
+  const at = (step: TimeCalendarStep, date: string, inputs: Partial<TimeCalendarProps>) => {
+    const page = calendarAt({ step, date }, { load: [] });
+    page.clock.run(3_600_000);
+    page.heard.length = 0;
+    page.setInputs(inputs);
+    page.clock.run(200);
+    const seen = [page.calendar.step(), page.calendar.view(), page.first(), page.day(), ...page.heard];
+    page.clock.run(1000);
+    expect(page.asked.length).toBeLessThanOrEqual(2);
+    dispose();
+    return seen;
+  };
+  // The Sunday is the last day of one week and the first of the next.
+  expect(at("week", "2027-03-21", { weekStart: 0 })).toEqual(["week", "hours", "2027-03-21", "2027-03-21", "shows 2027-03-21 2027-03-28"]);
+  // The 1st of August 2027 is a Sunday.
+  expect(at("month", "2027-08-10", { weekStart: 0 })).toEqual([
+    "month",
+    "weeks",
+    "2027-08-01",
+    "2027-08-10",
+    "shows 2027-08-01 2027-09-12",
+  ]);
+  expect(at("3weeks", "2027-04-14", { steps }).slice(0, 4)).toEqual(["month", "weeks", "2027-03-29", "2027-04-14"]);
+  expect(at("day", "2027-03-17", { steps })).toEqual(["week", "hours", "2027-03-15", "2027-03-17", "shows 2027-03-15 2027-03-22"]);
+  expect(at("week", "2027-03-17", { times: false }).slice(0, 4)).toEqual(["week", "weeks", "2027-03-15", "2027-03-17"]);
+  expect(at("year", "2027-03-17", { weekStart: 0, steps, times: false })).toEqual(["year", "year", "2027-01-01", "2027-03-17"]);
+});
+
+/** The time on the calendar's clock, with its day. */
+const timeOf = (calendar: Calendar) => {
+  const minute = Math.floor(calendar.now() % 1440);
+  return `${keyOfDay(calendar.today())} ${Math.floor(minute / 60)}:${String(minute % 60).padStart(2, "0")}`;
+};
+
+test("a newer time of the server counts from the moment it comes, and the same one again changes nothing", () => {
+  const { calendar, clock, setNow } = calendarAt({ step: "week", date: "2027-03-10" });
+  clock.run(3_600_000);
+  expect(timeOf(calendar)).toBe("2027-03-10 11:24");
+  setNow("2027-03-10T10:24:10Z");
+  expect(timeOf(calendar)).toBe("2027-03-10 11:24");
+  clock.run(600_000);
+  expect(timeOf(calendar)).toBe("2027-03-10 11:34");
+  setNow(new Date("2027-03-10T10:40:30Z"));
+  expect(timeOf(calendar)).toBe("2027-03-10 11:40");
+  clock.run(600_000);
+  setNow(new Date("2027-03-10T10:40:30Z"));
+  expect(timeOf(calendar)).toBe("2027-03-10 11:50");
+  // While the computer sleeps no timer runs, and the first one afterwards has the right time.
+  clock.sleep(8 * 3_600_000);
+  clock.run(20_000);
+  expect(timeOf(calendar)).toBe("2027-03-10 19:50");
+});
+
+test("the time goes on over midnight and over both changes of the clocks, also from a newer time", () => {
+  for (const [given, before, after] of [
+    ["2027-03-10T22:40:30Z", "2027-03-10 23:50", "2027-03-11 0:10"],
+    ["2027-03-28T00:40:30Z", "2027-03-28 1:50", "2027-03-28 3:10"],
+    ["2027-10-31T00:40:30Z", "2027-10-31 2:50", "2027-10-31 2:10"],
+  ] as const) {
+    const { calendar, clock, setNow } = calendarAt({ step: "week", date: "2027-03-10" });
+    clock.run(3_600_000);
+    setNow(given);
+    clock.run(600_000);
+    expect(timeOf(calendar)).toBe(before);
+    clock.run(1_200_000);
+    expect(timeOf(calendar)).toBe(after);
+    dispose();
+  }
+});
+
+test("the list begins with the new day after midnight, tells its days and loads them", () => {
+  const { calendar, clock, asked, heard, first, setNow } = calendarAt({ step: "list", date: "2027-03-10" }, { load: [] });
+  clock.run(1000);
+  expect(asked.map(({ range }) => range)).toEqual(["2027-03-10 2027-05-05"]);
+  heard.length = 0;
+  setNow("2027-03-10T22:59:50Z");
+  clock.run(21_000);
+  expect([first(), calendar.view(), heard, asked.at(-1)!.range]).toEqual([
+    "2027-03-11",
+    "list",
+    ["shows 2027-03-11 2027-05-06"],
+    "2027-05-05 2027-05-06",
+  ]);
 });
 
 test("new data draws only the weeks that changed", () => {
