@@ -212,7 +212,7 @@ describe("the mini game on the error pages", () => {
           expect(title.x).toBeGreaterThanOrEqual(0);
           expect(title.x + title.width).toBeLessThanOrEqual(view.width);
           expect(await covered(page)).toEqual([]);
-          expect(await page.locator(".mini-game-task").isVisible()).toBe(true);
+          await page.locator(".mini-game-task").waitFor();
           await page.locator(".k2-es-actions .k2-btn").first().waitFor({ state: "hidden" });
           await shot(page, `${path.slice(1)}-${name}-run`);
           await page.keyboard.press("Escape");

@@ -389,6 +389,7 @@ const FINDS: {
       const again = await look(page);
       expect(again.vy).toBeGreaterThan(0);
       expect(again.y).toBeGreaterThan(gliding.y);
+      await drive(page, 24);
     },
   },
   {
@@ -625,9 +626,10 @@ for (const [width, height] of [
           expect(at.bottom).toBeLessThanOrEqual(height);
         }
         expect(await covered(page)).toEqual([]);
-        expect(await page.locator(".mini-game-task").isVisible()).toBe(true);
+        await page.locator(".mini-game-task").waitFor();
         await shot(page, `run-${width}x${height}-${lang}`);
         await page.evaluate(() => dispatchEvent(new Event("blur")));
+        await step(page, 3);
         await faded(page);
         expect(await covered(page)).toEqual([]);
         await shot(page, `pause-${width}x${height}-${lang}`);

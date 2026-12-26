@@ -30,6 +30,10 @@ main.minimal-layout-main[data-reception] { padding-bottom: 168px; }
   .k2-ui .k2-errorscreen { --mini-game-up: 66px; --mini-game-small: 0.64; }
   [data-mini-game="run"] [data-slot="screen-title"] { margin-inline: -100px; white-space: nowrap; transition: color 0.6s; animation: mini-game-appear 0.5s ease-out; }
 }
+/* The longest title still stands on one line at 320 px. */
+@media (max-width: 360px) {
+  .k2-ui .k2-errorscreen { --mini-game-small: 0.54; }
+}
 @media (max-height: 480px) {
   .k2-ui .k2-errorscreen:not([data-compact]) { padding-top: 12px; }
   .k2-ui .k2-errorscreen:not([data-compact]) [data-slot="screen-code"] { font-size: 60px; }

@@ -140,9 +140,7 @@ export const covered = (page: Page): Promise<string[]> =>
       ".mini-game-sound",
       ".mini-game-ask",
       ".mini-game-help > div",
-      ".mini-game-result > span",
-      ".mini-game-result > b",
-      ".mini-game-result > dl",
+      ".mini-game-result",
       ".mini-game-again",
     ].flatMap((name) => [...document.querySelectorAll<HTMLElement>(name)].map((element) => ({ name, element })));
     const seen = parts.flatMap(({ name, element }) => {
