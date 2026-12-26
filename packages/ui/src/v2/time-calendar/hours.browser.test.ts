@@ -512,7 +512,7 @@ for (const [what, step] of [
           const left = name === "open-week" ? area.left - 1 : area.left + 60;
           const boxes = [...document.querySelectorAll<HTMLElement>(`.k2-tcal-area [data-${name}]`)]
             .map((element) => element.getBoundingClientRect())
-            .filter((box) => box.left > left && box.right < area.right && box.top > area.top && box.bottom < area.bottom - 60);
+            .filter((box) => box.left > left && box.right < area.right && box.top >= area.top - 1 && box.bottom < area.bottom - 60);
           const box = boxes[Math.floor(boxes.length / 2)]!;
           return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
         }, what);
@@ -547,8 +547,8 @@ for (const [what, step] of [
           expect(await calendar.getAttribute("data-step")).toBe(shown);
           await rested(page);
           expect((await stand(page)).day).toBe(key);
-          await page.evaluate((to) => window.calendarPage.setPlace({ step: to, date: "2027-03-10" }), step);
-          await page.waitForTimeout(100);
+          await page.locator(`.k2-tcal-step[data-step="${step}"]`).evaluate((button: HTMLElement) => button.click());
+          await page.waitForTimeout(400);
         }
         expect(await calendar.getAttribute("data-step")).toBe(step);
       }
