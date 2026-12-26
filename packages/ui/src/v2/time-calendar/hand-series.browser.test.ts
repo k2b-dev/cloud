@@ -270,7 +270,6 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
     }
     // Most rounds had something to click on. Otherwise the series would say nothing about lost clicks.
     expect(counted.clicks).toBeGreaterThan(rounds / 2);
-    console.log(`seed ${seed}: ${JSON.stringify(counted)}`);
     // After all of it a click still does what it says.
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-11" }));

@@ -18,9 +18,12 @@ export type Hold =
   | { readonly kind: "new"; readonly by: "minutes"; readonly from: WallMinute }
   /** Something from outside of the calendar, which has no time yet. */
   | { readonly kind: "incoming"; readonly minutes: number; readonly task: boolean };
-type HeldEntry =
-  | { readonly kind: "move"; readonly by: "days" | "minutes"; readonly entry: Entry; readonly offset: number }
-  | { readonly kind: "start" | "end"; readonly by: "days" | "minutes"; readonly entry: Entry; readonly offset: number };
+type HeldEntry = {
+  readonly kind: "move" | "start" | "end";
+  readonly by: "days" | "minutes";
+  readonly entry: Entry;
+  readonly offset: number;
+};
 
 const nearestStep = (minute: number) => Math.round(minute / STEP_MINUTES) * STEP_MINUTES;
 /** So close to a time that it means this one, also where it lies beside the quarters of an hour. */

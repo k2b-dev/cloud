@@ -61,6 +61,8 @@ export const watchClicks = (
       calendar.openWindow({ kind: "card", entry, anchor: list.anchor, x: left + 24 });
       return true;
     }
+    // Zooming that has not come to rest yet would do so below the card and close it with another step.
+    calendar.begin();
     const beside = element.dataset.look === "block";
     const now = () => (element.isConnected ? element : find(id));
     // New events can push it behind "+n more" between pressing and letting go. Its card then stands at its day.
@@ -72,6 +74,7 @@ export const watchClicks = (
     return true;
   };
   const listDay = (key: string, back?: HTMLElement) => {
+    calendar.begin();
     calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() }, () =>
       back?.isConnected ? back : (focusCell(key) ?? anyDay()),
     );

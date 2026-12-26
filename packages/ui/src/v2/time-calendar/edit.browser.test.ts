@@ -15,7 +15,9 @@ import {
   newWindow,
   nextFrames,
   pieces,
+  pinchAt,
   pull,
+  runClock,
   soon,
   toast,
 } from "../../../test/time-calendar-hand";
@@ -291,6 +293,36 @@ test("a click counts when new events arrive between pressing and letting go", as
       expect([step, await page.locator(".k2-tcal-window h4").innerText()]).toEqual([step, `Termin ${id.slice(1)}!`]);
       expect(await changes(page)).toEqual([]);
     });
+  }
+}, 30_000);
+
+test("a click right after zooming opens a card or a list that stays when the zoom comes to rest", async () => {
+  for (const [target, kind] of [
+    ['[data-entry="costs"]', "card"],
+    ["[data-more]", "day"],
+  ] as const) {
+    const events = [...shopEvents(), ...manyEvents(300)];
+    await pages.open(
+      scene({ step: "3weeks", steps: ["2weeks", "3weeks", "4weeks", "month"], events, manual: true }),
+      WIDE,
+      async (page) => {
+        await runClock(page, 1000);
+        await pinchAt(page, { x: 500, y: 300 }, 0.75, 4);
+        await runClock(page, 32);
+        const at = await page.locator(`.k2-tcal-band ${target}`).evaluateAll((all) =>
+          all
+            .map((element) => element.getBoundingClientRect())
+            .filter(({ top, bottom }) => top > 110 && bottom < 800)
+            .map(({ left, top, height }) => ({ x: left + 12, y: top + height / 2 })),
+        );
+        await page.mouse.click(at[0]!.x, at[0]!.y);
+        await runClock(page, 1000);
+        await nextFrames(page);
+        const shown = () =>
+          page.evaluate(() => [window.calendarPage.calendar!.step(), document.querySelector<HTMLElement>(".k2-tcal-window")?.dataset.kind]);
+        expect(await shown()).toEqual(["4weeks", kind]);
+      },
+    );
   }
 }, 30_000);
 
