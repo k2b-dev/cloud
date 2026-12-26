@@ -768,6 +768,10 @@
   color: var(--k2-muted);
   font: var(--k2-t-meta);
 }
+/* Every sentence below the tools has the same room, so that a press on a color still meets it when the sentence changes. */
+.luma-mark-tools + .luma-hint {
+  min-height: 2lh;
+}
 .luma-auto {
   display: flex;
   align-items: center;

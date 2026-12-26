@@ -71,7 +71,7 @@ export const Problems = (props: { preview?: Preview }) => {
           </Notice>
         )}
       </Show>
-      <Show when={fonts.waiting().writing ?? fonts.waiting().choice}>
+      <Show when={fonts.waiting()}>
         <div class="luma-late">
           <Notice tone="neutral">{t().fontLoading}</Notice>
         </div>

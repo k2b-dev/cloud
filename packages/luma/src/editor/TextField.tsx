@@ -36,7 +36,7 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
       },
     ),
   );
-  const text = () => session.state().marks.find(({ id }) => id === props.mark.id) ?? props.mark;
+  const text = () => marking.written() ?? props.mark;
   /** Where the words stand on the stage. The field lies exactly there, so that nothing moves when it closes. */
   const words = createMemo(() => {
     const { width, height } = layerFrame(session.state(), text(), photo);
@@ -44,7 +44,7 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
     const { x, y } = place.onStage({ x: (corner?.x ?? 0) * photo.width, y: (corner?.y ?? 0) * photo.height });
     return { x, y, width: width * place.scale(), height: height * place.scale() };
   });
-  const line = createMemo(() => textLine(props.mark.font));
+  const line = createMemo(() => textLine(text().font));
   const font = createMemo(() => words().height / line().height);
   // Only the view moves to where the person writes. A text that is longer than the place there scrolls in the field.
   createEffect(
@@ -60,7 +60,7 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
   const [baseline, setBaseline] = createSignal(0);
   onMount(() =>
     createEffect(() => {
-      sample.style.fontFamily = fontFamily(props.mark.font);
+      sample.style.fontFamily = fontFamily(text().font);
       sample.style.setProperty("--line", String(line().height));
       sample.style.fontSize = `${font() / shrink()}px`;
       setBaseline((foot.getBoundingClientRect().bottom - sample.getBoundingClientRect().top) * shrink());
@@ -78,10 +78,10 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
       top: `${stands - baseline()}px`,
       width: `${Math.max(0, Math.min(room, Math.max(emptyField(font()), width + font()))) / shrink()}px`,
       "--line": line().height,
-      "font-family": fontFamily(props.mark.font),
+      "font-family": fontFamily(text().font),
       "font-size": `${font() / shrink()}px`,
       "--shrink": shrink(),
-      color: props.mark.color,
+      color: text().color,
     };
   };
   const keys = (event: KeyboardEvent) => {

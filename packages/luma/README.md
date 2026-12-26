@@ -123,19 +123,22 @@ it stays in the picture as long as it is narrower than the picture. Only moving 
 or straightening or cutting the photo, brings it over the edge. In an enlarged photo, the
 view follows the words. Beside the picture, a drag still moves the photo.
 
-Color, size, and font are those of the next mark and of the selected one. A shape has two
-colors, one for its line and one for its area, and the size is that of the line. Each
-color can be "None", but nobody could see a shape without both. So when a person takes
-away the last one, its color goes over to the other part. A shape with a fill is selected
-anywhere on its area, one without a fill only at its line. A drag, a text, a color, or a
-series of arrow keys is one step to undo. Selecting is no step.
+Color, size, and font are those of the next mark and of the selected one. A text that is
+open for writing counts as selected. A shape has two colors, one for its line and one
+for its area, and the size is that of the line. Each color can be "None", but nobody
+could see a shape without both. So when a person takes away the last one, its color goes
+over to the other part. A shape with a fill is selected anywhere on its area, one
+without a fill only at its line. A drag, a text, a color, or a series of arrow keys is
+one step to undo. Selecting is no step.
 
-**Six fonts come with the package**, so a text looks the same on every device. Their files
-are loaded only when a person needs them: the one for a text with the tool for text, and
-the others when the person opens the choice, where each name stands in its own font. If a
-file cannot be loaded, the editor says so, keeps the text and its font, and offers another
-try. Your build writes the font files beside its code. Deliver them from there too, and
-allow this address in `font-src` if the page has a content security policy.
+**Six fonts come with the package**, so a text looks the same on every device. Their
+files are loaded only when a person needs them: the one for a text with the tool for
+text, and the others when the person opens the choice, where each name stands in its own
+font. While a file is on its way, the person can go on, also with the same text, which
+gets its font as soon as the file is there. If a file cannot be loaded, the editor says
+so, keeps the text and its font, and offers another try. Your build writes the font
+files beside its code. Deliver them from there too, and allow this address in `font-src`
+if the page has a content security policy.
 
 Everything works with the keyboard alone:
 

@@ -28,10 +28,15 @@ export const createSession = (photo: Photo) => {
   let animation: { frame: number; end: EditState } | undefined;
   let rest: ReturnType<typeof setTimeout> | undefined;
 
+  /** Forgets what is on its way. */
+  const cancel = () => {
+    clearTimeout(rest);
+    rest = undefined;
+    setDraft(undefined);
+  };
   const finish = (next: EditState) =>
     batch(() => {
-      clearTimeout(rest);
-      setDraft(undefined);
+      cancel();
       // A drag that came back to its start is no edit.
       if (JSON.stringify(next) !== JSON.stringify(committed())) setHistory((history) => commit(history, next));
     });
@@ -49,14 +54,26 @@ export const createSession = (photo: Photo) => {
     const now = draft();
     if (now) finish(now);
   };
+  const kept = (change: Change, state: EditState) => keepTexts(state, change(state), photo);
   const edit = (change: Change) => {
     settle();
-    finish(keepTexts(committed(), change(committed()), photo));
+    finish(kept(change, committed()));
+  };
+  /** Makes one step of a change that comes while the person does something else. A drag, or a text in its field, goes on with it. */
+  const editMeanwhile = (change: Change) => {
+    const now = draft();
+    // Arrow keys and "Auto" have nothing in the hand of the person that could go on.
+    if (!now || animation || rest !== undefined) return edit(change);
+    batch(() => {
+      finish(kept(change, committed()));
+      setDraft(kept(change, now));
+    });
   };
   /** A drag starts again from the last edit with each step, and an arrow key goes on from where the one before ended. */
   const follow = (change: Change, from = committed) => {
     arrive();
     clearTimeout(rest);
+    rest = undefined;
     setDraft(keepTexts(from(), change(state()), photo));
   };
   const go = (step: typeof undo) => () =>
@@ -105,6 +122,7 @@ export const createSession = (photo: Photo) => {
     /** Whether a drag or an animation is on its way. */
     moving: () => draft() !== undefined,
     edit,
+    editMeanwhile,
     follow: (change: Change) => follow(change),
     /** Follows an arrow key. All the keys until the person rests, or does something else, are one step. */
     followKeys: (change: Change) => {
@@ -112,11 +130,7 @@ export const createSession = (photo: Photo) => {
       rest = setTimeout(settle, keysRest);
     },
     settle,
-    /** Forgets a drag that is on its way. */
-    cancel: () => {
-      clearTimeout(rest);
-      setDraft(undefined);
-    },
+    cancel,
     auto,
     /** Whether "Auto" chose the present value. Once "Auto" is undone, the same value is one that the person chose. */
     isAuto: (key: keyof Adjustments) => {

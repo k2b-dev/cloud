@@ -1202,6 +1202,244 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.close();
   });
 
+  test.each([
+    ["1440 px", {}],
+    ["390 px", phone],
+  ] as const)(
+    "one press in the panel changes a text that is open, with every tool, and nothing moves under it: %s",
+    async (width, options) => {
+      const { page, errors } = await open(options);
+      const field = page.getByRole("textbox", { name: "Text on the picture" });
+      const colors = page.getByRole("radiogroup", { name: "Color", exact: true });
+      const tile = (name: string) =>
+        page
+          .locator(".luma-mark-look [role=radiogroup] > *")
+          .filter({ has: option(page, name) })
+          .first();
+      /** Presses as a person does, who holds the button for a moment, and says how far the part moved until they let go. */
+      const press = async (part: Locator) => {
+        await part.scrollIntoViewIfNeeded();
+        const { x, y, width, height } = await boxOf(page, part);
+        await page.mouse.move(x + width / 2, y + height / 2);
+        await page.mouse.down();
+        await Bun.sleep(80);
+        const held = (await part.boundingBox())!;
+        await page.mouse.up();
+        return [Math.round(held.x - x), Math.round(held.y - y)];
+      };
+      await takeText(page);
+      await click(page, [0.1, 0.4]);
+      await page.keyboard.insertText("Hello");
+      await page.keyboard.press("Enter");
+      let words = "Hello";
+      const openAnd = async (letter: string) => {
+        await row(page, `“${words}”`).click();
+        await page.keyboard.press("Enter");
+        await field.waitFor();
+        // At once, the panel is about this text and not about the tool.
+        expect([await button(page, /^Font: /).count(), await colors.count(), await button(page, /^(Line|Fill) color: /).count()]).toEqual([
+          1, 1, 0,
+        ]);
+        expect(await page.getByRole("radiogroup", { name: /^(Line|Fill) color$/ }).count()).toBe(0);
+        await page.keyboard.type(letter);
+        words += letter;
+      };
+      const isFor = (name: string) =>
+        frame(page)
+          .and(page.getByRole("button", { name: `Selected: “${name}”` }))
+          .waitFor();
+      for (const [index, tool] of ["h", "p", "m", "a", "s", "t"].entries()) {
+        const [color, size, font] = index % 2 ? ["Red", "Medium", "Monospace"] : ["Blue", "Bold", "Serif"];
+        await page.keyboard.press("Escape");
+        await page.keyboard.press(tool);
+        for (const name of [color!, size!]) {
+          await openAnd(String(index));
+          expect([tool, name, await option(page, name).isChecked()]).toEqual([tool, name, false]);
+          expect([tool, name, await press(tile(name))]).toEqual([tool, name, [0, 0]]);
+          await isFor(words);
+          expect([tool, name, await option(page, name).isChecked()]).toEqual([tool, name, true]);
+          // The words are one step, and the press is another one.
+          await button(page, "Undo").click();
+          expect([tool, name, await option(page, name).isChecked()]).toEqual([tool, name, false]);
+          await button(page, "Redo").click();
+        }
+        await openAnd(String(index));
+        expect([tool, await press(button(page, /^Font: /))]).toEqual([tool, [0, 0]]);
+        await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name: font!, exact: true }).click();
+        await button(page, `Font: ${font}`).waitFor();
+        await isFor(words);
+      }
+      // A finger taps, and the press comes with it.
+      if (width === "390 px") {
+        await page.keyboard.press("h");
+        await openAnd("!");
+        await tile("Green").tap();
+        await isFor(words);
+        expect(await option(page, "Green").isChecked()).toBe(true);
+      }
+      // A text without its words goes away, so the panel is about the next mark before the press, and it stays so.
+      await page.keyboard.press("h");
+      await openAnd("?");
+      await field.fill("");
+      expect(await press(tile("Black"))).toEqual([0, 0]);
+      expect([await rows(page), await option(page, "Black").isChecked()]).toEqual([[], true]);
+      expect(errors).toEqual([]);
+      await page.close();
+    },
+  );
+
+  test("the sentence below the tools takes the same room whatever it says, in both languages", async () => {
+    for (const lang of ["en", "de"]) {
+      const { page, errors } = await open({ lang });
+      const heights: Record<string, number> = {};
+      const hint = page.locator(".luma-mark-tools + .luma-hint");
+      const measure = async () => {
+        heights[await hint.innerText()] = (await boxOf(page, hint)).height;
+      };
+      for (const tool of ["h", "t", "a"]) {
+        await page.keyboard.press(tool);
+        await measure();
+      }
+      await page.keyboard.press("Enter");
+      await measure();
+      expect([lang, Object.keys(heights).length, new Set(Object.values(heights)).size]).toEqual([lang, 4, 1]);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  /** Two texts, and fonts that arrive only when the test says so. */
+  const withLateFonts = async () => {
+    const { page, errors } = await open();
+    const field = page.getByRole("textbox", { name: "Text on the picture" });
+    const files = { Serif: "lora", Mono: "geist-mono", Handwriting: "caveat", Marker: "permanent-marker", Headline: "anton" };
+    type Late = keyof typeof files;
+    const gates = Object.fromEntries(Object.entries(files).map(([name, file]) => [name, { file, ...Promise.withResolvers<void>() }]));
+    for (const { file, promise } of Object.values(gates))
+      await page.route(
+        (url) => url.pathname.includes(file),
+        async (route) => {
+          await promise;
+          await route.fallback();
+        },
+      );
+    const arrive = async (name: Late) => {
+      gates[name]!.resolve();
+      await fontArrived(page, name);
+      await settled(page);
+    };
+    const labels: Partial<Record<Late, string>> = { Mono: "Monospace", Marker: "Felt-tip pen" };
+    const pick = async (name: Late) => {
+      await button(page, /^Font: /).click();
+      await page
+        .getByRole("dialog", { name: "Font" })
+        .getByRole("button", { name: labels[name] ?? name, exact: true })
+        .click();
+    };
+    const family = () => field.evaluate((field) => getComputedStyle(field).fontFamily.split(",")[0]!.replaceAll('"', ""));
+    const openText = async (words: string) => {
+      await row(page, `“${words}”`).click();
+      await page.keyboard.press("Enter");
+      await field.waitFor();
+    };
+    await choose(page, "Black");
+    for (const [place, words] of [
+      [[0.2, 0.8], "Other"],
+      [[0.2, 0.3], "Hello you"],
+    ] as const) {
+      await takeText(page);
+      await click(page, place);
+      await page.keyboard.insertText(words);
+      await page.keyboard.press("Enter");
+    }
+    await page.keyboard.press("h");
+    await row(page, "“Hello you”").click();
+    return { page, errors, field, arrive, pick, family, openText };
+  };
+
+  test("a font that arrives late is that of its text, also while the person writes in it", async () => {
+    const { page, errors, field, arrive, pick, family, openText } = await withLateFonts();
+    /** The finished text stands where the person saw it in the field. */
+    const finishInPlace = async (name: string) => {
+      const { box } = await letters(page);
+      await page.keyboard.press("Enter");
+      await standsAt(page, box, name);
+    };
+    const all = async () => (await rows(page)).map((name) => name.replace(/[“”]/g, "")).join(", ");
+
+    // The person goes on writing. The field takes the font, keeps the words and the caret, and the next letter keeps the font.
+    await pick("Serif");
+    await openText("Hello you");
+    await page.keyboard.type(" and");
+    expect(await family()).toBe("Luma Plain");
+    await arrive("Serif");
+    expect([await family(), await field.inputValue(), await focused(page)]).toEqual(["Luma Serif", "Hello you and", "Text on the picture"]);
+    await finishInPlace("without another letter");
+    await openText("Hello you and");
+    await page.keyboard.type(" me");
+    expect(await family()).toBe("Luma Serif");
+    await finishInPlace("with more letters");
+    await button(page, "Font: Serif").waitFor();
+    // The font is one step, and it came before the words.
+    await button(page, "Undo").click();
+    await button(page, "Undo").click();
+    expect([await all(), await button(page, "Font: Serif").count()]).toEqual(["Hello you, Other", 1]);
+    await button(page, "Undo").click();
+    expect([await all(), await button(page, "Font: Plain").count()]).toEqual(["Hello you, Other", 1]);
+
+    // Escape takes back the words and not the font.
+    await pick("Mono");
+    await openText("Hello you");
+    await page.keyboard.type(" too");
+    await arrive("Mono");
+    await page.keyboard.type("!");
+    expect(await family()).toBe("Luma Mono");
+    await page.keyboard.press("Escape");
+    expect([await all(), await button(page, "Font: Monospace").count()]).toEqual(["Hello you, Other", 1]);
+
+    // The font comes while the field is empty.
+    await pick("Handwriting");
+    await openText("Hello you");
+    await field.fill("");
+    await arrive("Handwriting");
+    expect(await family()).toBe("Luma Handwriting");
+    await page.keyboard.type("Bye");
+    await finishInPlace("with other words");
+    expect([await all(), await button(page, "Font: Handwriting").count()]).toEqual(["Bye, Other", 1]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a font that arrives late is that of its text, also during a drag and in another area", async () => {
+    const { page, errors, arrive, pick } = await withLateFonts();
+    // Two texts wait for a font each. The first one comes during a drag, which goes on.
+    await pick("Headline");
+    await row(page, "“Other”").click();
+    await pick("Marker");
+    await row(page, "“Hello you”").click();
+    const { x, y, width, height } = await boxOf(page, frame(page));
+    await page.mouse.move(x + width / 2, y + height / 2);
+    await page.mouse.down();
+    await page.mouse.move(x + width / 2 + 40, y + height / 2 + 40, { steps: 4 });
+    await arrive("Headline");
+    await page.mouse.move(x + width / 2 + 80, y + height / 2 + 80, { steps: 4 });
+    await page.mouse.up();
+    await button(page, "Font: Headline").waitFor();
+    const moved = await boxOf(page, frame(page));
+    expect([Math.round(moved.x - x), Math.round(moved.y - y)]).toEqual([80, 80]);
+
+    // The other one comes while the person looks at another area.
+    await page.keyboard.press("2");
+    await arrive("Marker");
+    await page.keyboard.press("3");
+    await row(page, "“Other”").click();
+    await button(page, "Font: Felt-tip pen").waitFor();
+    await row(page, "“Hello you”").click();
+    await button(page, "Font: Headline").waitFor();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("under the rules of the tools website, a page loads a font only when a person needs it", async () => {
     // The page of the test fetches its photo, so it may also reach its own server.
     const policy =

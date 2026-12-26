@@ -23,7 +23,7 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
   const fonts = createFonts();
   const [size, setSize] = createSignal(1);
   const [chosen, setChosen] = createSignal<number>();
-  /** The text in the field on the photo, as it was when the field opened. */
+  /** The text in the field on the photo, as it was when the field opened. It counts as selected. */
   const [writing, setWriting] = createSignal<TextMark>();
   const selected = createMemo(() => state().marks.find(({ id }) => id === chosen()));
   /** What color, size and font belong to: the selected mark, or the next one. */
@@ -38,6 +38,11 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
   const nameOf = (mark: Mark) => markName(t(), state(), mark);
   const find = (id: number) => state().marks.find((mark) => mark.id === id);
   const put = (mark: Mark) => (state: EditState) => putLayer(state, mark);
+  /** A mark as the last edit left it. A drag and a text start from there with each step, because a font may arrive meanwhile. */
+  const last = (mark: Mark): Mark => committed().marks.find(({ id }) => id === mark.id) ?? mark;
+  /** Shows a change of a mark that the pointer still makes. */
+  const follow = (mark: Mark, change: (mark: Mark, state: EditState) => Mark) =>
+    session.follow((state) => putLayer(state, change(last(mark), state)));
   const selectedNow = (change: (mark: Mark, state: EditState) => Mark) => (state: EditState) => {
     const mark = state.marks.find(({ id }) => id === chosen());
     return mark ? putLayer(state, change(mark, state)) : state;
@@ -57,12 +62,12 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
   const write = (mark: TextMark) =>
     batch(() => {
       session.settle();
-      setChosen(undefined);
+      setChosen(mark.id);
       setWriting(mark);
     });
   /** Opens the field for a new text, in the picture as a whole and once its font is there, also one that was only just chosen. */
   const writeNew = (mark: TextMark) => {
-    const next = fonts.waiting().choice ?? mark.font;
+    const next = fonts.chosen() ?? mark.font;
     fonts.need("writing", next, () => {
       setFont(next);
       const letters = (mark.width * Math.max(photo.width, photo.height)) / 1000;
@@ -78,7 +83,7 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       else session.cancel();
       setWriting(undefined);
     });
-    if (find(mark.id)) setChosen(mark.id);
+    if (!find(mark.id)) setChosen(undefined);
   };
   const sort = (id: number, change: Change) => {
     session.edit(change);
@@ -101,12 +106,11 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
     rest: () => {
       setTool("hand");
       fonts.stop("writing");
-      fonts.stop("choice");
     },
     kind,
     /** What a person can do now, in a sentence. */
     hint: () => {
-      if (selected()) return t().selectedHint;
+      if (selected() && !writing()) return t().selectedHint;
       if (tool() === "hand") return t().handHint;
       return tool() === "text" ? t().textHint : t().drawHint;
     },
@@ -119,8 +123,9 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       setTool("shape");
     },
     color: () => selected()?.color ?? color(),
-    /** Color and size are those of the next mark, and of the selected one. */
+    /** Color and size are those of the next mark, and of the selected one. A text in the field is finished first. */
     setColor: (next: string) => {
+      finish();
       setColor(next);
       setColors((colors) => ({ ...colors, color: colors.color && next }));
       session.edit(selectedNow((mark) => ({ ...mark, color: next })));
@@ -128,6 +133,7 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
     /** Line and fill of the next shape, and of the selected one. */
     colors: shownColors,
     setColors: ({ color, fill }: ShapeColors) => {
+      finish();
       setColors({ color, fill });
       if (color) setColor(color);
       session.edit(selectedNow((mark) => (mark.tool === "shape" ? { ...mark, color, fill } : mark)));
@@ -137,16 +143,26 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       const mark = selected();
       return mark?.tool === "text" ? mark.font : font();
     },
-    /** The font of the next text, and of the selected one. Until its file is there, everything stays as it is. */
+    /**
+     * The font of the next text, and of the selected one. Until its file is there, everything stays as it is, and the person
+     * may do anything else, also write in this text again.
+     */
     setFont: (next: TextFont) => {
+      finish();
       const id = chosen();
-      fonts.need("choice", next, () => {
-        setFont(next);
-        session.edit((state) => {
-          const mark = state.marks.find((mark) => mark.id === id);
-          return mark?.tool === "text" ? putLayer(state, { ...mark, font: next }) : state;
-        });
-      });
+      const change: Change = (state) => {
+        const mark = state.marks.find((mark) => mark.id === id);
+        return mark?.tool === "text" ? putLayer(state, { ...mark, font: next }) : state;
+      };
+      fonts.need(
+        "choice",
+        next,
+        () => {
+          setFont(next);
+          session.editMeanwhile(change);
+        },
+        id,
+      );
     },
     /** Whether there is a line or a text that the size could change. */
     hasSize,
@@ -156,6 +172,7 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
     },
     setSize: (next: number) => {
       if (!markSizes[next] || !hasSize()) return;
+      finish();
       setSize(next);
       session.edit(selectedNow((mark) => ({ ...mark, width: widthOf(mark.tool, next) })));
     },
@@ -163,7 +180,7 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
     /** The mark with a frame around it: selected, visible, and not being written. */
     held: () => {
       const mark = selected();
-      return mark?.hidden ? undefined : mark;
+      return mark?.hidden || writing() ? undefined : mark;
     },
     setFrame: (element: HTMLElement | undefined) => {
       frame = element;
@@ -192,10 +209,9 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
     move: (mark: Mark) => (dx: number, dy: number) => {
       const way = place.way(dx, dy);
       setChosen(mark.id);
-      session.follow(put(moveLayer(mark, way.x, way.y)));
+      follow(mark, (mark) => moveLayer(mark, way.x, way.y));
     },
-    /** Shows a change of a mark that the pointer still makes. */
-    follow: (mark: Mark) => session.follow(put(mark)),
+    follow,
     /** Changes the selected mark by an arrow key. */
     nudge: (change: (mark: Mark, state: EditState) => Mark) => session.followKeys(selectedNow(change)),
     /** Puts a mark into the middle of what the person sees of the picture, for the keyboard. */
@@ -230,10 +246,18 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       const mark = fresh("text", [point]);
       if (mark.tool === "text") writeNew(mark);
     },
+    /** The text in the field as it is now. Without its words it is no mark of the photo, but the field keeps its look. */
+    written: (): TextMark | undefined => {
+      const mark = writing();
+      const now = mark && (find(mark.id) ?? last(mark));
+      return now?.tool === "text" ? now : mark;
+    },
     /** What stands in the field. */
     type: (text: string) => {
       const mark = writing();
-      if (mark) session.follow((state) => (text.trim() ? putLayer(state, { ...mark, text }) : removeLayer(state, mark.id)));
+      if (!mark) return;
+      if (text.trim()) follow(mark, (mark) => (mark.tool === "text" ? { ...mark, text } : mark));
+      else session.follow((state) => removeLayer(state, mark.id));
     },
     finish,
     /** As `finish`, by a key or a press on the photo: the arrow keys then move the text. */
