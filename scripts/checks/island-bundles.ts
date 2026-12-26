@@ -30,10 +30,12 @@ const budgets = [
   // (2,454,341 B before it, +309 B in the shared fields); one more KiB, 902 B headroom.
   // Measured 2026-12-24 on the test VM after menus, toasts and windows stand among the open layers of v2 (#6703):
   // 2,457,104 B (2,455,144 B before it, +1,960 B in the shared surfaces); three more KiB, 1,520 B headroom.
-  // Measured 2026-12-26 on the test VM after Escape closes only the topmost thing (#6802): 2,459,506 B (main 0778cfc5ea
-  // before it: 2,458,620 B, 4 B below the budget; +886 B: the shared fields listen on their own element, what an unfolded
-  // row holds decides before it, and one place numbers everything that opens); one more KiB, 142 B headroom.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2402 },
+  // Measured 2026-12-26 on the test VM after `List` marks the results of a search field (#6905): 2,460,749 B (2,458,620 B
+  // before it with 4 B headroom left, +2,129 B in the shared rows); three more KiB, 947 B headroom.
+  // Measured 2026-12-26 on the test VM after Escape closes only the topmost thing (#6802): 2,461,716 B: the shared
+  // fields listen on their own element, what an unfolded row holds decides before it, and one place numbers everything
+  // that opens (+967 B on the 2,460,749 B above); one more KiB, 1,004 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2405 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
