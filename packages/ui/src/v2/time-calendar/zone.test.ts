@@ -32,11 +32,11 @@ test("every zone goes both ways like the shared date helper, on both sides of ea
     for (let day = dayOfKey("2027-01-01"); day < dayOfKey("2028-01-01"); day++) {
       for (const minute of [0, 30, 95, 125, 150, 185, 720, 1439]) {
         const wall = day * DAY_MINUTES + minute;
-        const wanted = dates.zonedDateTimeToInstant(text(wall).replace(" ", "T"), name);
+        // Of a double time the first counts. The helper refuses a missing one; the calendar takes the end of the gap.
+        const wanted = dates.zonedDateTimeToInstant(text(zone.existing(wall)).replace(" ", "T"), name, { disambiguation: "earlier" });
         const instant = zone.instantOf(wall);
         if (instant !== new Date(wanted).getTime()) throw new Error(`${name} ${text(wall)}: ${new Date(instant).toISOString()}`);
-        if (zone.wallOf(instant) !== zone.existing(wall) && zone.changeOn(day)?.kind !== "missing")
-          throw new Error(`${name} ${text(wall)}`);
+        if (zone.wallOf(instant) !== zone.existing(wall)) throw new Error(`${name} ${text(wall)}`);
       }
     }
   }

@@ -4,6 +4,7 @@ import { ROW_PITCH } from "../cards";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, partsOfDay, weekdayOf } from "../days";
 import { createEdgeSteps, edgeOf, edgeScroll, PAGE_PACE } from "../edge";
 import { EntryLink } from "../entry";
+import { isStill } from "../glide";
 import { createHourPages, HOUR_PAGES, type HourPages } from "../hour-pages";
 import { hoursMessages } from "../hours-messages";
 import {
@@ -22,7 +23,6 @@ import {
 } from "../hours-plan";
 import type { Placed } from "../lanes";
 import { openingMinute } from "../measures";
-import { isStill } from "../TimeCalendar";
 import type { ViewEntry, ViewProps } from "../view";
 
 /** A day or a week that is drawn, and the height of an hour that its entries are laid out for. */

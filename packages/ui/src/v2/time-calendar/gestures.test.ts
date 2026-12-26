@@ -176,6 +176,24 @@ test("a short way goes back to its place, and a slow pull turns once it is let g
   expect([target.page(), target.at()]).toEqual([31, 31]);
 });
 
+test("a moment of hesitation loses no swipe, and neither does one that begins right after a page turned", () => {
+  const steps = (count: number) => Array.from({ length: count }, () => 12);
+  const target = pages();
+  target.clock.run(1000);
+  // Shorter than the pause between two movements, but long enough to let go of a page that has hardly moved.
+  play(target, steps(4));
+  target.clock.run(112);
+  play(target, steps(8));
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([31, 31]);
+  play(target, steps(7));
+  target.clock.run(136);
+  expect([target.page(), target.at() < 31.55]).toEqual([32, true]);
+  play(target, steps(7));
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([33, 33]);
+});
+
 test("the first 4 px decide: a slanted scroll never moves the page, and a clear turn needs no pause", () => {
   const target = pages();
   target.clock.run(1000);

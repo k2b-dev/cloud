@@ -2,9 +2,10 @@ import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } 
 import { announce } from "../announce";
 import { Icon } from "../icon";
 import { tipText } from "../tips";
-import { useCalendar } from "./calendar";
+import { type Calendar, useCalendar } from "./calendar";
 import { partsOfDay } from "./days";
 import { focusMonth } from "./measures";
+import { asPhone, drawsBoth } from "./phone-first";
 import { Slider, type SliderHandle } from "./slider";
 import { type TitledPicture, titleOf } from "./title";
 import { createTitleFit } from "./title-fit";
@@ -14,6 +15,29 @@ const SLOW = 300;
 /** The title is read out once the picture rests, not for every week that rolls past. */
 const READ = 500;
 
+const pictureOf = (calendar: Calendar): TitledPicture => {
+  const [from, weeks] = [calendar.from(), calendar.weeks()];
+  switch (calendar.view()) {
+    case "list":
+      return { kind: "list" };
+    case "year":
+      return { kind: "year", year: partsOfDay(from)[0] };
+    case "hours":
+      return { kind: calendar.step() === "day" ? "day" : "week", from };
+    default:
+      if (calendar.wholeMonth()) return { kind: "month", month: focusMonth(from, weeks) };
+      return calendar.phone() ? { kind: "phone-week", from, day: calendar.day() } : { kind: "weeks", from, weeks };
+  }
+};
+
+/** Words of the title, with the ones of a phone beside them as long as nobody knows the width. */
+const Words = (props: { wide: string; narrow: string | undefined }) => (
+  <Show when={props.narrow !== undefined} fallback={props.wide}>
+    <span data-wide="">{props.wide}</span>
+    <span data-narrow="">{props.narrow}</span>
+  </Show>
+);
+
 /** The title with the arrows and "Today", the slider, and the button for the list. */
 export const Head = (props: { ref: (element: HTMLElement) => void; slider: (handle: SliderHandle) => void }) => {
   const calendar = useCalendar();
@@ -22,21 +46,10 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
   const [room, setRoom] = createSignal<number>();
   const [fonts, setFonts] = createSignal(0);
 
-  const picture = createMemo((): TitledPicture => {
-    const [from, weeks] = [calendar.from(), calendar.weeks()];
-    switch (calendar.view()) {
-      case "list":
-        return { kind: "list" };
-      case "year":
-        return { kind: "year", year: partsOfDay(from)[0] };
-      case "hours":
-        return { kind: calendar.step() === "day" ? "day" : "week", from };
-      default:
-        if (calendar.wholeMonth()) return { kind: "month", month: focusMonth(from, weeks) };
-        return calendar.phone() ? { kind: "phone-week", from, day: calendar.day() } : { kind: "weeks", from, weeks };
-    }
-  });
-  const title = createMemo(() => titleOf(picture(), calendar.words(), calendar.weekStart()));
+  const title = createMemo(() => titleOf(pictureOf(calendar), calendar.words(), calendar.weekStart()));
+  const onPhone = createMemo(() =>
+    drawsBoth(calendar) ? titleOf(pictureOf(asPhone(calendar)), calendar.words(), calendar.weekStart()).forms[0] : undefined,
+  );
   let fit: ReturnType<typeof createTitleFit> | undefined;
   const shown = createMemo(
     () => {
@@ -98,11 +111,17 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
   };
   return (
     <header ref={props.ref} class="k2-tcal-head">
-      <div ref={heading} class="k2-tcal-heading">
-        <h2>{shown()[0]}</h2>
+      <div ref={heading} class="k2-tcal-heading" data-news={calendar.loading() === "failed" || slow() ? "" : undefined}>
+        <h2>
+          <Words wide={shown()[0]} narrow={onPhone()?.[0]} />
+        </h2>
         <Show
           when={calendar.loading() === "failed"}
-          fallback={<Show when={slow() ? t().loading : shown()[1]}>{(aside) => <small>{aside()}</small>}</Show>}
+          fallback={
+            <Show when={slow() || shown()[1] || onPhone()?.[1]}>
+              <small>{slow() ? t().loading : <Words wide={shown()[1]} narrow={onPhone()?.[1]} />}</small>
+            </Show>
+          }
         >
           <small data-failed="">
             {t().notLoaded} ·{" "}

@@ -1,11 +1,10 @@
 import { createEffect, createMemo, For, on, onCleanup, onMount } from "solid-js";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
 import { DAY_MINUTES, type Day, dayOfKey, firstOfMonth, keyOfDay, monthOfDay } from "../src/v2/time-calendar/days";
-import { createGlide, GLIDE } from "../src/v2/time-calendar/glide";
+import { createGlide, GLIDE, isStill } from "../src/v2/time-calendar/glide";
 import { bandSize, leastHourHeight, MOST_HOUR_HEIGHT, restingTop, topWeekFor, wholeHour, wholeRow } from "../src/v2/time-calendar/measures";
 import type { ViewName } from "../src/v2/time-calendar/steps";
 import { createSwipe } from "../src/v2/time-calendar/swipe";
-import { isStill } from "../src/v2/time-calendar/TimeCalendar";
 import type { ViewEntry, ViewProps } from "../src/v2/time-calendar/view";
 
 /**

@@ -2,10 +2,13 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { createRoot, createSignal } from "solid-js";
 import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
-import { type Calendar, createCalendar, measureCalendar } from "./calendar";
+import type { Calendar } from "./calendar";
 import { dayOfKey, keyOfDay } from "./days";
 import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps } from "./types";
 import type { ViewHandle } from "./view";
+
+// It reaches a Solid module, which only the preload of the behavior tests can compile.
+const { createCalendar, measureCalendar } = await import("./calendar");
 
 let dom: DomTestHarness;
 let dispose = () => {};
@@ -118,8 +121,8 @@ test("the day someone looks at stays in the picture through every step, and the 
   calendar.open("week", { at: { x: 600, y: 300 } });
   expect([first(), day()]).toEqual(["2027-03-22", "2027-03-24"]);
   clock.run(200);
-  // Three steps in one go are one step back in the history.
-  expect(heard.filter((line) => line.includes("week"))).toEqual([]);
+  // Three steps in one go that end where they began are no step back in the history.
+  expect(heard.slice(1)).toEqual(["replace week 2027-03-24", "shows 2027-03-22 2027-03-29"]);
   calendar.open("month");
   clock.run(200);
   expect(heard.at(-2)).toBe("push month 2027-03-24");
@@ -212,12 +215,14 @@ test("only days that are missing are asked for, a range left behind is given up,
   calendar.goTo(dayOfKey("2028-01-05"));
   clock.run(200);
   expect(asked.at(-1)!.range).toBe("2027-12-20 2028-01-24");
-  expect(asked[1]!.signal.aborted).toBe(true);
+  expect(asked.map(({ signal }) => signal.aborted)).toEqual([true, true, false]);
   setLoad([{ from: "2027-12-20", to: "2028-01-24", state: "failed" }]);
   clock.run(200);
   expect([calendar.loading(), asked.length]).toEqual(["failed", 3]);
   calendar.retry();
   expect([calendar.loading(), asked.at(-1)!.range]).toEqual(["loading", "2028-01-03 2028-01-10"]);
+  setLoad([{ from: "2027-12-20", to: "2028-01-24", state: "failed" }]);
+  expect(calendar.loading()).toBe("failed");
 });
 
 test("new data draws only the weeks that changed", () => {

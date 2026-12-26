@@ -124,6 +124,7 @@ const LONG_WEEKS = 60;
 /** All entries, found by day without going through all of them. */
 export type EntryIndex = {
   readonly all: readonly Entry[];
+  readonly zone: Zone;
   readonly weekStart: WeekStart;
   get: (id: string) => Entry | undefined;
   /**
@@ -145,8 +146,9 @@ const sameValue = (a: unknown, b: unknown): boolean => {
   if (Object.is(a, b)) return true;
   if (typeof a !== "object" || typeof b !== "object" || !a || !b) return false;
   if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime();
-  const [left, right] = [Object.entries(a), Object.entries(b)];
-  return left.length === right.length && left.every(([key, value]) => key in b && sameValue(value, (b as Record<string, unknown>)[key]));
+  const [left, right] = [a, b] as Record<string, unknown>[];
+  const keys = Object.keys(left!);
+  return keys.length === Object.keys(right!).length && keys.every((key) => key in right! && sameValue(left![key], right![key]));
 };
 
 /**
@@ -161,14 +163,14 @@ export const createIndex = (
   const { zone, weekStart, locale } = options;
   // Only what was read, never the index itself: each one would hold on to the one before it.
   const drawn = before?.weekStart === weekStart ? before.read : undefined;
+  // Another zone gives the same event other days.
+  const known = before?.zone === zone ? before : undefined;
   const order = entryOrder(locale);
   const byId = new Map<string, Entry>();
   for (const event of events) {
-    const old = before?.get(event.id);
-    const entry = readEntry(event, zone);
-    if (!entry) continue;
-    // Compared as read, because another zone gives the same event other days.
-    byId.set(event.id, old && sameValue(old, entry) ? old : entry);
+    const old = known?.get(event.id);
+    const entry = old && sameValue(old.event, event) ? old : readEntry(event, zone);
+    if (entry) byId.set(event.id, entry);
   }
   const all = [...byId.values()].sort(order);
   const weeks = new Map<Day, Entry[]>();
@@ -209,7 +211,7 @@ export const createIndex = (
     }
     return [...found].sort(order);
   };
-  return { all, weekStart, get: (id) => byId.get(id), week, between, day: (day) => between(day, day), read: built };
+  return { all, zone, weekStart, get: (id) => byId.get(id), week, between, day: (day) => between(day, day), read: built };
 };
 
 /** The part of an entry that lies on one day, in minutes of that day. */

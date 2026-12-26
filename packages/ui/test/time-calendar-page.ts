@@ -84,9 +84,15 @@ export const calendarPages = async (): Promise<CalendarPages> => {
 
 /**
  * Playwright reports every step of a wheel like a notch. Here 120 px are a notch and everything else is a trackpad, which
- * reports three times its way.
+ * reports three times its way. The page also notes when each step came.
  */
 const likeTrackpad = () => {
+  const steps: { time: number; way: number }[] = [];
+  Reflect.set(window, "wheelSteps", steps);
+  window.addEventListener("wheel", ({ timeStamp, deltaX }) => steps.push({ time: timeStamp, way: deltaX }), {
+    capture: true,
+    passive: true,
+  });
   for (const axis of ["X", "Y"] as const) {
     Object.defineProperty(WheelEvent.prototype, `wheelDelta${axis}`, {
       configurable: true,
@@ -98,59 +104,78 @@ const likeTrackpad = () => {
   }
 };
 
-/** One swipe on a trackpad at the pointer: `way` px in some steps, sent by the browser itself. */
-export const swing = async (page: Page, across: number, down = 0, steps = 12): Promise<void> => {
-  for (let step = 0; step < steps; step++) {
-    await page.mouse.wheel(across / steps, down / steps);
-    await page.waitForTimeout(8);
+/**
+ * The pages that a swipe has to turn. That is one, unless the machine paused for longer than 140 ms in the middle of it:
+ * then nobody can tell its two parts from two swipes, and each of at least 70 px counts.
+ */
+const pagesOf = async (page: Page, swipe: () => Promise<unknown>): Promise<number> => {
+  await page.evaluate(() => Reflect.get(window, "wheelSteps").splice(0));
+  await swipe();
+  const steps: { time: number; way: number }[] = await page.evaluate(() => Reflect.get(window, "wheelSteps"));
+  const ways: number[] = [];
+  for (const [at, { time, way }] of steps.entries()) {
+    if (at === 0 || time - steps[at - 1]!.time > 140) ways.push(0);
+    ways[ways.length - 1]! += way;
   }
+  return ways.reduce((pages, way) => pages + (Math.abs(way) >= 70 ? Math.sign(way) : 0), 0);
 };
+
+/** One swipe on a trackpad at the pointer, sent by the browser itself, and the pages it has to turn. */
+export const swing = (page: Page, across: number, down = 0, steps = 12): Promise<number> =>
+  pagesOf(page, async () => {
+    for (let step = 0; step < steps; step++) {
+      await page.mouse.wheel(across / steps, down / steps);
+      await page.waitForTimeout(8);
+    }
+  });
 
 /**
  * A strong swipe that rolls out for a long time in a browser that is busy now and then: at the steps in `hangs` it stands
- * still for 40 ms and gets five steps as one.
+ * still for 40 ms. The fingers go on meanwhile, one step every 8 ms, and like a browser the page gets all steps that
+ * came since the last one as a single one. Returns the pages it has to turn.
  */
-export const swingWithHangs = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<void> =>
-  page.evaluate(
-    async ({ target, peak, hangs }) => {
-      const element = document.querySelector(target)!;
-      const box = element.getBoundingClientRect();
-      const send = (deltaX: number) =>
-        element.dispatchEvent(
-          new WheelEvent("wheel", {
-            deltaX,
-            clientX: box.left + box.width / 2,
-            clientY: box.top + box.height / 2,
-            bubbles: true,
-            cancelable: true,
-          }),
-        );
-      const steps = [
-        ...Array.from({ length: 8 }, (_, at) => (peak * (at + 1)) / 8),
-        ...Array.from({ length: 70 }, (_, at) => peak * 0.945 ** at),
-      ];
-      for (let at = 0; at < steps.length; ) {
-        const count = hangs.includes(at) ? 5 : 1;
-        if (count > 1) for (const end = performance.now() + 40; performance.now() < end; );
-        else await new Promise((done) => setTimeout(done, 8));
-        send(steps.slice(at, at + count).reduce((sum, step) => sum + step, 0));
-        at += count;
-      }
-    },
-    { target, peak, hangs },
+export const swingWithHangs = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  pagesOf(page, () =>
+    page.evaluate(
+      async ({ target, peak, hangs }) => {
+        const element = document.querySelector(target)!;
+        const box = element.getBoundingClientRect();
+        const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
+        const steps = [
+          ...Array.from({ length: 8 }, (_, at) => (peak * (at + 1)) / 8),
+          ...Array.from({ length: 70 }, (_, at) => peak * 0.945 ** at),
+        ];
+        const start = performance.now();
+        const waiting = [...hangs];
+        for (let at = 0; at < steps.length; ) {
+          if (waiting[0] !== undefined && at >= waiting[0]) {
+            waiting.shift();
+            for (const end = performance.now() + 40; performance.now() < end; );
+          } else await new Promise((done) => setTimeout(done, start + 8 * (at + 1) - performance.now()));
+          const come = Math.min(steps.length, Math.floor((performance.now() - start) / 8));
+          if (come <= at) continue;
+          const deltaX = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
+          element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
+          at = come;
+        }
+      },
+      { target, peak, hangs },
+    ),
   );
 
 /** Steps of one size after the other at uneven times, as a busy machine hands them over: `gaps` in ms, again and again. */
-export const swingUnevenly = (page: Page, target: string, ways: readonly number[], gaps: readonly number[]): Promise<void> =>
-  page.evaluate(
-    async ({ target, ways, gaps }) => {
-      const element = document.querySelector(target)!;
-      const box = element.getBoundingClientRect();
-      const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
-      for (const [at, deltaX] of ways.entries()) {
-        element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
-        await new Promise((done) => setTimeout(done, gaps[at % gaps.length]));
-      }
-    },
-    { target, ways, gaps },
+export const swingUnevenly = (page: Page, target: string, ways: readonly number[], gaps: readonly number[]): Promise<number> =>
+  pagesOf(page, () =>
+    page.evaluate(
+      async ({ target, ways, gaps }) => {
+        const element = document.querySelector(target)!;
+        const box = element.getBoundingClientRect();
+        const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
+        for (const [at, deltaX] of ways.entries()) {
+          element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
+          await new Promise((done) => setTimeout(done, gaps[at % gaps.length]));
+        }
+      },
+      { target, ways, gaps },
+    ),
   );
