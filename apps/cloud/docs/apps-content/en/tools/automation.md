@@ -47,7 +47,7 @@ Upload:         8 Mbit/s (not stable)
 Loaded latency: 140.1 ms
 ```
 
- The test reports median ping and the mean difference between
+The test reports median ping and the mean difference between
 successive pings (jitter). Throughput excludes ramp-up. Compare `ping_ms` and
 `loaded_latency_ms` to see the effect of traffic. Use `--mode accurate` for a
 longer run. **Ctrl+C** cancels the test.
