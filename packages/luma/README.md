@@ -119,9 +119,11 @@ allow this address in `font-src` if the page has a content security policy.
 **A chosen font is an edit of its photo at once**, also before its file is there. It can
 be undone, "Close" asks about it, and it stays when the person opens another photo or
 goes on writing in the text. Until the file is there, the text stands in the font from
-before, and a save waits. If the file cannot be loaded, the editor says so with that
-photo. The person can try again, or keep the old font. No file is saved with another
-font than the chosen one unless the person decides so.
+before, and a save waits. A new text also waits for its font, and the person writes at
+once: meanwhile it stands in "Plain", or in a font of the device while "Plain" itself is
+missing. If the file cannot be loaded, the editor says so with that photo. The person can
+try again, choose another font, or keep the old one if there is one. No file is saved
+with another font than the chosen one unless the person decides so.
 
 Everything works with the keyboard alone:
 

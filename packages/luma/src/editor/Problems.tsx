@@ -17,8 +17,10 @@ export const Problems = (props: { preview?: Preview }) => {
   /** The font of the next text, unless a text on the photo says the same already. */
   const noFontToWrite = () => {
     const missing = marking.fonts.missing();
-    return missing && !fonts.missing().includes(missing.font) ? missing : undefined;
+    return missing && !fonts.missing().includes(missing) ? missing : undefined;
   };
+  /** What a person can do about a font of the photo besides another try. */
+  const wayOnWithout = () => (fonts.canGiveUp() ? t().fontKept : t().chooseOtherFont);
   const named = (font: TextFont) => t().fontNotLoaded({ font: t()[fontNames[font]] });
   const refused = () => {
     const failure = saving.failure();
@@ -33,6 +35,13 @@ export const Problems = (props: { preview?: Preview }) => {
     code === "cannot-encode" && area() !== "export" ? { label: t().chooseFormat, onClick: () => setArea("export") } : retry();
   const kept = () => (session.unsaved() ? t().editsKept : "");
   const retry = () => ({ label: t().retry, onClick: () => void saving.save() });
+  const saveInOldFont = () => ({
+    label: t().saveOldFont,
+    onClick: () => {
+      marking.keepFonts();
+      void saving.save();
+    },
+  });
   /** Puts the size into the output settings, as if the person had chosen it there, and saves. */
   const saveSmaller = (maxEdge: number) => {
     const size = outputSize(photo, session.state(), maxEdge);
@@ -65,21 +74,8 @@ export const Problems = (props: { preview?: Preview }) => {
           }}
         </Match>
         <Match when={noFont()}>
-          <Notice
-            tone="bad"
-            title={t().notSaved}
-            actions={[
-              retry(),
-              {
-                label: t().saveOldFont,
-                onClick: () => {
-                  marking.keepFonts();
-                  void saving.save();
-                },
-              },
-            ]}
-          >
-            {fonts.missing().map(named).join(" ")} {t().fontKept}
+          <Notice tone="bad" title={t().notSaved} actions={fonts.canGiveUp() ? [retry(), saveInOldFont()] : [retry()]}>
+            {fonts.missing().map(named).join(" ")} {wayOnWithout()}
           </Notice>
         </Match>
       </Switch>
@@ -90,12 +86,16 @@ export const Problems = (props: { preview?: Preview }) => {
             <Notice
               tone="bad"
               title={named(font)}
-              actions={[
-                { label: t().retry, onClick: fonts.retry },
-                { label: t().keepOldFont, onClick: marking.keepFonts },
-              ]}
+              actions={
+                fonts.canGiveUp()
+                  ? [
+                      { label: t().retry, onClick: fonts.retry },
+                      { label: t().keepOldFont, onClick: marking.keepFonts },
+                    ]
+                  : [{ label: t().retry, onClick: fonts.retry }]
+              }
             >
-              {t().fontKept}
+              {wayOnWithout()}
             </Notice>
           )}
         </For>
@@ -104,9 +104,9 @@ export const Problems = (props: { preview?: Preview }) => {
         {(missing) => (
           <Notice
             tone="bad"
-            title={named(missing().font)}
+            title={named(missing())}
             actions={[
-              { label: t().retry, onClick: () => missing().again() },
+              { label: t().retry, onClick: () => marking.fonts.need(missing()) },
               { label: t().dismiss, onClick: marking.fonts.stop },
             ]}
           >

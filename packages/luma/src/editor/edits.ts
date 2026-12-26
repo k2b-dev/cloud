@@ -20,7 +20,7 @@ export const createEdits = (
 ) => {
   const session = createSession(photo);
   const output = createOutput(photo, session, options.format, options.isExporting);
-  const fonts = createChosenFonts(session);
+  const fonts = createChosenFonts(photo, session);
   return { photo, session, output, fonts, saving: createSaving(photo, { session, output, fonts }, options.onSave) };
 };
 export type Edits = ReturnType<typeof createEdits>;

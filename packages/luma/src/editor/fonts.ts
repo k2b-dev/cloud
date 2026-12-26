@@ -19,10 +19,10 @@ export const fetchFont = async (font: TextFont): Promise<boolean> => {
   return true;
 };
 
-/** Loads the font of the next text before a person writes in it. Only what they wanted last counts. */
+/** Loads the font of the next text while a person looks for a place to write. Only what they wanted last counts. */
 export const createFonts = () => {
   const [waiting, setWaiting] = createSignal(false);
-  const [missing, setMissing] = createSignal<{ font: TextFont; again: () => void }>();
+  const [missing, setMissing] = createSignal<TextFont>();
   let newest = 0;
   const stop = () => {
     newest++;
@@ -31,23 +31,25 @@ export const createFonts = () => {
   };
   onCleanup(stop);
 
-  /** Goes on at once when the font is there, because a phone opens its keyboard only within the tap itself. */
-  const need = async (font: TextFont, then: () => void) => {
+  const need = async (font: TextFont) => {
     stop();
-    if (isFontReady(font)) return then();
+    if (isFontReady(font)) return;
     const run = newest;
     setWaiting(true);
     const isThere = await fetchFont(font);
     if (run !== newest) return;
     stop();
-    if (isThere) then();
-    else setMissing({ font, again: () => void need(font, then) });
+    if (!isThere) setMissing(font);
   };
   return {
-    need: (font: TextFont, then: () => void) => void need(font, then),
+    need: (font: TextFont) => void need(font),
     stop,
     waiting,
-    /** The font that could not be loaded, and another try of what the person wanted. */
-    missing,
+    /** The font that could not be loaded, until someone else gets it. */
+    missing: () => {
+      arrivals();
+      const font = missing();
+      return font && !isFontReady(font) ? font : undefined;
+    },
   };
 };

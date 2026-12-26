@@ -36,7 +36,7 @@ export const NotSaved = (props: { pictures: Pictures }) => {
               { label: t().dismiss, onClick: () => edits(first())?.fonts.dismiss() },
             ]}
           >
-            {t().fontKept}
+            <Show when={edits(first())?.fonts.canGiveUp()}>{t().fontKept}</Show>
           </Notice>
         )}
       </Show>

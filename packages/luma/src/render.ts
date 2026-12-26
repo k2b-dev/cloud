@@ -29,6 +29,8 @@ export type Target = {
   background?: string;
   /** Keeps the photo at its place for the next drawing on this canvas, because most edits leave the place alone. */
   placed?: Placed;
+  /** Whether text may stand in another font until its own is there. */
+  isDraft?: boolean;
 };
 
 export const releaseCanvas = (canvas: HTMLCanvasElement): void => {
@@ -175,7 +177,7 @@ export function* render(source: Source, input: EditState, target: Target): Gener
   const { canvas, maxEdge = Infinity, section, background, placed } = target;
   const { image, area = { x: 0, y: 0, width: source.width, height: source.height } } = source;
   const state = readState(input);
-  checkFonts(state);
+  if (!target.isDraft) checkFonts(state);
   const whole = outputSize(source, state);
   const size = outputSize(source, state, Math.min(maxEdge, Math.max(1, Math.max(whole.width, whole.height) * density(source))));
   const drawn = section ? sectionPixels(size, section) : { x: 0, y: 0, ...size };
