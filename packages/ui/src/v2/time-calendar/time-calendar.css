@@ -1211,7 +1211,8 @@
 }
 .k2-ui .k2-tcal-entry[data-flat] {
   display: flex;
-  padding-top: 0;
+  /* In the middle of an odd height the text goes down to the next whole px, and not up. */
+  padding-top: 0.2px;
 }
 .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
   overflow: visible;
