@@ -25,6 +25,8 @@ let requests: string[] = [];
 /** The records the list shows, and whether rows and islands carry `data-key`. */
 let rows = ["a", "b"];
 let keyed = true;
+/** Whether a keyed record stands before the unkeyed static field. */
+let notice = false;
 /** Whether the changing island's new props still render its field. */
 let changingField = true;
 const wrapper = (name: string, props: unknown, body = "") =>
@@ -35,7 +37,7 @@ const html = (path: string) => `<!doctype html><html lang="en"><head><title>${pa
   <div data-nav-shell="sig" data-nav-scope="/app">${wrapper("Rail", {})}
   <main data-nav-root><h1>List</h1>
     <p id="static">revision ${revision}</p>
-    <input id="static-field" aria-label="Static note">
+    ${notice ? '<p data-key="notice">New</p>' : ""}<input id="static-field" aria-label="Static note">
     <div id="region" data-scroll-preserve="region" style="height:80px;overflow:auto"><div style="height:800px">tall</div></div>
     ${record("changing", wrapper("Changing", { revision, field: changingField }))}
     ${wrapper("Stable", { label: "stable" })}
@@ -111,6 +113,7 @@ beforeEach(() => {
   requests = [];
   rows = ["a", "b"];
   keyed = true;
+  notice = false;
   changingField = true;
 });
 afterAll(async () => {
@@ -315,6 +318,33 @@ test(`${browserName}: reordered records keep their typed text and the focus`, as
   }
 });
 
+test(`${browserName}: typed text in a record the server dropped defers the refresh instead of leaving with it`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator('#rows li[data-key="b"] input').pressSequentially("note on b");
+    rows = ["a"];
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["b", "note on b"],
+    ]);
+    // The whole refresh waits, not only the record.
+    expect(await page.locator("#static").textContent()).toBe("revision 0");
+
+    // Once the note is discarded, the waiting refresh removes the record.
+    await page.fill('#rows li[data-key="b"] input', "");
+    await page.locator("#count").focus();
+    await page.waitForFunction(() => document.querySelectorAll("#rows li").length === 1);
+    expect(await page.locator("#static").textContent()).toBe("revision 1");
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: unkeyed records that swap places defer the refresh instead of moving typed text to another record`, async () => {
   keyed = false;
   const context = await browser.newContext();
@@ -334,6 +364,24 @@ test(`${browserName}: unkeyed records that swap places defer the refresh instead
     ]);
     expect(await page.locator("#static").textContent()).toBe("revision 0");
     expect(await fieldEvents(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: typed text without a key defers the refresh when a record moves in before it`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#static-field").pressSequentially("typed");
+    notice = true;
+    revision = 1;
+    await refresh(page);
+    // Only its place says what the text belongs to, and that place changed.
+    expect(await outcome(page)).toBe("deferred");
+    expect(await page.locator("#static").textContent()).toBe("revision 0");
+    expect(await page.locator("#static-field").inputValue()).toBe("typed");
   } finally {
     await context.close();
   }
