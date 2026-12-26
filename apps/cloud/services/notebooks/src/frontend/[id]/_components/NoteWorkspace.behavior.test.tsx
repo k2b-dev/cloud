@@ -1,4 +1,4 @@
-import { expect, spyOn, test } from "bun:test";
+import { beforeAll, expect, spyOn, test } from "bun:test";
 import { createComponent } from "solid-js";
 import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
@@ -10,6 +10,13 @@ import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
 
 const domTest = isServer ? test.skip : test;
 const noteId = "N00000";
+// The first import of the workspace takes seconds on a busy machine; that time belongs to no case.
+if (!isServer)
+  beforeAll(async () => {
+    const dom = createDomTestHarness();
+    await import("./NoteWorkspace");
+    await dom.cleanup();
+  }, 60_000);
 /** The open note as the page hands it over. */
 const noteView = (
   ctx: ReturnType<typeof notesContext>,
