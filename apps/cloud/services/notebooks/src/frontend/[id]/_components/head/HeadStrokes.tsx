@@ -28,6 +28,8 @@ export function HeadStrokes(props: Props) {
   let box: HTMLElement | undefined;
   let button: HTMLButtonElement | undefined;
   let list: HTMLUListElement | undefined;
+  /** The press began with a finger. Safari's click does not say so itself. */
+  let finger = false;
 
   let frame: number | undefined;
   const look = () => {
@@ -135,15 +137,15 @@ export function HeadStrokes(props: Props) {
           aria-expanded={open()}
           aria-label={t().contents}
           onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOpen(true)}
+          onPointerDown={(event) => (finger = event.pointerType === "touch")}
           onPointerMove={(event) => {
             const id = event.pointerType !== "touch" && nearest(event.clientY);
             if (id) mark(id);
           }}
           onClick={(event) => {
-            const touch = event instanceof PointerEvent && event.pointerType === "touch";
             const id = nearest(event.clientY);
             // The keyboard's press has no place; a finger is too wide for one line.
-            if (touch || event.detail === 0 || !id) setOpen(!open());
+            if (finger || event.detail === 0 || !id) setOpen(!open());
             else pick(id);
           }}
         >

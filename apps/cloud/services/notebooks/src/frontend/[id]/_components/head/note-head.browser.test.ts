@@ -408,7 +408,7 @@ test("a file's button brings its place in the text into view", async () => {
 test("a file and a heading inside a folded section open it", async () => {
   const { tab, close } = await open(1440, plan);
   try {
-    const picture = tab.locator(".cm-content img[src*='/attachments/File01/']");
+    const picture = tab.locator(".cm-image-widget img[src*='/attachments/File01/']");
     const fold = async () => {
       const heading = tab.locator(".cm-line.note-section-heading", { hasText: "Site" });
       await heading.hover();
@@ -422,7 +422,7 @@ test("a file and a heading inside a folded section open it", async () => {
       .click();
     await picture.waitFor();
     await tab.waitForFunction(() => {
-      const box = document.querySelector(".cm-content img[src*='/attachments/File01/']")?.getBoundingClientRect();
+      const box = document.querySelector(".cm-image-widget img[src*='/attachments/File01/']")?.getBoundingClientRect();
       return box !== undefined && box.top > 0 && box.top < innerHeight;
     });
     await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 0));
