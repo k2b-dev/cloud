@@ -59,10 +59,13 @@ export const sourceInitialScrapeSuccessMessage = (counts: IngestCounts): string 
 export const sourceInitialScrapeFailureMessage = (error: unknown): string =>
   error instanceof Error ? `Source added, initial scrape failed: ${error.message}` : "Source added, initial scrape failed";
 
+/** Creating a source failed: the server refused it with a status and perhaps a code, or its answer was lost. */
 export class SourceCreateError extends Error {
   constructor(
     readonly kind: "rejected" | "uncertain",
     message: string,
+    readonly status?: number,
+    readonly code?: string,
   ) {
     super(message);
   }
@@ -91,6 +94,8 @@ export const createPulseSource = (baseId: string, input: CreateSourceInput, sign
       new SourceCreateError(
         status >= 500 || status === 408 ? "uncertain" : "rejected",
         body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : "REQUEST_FAILED",
+        status,
+        body && typeof body === "object" && "code" in body && typeof body.code === "string" ? body.code : undefined,
       ),
   );
 

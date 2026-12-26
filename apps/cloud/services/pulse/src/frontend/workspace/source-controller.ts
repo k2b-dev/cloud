@@ -128,6 +128,7 @@ export const createSourceController = (deps: SourceControllerDeps) => {
     }
   };
 
+  /** Creates a source; a refusal or a lost answer comes back as `SourceCreateError`, for the dialog to show it. */
   const createSource = async (input: CreateSourceInput) => {
     if (disposed || !requireWritable()) return false;
     const baseId = deps.selectedBaseId();
@@ -159,8 +160,7 @@ export const createSourceController = (deps: SourceControllerDeps) => {
         await reconcile([deps.refreshBaseData], t().sourceCreateUncertain);
         throw new SourceCreateError("uncertain", t().sourceCreateUncertain);
       }
-      deps.notify(error instanceof Error ? error.message : t().sourceAddFailed, "bad");
-      return false;
+      throw error;
     } finally {
       deps.setLoading(false);
     }
