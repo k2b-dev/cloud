@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { closest, distance, filter, fuzzy, match, search, segments } from "./fuzzy";
+import { closest, distance, filter, fuzzy, fuzzySearch, match, segments } from "./fuzzy";
 
 // =====================================================================
 // match — basic correctness
@@ -640,7 +640,7 @@ describe("match — non-ASCII case folding", () => {
 // search — words over a name and a text
 // =====================================================================
 
-describe("fuzzy.search", () => {
+describe("fuzzySearch", () => {
   const tools = [
     { name: "Photo", text: "Crop, compass and export" },
     { name: "Color", text: "HEX, RGB and HSL" },
@@ -648,11 +648,12 @@ describe("fuzzy.search", () => {
     { name: "QR Code", text: "Links and WiFi access" },
     { name: "Übersetzung", text: "Wörter und Sätze" },
   ];
-  const find = (query: string) => search(query, tools, { name: (tool) => tool.name, text: (tool) => tool.text }).map((tool) => tool.name);
+  const find = (query: string) =>
+    fuzzySearch(query, tools, { name: (tool) => tool.name, text: (tool) => tool.text }).map((tool) => tool.name);
 
   it("returns every item in order for an empty query, as a new array", () => {
     expect(find("  ")).toEqual(tools.map((tool) => tool.name));
-    expect(search("", tools, { name: (tool) => tool.name, text: (tool) => tool.text })).not.toBe(tools);
+    expect(fuzzySearch("", tools, { name: (tool) => tool.name, text: (tool) => tool.text })).not.toBe(tools);
   });
 
   it("puts a word in the name before a word in the text only, and keeps the order within a group", () => {
@@ -690,16 +691,12 @@ describe("fuzzy.search", () => {
   it("prefers what fits as typed, and keeps a name that is one mistake away beside it", () => {
     expect(find("compass")).toEqual(["Photo"]);
     const near = [{ name: "Cooler" }, { name: "Color" }, { name: "Colon" }];
-    expect(search("color", near, { name: (item) => item.name, text: () => "" }).map((item) => item.name)).toEqual(["Color", "Colon"]);
+    expect(fuzzySearch("color", near, { name: (item) => item.name, text: () => "" }).map((item) => item.name)).toEqual(["Color", "Colon"]);
   });
 
   it("reads letters beyond ASCII and takes no pattern from the query", () => {
     expect(find("übersetzugn")).toEqual(["Übersetzung"]);
     expect(find("wörtr")).toEqual(["Übersetzung"]);
     expect(find(".*")).toEqual([]);
-  });
-
-  it("belongs to the namespace", () => {
-    expect(fuzzy.search).toBe(search);
   });
 });

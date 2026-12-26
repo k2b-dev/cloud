@@ -13,7 +13,7 @@
 // 2. Levenshtein edit distance (`distance`, `closest`) for typo-tolerant
 //    "did you mean?" lookups against a known list of canonical strings.
 //
-// 3. Word search (`search`) over things with a name and a text, such as a
+// 3. Word search (`fuzzySearch`) over things with a name and a text, such as a
 //    catalog: every typed word has to fit, a small typing mistake is allowed.
 //
 // All functions are case-insensitive by default; pass `caseSensitive: true`
@@ -534,7 +534,8 @@ export const closest = (
  * compared as wholes, so letters that are merely scattered over a text find
  * nothing.
  *
- * Case-insensitive. An empty query returns all items.
+ * Case-insensitive. An empty query returns all items. It stands outside the `fuzzy` object, so a page that uses
+ * only that does not load it.
  *
  * @example
  * const tools = [
@@ -542,11 +543,11 @@ export const closest = (
  *   { name: "Password", about: "Random or memorable" },
  * ];
  * const by = { name: (t) => t.name, text: (t) => t.about };
- * fuzzy.search("pass", tools, by);     // Password, Photo
- * fuzzy.search("pasword", tools, by);  // Password
- * fuzzy.search("asas", tools, by);     // []
+ * fuzzySearch("pass", tools, by);     // Password, Photo
+ * fuzzySearch("pasword", tools, by);  // Password
+ * fuzzySearch("asas", tools, by);     // []
  */
-export const search = <T>(
+export const fuzzySearch = <T>(
   query: string,
   items: readonly T[],
   by: {
@@ -596,5 +597,4 @@ export const fuzzy = {
   segments,
   distance,
   closest,
-  search,
 } as const;

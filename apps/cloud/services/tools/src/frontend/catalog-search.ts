@@ -1,6 +1,6 @@
-import { fuzzy } from "@k2b/stdlib";
+import { fuzzySearch } from "@k2b/stdlib";
 import type { LocalizedRegistry, LocalizedTool } from "./tools/registry";
 
 /** The tools a catalog search finds, those with the words in their name first. The tools website uses the same rule. */
 export const findTools = (search: string, registry: LocalizedRegistry): LocalizedTool[] =>
-  fuzzy.search(search, registry.tools, { name: (tool) => tool.name, text: registry.searchText });
+  fuzzySearch(search, registry.tools, { name: (tool) => tool.name, text: registry.searchText });

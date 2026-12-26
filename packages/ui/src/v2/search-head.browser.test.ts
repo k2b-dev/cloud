@@ -85,6 +85,7 @@ for (const width of [1440, 390])
       if (width === 1440) await page.keyboard.press("Escape");
       else {
         // a finger at the very end of the line reaches the button
+        await settled(page);
         const line = (await head.boundingBox())!;
         await page.touchscreen.tap(line.x + line.width - 3, line.y + 5);
       }
@@ -95,6 +96,7 @@ for (const width of [1440, 390])
 test("a press anywhere in the line outside a button puts the cursor into the field", async () => {
   await withSearch(1440, async (page) => {
     const head = page.locator('[data-k2-part="SearchHead"]');
+    await settled(page);
     const line = (await head.boundingBox())!;
     const blur = () => page.evaluate(() => (document.activeElement as HTMLElement).blur());
     for (const place of [head.locator("i").first(), head.getByText("busy"), head.getByText("Esc", { exact: true })]) {
