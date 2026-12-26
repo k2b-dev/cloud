@@ -210,28 +210,88 @@ for (const { view, step, width, changes } of views) {
   }, 60_000);
 }
 
-test("hidden in the middle of a glide, it stands at the end of it once it shows", async () => {
-  for (const [step, width, title] of [
-    ["year", 1126, "2028"],
-    ["month", 390, "April 2027"],
-  ] as const) {
-    await pages.open(scene({ step }), { width, height: 780 }, async (page) => {
-      await page.evaluate(async () => {
-        document.querySelector<HTMLElement>(".k2-tcal-arrow:last-of-type")!.click();
-        for (let frame = 0; frame < 3; frame++) await new Promise((done) => requestAnimationFrame(done));
-      });
-      await hide(page);
-      await page.waitForTimeout(100);
-      await show(page);
-      const first = await picture(page);
-      expect(first[0]).toBe(title);
-      expect(first.some((line) => line.startsWith(step === "year" ? "2028-01-01" : "2027-04-01"))).toBe(true);
-      await page.waitForTimeout(1600);
+/** Something that is still on its way when the page hides the calendar. */
+const movements = {
+  next: (page: Page) =>
+    page
+      .locator(".k2-tcal-arrow")
+      .last()
+      .evaluate((button: HTMLElement) => button.click()),
+  today: (page: Page) => page.locator(".k2-tcal-today").evaluate((button: HTMLElement) => button.click()),
+  wheel: (page: Page) => page.mouse.wheel(0, 260),
+  pinch: async (page: Page) => {
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, 12);
+    await page.keyboard.up("Control");
+  },
+};
+for (const { view, step, width, moves } of [
+  { view: "year", step: "year", width: 1126, moves: ["next", "today", "wheel", "pinch"] },
+  { view: "year on a phone", step: "year", width: 390, moves: ["next", "today", "wheel"] },
+  { view: "month on a phone", step: "month", width: 390, moves: ["next", "today", "wheel"] },
+  { view: "list", step: "list", width: 1126, moves: ["today", "wheel"] },
+] as const) {
+  test(`${view}: hidden in the middle of a movement it stands where that led, and tells of no other place`, async () => {
+    const from = (page: Page) => page.evaluate(() => window.calendarPage.calendar!.from());
+    const top = (page: Page) => page.evaluate(() => document.querySelector(".k2-tcal-list")?.scrollTop ?? 0);
+    /** Close to today, so that the button glides back instead of jumping. */
+    const begin = async (page: Page, move: keyof typeof movements) => {
+      const date = move !== "today" ? "2027-03-10" : step === "year" ? "2028-03-10" : "2027-04-14";
+      await page.evaluate(
+        (place) => {
+          // The place it was given last is none to go to, so another one comes first.
+          window.calendarPage.setPlace({ ...place, date: "2040-01-01" });
+          window.calendarPage.setPlace(place);
+        },
+        { step, date },
+      );
+      if (step === "list") {
+        await page
+          .locator(".k2-tcal-list")
+          .evaluate((list, to) => list.scrollTo({ top: to, behavior: "instant" }), move === "today" ? 700 : 0);
+      }
+      await page.waitForTimeout(600);
       await settled(page);
-      expect(await picture(page)).toEqual(first);
+      await page.evaluate(() => window.calendarPage.places.splice(0));
+    };
+    await pages.open(scene({ step, events: manyEvents(300) }), { width, height: 780 }, async (page) => {
+      await page.mouse.move(width / 2, 300);
+      for (const move of moves) {
+        await begin(page, move);
+        const start = [await from(page), await top(page)];
+        await movements[move](page);
+        await page.waitForTimeout(1500);
+        await settled(page);
+        const [end, right] = [[await from(page), await top(page)], await picture(page)];
+        for (const after of [0, 60, 200]) {
+          await begin(page, move);
+          await movements[move](page);
+          await page.waitForTimeout(after);
+          await hide(page);
+          await page.waitForTimeout(500);
+          const quiet = await page.evaluate(() => window.calendarPage.places.length);
+          await page.waitForTimeout(300);
+          expect(await page.evaluate(() => window.calendarPage.places.length)).toBe(quiet);
+          await show(page);
+          // settled: the first frame that shows is the subject
+          const first = await picture(page);
+          const which = { move, after };
+          // What was asked for counts. A wheel leads only as far as it came.
+          if (move === "next" || move === "today") expect({ ...which, first }).toEqual({ ...which, first: right });
+          await page.waitForTimeout(1500);
+          await settled(page);
+          expect({ ...which, later: await picture(page) }).toEqual({ ...which, later: first });
+          const stands = [await from(page), await top(page)];
+          const told = await page.evaluate(() => window.calendarPage.places.map(([place]) => place.from ?? place.date));
+          const inside = stands.every((at, axis) => at >= Math.min(start[axis]!, end[axis]!) && at <= Math.max(start[axis]!, end[axis]!));
+          expect({ ...which, inside, stands, start, end }).toEqual({ ...which, inside: true, stands, start, end });
+          const strange = told.filter((date) => date < "2027-01-01" || date > "2028-12-31");
+          expect({ ...which, strange }).toEqual({ ...which, strange: [] });
+        }
+      }
     });
-  }
-}, 30_000);
+  }, 90_000);
+}
 
 test("a hidden list draws a few days and asks for nothing, however much there is", async () => {
   const drawn = (page: Page) => page.locator("[data-list-day]").count();

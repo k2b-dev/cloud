@@ -53,7 +53,7 @@ const List = (props: ViewProps) => {
       }
     };
     createEffect(on([days, patience, calendar.loading, calendar.size, lastDay, calendar.appeared], more));
-    /** Someone asked for the first day while the list was hidden and could not scroll. */
+    /** On the way to the first day. A hidden list cannot scroll and drops its glide, so it goes there once it shows. */
     let toFirst = false;
     createEffect(
       on(
@@ -72,6 +72,7 @@ const List = (props: ViewProps) => {
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
         if (calendar.isHidden()) return;
+        if (scroller.scrollTop <= 0) toFirst = false;
         calendar.setListAway(scroller.scrollTop >= AWAY);
         calendar.rolled();
         calendar.placeWindow();
@@ -79,11 +80,18 @@ const List = (props: ViewProps) => {
       });
     };
     scroller.addEventListener("scroll", scrolled, { passive: true });
+    // Someone takes over in the middle of the glide.
+    const takeOver = () => {
+      toFirst = false;
+    };
+    const takes = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const type of takes) scroller.addEventListener(type, takeOver, { passive: true });
     const sectionOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-list-day="${keyOfDay(day)}"]`) ?? undefined;
     props.ready({
       show(how) {
-        toFirst = calendar.isHidden();
-        if (!toFirst) scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" });
+        const hidden = calendar.isHidden();
+        toFirst = hidden || scroller.scrollTop > 0;
+        if (!hidden) scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" });
       },
       spotAt(at, exact) {
         const under = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>("[data-list-day]");
@@ -98,6 +106,7 @@ const List = (props: ViewProps) => {
     onCleanup(() => {
       cancel?.();
       scroller.removeEventListener("scroll", scrolled);
+      for (const type of takes) scroller.removeEventListener(type, takeOver);
       calendar.setListEnd(undefined);
       calendar.setListAway(false);
     });
