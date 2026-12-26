@@ -474,7 +474,7 @@ Creating, moving, copying and changing the length of events, the menus and the c
 - **A short first page:** leave events of a full day out and say how many in `omitted`. Every step and the list mark such a day, also when you give only the number. The window behind "+n more" gets the rest from `loadDay`.
 - **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. When the promise resolves, it stays until your `events` show the change, also when other events arrive before that. If the promise is rejected, it goes back and the message of the error shows.
 - **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
-- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
+- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step. When the picture moves on, a focused day hands the focus to the chosen day there, so the next key counts for what shows.
 
 <Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad" />
 
