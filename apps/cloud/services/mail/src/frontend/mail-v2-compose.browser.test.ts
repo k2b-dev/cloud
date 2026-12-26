@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { missedByFinger, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { missedByFinger, offLook, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
@@ -1602,6 +1602,35 @@ describe("Mail on the v2", () => {
         await settled(page);
         expect(await ways.count()).toBe(3);
         expect(await missedByFinger(ways)).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
+
+  for (const [width, hasTouch] of [
+    [390, true],
+    [1440, false],
+  ] as const)
+    test(`the ways to answer have the quiet look of a segmented control in both views at ${width} px`, async () => {
+      const page = await mailV2Page(suite.browser, suite.server, { viewport: { width, height: 844 }, hasTouch });
+      errorsOf.set(page, pageErrors(page));
+      try {
+        await answerReplyApi(page);
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        for (const view of ["mail", "chat"]) {
+          await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
+          await waitForMailV2(page);
+          if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+          else await startReply(page);
+          const ways = page.locator(view === "chat" ? ".mail-chat-method > button" : ".mail-reply-modes [role=radio]");
+          await ways.nth(2).waitFor();
+          // the first of the chat view's buttons is always the chosen one: it opens the menu of the ways to answer
+          if (view === "chat") await ways.first().evaluate((button) => button.setAttribute("data-chosen", ""));
+          await page.mouse.move(2, 2);
+          await settled(page);
+          expect({ view, off: await offLook(ways) }).toEqual({ view, off: [] });
+        }
         expect(errorsOf.get(page)).toEqual([]);
       } finally {
         await page.close();

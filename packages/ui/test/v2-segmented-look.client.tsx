@@ -1,6 +1,7 @@
 import { createSignal, For, type JSX } from "solid-js";
 import { render } from "solid-js/web";
 import { Button as V1Button } from "../src/actions/Button";
+import { Dropdown } from "../src/actions/Dropdown";
 import { SegmentedControl as V1 } from "../src/actions/SegmentedControl";
 import { TextInput } from "../src/inputs/TextInput";
 import { Bar, Button, Canvas, Input, Tools, SegmentedControl as V2 } from "../src/v2";
@@ -100,6 +101,25 @@ render(
             value="week"
             onValueChange={() => {}}
           />
+        </Cell>
+        <Cell name="v1-menu">
+          <Dropdown.Root
+            phone="sheet"
+            label="View"
+            items={[
+              {
+                sectionLabel: "Sort",
+                layout: "row",
+                items: [
+                  { label: "Newest", choice: "radio", checked: true, action: () => {} },
+                  { label: "Oldest", choice: "radio", checked: false, action: () => {} },
+                ],
+              },
+              { label: "Rename", action: () => {} },
+            ]}
+          >
+            <Dropdown.Trigger>View</Dropdown.Trigger>
+          </Dropdown.Root>
         </Cell>
         <Cell name="v1-beside">
           <V1Button variant="secondary">Save</V1Button>

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { browserName, hoverInPlace, launchBrowser, launchHookMs, missedByFinger, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, launchHookMs, missedByFinger, offLook, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-segmented.client";
 import type {} from "../../test/v2-segmented-look.client";
@@ -484,6 +484,27 @@ for (const width of [1440, 390])
       }
       // the choice of views in a head is drawn as the same control, with pressed buttons
       expect(await missedByFinger(cell(page, "v2-tools").getByRole("button"))).toEqual([]);
+    });
+  });
+
+for (const [place, options] of [
+  ["390 px with touch", { viewport: { width: 390, height: 844 }, hasTouch: true }],
+  ["1440 px with a mouse", { viewport: { width: 1440, height: 900 } }],
+] as const)
+  test(`${place}: a row of choices in a menu, the choice of views in a head and every control have the one look`, async () => {
+    await lookPage(options, async (page) => {
+      const names = libraries.flatMap((library) => ["words", "compact", "long", "cut", "cut-compact"].map((name) => `${library}-${name}`));
+      for (const name of [...names, "v2-icons", "v2-accent"]) expect(await offLook(cell(page, name).getByRole("radio")), name).toEqual([]);
+      expect(await offLook(cell(page, "v2-tools").getByRole("button"))).toEqual([]);
+      await cell(page, "v1-menu").getByRole("button").click();
+      const choices = page.getByRole("menuitemradio").filter({ visible: true });
+      await choices.nth(1).waitFor();
+      // a phone opens the menu as a sheet
+      const sheet = page.locator(".k2b-gesture-menu__sheet-menu").filter({ visible: true });
+      expect(await sheet.count()).toBe("hasTouch" in options ? 1 : 0);
+      await page.mouse.move(options.viewport.width - 2, 2);
+      await settled(page);
+      expect(await offLook(choices)).toEqual([]);
     });
   });
 

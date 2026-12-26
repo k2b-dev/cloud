@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchHookMs, missedByFinger } from "../../../../../../../../packages/ui/test/browser";
+import { launchHookMs, missedByFinger, offLook } from "../../../../../../../../packages/ui/test/browser";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl } from "../_harness/lane-b.browser-page";
 
 // A table's view as tiles (mockup cloud-dev/grids-v2-neu v19, part 2, "Werkstatt › Ersatzteile") in a real browser:
@@ -81,6 +81,20 @@ describe("the tiles view", () => {
         expect(await kinds.count()).toBe(3);
         expect(await missedByFinger(kinds)).toEqual([]);
         await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+  for (const [width, touch] of [
+    [1024, true],
+    [1440, false],
+  ] as const)
+    test(`the kinds have the quiet look of a segmented control at ${width} px with ${touch ? "touch" : "a mouse"}`, async () => {
+      const { context, tab, errors } = await open({ ...wide, width, touch }, "/app/grids/werkstatt/ersatzteile/tiles");
+      try {
+        expect(await offLook(tab.getByRole("navigation", { name: "Art der Ansicht" }).locator(".gw-kind"))).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();

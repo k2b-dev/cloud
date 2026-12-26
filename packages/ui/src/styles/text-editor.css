@@ -219,7 +219,9 @@
   .k2b-ui .k2b-dialog.k2b-bottom-sheet-frame:has(.k2b-ste-header-choice), .k2b-ui .k2b-bottom-sheet-viewport:has(.k2b-ste-header-choice) { max-height: min(62dvh, var(--k2b-dialog-available-height)); }
   .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__section { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) :is(.k2b-dropdown__label, .k2b-dropdown__row, [data-danger="true"], .k2b-ste-header-choice) { grid-column: 1 / -1; }
-  .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__item { min-height: 44px; padding: 0 12px; gap: 8px; border-radius: 10px; font-size: 14px; background: var(--k2b-surface-muted); }
+  .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__item { min-height: 44px; padding: 0 12px; gap: 8px; font-size: 14px; }
+  /* a button of its own for each entry, but not for the choices of the alignment: they lie on their track (index.css) */
+  .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__section > .k2b-dropdown__item { border-radius: 10px; background: var(--k2b-surface-muted); }
   .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__label { padding: 6px 4px 2px; }
   .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-kbd { display: none; }
   .k2b-ui .k2b-ste-table-sheet-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 0 4px 8px; font-size: 14.5px; font-weight: 600; }
@@ -236,7 +238,7 @@
 .k2b-ui .k2b-ste-table-menu .k2b-ste-align-choice { width: 36px; min-width: 36px; padding: 0; }
 .k2b-ui :is(.k2b-ste-table-menu, .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice)) .k2b-dropdown__label { text-transform: none; letter-spacing: normal; }
 @media (max-width: 63.999rem) {
-  .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__section:has(> .k2b-dropdown__row > .k2b-ste-align-choice) { min-height: 44px; border-radius: var(--k2b-radius-control); background: var(--k2b-surface-muted); }
+  .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-dropdown__section:has(> .k2b-dropdown__row > .k2b-ste-align-choice) { min-height: 44px; padding: 4px 4px 4px 12px; border-radius: var(--k2b-radius-control); background: var(--k2b-surface-muted); }
   .k2b-ui .k2b-gesture-menu__sheet-menu:has(.k2b-ste-header-choice) .k2b-ste-align-choice { width: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 }
 

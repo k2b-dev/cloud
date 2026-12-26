@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, missedByFinger, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, offLook, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail, fixtureHistory } from "./CodeArea.fixture-data";
@@ -437,6 +437,19 @@ test("a finger gets 44 × 44 px on every value of the policy", async () => {
     expect({ ...viewport, missed: await missedByFinger(values) }).toEqual({ ...viewport, missed: [] });
   }
 });
+
+test("the values of the policy have the quiet look of a segmented control, with a mouse and with a finger", async () => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await goto("sec=policy", viewport, "de", viewport.width === 390);
+    await settled(page);
+    const choices = await main().locator(".cpo-choice").filter({ visible: true }).all();
+    expect(choices.length).toBeGreaterThan(0);
+    for (const choice of choices) expect({ ...viewport, off: await offLook(choice.locator("label")) }).toEqual({ ...viewport, off: [] });
+  }
+}, 30_000);
 
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchBrowser, missedByFinger, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, offLook, pageErrors, settled } from "../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 
 // The landing page from the real server: Fibel's header, search and footer around the ported mockup v7, every
@@ -259,6 +259,19 @@ describe("landing page", () => {
       const { page, errors, close } = await open("/en", { width, touch: true });
       try {
         expect(await missedByFinger(page.locator(".cloud-home :is(.legend,.switch) button").filter({ visible: true }))).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 30_000);
+
+  for (const width of [390, 1440])
+    test(`every switch has the quiet look of a segmented control at ${width} px`, async () => {
+      const { page, errors, close } = await open("/en", { width, touch: width === 390, theme: "light" });
+      try {
+        const switches = page.locator(".cloud-home :is(.legend,.switch)").filter({ visible: true });
+        expect(await switches.count()).toBeGreaterThan(0);
+        for (const one of await switches.all()) expect(await offLook(one.getByRole("button"))).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await close();

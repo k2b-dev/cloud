@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Locator, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { launchBrowser, launchHookMs, offLook, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-icon-input.client";
 
@@ -90,6 +90,7 @@ test(
       expect(await focused(search)).toBe(true);
       expect(await search.getAttribute("name")).toBeNull();
       expect(await page.getByRole("radio", { checked: true }).textContent()).toBe("Empfohlen");
+      expect(await offLook(page.getByRole("radio"))).toEqual([]);
       expect(await page.getByRole("gridcell", { selected: true }).textContent()).toBe("Buch");
       const before = await panel.boundingBox();
       expect(before!.width).toBeGreaterThan((await notebook.boundingBox())!.width);
