@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Filegate } from "@k2b/filegate";
 import { testInfra } from "../../../../../scripts/fixtures/test-infra";
+import { createMemoryVolume, holdMemoryVolume } from "./memory-volume";
 import { localFilegateToken } from "./private-database";
 
 export async function activityFilegateCommand(args: string[], signal: AbortSignal, allowMissing = false) {
@@ -29,20 +30,20 @@ export async function activityFilegate(): Promise<{ url: string; token: string; 
   const token = randomUUID();
   let ownsVolume = false;
   let ownsContainer = false;
-  let ownsInitializer = false;
+  let ownsHolder = false;
   const startup = AbortSignal.timeout(20_000);
   const docker = (...args: string[]) => activityFilegateCommand(args, startup);
   async function stop() {
     // Startup plus cleanup must fit inside the existing 30-second setup hook.
     const cleanup = AbortSignal.timeout(5_000);
     try {
-      if (ownsInitializer) {
-        await activityFilegateCommand(["rm", "--force", `${name}-init`], cleanup, true);
-        ownsInitializer = false;
-      }
       if (ownsContainer) {
         await activityFilegateCommand(["rm", "--force", name], cleanup, true);
         ownsContainer = false;
+      }
+      if (ownsHolder) {
+        await activityFilegateCommand(["rm", "--force", `${name}-holder`], cleanup, true);
+        ownsHolder = false;
       }
     } finally {
       try {
@@ -79,24 +80,18 @@ roots:
 `,
     );
     ownsVolume = true;
-    await docker("volume", "create", volume);
-    ownsInitializer = true;
+    await docker(...createMemoryVolume(volume));
+    // Docker can create the named container before reporting a startup failure.
+    ownsHolder = true;
+    await docker(...holdMemoryVolume(`${name}-holder`, volume));
     await docker(
-      "run",
-      "--rm",
-      "--name",
-      `${name}-init`,
-      "--network",
-      "none",
-      "-v",
-      `${volume}:/data`,
-      "debian:13-slim",
+      "exec",
+      `${name}-holder`,
       "sh",
       "-eu",
       "-c",
       "mkdir -p /data/cloud /data/freeipa /data/state; chmod 700 /data/cloud; chmod 755 /data/freeipa",
     );
-    ownsInitializer = false;
     // Docker can create the named container before reporting a startup failure.
     ownsContainer = true;
     await docker(

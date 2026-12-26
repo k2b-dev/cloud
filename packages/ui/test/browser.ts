@@ -1197,6 +1197,8 @@ export const pageErrors = (page: Page): string[] => {
   // a memo outside an owner fails the test that made it, unless its file is on the list (`ownerless-known.ts`)
   page.on("console", (message) => {
     if (message.text().startsWith(ownerlessMarker) && !ownerlessRatchet.known()) errors.push(ownerlessError);
+    // a table that replaces the input a person is typing in loses text, so it fails the test (`cell-input-watch.ts`)
+    if (message.text().includes("rendered again while a person was typing in it")) errors.push(message.text());
   });
   page.on("pageerror", (error) => {
     // The split leaves the scheme in the name and drops one slash of the URL; joined again, it is WebKit's text.

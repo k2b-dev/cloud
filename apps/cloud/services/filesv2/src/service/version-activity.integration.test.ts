@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, expect } from "bun:test";
 import { type ProcessSync, sql, startProcessSync } from "@k2b/cloud";
 import { type RequestActor, resolveDisplayNames } from "@k2b/cloud/server";
 import { accountIdentities, secrets } from "@k2b/cloud/services";
@@ -10,6 +10,7 @@ import { migratePosix } from "../../../core/src/migrate/core/posix";
 import { activityFilegate } from "../../test/activity-filegate";
 import { testActor, testCall } from "../../test/files-call";
 import { assertPrivateDatabase } from "../../test/private-database";
+import { createTestBodies } from "../../test/test-bodies";
 import type { Configuration } from "../contracts";
 import { bindings } from "../data/bases";
 import { migrate } from "../migrate";
@@ -39,6 +40,8 @@ type ActivityRow = {
 };
 
 suite("version activity with real Filegate", () => {
+  const bodies = createTestBodies();
+  const { test } = bodies;
   const prefix = `filesv2-version-activity-${Bun.randomUUIDv7()}`;
   const home = `${prefix}/users/alice`;
   let ownsPrefix = false;
@@ -273,9 +276,11 @@ suite("version activity with real Filegate", () => {
     service = makeService();
   }, 30_000);
   beforeEach(async () => {
+    await bodies.ended();
     await sql`TRUNCATE filesv2.activity,audit.events`.simple();
   });
   afterAll(async () => {
+    await bodies.ended();
     try {
       if (ownsPrefix) {
         try {

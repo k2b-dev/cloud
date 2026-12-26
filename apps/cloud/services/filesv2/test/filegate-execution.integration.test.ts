@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Filegate, FilegateError, type RootClient } from "@k2b/filegate";
 import { suiteFor } from "../../../../../scripts/fixtures/test-infra";
+import { createMemoryVolume, holdMemoryVolume } from "./memory-volume";
 
 // Disposable Linux roots in a private container: never attach existing application volumes.
 const dockerAvailable = (await Bun.$`docker info`.quiet().nothrow()).exitCode === 0;
@@ -90,8 +91,9 @@ roots:
       enabled: true
 `,
       );
-      await docker("volume", "create", volume);
+      await docker(...createMemoryVolume(volume));
       ownsVolume = true;
+      await docker(...holdMemoryVolume(`${name}-holder`, volume));
       await external("mkdir -p /data/cloud /data/freeipa /data/state; chmod 700 /data/cloud; chmod 755 /data/freeipa");
       await docker(
         "run",
@@ -151,6 +153,7 @@ roots:
     afterAll(async () => {
       await docker("rm", "-f", `${name}-writer`).catch(() => {});
       await docker("rm", "-f", name).catch(() => {});
+      await docker("rm", "-f", `${name}-holder`).catch(() => {});
       if (ownsVolume) await docker("volume", "rm", volume);
       if (directory) await rm(directory, { recursive: true, force: true });
     }, 60_000);
