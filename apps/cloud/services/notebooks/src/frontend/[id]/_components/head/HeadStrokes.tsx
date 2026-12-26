@@ -169,7 +169,8 @@ export function HeadStrokes(props: Props) {
                     data-nb-stroke-to={heading.id}
                     aria-current={props.current === heading.id ? "location" : undefined}
                     data-marked={marked() === heading.id ? "" : undefined}
-                    onPointerEnter={() => setMarked(heading.id)}
+                    // Not on entering: a list that opens under a resting mouse would take the mark from the keyboard.
+                    onPointerMove={() => setMarked(heading.id)}
                     onFocus={() => setMarked(heading.id)}
                     onClick={() => pick(heading.id)}
                   >

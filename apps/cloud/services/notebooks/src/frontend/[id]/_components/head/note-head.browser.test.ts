@@ -716,6 +716,31 @@ test("out of view the contents become lines at the edge; a line and its entry ma
   }
 }, 60_000);
 
+test("the entry the keyboard chose stays marked while the mouse rests on the list", async () => {
+  const { tab, close } = await open(1440, plan);
+  try {
+    const strokes = tab.locator(".nb-strokes");
+    await tab.locator(".notebook-document-surface .k2b-scroll-area").evaluate((port) => port.scrollTo(0, 900));
+    await strokes.waitFor();
+    await strokes.hover();
+    await strokes.locator('button[data-nb-stroke-to="rule-7"]').click();
+    await strokes.locator('[data-stroke="rule-7"][data-current]').waitFor();
+    await strokes.locator("ul").waitFor({ state: "detached" });
+    // both keys come before the browser notices that the list stands under the mouse now
+    await strokes.locator(".nb-strokes-lines").evaluate((button) => {
+      (button as HTMLElement).focus();
+      for (const key of ["ArrowDown", "ArrowUp"])
+        document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+    });
+    await settled(tab);
+    await tab.waitForTimeout(200);
+    expect(await tab.evaluate(() => (document.activeElement as HTMLElement).dataset.nbStrokeTo)).toBe("rule-6");
+    expect(await strokes.locator("[data-stroke][data-marked]").getAttribute("data-stroke")).toBe("rule-6");
+  } finally {
+    await close();
+  }
+}, 60_000);
+
 test("contents in the text count as the contents: the lines at the edge come once they are out of view", async () => {
   const own = text.replace("## Tasks", ":::toc\n:::\n\n## Tasks");
   for (const page of [
