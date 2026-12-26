@@ -30,10 +30,12 @@ const budgets = [
   // (2,454,341 B before it, +309 B in the shared fields); one more KiB, 902 B headroom.
   // Measured 2026-12-24 on the test VM after menus, toasts and windows stand among the open layers of v2 (#6703):
   // 2,457,104 B (2,455,144 B before it, +1,960 B in the shared surfaces); three more KiB, 1,520 B headroom.
+  // Measured 2026-12-26 on the test VM after `List` marks the results of a search field (#6905): 2,460,749 B (2,458,620 B
+  // before it with 4 B headroom left, +2,129 B in the shared rows); three more KiB, 947 B headroom.
   // Measured 2026-12-26 on the test VM after the error pages stopped importing `@k2b/ui/v2` in the browser (#6941):
-  // 2,458,963 B (2,458,620 B before it, +343 B: the bundler joins two shared chunks that only that page kept apart; no
-  // module came in); one more KiB, 685 B headroom.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2402 },
+  // 2,461,092 B (2,460,749 B before it, +343 B: the bundler joins two shared chunks that only that page kept apart; no module came
+  // in); the limit stays, 604 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2404 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.

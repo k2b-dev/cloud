@@ -1,10 +1,10 @@
-/* MOCKUP PORT: the global search, ported from the approved mockup cloud-dev/v2-global-search v9 (head `.q`, filters
+/* MOCKUP PORT: the global search, ported from the approved mockup cloud-dev/v2-global-search v9 (filters
    `.fl`, list `.list .gh .row`, seam, preview `.pv .pvh .pvb .fab`, footer `.ft`); styles/search-dialog.port.css.
    One change from the mockup: the footer has no "n Apps haben geantwortet". @k2b/ui gives the frame and behaviour
-   (SearchDialog, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
+   (SearchDialog, SearchHead, Seam with useGrip, Button, Menu); the search itself is `createResourceSearch`. */
 import { dates } from "@k2b/stdlib";
 import { formatShortcut, toast } from "@k2b/ui";
-import { Button, Menu, menuKeys, Seam, usePhone } from "@k2b/ui/v2";
+import { Button, Menu, menuKeys, Seam, SearchHead, usePhone } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { isOwnAppPath } from "../_internal/app-path";
@@ -202,6 +202,20 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
   const groupCount = (section: Section) =>
     !section.appId ? "" : s.run().more[section.appId] ? `${s.shownCount(section.appId)}+` : section.rows.length || "";
   const listboxIds = () => sections().map((section) => `${s.id}-lb-${section.key}`);
+  /** What the field drives: the tags while one is typed, else the results. */
+  const results = createMemo(() =>
+    s.choosingTag()
+      ? {
+          controls: `${s.id}-options`,
+          expanded: s.suggestions().length > 0,
+          active: s.suggestions().length ? `${s.id}-tag-${s.tagIndex()}` : undefined,
+        }
+      : {
+          controls: listboxIds().join(" ") || undefined,
+          expanded: s.showList(),
+          active: s.showList() && s.activeIndex() >= 0 ? `${s.id}-result-${s.activeIndex()}` : undefined,
+        },
+  );
   const failureOf = (appId: string) => s.failedApps().find((failure) => failure.appId === appId);
 
   // the frame focuses the input and selects its text; the caret goes to the end of a query that comes along instead
@@ -509,70 +523,10 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
       // native listeners: the frame takes Escape at its own element, before a delegated handler would see it
       on:keydown={onRootKey}
     >
-      <div class="gs-q">
-        <i class="ti ti-search gs-q-icon" aria-hidden="true" />
-        <Show when={s.scope()}>
-          {(scope) => (
-            <span class="gs-scope" title={tt().scopeHint}>
-              <span class="gs-in">{tt().scopeIn}</span>
-              <Show when={scope().icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
-              <span class="gs-scope-label">{s.scopeLabel() ?? scope().label}</span>
-              <button
-                type="button"
-                aria-label={t().removeScope({ app: s.scopeLabel() ?? scope().label })}
-                onClick={() => {
-                  s.setScope(undefined);
-                  s.setTags([]);
-                  s.focusInput();
-                }}
-              >
-                <i class="ti ti-x" aria-hidden="true" />
-              </button>
-            </span>
-          )}
-        </Show>
-        <For each={s.tags()}>
-          {(tag) => (
-            <span class="gs-scope" classList={{ "is-unknown": s.unknownTags().includes(tag) }}>
-              <span class="gs-scope-label">#{tag}</span>
-              <button
-                type="button"
-                aria-label={t().removeTag({ tag })}
-                onClick={() => {
-                  s.setTags((previous) => previous.filter((value) => value !== tag));
-                  s.focusInput();
-                }}
-              >
-                <i class="ti ti-x" aria-hidden="true" />
-              </button>
-            </span>
-          )}
-        </For>
-        <input
-          ref={(element) => (s.refs.input = element)}
-          id={`${s.id}-input`}
-          class="gs-input"
-          type="text"
-          role="combobox"
-          aria-autocomplete="list"
-          aria-label={tt().query}
-          aria-controls={s.choosingTag() ? `${s.id}-options` : listboxIds().join(" ") || undefined}
-          aria-expanded={s.choosingTag() ? s.suggestions().length > 0 : s.showList()}
-          aria-activedescendant={
-            s.choosingTag()
-              ? s.suggestions().length
-                ? `${s.id}-tag-${s.tagIndex()}`
-                : undefined
-              : s.showList() && s.activeIndex() >= 0
-                ? `${s.id}-result-${s.activeIndex()}`
-                : undefined
-          }
-          value={s.input()}
-          onInput={s.onInput}
-          onClick={s.updateCaret}
-          onSelect={s.updateCaret}
-          onKeyUp={s.updateCaret}
-          on:keydown={s.handleKeyDown}
+      <div class="gs-head">
+        <SearchHead
+          ref={(field) => (s.refs.input = field)}
+          label={tt().query}
           placeholder={
             s.commandMode()
               ? t().commandPlaceholder
@@ -582,21 +536,63 @@ export default function GlobalSearchPort(props: GlobalSearchPortProps) {
                   ? tt().scopedPlaceholder({ scope: s.scopeLabel() ?? s.scope()!.label })
                   : tt().placeholder
           }
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck={false}
+          value={s.input()}
+          onInput={(_, event) => s.onInput(event)}
+          onCaret={s.updateCaret}
+          onKeyDown={s.handleKeyDown}
           maxLength={MAX_QUERY_LENGTH}
+          results={results()}
+          onCancel={props.onClose}
+          start={
+            <>
+              <Show when={s.scope()}>
+                {(scope) => (
+                  <span class="gs-scope" title={tt().scopeHint}>
+                    <span class="gs-in">{tt().scopeIn}</span>
+                    <Show when={scope().icon}>{(icon) => <i class={icon()} aria-hidden="true" />}</Show>
+                    <span class="gs-scope-label">{s.scopeLabel() ?? scope().label}</span>
+                    <button
+                      type="button"
+                      aria-label={t().removeScope({ app: s.scopeLabel() ?? scope().label })}
+                      onClick={() => {
+                        s.setScope(undefined);
+                        s.setTags([]);
+                        s.focusInput();
+                      }}
+                    >
+                      <i class="ti ti-x" aria-hidden="true" />
+                    </button>
+                  </span>
+                )}
+              </Show>
+              <For each={s.tags()}>
+                {(tag) => (
+                  <span class="gs-scope" classList={{ "is-unknown": s.unknownTags().includes(tag) }}>
+                    <span class="gs-scope-label">#{tag}</span>
+                    <button
+                      type="button"
+                      aria-label={t().removeTag({ tag })}
+                      onClick={() => {
+                        s.setTags((previous) => previous.filter((value) => value !== tag));
+                        s.focusInput();
+                      }}
+                    >
+                      <i class="ti ti-x" aria-hidden="true" />
+                    </button>
+                  </span>
+                )}
+              </For>
+            </>
+          }
+          end={
+            <span
+              class="gs-spin"
+              classList={{ "is-on": Boolean(spinning()) }}
+              role="status"
+              aria-label={spinning() ? t().loading : undefined}
+            />
+          }
         />
-        <span
-          class="gs-spin"
-          classList={{ "is-on": Boolean(spinning()) }}
-          role="status"
-          aria-label={spinning() ? t().loading : undefined}
-        />
-        <kbd class="gs-esc">Esc</kbd>
-        <button type="button" class="gs-cancel" onClick={props.onClose}>
-          {tt().cancel}
-        </button>
       </div>
 
       <div class="gs-fl" role="group" aria-label={tt().filters}>

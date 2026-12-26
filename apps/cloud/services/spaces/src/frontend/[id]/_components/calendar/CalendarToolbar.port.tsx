@@ -9,7 +9,7 @@ import type { CalendarColorBy, CalendarFilter } from "./filter";
 import { PhoneNav } from "./PhoneAgenda.port";
 import { calendarFilterOf, calendarStateOf, type SpaceCalendarState, spaceCalendarQuery } from "./query";
 import { CALENDAR_DAY_HOURS } from "./range";
-import type { CalendarProps, CalendarView } from "./types";
+import type { CalendarProps, DrawnCalendarView } from "./types";
 
 const COLORS = ["tag", "status", "priority", "person"] as const;
 const VIEWS = ["day", "week", "month", "year"] as const;
@@ -17,7 +17,7 @@ const VIEWS = ["day", "week", "month", "year"] as const;
 /** The approved v7 calendar toolbar. The Calendar owns dates; these controls use its existing route operations. */
 export default function CalendarToolbar(props: {
   compact: boolean;
-  view: CalendarView;
+  view: DrawnCalendarView;
   date: Date;
   filter: CalendarFilter;
   columns: SpaceColumn[];
@@ -38,9 +38,9 @@ export default function CalendarToolbar(props: {
   const query = createMemo(() => spaceCalendarQuery(locale(), { columns: props.columns, tags: props.tags }));
   const base = (): SpaceCalendarState => ({ ...query().reset(), view: "calendar" });
   const colorLabel = (color: CalendarColorBy) => ({ tag: t.tags, status: t.status, priority: t.priority, person: t.person })[color];
-  const viewLabel = (view: CalendarView) =>
+  const viewLabel = (view: DrawnCalendarView) =>
     ({ day: t.calendarDayView, week: t.calendarWeekView, month: t.calendarMonthView, year: t.calendarYearView })[view];
-  const viewIcon = (view: CalendarView) => (view === "day" ? "calendar-event" : view === "week" ? "calendar-week" : "calendar-month");
+  const viewIcon = (view: DrawnCalendarView) => (view === "day" ? "calendar-event" : view === "week" ? "calendar-week" : "calendar-month");
   const phoneView = () => (props.view === "week" || props.view === "month" ? props.view : null);
   return (
     <div class="sp-cal-toolbar" data-port>
