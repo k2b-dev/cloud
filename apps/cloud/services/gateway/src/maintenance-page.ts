@@ -11,7 +11,7 @@
  */
 
 import { MAINTENANCE_POLL_STEPS } from "@k2b/cloud/contracts/maintenance";
-import { LAUF_CSS, LAUF_SCRIPT, maintenanceGameMessages } from "@k2b/cloud/maintenance-game";
+import { LAUF_CSS, LAUF_SCRIPT, maintenanceGameMessages } from "@k2b/cloud/maintenance-game-old";
 
 export type MaintenancePageImage = { src: string /* data: URI */ };
 export type MaintenancePageModel = {

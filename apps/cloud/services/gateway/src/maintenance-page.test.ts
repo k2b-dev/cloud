@@ -1,6 +1,6 @@
 import { afterEach, expect, setSystemTime, test } from "bun:test";
 import { MAINTENANCE_POLL_STEPS, maintenancePollDelay } from "@k2b/cloud/contracts/maintenance";
-import { LAUF_CSS, LAUF_SCRIPT } from "@k2b/cloud/maintenance-game";
+import { LAUF_CSS, LAUF_SCRIPT } from "@k2b/cloud/maintenance-game-old";
 import { type MaintenancePageModel, renderMaintenancePage } from "./maintenance-page";
 
 const NOW = Date.parse("2026-11-16T13:58:00+01:00");

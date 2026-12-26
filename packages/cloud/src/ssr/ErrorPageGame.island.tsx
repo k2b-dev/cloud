@@ -1,72 +1,48 @@
-import { ErrorScreen } from "@k2b/ui/v2";
 import { onCleanup, onMount } from "solid-js";
-import type { MaintenanceGameController, MaintenanceGameTexts } from "../maintenance-game";
-import { loadMaintenanceGame } from "./maintenance-game-loader";
+import { importOnDemand } from "../browser/reload";
+import type { MaintenanceGameTexts } from "../maintenance-game";
+import { offerMaintenanceGame } from "../maintenance-game/offer";
 
-/** Space belongs to the page only when nothing that takes keys has the focus: no field, button, link or editor. */
-const pageHasTheKeys = (target: EventTarget | null): boolean => {
-  if (!(target instanceof Element)) return true;
-  if (target === document.body || target === document.documentElement) return true;
-  if (target.closest("input, textarea, select, button, a[href], [contenteditable=''], [contenteditable='true'], [role='textbox'], dialog"))
-    return false;
-  return target.closest('[data-k2-part="ErrorScreen"]') !== null;
+/** How far an element stands below the upper edge of `host`, without the way a transform moves it. */
+const below = (element: HTMLElement, host: Element): number => {
+  let top = 0;
+  for (let at: Element | null = element; at instanceof HTMLElement && at !== host; at = at.offsetParent) top += at.offsetTop;
+  return top;
 };
 
 /**
- * The waiting game's invitation at the foot of an error page: a symbol and quiet words, nothing drawn until the person
- * asks. The button starts it, and so does Space while the focus is on the page itself (as a browser's offline game
- * does), never while typing in a field such as the shell's search. The game then plays on the error screen's stage:
- * the words move to the top and stay reachable, the road runs below the ways out, and a round starts. There is one
- * game per page; it handles motion and keys itself from then on.
+ * Brings the invitation at the foot of an error page to life (its markup comes from the server, see `PageError`). The
+ * game's code loads when somebody starts it, and plays over the error screen; on a page outside the shell, whose words
+ * stand in a narrow column, over the whole main area.
  */
-export default function ErrorPageGame(props: {
-  t: MaintenanceGameTexts;
-  keys: string;
-  touch: string;
-  /** The Empfang's narrow form (cloud-dev/core-besucherseiten-v2, 34): a play sign, and the key drawn as a key cap. */
-  compact?: { key: string };
-}) {
-  let game: MaintenanceGameController | undefined;
-  let loading = false;
-  const start = async () => {
-    if (game) return game.start();
-    if (loading) return;
-    loading = true;
-    const host = document.querySelector<HTMLElement>('[data-k2-part="ErrorScreen"]');
-    const factory = host ? await loadMaintenanceGame() : undefined;
-    loading = false;
-    if (!factory || !host || game) return;
-    game = factory({
+export default function ErrorPageGame(props: { t: MaintenanceGameTexts }) {
+  onMount(() => {
+    const invitation = document.querySelector<HTMLElement>(".lauf-einladung");
+    const screen = invitation?.closest<HTMLElement>('[data-k2-part="ErrorScreen"]');
+    const title = screen?.querySelector("h1");
+    if (!invitation || !screen || !title) return;
+    const host = (screen.hasAttribute("data-compact") && screen.closest("main")) || screen;
+    // A round moves the title up to the edge, so the page's styles need to know where it stands.
+    const place = new ResizeObserver(() => screen.style.setProperty("--lauf-title", `${below(title, host)}px`));
+    place.observe(host);
+    const offer = offerMaintenanceGame({
+      invitation,
       host,
-      anchor: () => host.querySelector("[data-k2-stage-anchor]"),
+      anchor: () => title,
       t: props.t,
       dark: () => document.documentElement.classList.contains("dark"),
-      // These pages never end a maintenance, so a round never waits for one.
+      load: async () => {
+        const game = await importOnDemand(() => import("../maintenance-game/game"));
+        if (!game) throw new Error("The mini game could not be loaded.");
+        return game.startMaintenanceGame;
+      },
+      // These pages never end an update, so a round never waits for one.
       onFinish: () => {},
     });
-    host.setAttribute("data-k2-stage", "");
-    game.open();
-    game.start();
-  };
-  onMount(() => {
-    const onKey = (event: KeyboardEvent) => {
-      // once the game is open, it takes Space itself
-      if (game || loading || event.key !== " " || event.isComposing || event.repeat || event.defaultPrevented) return;
-      if (event.altKey || event.ctrlKey || event.metaKey || !pageHasTheKeys(event.target)) return;
-      event.preventDefault();
-      void start();
-    };
-    document.addEventListener("keydown", onKey);
-    onCleanup(() => document.removeEventListener("keydown", onKey));
+    onCleanup(() => {
+      place.disconnect();
+      offer.stop();
+    });
   });
-  return (
-    <ErrorScreen.Invite
-      icon={props.compact ? "player-play" : "robot"}
-      label={props.t.start}
-      keys={props.keys}
-      keyCap={props.compact?.key}
-      touch={props.touch}
-      onClick={() => void start()}
-    />
-  );
+  return null;
 }
