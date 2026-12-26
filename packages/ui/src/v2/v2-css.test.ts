@@ -33,8 +33,9 @@ test("every hover style asks for a pointer that hovers, so a tap leaves none beh
   const styles = (file: string) => postcss.parse(readFileSync(resolve(import.meta.dir, "../styles", file), "utf8"));
   const sheets = {
     "v2.css": root,
-    // the other sheets a v2 page shows: its charts, and the shared navigation in Cloud's phone menu
+    // the other sheets a v2 page shows: its charts, its time calendar, and the shared navigation in Cloud's phone menu
     "chart.css": styles("chart.css"),
+    "time-calendar.css": styles("../v2/time-calendar/time-calendar.css"),
     "index.css (navigation)": styles("index.css"),
   };
   const open: string[] = [];

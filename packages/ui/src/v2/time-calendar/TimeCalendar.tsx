@@ -1,0 +1,183 @@
+import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
+import { createChanges } from "./changes";
+import { watchClicks } from "./clicks";
+import { browserClock, type Clock } from "./clock";
+import { EASE_CSS, GLIDE, isStill } from "./glide";
+import { Head } from "./head";
+import { watchKeys } from "./keys";
+import { asPhone, drawsBoth } from "./phone-first";
+import type { SliderHandle } from "./slider";
+import { SmallWindows } from "./small-windows";
+import type { ScaleStep } from "./steps";
+import type { TimeCalendarProps } from "./types";
+import type { ViewEntry, ViewHandle } from "./view";
+import { views } from "./views";
+import { createWheel, type WheelStep } from "./wheel";
+import { createZoom, placeOfWeeks } from "./zoom";
+
+/** Safari reports two fingers on a trackpad with events of its own. */
+type PinchEvent = UIEvent & { readonly scale: number; readonly clientX: number; readonly clientY: number };
+
+/** A calendar from one day to a year, in one picture that stretches, rolls and swipes. */
+export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {...props} views={views} />;
+
+/** The frame around the views: it draws the head, holds one view at a time and hands the wheel to it. */
+export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
+  const clock = props.clock ?? browserClock;
+  const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
+  const save = createChanges(calendar);
+  let root!: HTMLElement;
+  let head!: HTMLElement;
+  let area!: HTMLDivElement;
+  let slider: SliderHandle | undefined;
+
+  onMount(() => {
+    const touch = matchMedia("(pointer: coarse)");
+    const measure = () => {
+      const [width, height] = [root.clientWidth, root.clientHeight];
+      // A hidden page has no size. What stood there stays, and the next one that shows is measured.
+      if (width && height) {
+        measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
+      }
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(root);
+    watch.observe(head);
+    touch.addEventListener("change", measure);
+
+    const zoom = createZoom(clock, {
+      picture: () =>
+        calendar.phone() || calendar.view() === "list"
+          ? undefined
+          : { view: calendar.view(), id: calendar.picture(), stretch: calendar.handle()?.stretch },
+      step: () => (calendar.step() === "list" ? undefined : (calendar.step() as ScaleStep)),
+      offered: calendar.offered,
+      band: () => ({ steps: calendar.bandSteps(), room: calendar.bandRoom() }),
+      open: (step, at) => calendar.open(step, { at }),
+      rest: calendar.restBand,
+      hold: calendar.hold,
+      stretched: (weeks) => {
+        calendar.setStretched(weeks);
+        slider?.lean(weeks === undefined ? undefined : placeOfWeeks(weeks, calendar.bandSteps()));
+      },
+    });
+    const wheel = createWheel({
+      use: () => calendar.handle()?.wheel,
+      zoom,
+      turn: (by, what) => (what === "row" ? calendar.roll(by) : calendar.turn(by)),
+      height: () => area.clientHeight,
+      locked: calendar.kept,
+    });
+    let scale = 1;
+    const pinchStart = (event: Event) => {
+      event.preventDefault();
+      scale = 1;
+    };
+    const pinch = (event: Event) => {
+      event.preventDefault();
+      const { scale: next, clientX: x, clientY: y } = event as PinchEvent;
+      const factor = next / scale;
+      scale = next;
+      if (factor > 0 && Number.isFinite(factor) && !calendar.kept()) zoom.by(factor, { x, y });
+    };
+    const pinchEnd = (event: Event) => {
+      event.preventDefault();
+      zoom.end();
+    };
+    const listen = (element: HTMLElement, covered: boolean) => {
+      const stop = new AbortController();
+      const on = (type: string, run: (event: Event) => void) =>
+        element.addEventListener(
+          type,
+          (event) => {
+            // A window that stands inside the picture's element must not count twice.
+            event.stopPropagation();
+            run(event);
+          },
+          { passive: false, signal: stop.signal },
+        );
+      on("wheel", (event) => wheel(event as WheelEvent & WheelStep, covered));
+      on("gesturestart", pinchStart);
+      on("gesturechange", pinch);
+      on("gestureend", pinchEnd);
+      return () => stop.abort();
+    };
+    listen(area, false);
+    calendar.cover = (window) => listen(window, true);
+    const clicks = watchClicks(root, calendar, save);
+    const unwatchKeys = watchKeys(root, calendar, clicks);
+    onCleanup(() => {
+      unwatchKeys();
+      clicks.dispose();
+      watch.disconnect();
+      touch.removeEventListener("change", measure);
+    });
+
+    // Another picture comes in from a little closer or further away, from the point that was zoomed on.
+    createEffect(
+      on(
+        calendar.picture,
+        () => {
+          if (isStill()) return;
+          const { inwards, at } = calendar.entrance();
+          const box = area.getBoundingClientRect();
+          area.style.transformOrigin = at ? `${at.x - box.left}px ${at.y - box.top}px` : "50% 30%";
+          area.animate(
+            [
+              { opacity: 0, transform: `scale(${1 + inwards * 0.025})` },
+              { opacity: 1, transform: "none" },
+            ],
+            { duration: GLIDE.view, easing: EASE_CSS },
+          );
+        },
+        { defer: true },
+      ),
+    );
+  });
+
+  /** One view, which gets its handle back only as long as it is the one in the picture. */
+  const Picture = (own: { calendar: Calendar }) => {
+    const entry = props.views.find(({ name }) => name === own.calendar.view());
+    let mine: ViewHandle | undefined;
+    onCleanup(() => {
+      if (mine && calendar.handle() === mine) calendar.attach(undefined);
+    });
+    return entry?.view({
+      calendar: own.calendar,
+      ready: (handle) => {
+        mine = handle;
+        calendar.attach(handle);
+      },
+    });
+  };
+  const both = createMemo(() => drawsBoth(calendar));
+  return (
+    <CalendarProvider value={calendar}>
+      <section
+        ref={root}
+        class="k2-tcal"
+        aria-label={props.label ?? calendar.words().messages.calendar}
+        data-step={calendar.step()}
+        data-phone={calendar.phone() ? "" : undefined}
+        data-measured={calendar.measured() ? "" : undefined}
+      >
+        <Head ref={(element) => (head = element)} slider={(handle) => (slider = handle)} />
+        <div ref={area} class="k2-tcal-area">
+          <div class="k2-tcal-picture" data-wide={both() ? "" : undefined}>
+            <Show when={calendar.picture()} keyed>
+              {(_picture) => <Picture calendar={calendar} />}
+            </Show>
+          </div>
+          <Show when={both()}>
+            <div class="k2-tcal-picture" data-narrow="">
+              <Picture calendar={asPhone(calendar)} />
+            </div>
+          </Show>
+        </div>
+        <SmallWindows />
+      </section>
+    </CalendarProvider>
+  );
+};

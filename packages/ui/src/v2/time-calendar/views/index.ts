@@ -1,0 +1,5 @@
+import type { ViewEntry } from "../view";
+import { weeks } from "./weeks";
+
+/** One entry for each picture that can be drawn, each in a file of its own. The slider offers no step without one. */
+export const views: readonly ViewEntry[] = [weeks];
