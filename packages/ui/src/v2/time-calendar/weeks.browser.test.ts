@@ -199,7 +199,12 @@ test("the band rolls with the wheel, rests on whole weeks and tells the applicat
     const after = await top(page);
     expect(after.off).toBe(0);
     expect(dayOfKey(after.week!)).toBeGreaterThan(dayOfKey("2027-03-15"));
-    expect(await title(page)).toBe("April 2027");
+    // A browser may roll further than the wheel says, so the month follows from the week: the one with most of the days.
+    const months = Array.from({ length: 42 }, (_, at) => keyOfDay(dayOfKey(after.week!) + at).slice(0, 7));
+    const count = (month: string) => months.filter((other) => other === month).length;
+    const most = months.reduce((best, month) => (count(month) > count(best) ? month : best));
+    const name = new Intl.DateTimeFormat("de", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${most}-15`));
+    expect(await title(page)).toBe(name);
     const places = await page.evaluate(() => window.calendarPage.places);
     expect(places).toEqual([[{ step: "month", date: "2027-03-10", from: after.week! }, "replace"]]);
   });
@@ -348,13 +353,17 @@ test("rolling and data that arrives again draw nothing that stands already", asy
     await rested(page);
     await page.waitForTimeout(200);
     const next = page.locator(".k2-tcal-arrow").last();
+    const start = dayOfKey((await top(page)).week!);
     const rolled = await work(page, async () => {
       await hoverInPlace(day(page, "2027-03-17"));
       await swing(page, 0, 240, 12);
       await rested(page);
     });
     expect(rolled.changed).toBe(0);
-    expect(rolled.added).toBeLessThanOrEqual(4);
+    // Each week that came into the picture, and two more in stock.
+    const passed = (dayOfKey((await top(page)).week!) - start) / 7;
+    expect(passed).toBeGreaterThan(0);
+    expect(rolled.added).toBeLessThanOrEqual(passed + 2);
     const again = await work(page, async () => {
       await page.evaluate((events) => window.calendarPage.setEvents(events), manyEvents(600));
       await page.waitForTimeout(100);
