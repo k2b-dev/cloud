@@ -38,7 +38,8 @@ type EarlyInput = {
   /** The pointer is down in the early view: the editor waits for its release. */
   held: boolean;
   typing: EarlyTyping | null;
-  cellAt: (event: MouseEvent) => EarlyCell | undefined;
+  /** The clicked table cell, `undefined` in other text, and `null` where the editor puts no caret either. */
+  cellAt: (event: MouseEvent) => EarlyCell | undefined | null;
   /** Whatever is typed from now on belongs to this place. */
   write: (note: string, step: EarlyStep, event: MouseEvent, near: EarlyTyping["near"]) => EarlyTyping;
 };
@@ -135,10 +136,11 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     held: false,
     typing: null,
     cellAt: ({ target, clientX, clientY }) => {
-      const cell = target instanceof Element && target.closest(".k2b-ste-cell");
-      const field = cell && cell.closest("td, th");
-      const row = field && field.closest("tr");
-      if (!(field instanceof HTMLTableCellElement) || !row) return;
+      if (!(target instanceof Element) || target.closest("a, button, input, summary, .k2b-chart")) return null;
+      const cell = target.closest(".k2b-ste-cell");
+      const field = cell?.closest("td, th");
+      const row = field?.closest("tr");
+      if (!cell || !(field instanceof HTMLTableCellElement) || !row) return target.closest(".k2b-ste-table") ? null : undefined;
       const at = document.caretPositionFromPoint?.(clientX, clientY);
       const range = at ? null : document.caretRangeFromPoint?.(clientX, clientY);
       const node = at?.offsetNode ?? range?.startContainer;
@@ -227,13 +229,14 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     const view = document.getElementById(viewId);
     const target = event.target;
     if (event.button || !(target instanceof Element) || !view?.contains(target) || view.matches("[data-readonly]")) return null;
-    if (target.closest("a, button, input, summary")) return null;
+    const cell = input.cellAt(event);
+    if (cell === null) return null;
     // Below the last line the editor decides, too.
     const row = rowOf(target) ?? [...view.querySelectorAll("[data-line]")].at(-1);
     const box = row?.getBoundingClientRect();
     if (!row || !box || (!row.contains(target) && event.clientY < box.bottom)) return null;
     const { line, block } = placeOf(row, row);
-    const click: EarlyClick = { line, block, x: event.clientX - box.left, y: event.clientY - box.top, cell: input.cellAt(event) };
+    const click: EarlyClick = { line, block, x: event.clientX - box.left, y: event.clientY - box.top, cell };
     return () => {
       if (document.getSelection()?.isCollapsed !== false)
         input.write(view.dataset.note ?? "", { click }, event, () => document.querySelector(`#${viewId} [data-line="${line}"]`));

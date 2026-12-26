@@ -228,11 +228,12 @@ export const followEarlyTyping = (options: {
   /** The editor stands there, but takes no input yet. */
   const onClick = (event: MouseEvent) => {
     const target = event.target;
-    if (!view || !options.settling() || !(target instanceof Element) || target.closest("a, button, input, summary")) return;
+    if (!view || !options.settling() || !(target instanceof Element)) return;
     if (document.getSelection()?.isCollapsed === false || !view.state.selection.main.empty || !view.scrollDOM.contains(target)) return;
     const input = window.notebookEarlyInput;
-    const table = target.closest(".k2b-ste-table");
     const place = input?.cellAt(event);
+    if (place === null) return;
+    const table = target.closest(".k2b-ste-table");
     const pos = place && table ? inCell(view, view.state.doc.lineAt(view.posAtDOM(table)).from, place) : null;
     const { dom } = view;
     input?.write(
