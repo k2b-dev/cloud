@@ -76,8 +76,8 @@ describe(`the photo editor (${browserName})`, () => {
     // A value with a variable is only checked when the browser uses it, so every variable gets the value it has on the page.
     const values: Record<string, string> = {};
     const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
-    // The frame of a mark and the field for text have variables of their own.
-    for (const keys of [["3"], ["r", "Enter"], ["t", "Enter"]]) {
+    // The row of looks, the frame of a mark and the field for text have variables of their own.
+    for (const keys of [["2"], ["3"], ["r", "Enter"], ["t", "Enter"]]) {
       for (const key of keys) await page.keyboard.press(key);
       await settled(page);
       const found = await page.evaluate((names) => {
