@@ -30,6 +30,11 @@ export type ViewHandle = {
   /** Where an extent is drawn, in px of the window: its first piece when it goes over several rows, nothing outside. */
   rectOf: (extent: Extent) => DOMRect | undefined;
   /**
+   * The element that a mark on an extent belongs into, so that it goes along with the picture and lies below the entries:
+   * the day for a time, and for days the row that `rectOf` answers with. Without it nothing is marked in this view.
+   */
+  layerOf?: (extent: Extent) => HTMLElement | undefined;
+  /**
    * Something is held at this point: rolls on when it is close to an edge (`edge.ts`). Called in every frame; true when
    * the picture moved, so that the target is worked out again.
    */

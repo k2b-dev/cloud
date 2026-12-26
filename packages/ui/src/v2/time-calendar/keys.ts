@@ -2,6 +2,7 @@ import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
 import { addMonths, clamp, dayOfKey, startOfWeek } from "./days";
+import type { Editing } from "./editing";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -16,7 +17,7 @@ const isTyping = (target: EventTarget | null) =>
  * The keys of the calendar while the focus is in it. Nothing here works while someone types or a small window is open, and
  * with Ctrl or ⌘ they belong to the browser.
  */
-export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks) => {
+export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks, editing: Pick<Editing, "keys" | "open">) => {
   let pointer: Point | undefined;
   const moved = (event: PointerEvent) => {
     pointer = event.pointerType === "mouse" ? { x: event.clientX, y: event.clientY } : undefined;
@@ -112,11 +113,13 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       event.preventDefault();
       event.stopPropagation();
     };
+    if (editing.open()) return;
     if (calendar.window()) {
       // An entry without an address is no link, so the browser does not press it.
       if (event.key === "Enter" || event.key === " ") pressEntry(event);
       return;
     }
+    if (editing.keys(event, clicks)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
     if (inBand(event, event.target) || inHours(event, event.target)) return done();
     if (event.key === "Enter" && pressEntry(event)) return;

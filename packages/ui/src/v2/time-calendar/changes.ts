@@ -4,8 +4,12 @@ import type { Calendar } from "./calendar";
 import { entryMessages } from "./entry-messages";
 import type { TimeCalendarAnswer, TimeCalendarEvent } from "./types";
 
-/** Shows a change at once and keeps it until the application has answered. */
-export type SaveChange = (next: TimeCalendarEvent, save: () => TimeCalendarAnswer) => Promise<"saved" | "back" | "failed">;
+/** Shows a change at once and keeps it until the application has answered. `failed` says why it did not, instead of a message. */
+export type SaveChange = (
+  next: TimeCalendarEvent,
+  save: () => TimeCalendarAnswer,
+  failed?: (message: string | undefined) => void,
+) => Promise<"saved" | "back" | "failed">;
 
 /**
  * Changes that are on their way. A refused one goes back and says why; one that stands stays until the application's own
@@ -29,7 +33,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
       { defer: true },
     ),
   );
-  return async (next, save) => {
+  return async (next, save, failed) => {
     const mine = { saved: false };
     const given = untrack(() => calendar.props.events);
     latest.set(next.id, mine);
@@ -47,7 +51,9 @@ export const createChanges = (calendar: Calendar): SaveChange => {
       return "saved";
     } catch (error) {
       if (latest.get(next.id) === mine) drop(next.id);
-      show((error instanceof Error && error.message) || entryMessages(calendar.words().locale).notSaved, { status: "bad" });
+      const reason = (error instanceof Error && error.message) || undefined;
+      if (failed) failed(reason);
+      else show(reason ?? entryMessages(calendar.words().locale).notSaved, { status: "bad" });
       return "failed";
     }
   };

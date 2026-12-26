@@ -5,7 +5,14 @@ import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
 import { TimeCalendarFrame } from "../src/v2/time-calendar/TimeCalendar";
-import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps } from "../src/v2/time-calendar/types";
+import type {
+  TimeCalendarController,
+  TimeCalendarEvent,
+  TimeCalendarLoad,
+  TimeCalendarPlace,
+  TimeCalendarProps,
+  TimeCalendarTimes,
+} from "../src/v2/time-calendar/types";
 import type { ViewEntry } from "../src/v2/time-calendar/view";
 import { views } from "../src/v2/time-calendar/views";
 import { trialViews } from "./v2-time-calendar.trial";
@@ -33,6 +40,29 @@ export type CalendarScene = {
   /** The page has a way of its own to open and to check off. Without them only addresses are followed. */
   opens?: boolean;
   checks?: boolean;
+  /**
+   * The page takes changes: `apply` as an application whose server is quick, `wait` until the test answers. Without it
+   * nothing can be changed.
+   */
+  edits?: "apply" | "wait";
+  createKinds?: TimeCalendarProps["createKinds"];
+  /** "More details" in the window for creating. */
+  more?: boolean;
+  /** Entries of the application's own in the menus. */
+  menus?: boolean;
+};
+
+/** A change that the page heard of, with its times on the clock of UTC. */
+export type SceneChange = {
+  what: "create" | "move" | "copy" | "resize";
+  /** The id of the entry, or the title of a new one. */
+  name: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+  kind?: string;
+  answer: (value?: unknown) => void;
+  refuse: (message: string) => void;
 };
 
 /** What the page heard from the calendar, and how a test changes what it gives. */
@@ -44,6 +74,10 @@ export type CalendarPage = {
   opened: string[];
   days: { date: string; aborted: () => boolean; answer: (events: TimeCalendarEvent[]) => void; refuse: () => void }[];
   checks: { id: string; done: boolean; answer: (value?: unknown) => void; refuse: (message: string) => void }[];
+  changes: SceneChange[];
+  /** What was sent on to the page's own form, dropped from outside, or chosen in a menu. */
+  heard: string[];
+  controller?: TimeCalendarController;
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   setPlace: (place: TimeCalendarPlace) => void;
@@ -86,12 +120,39 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     opened: [],
     days: [],
     checks: [],
+    changes: [],
+    heard: [],
     setPlace,
     setLoad,
     setEvents,
     setOpen,
   };
   if (!isServer) window.calendarPage = page;
+  const plain = ({ start, end, allDay }: TimeCalendarTimes) => ({ start: start.toISOString(), end: end.toISOString(), allDay });
+  /** Notes a change and answers it. An application that applies it has its new events before its answer arrives. */
+  const heard = (what: SceneChange["what"], name: string, times: TimeCalendarTimes, apply: () => void, kind?: string) =>
+    new Promise<unknown>((answer, reject) => {
+      const done = (value?: unknown) => {
+        if (value !== false) apply();
+        answer(value);
+      };
+      page.changes.push({ what, name, ...plain(times), kind, answer: done, refuse: (message) => reject(new Error(message)) });
+      if (scene.edits === "apply") done();
+    });
+  const placed = (id: string, times: TimeCalendarTimes) => () =>
+    setEvents((all) =>
+      all.map((event) => (event.id === id ? { ...event, start: times.start, end: times.end, allDay: times.allDay } : event)),
+    );
+  let added = 0;
+  const add = (event: Omit<TimeCalendarEvent, "id">) => () => setEvents((all) => [...all, { ...event, id: `added ${++added}` }]);
+  const edits: Partial<TimeCalendarProps> = scene.edits
+    ? {
+        onCreate: ({ title, kind, ...times }) => heard("create", title, times, add({ title, kind, ...times }), kind),
+        onMove: (event, times) => heard("move", event.id, times, placed(event.id, times)),
+        onResize: (event, times) => heard("resize", event.id, times, placed(event.id, times)),
+        onCopy: (event, times) => heard("copy", event.id, times, add({ ...event, ...times })),
+      }
+    : {};
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
       <TimeCalendarFrame
@@ -121,6 +182,25 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
                 )
             : undefined
         }
+        {...edits}
+        createKinds={scene.createKinds}
+        onCreateMore={
+          scene.more ? ({ title, kind, ...times }) => page.heard.push(`more ${title} ${kind} ${plain(times).start}`) : undefined
+        }
+        eventMenu={
+          scene.menus
+            ? (event) => [
+                { label: "Duplizieren", onClick: () => page.heard.push(`duplicate ${event.id}`) },
+                { label: "Löschen", danger: true, onClick: () => page.heard.push(`delete ${event.id}`) },
+              ]
+            : undefined
+        }
+        freeMenu={
+          scene.menus ? (times) => [{ label: "Raum buchen", onClick: () => page.heard.push(`room ${plain(times).start}`) }] : undefined
+        }
+        controller={(controller) => {
+          page.controller = controller;
+        }}
         onPlaceChange={(next, { history }) => page.places.push([next, history])}
         onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
         onNeed={({ from, to }, signal) => page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted })}

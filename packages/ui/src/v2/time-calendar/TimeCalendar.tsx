@@ -3,6 +3,7 @@ import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { createEditing, EditingLayer } from "./editing";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
 import { watchKeys } from "./keys";
@@ -27,6 +28,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
   const clock = props.clock ?? browserClock;
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   const save = createChanges(calendar);
+  const editing = createEditing(calendar, save);
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -105,8 +107,14 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     };
     listen(area, false);
     calendar.cover = (window) => listen(window, true);
-    const clicks = watchClicks(root, calendar, save);
-    const unwatchKeys = watchKeys(root, calendar, clicks);
+    const clicks = watchClicks(root, calendar, save, editing);
+    const unwatchKeys = watchKeys(root, calendar, clicks, editing);
+    const controller = editing.attach(root, area, clicks, clicks.press);
+    props.controller?.({
+      ...controller,
+      // The help comes with the calendar's commands (`onCommandsChange`).
+      openShortcuts: () => Promise.reject(new Error("TimeCalendar has no help with its shortcuts yet")),
+    });
     onCleanup(() => {
       unwatchKeys();
       clicks.dispose();
@@ -176,6 +184,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
           </Show>
         </div>
         <SmallWindows />
+        <EditingLayer editing={editing} />
       </section>
     </CalendarProvider>
   );

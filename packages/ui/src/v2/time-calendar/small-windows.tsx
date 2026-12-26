@@ -28,7 +28,12 @@ const GAP = 6;
 /** Something higher than this gets its card at its side. */
 const TALL = 150;
 
-const placeOf = (shown: SmallWindow, anchor: DOMRect, own: { width: number; height: number }) => {
+/** Below what it belongs to, else above it, and at the side of something high; always inside of the page. */
+export const placeOf = (
+  shown: { kind?: SmallWindow["kind"]; beside?: boolean; x?: number },
+  anchor: DOMRect,
+  own: { width: number; height: number },
+) => {
   const [right, bottom] = [document.documentElement.clientWidth - EDGE, window.innerHeight - EDGE];
   const beside = () => (anchor.right + GAP + own.width <= right ? anchor.right + GAP : anchor.left - GAP - own.width);
   let left = anchor.left;

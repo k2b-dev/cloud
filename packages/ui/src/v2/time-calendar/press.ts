@@ -29,6 +29,8 @@ const FINGER_WOBBLE = 9;
 export type Press = {
   /** Something is carried right now. */
   carrying: () => boolean;
+  /** Follows a press that something else noticed, as if it had been found below the pointer. */
+  take: (event: PointerEvent, pressed: Pressed) => void;
   cancel: () => void;
   dispose: () => void;
 };
@@ -50,6 +52,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   let state: State | undefined;
   let swallow = false;
+  let taken: PointerEvent | undefined;
 
   const finish = () => {
     const ended = state;
@@ -90,11 +93,15 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
 
   const down = (event: PointerEvent) => {
+    if (event === taken) return;
+    follow(event, () => begin(event));
+  };
+  const follow = (event: PointerEvent, find: () => Pressed | undefined) => {
     cancel();
     swallow = false;
     // Ctrl and a click is the menu on a Mac and a new tab elsewhere
     if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
-    const pressed = begin(event);
+    const pressed = find();
     if (!pressed) return;
     const at = { x: event.clientX, y: event.clientY };
     const finger = event.pointerType === "touch";
@@ -171,6 +178,10 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   window.addEventListener("keydown", escape, true);
   return {
     carrying: () => state?.carried !== undefined,
+    take(event, pressed) {
+      taken = event;
+      follow(event, () => pressed);
+    },
     cancel,
     dispose() {
       cancel();

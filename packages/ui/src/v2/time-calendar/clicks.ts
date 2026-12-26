@@ -3,7 +3,7 @@ import type { SaveChange } from "./changes";
 import { dayOfKey, keyOfDay } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
-import { watchPress } from "./press";
+import { type Pressed, watchPress } from "./press";
 
 const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
   (target instanceof Element && target.closest<HTMLElement>(`[data-${name}]`)) || undefined;
@@ -12,7 +12,12 @@ const closest = (target: EventTarget | null, name: string): HTMLElement | undefi
  * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
  * its day, a week opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
-export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
+export const watchClicks = (
+  root: HTMLElement,
+  calendar: Calendar,
+  save: SaveChange,
+  editing: { lift: (event: PointerEvent) => Pressed["lift"] },
+) => {
   const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
   // An entry over several weeks also stands in the pages beside the one in front.
   const find = (id: string) => {
@@ -72,10 +77,12 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
 
   const press = watchPress(root, calendar.clock, (event) => {
     const element = closest(event.target, "check") ?? closest(event.target, "entry");
-    if (!element) return undefined;
+    const lift = editing.lift(event);
+    if (!element) return lift && { lift };
     const { check: ring, entry } = element.dataset;
     const x = event.clientX;
     return {
+      ...(lift && { lift }),
       on: {
         element,
         click: () => {
@@ -125,6 +132,7 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   root.addEventListener("click", click);
   root.addEventListener("pointerover", hover);
   return {
+    press,
     check,
     listDay: (key: string) => listDay(key, focusCell(key)),
     entryOf,

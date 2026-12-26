@@ -290,6 +290,10 @@ const Hours = (props: ViewProps) => {
           bottom - top,
         );
       },
+      layerOf: ({ day, from }) =>
+        root.querySelector<HTMLElement>(
+          from === undefined ? ".k2-tcal-heads[data-front]" : `[data-front] > [data-day="${keyOfDay(day)}"]`,
+        ) ?? undefined,
       rollAt({ x, y }, { time, ms }) {
         const box = engine.box();
         const side = edgeOf(x, box.left + calendar.columns().left, box.right, SIDE);
