@@ -211,6 +211,7 @@ for (const kind of ["words", "select"] as const)
       const box = async (of: ReturnType<Page["locator"]>) => (await of.boundingBox())!;
       // the button stands so low that the menu misses the room below it by 8 px
       await trigger.click();
+      await settled(page);
       const tall = (await box(popup)).height;
       await page.keyboard.press("Escape");
       await popup.waitFor({ state: "detached" });
