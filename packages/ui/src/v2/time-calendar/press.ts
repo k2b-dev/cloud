@@ -136,6 +136,18 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       if (way > FINGER_WOBBLE) finish();
     } else if (way >= MOUSE_WAY && state.pressed.lift) lift(state, state.pressed.lift);
   };
+  /**
+   * While someone drags, Safari scrolls by itself towards the pointer, and another week would stand there. It does not once
+   * the press is taken from it. The browser then sets no focus either, so that happens here.
+   */
+  const grabbed = (event: MouseEvent) => {
+    if (!state?.pressed.lift || event.defaultPrevented || !(event.target instanceof Element)) return;
+    event.preventDefault();
+    window.focus();
+    const held = event.target.closest<HTMLElement>("a[href], button, [tabindex]");
+    if (held) held.focus({ preventScroll: true });
+    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+  };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
     const { carried, pressed, start, finger, target } = finish()!;
@@ -183,6 +195,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
 
   root.addEventListener("pointerdown", down);
+  root.addEventListener("mousedown", grabbed);
   root.addEventListener("pointermove", move);
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", lost);
@@ -202,6 +215,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       cancel();
       settle();
       root.removeEventListener("pointerdown", down);
+      root.removeEventListener("mousedown", grabbed);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerup", up);
       root.removeEventListener("pointercancel", lost);
