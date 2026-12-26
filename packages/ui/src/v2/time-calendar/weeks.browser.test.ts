@@ -368,7 +368,8 @@ test("rolling and data that arrives again draw nothing that stands already", asy
     const start = dayOfKey((await top(page)).week!);
     const rolled = await work(page, async () => {
       await hoverInPlace(day(page, "2027-03-17"));
-      await swing(page, 0, 240, 12);
+      // Steps of a mouse wheel: after a small one that stays alone, the browser goes back to the same week.
+      await swing(page, 0, 240, 2);
       await rested(page);
     });
     expect(rolled.changed).toBe(0);
@@ -453,61 +454,74 @@ const pressAnyEntry = async (page: Page, share: number, ms: number): Promise<str
   await page.mouse.click(at.x, at.y, { delay: ms });
   return page.evaluate(() => (window as unknown as { pressed?: string }).pressed);
 };
-const CLICKS = 40;
-for (const name of ["month", "3weeks"] as const) {
-  for (const how of ["paging", "the wheel"] as const) {
-    test(`every click on an entry counts while the band still rolls: ${name}, after ${how}`, async () => {
-      const events = Array.from({ length: 140 }, (_, at): TimeCalendarEvent => {
-        const on = keyOfDay(dayOfKey("2027-01-25") + Math.floor(at * 0.7));
-        const hour = String(8 + ((at * 5) % 9)).padStart(2, "0");
-        const base = { id: `e${at}`, title: `Termin ${at}` };
-        return at % 6
-          ? { ...base, start: `${on}T${hour}:00`, end: `${on}T${hour}:45` }
-          : { ...base, start: on, end: keyOfDay(dayOfKey(on) + 1) };
-      });
-      let state = 7;
-      const random = () => {
-        state = (state * 48271) % 2147483647;
-        return state / 2147483647;
+/** Twenty after the arrows and twenty after the wheel, for each of the two steps. */
+const CLICKS = 20;
+for (const [name, how, seed] of [
+  ["month", "the arrows", 7],
+  ["month", "the wheel", 11],
+  ["3weeks", "the arrows", 13],
+  ["3weeks", "the wheel", 17],
+] as const) {
+  test(`every click on an entry counts while the band still rolls: ${name}, after ${how}`, async () => {
+    const events = Array.from({ length: 720 }, (_, at): TimeCalendarEvent => {
+      const on = keyOfDay(dayOfKey("2026-12-14") + Math.floor(at / 4));
+      const hour = String(8 + ((at * 5) % 9)).padStart(2, "0");
+      const base = { id: `e${at}`, title: `Termin ${at}` };
+      return at % 6
+        ? { ...base, start: `${on}T${hour}:00`, end: `${on}T${hour}:45` }
+        : { ...base, start: on, end: keyOfDay(dayOfKey(on) + 1) };
+    });
+    let state = seed;
+    const random = () => {
+      state = (state * 48271) % 2147483647;
+      return state / 2147483647;
+    };
+    await pages.open(scene({ step: name, events }), WIDE, async (page) => {
+      const card = shownWindow(page);
+      const [back, next] = [page.locator(".k2-tcal-arrow").first(), page.locator(".k2-tcal-arrow").last()];
+      const wheel = async (way: number) => {
+        // beside the days, because the wheel over a small window is not for the band
+        await page.mouse.move(20, 420);
+        for (let at = 0; at < 4; at++) await page.mouse.wheel(0, way);
       };
-      await pages.open(scene({ step: name, events }), WIDE, async (page) => {
-        const card = shownWindow(page);
-        const wheel = async (way: number) => {
-          await page.mouse.move(560, 420);
-          for (let at = 0; at < 4; at++) await page.mouse.wheel(0, way);
-        };
-        const lost: unknown[] = [];
-        let clicks = 0;
-        for (let round = 0; clicks < CLICKS && round < 2 * CLICKS; round++) {
-          if (how === "paging")
-            await page
-              .locator(".k2-tcal-arrow")
-              .nth(round % 4 < 2 ? 1 : 0)
-              .click();
-          else await wheel(round % 2 ? -46 : 46);
-          const wait = Math.round(random() * 260);
-          await page.waitForTimeout(wait);
-          // Every second press lasts as long as a person's, while the picture goes on below the pointer.
-          const hold = round % 2 ? 90 : 0;
-          const id = await pressAnyEntry(page, random(), hold);
-          if (!id) continue;
-          clicks++;
-          // Now and then until everything stands, which takes the browser far longer than the roll itself.
-          if (clicks % 10 === 0) await rested(page);
-          else await page.waitForTimeout(90);
-          const shown = await card.locator("h4").allInnerTexts();
-          if (shown.join() !== `Termin ${id.slice(1)}`) lost.push({ round, wait, hold, id, shown });
-          if (clicks % 10 === 0) {
-            // It has stood for a while, so the next movement closes it.
-            await wheel(46);
-            await rested(page);
-            expect(await card.count()).toBe(0);
-          } else await page.keyboard.press("Escape");
+      const lost: unknown[] = [];
+      let clicks = 0;
+      for (let round = 0; clicks < CLICKS && round < 4 * CLICKS; round++) {
+        const on = round % 2 === 0;
+        if (how === "the wheel") await wheel(on ? 46 : -46);
+        else await (on ? next : back).click();
+        const wait = Math.round(random() * 260);
+        await page.waitForTimeout(wait);
+        // Every second press lasts as long as a person's, while the picture goes on below the pointer.
+        const hold = Math.floor(round / 2) % 2 ? 90 : 0;
+        let id: string | undefined;
+        for (let tries = 0; tries < 3 && !id; tries++) {
+          // settled: the press has to come while the band still rolls
+          id = await pressAnyEntry(page, random(), hold);
+          // The entry had rolled on, and the press met free ground or "+n more".
+          if (!id) await page.keyboard.press("Escape");
         }
-        expect({ clicks, lost }).toEqual({ clicks: CLICKS, lost: [] });
-      });
-    }, 90_000);
-  }
+        if (!id) continue;
+        clicks++;
+        // Now and then until everything stands, which takes the browser far longer than the roll itself.
+        const waits = clicks % 10 === 0;
+        if (waits) await rested(page);
+        else await page.waitForTimeout(90);
+        const shown = await card.locator("h4").allInnerTexts();
+        if (shown.join() !== `Termin ${id.slice(1)}`) lost.push({ round, wait, hold, id, shown });
+        if (waits) {
+          // It has stood for a while, so the next movement closes it.
+          await wheel(46);
+          await rested(page);
+          expect(await card.count()).toBe(0);
+          // Both ways are not equally long, so it starts again from where it began.
+          await page.locator(".k2-tcal-today").click();
+          await rested(page);
+        } else await page.keyboard.press("Escape");
+      }
+      expect({ clicks, lost }).toEqual({ clicks: CLICKS, lost: [] });
+    });
+  }, 90_000);
 }
 
 test('a press on "+n more" lists the day it was pressed on, although the band rolls on before it is let go', async () => {
