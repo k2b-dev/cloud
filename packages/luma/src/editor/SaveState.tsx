@@ -22,10 +22,10 @@ export const SaveState = () => {
           </span>
         </Match>
         <Match when={saving.done()}>
-          <span class="luma-state">
-            <Icon name="check" />
+          <span class="luma-state" data-started={saving.started() ? "" : undefined}>
+            <Icon name={saving.started() ? "download" : "check"} />
             <span class="luma-state-words" data-word="saved">
-              {t().saved}
+              {saving.started() ? t().started : t().saved}
             </span>
           </span>
         </Match>

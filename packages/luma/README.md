@@ -42,6 +42,10 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   as a phone held sideways, they stand beside it from 560 pixels on. The place
   needs the styles of `@k2b/ui/v2.css` and its class `k2-ui`. A Cloud application
   has both.
+- **Allow its worker.** A page with a Content Security Policy of its own has to allow
+  `worker-src blob:`. A worker reads the photo again for a sharp crop or zoom. Where the
+  policy forbids it, the browser reports a violation and the page reads the photo itself,
+  so it stands still for a moment, noticeably in Safari.
 - **`photos` are the pictures to edit**, at least one. The editor opens the
   first one. It tells photos apart by their `source`, so keep the same `File` or
   `Blob` for the same photo.
@@ -51,7 +55,9 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   the person reads the message of the error, keeps the edits, and can try again.
   Write that message for people and in their language. The `signal` ends when
   the editor or this photo goes away. Edits that a person makes in the meantime
-  are not marked as saved.
+  are not marked as saved. Where nothing says whether the file arrived, as after
+  a download, resolve to `"started"`: the editor then says that the download was
+  started, not that the file is saved, and another press hands it over again.
 - **`onClose` is called after the question.** The editor asks before a person
   loses something: unsaved edits, or a file that is still being made or that
   your `onSave` still stores. All photos count, not only the open one. Without
@@ -60,6 +66,9 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   `mayLeave()`. It asks the same question, and resolves to `false` if the person
   stays. A page change inside the application and the browser's own way out are
   covered without it.
+- **A converted photo keeps its type.** If `source` is a picture that you made
+  from the chosen file, pass the media type of that file as `originalType` of the
+  photo. Without it, a decoded HEIC photo would count as a PNG.
 - **You can change `photos` at any time.** New ones appear in the strip. Before
   a photo goes away, the editor asks if something would be lost. If the person
   stays, it calls `onPhotosKept` with the photos that it still has. Set `photos`
