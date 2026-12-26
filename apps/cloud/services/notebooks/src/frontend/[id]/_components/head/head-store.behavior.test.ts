@@ -1,0 +1,109 @@
+import { afterAll, expect, test } from "bun:test";
+import { createRoot } from "solid-js";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
+import { extractOutline, extractTasks } from "../../../../lib/note-insights";
+import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, TASK_TOGGLE_EVENT, type TaskToggleEventDetail } from "./head-events";
+import { noteHeadOf } from "./note-head.fixture";
+
+const dom = createDomTestHarness();
+const { createNoteHead } = await import("./head-store");
+afterAll(() => dom.cleanup());
+/** How often the page said that a press was not carried out. */
+const told = () => (dom.document.body.textContent ?? "").split("Not carried out").length - 1;
+
+/** The store of an open note, and what its editor says and does. */
+const openNote = (text: string) =>
+  createRoot((dispose) => {
+    const head = createNoteHead({
+      notebookId: "book01",
+      data: () => noteHeadOf(text),
+      locale: () => "en",
+      timeZone: "UTC",
+      now: "2026-10-01T00:00:00.000Z",
+      me: "user01",
+      live: true,
+      writes: () => true,
+    });
+    const taken: number[] = [];
+    const onToggle = (event: Event) => {
+      event.preventDefault();
+      taken.push((event as CustomEvent<TaskToggleEventDetail>).detail.index);
+    };
+    return {
+      head,
+      taken,
+      says: (now: string, writable: boolean | null) => {
+        if (writable) window.addEventListener(TASK_TOGGLE_EVENT, onToggle);
+        window.dispatchEvent(
+          new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, {
+            detail: {
+              noteId: "note01",
+              outline: extractOutline(now),
+              ownContents: false,
+              tasks: extractTasks(now),
+              words: 0,
+              files: [],
+              writable,
+            },
+          }),
+        );
+      },
+      close: () => {
+        window.removeEventListener(TASK_TOGGLE_EVENT, onToggle);
+        dispose();
+      },
+    };
+  });
+const done = (note: ReturnType<typeof openNote>) => note.head.tasks().map((task) => task.done);
+
+test("a task checked before the editor can write shows at once and is checked in the text where it stands by then", async () => {
+  const note = openNote("- [ ] Tents\n- [ ] Lanterns\n- [ ] Lanterns");
+  await Promise.resolve();
+  try {
+    note.head.toggleTask(2);
+    expect(done(note)).toEqual([false, false, true]);
+    note.says("- [ ] Map\n- [ ] Tents\n- [ ] Lanterns\n- [ ] Lanterns", null);
+    expect(done(note)).toEqual([false, false, false, true]);
+    expect(note.taken).toEqual([]);
+    note.says("- [ ] Tents\n- [ ] Lanterns\n- [ ] Lanterns", true);
+    expect(note.taken).toEqual([2]);
+    expect(told()).toBe(0);
+  } finally {
+    note.close();
+  }
+});
+
+test("a task somebody else checked meanwhile stays checked", async () => {
+  const note = openNote("- [ ] Tents");
+  await Promise.resolve();
+  try {
+    note.head.toggleTask(0);
+    note.says("- [x] Tents", true);
+    expect(note.taken).toEqual([]);
+    expect(done(note)).toEqual([true]);
+    expect(told()).toBe(0);
+  } finally {
+    note.close();
+  }
+});
+
+test("a press the text has no place for any more says so, and the box shows the text", async () => {
+  for (const [now, writable] of [
+    ["- [ ] Four tents", true],
+    ["- [ ] Tents\n- [ ] Tents", true],
+    ["- [ ] Tents", false],
+  ] as const) {
+    const before = told();
+    const note = openNote("- [ ] Tents");
+    await Promise.resolve();
+    try {
+      note.head.toggleTask(0);
+      note.says(now, writable);
+      expect(note.taken).toEqual([]);
+      expect(done(note)).not.toContain(true);
+      expect(told()).toBeGreaterThan(before);
+    } finally {
+      note.close();
+    }
+  }
+});

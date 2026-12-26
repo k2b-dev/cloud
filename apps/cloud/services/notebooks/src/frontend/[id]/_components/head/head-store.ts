@@ -1,6 +1,7 @@
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import { query } from "@k2b/stdlib/solid";
-import { type Accessor, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
+import { toast } from "@k2b/ui";
+import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
 import { extractOutline, type NoteTask } from "../../../../lib/note-insights";
 import type { Backlink } from "../../../../service/links";
@@ -227,19 +228,34 @@ export const createNoteHead = (options: Options) => {
       return next;
     });
   };
-  /** Where the waiting presses belong in a newer reading: someone may have added a task above since the page was read. */
+  /** A press that cannot be carried out any more says so, as one in the text does. */
+  const pressLost = () => toast(t().pressAgain, { title: t().pressAgainTitle });
+  /**
+   * Where the waiting presses belong in a newer reading: someone may have added a task above since the page was read.
+   * Tasks with the same words keep their order. One that somebody else checked meanwhile needs no press any more.
+   */
   const waitingIn = (next: readonly NoteTask[]) => {
     const before = textTasks();
-    return [...waiting()].flatMap((index) => {
-      const text = before[index]?.text;
-      if (next[index]?.text === text) return [index];
-      const same = next.flatMap((task, at) => (task.text === text ? [at] : []));
-      return same.length === 1 ? same : [];
-    });
+    const pressed: number[] = [];
+    let lost = false;
+    for (const index of waiting()) {
+      const task = before[index];
+      const alike = (tasks: readonly NoteTask[]) => tasks.flatMap(({ text }, at) => (text === task?.text ? [at] : []));
+      const [was, now] = [alike(before), alike(next)];
+      const at = was.length === now.length ? now[was.indexOf(index)] : undefined;
+      if (at === undefined) lost = true;
+      else if (next[at]?.done === task?.done) pressed.push(at);
+    }
+    return { pressed, lost };
   };
   /** A press waits while the editor loads and prepares; without one that will write, tasks are only shown. */
   const writable = createMemo(() => options.live && options.writes() && (read()?.writable ?? true));
-  createEffect(on([noteId, writable], () => setWaiting(new Set<number>()), { defer: true }));
+  const dropWaiting = () => {
+    if (waiting().size === 0) return;
+    setWaiting(new Set<number>());
+    pressLost();
+  };
+  createEffect(on([noteId, writable], dropWaiting, { defer: true }));
 
   // ── Contents ──
   const [people, setPeople] = createSignal<NotebookPresenceParticipant[]>([]);
@@ -305,9 +321,12 @@ export const createNoteHead = (options: Options) => {
         setText(detail);
         return;
       }
-      const pressed = waitingIn(detail.tasks);
-      setText(detail);
-      setWaiting(new Set(detail.writable ? [] : pressed));
+      const { pressed, lost } = waitingIn(detail.tasks);
+      batch(() => {
+        setWaiting(new Set(detail.writable === null ? pressed : []));
+        setText(detail);
+      });
+      if (lost || (detail.writable === false && pressed.length > 0)) pressLost();
       if (detail.writable) for (const index of pressed) toggleTask(index);
     };
     const onPeople = (event: Event) => {
