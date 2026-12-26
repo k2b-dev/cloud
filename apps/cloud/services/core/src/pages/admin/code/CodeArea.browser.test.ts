@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, setDefaultTimeout, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
 import { paneStartsAtTop } from "../head-rule.test-fixture";
 import { codeAreaBrowserFixture } from "./CodeArea.browser-fixture";
 import { FIXTURE_NOW, FIXTURE_VERSIONS, fixtureApprovalDetail, fixtureHistory } from "./CodeArea.fixture-data";
@@ -14,12 +14,12 @@ let browser: Browser;
 let fixture: Awaited<ReturnType<typeof codeAreaBrowserFixture>>;
 let page: Page;
 let errors: string[] = [];
-const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de") => {
+const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de", hasTouch = false) => {
   if (page) {
     expect(errors).toEqual([]);
     await page.close();
   }
-  page = await browser.newPage({ viewport });
+  page = await browser.newPage({ viewport, hasTouch });
   page.setDefaultTimeout(8000);
   await page.addInitScript((at) => {
     globalThis.Date = new Proxy(Date, {
@@ -426,6 +426,17 @@ test("the policy preview and full history keep the same author and dates while t
     }
   }
 }, 60_000);
+
+test("a finger gets 44 × 44 px on every value of the policy", async () => {
+  for (const viewport of [
+    { width: 1440, height: 900 },
+    { width: 390, height: 844 },
+  ]) {
+    await goto("sec=policy", viewport, "de", true);
+    const values = main().locator(".cpo-choice input").filter({ visible: true });
+    expect({ ...viewport, missed: await missedByFinger(values) }).toEqual({ ...viewport, missed: [] });
+  }
+});
 
 test("a policy change names what changes and what pauses before saving, and saves at the read revision", async () => {
   await goto("sec=policy");

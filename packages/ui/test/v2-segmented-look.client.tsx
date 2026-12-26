@@ -60,6 +60,11 @@ const kinds: [string, Kind][] = [
   ["disabled", { disabled: true }],
   ["long", { options: long }],
 ];
+/** In a place that is exactly as high as the control and hides what stands out of it, as a Canvas in a bar does. */
+const cuts: [string, Kind][] = [
+  ["cut", {}],
+  ["cut-compact", { compact: true }],
+];
 const Cell = (props: { name: string; children: JSX.Element }) => (
   <div data-cell={props.name} style={{ display: "flex", "align-items": "center", gap: "8px", "max-width": "240px" }}>
     {props.children}
@@ -76,6 +81,15 @@ render(
           {([name, kind]) => (
             <Cell name={`v1-${name}`}>
               <OneV1 {...kind} />
+            </Cell>
+          )}
+        </For>
+        <For each={cuts}>
+          {([name, kind]) => (
+            <Cell name={`v1-${name}`}>
+              <div style={{ overflow: "hidden" }}>
+                <OneV1 {...kind} />
+              </div>
             </Cell>
           )}
         </For>
@@ -97,6 +111,15 @@ render(
           {([name, kind]) => (
             <Cell name={`v2-${name}`}>
               <OneV2 {...kind} />
+            </Cell>
+          )}
+        </For>
+        <For each={cuts}>
+          {([name, kind]) => (
+            <Cell name={`v2-${name}`}>
+              <div style={{ overflow: "hidden" }}>
+                <OneV2 {...kind} />
+              </div>
             </Cell>
           )}
         </For>

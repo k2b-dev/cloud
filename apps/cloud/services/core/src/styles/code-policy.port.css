@@ -254,7 +254,7 @@
     box-shadow var(--k2-seg-change),
     color var(--k2-seg-change);
 }
-/* the radio lies over its value and takes the press, on touch 44 px of it */
+/* the radio lies over its value and takes the press; on touch the track is 44 px high and the radio reaches its edge */
 .cpo-choice input {
   position: absolute;
   inset: 0;
@@ -265,12 +265,15 @@
   cursor: inherit;
 }
 @media (any-pointer: coarse) {
+  .cpo-choice {
+    height: 44px;
+  }
   .cpo-choice label {
     min-width: 44px;
     justify-content: center;
   }
   .cpo-choice input {
-    inset: calc((100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
     width: calc(100% + var(--k2-seg-gap));
     height: 44px;
   }

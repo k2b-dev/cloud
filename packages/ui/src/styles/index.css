@@ -2691,9 +2691,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    which `SegmentedControl` of `@k2b/ui/v2` reads too. Every option keeps its
    weight and its box in every state, so choosing moves nothing.
    The control is as high as the field beside it, 36 px, and compact
-   (`size="sm"`) as the button, 32 px; like both it keeps its box on a touch
-   screen, where every option takes 44 px, and is 44 px high in a touch app
-   (layout-parity.css). It is as wide as its options, and each option as wide as
+   (`size="sm"`) as the button, 32 px; on a touch screen and in a touch app
+   (layout-parity.css) both are 44 px high. It is as wide as its options, and each option as wide as
    its label and padding (#4165); where the place is narrower, the widest labels
    give way first and end with "…". `stretch` fills the place: every option gets
    the width of its label first, and the options share the rest equally. */
@@ -2797,8 +2796,13 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   opacity: 1;
 }
 
-/* A finger gets 44 px on every option, also where the track is lower; the areas meet in the middle of the gap. */
+/* A finger gets 44 px on every option: the track itself is that high, compact or not, and an option's area ends at the
+   track's edge, so nothing around the control can cut it. The areas meet in the middle of the gap. */
 @media (any-pointer: coarse) {
+  .k2b-ui .k2b-segmented-control {
+    min-height: 2.75rem;
+  }
+
   .k2b-ui .k2b-segmented-control__option {
     min-width: 2.75rem;
   }
@@ -2806,7 +2810,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   .k2b-ui .k2b-segmented-control__option::after {
     content: "";
     position: absolute;
-    inset: min(-1 * var(--k2-seg-gap), (100% - 2.75rem) / 2) calc(var(--k2-seg-gap) / -2);
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
   }
 }
 

@@ -151,6 +151,12 @@
   block-size: 2rem;
 }
 
+@media (any-pointer: coarse) {
+  .k2b-ui .cloud-chart-period {
+    block-size: 2.75rem;
+  }
+}
+
 .k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .stdlib-chart {
   --stdlib-chart-c1: var(--k2b-ai-accent);
 }

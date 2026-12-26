@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { shippedV2Sheet } from "../../scripts/v2-island-css";
-import { browserName, hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
+import { browserName, hoverInPlace, launchBrowser, launchHookMs, missedByFinger, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-segmented.client";
 import type {} from "../../test/v2-segmented-look.client";
@@ -169,7 +169,7 @@ test("disabled segment links keep their names and selection but cannot open an a
 });
 
 for (const touch of [false, true])
-  test(`compact segments keep the radio and link tracks at 32 px on ${touch ? "touch" : "desktop"}`, async () => {
+  test(`compact segments keep the radio and link tracks at ${touch ? "44 px on touch" : "32 px on desktop"}`, async () => {
     await withPage(
       touch ? 390 : 1440,
       async (page) => {
@@ -183,23 +183,14 @@ for (const touch of [false, true])
             item: track.querySelector(".k2-seg-item")?.clientHeight,
             fits: track.scrollWidth <= track.clientWidth,
           }));
-          expect(size).toEqual({ track: 32, item: 28, fits: true });
-          if (touch) {
-            const targets = await group.locator(".k2-seg-item").evaluateAll((items) =>
-              items.map((item) => {
-                const { x, y, width, height } = item.getBoundingClientRect();
-                // Each value owns the first and last pixel of its 44 px tap area.
-                return [-21.5, 21.5].every((dy) => item.contains(document.elementFromPoint(x + width / 2, y + height / 2 + dy)));
-              }),
-            );
-            expect(targets).toEqual(radio === group ? [true, true, true] : [true, true]);
-          }
+          expect(size).toEqual(touch ? { track: 44, item: 40, fits: true } : { track: 32, item: 28, fits: true });
+          if (touch) expect(await missedByFinger(group.locator(".k2-seg-item"))).toEqual([]);
         }
         const option = radio.getByRole("radio", { name: "PNG" });
         if (touch) {
           const box = (await option.boundingBox())!;
-          // The extra area above the visible track must still belong to this option.
-          await page.touchscreen.tap(box.x + box.width / 2, box.y - 6);
+          // the edge of the track above the option belongs to it too
+          await page.touchscreen.tap(box.x + box.width / 2, box.y - 1);
         } else {
           await radio.getByRole("radio", { name: "WebP" }).focus();
           await page.keyboard.press("ArrowLeft");
@@ -482,28 +473,14 @@ for (const width of [1440, 390])
   });
 
 for (const width of [1440, 390])
-  test(`${width} px: a finger gets 44 × 44 px on every value, also on a compact control and on symbols`, async () => {
+  test(`${width} px: a finger gets 44 × 44 px on every value, also on a compact control, on symbols and where the place cuts`, async () => {
     await lookPage({ viewport: { width, height: 900 }, hasTouch: true }, async (page) => {
-      const names = libraries.flatMap((library) => ["words", "compact", "long"].map((name) => `${library}-${name}`));
-      for (const name of [...names, "v2-icons"]) {
-        const missed = await cell(page, name)
-          .getByRole("radio")
-          .evaluateAll((values) =>
-            values.flatMap((value) => {
-              value.scrollIntoView({ block: "center" });
-              const { left, top, width, height } = value.getBoundingClientRect();
-              const [x, y] = [left + width / 2, top + height / 2];
-              return [
-                [-21, 0],
-                [21, 0],
-                [0, -21],
-                [0, 21],
-              ]
-                .filter(([dx = 0, dy = 0]) => !value.contains(document.elementFromPoint(x + dx, y + dy)))
-                .map(([dx, dy]) => `${value.textContent}: ${dx} ${dy}`);
-            }),
-          );
-        expect(missed, name).toEqual([]);
+      const names = libraries.flatMap((library) => ["words", "compact", "long", "cut", "cut-compact"].map((name) => `${library}-${name}`));
+      for (const name of [...names, "v2-icons", "v2-accent"]) {
+        const control = cell(page, name);
+        expect(await missedByFinger(control.getByRole("radio")), name).toEqual([]);
+        const track = await control.getByRole("radiogroup").evaluate((group) => group.getBoundingClientRect().height);
+        expect(track, name).toBe(44);
       }
     });
   });

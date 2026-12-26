@@ -25,7 +25,7 @@ export type SegmentOption = {
 export type SegmentedControlProps = {
   /** The two to five values, all visible, such as the formats of an image ("JPEG", "PNG", "WebP"). */
   options: readonly SegmentOption[];
-  /** A 32 px track for dense toolbars. Touch targets stay 44 px tall. */
+  /** A 32 px track for dense toolbars; on a touch screen it is 44 px high, as every track there. */
   compact?: boolean;
   /** The chosen value. With `onChange` the caller holds it; without, the control keeps it. */
   value?: string;

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchBrowser, pageErrors, settled } from "../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, pageErrors, settled } from "../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../packages/ui/test/ssr-test-plugin";
 
 // The landing page from the real server: Fibel's header, search and footer around the ported mockup v7, every
@@ -27,10 +27,11 @@ afterAll(async () => {
   }
 });
 
-const open = async (path = "/en", options: { width?: number; theme?: "dark" | "light"; javaScript?: boolean } = {}) => {
+const open = async (path = "/en", options: { width?: number; theme?: "dark" | "light"; javaScript?: boolean; touch?: boolean } = {}) => {
   const context = await browser!.newContext({
     viewport: { width: options.width ?? 1440, height: 900 },
     reducedMotion: "reduce",
+    hasTouch: options.touch,
     javaScriptEnabled: options.javaScript ?? true,
   });
   if (options.theme) await context.addCookies([{ name: "cloud_docs_theme", value: options.theme, url: origin }]);
@@ -248,6 +249,17 @@ describe("landing page", () => {
           .first()
           .evaluate((bar) => bar.scrollWidth <= bar.clientWidth);
         expect(fits).toBe(true);
+      } finally {
+        await close();
+      }
+    }, 30_000);
+
+  for (const width of [390, 1440])
+    test(`a finger gets 44 × 44 px on every value of a switch at ${width} px`, async () => {
+      const { page, errors, close } = await open("/en", { width, touch: true });
+      try {
+        expect(await missedByFinger(page.locator(".cloud-home :is(.legend,.switch) button").filter({ visible: true }))).toEqual([]);
+        expect(errors).toEqual([]);
       } finally {
         await close();
       }

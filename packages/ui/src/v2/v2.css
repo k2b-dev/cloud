@@ -9241,9 +9241,10 @@
 @media (any-pointer: coarse) {
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
     width: 44px;
+    height: calc(44px - 2 * var(--k2-seg-gap));
   }
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]::after {
-    inset: min(-1 * var(--k2-seg-gap), (100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
   }
 }
 .k2-ui .k2-check,
@@ -9799,15 +9800,23 @@
 .k2-ui .k2-seg[data-compact] > .k2-seg-item[data-icon-only] {
   width: 36px;
 }
-/* A finger gets 44 px on every value, also where the track is lower; the areas meet in the middle of the gap. */
+/* A finger gets 44 px on every value: the track itself is that high, compact or not, and a value's area ends at the
+   track's edge, so nothing around the control can cut it. The areas meet in the middle of the gap. */
 @media (any-pointer: coarse) {
+  .k2-ui .k2-seg {
+    min-height: 44px;
+  }
   .k2-ui .k2-seg > .k2-seg-item {
     min-width: 44px;
   }
   .k2-ui .k2-seg-item::after {
     content: "";
     position: absolute;
-    inset: min(-1 * var(--k2-seg-gap), (100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
+  }
+  /* a plain bar is lower than that and gives the control its room */
+  .k2-ui .k2-bar:has(> :is(.k2-bar-start, .k2-bar-end) > .k2-seg) {
+    min-height: 48px;
   }
 }
 .k2-ui .k2-seg-item > .k2-icon {
@@ -23722,7 +23731,7 @@
     --k2-h-control: 44px;
   }
   /* A segmented control stands as high as the field beside it. In a bar it keeps the bar's height, as the buttons there
-     do. A rule of its own: in the list above, its `:not()` would outweigh the 48 px of an amount field. */
+     do, unless a finger uses it (above). A rule of its own: in the list above, its `:not()` would outweigh the 48 px of an amount field. */
   .k2-ui .k2-seg:not(.k2-bar *) {
     --k2-h-control: 44px;
   }
@@ -24497,11 +24506,15 @@
 .k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) > .k2-seg-item {
   min-width: 48px;
 }
-/* the track is as high as the buttons, so each value takes its finger through the track's edge, with any pointer */
+/* the track is as high as the buttons, compact or not, and each value takes its finger up to the track's edge, with any
+   pointer */
+.k2-ui .k2-ws[data-k2-touch] .k2-seg {
+  min-height: 48px;
+}
 .k2-ui .k2-ws[data-k2-touch] .k2-seg-item::after {
   content: "";
   position: absolute;
-  inset: min(-1 * var(--k2-seg-gap), (100% - 48px) / 2) calc(var(--k2-seg-gap) / -2);
+  inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
 }
 /* the strip of symbol groups scrolls and would cut that area: its values are higher themselves */
 .k2-ui .k2-ws[data-k2-touch] .k2-icons-groups .k2-seg-item {

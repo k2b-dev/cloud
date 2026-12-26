@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { launchHookMs } from "../../../../../../../../packages/ui/test/browser";
+import { launchHookMs, missedByFinger } from "../../../../../../../../packages/ui/test/browser";
 import { axeViolations, expectClean, open, phone, shoot, start, stop, wide, xl } from "../_harness/lane-b.browser-page";
 
 // A table's view as tiles (mockup cloud-dev/grids-v2-neu v19, part 2, "Werkstatt › Ersatzteile") in a real browser:
@@ -71,6 +71,21 @@ describe("the tiles view", () => {
       await context.close();
     }
   }, 30_000);
+
+  // the switch stands in a Canvas, which hides what stands out of it; narrower than 1024 px a menu takes its place
+  for (const width of [1024, 1440])
+    test(`a finger gets 44 × 44 px on every kind at ${width} px`, async () => {
+      const { context, tab, errors } = await open({ ...wide, width, touch: true }, "/app/grids/werkstatt/ersatzteile/tiles");
+      try {
+        const kinds = tab.getByRole("navigation", { name: "Art der Ansicht" }).locator(".gw-kind");
+        expect(await kinds.count()).toBe(3);
+        expect(await missedByFinger(kinds)).toEqual([]);
+        await expectClean(tab);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
 
   test("a full page stays one grid and offers the next page", async () => {
     const { context, tab, errors } = await open(wide, "/app/grids/werkstatt/ersatzteile/tiles?variant=many");

@@ -7,7 +7,7 @@ import { appAppearanceStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { launchBrowser, launchHookMs, missedByFinger, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { recordResizeObservers } from "../../../../../../../packages/ui/test/resize-observers";
 import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import {
@@ -629,6 +629,18 @@ describe("a new account on v2", () => {
         }
       }
   }, 120_000);
+
+  test("a finger gets 44 × 44 px on every account type", async () => {
+    for (const view of [{ ...wide, touch: true }, phone]) {
+      const { context, tab, errors } = await open(view, "/app/accounts/users/new", api());
+      try {
+        expect({ view: view.name, missed: await missedByFinger(tab.locator(".nu-seg input")) }).toEqual({ view: view.name, missed: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("required fields say so, a refusal keeps the form, and the result leads to the account", async () => {
     const answers = api({ user: [409] });

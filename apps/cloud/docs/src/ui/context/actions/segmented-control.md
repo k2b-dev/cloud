@@ -29,7 +29,7 @@ Keep the option set short. Each option should describe the same dimension, such 
 
 The options sit on a quiet grey track without an edge. The chosen option is raised on it in white with a small shadow, the one control that casts one (see [Layers and shadows](/en/ui/surfaces/elevation#island-or-flat)); in dark mode it is lighter than the track, and its text is the brightest. Every other option is quiet and takes a light tint under the pointer. The look is the same in every app and in `@k2b/ui/v2`, and a menu's row of choices has it too. An app's color never tints it.
 
-The control is as high as the field beside it, 36 px, and with `size="sm"` as high as a button, 32 px. Like both it keeps this height on a touch screen, where every option takes a finger on at least 44 × 44 px. In a [touch app](/en/ui/layout/mobile-shell) it is 44 px high, as the fields and buttons there are. Choosing changes only color and shadow, within 150 ms and at once with reduced motion, so no option moves or changes its width.
+The control is as high as the field beside it, 36 px, and with `size="sm"` as high as a button, 32 px. On a touch screen and in a [touch app](/en/ui/layout/mobile-shell) it is 44 px high in both sizes, so every option takes a finger on at least 44 × 44 px, also inside a container that cuts its content. Choosing changes only color and shadow, within 150 ms and at once with reduced motion, so no option moves or changes its width.
 
 Where the options do not fit, the widest labels give way first. A cut label ends with "…", and a tooltip shows it in full. Prefer short labels: a phone shows no tooltip. Keyboard focus is a 2 px blue ring around the option, plum in an AI [primary scope](../primary-scope).
 

@@ -246,6 +246,13 @@
   .mail-rp.thread .mail-chat-method > button:first-child {min-width:0;width:auto;padding-inline:8px;gap:3px}
   .mail-rp.thread .mail-chat-method > button:first-child > :last-child {width:12px;font-size:12px;margin:0}
 }
+/* A finger gets 44 px on every value: the track itself is that high, and a value's area ends at the track's edge. */
+@media (any-pointer:coarse) {
+  .mail-chat-method {height:44px}
+  .mail-rp.thread .mail-chat-method > button {position:relative;height:40px}
+  .mail-rp.thread .mail-chat-method > :is(button:first-child, button:not(:first-child)) {min-width:44px}
+  .mail-rp.thread .mail-chat-method > button::after {content:"";position:absolute;inset:calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2)}
+}
 .mail-rp.thread .reply .mail-reply-box-note[data-mail-reply-box] {min-height:0;padding:10px 0 0;background:transparent;box-shadow:none}
 .mail-rp.thread .reply .mail-reply-box-note-badge {display:none}
 .mail-rp.thread .mail-reply-box-frame[data-presentation] .mail-reply-box {min-height:0}
@@ -258,6 +265,12 @@
 .mail-write .mail-address-toggle {display:flex;min-width:0;overflow:hidden;flex:1}
 .mail-write .mail-address-toggle > button {min-width:0;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .mail-write .mail-pop {display:flex;position:absolute;inset-block-start:var(--mail-inset);inset-inline-end:var(--mail-inset)}
+/* On touch the ways to answer are 44 px high; the 36 px buttons at the row's end stand in its middle, and the ways keep
+   clear of the 6 px that a finger gets around those buttons. */
+@media (any-pointer:coarse) {
+  .mail-rp.thread:not([data-chat]) .mail-reply-modes {padding-inline-end:70px}
+  .mail-rp.thread:not([data-chat]) .mail-write .mail-pop {inset-block-start:calc(var(--mail-inset) + 4px)}
+}
 .mail-rp.thread:not([data-chat]) .mail-write :is(.mail-pop,.mail-address-toggle) > button[data-icon-only] {width:32px;height:36px}
 .mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child {width:44px;gap:4px;color:var(--k2-muted)}
 .mail-rp.thread:not([data-chat]) .mail-write .mail-destination > button:first-child::after {content:"";width:5px;height:5px;flex:none;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-1px) rotate(45deg)}

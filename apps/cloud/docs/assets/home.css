@@ -421,6 +421,10 @@
 }
 
 @media (any-pointer:coarse) {
+  .cloud-home :is(.legend,.switch) {
+    height: 44px;
+  }
+
   .cloud-home :is(.legend,.switch) button {
     min-width: 44px;
   }
@@ -428,7 +432,7 @@
   .cloud-home :is(.legend,.switch) button::after {
     content: "";
     position: absolute;
-    inset: min(-1 * var(--k2-seg-gap),(100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
   }
 }
 
