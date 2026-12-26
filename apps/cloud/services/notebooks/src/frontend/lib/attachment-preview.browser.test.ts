@@ -76,7 +76,7 @@ const attachments: Attachment[] = Object.entries(files).map(([id, file]) => ({
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** Attachment ids whose content the page has read, with the query it asked for. */
 const reads: string[] = [];

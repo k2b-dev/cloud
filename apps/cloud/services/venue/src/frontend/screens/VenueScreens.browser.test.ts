@@ -78,7 +78,10 @@ beforeAll(async () => {
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // A Cloud page loads the v1 sheet and then v2.css; the calendar (a rich v1 component) needs the first.
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

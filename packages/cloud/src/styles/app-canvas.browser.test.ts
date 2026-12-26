@@ -11,7 +11,7 @@ let browser: Browser;
 let css: string;
 let insetCss: string;
 beforeAll(async () => {
-  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "./global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = await build.outputs[0]!.text();
   // Engines cannot override env(), so emulate the installed app in the compiled stylesheet.

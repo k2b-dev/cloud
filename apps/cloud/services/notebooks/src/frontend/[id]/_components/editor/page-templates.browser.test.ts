@@ -175,7 +175,7 @@ const iconCss = await Bun.file(resolve(fonts, "tabler.css")).text();
 const iconFile = /tabler-icons-[\w-]+\.woff2/.exec(iconCss)?.[0];
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
   (await Bun.file(resolve(ui, "src/styles/text-editor.css")).text());
 const server = Bun.serve({

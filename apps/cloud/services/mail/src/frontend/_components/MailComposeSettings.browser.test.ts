@@ -54,7 +54,7 @@ const css =
   (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")));
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")));
 // The icon font gives icon-only buttons their real width.
 const uiDist = new URL("../../../../../../../packages/ui/dist/", import.meta.url).pathname;
 const server = Bun.serve({

@@ -10,7 +10,7 @@ import type { Finding, Rule } from "./rule";
  * declares, or that code sets at runtime as a quoted name (a style object key or `setProperty`). Tests are skipped,
  * because they may name removed tokens on purpose.
  */
-const ROOTS = [...packageRoots, "apps/cloud/docs", "fixtures", "styles.css"];
+const ROOTS = [...packageRoots, "apps/cloud/docs", "tests/fixtures/ui-ssr"];
 const NAME = String.raw`--(?:k2b|k2|ui)-[\w-]*\w`;
 const declaration = new RegExp(`(${NAME})\\s*:`, "g");
 // A style object key (`"--k2b-lane": value`) or `setProperty("--k2b-lane", …)`; a read such as `getPropertyValue` defines nothing.
@@ -32,8 +32,7 @@ export const rule: Rule = {
   run: async ({ workspaceRoot }) => {
     const files = ROOTS.flatMap((root) => {
       const path = join(workspaceRoot, root);
-      if (!existsSync(path)) return [];
-      return root.endsWith(".css") ? [path] : listFiles(path, /\.(?:css|ts|tsx)$/);
+      return existsSync(path) ? listFiles(path, /\.(?:css|ts|tsx)$/) : [];
     })
       .filter((file) => !isTestFile(file))
       .sort();

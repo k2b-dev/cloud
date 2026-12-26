@@ -98,7 +98,10 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the notebook chart harness.");
   const script = await build.outputs[0]!.text();
-  const stylesheets = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const stylesheets = [
+    resolve(import.meta.dir, "../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const css = [
     "@layer properties, theme, base, components, utilities;",
     ...(await Promise.all(

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { registerSsrTestPlugin } from "../../../packages/ui/test/ssr-test-plugin";
+import { registerSsrTestPlugin } from "../../../../packages/ui/test/ssr-test-plugin";
 import * as ssr from "./config";
 
 registerSsrTestPlugin(ssr);
