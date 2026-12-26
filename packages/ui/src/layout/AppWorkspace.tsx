@@ -30,6 +30,7 @@ import { DialogHeader } from "../feedback/prompt-header";
 import { contentClass, panelClass } from "../feedback/prompt-sheet";
 import { Tooltip } from "../feedback/Tooltip";
 import { RenderErrorBoundary } from "../internal/render-error";
+import { watchGone } from "../internal/watch-gone";
 import {
   APP_WORKSPACE_DETAIL_CLOSE_EVENT,
   APP_WORKSPACE_DETAIL_OPEN_EVENT,
@@ -1297,10 +1298,7 @@ function AppWorkspaceSidebar(props: AppWorkspaceSidebarProps): JSX.Element {
     // The sheet belongs to the chip row: when the workspace widens into the sidebar column, All disappears and the sheet closes.
     const leave = new AbortController();
     const abortLeave = () => leave.abort();
-    const watch = new ResizeObserver(() => {
-      if (button.getClientRects().length === 0) leave.abort();
-    });
-    watch.observe(button);
+    const stopWatching = watchGone(button, abortLeave);
     /** A chosen link closes the sheet once its own handlers ran, an enhanced navigation's included. */
     const choose = (event: MouseEvent, close: () => void) => {
       const target = event.target as Element | null;
@@ -1397,7 +1395,7 @@ function AppWorkspaceSidebar(props: AppWorkspaceSidebarProps): JSX.Element {
       })
       .finally(() => {
         unmounted.signal.removeEventListener("abort", abortLeave);
-        watch.disconnect();
+        stopWatching();
         setSheetOpen(false);
         if (button.isConnected && !aside?.contains(document.activeElement)) {
           if (button.getClientRects().length) button.focus({ preventScroll: true });

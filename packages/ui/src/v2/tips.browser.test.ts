@@ -298,6 +298,52 @@ test("an open tip follows its button's new name and goes with the button", async
   });
 }, 30_000);
 
+// A tip that watched its button with a ResizeObserver missed a button that such a reaction took away: after a delivery the
+// browser goes on only with elements that lie deeper than the shallowest one it just reported. A removed button lies nowhere,
+// and a hidden one may lie higher. The tip then stood for one frame without its button, and WebKit reported "ResizeObserver
+// loop completed with undelivered notifications" (#6766).
+for (const [what, watched] of [
+  ["leaves the page", "main"],
+  ["is hidden", "#rows .k2-btn > *"],
+] as const)
+  test(`the tip is gone in the same frame when its button ${what} because something else got a new size`, async () => {
+    await withPage(async (page) => {
+      await button(page, "Abspielen").hover();
+      await tip(page).waitFor();
+      await settled(page);
+      const seen = await page.evaluate(
+        ([what, watched]) =>
+          new Promise<{ button: boolean; tip: boolean; loops: string[] }>((resolve) => {
+            const loops: string[] = [];
+            addEventListener("error", (event) => loops.push(event.message));
+            const isThere = (selector: string) => !!document.querySelector(selector)?.getClientRects().length;
+            const element = document.querySelector<HTMLElement>(watched)!;
+            let resized = false;
+            const sizes = new ResizeObserver(() => {
+              if (!resized) return;
+              sizes.disconnect();
+              if (what === "is hidden") document.querySelector<HTMLElement>("#bar")!.style.display = "none";
+              else window.__k2TipsRemove?.();
+              // The next frame begins with what this one has painted.
+              requestAnimationFrame(() =>
+                resolve({ button: isThere('[aria-label="Abspielen"]'), tip: isThere(".k2-tip:not([hidden])"), loops }),
+              );
+            });
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                resized = true;
+                element.style.cssText += "display: block; width: 7px";
+              }),
+            );
+            sizes.observe(element);
+          }),
+        [what, watched] as const,
+      );
+      expect(seen).toEqual({ button: false, tip: false, loops: [] });
+      await settled(page);
+    });
+  }, 30_000);
+
 test("a symbol a screen draws itself says its browser hint in the same tip; words on the screen keep the hint", async () => {
   await withPage(async (page) => {
     const hint = (id: string) => page.locator(`#hint-${id}`);

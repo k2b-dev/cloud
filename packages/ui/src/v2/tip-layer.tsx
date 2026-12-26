@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, runWithOwner, untrack } from "solid-js";
 import { render } from "solid-js/web";
+import { watchGone } from "../internal/watch-gone";
 import { hasTip, useTip } from "./behavior/tip";
 import { PageLayer } from "./page-layer";
 
@@ -111,13 +112,10 @@ const Tip = (props: { ready: (layer: Layer) => void }) => {
     };
     const named = new MutationObserver(read);
     named.observe(element, { attributeFilter: ["aria-label", "data-k2-tip"] });
-    const left = new ResizeObserver(() => {
-      if (!element.getClientRects().length) setOpen(false);
-    });
-    left.observe(element);
+    const letGo = watchGone(element, () => setOpen(false));
     onCleanup(() => {
       named.disconnect();
-      left.disconnect();
+      letGo();
     });
     read();
   });

@@ -156,8 +156,6 @@ describe(`the place of the editor (${browserName})`, () => {
       await page.keyboard.press("Escape");
     }
     await page.getByRole("button", { name: words[lang].hide }).click();
-    // A tooltip that opens in the frame of the first new size would be reported as a "ResizeObserver loop" in WebKit.
-    await page.mouse.move(0, 0);
     await settled(page);
     const resize = async ([width, height]: readonly [number, number]) => {
       if (by === "phone") return page.setViewportSize({ width, height });
