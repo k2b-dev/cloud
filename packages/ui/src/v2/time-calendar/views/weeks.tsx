@@ -238,7 +238,7 @@ const Weeks = (props: ViewProps) => {
         },
         arrive: calendar.arrive,
         onMoved(rolled) {
-          if (rolled) calendar.rolled();
+          if (rolled) calendar.rolled(band?.began());
           calendar.placeWindow();
         },
       });

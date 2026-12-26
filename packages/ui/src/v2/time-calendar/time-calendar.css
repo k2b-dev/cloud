@@ -18,7 +18,8 @@
   /* Fingers scroll here, but two of them never zoom the page. */
   touch-action: pan-x pan-y;
 }
-.k2-ui .k2-tcal :where(button) {
+/* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look. */
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -28,7 +29,7 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.k2-ui .k2-tcal :where(button):focus-visible {
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }

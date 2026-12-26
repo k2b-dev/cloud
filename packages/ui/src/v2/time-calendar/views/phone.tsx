@@ -91,7 +91,7 @@ const Phone = (props: ViewProps) => {
           if (resting ? !calendar.isHidden() : !hidden) calendar.arrive(week, resting);
         },
         onMoved(rolled) {
-          if (rolled) calendar.rolled();
+          if (rolled) calendar.rolled(band?.began());
           calendar.placeWindow();
         },
       });

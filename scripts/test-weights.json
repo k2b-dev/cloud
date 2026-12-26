@@ -1010,6 +1010,7 @@
     "@k2b/ui src/v2/tile-preview.browser.test.ts": 8.4,
     "@k2b/ui src/v2/tile-video.browser.test.ts": 3.9,
     "@k2b/ui src/v2/time-and-days.browser.test.ts": 9.6,
+    "@k2b/ui src/v2/time-calendar/zoom-jumps.browser.test.ts": 90,
     "@k2b/ui src/v2/tips.browser.test.ts": 31.7,
     "@k2b/ui src/v2/toast-action.browser.test.ts": 23.9,
     "@k2b/ui src/v2/toast-colour.browser.test.ts": 12.1,

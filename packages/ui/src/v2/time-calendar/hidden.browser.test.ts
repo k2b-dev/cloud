@@ -60,6 +60,7 @@ type Change = {
   place?: TimeCalendarPlace;
   events?: TimeCalendarEvent[];
   width?: number;
+  weekStart?: 0 | 1;
   /** Hidden, changed and shown again before the browser draws a single frame. */
   atOnce?: boolean;
 };
@@ -79,7 +80,8 @@ const views: { view: string; step: CalendarScene["step"]; width: number; changes
       { name: "events", events: manyEvents(300) },
       { name: "width", width: 760 },
       { name: "step", place: { step: "list", date: "2027-05-02" } },
-      { name: "everything", place: { step: "year", date: "2028-11-20" }, events: shopEvents(), width: 1126 },
+      { name: "start of the week", weekStart: 0 },
+      { name: "everything", place: { step: "year", date: "2028-11-20" }, events: shopEvents(), width: 1126, weekStart: 1 },
     ],
   },
   {
@@ -117,7 +119,8 @@ const views: { view: string; step: CalendarScene["step"]; width: number; changes
       { name: "width", width: 340 },
       { name: "step", place: { step: "week", date: "2027-04-12" } },
       { name: "place in the week", place: { step: "week", date: "2028-06-01" } },
-      { name: "everything", place: { step: "month", date: "2027-03-13" }, events: shopEvents(), width: 390 },
+      { name: "start of the week", weekStart: 0 },
+      { name: "everything", place: { step: "month", date: "2027-03-13" }, events: shopEvents(), width: 390, weekStart: 1 },
     ],
   },
   {
@@ -140,14 +143,15 @@ for (const { view, step, width, changes } of views) {
   test(`${view}: what changes while it is hidden stands in the first picture that shows, and nothing is told or asked before`, async () => {
     const load: TimeCalendarLoad[] = [{ from: "2027-03-01", to: "2027-03-08", state: "loaded" }];
     const size = { width, height: 780, reducedMotion: "reduce" } as const;
-    const apply = async (page: Page, { place, events, width }: Change) => {
+    const apply = async (page: Page, { place, events, width, weekStart }: Change) => {
       if (width) await page.setViewportSize({ width, height: 780 });
       await page.evaluate(
-        ({ place, events }) => {
+        ({ place, events, weekStart }) => {
           if (place) window.calendarPage.setPlace(place);
           if (events) window.calendarPage.setEvents(events);
+          if (weekStart !== undefined) window.calendarPage.setWeekStart(weekStart);
         },
-        { place, events },
+        { place, events, weekStart },
       );
     };
     // The same changes in a calendar that shows all the time tell what has to stand there.

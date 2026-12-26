@@ -5,7 +5,13 @@ import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
 import { TimeCalendarFrame } from "../src/v2/time-calendar/TimeCalendar";
-import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps } from "../src/v2/time-calendar/types";
+import type {
+  TimeCalendarEvent,
+  TimeCalendarLoad,
+  TimeCalendarPlace,
+  TimeCalendarProps,
+  TimeCalendarRange,
+} from "../src/v2/time-calendar/types";
 import type { ViewEntry } from "../src/v2/time-calendar/view";
 import { views } from "../src/v2/time-calendar/views";
 import { type ManualClock, manualClock } from "./manual-clock";
@@ -32,6 +38,8 @@ export type CalendarScene = {
   /** The page has a way of its own to open and to check off. Without them only addresses are followed. */
   opens?: boolean;
   checks?: boolean;
+  /** Answers every request after so many ms, and says until then that the days are loading. */
+  answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
   manual?: boolean;
 };
@@ -39,6 +47,8 @@ export type CalendarScene = {
 /** What the page heard from the calendar, and how a test changes what it gives. */
 export type CalendarPage = {
   places: [TimeCalendarPlace, string][];
+  /** Where it takes the calendar to be: the place it gave or heard last. */
+  known: TimeCalendarPlace;
   ranges: string[];
   needs: { range: string; aborted: () => boolean }[];
   /** Ids of what was opened, and the days and checks that wait for an answer of the test. */
@@ -52,6 +62,8 @@ export type CalendarPage = {
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
   setOpen: (id: string | undefined) => void;
+  setWeekStart: (day: 0 | 1) => void;
+  setSteps: (steps: TimeCalendarProps["steps"]) => void;
 };
 
 declare global {
@@ -80,22 +92,39 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
+  const [weekStart, setWeekStart] = createSignal(scene.weekStart);
+  const [steps, setSteps] = createSignal(scene.steps);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
   const page: CalendarPage = {
     places: [],
+    known: place(),
     ranges: [],
     needs: [],
     opened: [],
     days: [],
     checks: [],
     clock,
-    setPlace,
+    setPlace: (next) => {
+      page.known = next;
+      setPlace(next);
+    },
     setLoad,
     setEvents,
     setOpen,
+    setWeekStart,
+    setSteps,
   };
   if (!isServer) window.calendarPage = page;
+  const need = ({ from, to }: TimeCalendarRange, signal: AbortSignal) => {
+    page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted });
+    if (scene.answers === undefined) return;
+    const loading: TimeCalendarLoad = { from, to, state: "loading" };
+    const without = (load: TimeCalendarLoad[] = []) => load.filter((range) => range !== loading);
+    setLoad((load = []) => [...load, loading]);
+    signal.addEventListener("abort", () => setLoad(without));
+    setTimeout(() => signal.aborted || setLoad((load) => [...without(load), { from, to, state: "loaded" }]), scene.answers);
+  };
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
       <TimeCalendarFrame
@@ -104,8 +133,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         events={events()}
         timeZone="Europe/Berlin"
         now="2027-03-10T09:24:00Z"
-        weekStart={scene.weekStart}
-        steps={scene.steps}
+        weekStart={weekStart()}
+        steps={steps()}
         times={scene.times}
         place={place()}
         load={load()}
@@ -127,9 +156,12 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
                 )
             : undefined
         }
-        onPlaceChange={(next, { history }) => page.places.push([next, history])}
+        onPlaceChange={(next, { history }) => {
+          page.known = next;
+          page.places.push([next, history]);
+        }}
         onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
-        onNeed={({ from, to }, signal) => page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted })}
+        onNeed={need}
       />
     </LocaleProvider>
   );

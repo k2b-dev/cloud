@@ -633,6 +633,9 @@ server's clock) and `place` (`{ step, date }`).
 - `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
   rejected one takes the ring back and shows the error, `false` takes it back
   in silence. A saved change stays until `events` shows it.
+- Creating, moving, copying, changing the length, the menus and the commands
+  follow: `onCreate`, `onMove`, `onCopy`, `onResize`, `eventMenu`, `freeMenu`,
+  `onCommandsChange` and `controller` do nothing yet.
 
 ### Canvas
 
