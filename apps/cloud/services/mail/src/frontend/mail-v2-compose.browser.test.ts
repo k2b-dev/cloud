@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { missedByFinger, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
 import { mailSharedDraftMessages } from "../lib/draft-document-client";
 import { summaryState } from "./_components/mail-summary-fixtures";
 import { context as mailboxContext } from "./_components/mailbox-settings.test-fixture";
@@ -605,11 +605,13 @@ describe("Mail on the v2", () => {
       }, pane);
       // the line fades in over 140 ms once the head has rolled away; settled() may sample before that fade has begun
       // (a slow runner caught it at opacity 0.5), so the test waits for its own end state
-      await page.waitForFunction((pane) => {
-        const root = document.querySelector(pane);
-        const line = root?.querySelector(".k2-ohead-line");
-        return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
-      }, pane);
+      const lineShown = () =>
+        page.waitForFunction((pane) => {
+          const root = document.querySelector(pane);
+          const line = root?.querySelector(".k2-ohead-line");
+          return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
+        }, pane);
+      await lineShown();
       await settled(page);
       const line = await page.evaluate((pane) => {
         const root = document.querySelector<HTMLElement>(pane)!;
@@ -667,6 +669,8 @@ describe("Mail on the v2", () => {
           { pane, into },
         );
       const half = await place("half");
+      // this scroll rolls the head away again
+      await lineShown();
       await settled(page);
       if (shots) await page.screenshot({ path: `${shots}/head-reply-half-light-1440.png` });
       // half in sight, the foot stands whole under the line, inside its band
@@ -1576,6 +1580,33 @@ describe("Mail on the v2", () => {
       await page.close();
     }
   }, 60_000);
+
+  for (const [view, width] of [
+    ["chat", 1440],
+    ["chat", 390],
+    ["mail", 390],
+    ["mail", 320],
+  ] as const)
+    test(`a finger gets 44 × 44 px on every way to answer in the ${view} view at ${width} px`, async () => {
+      const page = await mailV2Page(suite.browser, suite.server, { viewport: { width, height: 844 }, hasTouch: true });
+      errorsOf.set(page, pageErrors(page));
+      try {
+        await answerReplyApi(page);
+        await page.addInitScript(pinPageClock, Date.parse(MAIL_V2_NOW));
+        await page.goto(`${suite.server.url}${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`);
+        await waitForMailV2(page);
+        if (view === "chat") await page.getByRole("button", { name: "Chatansicht", exact: true }).first().click();
+        else await startReply(page);
+        const ways = page.locator(view === "chat" ? ".mail-chat-method > button" : ".mail-reply-modes [role=radio]");
+        await ways.nth(2).waitFor();
+        await settled(page);
+        expect(await ways.count()).toBe(3);
+        expect(await missedByFinger(ways)).toEqual([]);
+        expect(errorsOf.get(page)).toEqual([]);
+      } finally {
+        await page.close();
+      }
+    }, 60_000);
 
   test("internal notes match the conversation and chat composer in both themes", async () => {
     const page = await open(`${MAIL_V2_PATH}?conversation=Demo01&newsletter=1`, 390);

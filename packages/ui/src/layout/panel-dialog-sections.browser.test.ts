@@ -434,7 +434,7 @@ describe("@k2b/ui PanelDialog sections are titled groups without frames", () => 
             const scope = document.getElementById("fills")!;
             const group = scope.querySelector(".k2b-panel-dialog__section-body")!;
             const probe = document.createElement("i");
-            probe.style.background = "var(--k2b-tray)";
+            probe.style.background = "var(--k2-seg-track)";
             scope.append(probe);
             const tray = getComputedStyle(probe).backgroundColor;
             probe.remove();

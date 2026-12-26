@@ -69,7 +69,7 @@ Selection keeps its fill independently of unread emphasis.
 Everything a person fills in or chooses shares one thin edge: text fields,
 number fields, selects, comboboxes, tag and date fields, colour fields, input
 buttons, the Markdown editor, the signature pad, choice cards, filter chips,
-segments, and subtle buttons. The field is white, and its edge is always
+and subtle buttons. The field is white, and its edge is always
 `--k2b-edge-width` (1 px) wide, drawn inside the box as one border. A second
 source inside it, such as an inset shadow, leaves a lighter seam at
 fractional zoom. Parts inside the field, such as number steppers, fill up to
@@ -109,20 +109,20 @@ rejects a 2 px line in a field-edge colour and any width token set outside
 
 ### Filters, buttons, and clickable cards
 
-Controls next to fields follow the same rule: the box never changes and no
-control casts a shadow.
+Controls next to fields follow the same rule: the box never changes, and only
+the chosen value of a segmented control casts a shadow
+([Layers and shadows](/en/ui/surfaces/elevation#island-or-flat)).
 
 | Control | Edge | Hover | Active | Focus |
 | --- | --- | --- | --- | --- |
 | `FilterChip`, `FilterToggle` | the field edge, as a 1 px inset | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | selected edge and fill in the app ink | `--k2b-edge-focus` edge and ring |
-| `SegmentedControl` option | none until selected; options sit on `--k2b-tray` | light tint | 1 px selected edge and fill in the app ink | `--k2b-edge-focus` edge and ring |
+| `SegmentedControl` option | none; options sit on the track `--k2-seg-track` | light tint `--k2-seg-hover` | raised on the track in `--k2-seg-chosen`, text in `--k2-seg-chosen-ink`, the same in every app | 2 px blue ring `--k2-seg-focus` |
 | `Tabs` tab, `ViewTabs` view | none | light tint | selected fill in the app ink, no edge | `--k2b-edge-focus` edge, the band inside (the strip clips) |
 | Secondary `Button` | Neutral fill and matching edge | Darker neutral fill in light mode, lighter in dark mode | | focus ring with a gap |
 | Subtle `Button` | 1 px `--k2b-edge` (the field edge) | `--k2b-edge-hover` edge, `--k2b-edge-hover-bg` | | focus ring with a gap |
 | Interactive `Paper` | 1 px `--k2b-border-strong`, never darker | `--k2b-edge-hover-bg` | | focus ring |
 
-A chosen control (an active chip, the selected segment, a chosen card or
-tile) already carries the strong edge, so focus on it takes the shared focus
+A chosen control (an active chip, a chosen card or tile) already carries the strong edge, so focus on it takes the shared focus
 ring with a gap instead of the soft ring.
 
 A drop place (`Dropzone`) has a thin dashed edge in `--k2b-edge-hover`.
@@ -169,23 +169,25 @@ sidebar row also turns semibold; its label reserves that width in advance.
 | Selected navigation row | `Navigation` | `k2b-navigation` |
 | Open page in a touch app's sidebar, and the one that is loading | `MobileShell.Sidebar` | `k2b-mobile-shell` |
 
-### Selected tabs, segments, and filters
+### Selected tabs and filters
 
-A selected segment and an active filter are selection states and carry the
-app ink like the selected navigation row. They draw it as the 1 px selected
-edge with a light fill instead of the navigation fill, so they read as
-controls (see
+An active filter is a selection state and carries the app ink like the
+selected navigation row. It draws it as the 1 px selected edge with a light
+fill instead of the navigation fill, so it reads as a control (see
 [Filters, buttons, and clickable cards](#filters-buttons-and-clickable-cards)).
 
 | State | Primitive | Class |
 | --- | --- | --- |
-| Selected segment | `SegmentedControl` | `k2b-segmented-control` |
 | Active filter | `FilterChip`, `FilterToggle` | `k2b-filter-chip` |
-| Selected choice in a menu's segment row or tiles | `Dropdown` | `k2b-dropdown` |
+| Selected choice in a menu's tiles | `Dropdown` | `k2b-dropdown` |
 
 A selected tab (`Tabs`), the current view (`ViewTabs`), and the active tab of a
 pane group (`Panes`) show the choice with the same light fill and app ink
 only, without an edge.
+
+A [segmented control](/en/ui/actions/segmented-control) does not take the app
+ink. Its chosen value is raised on the track and looks the same in every app,
+also in a menu's row of choices.
 
 Do not draw a chosen view, range, or filter as a filled primary button such
 as `variant={chosen ? "primary" : "secondary"}`. That makes a choice look like
@@ -395,8 +397,9 @@ importing.
   `aria-checked`, or `aria-pressed` say what is selected, not the fill.
 - Keyboard focus keeps the platform focus ring on every control, also on a
   selected one.
-- In forced-color mode, where fills disappear, the selected tab, view tab,
-  and segment are underlined.
+- In forced-color mode, where fills disappear, the selected tab and view tab
+  are underlined, and the chosen value of a segmented control takes the
+  system's selection colors.
 
 ## Runtime
 

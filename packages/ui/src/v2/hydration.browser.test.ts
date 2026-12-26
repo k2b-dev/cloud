@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled, waitInPage } from "../../test/browser";
 import { sentVsLive } from "../../test/sent-vs-live";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -16,7 +17,7 @@ import { heights, textEdge } from "./tokens";
 // (test/v2-hydration.fixture.tsx) holds the cases of the review of #4058.
 
 const here = import.meta.dir;
-const css = readFileSync(resolve(here, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(here, "../.."));
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; padding: 8px; } .ti { display: inline-block; width: 1em; height: 1em; }";
 const bundle = bundleV2Entry;

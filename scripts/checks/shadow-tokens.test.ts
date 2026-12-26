@@ -29,6 +29,13 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
         ".k2-ui { --k2-lift: 0 2px 4px rgb(0 0 0 / 0.2); }",
         ".k2-ui .k2-fab { box-shadow: var(--k2-float); }",
       ].join("\n"),
+      // the one shadow on a control, by exactly this name and in exactly this file
+      "packages/ui/src/styles/segmented-tokens.css": [
+        ".k2-ui { --k2-seg-shadow: 0 1px 2px rgb(27 30 36 / 0.14); }",
+        ".k2-ui { --k2-seg-shadow-large: 0 4px 8px rgb(27 30 36 / 0.14); }",
+        ".k2-ui .k2-seg { box-shadow: 0 1px 2px rgb(27 30 36 / 0.14); }",
+      ].join("\n"),
+      "packages/ui/src/styles/other.css": ".k2-ui { --k2-seg-shadow: 0 1px 2px rgb(27 30 36 / 0.14); }",
       "apps/cloud/services/demo/src/app.css": [
         ".card { box-shadow: var(--k2b-island-shadow); }",
         ".chip { box-shadow: inset 0 0 0 2px var(--k2b-border); }",
@@ -78,6 +85,9 @@ test("reports raw shadows in CSS and class lists, and allows tokens, rings, and 
       "apps/cloud/services/demo/src/page.tsx:7",
       "apps/cloud/services/demo/src/page.tsx:9",
       "packages/ui/src/styles/index.css:1",
+      "packages/ui/src/styles/other.css:1",
+      "packages/ui/src/styles/segmented-tokens.css:2",
+      "packages/ui/src/styles/segmented-tokens.css:3",
       "packages/ui/src/v2/v2.css:2",
     ]);
   } finally {

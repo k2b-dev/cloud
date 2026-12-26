@@ -96,6 +96,11 @@ test("CSS check lets a ported screen's *.port.css read the v2 tokens, and still 
   ]);
 });
 
+// They are v2 tokens like the others, but lie with the v1 styles, in one file for both libraries.
+test("CSS check knows the tokens of the segmented control in a ported screen's *.port.css", async () => {
+  expect(await check("--k2b-surface-muted", "", {}, "", ".ov { background: var(--k2-seg-track); }")).toEqual([]);
+});
+
 test("applications can each override a token owned by UI", async () => {
   expect(
     await check("--k2b-text-muted", "", {

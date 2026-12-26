@@ -103,16 +103,19 @@
   color: var(--k2-n500);
 }
 
-/* the account type: three values side by side, one chosen (a choice of a value, not tabs) */
+/* The account type: three values side by side, one chosen, as a segmented control. It stays a fieldset of native radios,
+   which the form names, checks and marks as invalid, and reads the look from the tokens of @k2b/ui. */
 .nu-seg {
   display: inline-flex;
-  height: 34px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  overflow: hidden;
+  box-sizing: border-box;
+  height: 36px;
+  gap: var(--k2-seg-gap);
+  padding: var(--k2-seg-gap);
+  border: 0;
+  border-radius: var(--k2-seg-radius);
   margin: 0;
-  padding: 0;
   min-inline-size: 0;
+  background: var(--k2-seg-track);
 }
 .nu-seg > legend {
   position: absolute;
@@ -123,36 +126,92 @@
 }
 .nu-seg label {
   position: relative;
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  padding: 0 14px;
+  padding: 0 12px;
+  border-radius: var(--k2-seg-value-radius);
   font-size: 13px;
-  color: var(--k2-text-2);
-  border-left: 1px solid var(--k2-line-control);
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    background-color var(--k2-seg-change),
+    box-shadow var(--k2-seg-change),
+    color var(--k2-seg-change);
 }
-.nu-seg label:first-of-type {
-  border-left: 0;
-}
+/* the radio lies over its value and takes the press; on touch the track is 44 px high and the radio reaches its edge */
 .nu-seg input {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   margin: 0;
-  cursor: pointer;
+  cursor: inherit;
+}
+@media (any-pointer: coarse) {
+  .nu-seg {
+    height: 44px;
+  }
+  .nu-seg label {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .nu-seg input {
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
+    width: calc(100% + var(--k2-seg-gap));
+    height: 44px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .nu-seg label:not(:has(input:is(:checked, :disabled))):hover {
+    background: var(--k2-seg-hover);
+    color: var(--k2-seg-chosen-ink);
+  }
+}
+.nu-seg label:not(:has(input:is(:checked, :disabled))):active {
+  background: var(--k2-seg-press);
+  color: var(--k2-seg-chosen-ink);
 }
 .nu-seg label:has(input:checked) {
-  background: var(--k2-n100);
-  color: var(--k2-n950);
-  font-weight: 500;
+  background: var(--k2-seg-chosen);
+  color: var(--k2-seg-chosen-ink);
+  box-shadow: var(--k2-seg-shadow);
 }
 .nu-seg label:has(input:focus-visible) {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+}
+.nu-seg:has(input:disabled) {
+  opacity: 0.5;
 }
 .nu-seg label:has(input:disabled) {
   cursor: default;
-  opacity: 0.6;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nu-seg label {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .nu-seg {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .nu-seg label:has(input:checked) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .nu-seg label:has(input:focus-visible) {
+    outline-color: CanvasText;
+  }
+}
+@media not all and (min-width: 1024px) {
+  .nu-seg {
+    height: 44px;
+  }
 }
 
 /* the foot: cancel and create, always in sight at the pane's bottom */

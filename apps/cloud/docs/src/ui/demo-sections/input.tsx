@@ -45,7 +45,6 @@ import {
   type RichSelectItem,
   type RichSelectStatus,
   rememberEmoji,
-  SegmentedControl,
   Select,
   SelectChip,
   SignatureInput,
@@ -64,6 +63,7 @@ import {
 import { TextEditor } from "@k2b/ui/text-editor";
 import { batch, createSignal, createUniqueId, type JSX, onCleanup } from "solid-js";
 import { DemoCard } from "../DemoCard";
+import { PreviewChoice } from "../showcase/Preview";
 import { DictationDemo, DictationHostDemo } from "./dictation";
 import { QrScannerDemo } from "./mobile-navigation";
 import { DemoGrid, type DemoSection } from "./types";
@@ -607,10 +607,10 @@ const RichSelectDemo = () => {
         : items;
   return (
     <DemoGrid>
-      <SegmentedControl
-        ariaLabel="Picker state"
-        value={state}
-        onValueChange={setState}
+      <PreviewChoice
+        label="State"
+        value={state()}
+        onChange={setState}
         options={[
           { value: "normal", label: "Normal" },
           { value: "loading", label: "Loading" },

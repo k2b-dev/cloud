@@ -4,9 +4,11 @@
 
 ## Use SegmentedControl
 
-Use it for a view or mode switch where every option can remain visible. The control is as wide as its options, and each option is as wide as its label and icon with the normal padding, so a long label is never squeezed against its edge. Set `stretch` where the control should fill its available width, such as a switch across a phone sheet; every option then gets the same share, so use it only where the labels fit that share.
+Use it for a view or mode switch where every option can remain visible. The control is as wide as its options, and each option is as wide as its label and icon with the normal padding, so a long label is never squeezed against its edge. Set `stretch` where the control should fill its available width, such as a switch across a phone sheet; every option then gets the width of its label first, and the options share the rest equally.
 
 Use `Select` when the list is long, labels need more space, or the control represents an ordinary form field.
+
+Every value has to be readable on a phone, in every language: a value too long for its place ends with "…", and a phone shows no tooltip. Five values of one or two words are usually too wide at 390 px; use `Select` for them.
 
 ## Import
 
@@ -25,7 +27,13 @@ Use `disabled` for the whole group. Set an option's `disabled` property to skip 
 
 Keep the option set short. Each option should describe the same dimension, such as List, Board, or Calendar.
 
-The options sit on a grey track (`--k2b-tray`), and with it the control is as tall as a field. Options have no edge until selected; the selected option is the thumb, with the 1 px selected edge, fill, and ink of the app (see [Filters, buttons, and clickable cards](/en/ui/surfaces/color#filters-buttons-and-clickable-cards)). Keyboard focus turns the same 1 px edge blue and adds the soft focus ring outside it. Nothing casts a shadow, and font weight and geometry stay the same through selection, hover, and focus, so no option moves. In forced-color mode the selected option is underlined and focus takes the system outline. The same look applies to a row of choices in a menu.
+The options sit on a quiet grey track without an edge. The chosen option is raised on it in white with a small shadow, the one control that casts one (see [Layers and shadows](/en/ui/surfaces/elevation#island-or-flat)); in dark mode it is lighter than the track, and its text is the brightest. Every other option is quiet and takes a light tint under the pointer. The look is the same in every app and in `@k2b/ui/v2`, and a menu's row of choices has it too. An app's color never tints it.
+
+The control is as high as the field beside it, 36 px, and with `size="sm"` as high as a button, 32 px. On a touch screen and in a [touch app](/en/ui/layout/mobile-shell) it is 44 px high in both sizes, so every option takes a finger on at least 44 × 44 px, also inside a container that cuts its content. Choosing changes only color and shadow, within 150 ms and at once with reduced motion, so no option moves or changes its width.
+
+Where the options do not fit, the widest labels give way first. A cut label ends with "…", and a tooltip shows it in full. Prefer short labels: a phone shows no tooltip. Keyboard focus is a 2 px blue ring around the option, plum in an AI [primary scope](../primary-scope).
+
+If you have to draw the same control yourself, for example with native radios that a form sends, read the look from the custom properties `--k2-seg-*` on the `.k2b-ui` or `.k2-ui` scope instead of copying values. `--k2-seg-shadow` belongs to the chosen option only.
 
 ## API reference
 
@@ -46,7 +54,7 @@ type SegmentedControlProps<T extends string = string> = {
 
 The component renders a horizontal radio group. Only the selected option is in the tab order.
 
-Arrow keys move and select with wrapping. Home and End select the first and last enabled options. Focus follows the new selection. Icons do not replace option labels.
+Arrow keys move and select with wrapping. Home and End select the first and last enabled options. Focus follows the new selection. Icons do not replace option labels. In forced colors the track has a line and the chosen option takes the system's selection colors.
 
 ## Runtime
 

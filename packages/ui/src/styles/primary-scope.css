@@ -8,6 +8,7 @@
   --k2b-action-solid-hover: var(--k2b-ai-solid-hover);
   --k2b-focus-ring: var(--k2b-ai-border);
   --k2b-edge-focus: var(--k2b-ai-accent);
+  --k2-seg-focus: var(--k2b-edge-focus);
   --k2b-selected: var(--k2b-ai-surface);
   --k2b-hover: color-mix(in srgb, var(--k2b-ai-surface) 50%, var(--k2b-surface));
   --k2b-info-surface: var(--k2b-ai-surface);
@@ -37,6 +38,7 @@
   /* Preserve the default neutral dark hover; selection stays plum. */
   --k2b-hover: #252c35;
   --k2b-focus-ring: var(--k2b-ai-accent);
+  --k2-seg-focus: var(--k2b-edge-focus);
   --k2b-focus-fill: color-mix(in srgb, var(--k2b-focus-ring) 55%, var(--k2b-surface));
 }
 
@@ -49,6 +51,7 @@
   --k2b-action-solid-hover: var(--k2b-accent-800);
   --k2b-focus-ring: var(--k2b-accent-500);
   --k2b-edge-focus: var(--k2b-accent-700);
+  --k2-seg-focus: var(--k2b-accent-600);
   --k2b-selected: var(--k2b-accent-100);
   --k2b-hover: var(--k2b-accent-50);
   --k2b-info-surface: var(--k2b-accent-50);
@@ -75,6 +78,7 @@
   --k2b-action-solid-hover: var(--k2b-accent-700);
   --k2b-focus-ring: var(--k2b-accent-400);
   --k2b-edge-focus: var(--k2b-accent-300);
+  --k2-seg-focus: var(--k2b-accent-400);
   --k2b-selected: var(--k2b-accent-950);
   --k2b-hover: #252c35;
   --k2b-info-surface: var(--k2b-accent-950);

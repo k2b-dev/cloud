@@ -17,7 +17,7 @@ const blocks = (matches: CssRule[]) => new Set(matches.map(block).filter((name) 
 const values = (rule: CssRule) => [...cssDeclarations(rule.body).values()].flat();
 const consumes = (hook: string) => rules.filter((rule) => values(rule).some((value) => value.includes(`var(${hook})`)));
 const nav = blocks(consumes("--k2b-app-workspace-selected"));
-// Tabs, segments, and active filters mix their selected edge from the host ink instead of the navigation fill.
+// Tabs and active filters mix their selected edge from the host ink instead of the navigation fill.
 // Choice cards mix the same share from platform blue; they are controls (see "Controls stay platform blue").
 const edgeSelected = blocks(
   consumes("--k2b-edge-selected-share").filter((rule) =>
@@ -106,14 +106,14 @@ describe("color guide agrees with the shared CSS", () => {
   test("navigation and selection-control tables cover the navigation fill and the selected edge consumers", () => {
     const source = readPage();
     const navigation = table(source, "### Navigation fill");
-    const tabs = table(source, "### Selected tabs, segments, and filters");
+    const tabs = table(source, "### Selected tabs and filters");
     expect(sorted(navigation.classes), "The navigation table must cover every navigation fill consumer").toEqual(sorted(nav));
     expect(sorted(tabs.classes), "The selection-control table must cover every selected edge consumer").toEqual(sorted(edgeSelected));
     expect(
       [...navigation.classes].filter((name) => tabs.classes.has(name)),
       "Navigation and selection-control tables must be disjoint",
     ).toEqual([]);
-    // Navigation lives in layout/, tabs, segments, and filter chips in actions/. Panes is a layout whose tab rows
+    // Navigation lives in layout/, tabs and filter chips in actions/. Panes is a layout whose tab rows
     // are selection controls, so it is the one layout primitive in the selection table.
     for (const name of navigation.primitives) expect(definedIn.get(name), `${name} is navigation`).toContain("layout");
     for (const name of tabs.primitives) {
@@ -143,7 +143,7 @@ describe("color guide agrees with the shared CSS", () => {
     const source = readPage();
     for (const heading of [
       "### Navigation fill",
-      "### Selected tabs, segments, and filters",
+      "### Selected tabs and filters",
       "### Row fill",
       "## Controls stay platform blue",
       "### Drop targets",

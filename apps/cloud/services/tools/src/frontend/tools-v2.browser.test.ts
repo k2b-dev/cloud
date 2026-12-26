@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { appHostCss } from "../../../../../../packages/ui/test/app-host-fixture";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, pageErrors, settled, waitInPage } from "../../../../../../packages/ui/test/browser";
 import { pdfFixture } from "../../../../../../packages/ui/test/pdf-fixture";
 import { checkSmallViewer } from "../../../../../../scripts/fixtures/small-viewer";
 import { buildHarness } from "./tools/image-intake/browser-harness";
@@ -1030,6 +1030,22 @@ const status = (page: Page) => page.locator('[data-slot="statement"]').first().t
 // the open request: its pane beside the list, named by what the request is about
 const openRequest = (page: Page) => page.locator('[data-k2-part="Pane"][data-detail] .wht-dfacts');
 const FIRST_REQUEST = "10000000-0000-4000-8000-000000000001";
+
+for (const width of [1440, 390])
+  test(`${width}: a finger gets 44 × 44 px on the choice between a request's fields and its raw text`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 900 }, hasTouch: true });
+    try {
+      await webhooks(page, `/tools/webhooks?fixture=normal&request=${FIRST_REQUEST}`);
+      await openRequest(page).waitFor();
+      await settled(page);
+      const choice = page.getByRole("radiogroup", { name: "Anzeigen als" });
+      expect(await missedByFinger(choice.getByRole("radio"))).toEqual([]);
+      if (shots) await page.screenshot({ path: resolve(shots, `webhooks-touch-${width}.png`) });
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
 test("a request opens beside the list in place, stays in the address through back and reload, and closes", async () => {
   for (const width of [1440, 390]) {

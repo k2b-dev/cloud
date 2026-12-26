@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-field-name-hydrate.client";
@@ -11,7 +12,7 @@ import type {} from "../../test/v2-field-name-hydrate.client";
 // gives an error or a hint takes no name away. The same as the server sent it, once hydrated, and once a Select's
 // behaviour took its trigger's place (the live trigger lost its own name inside any Field). A labelled Field names its
 // control alone: the control's own label does not stand beside it.
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 let browser: Browser;
 let client: string;
 let server: { html: string; script: string };

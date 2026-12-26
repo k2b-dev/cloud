@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle, serverMarkup } from "../../test/v2-behavior/harness";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -9,7 +9,7 @@ import type {} from "../../test/v2-field-beside-dialog.client";
 
 // Field.Beside: its labels stand in one column beside the controls while the group is wide enough, by its own width;
 // narrower its fields stack as a Field does. The server's markup lays out the same as the mounted island.
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }";
 let browser: Browser;
 let bundle: string;
@@ -293,9 +293,11 @@ const openDialog = async (phone: boolean, name: string, english = false) => {
         width: dialog.offsetWidth,
         widths: (window as unknown as { __widths: number[] }).__widths,
         beside: Math.abs(label.top - control.top) < 0.5 && control.left > label.right,
-        // every value whole in its segment, and the track inside its column
-        segFits: seg ? [...seg.children].every((item) => item.scrollWidth <= item.clientWidth) && seg.scrollWidth <= seg.clientWidth : null,
-        segItems: seg ? [...seg.children].map((item) => [item.clientWidth, item.scrollWidth]) : null,
+        // every value's words whole, and the track inside its column
+        segFits: seg ? [seg, ...seg.querySelectorAll(".k2-seg-label")].every((part) => part.scrollWidth <= part.clientWidth) : null,
+        segItems: seg
+          ? [...seg.querySelectorAll(".k2-seg-label")].map((label) => [label.textContent, label.clientWidth, label.scrollWidth])
+          : null,
       };
     });
     expect(errors).toEqual([]);

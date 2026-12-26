@@ -63,7 +63,6 @@ import {
   panelDialogOptions,
   ReactionBar,
   reactionPeople,
-  SegmentedControl,
   SelectionAction,
   StatusBadge,
   Steps,
@@ -91,6 +90,7 @@ import { Lightbox } from "@k2b/ui/v2";
 import { batch, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import { DemoCard } from "../DemoCard";
+import { PreviewChoice } from "../showcase/Preview";
 import { BarChartStatesDemo, ChartDemo, ChartFrameStatesDemo, CountryMapDemo, ReferenceLineStylesDemo } from "./charts";
 import { tableExamples } from "./charts/examples/table";
 import { FileGridDemo } from "./file-grid";
@@ -740,11 +740,10 @@ const CodeDiffDemo = () => {
       code={`<CodeDiff files={files} mark={{ path: "index.ts", line: 13 }} />
 <CodeDiff files={[]} status="error" errorDescription="Nothing was decided." onRetry={reload} />`}
     >
-      <SegmentedControl
-        value={state}
-        onValueChange={(value) => setState(value)}
+      <PreviewChoice
         label="State"
-        size="sm"
+        value={state()}
+        onChange={setState}
         options={[
           { value: "diff", label: "Diff" },
           { value: "marked", label: "Marked line" },

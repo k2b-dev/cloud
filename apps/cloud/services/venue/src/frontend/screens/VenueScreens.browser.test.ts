@@ -760,7 +760,8 @@ describe("Venue on v2", () => {
       try {
         await publicPage.tab.getByRole("button", { name: "Abschnitt hinzufügen" }).first().click();
         const dialog = publicPage.tab.getByRole("dialog");
-        await dialog.getByText("Speisekarte", { exact: true }).click();
+        await dialog.getByRole("combobox", { name: "Art" }).click();
+        await publicPage.tab.getByRole("option", { name: "Speisekarte" }).click();
         await dialog.getByRole("textbox", { name: "Preis" }).waitFor({ state: "visible" });
         await settled(publicPage.tab);
         await shoot(publicPage.tab, `section-menu-${width}`);
@@ -1022,7 +1023,10 @@ describe("Venue on v2", () => {
       try {
         await tab.getByRole("button", { name: button, exact: true }).first().click();
         const dialog = tab.getByRole("dialog");
-        if (choice) await dialog.getByText(choice, { exact: true }).click();
+        if (page === "public") {
+          await dialog.getByRole("combobox", { name: "Art" }).click();
+          await tab.getByRole("option", { name: choice }).click();
+        } else if (choice) await dialog.getByText(choice, { exact: true }).click();
         const input = dialog.getByRole("textbox", { name: field }).first();
         await input.fill(text);
         await dialog.getByRole("button", { name: /^(Abschnitt h|H)inzufügen$/ }).click();

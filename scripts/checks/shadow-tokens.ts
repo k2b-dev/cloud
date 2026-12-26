@@ -10,7 +10,8 @@ import type { Finding, Rule } from "./rule";
  * is any box-shadow layer, drop-shadow, or Tailwind shadow utility with a blur:
  * rings and hairlines (blur 0, such as `inset 0 0 0 2px`, `inset 0 -1px 0`) are
  * edges, not depth, and stay allowed. Only @k2b/ui's token blocks define shadow
- * values. A justified exception names its reason in a comment on the line above:
+ * values. The one shadow on a control is `--k2-seg-shadow`, under the chosen value of
+ * a segmented control. A justified exception names its reason in a comment on the line above:
  * `shadow-tokens: allow <reason>`.
  */
 const message =
@@ -23,6 +24,8 @@ const tokenFiles = new Map<string, RegExp>([
   ["packages/ui/src/styles/index.css", v1Tokens],
   ["packages/ui/src/base/base.css", v1Tokens],
   ["packages/ui/src/v2/v2.css", /^--k2-float(?:-large)?$/],
+  // the chosen value of a segmented control: the one control that casts a shadow (UI-30), by exactly this name
+  ["packages/ui/src/styles/segmented-tokens.css", /^--k2-seg-shadow$/],
 ]);
 const allowMarker = /shadow-tokens:\s*allow\s+\S/;
 

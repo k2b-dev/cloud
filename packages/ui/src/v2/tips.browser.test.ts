@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { splitV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-tips.client";
@@ -9,7 +9,7 @@ import type {} from "../../test/v2-tips.client";
 // A symbol says its name in the page's one tip, never in the browser's own hint (`title`): on hover after a moment, on a
 // neighbour at once, on the keyboard's focus at once. A press, Escape, a touch and an open menu keep it away
 // (test/v2-tips.client.tsx).
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;

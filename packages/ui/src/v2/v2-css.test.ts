@@ -368,9 +368,12 @@ test("every animation and transition in v2.css stops under prefers-reduced-motio
 
 test("every custom property v2.css reads is one it defines", () => {
   const defined = new Set<string>();
-  root.walkDecls((declaration) => {
-    if (declaration.prop.startsWith("--")) defined.add(declaration.prop);
-  });
+  // the look of a segmented control ships with it, from a file v1 reads too (V2_SHEET_SOURCES)
+  const segment = postcss.parse(readFileSync(resolve(import.meta.dir, "../styles/segmented-tokens.css"), "utf8"));
+  for (const sheet of [root, segment])
+    sheet.walkDecls((declaration) => {
+      if (declaration.prop.startsWith("--")) defined.add(declaration.prop);
+    });
   const missing: string[] = [];
   root.walkDecls((declaration) => {
     for (const match of declaration.value.matchAll(/var\(\s*(--[\w-]+)/g))

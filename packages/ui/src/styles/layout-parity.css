@@ -4105,7 +4105,7 @@ html[data-k2b-mobile-shell] body {
    has marked the document. */
 :is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .k2b-button,
 :is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .k2b-dropdown__trigger,
-:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .k2b-segmented-control button {
+:is(html[data-k2b-mobile-shell], .k2b-mobile-shell) .k2b-segmented-control {
   min-height: 44px;
 }
 

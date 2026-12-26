@@ -928,6 +928,40 @@ export const pressAcrossRebuild = async (page: Page, target: Locator, rebuild: (
 export const touchTargetMin = 44 - 0.01;
 
 /**
+ * The controls that give a finger less than 44 × 44 px, each with how far a press from its middle still lands on it.
+ * It asks the page what lies under the point, so it sees what a box or a computed style does not: a press area that a
+ * container with hidden overflow cuts off, or a neighbour that covers it (#6911).
+ */
+export const missedByFinger = (controls: Locator): Promise<string[]> =>
+  controls.evaluateAll((elements) => {
+    if (!elements.length) throw new Error("missedByFinger: no control to measure");
+    // half of 44 px, less the half pixel at the edge, which no engine promises to either side
+    const enough = 21.5;
+    return elements.flatMap((element) => {
+      // the window cuts too, but a person scrolls on
+      element.scrollIntoView({ block: "center", inline: "center" });
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const reach = (dx: number, dy: number) => {
+        let px = 0;
+        while (
+          px < enough &&
+          element.contains(document.elementFromPoint(left + width / 2 + dx * (px + 0.5), top + height / 2 + dy * (px + 0.5)))
+        )
+          px += 0.5;
+        return px;
+      };
+      const found = { up: reach(0, -1), down: reach(0, 1), left: reach(-1, 0), right: reach(1, 0) };
+      if (Object.values(found).every((px) => px >= enough)) return [];
+      const name = element.getAttribute("aria-label") ?? element.textContent?.trim();
+      return [
+        `${name}: ${Object.entries(found)
+          .map(([side, px]) => `${side} ${px}`)
+          .join(", ")}`,
+      ];
+    });
+  });
+
+/**
  * Moves the pointer onto `position` inside `target` without scrolling, after checking that the target is the
  * element there, as `hover()` does. Use it where a test compares boxes in viewport coordinates around a hover:
  * `Locator.hover()` retries a failed actionability check with its own `scrollIntoView` (`block: "end"`, then
