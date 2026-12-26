@@ -105,6 +105,7 @@ const catalogs = {
   TimeCalendarEdit: (await import("../v2/time-calendar/edit-messages")).checkEditMessages,
   TimeCalendarCommands: (await import("../v2/time-calendar/command-messages")).checkCommandMessages,
   TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
+  TimeCalendarList: (await import("../v2/time-calendar/views/list-messages")).checkListMessages,
   TimeCalendarYear: (await import("../v2/time-calendar/views/year-messages")).checkYearMessages,
 };
 

@@ -54,7 +54,7 @@ const grid = async (tab: Page) => {
   return { day: day.width, hour: day.height / 24, x: day.x, top: day.y };
 };
 const until = async (holds: () => boolean) => {
-  for (let tries = 0; tries < 100 && !holds(); tries++) await Bun.sleep(50); // real clock: the page answers in its own time
+  while (!holds()) await Bun.sleep(50); // real clock: the page answers in its own time, and the time limit of the test ends it
   expect(holds()).toBe(true);
 };
 const gate = () => {

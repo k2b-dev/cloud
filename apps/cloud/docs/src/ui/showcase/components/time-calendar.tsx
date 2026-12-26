@@ -33,7 +33,16 @@ export default showcase(TimeCalendar, {
   options: [
     {
       name: "step",
-      values: { day: "Day", week: "Week", "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month", year: "Year" },
+      values: {
+        day: "Day",
+        week: "Week",
+        "2weeks": "2 weeks",
+        "3weeks": "3 weeks",
+        "4weeks": "4 weeks",
+        month: "Month",
+        year: "Year",
+        list: "List",
+      },
     },
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
@@ -48,6 +57,7 @@ export default showcase(TimeCalendar, {
     Week: { step: "week" },
     Day: { step: "day" },
     Year: { step: "year" },
+    List: { step: "list" },
     "Read only": { write: false },
     Empty: { content: "none" },
   },
@@ -88,7 +98,9 @@ export default showcase(TimeCalendar, {
                       ? "4weeks"
                       : p.step === "year"
                         ? "year"
-                        : "month",
+                        : p.step === "list"
+                          ? "list"
+                          : "month",
           date: "2026-12-17",
         }}
         card={p.card}

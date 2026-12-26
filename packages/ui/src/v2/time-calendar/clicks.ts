@@ -10,7 +10,7 @@ const closest = (target: EventTarget | null, name: string): HTMLElement | undefi
 
 /**
  * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
- * its day, a week or a month opens, and a free day is chosen. Elements only say in `data-*` what they are.
+ * its day, a day, a week or a month opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
 export const watchClicks = (
   root: HTMLElement,
@@ -77,55 +77,78 @@ export const watchClicks = (
     );
   };
 
+  /** The element that a click on `target` means, and what the click does. True when the browser has nothing left to do. */
+  const meant = (target: EventTarget | null): { element: HTMLElement; run: (x?: number) => boolean } | undefined => {
+    const does = (element: HTMLElement, run: () => void) => ({
+      element,
+      run: () => {
+        run();
+        return true;
+      },
+    });
+    const ring = closest(target, "check");
+    if (ring) return does(ring, () => check(ring.dataset.check!));
+    const entry = closest(target, "entry");
+    if (entry) return { element: entry, run: (x) => open(entry.dataset.entry!, entry, x) };
+    const more = closest(target, "more");
+    if (more) return does(more, () => listDay(more.dataset.more!, more));
+    const week = closest(target, "open-week");
+    if (week) {
+      return does(week, () => {
+        const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
+        calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+        refocus();
+      });
+    }
+    const single = closest(target, "open-day");
+    if (single) {
+      return does(single, () => {
+        calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
+        refocus();
+      });
+    }
+    const single = closest(target, "open-day");
+    if (single) {
+      return does(single, () => {
+        calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
+        refocus();
+      });
+    }
+    const month = closest(target, "open-month");
+    if (month) {
+      return does(month, () => {
+        calendar.open("month", { day: dayOfKey(month.dataset.openMonth!) });
+        refocus();
+      });
+    }
+    const day = closest(target, "day");
+    return day && does(day, () => calendar.choose(dayOfKey(day.dataset.day!)));
+  };
+
   const press = watchPress(root, calendar.clock, (event) => {
-    const element = closest(event.target, "check") ?? closest(event.target, "entry");
+    const what = meant(event.target);
     const lift = editing.lift(event);
-    if (!element) return lift && { lift };
-    const { check: ring, entry } = element.dataset;
-    const x = event.clientX;
+    if (!what) return lift && { lift };
+    const { element, run } = what;
     return {
       ...(lift && { lift }),
       on: {
         element,
         click: () => {
-          if (ring !== undefined) check(ring);
-          else if (entry !== undefined && !open(entry, element, x)) find(entry)?.click();
+          if (!run(event.clientX)) (element.isConnected ? element : find(element.dataset.entry!))?.click();
         },
       },
     };
   });
 
   const click = (event: MouseEvent) => {
-    const { target } = event;
-    const ring = closest(target, "check");
-    if (ring) return check(ring.dataset.check!);
-    const entry = closest(target, "entry");
-    if (entry) {
-      // A new tab or window is the browser's.
-      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-      if (open(entry.dataset.entry!, entry, event.detail ? event.clientX : undefined)) event.preventDefault();
-      return;
-    }
-    const more = closest(target, "more");
-    if (more) return listDay(more.dataset.more!, more);
-    const week = closest(target, "open-week");
-    if (week) {
-      const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
-      calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
-      return refocus();
-    }
-    const single = closest(target, "open-day");
-    if (single) {
-      calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
-      return refocus();
-    }
-    const month = closest(target, "open-month");
-    if (month) {
-      calendar.open("month", { day: dayOfKey(month.dataset.openMonth!) });
-      return refocus();
-    }
-    const day = closest(target, "day");
-    if (day) calendar.choose(dayOfKey(day.dataset.day!));
+    const what = meant(event.target);
+    if (!what) return;
+    // A new tab or window is the browser's.
+    const aside = event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
+    const link = what.element.dataset.entry !== undefined;
+    if (link && aside) return;
+    if (what.run(event.detail ? event.clientX : undefined) && link) event.preventDefault();
   };
   /** The whole title for the pointer where the picture cuts it. */
   const hover = (event: PointerEvent) => {

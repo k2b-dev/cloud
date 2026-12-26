@@ -613,10 +613,10 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 ### TimeCalendar
 
 Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning a day, a week
-with its hours, 2, 3 or 4 weeks, the month and the year: people zoom with two
-fingers, the slider or `+` and `-`, and roll on without an end. Narrower than
-560 px it is a small month above the events of the chosen day. For a plain month
-use [`Calendar`](#calendar).
+with its hours, 2, 3 or 4 weeks, the month and the year, with a list of what
+comes next: people zoom with two fingers, the slider or `+` and `-`, and roll on
+without an end. Narrower than 560 px it is a small month above the events of the
+chosen day. For a plain month use [`Calendar`](#calendar).
 It fills the height of its place. Required: `events`, `timeZone`, `now` (the
 server's clock) and `place` (`{ step, date }`).
 
@@ -630,7 +630,8 @@ server's clock) and `place` (`{ step, date }`).
   once. `open` is the open event's ID.
 - `load` names the loaded, loading and failed days, and `onNeed(range,
   signal)` asks for more. `omitted` counts what the first page left out per
-  day, and `loadDay(date, signal)` returns that whole day.
+  day, and `loadDay(date, signal)` returns that whole day. `lastDay` is the day
+  of the last event, if the server knows it: then the list says where it ends.
 - `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
   rejected one takes the ring back and shows the error, `false` takes it back
   in silence.

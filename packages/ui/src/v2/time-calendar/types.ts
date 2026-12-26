@@ -180,6 +180,11 @@ export type TimeCalendarProps = {
    * aborts when the person has moved on. The answer arrives through `events` and `load`.
    */
   onNeed?: (range: TimeCalendarRange, signal: AbortSignal) => void;
+  /**
+   * The day of the last entry there is, when the application knows it: after it the list says that nothing is planned.
+   * Without it the list goes on asking, and only says until when it has looked.
+   */
+  lastDay?: string;
   /** Entries per day that the first picture left out of `events`; "+n more" counts them. */
   omitted?: Readonly<Record<string, number>>;
   /** All entries of one day, for the list behind "+n more" while `omitted` names that day. */

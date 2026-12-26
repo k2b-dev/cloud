@@ -180,6 +180,24 @@ test("the month rolls week by week, sideways nothing happens, and rolling choose
   });
 }, 30_000);
 
+test("a card that opens while the month still rolls stays open, and the next roll closes it", async () => {
+  await pages.open(scene(), PHONE, async (page) => {
+    const card = page.locator(".k2-tcal-window");
+    const month = page.locator(".k2-tcal-small");
+    await hoverInPlace(month);
+    await swing(page, 0, 130, 12);
+    await entry(page, "costs").click();
+    await rested(page);
+    expect(await card.locator("h4").innerText()).toBe("Kalkulation für den Herbst");
+    // a roll in the same moment would still belong to the last one
+    await page.waitForTimeout(300);
+    await hoverInPlace(month);
+    await swing(page, 0, 130, 12);
+    await rested(page);
+    expect(await card.count()).toBe(0);
+  });
+}, 20_000);
+
 test("a week is one row with the same list, and the other steps keep the day", async () => {
   await pages.open(scene({ date: "2027-03-25", steps: ["week", "month"] }), PHONE, async (page) => {
     expect(await page.locator(".k2-tcal-step:visible").allInnerTexts()).toEqual(["Woche", "Monat"]);
