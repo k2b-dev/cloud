@@ -1,5 +1,5 @@
 import { Field, Icon, Input, Select, Slider, Text } from "@k2b/ui/v2";
-import { createEffect, createResource, Show } from "solid-js";
+import { createEffect, createResource, onCleanup, Show } from "solid-js";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
@@ -31,7 +31,14 @@ const Settings = () => {
       field?.focus();
       edge.reached();
     }
-    if (edge.isWrong()) revealError();
+    if (!edge.isWrong()) return;
+    revealError();
+    // It stays in sight when the room changes, for example because the person turns the phone.
+    const settings = field?.closest(".luma-export");
+    if (!settings) return;
+    const watch = new ResizeObserver(revealError);
+    watch.observe(settings);
+    onCleanup(() => watch.disconnect());
   });
   const choose = (value: string) => change({ format: saveFormats.find((format) => format === value) });
   return (

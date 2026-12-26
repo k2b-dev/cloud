@@ -198,8 +198,20 @@ describe(`the area "Export" (${browserName})`, () => {
             return isOnTop && top >= view.top && bottom <= view.bottom;
           });
         };
-        for (const [width, height] of places) {
+        /** The new size reaches a busy page late. Everything after it belongs to that size. */
+        const resize = async ([width, height]: readonly [number, number]) => {
           await page.setViewportSize({ width, height });
+          await page.waitForFunction(
+            ([width, height]) => {
+              const { clientWidth, clientHeight } = document.querySelector(".luma-editor")!;
+              return clientWidth === width && clientHeight === height;
+            },
+            [width, height] as const,
+          );
+          await settled(page);
+        };
+        for (const [width, height] of places) {
+          await resize([width, height]);
           await page.keyboard.press("4");
           await page.getByRole("textbox").fill("99999");
           expect([width, height, hides, "typed", await isRead()]).toEqual([width, height, hides, "typed", true]);
@@ -211,6 +223,8 @@ describe(`the area "Export" (${browserName})`, () => {
           await page.keyboard.press("Control+s");
           await isIn(page, "Export");
           expect([width, height, hides, "Ctrl+S", await isRead()]).toEqual([width, height, hides, "Ctrl+S", true]);
+          await resize([height, width]);
+          expect([width, height, hides, "turned", await isRead()]).toEqual([width, height, hides, "turned", true]);
           await page.getByRole("textbox").fill("");
         }
         expect(await files(page)).toBe(0);
@@ -309,6 +323,9 @@ describe(`the area "Export" (${browserName})`, () => {
           const fields = await page.locator(".luma-export .k2-input").all();
           const heights = await Promise.all(fields.map(async (field) => (await field.boundingBox())!.height));
           expect([lang, width, name, ...heights]).toEqual([lang, width, name, 44, 44]);
+          // At 320 px, each setting has a row of its own.
+          const widths = await Promise.all(fields.map(async (field) => (await field.boundingBox())!.width));
+          expect([width, ...widths.map(Math.round)]).toEqual([width, width === 320 ? 288 : 176, width - 32]);
         }
         expect(errors).toEqual([]);
         await page.close();

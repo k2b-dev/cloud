@@ -1016,8 +1016,7 @@
   }
   /* The longest format takes one line. */
   .luma-export {
-    --luma-format: max(176px, (100cqw - 48px) / 2);
-    grid-template-columns: var(--luma-format) calc(100cqw - 48px - var(--luma-format));
+    grid-template-columns: max(176px, (100cqw - 48px) / 2) min(100cqw - 224px, (100cqw - 48px) / 2);
     gap: 8px 16px;
     padding-block: 0 8px;
   }
