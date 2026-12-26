@@ -1,7 +1,7 @@
 import { Button, Canvas, Code, Menu, Notice, Pane, SegmentedControl, useToast } from "@k2b/ui/v2";
 import { type JSX, Show } from "solid-js";
 import type { Mode } from "../engine";
-import { formatSpeedTestReading } from "./format";
+import { formatRunningReading, formatSpeedTestReading } from "./format";
 import { SpeedtestView } from "./speedtest.port";
 import { type CliVariant, createSpeedtest, type Speedtest, type SpeedtestProps } from "./speedtest-state";
 
@@ -116,7 +116,10 @@ export default function SpeedtestPane(
           server={s.server()}
           note={t().atMost({ mode: modeLabel() })}
           start={props.speedtest ? undefined : <SpeedtestStart speedtest={s} />}
-          gauge={{ value: s.reading() ?? 0, max: s.gaugeMax(), text: reading(s.reading()), label: s.readingLabel() }}
+          gauge={{ speed: s.speed(), text: s.reading(), label: s.readingLabel() }}
+          running={(value) => formatRunningReading(value, s.locale())}
+          // only a running or finished measurement moves; what a stop, a failure or a new start shows stands at once
+          glide={s.running() ? s.state() !== "ping" : s.state() === "done"}
           mode={
             <SegmentedControl
               label={t().duration}
@@ -191,7 +194,6 @@ export default function SpeedtestPane(
             empty: t().pending,
             download: s.downloadHistory(),
             upload: s.uploadHistory(),
-            ramp: s.ramp(),
             seconds: s.historySeconds(),
             ceiling: s.chartCeiling(),
             start: `${reading(0)} s`,

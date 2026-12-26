@@ -42,7 +42,11 @@ export async function runCloudSpeedtest(ctx: CloudCliContext) {
     lastUpdate = performance.now();
     const phase = { ping: t.phasePing, download: t.phaseDownload, upload: t.phaseUpload, verify: t.phaseVerify }[event.phase];
     const reading =
-      event.phase === "verify" ? "" : event.phase === "ping" ? `${event.ping_ms ?? "—"} ms` : `${event.mbps.toPrecision(3)} Mbit/s`;
+      event.phase === "ping"
+        ? `${event.ping_ms ?? "—"} ms`
+        : event.display_mbps === null
+          ? ""
+          : `${event.display_mbps.toPrecision(3)} Mbit/s`;
     const line = `${phase}${reading ? `: ${reading}` : ""} · ${t.remaining({ seconds: Math.ceil(event.remaining_ms / 1_000) })}`;
     if (tty) {
       process.stderr.write(`\r\x1b[2K${line}`);

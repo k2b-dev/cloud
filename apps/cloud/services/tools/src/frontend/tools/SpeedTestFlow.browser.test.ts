@@ -84,12 +84,12 @@ const expectResultHierarchy = async (page: Page) => {
 /** Measured windows end where they were measured: lines that go forward, no zero, the ramp-up before them and thinner. */
 const expectCleanHistory = async (page: Page) => {
   const result = await course(page).evaluate((chart) => {
+    // the points a curve runs through: where it starts, and where each of its parts ends
     const points = (selector: string) =>
-      [...chart.querySelectorAll<SVGPolylineElement>(selector)].flatMap((line) =>
-        (line.getAttribute("points") ?? "")
-          .trim()
-          .split(/\s+/)
-          .map((pair) => pair.split(",").map(Number) as [number, number]),
+      [...chart.querySelectorAll<SVGPathElement>(selector)].flatMap((line) =>
+        (line.getAttribute("d") ?? "")
+          .split(/(?=C)/)
+          .map((part) => part.slice(1).trim().split(" ").slice(-2).map(Number) as [number, number]),
       );
     const stroke = (selector: string) => parseFloat(getComputedStyle(chart.querySelector(selector)!).strokeWidth);
     return {
@@ -108,6 +108,8 @@ const expectCleanHistory = async (page: Page) => {
   }
   expect(result.ramp.length).toBeGreaterThan(0);
   expect(Math.min(...result.download.map(([x]) => x))).toBeGreaterThan(Math.min(...result.ramp.map(([x]) => x)));
+  // the ramp-up joins the measured part without a gap: the measured line starts where the ramp-up ends
+  expect(result.ramp).toContainEqual(result.download[0]!);
   // the ramp-up is no part of the result: strictly thinner than the measured lines
   expect(result.rampStroke).toBeLessThan(result.measured);
 };
@@ -262,15 +264,15 @@ test("on a phone the time left and the stop stand whole beside the longest phase
         };
       }, stop);
       expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
-      // the gauge shows the live value of the phase, or names the phase until its first value: never "no measurement"
+      // the gauge keeps the download until the upload has its first value: it never empties
       const gauge = await page.locator(".spd-gauge").evaluate((element) => ({
         value: element.querySelector(".spd-value")?.textContent,
         label: element.querySelector(".spd-unit")?.textContent,
       }));
       expect({
         lang,
-        label: gauge.label === phase || gauge.label === "Upload · Mbit/s",
-        value: gauge.label !== phase || gauge.value === "—",
+        label: gauge.label === "Download · Mbit/s" || gauge.label === "Upload · Mbit/s",
+        value: /\d/.test(gauge.value ?? ""),
       }).toEqual({
         lang,
         label: true,

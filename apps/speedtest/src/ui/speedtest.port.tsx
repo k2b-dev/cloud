@@ -1,4 +1,6 @@
-import { For, type JSX, Show } from "solid-js";
+import { createMemo, createUniqueId, For, type JSX, Show } from "solid-js";
+import { curve, type Point } from "./curve";
+import { createMotion } from "./motion";
 
 /**
  * PORT of the approved mockup cloud-dev/u2-tools-mockup v1, screen speedtest (MOCKUP-PORT STANDARD): the mockup's
@@ -6,20 +8,26 @@ import { For, type JSX, Show } from "solid-js";
  * choices, the copy, the notices) comes in as slots, built with @k2b/ui.
  */
 
-export type Sample = { x: number; y: number };
+/** A calm value of the course, and whether it belongs to the ramp-up. */
+export type Sample = { x: number; y: number; ramp: boolean };
 
-/** A semicircle from the left to the right end, filled up to `value` of `max`, with the reading inside it. */
-const Gauge = (props: { value: number; max: number; text: string; label: string }) => {
-  const share = () => Math.max(0, Math.min(1, props.max > 0 ? props.value / props.max : 0));
+/** One scale up to 10 Gbit/s, logarithmic, so the arc never falls while the speed rises. */
+const share = (speed: number | null) => (speed === null ? 0 : Math.min(1, Math.log10(1 + Math.max(0, speed)) / 4));
+
+/**
+ * A semicircle from the left to the right end, filled up to `share`, with the reading inside it. The reading is an
+ * output that is not announced: the statement above says what happens, and the number moves too often to be read out.
+ */
+const Gauge = (props: { share: number; text: string; name: string; label: string }) => {
   const end = () => {
-    const angle = Math.PI * (1 - share());
+    const angle = Math.PI * (1 - props.share);
     return `${(120 + 90 * Math.cos(angle)).toFixed(2)} ${(130 - 90 * Math.sin(angle)).toFixed(2)}`;
   };
   return (
-    <div class="spd-gauge">
-      <svg viewBox="0 0 240 150" role="img" aria-label={`${props.text} ${props.label}`}>
+    <output class="spd-gauge" aria-live="off">
+      <svg viewBox="0 0 240 150" role="img" aria-label={props.name}>
         <path class="spd-track" d="M30 130 A90 90 0 0 1 210 130" />
-        <Show when={share() > 0}>
+        <Show when={props.share > 0}>
           <path class="spd-arc" d={`M30 130 A90 90 0 0 1 ${end()}`} />
         </Show>
         <text class="spd-value" x="120" y="112" text-anchor="middle">
@@ -29,51 +37,59 @@ const Gauge = (props: { value: number; max: number; text: string; label: string 
           {props.label}
         </text>
       </svg>
-    </div>
+    </output>
   );
 };
 
 /** One figure of the strip: its sign and name, the value with its unit, and what it means. */
 export type SpeedtestFigure = { icon: string; label: string; value: string; unit: string; note: string };
 
-/** A line through its samples; a gap longer than `maxGap` seconds (a phase boundary) breaks it. */
-const lines = (samples: readonly Sample[], x: (value: number) => number, y: (value: number) => number, maxGap: number) => {
-  const parts: string[][] = [];
-  let last: Sample | undefined;
-  for (const sample of [...samples].sort((a, b) => a.x - b.x)) {
-    if (!last || sample.x - last.x > maxGap) parts.push([]);
-    parts.at(-1)!.push(`${x(sample.x).toFixed(1)},${y(sample.y).toFixed(1)}`);
-    last = sample;
-  }
-  return parts.filter((part) => part.length > 1).map((part) => part.join(" "));
-};
-
 /** The throughput over time: download, upload and their ramp-up, on three quiet grid lines. */
 const Course = (props: {
   download: readonly Sample[];
   upload: readonly Sample[];
-  ramp: readonly Sample[];
   seconds: number;
   ceiling: number;
+  /** The second the lines are drawn up to; `null` draws all of them. */
+  reveal: number | null;
   start: string;
   end: string;
   label: string;
   empty: string;
 }) => {
+  const clip = createUniqueId();
   const x = (value: number) => (props.seconds > 0 ? (value / props.seconds) * 800 : 0);
-  const y = (value: number) => 150 - (props.ceiling > 0 ? (value / props.ceiling) * 130 : 0);
-  const has = () => props.download.length + props.upload.length + props.ramp.length > 0;
+  // While the height still grows to its new step, it never falls below what keeps a drawn point inside the plot.
+  const height = createMemo(() => {
+    const drawn = [...props.download, ...props.upload].filter((sample) => props.reveal === null || sample.x <= props.reveal + 0.5);
+    return Math.max(props.ceiling, ...drawn.map((sample) => sample.y / 1.1));
+  });
+  const y = (value: number) => 150 - (height() > 0 ? (value / height()) * 130 : 0);
+  /** The ramp-up and the measured part of one phase: one curve, cut at its first measured point. */
+  const lines = (samples: readonly Sample[]) => {
+    const points = samples.map((sample): Point => [x(sample.x), y(sample.y)]);
+    const measured = samples.findIndex((sample) => !sample.ramp);
+    return measured < 0 ? { ramp: curve(points), measured: "" } : { ramp: curve(points, 0, measured), measured: curve(points, measured) };
+  };
+  const download = createMemo(() => lines(props.download));
+  const upload = createMemo(() => lines(props.upload));
+  const has = () => props.download.length + props.upload.length > 0;
   return (
     <div class="spd-course">
       <svg viewBox="0 0 800 160" preserveAspectRatio="none" role="img" aria-label={props.label}>
+        <clipPath id={clip}>
+          <rect x="0" y="0" width={props.reveal === null ? 810 : x(props.reveal)} height="160" />
+        </clipPath>
         <g class="spd-grid">
           <line x1="0" y1="20" x2="800" y2="20" />
           <line x1="0" y1="85" x2="800" y2="85" />
           <line x1="0" y1="150" x2="800" y2="150" />
         </g>
-        <For each={lines(props.ramp, x, y, 0.6)}>{(points) => <polyline class="spd-ramp" points={points} />}</For>
-        <For each={lines(props.download, x, y, 0.6)}>{(points) => <polyline class="spd-down" points={points} />}</For>
-        <For each={lines(props.upload, x, y, 0.6)}>{(points) => <polyline class="spd-up" points={points} />}</For>
+        <g clip-path={props.reveal === null ? undefined : `url(#${clip})`}>
+          <For each={[download().ramp, upload().ramp].filter(Boolean)}>{(d) => <path class="spd-ramp" d={d} />}</For>
+          <Show when={download().measured}>{(d) => <path class="spd-down" d={d()} />}</Show>
+          <Show when={upload().measured}>{(d) => <path class="spd-up" d={d()} />}</Show>
+        </g>
       </svg>
       <Show when={!has()}>
         <p class="spd-empty">{props.empty}</p>
@@ -100,7 +116,12 @@ export const SpeedtestView = (props: {
   note: string;
   /** The start, where the host has no head of its own for it. */
   start?: JSX.Element;
-  gauge: { value: number; max: number; text: string; label: string };
+  /** `speed` is the gauge's Mbit/s, `null` while it shows the ping or nothing: the arc stays empty then. */
+  gauge: { speed: number | null; text: string; label: string };
+  /** A speed on its way to the next one. */
+  running: (value: number) => string;
+  /** Whether the arc, the number and the course glide to new values; otherwise they stand at once. */
+  glide: boolean;
   /** The choice of the duration. */
   mode: JSX.Element;
   modeNote: string;
@@ -115,7 +136,6 @@ export const SpeedtestView = (props: {
     empty: string;
     download: readonly Sample[];
     upload: readonly Sample[];
-    ramp: readonly Sample[];
     seconds: number;
     ceiling: number;
     start: string;
@@ -131,92 +151,109 @@ export const SpeedtestView = (props: {
     /** Under the terminal, quiet: the runtime the command is for (the terminal's first line). */
     run: JSX.Element;
   };
-}) => (
-  <div class="spd" data-port="">
-    <div class="spd-in" data-scroll-preserve="speedtest">
-      {props.notice}
-      <div class="spd-line">
-        <span class="spd-lead" role="status">
-          <span class="spd-phase">{props.lead}</span>
-          <Show when={props.left}>
-            {(left) => (
-              <span class="spd-left">
-                <span aria-hidden="true"> · </span>
-                {left()}
-              </span>
-            )}
+}) => {
+  const target = createMemo(() => ({
+    share: share(props.gauge.speed),
+    speed: props.gauge.speed,
+    ceiling: props.course.ceiling,
+    seconds: Math.max(0, props.course.download.at(-1)?.x ?? 0, props.course.upload.at(-1)?.x ?? 0),
+    glide: props.glide,
+  }));
+  const motion = createMotion(target);
+  const moving = () => motion.speed();
+  return (
+    <div class="spd" data-port="">
+      <div class="spd-in" data-scroll-preserve="speedtest">
+        {props.notice}
+        <div class="spd-line">
+          <span class="spd-lead" role="status">
+            <span class="spd-phase">{props.lead}</span>
+            <Show when={props.left}>
+              {(left) => (
+                <span class="spd-left">
+                  <span aria-hidden="true"> · </span>
+                  {left()}
+                </span>
+              )}
+            </Show>
+          </span>
+          <span class="spd-server">
+            {props.serverLabel} <b>{props.server}</b>
+          </span>
+          <span class="spd-note">{props.note}</span>
+          <Show when={props.start}>
+            <span class="spd-start">{props.start}</span>
           </Show>
-        </span>
-        <span class="spd-server">
-          {props.serverLabel} <b>{props.server}</b>
-        </span>
-        <span class="spd-note">{props.note}</span>
-        <Show when={props.start}>
-          <span class="spd-start">{props.start}</span>
-        </Show>
-      </div>
-      <div class="spd-split">
-        <div class="spd-side">
-          <div class="spd-meas">
-            <Gauge {...props.gauge} />
-            {props.mode}
-            <p class="spd-tiny">{props.modeNote}</p>
+        </div>
+        <div class="spd-split">
+          <div class="spd-side">
+            <div class="spd-meas">
+              <Gauge
+                share={motion.share()}
+                text={moving() === null ? props.gauge.text : props.running(moving()!)}
+                // the name says where the number is heading, not every step on the way
+                name={`${props.gauge.text} ${props.gauge.label}`}
+                label={props.gauge.label}
+              />
+              {props.mode}
+              <p class="spd-tiny">{props.modeNote}</p>
+            </div>
+            <section class="spd-part">
+              <h3>{props.facts.title}</h3>
+              <dl class="spd-kv">
+                <For each={props.facts.items}>
+                  {(item) => (
+                    <>
+                      <dt>{item.label}</dt>
+                      <dd>{item.value}</dd>
+                    </>
+                  )}
+                </For>
+              </dl>
+            </section>
+            <div class="spd-part spd-notes">{props.notes}</div>
           </div>
-          <section class="spd-part">
-            <h3>{props.facts.title}</h3>
-            <dl class="spd-kv">
-              <For each={props.facts.items}>
-                {(item) => (
-                  <>
-                    <dt>{item.label}</dt>
-                    <dd>{item.value}</dd>
-                  </>
+          <div class="spd-main">
+            <dl class="spd-figs">
+              <For each={props.figures}>
+                {(figure) => (
+                  <div>
+                    <dt>
+                      <i class={`ti ti-${figure.icon}`} aria-hidden="true" />
+                      {figure.label}
+                    </dt>
+                    <dd>
+                      {figure.value} <small>{figure.unit}</small>
+                    </dd>
+                    <p>{figure.note}</p>
+                  </div>
                 )}
               </For>
             </dl>
-          </section>
-          <div class="spd-part spd-notes">{props.notes}</div>
-        </div>
-        <div class="spd-main">
-          <dl class="spd-figs">
-            <For each={props.figures}>
-              {(figure) => (
-                <div>
-                  <dt>
-                    <i class={`ti ti-${figure.icon}`} aria-hidden="true" />
-                    {figure.label}
-                  </dt>
-                  <dd>
-                    {figure.value} <small>{figure.unit}</small>
-                  </dd>
-                  <p>{figure.note}</p>
-                </div>
-              )}
-            </For>
-          </dl>
-          <section class="spd-block">
-            <h3>
-              <span class="spd-title">{props.course.title}</span>
-              <em>{props.course.hint}</em>
-            </h3>
-            <Course {...props.course} />
-          </section>
-          <section class="spd-block">
-            <h3>
-              <span class="spd-title">{props.terminal.title}</span>
-              <em>
-                {/* a flag such as `--json` never breaks at its hyphens */}
-                <For each={props.terminal.hint.split(/(--[a-z]+)/)}>
-                  {(part) => (part.startsWith("--") ? <span class="spd-flag">{part}</span> : part)}
-                </For>
-              </em>
-              <span class="spd-end">{props.terminal.actions}</span>
-            </h3>
-            {props.terminal.code}
-            <div class="spd-run">{props.terminal.run}</div>
-          </section>
+            <section class="spd-block">
+              <h3>
+                <span class="spd-title">{props.course.title}</span>
+                <em>{props.course.hint}</em>
+              </h3>
+              <Course {...props.course} ceiling={motion.ceiling()} reveal={motion.reveal()} />
+            </section>
+            <section class="spd-block">
+              <h3>
+                <span class="spd-title">{props.terminal.title}</span>
+                <em>
+                  {/* a flag such as `--json` never breaks at its hyphens */}
+                  <For each={props.terminal.hint.split(/(--[a-z]+)/)}>
+                    {(part) => (part.startsWith("--") ? <span class="spd-flag">{part}</span> : part)}
+                  </For>
+                </em>
+                <span class="spd-end">{props.terminal.actions}</span>
+              </h3>
+              {props.terminal.code}
+              <div class="spd-run">{props.terminal.run}</div>
+            </section>
+          </div>
         </div>
       </div>
     </div>
-  </div>
-);
+  );
+};

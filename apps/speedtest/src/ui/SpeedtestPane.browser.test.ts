@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import { launchBrowser, pageErrors, settled } from "../../../../packages/ui/test/browser";
+import { type Recording, recordings } from "../test-recordings";
 
 // The v2 measurement on the real public page (production build and server). Only the measurement's network is a
 // fixture inside the page: sessions, pings, a download stream and an upload, so a run is the same in every engine and
@@ -331,3 +332,224 @@ for (const host of ["window", "side bar"] as const)
         await page.close();
       }
     }, 60_000);
+
+/**
+ * The measurement's endpoints inside the page, reporting the bytes of a recorded run window by window, as a browser
+ * reports them: an upload over a mobile network in a block every one and a half seconds.
+ */
+const recorded = (recording: Recording) => {
+  const token = "00000000-0000-4000-8000-000000000001";
+  const buffer = new Uint8Array(32 * 1024 * 1024);
+  /** One clock per phase: each window of the recording hands its bytes to whichever request is open. */
+  const feeder = (rows: Recording["download"], deliver: (bytes: number) => void) => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let index = 0;
+    const next = () => {
+      // past its end the last six windows repeat, until the engine ends the phase
+      const [, mbps] = rows[index < rows.length ? index : rows.length - 6 + ((index - rows.length) % 6)]!;
+      timer = setTimeout(
+        () => {
+          deliver(Math.round(mbps * 1_000 * 31.25));
+          index++;
+          next();
+        },
+        index === 0 ? 230 : 250,
+      );
+    };
+    return {
+      start: () => {
+        if (timer === undefined) next();
+      },
+      stop: () => {
+        clearTimeout(timer);
+        timer = undefined;
+        index = 0;
+      },
+    };
+  };
+
+  const streams: { controller: ReadableStreamDefaultController<Uint8Array>; sent: number }[] = [];
+  const download = feeder(recording.download, (bytes) => {
+    while (bytes > 0 && streams.length) {
+      const stream = streams[0]!;
+      const size = Math.min(bytes, 25 * 1024 * 1024 - stream.sent);
+      stream.controller.enqueue(buffer.subarray(0, size));
+      stream.sent += size;
+      bytes -= size;
+      if (stream.sent < 25 * 1024 * 1024) continue;
+      stream.controller.close();
+      streams.shift();
+    }
+  });
+  const uploads: FixtureXhr[] = [];
+  const upload = feeder(recording.upload, (bytes) => {
+    while (bytes > 0 && uploads.length) {
+      const xhr = uploads[0]!;
+      const size = Math.min(bytes, 16 * 1024 * 1024 - xhr.loaded);
+      xhr.loaded += size;
+      bytes -= size;
+      if (size) xhr.upload.onprogress?.({ loaded: xhr.loaded });
+      if (xhr.loaded < 16 * 1024 * 1024) continue;
+      uploads.shift();
+      xhr.onload?.();
+    }
+  });
+  class FixtureXhr {
+    upload: { onprogress: ((event: { loaded: number }) => void) | null } = { onprogress: null };
+    onload: (() => void) | null = null;
+    onerror: (() => void) | null = null;
+    onabort: (() => void) | null = null;
+    withCredentials = false;
+    status = 200;
+    loaded = 0;
+    open() {}
+    setRequestHeader() {}
+    getResponseHeader() {
+      return null;
+    }
+    send() {
+      uploads.push(this);
+      upload.start();
+    }
+    abort() {
+      const index = uploads.indexOf(this);
+      if (index >= 0) uploads.splice(index, 1);
+      if (!uploads.length) upload.stop();
+      this.onabort?.();
+    }
+  }
+  Object.defineProperty(globalThis, "XMLHttpRequest", { value: FixtureXhr });
+
+  const nativeFetch = globalThis.fetch;
+  const fixtureFetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+    if (url.origin !== location.origin || url.pathname === "/" || url.pathname.startsWith("/_") || url.pathname.startsWith("/assets"))
+      return nativeFetch(input, init);
+    if (url.pathname === "/session" && init?.method === "POST") return Response.json({ token }, { status: 201 });
+    if (url.pathname === "/session") return Response.json({ limited: false });
+    if (url.pathname === "/session/end") return new Response(null, { status: 204 });
+    if (url.pathname.endsWith("/ping")) {
+      await new Promise((resolve) => setTimeout(resolve, 12));
+      return new Response(null, { status: 204 });
+    }
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        start(controller) {
+          const stream = { controller, sent: 0 };
+          streams.push(stream);
+          download.start();
+          init?.signal?.addEventListener("abort", () => {
+            const index = streams.indexOf(stream);
+            if (index >= 0) streams.splice(index, 1);
+            if (!streams.length) download.stop();
+          });
+        },
+      }),
+    );
+  };
+  Object.defineProperty(globalThis, "fetch", { value: fixtureFetch });
+};
+
+type Frame = { x: number; y: number; value: string; label: string };
+
+/** Opens the page with a recording and notes what the gauge shows in every frame from now on. */
+const play = async (recording: Recording, reducedMotion: "reduce" | "no-preference") => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion });
+  await page.clock.install({ time: new Date("2026-11-27T12:00:00Z") });
+  await page.addInitScript(recorded, recording);
+  await page.goto(`${origin}/de`);
+  await page.locator('[data-k2-part="Workspace"]').waitFor();
+  await page.evaluate(() => {
+    const frames: Frame[] = [];
+    Reflect.set(globalThis, "frames_", frames);
+    const note = () => {
+      // without an arc its end is where it starts, at the left of the track
+      const d = document.querySelector(".spd-arc")?.getAttribute("d");
+      const [x = 30, y = 130] = d ? d.split(" ").slice(-2).map(Number) : [];
+      const text = (selector: string) => document.querySelector(selector)!.textContent!.trim();
+      frames.push({ x, y, value: text(".spd-value"), label: text(".spd-unit") });
+      requestAnimationFrame(note);
+    };
+    note();
+  });
+  return page;
+};
+const frames = (page: Awaited<ReturnType<typeof play>>) => page.evaluate(() => Reflect.get(globalThis, "frames_") as Frame[]);
+const furthest = (seen: readonly Frame[]) =>
+  Math.max(...seen.slice(1).map((frame, index) => Math.hypot(frame.x - seen[index]!.x, frame.y - seen[index]!.y)));
+
+for (const [name, recording] of Object.entries(recordings))
+  test(`over a whole run on the ${name} line the arc glides and the gauge never empties or reads 0`, async () => {
+    const page = await play(recording, "no-preference");
+    try {
+      const errors = pageErrors(page);
+      await page.getByRole("button", { name: "Test starten", exact: true }).click();
+      await page.clock.runFor(16_000);
+      await page.getByRole("button", { name: "Erneut testen", exact: true }).waitFor();
+      await page.clock.runFor(1_000);
+      const seen = await frames(page);
+      expect(seen.length).toBeGreaterThan(500);
+      expect(furthest(seen)).toBeLessThanOrEqual(12);
+      const speeds = seen.slice(seen.findIndex((frame) => frame.label.endsWith("Mbit/s")));
+      // from the first speed on there is always one, through the upload and at the end
+      expect(speeds.filter((frame) => !frame.label.endsWith("Mbit/s") || /^(—|0|0,0+)$/.test(frame.value))).toEqual([]);
+      // download, then upload, and the download again at the end
+      expect(speeds.map((frame) => frame.label).filter((label, index, all) => label !== all[index - 1])).toEqual([
+        "Download · Mbit/s",
+        "Upload · Mbit/s",
+        "Download · Mbit/s",
+      ]);
+      // at the end the gauge reads the download as its tile does
+      const tile = await page.locator(".spd-figs dd").first().textContent();
+      expect(`${seen.at(-1)!.value} Mbit/s`).toBe(tile!.trim());
+      // and nothing moves any more: the loop has stopped, so the recorder is the one that still asks for frames
+      await page.evaluate(() => {
+        const request = window.requestAnimationFrame.bind(window);
+        Reflect.set(globalThis, "asked_", 0);
+        window.requestAnimationFrame = (callback) => {
+          Reflect.set(globalThis, "asked_", Number(Reflect.get(globalThis, "asked_")) + 1);
+          return request(callback);
+        };
+      });
+      const noted = (await frames(page)).length;
+      await page.clock.runFor(1_000);
+      const asked = await page.evaluate(() => Number(Reflect.get(globalThis, "asked_")));
+      expect(asked).toBeLessThanOrEqual((await frames(page)).length - noted + 1);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+test("with reduced motion the values stand at once, also when the setting changes while the page is open", async () => {
+  const page = await play(recordings.fibre, "no-preference");
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(3_000);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const before = (await frames(page)).length;
+    await page.clock.runFor(2_000);
+    const seen = (await frames(page)).slice(before + 1);
+    // without gliding the arc stands still between two readings and moves at most once per window of 250 ms
+    const moves = seen.slice(1).filter((frame, index) => frame.x !== seen[index]!.x).length;
+    expect(moves).toBeLessThanOrEqual(8);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a stop and a new start show what they showed before, and nothing of the old run glides into the new one", async () => {
+  const page = await play(recordings.mobile, "no-preference");
+  try {
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    await page.clock.runFor(8_000);
+    await page.getByRole("button", { name: "Stoppen", exact: true }).click();
+    await page.getByRole("button", { name: "Test starten", exact: true }).click();
+    const before = (await frames(page)).length;
+    await page.clock.runFor(200);
+    const seen = (await frames(page)).slice(before);
+    expect(seen.filter((frame) => frame.x !== 30 || frame.label.endsWith("Mbit/s"))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);

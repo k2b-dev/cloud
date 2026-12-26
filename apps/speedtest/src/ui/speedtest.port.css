@@ -285,9 +285,10 @@
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
-.spd-course polyline {
+.spd-course path {
   fill: none;
   stroke-width: 2;
+  stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
 .spd-down {
