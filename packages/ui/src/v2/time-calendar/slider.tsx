@@ -2,7 +2,17 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, un
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
-import { type ScaleStep, type SliderForm, type SliderWords, sliderFace, sliderPlace, sliderSlots, stepBeside, WEEKS_OF } from "./steps";
+import {
+  LOW_HEIGHT,
+  type ScaleStep,
+  type SliderForm,
+  type SliderWords,
+  sliderFace,
+  sliderPlace,
+  sliderSlots,
+  stepBeside,
+  WEEKS_OF,
+} from "./steps";
 import type { Words } from "./words";
 
 const DRAG = 4;
@@ -220,6 +230,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     calendar.measured()
       ? undefined
       : widths.filter((width) => calendar.offeredAt({ width: width - 1, height: calendar.size().height, touch }).length <= 1).at(-1);
+  /** The same for a low calendar, at any width: there the steps between week and month go. */
+  const aloneWhenLow = () => !calendar.measured() && calendar.offeredAt({ ...calendar.size(), height: LOW_HEIGHT - 1 }).length <= 1;
   const before = () => steps().filter((step) => step === "day" || step === "week");
   const after = () => steps().filter((step) => step === "month" || step === "year");
   return (
@@ -232,6 +244,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       data-placed={widths() ? "" : undefined}
       data-alone={aloneBelow([560, 640, 720], false)}
       data-alone-touch={aloneBelow([960], true)}
+      data-alone-low={aloneWhenLow() ? "" : undefined}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}

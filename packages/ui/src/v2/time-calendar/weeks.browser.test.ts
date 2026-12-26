@@ -156,6 +156,14 @@ test("the first picture of the server stands where the browser goes on, at every
   const scenes = [
     { step: "month", width: 1440, height: 900 },
     { step: "month", width: 760, height: 560 },
+    // Both sides of the height at which the steps between week and month go, and lower.
+    { step: "month", width: 1126, height: 484 },
+    { step: "month", width: 1126, height: 483 },
+    { step: "month", width: 1126, height: 400 },
+    { step: "month", width: 1126, height: 310 },
+    { step: "month", width: 760, height: 480 },
+    { step: "month", width: 390, height: 480 },
+    { step: "month", width: 1024, height: 480, touch: true },
     // On both sides of every width at which the head or the rows change, because nothing may move or go away.
     { step: "month", width: 390, height: 844 },
     { step: "month", width: 559, height: 820 },
@@ -208,6 +216,42 @@ test("the first picture of the server stands where the browser goes on, at every
       },
     );
   }
+}, 60_000);
+
+test("nothing in the head moves when the browser takes over, at any height", async () => {
+  /** Every part that shows, with its words and its place. The chosen step of the slider gets a face of its own later. */
+  const head = () =>
+    [
+      ...document.querySelectorAll<HTMLElement>(".k2-tcal-head, .k2-tcal-head :is(h2, small, button, .k2-tcal-slider, .k2-tcal-nav)"),
+    ].flatMap((element) => {
+      const { left, top, width, height } = element.getBoundingClientRect();
+      if (!width || !height) return [];
+      const name = element.className || element.localName;
+      return [`${name} ${element.innerText.replace(/\s+/g, " ")} ${[left, top, width, height].map(Math.round).join(" ")}`];
+    });
+  const wrong: unknown[] = [];
+  for (const locale of ["de", "en"]) {
+    for (const width of [390, 744, 1126, 1440]) {
+      for (const height of [300, 480, 484, 900]) {
+        let server: string[] = [];
+        await pages.open(
+          scene({ locale }),
+          { width, height },
+          async (page) => {
+            const browser = await page.evaluate(head);
+            if (JSON.stringify(browser) !== JSON.stringify(server)) wrong.push({ locale, width, height, server, browser });
+          },
+          {
+            early: async (page) => {
+              server = await page.evaluate(head);
+            },
+          },
+        );
+        expect(server.length).toBeGreaterThan(4);
+      }
+    }
+  }
+  expect(wrong).toEqual([]);
 }, 60_000);
 
 test("what a day shows and what it counts are always all of it, for the server and at every height", async () => {
