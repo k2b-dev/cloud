@@ -118,7 +118,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
-import { followEarlyPresses, takeEarlySelection } from "./early-input";
+import { followEarlyPresses, holdsEarlyTyping, takeEarlySelection } from "./early-input";
 import { followEarlyTyping } from "./early-typing";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
@@ -729,7 +729,7 @@ function EditorInstance(
     (device().pending && !device().saved) ||
     (provider?.hasUnsentChanges() ?? false);
   /** Leaving waits only while this editor's own edits are on their way; an ended session has its own bar and prompt. */
-  const holdsLeave = () => collabStarted() && !syncEnded.ended() && hasUnsentChanges();
+  const holdsLeave = () => !syncEnded.ended() && (holdsEarlyTyping(props.noteId) || (collabStarted() && hasUnsentChanges()));
   /** Whether edits are on their way, as a signal for the pill's "Saving …" (EditorToolbar); set where the sync reports a change. */
   const [unsent, setUnsent] = createSignal(false);
   const followUnsent = () => setUnsent(hasUnsentChanges());

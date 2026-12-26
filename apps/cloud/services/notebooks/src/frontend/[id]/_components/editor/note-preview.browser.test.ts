@@ -2187,30 +2187,63 @@ for (const [width, height] of [
     }
   }, 30_000);
 
-test("letters for a note that the person left do not land in the next one", async () => {
+for (const leaves of [false, true])
+  test(`the page asks before it opens another note while letters still wait: ${leaves ? "leave" : "stay"}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 }, reducedMotion: "reduce" });
+    try {
+      let read = () => {};
+      const held = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      await page.route("**/notes/note01/document*", async (route) => {
+        await held;
+        await route.continue();
+      });
+      await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01`);
+      await page.locator(".cm-content").waitFor();
+      await settle(page);
+      await clickBefore(page, "Wir halten ", "die Ergebnisse");
+      await page.keyboard.type("immer ");
+      await page.getByRole("link", { name: "Agenda" }).click();
+      const dialog = page.getByRole("dialog");
+      // The letters get a moment to arrive first.
+      await dialog.waitFor({ timeout: 15_000 });
+      if (leaves) {
+        await dialog.getByRole("button", { name: "Leave", exact: true }).click();
+        await page.waitForURL("**/note02");
+        await page.locator(WRITABLE).waitFor();
+        read();
+        await settle(page);
+        expect(await page.locator(".cm-content").textContent()).toContain("Agenda");
+        expect(await page.locator(".cm-content").textContent()).not.toContain("immer");
+        expect(await page.locator(FIELD).count()).toBe(0);
+      } else {
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        expect(new URL(page.url()).pathname).toEndWith("/note01");
+        read();
+        await page.locator(".cm-line").filter({ hasText: "Wir halten immer die Ergebnisse" }).waitFor();
+      }
+    } finally {
+      await page.close();
+    }
+  }, 45_000);
+
+test("the browser asks before it closes a note while letters still wait", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   try {
-    let read = () => {};
-    const held = new Promise<void>((resolve) => {
-      read = resolve;
-    });
-    await page.route("**/notes/note01/document*", async (route) => {
-      await held;
-      await route.continue();
-    });
-    await page.goto(`${server.url.origin}/app/notebooks/book01/notes/note01`);
-    await page.locator(".cm-content").waitFor();
-    await settle(page);
+    const { takeOver, read } = await openHeld(page, "parity");
     await clickBefore(page, "Wir halten ", "die Ergebnisse");
-    await page.keyboard.type("immer");
-    await page.getByRole("link", { name: "Agenda" }).click();
-    await page.waitForURL("**/note02");
-    await page.locator(WRITABLE).waitFor();
+    await page.keyboard.type("immer ");
+    await takeOver();
+    const asked = page.waitForEvent("dialog");
+    const closed = page.close({ runBeforeUnload: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await closed;
     read();
-    await settle(page);
-    expect(await page.locator(".cm-content").textContent()).toContain("Agenda");
-    expect(await page.locator(".cm-content").textContent()).not.toContain("immer");
-    expect(await page.locator(FIELD).count()).toBe(0);
+    await page.locator(".cm-line").filter({ hasText: "Wir halten immer die Ergebnisse" }).waitFor();
   } finally {
     await page.close();
   }

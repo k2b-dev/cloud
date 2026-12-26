@@ -27,6 +27,8 @@ export type EarlyTyping = {
   field: HTMLTextAreaElement;
   /** An input method is composing in the field, or a dead key waits for its letter: the focus has to stay. */
   busy: boolean;
+  /** All of it is kept for the fresh page that the person asked for, so leaving loses nothing. */
+  kept?: boolean;
   /** Where the field stands for the Tab key. */
   near: () => Element | null | undefined;
 };
@@ -76,6 +78,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     };
     const busy = (dead = false) => {
       typing.busy = composing || dead;
+      typing.kept = false;
     };
     field.ariaLabel = document.getElementById(viewId)?.dataset.label ?? "";
     // As in the editor, a phone changes nothing by itself.
@@ -453,6 +456,12 @@ export const dropEarlyTyping = (note: string) => {
   field.remove();
 };
 
+/** Letters for this note still wait for its editor: work not yet saved. */
+export const holdsEarlyTyping = (note: string): boolean => {
+  const typing = window.notebookEarlyInput?.typing;
+  return typing?.note === note && !typing.kept && (!!typing.field.value || typing.steps.some((step) => "text" in step && !!step.text));
+};
+
 const earlyRow = (view: HTMLElement, { line, block }: Pick<Place, "line" | "block">) =>
   [...view.querySelectorAll(`[data-line="${line}"]`)].find((row) => row.classList.contains("notebook-note-preview__line") !== block);
 
@@ -469,6 +478,7 @@ export const keepEarlyTyping = (view: HTMLElement) => {
     steps: steps.map((step) => ("click" in step ? { step, row: earlyRow(view, step.click)?.textContent } : { step })),
   };
   sessionStorage.setItem(KEPT_TYPING, JSON.stringify(kept));
+  typing.kept = true;
 };
 
 /** The same on the fresh page. Its text may be newer, so a clicked row is found again by what stands in it. */
