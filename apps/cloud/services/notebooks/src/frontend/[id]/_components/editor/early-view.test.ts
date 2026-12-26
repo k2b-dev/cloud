@@ -201,6 +201,16 @@ test("a block that is open at the end of the first part stays out of the early v
   expect(earlyText(`${prose}${table}\nEnd.`)).not.toContain("| A | B |");
 });
 
+test("a paragraph of nothing but open brackets stays out of the early view, which costs too much to read", () => {
+  for (const part of ["![", "[a]("]) {
+    const brackets = part.repeat((12 * 1024) / part.length);
+    expect(earlyText(brackets)).toBe("");
+    expect(earlyText(`# Title\n\nText.\n\n${brackets}\n\nEnd.`)).toBe("# Title\n\nText.");
+  }
+  const links = Array.from({ length: 300 }, (_, index) => `[Note ${index}](note://note02)`).join(" ");
+  expect(earlyText(`${links}\n\nEnd.`)).toBe(`${links}\n\nEnd.`);
+});
+
 test("the first view of a very long note costs no more than that of a note as long as it draws", () => {
   const paragraph = "Paragraph with **bold**, a [link](https://example.test/x) and #tags.\n\n";
   const time = (text: string) => {

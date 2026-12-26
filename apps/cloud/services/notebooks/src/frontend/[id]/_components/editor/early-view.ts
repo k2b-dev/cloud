@@ -67,6 +67,18 @@ const openConstruct = (text: string): number | null => {
 
 const TABLE_ROW = /^[ \t]*\|/;
 
+/** The parser looks at every open bracket of a paragraph once for each link in it. More than so many take far too long. */
+const MOST_BRACKETS = 2000;
+/** What stands before the first paragraph with more open brackets than any text has. */
+const beforeBrackets = (text: string): string => {
+  let end = 0;
+  for (const paragraph of text.split("\n\n")) {
+    if (paragraph.split("[").length > MOST_BRACKETS) return text.slice(0, Math.max(0, end - 2));
+    end += paragraph.length + 2;
+  }
+  return text;
+};
+
 /** The first part of a note that the early view draws, bounded however long the note is. Formatted, it ends between two blocks. */
 export const earlyText = (source: string, mode: "rich" | "source" = "rich"): string => {
   const text = normalized(source);
@@ -76,15 +88,14 @@ export const earlyText = (source: string, mode: "rich" | "source" = "rich"): str
     if ((next < 0 ? text.length : next) > EARLY_VIEW_BUDGET.characters) break;
     end = (next < 0 ? text.length : next) + 1;
   }
-  if (end > text.length) return text;
   const lines = text.slice(0, Math.max(0, end - 1)).split("\n");
   if (mode === "source") return lines.join("\n");
   // The next empty line ends a paragraph, a list or a table.
-  const blank = text.indexOf("\n\n", Math.max(0, end - 2));
+  const blank = end > text.length ? -1 : text.indexOf("\n\n", Math.max(0, end - 2));
   const next = blank < 0 ? text.length : blank;
   // A list or a text without one ends at a line; the rows of a table are drawn together or not at all.
   if (next > LONGEST_CHARACTERS && TABLE_ROW.test(text.slice(end, end + 80))) while (TABLE_ROW.test(lines.at(-1) ?? "")) lines.pop();
-  let part = next > LONGEST_CHARACTERS ? lines.join("\n") : text.slice(0, next);
+  let part = beforeBrackets(next > LONGEST_CHARACTERS ? lines.join("\n") : text.slice(0, next));
   if (part === text) return text;
   for (let open = openConstruct(part); open !== null; open = openConstruct(part)) part = part.slice(0, Math.max(0, open - 1));
   return part;
