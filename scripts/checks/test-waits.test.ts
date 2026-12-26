@@ -264,6 +264,24 @@ await page.waitForFunction(counted, 1);
   ).toEqual([3, 4]);
 });
 
+test("finds promises of browser calls, of variables, and of functions behind other syntax", () => {
+  expect(
+    asynchronous(`await page.waitForFunction(() => caches.has('x'));
+await page.waitForFunction(() => window.navigator.serviceWorker.getRegistration());
+await page.waitForFunction(() => navigator.serviceWorker.ready);
+await page.waitForFunction(() => { const request = fetch('/x'); return request; });
+await page.waitForFunction(() => (async () => false)());
+await page.waitForFunction((async () => false));
+await page.waitForFunction((async () => false) as () => Promise<boolean>);
+const conditions = { stored: async () => false, counted() { return caches.keys(); } };
+await page.waitForFunction(conditions.stored);
+await page.waitForFunction(conditions.counted);
+const again = conditions.stored;
+await page.waitForFunction(again);
+`),
+  ).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 10, 12]);
+});
+
 test("accepts conditions that answer at once and waits that await their condition", () => {
   expect(
     asynchronous(`const mounted = () => document.querySelector("main") !== null;
@@ -272,6 +290,11 @@ await page.waitForFunction(() => window.values.every((value) => value.then === u
 await page.waitForFunction(() => { const later = async () => 1; void later(); return window.done; });
 await page.waitForFunction("window.done === true");
 await page.waitForURL(address);
+await page.waitForFunction(() => caches !== undefined && navigator.serviceWorker.controller !== null);
+await page.waitForFunction(() => window.harness.text() === "a");
+await page.waitForFunction(() => fetch("/x") !== undefined);
+const stored = async () => false;
+await page.waitForFunction((stored) => stored === true);
 await waitInPageAsync(page, "stored", async () => false);
 await page.evaluate(async () => new Promise(requestAnimationFrame));
 await page.waitForResponse(async (response) => (await response.json()).ok);
