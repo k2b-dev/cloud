@@ -471,10 +471,15 @@ It shows the day, the week, 2, 3 and 4 weeks and the month so far. The day needs
 - **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
 - **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets the rest from `loadDay`.
 - **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. If the promise is rejected, it goes back and the message of the error shows.
+- **Move and change:** with `onMove`, `onResize` and `onCopy` people drag an event, pull its ends, and drop a copy with Alt. Return a promise. The event stands at its new place at once and stays there until the promise settles. If it is rejected, the event glides back and the message of the error shows. Resolve with `false` when the person gave up, such as in your question about a series; then it goes back in silence. A message offers "Undo", also with Ctrl+Z. Events with `repeats` offer none.
+- **Create:** with `onCreate` people draw a time, double-click, press the "+" of a day, or hold a finger on it. A small window asks for the title and stays open until the promise settles. Offer tasks with `createKinds`, and a form of your own with `onCreateMore`. What someone typed is lost only through Escape.
+- **Menus:** `eventMenu` gives the entries of the menu on an event; without any, the menu of the browser opens. `freeMenu` adds entries to those of a free day or hour.
+- **Rights:** leave a callback out and nothing on the screen offers it. For a single event use `can`.
+- **From the page:** `controller` hands you `create()` for a button of your own, `createTimes()` for your own form, and `dragIn()` for things that people drag in from a list beside the calendar.
 - **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
-- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month. In day and week the arrow keys move by day and hour, and Page Up and Page Down turn the page. The space bar lists the day or checks a task off. Enter shows the card. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
+- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month. In day and week the arrow keys move by day and hour, and Page Up and Page Down turn the page. The space bar lists the day or checks a task off. Enter shows the card. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step. Alt and the arrow keys move an event, and with Shift its end. Enter or `n` on a day creates. Shift+F10 opens the menu.
 
-<Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad" />
+<Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad TimeCalendarTimes TimeCalendarDraft TimeCalendarController TimeCalendarIncoming" />
 
 ## Not in v2 yet
 

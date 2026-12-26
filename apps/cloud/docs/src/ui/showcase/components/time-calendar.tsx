@@ -1,4 +1,4 @@
-import { TimeCalendar, type TimeCalendarEvent } from "@k2b/ui/v2";
+import { TimeCalendar, type TimeCalendarEvent, type TimeCalendarTimes } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -29,11 +29,12 @@ const start: TimeCalendarEvent[] = [
 
 export default showcase(TimeCalendar, {
   lead: "Hours, weeks and months in one picture that people zoom and roll through.",
-  start: { step: "month", content: "events", card: true, sunday: false },
+  start: { step: "month", content: "events", card: true, write: true, sunday: false },
   options: [
     { name: "step", values: { day: "Day", week: "Week", "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
+    { name: "write", label: "May change events" },
     { name: "sunday", label: "Weeks start on Sunday" },
   ],
   variants: {
@@ -43,9 +44,10 @@ export default showcase(TimeCalendar, {
     "2 weeks": { step: "2weeks" },
     Week: { step: "week" },
     Day: { step: "day" },
+    "Read only": { write: false },
     Empty: { content: "none" },
   },
-  defaults: { card: true },
+  defaults: { card: true, write: true },
   place: "pane",
   height: 640,
   example: (p) => {
@@ -54,6 +56,14 @@ export default showcase(TimeCalendar, {
     const check = async (id: string, done: boolean) => {
       setEvents(events().map((event) => (event.id === id ? { ...event, done } : event)));
     };
+    const place = async (id: string, times: TimeCalendarTimes) => {
+      setEvents(events().map((event) => (event.id === id ? { ...event, ...times } : event)));
+    };
+    let added = 0;
+    const add = async (event: Omit<TimeCalendarEvent, "id">) => {
+      setEvents([...events(), { ...event, id: `new ${++added}` }]);
+    };
+    const remove = (id: string) => setEvents(events().filter((event) => event.id !== id));
     return (
       <TimeCalendar
         events={p.content === "none" ? [] : events()}
@@ -79,6 +89,19 @@ export default showcase(TimeCalendar, {
         open={open()}
         onOpen={(event) => setOpen(event.id)}
         onCheck={(event, done) => check(event.id, done)}
+        onMove={p.write ? (event, times) => place(event.id, times) : undefined}
+        onResize={p.write ? (event, times) => place(event.id, times) : undefined}
+        onCopy={p.write ? (event, times) => add({ ...event, ...times }) : undefined}
+        onCreate={p.write ? add : undefined}
+        createKinds={["event", "task"]}
+        eventMenu={
+          p.write
+            ? (event) => [
+                { label: "Open", icon: "arrow-right", onClick: () => setOpen(event.id) },
+                { label: "Delete", icon: "trash", danger: true, onClick: () => remove(event.id) },
+              ]
+            : undefined
+        }
       />
     );
   },
