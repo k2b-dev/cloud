@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { dirname, join, relative } from "node:path";
+import ts from "@typescript/typescript6";
 import { packageRoots, siteRoots } from "../workspace";
-import { listFiles } from "./files";
+import { listFiles, localFunctions, parseSource } from "./files";
 import type { Finding, Rule } from "./rule";
 
 const BASELINE = "scripts/checks/test-waits.baseline";
@@ -89,11 +90,128 @@ export const checkTestWaitsSource = (file: string, source: string): Finding[] =>
   return findings;
 };
 
+const asyncMessage =
+  "This wait takes the promise of an asynchronous condition for a yes and goes on at once, also when it resolves to false. Use waitInPageAsync(page, what, condition, { arg }) from packages/ui/test/browser.ts, or pass a condition that answers without a promise.";
+/** The calls that do not await their condition, with the position of the condition among their arguments. */
+const waits: ReadonlyMap<string, number> = new Map([
+  ["waitForFunction", 0],
+  ["waitForURL", 0],
+  ["waitInPage", 2],
+]);
+const waitCall = new RegExp(`\\b(?:${[...waits.keys()].join("|")})\\b`);
+const promiseText = /\b(?:async|await)\b|\bnew Promise\b|\bPromise\.\w+\(|\.then\(|\bfetch\(/;
+
+type Lookup = (name: ts.Identifier) => ts.FunctionLikeDeclaration | undefined;
+
+const lookupIn = (sourceFile: ts.SourceFile): Lookup => {
+  const bodies = localFunctions(sourceFile);
+  return (name) => {
+    const fn = bodies(name)?.parent;
+    return fn && ts.isFunctionLike(fn) ? (fn as ts.FunctionLikeDeclaration) : undefined;
+  };
+};
+
+/** The function a relative import of `name` names, with the lookup of the file that declares it. */
+const imported = (file: string, name: ts.Identifier): { fn: ts.FunctionLikeDeclaration; lookup: Lookup } | undefined => {
+  for (const statement of name.getSourceFile().statements) {
+    if (!ts.isImportDeclaration(statement) || !ts.isStringLiteral(statement.moduleSpecifier)) continue;
+    const from = statement.moduleSpecifier.text;
+    const named = statement.importClause?.namedBindings;
+    if (!from.startsWith(".") || !named || !ts.isNamedImports(named)) continue;
+    const element = named.elements.find((entry) => entry.name.text === name.text);
+    if (!element) continue;
+    const target = ["", ".ts", ".tsx", ".js", "/index.ts"]
+      .map((ending) => join(dirname(file), from) + ending)
+      .find((path) => /\.[cm]?[jt]sx?$/.test(path) && existsSync(path));
+    if (!target) return undefined;
+    const { sourceFile } = parseSource(target, readFileSync(target, "utf8"));
+    const wanted = (element.propertyName ?? element.name).text;
+    for (const declared of sourceFile.statements) {
+      if (ts.isFunctionDeclaration(declared) && declared.name?.text === wanted) return { fn: declared, lookup: lookupIn(sourceFile) };
+      if (!ts.isVariableStatement(declared)) continue;
+      for (const { name: binding, initializer } of declared.declarationList.declarations)
+        if (ts.isIdentifier(binding) && binding.text === wanted && initializer && ts.isFunctionLike(initializer))
+          return { fn: initializer as ts.FunctionLikeDeclaration, lookup: lookupIn(sourceFile) };
+    }
+  }
+  return undefined;
+};
+
+/** Whether calling `fn` gives a promise: it is `async`, or one of its results is one. */
+const returnsPromise = (fn: ts.FunctionLikeDeclaration, lookup: Lookup, seen: Set<ts.Node>): boolean => {
+  if (seen.has(fn)) return false;
+  seen.add(fn);
+  if (fn.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.AsyncKeyword)) return true;
+  if (!fn.body) return false;
+  if (!ts.isBlock(fn.body)) return isPromise(fn.body, lookup, seen);
+  const returned = (node: ts.Node): boolean => {
+    if (ts.isFunctionLike(node)) return false;
+    if (ts.isReturnStatement(node)) return node.expression !== undefined && isPromise(node.expression, lookup, seen);
+    return ts.forEachChild(node, returned) ?? false;
+  };
+  return ts.forEachChild(fn.body, returned) ?? false;
+};
+
+const isPromise = (value: ts.Expression, lookup: Lookup, seen: Set<ts.Node>): boolean => {
+  if (ts.isParenthesizedExpression(value) || ts.isAsExpression(value) || ts.isNonNullExpression(value))
+    return isPromise(value.expression, lookup, seen);
+  if (ts.isConditionalExpression(value)) return isPromise(value.whenTrue, lookup, seen) || isPromise(value.whenFalse, lookup, seen);
+  if (ts.isBinaryExpression(value)) return isPromise(value.right, lookup, seen) || isPromise(value.left, lookup, seen);
+  if (ts.isNewExpression(value)) return value.expression.getText() === "Promise";
+  if (!ts.isCallExpression(value)) return false;
+  const callee = value.expression;
+  if (callee.kind === ts.SyntaxKind.ImportKeyword) return true;
+  if (ts.isPropertyAccessExpression(callee))
+    return callee.expression.getText() === "Promise" || ["then", "catch", "finally"].includes(callee.name.text);
+  if (!ts.isIdentifier(callee)) return false;
+  if (callee.text === "fetch") return true;
+  const fn = lookup(callee);
+  return fn !== undefined && returnsPromise(fn, lookup, seen);
+};
+
+/** Asynchronous conditions in waits that do not await them. There is no baseline and no opt-out for these. */
+export const checkAsyncConditions = (file: string, source: string, path = file): Finding[] => {
+  if (!waitCall.test(source)) return [];
+  const { sourceFile, findings } = parseSource(file, source);
+  const lookup = lookupIn(sourceFile);
+  const asynchronous = (condition: ts.Expression): boolean => {
+    if (ts.isArrowFunction(condition) || ts.isFunctionExpression(condition)) return returnsPromise(condition, lookup, new Set());
+    if (ts.isStringLiteralLike(condition) || ts.isTemplateExpression(condition)) return promiseText.test(condition.getText());
+    if (!ts.isIdentifier(condition)) return false;
+    const local = lookup(condition);
+    if (local) return returnsPromise(local, lookup, new Set());
+    const other = imported(path, condition);
+    return other !== undefined && returnsPromise(other.fn, other.lookup, new Set());
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      const callee = node.expression;
+      const name = ts.isPropertyAccessExpression(callee) ? callee.name.text : ts.isIdentifier(callee) ? callee.text : "";
+      const position = waits.get(name);
+      const condition = position === undefined ? undefined : node.arguments[position];
+      if (condition && asynchronous(condition))
+        findings.push({ file, line: sourceFile.getLineAndCharacterOfPosition(condition.getStart()).line + 1, message: asyncMessage });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sourceFile);
+  return findings;
+};
+
+const roots = [...packageRoots, ...siteRoots, "apps/cloud/docs/src", "scripts", "tests"];
+
 export const collectTestWaitsFindings = (workspaceRoot: string): Finding[] =>
-  [...packageRoots, ...siteRoots, "apps/cloud/docs/src", "scripts", "tests"]
+  roots
     .flatMap((root) => listFiles(join(workspaceRoot, root), testWaitFiles))
     .sort()
     .flatMap((file) => checkTestWaitsSource(relative(workspaceRoot, file), readFileSync(file, "utf8")));
+
+/** Every source file, because helpers for tests and the steps of `verify-cloud` wait too. */
+export const collectAsyncConditionFindings = (workspaceRoot: string): Finding[] =>
+  [...roots, "skills/verify-cloud"]
+    .flatMap((root) => listFiles(join(workspaceRoot, root), /\.(?:[cm]?[jt]sx?)$/))
+    .sort()
+    .flatMap((file) => checkAsyncConditions(relative(workspaceRoot, file), readFileSync(file, "utf8"), file));
 
 const BASELINE_HEADER = [
   "# Known test-waits findings, one per file: <file> | <count>.",
@@ -117,7 +235,7 @@ const readBaseline = (path: string): Map<string, number> => {
 
 export const rule: Rule = {
   name: "test-waits",
-  description: "Tests wait for observable conditions with bounded deadlines",
+  description: "Tests wait for observable conditions with bounded deadlines, and their waits await what they ask",
   run: async ({ workspaceRoot, fix }) => {
     const baselinePath = join(workspaceRoot, BASELINE);
     const baseline = readBaseline(baselinePath);
@@ -128,7 +246,10 @@ export const rule: Rule = {
       entries.push(finding);
       byFile.set(file, entries);
     }
-    const failures: Finding[] = [];
+    const failures: Finding[] = collectAsyncConditionFindings(workspaceRoot).map((finding) => ({
+      ...finding,
+      file: join(workspaceRoot, finding.file!),
+    }));
     for (const [file, findings] of byFile) {
       if (findings.length > (baseline.get(file) ?? 0))
         failures.push(...findings.map((finding) => ({ ...finding, file: join(workspaceRoot, file) })));

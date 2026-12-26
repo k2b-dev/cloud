@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
-import { checkTestWaitsSource, formatBaseline, rule } from "./test-waits";
+import { checkAsyncConditions, checkTestWaitsSource, formatBaseline, rule } from "./test-waits";
 
 const file = "apps/cloud/services/demo/src/view.test.ts";
 const baseline = "scripts/checks/test-waits.baseline";
@@ -228,4 +228,73 @@ for (let attempt = 0; attempt < 10; attempt += 1) await Bun.sleep(1);
 while (writes.length < count) await nextWrite();
 `),
   ).toEqual([1, 2]);
+});
+
+const asynchronous = (source: string) => checkAsyncConditions(file, source).map(({ line }) => line);
+
+test("finds an asynchronous condition in every wait that does not await it", () => {
+  expect(
+    asynchronous(`await page.waitForFunction(async () => (await fetch("/frames")).ok);
+await tab.page.waitForFunction(async function () { return false; });
+await page.waitForURL(async (url) => url.pathname === "/");
+await waitInPage(page, "stored", async () => false);
+await page.waitForFunction("(async () => false)()");
+`),
+  ).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("finds a condition that returns a promise without being marked async", () => {
+  expect(
+    asynchronous(`await page.waitForFunction(() => new Promise((resolve) => resolve(false)));
+await page.waitForFunction(() => navigator.serviceWorker.getRegistration().then((registration) => !!registration));
+await page.waitForFunction(() => { if (window.done) return true; return Promise.resolve(false); });
+await page.waitForFunction(() => window.ready && fetch("/ready"));
+await page.waitForFunction(() => { const stored = async () => false; return stored(); });
+`),
+  ).toEqual([1, 2, 3, 4, 5]);
+});
+
+test("finds a condition passed by name", () => {
+  expect(
+    asynchronous(`const stored = async () => false;
+function counted() { return new Promise((resolve) => resolve(0)); }
+await page.waitForFunction(stored);
+await page.waitForFunction(counted, 1);
+`),
+  ).toEqual([3, 4]);
+});
+
+test("accepts conditions that answer at once and waits that await their condition", () => {
+  expect(
+    asynchronous(`const mounted = () => document.querySelector("main") !== null;
+await page.waitForFunction(mounted);
+await page.waitForFunction(() => window.values.every((value) => value.then === undefined));
+await page.waitForFunction(() => { const later = async () => 1; void later(); return window.done; });
+await page.waitForFunction("window.done === true");
+await page.waitForURL(address);
+await waitInPageAsync(page, "stored", async () => false);
+await page.evaluate(async () => new Promise(requestAnimationFrame));
+await page.waitForResponse(async (response) => (await response.json()).ok);
+`),
+  ).toEqual([]);
+});
+
+test("reports asynchronous conditions in helpers, imported conditions and verify-cloud steps, without a baseline", async () => {
+  const { root, locations } = await workspace({
+    "apps/cloud/services/demo/test/helper.ts": "export const wait = (page) => page.waitForFunction(async () => false);",
+    "apps/cloud/services/demo/test/conditions.ts": "export const stored = async () => false;",
+    "apps/cloud/services/demo/view.test.ts": 'import { stored } from "./test/conditions";\nawait page.waitForFunction(stored);',
+    "apps/cloud/pwas/demo/test/flow.js": "await page.waitForFunction(async () => false);",
+    "skills/verify-cloud/steps/demo.ts": "await page.waitForFunction(async () => false);",
+  });
+  try {
+    expect((await locations(true)).sort()).toEqual([
+      "apps/cloud/pwas/demo/test/flow.js:1",
+      "apps/cloud/services/demo/test/helper.ts:1",
+      "apps/cloud/services/demo/view.test.ts:2",
+      "skills/verify-cloud/steps/demo.ts:1",
+    ]);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

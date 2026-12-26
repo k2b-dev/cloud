@@ -66,7 +66,12 @@ afterAll(async () => {
 });
 
 const ORIGIN = "http://drop-overlay.test";
-const open = async ({ delay = 0, missing = false, ...options }: BrowserContextOptions & { delay?: number; missing?: boolean } = {}) => {
+const open = async ({
+  delay = 0,
+  held,
+  missing = false,
+  ...options
+}: BrowserContextOptions & { delay?: number; held?: Promise<void>; missing?: boolean } = {}) => {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, ...options });
   const page = await context.newPage();
   let served!: () => void;
@@ -89,6 +94,7 @@ const open = async ({ delay = 0, missing = false, ...options }: BrowserContextOp
     if (name === overlayChunk) {
       if (missing) return route.fulfill({ status: 404 });
       if (delay) await new Promise((done) => setTimeout(done, delay));
+      await held;
       served();
     }
     return route.fulfill({ contentType: "text/javascript", body: text });
@@ -165,8 +171,9 @@ describe(`drop overlay in ${browserName}`, () => {
   });
 
   test("while the overlay still loads, the first drag has no gap: the preview follows at once, the overlay comes when ready, nothing shifts", async () => {
-    // The chunk takes 1.5 s, so it is still on its way when the drag starts right after the page loads.
-    const { page, context, overlayLoaded } = await open({ delay: 1500 });
+    // The chunk arrives only when the test lets it, so it is still on its way while the drag runs.
+    const chunk = Promise.withResolvers<void>();
+    const { page, context, overlayLoaded } = await open({ held: chunk.promise });
     try {
       let arrived = false;
       void overlayLoaded.then(() => {
@@ -204,6 +211,7 @@ describe(`drop overlay in ${browserName}`, () => {
         );
       }
       // The overlay appears once its code is there, during the same drag, and nothing shifted meanwhile.
+      chunk.resolve();
       await page.locator(".k2b-drop-overlay").waitFor({ timeout: 4000 });
       expect(arrived).toBe(true);
       const [x1, y1] = await at();

@@ -246,7 +246,10 @@ destroyed context
 condition in the page, use `waitInPage(page, what, condition, reported)` from
 `packages/ui/test/browser.ts`. A miss then fails with `what`, Playwright's
 reason, and what `reported()` returns, such as the page's errors. The
-`test-error-causes` check enforces this rule.
+`test-error-causes` check enforces this rule. A condition that returns a
+promise needs `waitInPageAsync(page, what, condition, { arg })`:
+`waitForFunction` takes the promise for a yes, and the `test-waits` check
+rejects it.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read
 (`GET /api/capabilities/v1/catalog`) with an empty catalog, in the page and

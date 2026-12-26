@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser } from "../../test/browser";
+import { launchBrowser, waitInPageAsync } from "../../test/browser";
 
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
@@ -200,7 +200,9 @@ const mondayEdges = (page: Page) =>
  * day start beside the hours, a day end at the trail's end, or either scroll limit. The day view only needs to be still.
  */
 const hoursSettled = (page: Page) =>
-  page.waitForFunction(
+  waitInPageAsync(
+    page,
+    "the hours strip rests",
     () =>
       new Promise<boolean>((resolve) => {
         const week = document.querySelector<HTMLElement>(".k2b-calendar-week__scroll");
