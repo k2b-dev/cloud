@@ -16,6 +16,7 @@ const svg = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="60" height="80" fill="#0e7490"/></svg>',
 );
 const text = Buffer.from("not a picture at all");
+const searchKeys = browserName === "webkit" ? "Meta+k" : "Control+k";
 
 let site: string;
 let files: string;
@@ -159,9 +160,11 @@ const turn = async (page: Page) => {
   await page.keyboard.press("2");
   await page.locator(".luma-dot").waitFor();
 };
-const save = async (page: Page) => {
+/** The area with the format, the size and the button that saves. */
+const exporting = (page: Page) => page.locator(".luma-tabs").getByRole("button", { name: "Export", exact: true }).click();
+const save = async (page: Page, press: () => Promise<void>) => {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: /^(Save|Speichern)$/ }).click();
+  await press();
   const file: Download = await download;
   const path = join(files, `download-${crypto.randomUUID()}`);
   await file.saveAs(path);
@@ -275,7 +278,8 @@ test("a saved file shows what the preview shows, for a turned JPEG, a transparen
     for (const { file, name, width, height } of cases) {
       await open(page, file);
       await turn(page);
-      const saved = await save(page);
+      await exporting(page);
+      const saved = await save(page, () => page.getByRole("button", { name: "Save", exact: true }).click());
       expect(saved.name).toBe(name);
       const result = await compare(page, saved.bytes);
       expect([result.width, result.height], file.name).toEqual([width, height]);
@@ -368,14 +372,27 @@ test("a link, another language and leaving the page ask first", async () => {
       await page.locator(".luma-dot").waitFor();
     }
     // Enter in the search of the site is a way out as well.
-    await page.keyboard.press(browserName === "webkit" ? "Meta+k" : "Control+k");
-    await page.getByRole("searchbox", { name: "Search tools" }).fill("colors");
+    const search = page.getByRole("combobox", { name: "Search tools" });
+    await page.keyboard.press(searchKeys);
+    await search.fill("colors");
     await page.keyboard.press("Enter");
     await question.getByRole("button", { name: "Keep editing" }).click();
     await question.waitFor({ state: "hidden" });
     expect(page.url()).toBe(url);
-    await page.getByRole("button", { name: "Close" }).last().click();
-    await page.getByRole("searchbox", { name: "Search tools" }).waitFor({ state: "hidden" });
+    // So is a click on a result, but not one that opens a new tab.
+    const result = page.getByRole("option", { name: "Colors" });
+    await result.click();
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await question.waitFor({ state: "hidden" });
+    for (const press of [{ modifiers: ["ControlOrMeta" as const] }, { button: "middle" as const }]) {
+      const tab = page.context().waitForEvent("page");
+      await result.click(press);
+      await (await tab).close();
+      expect(await question.count()).toBe(0);
+    }
+    expect(page.url()).toBe(url);
+    await search.press("Escape");
+    await search.waitFor({ state: "hidden" });
     await page.locator(".luma-dot").waitFor();
     // Closing the tab, reloading and Back are the browser's own question.
     const asked = page.waitForEvent("dialog");
@@ -388,6 +405,19 @@ test("a link, another language and leaving the page ask first", async () => {
     await page.getByRole("link", { name: "Deutsch" }).click();
     await question.getByRole("button", { name: "Discard" }).click();
     await page.waitForURL(`${origin}/de/image/`);
+  });
+}, 90_000);
+
+test("Enter in the search opens the marked tool once the person discards the edits", async () => {
+  await visit({}, async ({ page }) => {
+    await open(page, jpeg);
+    await turn(page);
+    await page.keyboard.press(searchKeys);
+    await page.getByRole("combobox", { name: "Search tools" }).fill("colors");
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog").or(page.getByRole("dialog")).filter({ hasText: "not saved yet" });
+    await question.getByRole("button", { name: "Discard" }).click();
+    await page.waitForURL(`${origin}/en/color/`);
   });
 }, 90_000);
 
@@ -412,6 +442,7 @@ test("a download that the browser refuses is never called saved, and can be made
   await visit({ acceptDownloads: false }, async ({ page }) => {
     await open(page, jpeg);
     await turn(page);
+    await exporting(page);
     for (const label of ["Save", "Download started"]) {
       const download = page.waitForEvent("download");
       await page.getByRole("button", { name: label, exact: true }).click();
@@ -434,6 +465,7 @@ test("a photo whose file could not be made stays unsaved, says so, and is asked 
     await page.evaluate(() => {
       HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
     });
+    await exporting(page);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Not saved.", { exact: true }).waitFor();
     await page.locator(".luma-dot").waitFor();
@@ -462,6 +494,7 @@ test("where the browser asks for the place, only a written file counts as saved"
   await visit({ init }, async ({ page }) => {
     await open(page, jpeg);
     await turn(page);
+    await exporting(page);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("No file was chosen, so nothing was saved.").waitFor();
     await page.locator(".luma-dot").waitFor();
@@ -540,10 +573,10 @@ test("the editor fills the window below the head at every size, and nothing is c
           expect(small, at).toEqual([]);
         }
         await picture("open");
-        // The longest words of the save button leave the name of the photo readable.
+        // The longest words about a save, which stand beside the name of the photo, leave it readable.
         await turn(page);
-        await save(page);
-        await page.getByRole("button", { name: /^(Download started|Download gestartet)$/ }).waitFor();
+        await save(page, () => page.keyboard.press("Control+s"));
+        await page.locator(".luma-state", { hasText: /^(Download started|Download gestartet)$/ }).waitFor();
         await settled(page);
         expect(await page.locator(".luma-name").evaluate((name) => name.getBoundingClientRect().width), at).toBeGreaterThan(40);
         expect((await measureV2Layout(page)).problems, at).toEqual([]);

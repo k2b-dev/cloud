@@ -2637,6 +2637,22 @@ spacing and level-three section headings.
   below 1024 px the whole screen. The first text field takes the focus;
   Escape and a press outside close it. Content that takes Escape for a
   step back (`event.preventDefault()` on its own element) keeps it open.
+  Give it a `Pane` with a `SearchHead` as `head` and a `List results`.
+- `SearchHead`: the head of a `SearchDialog`, never an `Input` in a `Bar`
+  there. The whole 56 px line is one text field with the search symbol
+  before it and "Esc" at its end; below 1024 px "Cancel" stands there and
+  calls `onCancel`. `label`, `placeholder`, `value`, `onInput(value, event)`,
+  `onKeyDown`, `onCaret` (the caret may have moved), `maxLength`, `ref`,
+  `start` (what narrows the search, such as a scope), `end` (a sign that it
+  runs, which keeps its room) and `results: { controls, expanded, active }`:
+  the id of the list, whether it shows results, and the id of the marked one.
+- `List results={{ id, marked }}`: what such a field found. The focus stays in
+  the field, the row whose `value` is `marked` takes the blue tint, comes into
+  view and has the id `<id>-<value>` for `results.active`. The rows stay links
+  without an underline and hold no controls. In `onKeyDown`, ↑ and ↓ move the
+  mark and Enter opens the marked row, unless `isComposingKey(event)`; typing
+  marks the first row again. Wrap the found words in `Hit`: in a search window
+  they stand on yellow, as in the global search of Cloud.
 - `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
   resolves `true` when the person agrees. `danger` makes the agreeing
   button red, for every deed that takes something away: it deletes, removes,
