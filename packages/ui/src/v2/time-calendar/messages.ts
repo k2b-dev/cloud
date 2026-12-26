@@ -1,5 +1,4 @@
 import { i18n } from "@k2b/stdlib";
-import { useLocale } from "../../intl/locale";
 
 /**
  * The words that more than one part of the calendar uses. A view with words of its own defines them in a file beside it,
@@ -95,10 +94,5 @@ const messages = i18n.define({
 export type TimeCalendarMessages = ReturnType<(typeof messages)["resolve"]>["t"];
 
 export const timeCalendarMessages = (locale: string): TimeCalendarMessages => messages.resolve([locale]).t;
-
-export const useTimeCalendarMessages = (): (() => TimeCalendarMessages) => {
-  const locale = useLocale();
-  return () => timeCalendarMessages(locale());
-};
 
 export const checkTimeCalendarMessages = () => messages.check();
