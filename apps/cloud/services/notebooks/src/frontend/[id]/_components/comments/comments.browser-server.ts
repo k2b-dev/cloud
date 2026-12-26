@@ -271,13 +271,14 @@ export const startCommentsServer = async () => {
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the note editor with comments.");
   const bundle = await build.outputs[0]!.text();
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../../styles.css")].map(
-      async (entry) => {
-        const result = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
-        if (!result.success) throw new AggregateError(result.logs, `Could not compile ${entry}.`);
-        return result.outputs[0]!.text();
-      },
-    ),
+    [
+      resolve(import.meta.dir, "../../../../styles/app.css"),
+      resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
+    ].map(async (entry) => {
+      const result = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
+      if (!result.success) throw new AggregateError(result.logs, `Could not compile ${entry}.`);
+      return result.outputs[0]!.text();
+    }),
   );
   // the shipped page-head order and cascade: Cloud, the app, then v2 (the note's page is a v2 screen)
   const v2Css = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();

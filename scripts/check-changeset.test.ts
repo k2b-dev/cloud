@@ -301,6 +301,9 @@ test("every kind of path has one owner", () => {
     "packages/luma/package.json": undefined,
     "skills/cloud-cli/SKILL.md": product,
     "skills/cloud-ui/SKILL.md": "any entry",
+    // only for work on this repository
+    "skills/verify-cloud/SKILL.md": undefined,
+    "skills/verify-cloud/steps/mail.ts": undefined,
     "apps/cloud/docs/docs/en/operations/configuration.md": "any entry",
     "apps/cloud/deploy/compose.prod.yml": "any entry",
     "apps/cloud/deploy/seccomp.json": "any entry",
