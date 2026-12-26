@@ -12,6 +12,7 @@ const opening = {
   "too-large": "tooLargeToOpen",
   "cannot-encode": "cannotEncode",
   "invalid-state": "invalidState",
+  "font-missing": "fontMissing",
   unknown: "unknown",
 } as const satisfies Record<FailureCode, keyof EditorMessages>;
 
