@@ -82,8 +82,11 @@ const DECIDE = 4;
 export type Swipe = {
   /** One step of the fingers. True when it belongs to the pages, so the browser must not scroll with it. */
   step: (along: number, across: number, time: number) => boolean;
-  /** Ends the movement without turning, such as before the view changes. */
-  drop: () => void;
+  /**
+   * Ends the movement without turning, such as when a click turns the page. What still comes of it does nothing. `since`:
+   * the time of its last step, when that went to the pages of another view.
+   */
+  drop: (since?: number) => void;
   /** Whether fingers hold the page right now. */
   holding: () => boolean;
 };
@@ -97,6 +100,7 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
   let held: { page: number; from: number } | undefined;
   /** Let go before it was far enough: what still comes of this movement goes on with it. */
   let returned = false;
+  let dropped = false;
   let cancelWait = () => {};
 
   const letGo = () => {
@@ -128,6 +132,7 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
         across = 0;
         axis = undefined;
         returned = false;
+        dropped = false;
         stroke.spent = false;
       }
       along += stepAlong;
@@ -136,7 +141,7 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
         const mostlyAlong = Math.abs(along) > Math.abs(across);
         if (Math.hypot(along, across) < DECIDE) return mostlyAlong;
         axis = mostlyAlong ? "along" : "across";
-        if (mostlyAlong) take(0);
+        if (mostlyAlong && !dropped) take(0);
       }
       if (axis === "across") return false;
       if (returned) take(along - stepAlong);
@@ -152,12 +157,14 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
       else cancelWait = clock.after(100, letGo);
       return true;
     },
-    drop() {
+    drop(since) {
       cancelWait();
       held = undefined;
       returned = false;
-      axis = undefined;
+      // The way and its axis stay: a trackpad rolls out for a while, and that is no new movement.
+      dropped = true;
       stroke.spent = true;
+      if (since !== undefined) stroke.time = since;
     },
     holding: () => held !== undefined,
   };

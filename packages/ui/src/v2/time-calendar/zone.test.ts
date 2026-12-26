@@ -55,13 +55,35 @@ test("the missing and the double hour come from the length of the day, whatever 
   // In these zones the day itself begins an hour late.
   expect(change("America/Sao_Paulo", "2018-11-04")).toBe("missing 00:00 01:00");
   expect(change("Asia/Beirut", "2027-03-28")).toBe("missing 00:00 01:00");
+  // And in these it ends an hour early.
+  for (const name of ["America/Nuuk", "America/Scoresbysund"]) {
+    expect(change(name, "2027-03-27")).toBe("missing 23:00 00:00");
+    expect(change(name, "2027-03-28")).toBeUndefined();
+  }
   expect(change("Asia/Tokyo", "2027-03-28")).toBeUndefined();
+});
+
+test("in every zone a day is as much shorter or longer than 24 hours as its change of the clocks says", () => {
+  const wrong: string[] = [];
+  for (const name of Intl.supportedValuesOf("timeZone")) {
+    const zone = createZone(name);
+    for (let day = dayOfKey("2027-01-01"); day < dayOfKey("2028-01-01"); day++) {
+      const found = zone.changeOn(day);
+      const length = (zone.instantOf((day + 1) * DAY_MINUTES) - zone.instantOf(day * DAY_MINUTES)) / 60_000;
+      const other = found ? (found.to - found.from) * (found.kind === "missing" ? -1 : 1) : 0;
+      if (length !== DAY_MINUTES + other) wrong.push(`${name} ${keyOfDay(day)}`);
+    }
+  }
+  expect(wrong).toEqual([]);
 });
 
 test("a time in the missing hour begins behind it, and the first of a double hour counts", () => {
   const zone = createZone("Europe/Berlin");
   expect(text(zone.existing(at("2027-03-28", "02:30")))).toBe("2027-03-28 03:00");
   expect(text(zone.existing(at("2027-03-28", "03:00")))).toBe("2027-03-28 03:00");
+  const early = createZone("America/Nuuk");
+  expect(text(early.existing(at("2027-03-27", "22:59")))).toBe("2027-03-27 22:59");
+  expect(text(readTime("2027-03-27T23:30", early)!.minute)).toBe("2027-03-28 00:00");
   expect(new Date(zone.instantOf(at("2027-10-31", "02:30"))).toISOString()).toBe("2027-10-31T00:30:00.000Z");
 });
 

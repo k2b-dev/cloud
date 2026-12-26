@@ -45,6 +45,8 @@ export const createWheel = (options: {
   let last = Number.NEGATIVE_INFINITY;
   let lastNotch = Number.NEGATIVE_INFINITY;
   let notches = false;
+  /** The pages that the last step went to. */
+  let swipe: Swipe | undefined;
   const notch = (time: number, pause: number, run: () => void) => {
     if (time - lastNotch <= pause) return;
     lastNotch = time;
@@ -68,11 +70,16 @@ export const createWheel = (options: {
     // Safari and Firefox leave turning the axes to the page, Chromium has done it already.
     if (event.shiftKey && !x) [x, y] = [y, 0];
     // Decided once, at the beginning of a movement: a trackpad can report a step in between that looks like a notch.
-    if (event.timeStamp - last > PAUSE) {
+    const before = last;
+    const begins = event.timeStamp - before > PAUSE;
+    if (begins) {
       notches = isNotch(event.deltaMode, event.deltaX || event.deltaY, event.wheelDeltaX || event.wheelDeltaY);
     }
     last = event.timeStamp;
     const pages = use?.pages;
+    // Another view opened while a trackpad still rolls out: the rest was meant for the one before and turns nothing here.
+    if (pages && pages.swipe !== swipe && !begins) pages.swipe.drop(before);
+    swipe = pages?.swipe;
     if (covered || (pages?.axis === "y" && options.locked())) {
       event.preventDefault();
       if (pages?.axis !== "x") return;
