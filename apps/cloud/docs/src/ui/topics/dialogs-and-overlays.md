@@ -37,6 +37,22 @@ Write a dialog with as few words as it needs:
 - **A state is a sentence.** "Can be disposed of from 16 Mar 2027." is a state. A list of fields with bare values, such as "Permission: none" and "Disposal: allowed", is not.
 - **Say it once.** What a button already shows is not written again above it.
 
+## Escape in an element of your own
+
+Escape closes only what is on top: what opened last closes first. This holds for up to three things above each other, such as a popover in a dialog that was opened from an unfolded row. An element of yours inside a dialog, drawer, or popover can use the key first, such as a search that empties. Listen with `on:keydown` and call `event.preventDefault()`:
+
+```tsx
+<div
+  on:keydown={(event) => {
+    if (event.key !== "Escape" || isComposingKey(event) || !preview()) return;
+    event.preventDefault();
+    setPreview();
+  }}
+>
+```
+
+Solid runs `onKeyDown` on an element of your own at the document. The dialog has heard the key by then and closes with what was typed in it. The `onKeyDown` of `Input` runs in time, so a search there needs nothing else. `isComposingKey` comes from `@k2b/stdlib/browser` and leaves the keys of an input method alone.
+
 ## Settings in one window
 
 Use `SettingsDialog` for several sections of one resource. Its `title` and
@@ -193,7 +209,7 @@ The dialog is only the frame. Put a [`SearchHead`](/en/ui/v2/dialogs-and-overlay
 
 - **Focus.** It starts in the first text field and returns to the opener when the dialog closes.
 - **Closing.** Escape and a press outside close it. On a phone it fills the screen, so nobody can press outside: “Cancel” in the head is the way out.
-- **A step inside.** If a result opens a preview in the dialog, handle Escape there and call `event.preventDefault()`. The first Escape then returns to the results, the next one closes the dialog.
+- **A step inside.** If a result opens a preview in the dialog, handle Escape there with [`on:keydown`](#escape-in-an-element-of-your-own) and call `event.preventDefault()`. The first Escape then returns to the results, the next one closes the dialog.
 - **Name.** The dialog has no title of its own. `label` is what screen readers say.
 
 <Props of="SearchDialog" />

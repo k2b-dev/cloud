@@ -79,8 +79,10 @@ const faults = (page: Page) =>
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
       // The scale of a ruler runs on, a busy button has a word for screen readers only, and the button of a row has none. The
-      // name of a picture ends with "…", so its box counts. A small picture that is still being made has nothing in it.
-      const words = control.querySelector(".luma-names")?.getBoundingClientRect() ?? text(control);
+      // name of a picture ends with "…", so its box counts, and so does that of a word beside one for screen readers only. A
+      // small picture that is still being made has nothing in it.
+      const words =
+        control.querySelector(".luma-names, .luma-mark-tool, .luma-mark-paint, .luma-font")?.getBoundingClientRect() ?? text(control);
       if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
@@ -151,13 +153,12 @@ describe(`the place of the editor (${browserName})`, () => {
     await page.keyboard.press("Shift+Digit0");
     // Three marks, one of them hidden, so that the list, its buttons and the notice before saving are there.
     await page.keyboard.press("3");
+    await page.keyboard.press("a");
     for (let mark = 0; mark < 3; mark++) {
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
     }
     await page.getByRole("button", { name: words[lang].hide }).click();
-    // A tooltip that opens in the frame of the first new size would be reported as a "ResizeObserver loop" in WebKit.
-    await page.mouse.move(0, 0);
     await settled(page);
     const resize = async ([width, height]: readonly [number, number]) => {
       if (by === "phone") return page.setViewportSize({ width, height });
@@ -172,6 +173,26 @@ describe(`the place of the editor (${browserName})`, () => {
     };
     return { page, errors, found, resize, look };
   };
+
+  test("a tooltip goes with its button when the place gets too narrow for it, and the page reports nothing", async () => {
+    const { page, errors } = await host.open(browser, { file: "photo" }, { viewport: { width: 500, height: 390 } });
+    await page.locator(".luma-picture canvas").first().waitFor();
+    const zoom = page.locator(".luma-view").getByRole("button", { name: "Zoom out", exact: true });
+    await zoom.hover();
+    await page.locator(".k2-tip:visible").waitFor();
+    await settled(page);
+    // Playwright hands on this message only from WebKit, and there only the first one of a page.
+    await page.evaluate(() => {
+      window.addEventListener("error", (event) => document.body.setAttribute("data-reported", event.message));
+    });
+    await page.setViewportSize({ width: 360, height: 460 });
+    await zoom.waitFor({ state: "detached" });
+    await settled(page);
+    expect(await page.locator(".k2-tip:visible").count()).toBe(0);
+    expect(await page.locator("body").getAttribute("data-reported")).toBeNull();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 
   for (const lang of ["en", "de"] as const)
     for (const by of ["phone", "box"] as const) {
@@ -189,6 +210,11 @@ describe(`the place of the editor (${browserName})`, () => {
             for (const area of [t.crop, t.adjust, t.mark]) {
               await page.getByRole("button", { name: area, exact: true }).click();
               await look(place, area);
+            }
+            // A shape has two colors, and a text has a font.
+            for (const key of ["s", "t"]) {
+              await page.keyboard.press(key);
+              await look(place, `tool ${key}`);
             }
             await page.getByRole("button", { name: t.export, exact: true }).click();
             await look(place, t.export);

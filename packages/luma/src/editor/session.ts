@@ -1,6 +1,6 @@
 import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 import { suggestAdjustments } from "../auto";
-import { canRedo, canUndo, commit, currentStep, hasUnsavedEdits, markSaved, redo, startHistory, undo } from "../history";
+import { amend, canRedo, canUndo, commit, currentStep, hasUnsavedEdits, markSaved, redo, startHistory, undo } from "../history";
 import { keepTexts } from "../layers";
 import type { Photo } from "../photo";
 import { type Adjustments, type EditState, neutralAdjustments } from "../state";
@@ -49,9 +49,10 @@ export const createSession = (photo: Photo) => {
     const now = draft();
     if (now) finish(now);
   };
+  const kept = (change: Change) => (state: EditState) => keepTexts(state, change(state), photo);
   const edit = (change: Change) => {
     settle();
-    finish(keepTexts(committed(), change(committed()), photo));
+    finish(kept(change)(committed()));
   };
   /** A drag starts again from the last edit with each step, and an arrow key goes on from where the one before ended. */
   const follow = (change: Change, from = committed) => {
@@ -105,6 +106,21 @@ export const createSession = (photo: Photo) => {
     /** Whether a drag or an animation is on its way. */
     moving: () => draft() !== undefined,
     edit,
+    /** Changes every state that is there, also one on its way, which goes on. It is no step. */
+    amend: (change: Change) => {
+      // A state may be a step and that of "Auto" at once, and stays the same one.
+      const changed = new Map<EditState, EditState>();
+      const once = (state: EditState) => {
+        const next = changed.get(state) ?? kept(change)(state);
+        changed.set(state, next);
+        return next;
+      };
+      batch(() => {
+        setHistory((history) => amend(history, once));
+        setAutomatic((state) => state && once(state));
+        setDraft((state) => state && once(state));
+      });
+    },
     follow: (change: Change) => follow(change),
     /** Follows an arrow key. All the keys until the person rests, or does something else, are one step. */
     followKeys: (change: Change) => {

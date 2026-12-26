@@ -8,8 +8,17 @@
  * - `too-large`: the picture does not fit into the memory or the limits of this browser. `maxEdge` may offer a smaller size.
  * - `cannot-encode`: this browser cannot save the requested format.
  * - `invalid-state`: the editing state is not one that this package wrote.
+ * - `font-missing`: a font for text could not be loaded, or nobody loaded it before drawing.
  */
-export type LumaErrorCode = "not-a-picture" | "unsupported" | "damaged" | "unreadable" | "too-large" | "cannot-encode" | "invalid-state";
+export type LumaErrorCode =
+  | "not-a-picture"
+  | "unsupported"
+  | "damaged"
+  | "unreadable"
+  | "too-large"
+  | "cannot-encode"
+  | "invalid-state"
+  | "font-missing";
 
 export class LumaError extends Error {
   override readonly name = "LumaError";
