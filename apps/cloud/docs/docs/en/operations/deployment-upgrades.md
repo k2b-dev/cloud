@@ -5,12 +5,25 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Coordinate deployment upgrades
 
 Continue from [Deployment requirements](/en/docs/operations/deployment-requirements).
+
+## Start Core first when service accounts get their owner
+
+At its first start, the new Core adds the owner, the access and the managing
+application to every row of `auth.service_accounts`. There is no manual step.
+
+- Start the new Core before the other applications of the same release. Their
+  sign-in reads the new columns. Applications of the release before keep working
+  meanwhile.
+- Core changes the table in one transaction. Sign-ins with a key wait until it
+  ends. If it fails, the table is as before and Core does not start. The next start
+  tries again.
+- A later start finds the columns and changes no row.
 
 ## Move to the new deployment folder
 
