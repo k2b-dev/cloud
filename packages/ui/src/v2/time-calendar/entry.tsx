@@ -48,6 +48,8 @@ export type EntryLinkProps = {
   days?: number;
   before?: boolean;
   after?: boolean;
+  /** Only the first picture: the title may turn out to have one line, which the style sheet cuts with dots. */
+  first?: boolean;
   /** Whether the Tab key stops here. */
   tab?: boolean;
   style?: JSX.CSSProperties;
@@ -70,6 +72,7 @@ export const EntryLink = (props: EntryLinkProps) => {
       place: props.place,
       after: props.after,
       when: props.when,
+      first: props.first,
       words: calendar.words(),
     }),
     undefined,
@@ -81,11 +84,12 @@ export const EntryLink = (props: EntryLinkProps) => {
         a.place === b.place &&
         a.after === b.after &&
         a.when === b.when &&
+        a.first === b.first &&
         a.words === b.words,
     },
   );
   const parts = createMemo(() => {
-    const { entry, look, lines, place, after, when, words } = shown();
+    const { entry, look, lines, place, after, when, first, words } = shown();
     const { event, from, clockEnd, allDay, last } = entry;
     const { busy, icon, repeats } = event;
     const card = look === "card";
@@ -105,7 +109,7 @@ export const EntryLink = (props: EntryLinkProps) => {
     const titleLines = card ? lines : undefined;
     const text = entry.title || words.messages.untitled;
     const name = (
-      <span class="k2-tcal-title" data-lines={titleLines}>
+      <span class="k2-tcal-title" data-lines={titleLines} data-line={first && card ? text : undefined}>
         {text}
       </span>
     );

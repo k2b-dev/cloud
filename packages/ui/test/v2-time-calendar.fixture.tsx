@@ -80,12 +80,13 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
-  const [open, setOpen] = createSignal(scene.open);
   const clock = scene.manual ? manualClock() : undefined;
+  const [open, setOpen] = createSignal(scene.open);
   const page: CalendarPage = {
     places: [],
     ranges: [],
     needs: [],
+    clock,
     opened: [],
     days: [],
     checks: [],

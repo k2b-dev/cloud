@@ -1,7 +1,7 @@
 import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { addMonths, dayOfKey, partsOfDay, startOfWeek } from "./days";
+import { addMonths, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -29,6 +29,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     root.dataset.pointer = "";
   };
 
+  const dayCell = (day: Day) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(day)}"]`);
   const zoom = (by: 1 | -1) => {
     const next = stepBeside(calendar.step(), calendar.offered(), by);
     if (next) calendar.open(next, pointer && { at: pointer });
@@ -72,7 +73,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
         calendar.choose(to);
         calendar.handle()?.reveal({ day: to });
       }
-      root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(to)}"]`)?.focus({ preventScroll: true });
+      dayCell(to)?.focus({ preventScroll: true });
       return true;
     }
     if (event.key !== " ") return false;
@@ -98,7 +99,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       calendar.choose(to);
       calendar.handle()?.reveal({ day: to });
     }
-    root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(to)}"]`)?.focus({ preventScroll: true });
+    dayCell(to)?.focus({ preventScroll: true });
     return true;
   };
   const down = (event: KeyboardEvent) => {
@@ -121,8 +122,18 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     const run = everywhere(event.key.toLowerCase());
     if (!run) return;
     done();
+    const cell = calendar.view() === "weeks" && event.target.closest<HTMLElement>(".k2-tcal-area [data-day]");
     run();
+    if (cell) follow(cell, event.target);
     clicks.refocus();
+  };
+  /** The focus goes to the day that a key chose, because the week it stands in can leave the band now. */
+  const follow = (cell: HTMLElement, target: HTMLElement) => {
+    const entry = target.dataset.entry === undefined ? undefined : clicks.entryOf(target.dataset.entry);
+    const from = dayOfKey(cell.dataset.day!);
+    const day = calendar.day();
+    if (target.isConnected && day >= (entry?.first ?? from) && day <= (entry?.last ?? from)) return;
+    dayCell(day)?.focus({ preventScroll: true });
   };
   const pressEntry = (event: KeyboardEvent): boolean => {
     if (!(event.target instanceof HTMLAnchorElement) || event.target.dataset.entry === undefined) return false;

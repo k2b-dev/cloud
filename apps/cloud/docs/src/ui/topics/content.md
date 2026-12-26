@@ -470,7 +470,7 @@ It shows 2, 3 and 4 weeks, the month, the year and a list of what comes next so 
 - **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
 - **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
 - **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets the rest from `loadDay`.
-- **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. If the promise is rejected, it goes back and the message of the error shows.
+- **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. When the promise resolves, it stays until your `events` show the change, also when other events arrive before that. If the promise is rejected, it goes back and the message of the error shows.
 - **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
 - **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
 

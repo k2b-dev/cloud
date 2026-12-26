@@ -6,6 +6,7 @@ import {
   createMemo,
   createSignal,
   For,
+  Index,
   on,
   onCleanup,
   onMount,
@@ -44,13 +45,13 @@ type Week = {
   height: number;
 };
 
-/** Weeks ready above and below the picture, how many of them a frame may draw, and how far away they are let go. */
-const STOCK_ABOVE = 5;
-const STOCK_BELOW = 5;
-const STOCK_A_FRAME = 1;
-/** While the rows stretch, so many of the weeks that have room for more now get it in a frame. The others follow. */
-const RICHER_A_FRAME = 2;
+/** Weeks ready above and below the picture, and how far away they are let go. */
+const STOCK = 5;
 const KEEP = 16;
+/** What can wait takes this much of a frame: one week that is new or changes between rows and cards, or two with other rows. */
+const WORK_A_FRAME = 2;
+/** Rows that get lower become rows without cards from this much above the height at which cards have no room any more. */
+const SOON = 1.2;
 const COLUMNS = [0, 1, 2, 3, 4, 5, 6] as const;
 const RIGHT = 3;
 
@@ -114,53 +115,98 @@ const Weeks = (props: ViewProps) => {
 
     const standing = new Map<Day, Week>();
     for (const week of weeks()) standing.set(week.start, week);
-    let view = { top: 0, weeks: 0, rowHeight: 0, stretching: false };
-    let cancelStock: (() => void) | undefined;
+    let view = { top: 0, at: 0, weeks: 0, rowHeight: 0, stretching: false };
+    let getsLower = false;
+    /** What this frame has done already, because a gesture and the stock can both come in it. */
+    let work = 0;
+    let left = false;
+    let nextFrame: (() => void) | undefined;
     let band: Band | undefined;
+    /** The week that has the focus leaves the band, and the calendar would hear no key any more. */
+    let focusLost = false;
+    createEffect(
+      on(
+        weeks,
+        () => {
+          if (!focusLost) return;
+          focusLost = false;
+          scroller.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus({ preventScroll: true });
+        },
+        { defer: true },
+      ),
+    );
 
     const formNow = (): WeekForm =>
       showsCards(view.rowHeight, calendar.bandRoom())
         ? cardsForm(view.rowHeight, calendar.columns().column)
         : rowsForm(rowsIn(view.rowHeight));
-    /** What is in the picture at once, and of the stock beside it only one week a frame. */
+    /**
+     * What shows is right in every frame: a week that was missing is drawn at once, and one whose row gets lower shows less.
+     * The rest can wait: more in a higher row, and the weeks beside the picture. Each frame does only a little of that, the
+     * longest waiting first.
+     */
     const fill = () => {
-      cancelStock?.();
-      cancelStock = undefined;
       if (!band) return;
-      const form = formNow();
+      const room = calendar.bandRoom();
       const from = band.weekAt(view.top);
+      const form = formNow();
+      // Cards that soon have no room any more become rows before that, one week after the other.
+      const goal = getsLower && form.kind === "cards" && !showsCards(view.rowHeight / SOON, room) ? rowsForm(rowsIn(view.rowHeight)) : form;
+      const [first, last] = [band.weekAt(Math.floor(view.at + 0.01)), band.weekAt(Math.ceil(view.at + room / view.rowHeight - 0.01) - 1)];
       let changed = false;
-      let richer = view.stretching ? RICHER_A_FRAME : Number.POSITIVE_INFINITY;
-      const stand = (start: Day) => {
+      const stand = (start: Day, next: WeekForm) => {
         const week = standing.get(start);
-        if (week) {
-          if (view.rowHeight > week.height && week.form().key !== form.key && richer-- <= 0) return;
-          week.height = view.rowHeight;
-          return week.setForm(form);
+        if (!week) {
+          standing.set(start, createWeek(start, next, view.rowHeight));
+          changed = true;
+          work += WORK_A_FRAME;
+          return;
         }
-        standing.set(start, createWeek(start, form, view.rowHeight));
-        changed = true;
+        if (week.form().kind !== next.kind) work += WORK_A_FRAME;
+        else if (week.form().key !== next.key && view.rowHeight > week.height) work++;
+        week.height = view.rowHeight;
+        week.setForm(next);
       };
-      const ready = (start: Day) => standing.get(start)?.form().key === form.key;
+      const isReady = (start: Day) => standing.get(start)?.form().key === goal.key;
+      const waiting: Day[] = [];
+      const wait = (start: Day) => {
+        if (!isReady(start) && !waiting.includes(start)) waiting.push(start);
+      };
       batch(() => {
-        // The one that waits longest comes first, so that none stays behind.
-        const inPicture = Array.from({ length: view.weeks + 2 }, (_, row) => from + 7 * (row - 1));
-        for (const start of inPicture.sort((a, b) => (standing.get(a)?.height ?? 0) - (standing.get(b)?.height ?? 0))) stand(start);
-        if (!view.stretching) {
-          let left = STOCK_A_FRAME;
-          for (let away = 1; away <= Math.max(STOCK_ABOVE, STOCK_BELOW) && !cancelStock; away++) {
-            for (const start of [from + 7 * (view.weeks + away), from - 7 * (away + 1)]) {
-              if (ready(start)) continue;
-              if (left-- === 0) {
-                cancelStock = calendar.clock.frame(fill);
-                break;
-              }
-              stand(start);
-            }
+        for (let start = first; start <= last; start += 7) {
+          const week = standing.get(start);
+          if (!week || week.form().kind === "any") stand(start, goal);
+          else if (view.rowHeight < week.height) {
+            const { kind } = week.form();
+            const lower = kind === "rows" ? rowsForm(rowsIn(view.rowHeight)) : form;
+            stand(start, lower.kind === kind ? lower : goal);
           }
+          wait(start);
+        }
+        waiting.sort((a, b) => standing.get(a)!.height - standing.get(b)!.height);
+        wait(first - 7);
+        wait(last + 7);
+        if (!view.stretching) {
+          // The chosen day as well, so that the keyboard can stand on it before the band has glided there.
+          const chosen = startOfWeek(calendar.day(), calendar.weekStart());
+          if (!standing.has(chosen) && chosen >= from - 7 * KEEP && chosen <= from + 7 * (view.weeks + KEEP)) stand(chosen, goal);
+          for (let away = 1; away <= STOCK; away++) {
+            wait(from + 7 * (view.weeks + away));
+            wait(from - 7 * (away + 1));
+          }
+        }
+        while (work < WORK_A_FRAME && waiting.length > 0) stand(waiting.shift()!, goal);
+        left = waiting.length > 0;
+        if (left || work > 0) {
+          nextFrame ??= calendar.clock.frame(() => {
+            nextFrame = undefined;
+            work = 0;
+            if (left) fill();
+          });
         }
         for (const start of standing.keys()) {
           if (start >= from - 7 * KEEP && start <= from + 7 * (view.weeks + KEEP)) continue;
+          if (scroller.querySelector(`[data-week="${keyOfDay(start)}"]`)?.contains(document.activeElement)) focusLost = true;
           standing.delete(start);
           changed = true;
         }
@@ -186,6 +232,7 @@ const Weeks = (props: ViewProps) => {
         room: calendar.bandRoom,
         onBase: setBase,
         draw(next) {
+          getsLower = next.stretching && next.rowHeight <= view.rowHeight;
           view = next;
           fill();
         },
@@ -229,8 +276,10 @@ const Weeks = (props: ViewProps) => {
     };
     props.ready({
       show(how) {
-        if (how === "glide") band?.rollTo(calendar.from());
-        else band?.place(calendar.from());
+        if (how === "glide") {
+          band?.rollTo(calendar.from());
+          fill();
+        } else band?.place(calendar.from());
       },
       spotAt(at, exact) {
         if (!band) return undefined;
@@ -285,7 +334,7 @@ const Weeks = (props: ViewProps) => {
       },
     });
     onCleanup(() => {
-      cancelStock?.();
+      nextFrame?.();
       band?.dispose();
       document.fonts?.removeEventListener("loadingdone", arrived);
     });
@@ -423,7 +472,7 @@ const WeekRow = (props: RowProps) => {
                   }}
                 </For>
                 <Show when={cards()}>{(first) => <Cards cards={first()} />}</Show>
-                <For each={plan().days[column]!.more}>{(more) => <More more={more} day={day} tab={tab() === day} />}</For>
+                <Index each={plan().days[column]!.more}>{(more) => <More more={more()} day={day} tab={tab() === day} />}</Index>
               </div>
             </div>
           );
@@ -450,7 +499,7 @@ const Cards = (props: { cards: FirstCards }) => {
       }}
     >
       <For each={props.cards.items}>
-        {(item) => <EntryLink entry={item.entry} look={item.form} lines={item.lines} place={item.place} days={1} />}
+        {(item) => <EntryLink entry={item.entry} look={item.form} lines={item.lines} place={item.place} days={1} first />}
       </For>
     </div>
   );
