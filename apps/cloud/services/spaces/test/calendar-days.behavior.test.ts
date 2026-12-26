@@ -176,6 +176,21 @@ describe("the days of a Space's calendar", () => {
     expect(days.load()).toEqual([{ from: "2029-01-01", to: "2029-02-01", state: "loaded" }]);
   });
 
+  test("the years beside the one in view stay, so the calendar never asks for them again", async () => {
+    const { days, requests } = daysWith([], undefined, () => ({ from: "2026-01-01", to: "2027-01-01" }));
+    const years = [
+      { from: "2026-01-01", to: "2027-01-01" },
+      { from: "2027-01-01", to: "2028-01-01" },
+      { from: "2025-01-01", to: "2026-01-01" },
+    ];
+    for (const [index, year] of years.entries()) {
+      void days.need(year, new AbortController().signal);
+      requests[index]!.resolve([]);
+      await settle();
+    }
+    expect(days.load()).toEqual([{ from: "2025-01-01", to: "2028-01-01", state: "loaded" }]);
+  });
+
   test("a refresh covers the picture and what the calendar keeps ready, never more than a year", () => {
     expect(refreshedDays({ from: "2026-10-05", to: "2026-10-12" })).toEqual({ from: "2026-08-31", to: "2026-12-21" });
     expect(refreshedDays({ from: "2028-01-01", to: "2029-01-01" })).toEqual({ from: "2028-01-01", to: "2029-01-01" });

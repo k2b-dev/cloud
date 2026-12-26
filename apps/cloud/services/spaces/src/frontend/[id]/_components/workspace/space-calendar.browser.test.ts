@@ -633,6 +633,111 @@ describe("where it stands", () => {
   }, 60_000);
 });
 
+describe("every step", () => {
+  for (const step of ["day", "week", "2weeks", "3weeks", "4weeks", "month", "list"])
+    test(`${step}: an event opens and Back closes it; what comes next is there again after a reload`, async () => {
+      const { tab, context, errors } = await open(wide, `cv=${step}&cd=2026-10-15`);
+      try {
+        const title = () => tab.locator(".k2-tcal-head h2").textContent();
+        // A day of the month has room for three entries only.
+        const id = step === "month" ? "Item14" : "Item06";
+        await (await entry(tab, id)).element.click();
+        await tab.locator(CARD).getByRole("link", { name: "Open" }).click();
+        await tab.waitForURL((url) => url.searchParams.get("item") === id);
+        await tab.goBack();
+        await tab.waitForURL((url) => !url.searchParams.has("item") && url.searchParams.get("cv") === step);
+        await entry(tab, id);
+        if (step !== "list") {
+          // The list has no pages: it goes on below, and begins today again.
+          const first = tab.url();
+          await tab.keyboard.press("j");
+          await tab.waitForURL((url) => url.href !== first);
+          await settled(tab);
+        }
+        const [address, next] = [tab.url(), await title()];
+        await tab.reload();
+        await tab.waitForSelector('body[data-ready="true"]');
+        await settled(tab);
+        expect(await title()).toBe(next);
+        expect(tab.url()).toBe(address);
+        if (step === "list") await entry(tab, id);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const order of ["zoom, then Today", "Today, then zoom"])
+    test(`${order}, without a pause: a reload shows the same days`, async () => {
+      // Today is October 15, one week before.
+      const { tab, context, errors } = await open(wide, "cv=week&cd=2026-10-22");
+      try {
+        await settled(tab);
+        const area = (await tab.locator(".k2-tcal-area").boundingBox())!;
+        const zoom = () =>
+          tab.evaluate(
+            ({ x, y }) => {
+              for (let step = 0; step < 12; step++)
+                document
+                  .elementFromPoint(x, y)
+                  ?.dispatchEvent(
+                    new WheelEvent("wheel", { ctrlKey: true, deltaY: 40, clientX: x, clientY: y, bubbles: true, cancelable: true }),
+                  );
+            },
+            { x: area.x + area.width / 2, y: area.y + area.height / 2 },
+          );
+        const today = () => tab.keyboard.press("h");
+        for (const act of order.startsWith("zoom") ? [zoom, today] : [today, zoom]) await act();
+        await tab.waitForTimeout(1500); // real clock: the zoom and the glide end, and the calendar names its place
+        const picture = async () => ({
+          title: await tab.locator(".k2-tcal-head h2").textContent(),
+          step: await tab.locator(STEP).textContent(),
+          days: await tab.locator(".k2-tcal-area [data-day]").evaluateAll(
+            (all, { left, right, top, bottom }) => {
+              const seen = all.filter((day) => {
+                const { x, y, width, height } = day.getBoundingClientRect();
+                const [middle, center] = [x + width / 2, y + height / 2];
+                return middle > left && middle < right && center > top && center < bottom;
+              });
+              return [...new Set(seen.map((day) => day.getAttribute("data-day")!))].sort();
+            },
+            { left: area.x, right: area.x + area.width, top: area.y, bottom: area.y + area.height },
+          ),
+        });
+        const before = await picture();
+        expect(before.days).toContain("2026-10-15");
+        await tab.reload();
+        await tab.waitForSelector('body[data-ready="true"]');
+        await settled(tab);
+        expect(await picture()).toEqual(before);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const wait of [50, 500, 5000])
+    test(`year: with answers after ${wait} ms it asks once for the year and once for each beside it`, async () => {
+      const server = calendarServer();
+      server.control.answerAfter = wait;
+      const { tab, context, errors } = await open(wide, "cv=year&cd=2026-10-15", server);
+      try {
+        // A year in Berlin begins in the last hour of the one before.
+        const asked = () => server.reads.map(({ from }) => Number(from.slice(0, 4)) + 1).sort();
+        await until(() => server.reads.length >= 3);
+        await tab.waitForTimeout(wait + 1500); // real clock: a loop would go on asking
+        expect(asked()).toEqual([2025, 2026, 2027]);
+        await tab.getByRole("button", { name: "Next year" }).click();
+        await tab.locator(".k2-tcal-head").getByText("2027").waitFor();
+        await tab.waitForTimeout(wait + 1500); // real clock: a loop would go on asking
+        expect(asked()).toEqual([2025, 2026, 2027, 2028]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+});
+
 test("390: a small month stands above the chosen day, whose entries open their card and their details", async () => {
   const server = calendarServer();
   const { tab, context, errors } = await open(phone, MONTH, server);

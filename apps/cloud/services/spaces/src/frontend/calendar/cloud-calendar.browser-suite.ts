@@ -368,6 +368,34 @@ describe("calendar of all Spaces and apps", () => {
     }
   }, 60_000);
 
+  for (const step of ["day", "week", "2weeks", "3weeks", "4weeks", "month", "list"])
+    test(`${step}: an event opens and closes, and what comes next is there again after a reload`, async () => {
+      const { page, errors, close } = await open(desktop, `/app/spaces/calendar?view=${step}&date=${TODAY}`, { locale: "en" });
+      try {
+        const title = () => page.locator(".k2-tcal-head h2").innerText();
+        const dialog = await openEntry(page, /Team meeting/);
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({ state: "hidden" });
+        await onScreen(page, /Team meeting/);
+        if (step !== "list") {
+          // The list has no pages: it goes on below, and begins today again.
+          const first = page.url();
+          await page.keyboard.press("j");
+          await page.waitForURL((url) => url.href !== first);
+          await settled(page);
+        }
+        const [address, next] = [page.url(), await title()];
+        await page.reload();
+        await page.waitForFunction(() => document.documentElement.dataset.ready === "true");
+        await settled(page);
+        expect(await title()).toBe(next);
+        expect(page.url()).toBe(address);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    }, 60_000);
+
   test("the next month stands at once, says that it loads, and names a failed read beside its title", async () => {
     const held = heldReads();
     const failing = new Set<string>();

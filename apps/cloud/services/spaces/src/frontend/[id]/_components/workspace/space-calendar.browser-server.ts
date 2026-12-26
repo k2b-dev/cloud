@@ -26,6 +26,8 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
     /** Holds the answers to writes, or to reads, until it resolves. */
     holdWrites: undefined as Promise<void> | undefined,
     holdReads: undefined as Promise<void> | undefined,
+    /** How long an answer to a read takes, in ms. */
+    answerAfter: 0,
     /** The tasks below the day. */
     tray: null as CalendarTray | null,
     /** What a filter leaves. */
@@ -47,6 +49,7 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
       if (address.searchParams.get("view") !== "calendar" || !from || !to) return undefined;
       reads.push({ from, to, href });
       await control.holdReads;
+      if (control.answerAfter) await Bun.sleep(control.answerAfter); // real clock: a slow server
       if (control.failing) return Response.json({ message: "Service unavailable" }, { status: 503 });
       const props = spaceScreenProps(href, state).state;
       return {
