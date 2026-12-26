@@ -612,6 +612,7 @@ for (const mode of ["rich", "source"] as const)
           () =>
             document
               .getAnimations()
+              .filter((animation) => animation.timeline === document.timeline)
               .map((animation) => animation.effect)
               .filter((effect) => effect instanceof KeyframeEffect)
               .find((effect) =>
