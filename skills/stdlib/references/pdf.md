@@ -87,6 +87,10 @@ files, bookmarks, links, layers and page labels come from all files.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
 `OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
 
+When `reorderPages` moves a page, the pages for the print dialog (`PrintPageRange`), the parts of a
+mailing (`DPartRoot`) and entries that the PDF standard does not know go, each with
+`document_entry_removed`.
+
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
 usual reason is an article or a tag of an appended file. An action of an
 appended file that resets, sends, fills or hides fields goes as well, because only the first

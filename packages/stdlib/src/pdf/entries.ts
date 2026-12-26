@@ -17,8 +17,9 @@ export type Decision = "each" | "first" | "all" | "gone";
 type Row = [entry: string, decision: "each" | "gone"] | [entry: string, decision: "first" | "all", value: "general" | "own"];
 
 /**
- * All entries of the catalog in ISO 32000-2, of its lists of names and of its form. With several files, an entry that is
- * not in this table is `gone`, because nobody knows what it does to the pages of another file.
+ * All entries of the catalog in ISO 32000-2, of its lists of names and of its form. When several files
+ * come together or pages move, an entry that is not in this table is `gone`: nobody knows what it does to other pages, or
+ * whether it names pages by their old position.
  */
 const ROWS: Row[] = [
   ["Type", "each"],
@@ -107,13 +108,54 @@ export const ACTIONS = new Map<string, Decision>([
   ["JavaScript", "all"], // Names fields by text.
 ]);
 
-export const decisionOf = (entry: string, several: boolean): Decision => ENTRIES.get(entry)?.decision ?? (several ? "gone" : "first");
+/** `strict`: the result has pages of several files, or pages stand elsewhere. */
+export const decisionOf = (entry: string, strict: boolean): Decision => ENTRIES.get(entry)?.decision ?? (strict ? "gone" : "first");
+
+/**
+ * All entries of a page in ISO 32000-2. None of them names a page by its position. Only `DPart` depends on the order of the
+ * pages: it leads to a part of a mailing, which says at which page it starts and ends.
+ */
+export const PAGE_ENTRIES: ReadonlySet<string> = new Set([
+  "Type",
+  "Parent",
+  "LastModified",
+  "Resources",
+  "MediaBox",
+  "CropBox",
+  "BleedBox",
+  "TrimBox",
+  "ArtBox",
+  "BoxColorInfo",
+  "Contents",
+  "Rotate",
+  "Group",
+  "Thumb",
+  "B", // The parts of articles on the page. Each names its page and the next part, whatever the order of the pages is.
+  "Dur",
+  "Trans", // How this page appears, whatever page comes before it.
+  "Annots",
+  "AA",
+  "Metadata",
+  "PieceInfo",
+  "StructParents", // A number in the list of tags, not a page number.
+  "ID",
+  "PZ",
+  "SeparationInfo", // Names the pages for the other colors of the same page.
+  "Tabs",
+  "TemplateInstantiated",
+  "PresSteps",
+  "UserUnit",
+  "VP",
+  "AF",
+  "OutputIntents",
+  "DPart",
+]);
 
 /** The entries that a file has, named as in the table. */
 export const entriesOf = (source: Source): Map<string, PDFObject> => {
   const found = new Map<string, PDFObject>();
   const add = (dict: PDFDict | undefined, path = "") => {
-    for (const [key, entry] of dict?.entries() ?? []) {
+    for (const [key, entry] of source.entries(dict)) {
       const value = source.get(entry);
       if (value) found.set(path + key.decodeText(), value);
     }
@@ -143,7 +185,7 @@ const WINDOW = new Set([
 export const countsForAll = (source: Source, entry: string, value: PDFObject): boolean => {
   const dict = value instanceof PDFDict ? value : undefined;
   if (entry === "MarkInfo") return String(source.get(dict?.get(name("Marked")))) === "true";
-  if (entry === "ViewerPreferences") return dict?.keys().some((key) => !WINDOW.has(key.decodeText())) === true;
+  if (entry === "ViewerPreferences") return source.entries(dict).some(([key]) => !WINDOW.has(key.decodeText()));
   // The place where the document opens.
   if (entry === "OpenAction")
     return !(value instanceof PDFArray || (source.get(dict?.get(name("S"))) === name("GoTo") && !dict?.has(name("Next"))));

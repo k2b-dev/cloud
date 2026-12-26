@@ -13,7 +13,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
-import { countsForAll, decisionOf, entriesOf, sameValue } from "./entries";
+import { countsForAll, decisionOf, entriesOf, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import {
@@ -160,6 +160,7 @@ const OWN_CODES = new Map([
   ["Metadata", "metadata_removed"],
   ["AcroForm.XFA", "xfa_removed"],
 ] as const);
+const DPARTS = name("DPartRoot");
 const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]);
 
 const readText = (source: Source, value: PDFObject | undefined) => {
@@ -224,6 +225,9 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   }
   const base = opened[0]!.source;
   const several = opened.length > 1;
+  /** Pages of the first file stand elsewhere now. */
+  const moved = picks.some((pick, position) => pick.document === 0 && pick.index !== position);
+  const strict = several || moved;
   const root = out.nextRef();
   const parts = new Map<string, PDFRef>([["Catalog", root]]);
   /** Where a part of the new frame stands. A reference may ask for it before the part is written. */
@@ -237,9 +241,10 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     copiers.push(
       await step(document, async () => {
         const copier = new Copier(source, out, pages, kept[document]!, refs, placeOf, files);
-        copier.frame = await frameOf(source, pages, document > 0, pace);
+        copier.frame = await frameOf(source, pages, { appended: document > 0, unmailed: document > 0 || moved }, pace);
         copier.appended = document > 0;
         copier.shared = several;
+        copier.strict = strict;
         return copier;
       }),
     );
@@ -252,17 +257,23 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     const tagTree = base.dict(base.catalog.get(name("StructTreeRoot")));
     const tags = tagTree && first.dictionary(tagTree);
     // The rest of what is for each file follows below.
-    const skipped = base.catalog.keys().filter((key) => {
+    const skipped = base.entries(base.catalog).flatMap(([key]) => {
       const entry = key.decodeText();
-      const decision = decisionOf(entry, several);
-      return ["StructTreeRoot", "OpenAction"].includes(entry) || (entry === "URI" ? several : decision === "each" || decision === "gone");
+      const decision = decisionOf(entry, strict);
+      const own = ["StructTreeRoot", "OpenAction"].includes(entry) || (entry === "URI" ? several : ["each", "gone"].includes(decision));
+      return own ? [key] : [];
     });
     // The pages that a person prints are stored as positions, which now mean other pages.
     const settings = base.dict(base.catalog.get(name("ViewerPreferences")));
     const range = name("PrintPageRange");
-    if (settings?.has(range) && picks.some((pick, position) => pick.document === 0 && pick.index !== position)) {
-      first.replaced.set(settings, altered(settings, [[range, undefined]]));
+    if (settings?.has(range) && moved) {
+      first.replaced.set(settings, altered(base, settings, [[range, undefined]]));
       first.lostEntries.add("ViewerPreferences.PrintPageRange");
+    }
+    // Each part of a mailing says only at which page it starts and ends. Other pages could now stand in between.
+    if (moved && (base.catalog.has(DPARTS) || opened[0]!.pages.some((page) => page.dict.has(name("DPart"))))) {
+      first.lostEntries.add("DPartRoot");
+      skipped.push(DPARTS);
     }
     const catalog = first.dictionary(base.catalog, new Set(skipped));
     const set = (key: string, value: PDFObject | undefined) => {
@@ -298,9 +309,24 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const copier = copiers[pick.document]!;
       const appended = pick.document > 0;
       const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
+      // Nobody knows whether another entry fits the page in its new place.
+      const unknown = source.entries(appended || moved ? page.dict : undefined).flatMap(([key]) => {
+        const entry = key.decodeText();
+        return PAGE_ENTRIES.has(entry) ? [] : [entry];
+      });
+      for (const entry of unknown) copier.lostEntries.add(`Page.${entry}`);
       const dict = copier.dictionary(
         page.dict,
-        new Set(["Parent", "Annots", ...(appended ? ["B", "DPart"] : []), ...(appended && byTags ? ["Tabs"] : [])].map(name)),
+        new Set(
+          [
+            ...unknown,
+            "Parent",
+            "Annots",
+            ...(appended ? ["B"] : []),
+            ...(appended || moved ? ["DPart"] : []),
+            ...(appended && byTags ? ["Tabs"] : []),
+          ].map(name),
+        ),
       );
       for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
       if (page.dict.has(name("Annots"))) dict.set(name("Annots"), copier.list(source.array(page.dict.get(name("Annots"))), true));
@@ -389,9 +415,9 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         said.add(entry);
       };
       for (const entry of copier.lostEntries) dropped(entry);
-      if (document > 0 && (source.dict(source.trailer.get(name("Info")))?.keys().length ?? 0) > 0) dropped("Metadata");
+      if (document > 0 && source.entries(source.dict(source.trailer.get(name("Info")))).length > 0) dropped("Metadata");
       for (const [entry, value] of entries[document]!) {
-        const decision = decisionOf(entry, several);
+        const decision = decisionOf(entry, strict);
         // The notice about the tags of a file speaks for this as well.
         if (decision === "each" || (entry === "MarkInfo" && document > 0)) continue;
         if (decision === "gone" || (document > 0 && !sameValue(entry, value, entries[0]!.get(entry)))) dropped(entry);

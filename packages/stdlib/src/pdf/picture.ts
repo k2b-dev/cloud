@@ -151,7 +151,7 @@ export const placePicture = async (
       const before = cleaned
         ? [out.register(out.flateStream(cleaned))]
         : lookedUp instanceof PDFArray
-          ? lookedUp.asArray()
+          ? source.itemsToCopy(lookedUp)
           : lookedUp && old
             ? [old]
             : [];

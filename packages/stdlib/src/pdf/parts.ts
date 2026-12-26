@@ -14,7 +14,7 @@ import type { PdfFieldInfo, PdfNotice } from "./contracts";
 import { allPages, type Copier, pageOf } from "./copy";
 import { decisionOf } from "./entries";
 import { pageOfTag } from "./files";
-import { isText, name, type Pace, perSource, type Source, type SourcePage } from "./source";
+import { isText, name, type Pace, partsOf, perSource, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result from all files. */
 
@@ -90,17 +90,18 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
   const annotations = annotationsOf(source, pages);
   const places = await levelsOf(source, annotations, pace);
   // A place on a page may name a level above it that does not list the place. Readers still show it as part of it.
-  const listedKids = new Map<PDFDict, Set<PDFObject>>();
+  const listedKids = new Map<PDFObject | undefined, Set<PDFObject>>();
   const unlisted = new Map<PDFDict, PDFObject[]>();
   for (const place of places.keys()) {
     if (pace.due) await pace.pause();
     const parent = source.dict(source.dict(place)?.get(PARENT));
     if (!isLevel(source, parent)) continue;
-    const kids = listedKids.get(parent) ?? new Set(source.array(parent.get(KIDS)));
-    listedKids.set(parent, kids);
+    const list = source.get(parent.get(KIDS));
+    const kids = listedKids.get(list) ?? new Set(source.array(list));
+    listedKids.set(list, kids);
     if (kids.has(place)) continue;
-    const list = unlisted.get(parent);
-    if (list) list.push(place);
+    const others = unlisted.get(parent);
+    if (others) others.push(place);
     else unlisted.set(parent, [place]);
   }
   const nodes: Field[] = [];
@@ -168,7 +169,7 @@ export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify,
     }
   }
   if (!from) return undefined;
-  const gone = from.keys().filter((key) => decisionOf(`AcroForm.${key.decodeText()}`, copier.shared) === "gone");
+  const gone = source.entries(from).flatMap(([key]) => (decisionOf(`AcroForm.${key.decodeText()}`, copier.strict) === "gone" ? [key] : []));
   const form = copier.dictionary(from, new Set([...["Fields", "CO", "SigFlags"].map(name), ...gone]));
   const list = async (values: readonly PDFObject[]) => {
     const copies = PDFArray.withContext(out);
@@ -340,7 +341,7 @@ export const nameFiles = async (copiers: readonly Copier[], pace: Pace) => {
 type Place = { key: PDFString | PDFHexString | PDFName; text: string; value: PDFObject };
 /** Named places of a file, first those of the old kind of list. */
 const placesOf = (source: Source): Place[] => [
-  ...(source.dict(source.catalog.get(name("Dests")))?.entries() ?? []).map(([key, value]) => ({ key, text: key.decodeText(), value })),
+  ...source.entries(source.dict(source.catalog.get(name("Dests")))).map(([key, value]) => ({ key, text: key.decodeText(), value })),
   ...source
     .tree(namesOf(source)?.get(name("Dests")), "Names")
     .flatMap(([key, value]) => (isText(key) ? [{ key, text: source.text(key) ?? "", value }] : [])),
@@ -363,7 +364,9 @@ export const writeNames = async (
     const { source } = copier;
     const from = namesOf(source);
     if (from && document === 0) {
-      const skipped = from.keys().filter((key) => ["each", "gone"].includes(decisionOf(`Names.${key.decodeText()}`, copiers.length > 1)));
+      const skipped = source
+        .entries(from)
+        .flatMap(([key]) => (["each", "gone"].includes(decisionOf(`Names.${key.decodeText()}`, copier.strict)) ? [key] : []));
       names = copier.dictionary(from, new Set(skipped));
     }
     for (const { key, value } of copier.attached) {
@@ -397,8 +400,8 @@ export const writeNames = async (
   if (attached.length > 0) names?.set(name("EmbeddedFiles"), nameTree(attached, out));
   if (places.length > 0) names?.set(name("Dests"), nameTree(places, out));
   return {
-    names: names && names.entries().length > 0 ? names : undefined,
-    places: old.entries().length > 0 ? old : undefined,
+    names: names && partsOf(names).length > 0 ? names : undefined,
+    places: partsOf(old).length > 0 ? old : undefined,
     files: associated.size() > 0 ? associated : undefined,
   };
 };
@@ -435,7 +438,7 @@ export const writeLayers = async (
       result = copier.dictionary(from, new Set([OCGS, D]));
       result.set(OCGS, copier.list(all, true));
       const view = PDFDict.withContext(out);
-      for (const [key, value] of settings.entries()) {
+      for (const [key, value] of source.entries(settings)) {
         if (pace.due) await pace.pause();
         view.set(key, source.get(value) instanceof PDFArray ? copier.list(source.array(value)) : copier.copy(value));
       }
@@ -462,7 +465,7 @@ export const writeLayers = async (
   }
   return result;
 };
-type Label = { style?: PDFObject; prefix?: PDFObject; number: number };
+type Label = { style?: PDFName; prefix?: PDFString | PDFHexString; number: number };
 const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
   const ranges = source
     .tree(source.catalog.get(name("PageLabels")), "Nums")
@@ -474,15 +477,16 @@ const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
     const range = ranges[position];
     // A file without a list shows 1, 2, 3. Pages in front of the first entry of a list show nothing.
     if (!range) return ranges.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
+    const [style, prefix] = ["S", "P"].map((key) => source.get(range.dict?.get(name(key))));
+    if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
     return {
-      style: source.get(range.dict?.get(name("S"))),
-      prefix: source.get(range.dict?.get(name("P"))),
+      style,
+      prefix,
       number: (source.number(range.dict?.get(name("St"))) ?? 1) + index - range.from,
     };
   });
   return { listed: ranges.length > 0, labels };
 });
-const equal = (a: PDFObject | undefined, b: PDFObject | undefined) => a === b || String(a) === String(b);
 /** Each page keeps the number that a reader shows for it. */
 export const writeLabels = (picks: readonly { copier: Copier; index: number }[], out: PDFContext): PDFDict | undefined => {
   const any = picks.some(({ copier }) => labelsOf(copier.source, copier.all).listed);
@@ -491,8 +495,9 @@ export const writeLabels = (picks: readonly { copier: Copier; index: number }[],
   let before: Label | undefined;
   for (const [position, { copier, index }] of picks.entries()) {
     const label = labelsOf(copier.source, copier.all).labels[index]!;
-    if (isText(label.prefix)) copier.source.spend(label.prefix.asString().length >> 3);
-    const goesOn = before && equal(before.style, label.style) && equal(before.prefix, label.prefix) && before.number + 1 === label.number;
+    if (label.prefix) copier.source.spend(label.prefix.asString().length >> 3);
+    const samePrefix = before?.prefix === label.prefix || String(before?.prefix) === String(label.prefix);
+    const goesOn = before && before.style === label.style && samePrefix && before.number + 1 === label.number;
     before = label;
     if (goesOn) continue;
     const dict = PDFDict.withContext(out);

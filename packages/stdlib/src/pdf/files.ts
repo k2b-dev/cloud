@@ -32,7 +32,7 @@ export const streamsOf = (source: Source, file: PDFDict, related = false): PDFRe
     if (value instanceof PDFRef && found instanceof PDFRawStream) streams.push(value);
     else if (found instanceof PDFArray && depth < 2) for (const item of source.array(found)) add(item, depth + 1);
   };
-  for (const key of related ? [EF, RF] : [EF]) for (const value of source.dict(file.get(key))?.values() ?? []) add(value);
+  for (const key of related ? [EF, RF] : [EF]) for (const [, value] of source.entries(source.dict(file.get(key)))) add(value);
   return streams;
 };
 
@@ -113,12 +113,11 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
         value = source.peek(value);
       }
       const dict = value instanceof PDFRawStream ? value.dict : value;
-      const parts = dict instanceof PDFArray ? dict.asArray() : [];
+      const parts = source.array(dict);
       if (dict instanceof PDFDict) {
         if (source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
-        for (const [key, part] of dict.entries()) if (!AWAY.has(key)) parts.push(part);
+        for (const [key, part] of source.entries(dict)) if (!AWAY.has(key)) parts.push(part);
       }
-      source.spend(parts.length);
       for (const part of parts.toReversed()) open.push(part);
       if (pace.due) await pace.pause();
     }
@@ -144,7 +143,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     if (type === name("MCR") || type === name("OBJR")) continue;
     const own = tag.get(PG);
     const page = own instanceof PDFRef ? own : next.page;
-    const parts = tag.entries().flatMap(([key, part]) => (key === K || AWAY.has(key) ? [] : [part]));
+    const parts = source.entries(tag).flatMap(([key, part]) => (key === K || AWAY.has(key) ? [] : [part]));
     const files: Names = new Map();
     await collect(parts, files);
     if (files.size > 0) {

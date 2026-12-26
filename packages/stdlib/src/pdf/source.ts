@@ -400,14 +400,16 @@ const attempt = <T>(run: () => T): Attempt<T> => {
 };
 type Entry = { kind: "free" } | { kind: "plain"; offset: number; generation: number } | { kind: "packed"; stream: number };
 
+/** What a list or a dictionary holds. Only for a caller that looks at each object once: nothing counts it. */
+export const partsOf = (value: PDFObject | undefined): PDFObject[] =>
+  value instanceof PDFDict ? value.values() : value instanceof PDFArray ? value.asArray() : [];
 /** Calls `visit` for each dictionary and each reference that is written inside `value`. */
 export const eachPart = (value: PDFObject | undefined, visit: (part: PDFDict | PDFRef) => void) => {
   const open = value ? [value] : [];
   for (let next = open.pop(); next; next = open.pop()) {
     const part = next instanceof PDFRawStream ? next.dict : next;
-    if (part instanceof PDFArray) for (const item of part.asArray()) open.push(item);
     if (part instanceof PDFRef || part instanceof PDFDict) visit(part);
-    if (part instanceof PDFDict) for (const item of part.values()) open.push(item);
+    for (const item of partsOf(part)) open.push(item);
   }
 };
 
@@ -460,6 +462,8 @@ export class Source {
   private readonly trees = new Map<PDFDict, readonly [key: PDFObject, value: PDFObject][]>();
   /** Objects that belong to the frame of the document, with their kind. Older states of the file count as well. */
   readonly frame = new Map<PDFRef, PDFName>();
+  /** Lists of page content that are fine. Pages can share one. */
+  private readonly contents = new Set<PDFObject>();
   private readonly texts = new Map<PDFObject, string>();
   private readonly addresses = new Map<PDFObject, string>();
   private steps = 0;
@@ -597,6 +601,8 @@ export class Source {
     const unpack = (stream: PDFRawStream, limit: number): Uint8Array => {
       const list = (key: string) => {
         const value = direct(stream.dict.get(name(key)));
+        // Many streams can share one list. Real files name one or two filters.
+        if (value instanceof PDFArray && value.size() > 32) throw damaged("A stream has too many filters.");
         return value instanceof PDFArray ? value.asArray().map(direct) : [value];
       };
       const settings = list("DecodeParms");
@@ -881,6 +887,25 @@ export class Source {
     this.spend(found.size());
     return found.asArray();
   }
+  /**
+   * The entries of a dictionary. Thousands of places can share a long one, so each look at it counts, as for a list. The
+   * code for one file goes through its lists and dictionaries only with the functions here.
+   */
+  entries(dict: PDFDict | undefined): [PDFName, PDFObject][] {
+    const entries = dict?.entries() ?? [];
+    this.spend(entries.length);
+    return entries;
+  }
+  /** The same for a copy. It counts against the size of the result, because a large file has many parts to copy. */
+  entriesToCopy(dict: PDFDict): [PDFName, PDFObject][] {
+    const entries = dict.entries();
+    this.grow(entries.length);
+    return entries;
+  }
+  itemsToCopy(list: PDFArray): PDFObject[] {
+    this.grow(list.size());
+    return list.asArray();
+  }
   text(value: PDFObject | undefined): string | undefined {
     const found = this.get(value);
     return isText(found) ? this.once(this.texts, found, textOf) : undefined;
@@ -957,9 +982,10 @@ export class Source {
   /** A page may be empty, but its content must not be missing. */
   private checkContent(value: PDFObject | undefined) {
     const found = this.get(value);
-    if (!value || value === PDFNull || found instanceof PDFRawStream) return;
+    if (!value || value === PDFNull || found instanceof PDFRawStream || (found && this.contents.has(found))) return;
     if (!(found instanceof PDFArray) || found.asArray().some((item) => !(this.get(item) instanceof PDFRawStream)))
       throw this.damaged("The content of a page is missing.");
+    this.contents.add(found);
   }
 
   /** All pairs of a name tree or number tree, in their order. */
