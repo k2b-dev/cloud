@@ -177,4 +177,12 @@ test("who may not change anything sees no sign of it", async () => {
     expect(await page.locator(".k2-tcal-plus, .k2-tcal-window").count()).toBe(0);
     expect(await leftovers(page)).toEqual([]);
   });
-}, 20_000);
+  // a single event can be closed to this person while the others are open
+  const events = shopEvents().map((event) => (event.id === "offers" ? { ...event, can: { move: false, resize: false } } : event));
+  await pages.open(scene({ events }), WIDE, async (page) => {
+    const signs = (id: string) => page.locator(`.k2-tcal-area [data-entry="${id}"]:is([data-movable], :has([data-grip]))`).count();
+    expect([await signs("offers"), (await signs("holidays")) > 0]).toEqual([0, true]);
+    await drag(page, await inside(page, "offers", 60), await inDay(page, "2027-03-18"));
+    expect([await changes(page), await leftovers(page)]).toEqual([[], []]);
+  });
+}, 30_000);
