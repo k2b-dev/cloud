@@ -6,7 +6,7 @@ import type { ServerWebSocket } from "bun";
 import type { Browser, Page } from "playwright";
 import { Awareness, encodeAwarenessUpdate } from "y-protocols/awareness";
 import * as Y from "yjs";
-import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, settled, waitInPageAsync } from "../../../../../../../packages/ui/test/browser";
 import type { DraftEditableContent, MailDraft } from "../../contracts";
 import { createDraftDocument, DRAFT_BODY, readDraftDocument, writeLocalDraftHeaders } from "../../lib/draft-document";
 import { mailDraftDocumentMessages, mailDraftDocumentRequestSchema } from "../../lib/draft-document-protocol";
@@ -307,8 +307,10 @@ const open = async (width = 1440) => {
   return { page, context, errors };
 };
 const waitStored = async (page: Page, target: number) => {
-  await page.waitForFunction(
-    (expected) =>
+  await waitInPageAsync(
+    page,
+    `IndexedDB holds ${target} shared drafts`,
+    (expected: number) =>
       new Promise<boolean>((resolve, reject) => {
         const request = indexedDB.open("cloud-shared-text-offline");
         request.onerror = () => reject(request.error);
@@ -320,7 +322,7 @@ const waitStored = async (page: Page, target: number) => {
           tx.oncomplete = () => db.close();
         };
       }),
-    target,
+    { arg: target },
   );
 };
 // Real Yjs, real provider, real WebSocket and IndexedDB, real Mail session and shared editor.

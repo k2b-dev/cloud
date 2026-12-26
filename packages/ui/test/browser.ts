@@ -978,6 +978,21 @@ export const hoverInPlace = async (target: Locator, position?: { x: number; y: n
 // `settled` ships with @k2b/ui/v2/testing, so apps measure their screens after the same wait; tests import it from here.
 export { settled };
 
+/** The error of a wait that missed: what it waited for, why it ended, and what the page reported by then. */
+const missedWait = (page: Page, what: string, cause: unknown, reported: () => readonly string[]) => {
+  const reason = cause instanceof Error ? cause.message : String(cause);
+  const evidence = bootEvidence.get(page);
+  const loading = [...(evidence?.loading.values() ?? [])];
+  const lines = [
+    ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
+    ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
+    ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
+  ];
+  const said = reported();
+  if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
+  return new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
+};
+
 /**
  * Waits until `condition` holds in the page. A miss fails with `what`, Playwright's own reason (a timeout, a closed
  * page, a destroyed context; also kept as `cause`) and what the page reported by then, so a red run names its cause
@@ -985,6 +1000,7 @@ export { settled };
  * launchBrowser() also names its scripts and documents that failed to load, were answered with 400 and above, or are
  * still loading since it opened: a client module that never loaded is the usual reason a page never boots (#4402,
  * #4393, #1016). `timeout` bounds the wait below the test's own timeout, so the evidence still reaches the report.
+ * `condition` must answer at once; use `waitInPageAsync` for one that returns a promise.
  */
 export const waitInPage = async (
   page: Page,
@@ -996,17 +1012,39 @@ export const waitInPage = async (
   try {
     await page.waitForFunction(condition, undefined, { timeout });
   } catch (cause) {
-    const reason = cause instanceof Error ? cause.message : String(cause);
-    const evidence = bootEvidence.get(page);
-    const loading = [...(evidence?.loading.values() ?? [])];
-    const lines = [
-      ...(evidence?.failed.length ? [`scripts and documents that failed to load: ${evidence.failed.join(" | ")}`] : []),
-      ...(evidence?.refused.length ? [`scripts and documents answered with 400 and above: ${evidence.refused.join(" | ")}`] : []),
-      ...(loading.length ? [`scripts and documents still loading: ${loading.join(" | ")}`] : []),
-    ];
-    const said = reported();
-    if (said.length > 0) lines.push(`the page reported: ${said.join(" | ")}`);
-    throw new Error([`${what}: ${reason}`, ...lines].join("\n"), { cause });
+    throw missedWait(page, what, cause, reported);
+  }
+};
+
+/**
+ * `waitInPage` for a condition that returns a promise, such as one that reads a service worker, IndexedDB or the
+ * server. `waitForFunction` calls its condition once and takes the promise for a yes, also when it resolves to
+ * `false`. This asks again until the answer is truthy. `arg` goes to the condition, `polling` is the pause between two
+ * answers. The wait ends after Playwright's own 30 s at the latest, earlier when the test's time limit closes the
+ * browser. It does not survive a navigation.
+ */
+export const waitInPageAsync = async <Arg = void>(
+  page: Page,
+  what: string,
+  condition: (arg: Arg) => Promise<unknown>,
+  { arg, timeout = 30_000, polling = 50 }: { arg?: Arg; timeout?: number; polling?: number } = {},
+) => {
+  const expired = Promise.withResolvers<never>();
+  let over = false;
+  const timer = setTimeout(() => {
+    over = true;
+    expired.reject(new Error(`Timeout ${timeout}ms exceeded`));
+  }, timeout);
+  const ask = async () => {
+    while (!over && !(await page.evaluate(condition as (arg: unknown) => Promise<unknown>, arg)))
+      await new Promise((next) => setTimeout(next, polling));
+  };
+  try {
+    await Promise.race([ask(), expired.promise]);
+  } catch (cause) {
+    throw missedWait(page, what, cause, () => []);
+  } finally {
+    clearTimeout(timer);
   }
 };
 

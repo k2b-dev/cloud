@@ -36,7 +36,13 @@ async function _run(page) {
       const r = await navigator.serviceWorker.getRegistration();
       await r.update();
     });
-    await p.waitForFunction(async () => Boolean((await navigator.serviceWorker.getRegistration()).waiting));
+    // This script runs in the Playwright CLI and can import nothing, so it has its own loop for an asynchronous answer.
+    for (
+      const end = Date.now() + 30_000;
+      !(await p.evaluate(async () => Boolean((await navigator.serviceWorker.getRegistration()).waiting)));
+      await p.waitForTimeout(50)
+    )
+      if (Date.now() > end) throw new Error("No updated worker is waiting");
     if ((await p.evaluate(() => document.body.dataset.testVersion)) !== "1") throw new Error("Update replaced live document");
     await p.reload();
     if ((await p.evaluate(() => document.body.dataset.testVersion)) !== "1") throw new Error("Waiting update replaced active shell");

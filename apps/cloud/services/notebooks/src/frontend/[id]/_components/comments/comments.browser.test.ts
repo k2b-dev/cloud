@@ -113,8 +113,9 @@ describe("inline comments", () => {
       try {
         await page.clock.install({ time: NOW });
         // The editor's script waits until the preview is measured.
+        const measured = Promise.withResolvers<void>();
         await page.route("**/editor.js", async (route) => {
-          await new Promise((resolve) => setTimeout(resolve, 300));
+          await measured.promise;
           await route.continue();
         });
         await page.goto(`${server.url}/?s=base`, { waitUntil: "commit" });
@@ -122,6 +123,7 @@ describe("inline comments", () => {
         // settled: the server preview's first frame, before the editor mounts, is the subject.
         const before = await marks(page, "#notebook-note-preview");
         expect(Object.keys(before).length).toBe(5);
+        measured.resolve();
         await page.waitForSelector(".cm-editor [data-annotation]");
         await settle(page);
         const after = await marks(page, ".cm-editor");

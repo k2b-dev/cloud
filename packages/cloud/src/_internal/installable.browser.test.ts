@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { launchBrowser } from "../../../ui/test/browser";
+import { launchBrowser, waitInPageAsync } from "../../../ui/test/browser";
 import { kiosk } from "./installable.test-fixture";
 import { installableWorker } from "./installable-assets";
 
@@ -74,15 +74,24 @@ test("two scoped workers keep private pages online, show only neutral offline co
     await first.evaluate(async () => {
       await (await navigator.serviceWorker.getRegistration())!.update();
     });
-    await first.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state === "installed");
+    await waitInPageAsync(
+      first,
+      "the new worker is installed and waits",
+      async () => (await navigator.serviceWorker.getRegistration())?.waiting?.state === "installed",
+    );
     expect(await first.locator("body").getAttribute("data-controller-changes")).toBe("0");
     expect(await first.title()).toBe("Private online page");
     await first.close();
     // An unrelated PWA window must not prevent this registration from activating.
-    await second.waitForFunction(async (scope) => {
-      const registration = await navigator.serviceWorker.getRegistration(scope);
-      return !!registration?.active && !registration.waiting && !registration.installing;
-    }, kiosk.path);
+    await waitInPageAsync(
+      second,
+      "the new worker is active and none waits",
+      async (scope: string) => {
+        const registration = await navigator.serviceWorker.getRegistration(scope);
+        return !!registration?.active && !registration.waiting && !registration.installing;
+      },
+      { arg: kiosk.path },
+    );
     const restarted = await context.newPage();
     await restarted.goto(server.url.origin + kiosk.path);
     await restarted.waitForFunction(() => !!navigator.serviceWorker.controller);
