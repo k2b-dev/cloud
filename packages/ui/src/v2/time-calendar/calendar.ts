@@ -381,8 +381,11 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     }
     need();
   };
+  let gone = false;
   const touch = () => {
     cancelRest();
+    // A gesture can end after the calendar has left the page.
+    if (gone) return;
     cancelRest = clock.after(REST, () => untrack(rest));
   };
 
@@ -640,6 +643,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   );
   onMount(touch);
   onCleanup(() => {
+    gone = true;
     cancelRest();
     for (const { abort } of untrack(requests)) abort.abort();
   });
