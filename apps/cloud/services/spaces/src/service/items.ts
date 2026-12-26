@@ -23,8 +23,6 @@ import type {
   OverlapItem,
   Priority,
   Recurrence,
-  RecurrenceRemoval,
-  RemoveRecurrence,
   SpaceAssignableUser,
   SpaceItem,
   SpaceItemAssignee,
@@ -38,6 +36,7 @@ import { itemEventState, publishItemEvent, publishItemUpdated } from "../app-eve
 import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
 import { spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
+import type { RecurrenceRemoval, RemoveRecurrence } from "../recurrence-contracts";
 import { CompletionInputSchema, type TaskWork } from "../work-contracts";
 import { buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
 import type { SpaceActivityIdentity } from "./activity";

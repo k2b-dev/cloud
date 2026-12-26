@@ -450,10 +450,8 @@ export const spaceMessages = i18n.define({
       deleteItemFailed: "Failed to delete item",
       itemDeleted: "Item deleted",
       deleteItemQuestion: ({ title }: { title: string }) => `Are you sure you want to delete "${title}"?`,
-      deleteSeriesQuestion: ({ title }: { title: string }) =>
-        `Are you sure you want to delete "${title}"? All events of this series are deleted, also the ones that were changed on their own.`,
-      deleteSeriesEventQuestion: ({ title }: { title: string }) =>
-        `Are you sure you want to delete "${title}"? Only this event is deleted. The other events of the series stay.`,
+      allSeriesEventsGo: "All events of this series are deleted, also the ones changed on their own.",
+      onlyThisEventGoes: "Only this event is deleted. The other events of the series stay.",
       deleteItem: "Delete item",
       duplicateItem: "Duplicate item",
       moveTo: ({ space, column }: { space: string; column: string }) => `Move to ${space} / ${column}`,
@@ -1374,10 +1372,8 @@ export const spaceMessages = i18n.define({
       deleteItemFailed: "Der Eintrag konnte nicht gelöscht werden",
       itemDeleted: "Eintrag gelöscht",
       deleteItemQuestion: ({ title }) => `„${title}“ endgültig löschen? Diese Aktion kann nicht rückgängig gemacht werden.`,
-      deleteSeriesQuestion: ({ title }) =>
-        `„${title}“ endgültig löschen? Alle Termine dieser Serie werden gelöscht, auch die einzeln geänderten. Diese Aktion kann nicht rückgängig gemacht werden.`,
-      deleteSeriesEventQuestion: ({ title }) =>
-        `„${title}“ endgültig löschen? Nur dieser Termin wird gelöscht, die anderen Termine der Serie bleiben. Diese Aktion kann nicht rückgängig gemacht werden.`,
+      allSeriesEventsGo: "Alle Termine dieser Serie werden gelöscht, auch die einzeln geänderten.",
+      onlyThisEventGoes: "Nur dieser Termin wird gelöscht, die anderen Termine der Serie bleiben.",
       deleteItem: "Eintrag löschen",
       duplicateItem: "Eintrag duplizieren",
       moveTo: ({ space, column }) => `Nach ${space} / ${column} verschieben`,

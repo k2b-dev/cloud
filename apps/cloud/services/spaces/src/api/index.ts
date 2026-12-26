@@ -52,8 +52,6 @@ import {
   OverlapItemSchema,
   OverlapQuerySchema,
   ReactionEmojiSchema,
-  RecurrenceRemovalSchema,
-  RemoveRecurrenceSchema,
   ReorderColumnsSchema,
   ReorderWormholesSchema,
   ResourceShortIdSchema,
@@ -121,6 +119,7 @@ import { CreateEventInvitationDraftInputSchema, EventInvitationContextSchema, Ev
 import { OverviewSidebarSchema, OverviewViewSchema, OverviewWorkSchema } from "../overview-contracts";
 import { openSpace, type SpaceMinimum, spaceMember, spaceRequest } from "../permissions";
 import { myTasksMessages } from "../pwa/messages";
+import { RecurrenceRemovalSchema, RemoveRecurrenceSchema } from "../recurrence-contracts";
 import { spacesService } from "../service";
 import { isSpaceResourceId, permissionFromScopes, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "../service/access";
 import { InvalidActivityCursorError } from "../service/activity";

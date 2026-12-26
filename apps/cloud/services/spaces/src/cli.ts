@@ -27,7 +27,6 @@ import type {
   ItemListResult,
   ItemTemplateDraft,
   OverlapItem,
-  RecurrenceRemoval,
   Space,
   SpaceAssignableUser,
   SpaceComment,
@@ -46,6 +45,7 @@ import { CreateItemTemplateSchema, DeadlineInputSchema, TemplateWeekdaySchema } 
 import type { EventInvitationContext, EventInvitationDraft } from "./integration";
 import { hasEscapedLineBreak } from "./lib/escaped-line-break";
 import { describeTemplateDateRule, formatTemplateDate, localNow, proposeTemplateDates } from "./presentation/item-templates";
+import type { RecurrenceRemoval } from "./recurrence-contracts";
 import type { TaskWork } from "./work-contracts";
 
 const SHORT_ID = /^[0-9A-Za-z]{6}$/;

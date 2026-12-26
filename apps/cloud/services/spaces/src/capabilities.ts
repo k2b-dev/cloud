@@ -167,6 +167,7 @@ import { localizeSpacesError, type SpacesMessages, spacesMessages } from "./serv
 import { spacesPublicResources } from "./service/public-resources";
 import type { ReactionViewer } from "./service/reactions";
 import { CalendarReadLimitError } from "./service/recurrence";
+import { seriesDeleteMessages } from "./service/series-delete-messages";
 import * as taskWork from "./service/task-work";
 import { isTaskOverdue } from "./task-overdue";
 import { spacesTodayAnswer, TODAY_ROWS } from "./today-view";
@@ -2217,6 +2218,7 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
     if (!resolved.ok) return resolved;
     const { item, proof, internalId } = resolved.data;
     const t = spacesMessages(context.locale);
+    const series = seriesDeleteMessages(context.locale);
     const change = { access: context.authority, actor: spaceActivityActor(context), dateConfig: await capabilityDateConfig(context) };
     const deleted = (summary: string) =>
       ok({ data: { itemId: input.itemId, deleted: true as const }, summary: boundedCapabilitySummary(summary) });
@@ -2227,12 +2229,12 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
       const result = await authorizedSpace.removeRecurrence(proof, { id: seriesId, data: input.occurrence, ...change });
       if (!result.ok) return mutationError(result, context);
       const message = !result.data.removed
-        ? t.occurrenceAlreadyDeleted
+        ? series.occurrenceAlreadyDeleted
         : result.data.seriesDeleted
-          ? t.deletedSeries
+          ? series.deletedSeries
           : input.occurrence.scope === "this"
-            ? t.deletedOccurrence
-            : t.deletedFollowing;
+            ? series.deletedOccurrence
+            : series.deletedFollowing;
       return deleted(message({ title: item.title }));
     }
 
@@ -2240,9 +2242,9 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
     if (!result.ok) return mutationError(result, context);
     return deleted(
       item.recurrence
-        ? t.deletedSeries({ title: item.title })
+        ? series.deletedSeries({ title: item.title })
         : item.recurringEventId
-          ? t.deletedOccurrence({ title: item.title })
+          ? series.deletedOccurrence({ title: item.title })
           : t.deletedItem({ kind: isEvent(item) ? t.event : t.task, title: item.title }),
     );
   });
@@ -2255,10 +2257,11 @@ const reviewItemDelete = async (
   context: SpaceCapability,
 ) => {
   const t = spacesMessages(context.locale);
+  const series = seriesDeleteMessages(context.locale);
   const { title } = item;
   const scope = occurrence?.scope ?? (item.recurringEventId ? "this" : null);
   if (!scope)
-    return item.recurrence ? t.reviewDeleteSeries({ title }) : t.reviewDeleteItem({ kind: isEvent(item) ? t.event : t.task, title });
+    return item.recurrence ? series.reviewDeleteSeries({ title }) : t.reviewDeleteItem({ kind: isEvent(item) ? t.event : t.task, title });
   // The date a person sees: a changed event shows its own time, not the one it had in the series.
   const own =
     item.recurrence && occurrence
@@ -2267,7 +2270,7 @@ const reviewItemDelete = async (
   const startsAt = own?.startsAt ?? occurrence?.recurrenceId ?? item.startsAt!;
   const dateConfig = await capabilityDateConfig(context);
   const date = (own ?? item).allDay ? dates.formatDate(startsAt, dateConfig) : dates.formatDateTime(startsAt, dateConfig);
-  return scope === "this" ? t.reviewDeleteOccurrence({ title, date }) : t.reviewDeleteFollowing({ title, date });
+  return scope === "this" ? series.reviewDeleteOccurrence({ title, date }) : series.reviewDeleteFollowing({ title, date });
 };
 
 /** Comments are written by the user behind the call or by a standalone or agent account under its own name. */

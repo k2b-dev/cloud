@@ -147,7 +147,7 @@ describe("an item that leaves the Space from its detail", () => {
     };
     try {
       await leave("Delete item", "Cancel");
-      expect(asked).toContain("All events of this series are deleted, also the ones that were changed on their own.");
+      expect(asked).toContain("All events of this series are deleted, also the ones changed on their own.");
     } finally {
       shownDetail = detail;
     }
