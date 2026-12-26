@@ -192,6 +192,48 @@ test("all titles begin at the same place, with short and long times of every kin
   expect(wrong).toEqual([]);
 }, 40_000);
 
+test("when all events were given, no gap is too long to show what comes after it", async () => {
+  const far = (id: string, day: string) => ({ id, title: "Fern", start: `${day}T10:00`, end: `${day}T11:00` });
+  const cases: { what: string; scene: CalendarScene; last: string; first: string }[] = [
+    {
+      what: "in the middle",
+      scene: { events: [...shopEvents(), far("a", "2029-01-10")] },
+      first: "2027-03-10",
+      last: "2029-01-10",
+    },
+    {
+      what: "at the start",
+      scene: { events: [far("a", "2029-01-10"), far("b", "2029-01-12"), far("c", "2031-05-02")] },
+      first: "2029-01-10",
+      last: "2031-05-02",
+    },
+    { what: "before the only one", scene: { events: [far("a", "2029-01-10")] }, first: "2029-01-10", last: "2029-01-10" },
+    { what: "before a counted one", scene: { events: [], omitted: { "2029-01-10": 2 } }, first: "2029-01-10", last: "2029-01-10" },
+  ];
+  for (const { what, scene: rest, first, last } of cases) {
+    let early: string[] = [];
+    await pages.open(
+      scene(rest),
+      WIDE,
+      async (page) => {
+        await toEnd(page);
+        await page.waitForFunction((key) => document.querySelector(`[data-list-day="${key}"]`), last);
+        const shown = await days(page);
+        expect({ what, early: early[0], first: shown[0], last: shown.at(-1) }).toEqual({ what, early: first, first, last });
+        expect(await foot(page)).toBe("Danach ist nichts mehr geplant.");
+        // the page hears how far the picture reaches
+        const until = `2027-03-10 ${keyOfDay(dayOfKey(last) + 1)}`;
+        await page.waitForFunction((range) => window.calendarPage.ranges.at(-1) === range, until);
+      },
+      {
+        early: async (page) => {
+          early = await days(page);
+        },
+      },
+    );
+  }
+}, 40_000);
+
 test("scrolling closes the card, and a click counts when new data arrives before letting go", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const window = page.locator(".k2-tcal-window");

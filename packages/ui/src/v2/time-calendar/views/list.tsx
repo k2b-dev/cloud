@@ -4,7 +4,7 @@ import { type Day, dayOfKey, keyOfDay, partsOfDay, weekdayOf } from "../days";
 import type { Entry } from "../entries";
 import { EntryRows, timeWidths } from "../entry-rows";
 import { isStill } from "../glide";
-import { LIST_BLOCK, LIST_PATIENCE, listDays } from "../list-days";
+import { countedDays, LIST_BLOCK, LIST_PATIENCE, listDays } from "../list-days";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
 import { listMessages } from "./list-messages";
@@ -24,16 +24,24 @@ const List = (props: ViewProps) => {
   const [count, setCount] = createSignal(CHUNK);
   /** The list looks this far by itself, and further when someone asks. */
   const [patience, setPatience] = createSignal(LIST_PATIENCE);
-  const end = () => calendar.visible().to;
-  const days = createMemo(() => listDays(calendar.index(), calendar.from(), end()));
-  const shown = createMemo(() => [...days().keys()].slice(0, count()), undefined, {
-    equals: (a, b) => a.length === b.length && a.every((day, at) => day === b[at]),
-  });
+  const counted = createMemo(() => countedDays(calendar.props.omitted));
   /** The last day with an entry, where the application knows it: it says so, or its events are everything there is. */
   const lastDay = createMemo(() => {
     const told = calendar.props.lastDay;
-    if (told !== undefined) return dayOfKey(told);
-    return calendar.props.load ? undefined : calendar.index().all.reduce((last, entry) => Math.max(last, entry.first), calendar.from());
+    if (told === undefined && calendar.props.load) return undefined;
+    let last = Math.max(calendar.from(), told === undefined ? 0 : dayOfKey(told));
+    for (const entry of calendar.index().all) last = Math.max(last, entry.first);
+    for (const day of counted()) last = Math.max(last, day);
+    return last;
+  });
+  /** With `load` it reaches as far as it asked. Without it everything is there, so no gap is too long to look past. */
+  const end = () => {
+    const { to } = calendar.visible();
+    return calendar.props.load ? to : Math.max(to, lastDay()! + 1);
+  };
+  const days = createMemo(() => listDays(calendar.index(), calendar.from(), end(), counted()));
+  const shown = createMemo(() => [...days().keys()].slice(0, count()), undefined, {
+    equals: (a, b) => a.length === b.length && a.every((day, at) => day === b[at]),
   });
   const complete = () => lastDay() !== undefined && end() > lastDay()!;
   /** Nothing came for a long time, so the list asks before it looks any further. */
@@ -47,7 +55,10 @@ const List = (props: ViewProps) => {
       while (scroller.scrollHeight < scroller.scrollTop + 2 * scroller.clientHeight + 200) {
         if (count() < days().size) setCount(count() + CHUNK);
         else {
-          if (!complete() && !waits() && calendar.loading() === "loaded") calendar.setListEnd(end() + LIST_BLOCK);
+          if (!calendar.props.load) {
+            // Nothing to ask for: this only says how far the picture reaches now.
+            if (calendar.visible().to < end()) calendar.setListEnd(end());
+          } else if (!complete() && !waits() && calendar.loading() === "loaded") calendar.setListEnd(end() + LIST_BLOCK);
           return;
         }
       }
