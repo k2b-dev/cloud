@@ -1,0 +1,421 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../../test/browser";
+import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
+import {
+  atTime,
+  boxes,
+  changes,
+  drag,
+  inDay,
+  inside,
+  leftovers,
+  marked,
+  newWindow,
+  nextFrames,
+  pieces,
+  pull,
+  toast,
+} from "../../../test/time-calendar-hand";
+import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+
+/** Saving a change and taking it back, copies, things from outside, the menus, the keys, and changes by others meanwhile. */
+
+let pages: CalendarPages;
+beforeAll(async () => {
+  pages = await calendarPages();
+}, launchHookMs);
+afterAll(() => pages?.close());
+
+const WIDE = { width: 1126, height: 820 };
+const scene = (rest: CalendarScene = {}): CalendarScene => ({
+  views: "real",
+  step: "month",
+  date: "2027-03-10",
+  events: shopEvents(),
+  edits: "apply",
+  ...rest,
+});
+const week = (rest: CalendarScene = {}) => scene({ step: "week", ...rest });
+const ghost = (page: Page) => page.locator(".k2-tcal-ghost");
+const dayOf = (page: Page, id: string) =>
+  page
+    .locator(`.k2-tcal-area [data-entry="${id}"]`)
+    .first()
+    .evaluate((link) => link.closest<HTMLElement>("[data-day]")!.dataset.day);
+const answer = (page: Page, at: number, value?: boolean) =>
+  page.evaluate(({ at, value }) => window.calendarPage.changes[at]!.answer(value), { at, value });
+const focused = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement).dataset.entry);
+const sliding = (page: Page, id: string) =>
+  page
+    .locator(`.k2-tcal-area [data-entry="${id}"]`)
+    .first()
+    .evaluate((link) => link.getAnimations().map((animation) => animation.effect?.getTiming().duration));
+
+test("Undo and Ctrl+Z take a change back while the message stands", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
+    await toast(page).getByRole("button", { name: "Rückgängig" }).click();
+    await nextFrames(page);
+    expect(await dayOf(page, "tour")).toBe("2027-03-13");
+    expect(await changes(page)).toEqual(["move tour 2027-03-18T08:30 2027-03-18T09:15", "move tour 2027-03-13T08:30 2027-03-13T09:15"]);
+    await drag(page, await inside(page, "offers", 60), await inDay(page, "2027-03-18"));
+    await page.keyboard.press("Control+z");
+    await nextFrames(page);
+    expect((await changes(page)).at(-1)).toBe("move offers 2027-03-08T23:00 2027-03-10T23:00 all day");
+    // nothing left to take back
+    await page.waitForTimeout(400);
+    await page.keyboard.press("Control+z");
+    expect((await changes(page)).length).toBe(4);
+  });
+}, 30_000);
+
+test("a refused change glides back with its reason, and one that was given up says nothing", async () => {
+  await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
+    await page.evaluate(() => window.calendarPage.changes[0]!.refuse("Der Raum ist schon belegt."));
+    await page.waitForFunction(() => document.querySelector(".k2-toast[data-type='error']"));
+    expect(await dayOf(page, "tour")).toBe("2027-03-13");
+    // the offer to take it back goes with the change
+    await toast(page).filter({ hasText: "verschoben" }).waitFor({ state: "detached" });
+    expect(await toast(page).innerText()).toContain("Der Raum ist schon belegt.");
+    await page.waitForTimeout(200);
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-17"));
+    await answer(page, 1, false);
+    expect(await sliding(page, "tour")).toEqual([150]);
+    await page.waitForTimeout(400);
+    expect(await dayOf(page, "tour")).toBe("2027-03-13");
+    expect(await toast(page).filter({ hasText: "verschoben" }).count()).toBe(0);
+    // Undo before the answer waits for it: the application hears one after the other
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-16"));
+    await page.keyboard.press("Control+z");
+    expect([await dayOf(page, "tour"), (await changes(page)).length]).toEqual(["2027-03-13", 3]);
+    await answer(page, 2);
+    await nextFrames(page);
+    expect((await changes(page)).at(-1)).toBe("move tour 2027-03-13T08:30 2027-03-13T09:15");
+    await answer(page, 3);
+    await nextFrames(page);
+    expect([await dayOf(page, "tour"), await leftovers(page)]).toEqual(["2027-03-13", []]);
+  });
+}, 30_000);
+
+test("a series stays where it was put while the application asks, and offers no Undo", async () => {
+  await pages.open(scene({ edits: "wait", events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
+    await drag(page, await inside(page, "series"), await inDay(page, "2027-03-18"));
+    expect([await dayOf(page, "series"), await toast(page).count()]).toEqual(["2027-03-18", 0]);
+    await answer(page, 0);
+    await toast(page).waitFor();
+    expect(await toast(page).getByRole("button", { name: "Rückgängig" }).count()).toBe(0);
+    // nobody can move what only says that someone is busy
+    await drag(page, await inside(page, "busy"), await inDay(page, "2027-03-18"));
+    expect((await changes(page)).length).toBe(1);
+  });
+}, 20_000);
+
+test("Alt leaves the entry where it is and puts a copy down", async () => {
+  await pages.open(week(), WIDE, async (page) => {
+    const from = await inside(page, "costs", 30);
+    const start = await atTime(page, "2027-03-10", 9.5);
+    const to = await atTime(page, "2027-03-12", 14, 30);
+    await pull(page, from, { x: to.x, y: to.y + from.y - start.y });
+    expect(await page.locator('[data-entry="costs"]').first().getAttribute("data-carried")).toBe("move");
+    await page.keyboard.down("Alt");
+    await nextFrames(page);
+    expect(await ghost(page).innerText()).toContain("Kopie · 14:00–15:30");
+    expect(await page.locator('[data-entry="costs"]').first().getAttribute("data-carried")).toBeNull();
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await nextFrames(page);
+    expect(await changes(page)).toEqual(["copy costs 2027-03-12T13:00 2027-03-12T14:30"]);
+    expect(await dayOf(page, "costs")).toBe("2027-03-10");
+    expect(await page.locator(".k2-tcal-area [data-front] .k2-tcal-entry", { hasText: "Kalkulation" }).count()).toBe(2);
+    expect(await leftovers(page)).toEqual([]);
+  });
+}, 20_000);
+
+test("something from outside lands on a time, and nowhere beside the calendar", async () => {
+  await pages.open(week(), WIDE, async (page) => {
+    await page.evaluate(() => {
+      const card = document.createElement("div");
+      card.id = "card";
+      card.style.cssText = "position: fixed; left: 500px; top: 4px; width: 80px; height: 20px; z-index: 9";
+      document.body.append(card);
+      card.addEventListener("pointerdown", (event) =>
+        window.calendarPage.controller!.dragIn(event, { title: "Lieferschein", kind: "task", minutes: 45 }, ({ start, end }) =>
+          window.calendarPage.heard.push(`${start.toISOString()} ${end.toISOString()}`),
+        ),
+      );
+    });
+    const card = { x: 540, y: 14 };
+    await pull(page, card, await atTime(page, "2027-03-12", 14.3));
+    expect(await ghost(page).innerText()).toBe("Lieferschein\n14:15");
+    await page.mouse.up();
+    const heard = () => page.evaluate(() => window.calendarPage.heard);
+    expect(await heard()).toEqual(["2027-03-12T13:15:00.000Z 2027-03-12T13:15:00.000Z"]);
+    await pull(page, card, await atTime(page, "2027-03-12", 14.3));
+    await page.mouse.move(card.x, card.y);
+    await nextFrames(page);
+    expect(await marked(page)).toEqual([]);
+    await page.mouse.up();
+    await pull(page, card, await atTime(page, "2027-03-12", 14.3));
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await page.waitForTimeout(200);
+    expect([(await heard()).length, await leftovers(page)]).toEqual([1, []]);
+  });
+}, 20_000);
+
+test("new events never end a movement, unless the one in the hand is gone", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await pull(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
+    await page.evaluate(() =>
+      window.calendarPage.setEvents([
+        ...Array.from({ length: 30 }, (_, at) => ({ id: `new ${at}`, title: "Neu", start: `2027-03-${10 + (at % 10)}` })),
+        { id: "tour", title: "Rundgang", start: "2027-03-13T11:00", end: "2027-03-13T12:00" },
+      ]),
+    );
+    await nextFrames(page);
+    expect([await marked(page), await ghost(page).count()]).toEqual([["2027-03-18"], 1]);
+    await page.mouse.up();
+    // its newest times go along, not those from the beginning of the movement
+    expect(await changes(page)).toEqual(["move tour 2027-03-18T10:00 2027-03-18T11:00"]);
+    await pull(page, await inside(page, "tour"), await inDay(page, "2027-03-24"));
+    await page.evaluate(() => window.calendarPage.setEvents([]));
+    await page.waitForTimeout(300);
+    expect(await leftovers(page)).toEqual([]);
+    await page.mouse.up();
+    expect((await changes(page)).length).toBe(1);
+  });
+}, 20_000);
+
+test("a click counts when new events arrive between pressing and letting go", async () => {
+  for (const step of ["month", "week"] as const) {
+    await pages.open(scene({ step, events: manyEvents(300) }), WIDE, async (page) => {
+      const id = await page.evaluate(() => {
+        const day = document.querySelector<HTMLElement>('[data-front] [data-day="2027-03-10"], .k2-tcal-week [data-day="2027-03-10"]')!;
+        const links = [...document.querySelectorAll<HTMLElement>(".k2-tcal-area [data-entry]")];
+        const { left, right } = day.getBoundingClientRect();
+        return links.find((link) => {
+          const box = link.getBoundingClientRect();
+          return box.left >= left && box.right <= right + 1 && box.top > 200 && box.bottom < 800;
+        })!.dataset.entry!;
+      });
+      const at = await inside(page, id, 12);
+      await page.mouse.move(at.x, at.y);
+      await page.mouse.down();
+      // as an application sends them after loading more: all of them again, and some before the one below the pointer
+      await page.evaluate((id) => {
+        const { calendar, setEvents } = window.calendarPage;
+        const all = calendar!.props.events.map((event) => ({ ...event }));
+        setEvents([
+          ...Array.from({ length: 5 }, (_, nr) => ({
+            id: `early ${nr}`,
+            title: "Früh",
+            start: "2027-03-10T06:00",
+            end: "2027-03-10T06:30",
+          })),
+          ...all.map((event) => (event.id === id ? { ...event, title: `${event.title}!` } : event)),
+        ]);
+      }, id);
+      await nextFrames(page);
+      await page.mouse.up();
+      await nextFrames(page);
+      expect([step, await page.locator(".k2-tcal-window h4").innerText()]).toEqual([step, `Termin ${id.slice(1)}!`]);
+      expect(await changes(page)).toEqual([]);
+    });
+  }
+}, 30_000);
+
+test("the picture rolls on at its edges, and what is held keeps its length", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const [band] = await boxes(page, ".k2-tcal-band");
+    const from = await inside(page, "holidays", 20);
+    await pull(page, from, { x: from.x, y: band!.bottom - 8 });
+    await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20906, undefined, { timeout: 8000 });
+    // it goes on without any movement of the pointer, and everything about it stays readable
+    const [box] = await boxes(page, ".k2-tcal-ghost");
+    expect(box!.bottom <= WIDE.height && box!.right <= WIDE.width).toBe(true);
+    await page.mouse.move(from.x, band!.top + 300);
+    await page.waitForTimeout(500);
+    const rest = await page.locator(".k2-tcal-band").evaluate((band) => {
+      const row = Number.parseFloat(band.style.gridAutoRows);
+      return Math.abs(band.scrollTop - Math.round(band.scrollTop / row) * row);
+    });
+    expect(rest).toBeLessThan(1);
+    await page.mouse.up();
+    const [, , start, end] = (await changes(page))[0]!.split(" ");
+    expect(Date.parse(`${end}Z`) - Date.parse(`${start}Z`)).toBeGreaterThanOrEqual(7 * 864e5 - 36e5);
+    expect(start! > "2027-04").toBe(true);
+    expect(await leftovers(page)).toEqual([]);
+  });
+  await pages.open(week(), WIDE, async (page) => {
+    const bar = (await pieces(page, "offers"))[0]!;
+    const to = (await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-10"]'))[0]!.left + 40;
+    await pull(page, { x: bar.left + 20, y: bar.top + 10 }, { x: WIDE.width - 4, y: bar.top + 10 });
+    await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20892, undefined, { timeout: 5000 });
+    await page.mouse.move(to, bar.top + 10);
+    await page.waitForTimeout(700);
+    await page.mouse.up();
+    const [change] = await changes(page);
+    expect(change).toMatch(/^move offers 2027-03-(16|23|30)T/);
+    expect(await leftovers(page)).toEqual([]);
+  });
+}, 40_000);
+
+test("a change that stands does not jump back when someone else's events arrive first", async () => {
+  await pages.open(scene({ edits: "wait" }), WIDE, async (page) => {
+    await drag(page, await inside(page, "tour"), await inDay(page, "2027-03-18"));
+    await page.evaluate(() => {
+      const { calendar, setEvents, changes } = window.calendarPage;
+      setEvents([...calendar!.props.events, { id: "other", title: "Von nebenan", start: "2027-03-19" }]);
+      // the application has saved it, and its own events with it come a little later
+      Reflect.set(window, "later", changes[0]!.answer);
+    });
+    await nextFrames(page);
+    const seen = await page.evaluate(async () => {
+      const day = () => document.querySelector('.k2-tcal-area [data-entry="tour"]')!.closest<HTMLElement>("[data-day]")!.dataset.day;
+      const days = [day()];
+      Reflect.get(window, "later")();
+      for (let frame = 0; frame < 4; frame++) {
+        await new Promise(requestAnimationFrame);
+        days.push(day());
+      }
+      return [...new Set(days)];
+    });
+    expect(seen).toEqual(["2027-03-18"]);
+  });
+}, 20_000);
+
+test("Alt and the arrows move an entry, with Shift its end, and the focus stays on it", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await page.locator('.k2-tcal-area [data-entry="tour"]').first().focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    await nextFrames(page);
+    expect([await changes(page), await focused(page)]).toEqual([["move tour 2027-03-14T08:30 2027-03-14T09:15"], "tour"]);
+    await page.keyboard.press("Alt+ArrowDown");
+    await nextFrames(page);
+    expect([(await changes(page)).at(-1), await focused(page)]).toEqual(["move tour 2027-03-21T08:30 2027-03-21T09:15", "tour"]);
+    await page.keyboard.press("Control+z");
+    await nextFrames(page);
+    expect((await changes(page)).at(-1)).toBe("move tour 2027-03-14T08:30 2027-03-14T09:15");
+    await page.locator('.k2-tcal-area [data-entry="offers"]').first().focus();
+    await page.keyboard.press("Alt+Shift+ArrowRight");
+    await nextFrames(page);
+    expect((await changes(page)).at(-1)).toBe("resize offers 2027-03-08T23:00 2027-03-11T23:00 all day");
+    // it says so to those who do not see it
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("[aria-live='polite']")].some((region) => region.textContent?.includes("„Angebote einholen“ geändert")),
+    );
+  });
+  await pages.open(week(), WIDE, async (page) => {
+    await page.locator('[data-front] [data-entry="costs"]').first().focus();
+    await page.keyboard.press("Alt+ArrowDown");
+    await nextFrames(page);
+    await page.keyboard.press("Alt+Shift+ArrowUp");
+    await nextFrames(page);
+    expect(await changes(page)).toEqual(["move costs 2027-03-10T08:45 2027-03-10T10:15", "resize costs 2027-03-10T08:45 2027-03-10T10:00"]);
+    expect(await focused(page)).toBe("costs");
+  });
+}, 30_000);
+
+test("the menu shows what the application offers on an entry, and what a free place can do", async () => {
+  const items = (page: Page) => page.getByRole("menuitem").allInnerTexts();
+  await pages.open(scene({ menus: true, events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
+    const tour = await inside(page, "tour");
+    await page.mouse.click(tour.x, tour.y, { button: "right" });
+    await page.getByRole("menu").waitFor();
+    expect(await items(page)).toEqual(["Duplizieren", "Löschen"]);
+    const [box] = await boxes(page, ".k2-menu");
+    expect(Math.abs(box!.left - tour.x) < 14 && Math.abs(box!.top - tour.y) < 16).toBe(true);
+    await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+    expect(await page.evaluate(() => window.calendarPage.heard)).toEqual(["duplicate tour"]);
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    const free = await inDay(page, "2027-03-16");
+    await page.mouse.click(free.x, free.y, { button: "right" });
+    await page.getByRole("menu").waitFor();
+    expect(await items(page)).toEqual(["Neuer Termin am 16. März", "Tag öffnen", "Woche öffnen", "Raum buchen"]);
+    // a click beside it only closes it
+    await page.mouse.click(tour.x, tour.y);
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    expect(await page.locator(".k2-tcal-window").count()).toBe(0);
+    await page.mouse.click(free.x, free.y, { button: "right" });
+    await page.getByRole("menuitem").first().click();
+    await page.locator(".k2-tcal-window").waitFor();
+    expect(await newWindow(page)).toEqual({ text: "", when: "Di, 16. März", ready: false, typing: true });
+    await page.keyboard.press("Escape");
+    await page.locator('.k2-tcal-area [data-entry="tour"]').first().focus();
+    await page.keyboard.press("Shift+F10");
+    await page.getByRole("menu").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "detached" });
+    expect(await focused(page)).toBe("tour");
+    await page.mouse.click(free.x, free.y, { button: "right" });
+    await page.getByRole("menuitem", { name: "Woche öffnen" }).click();
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => window.calendarPage.calendar!.step())).toBe("week");
+    const hour = await atTime(page, "2027-03-19", 14.7);
+    await page.mouse.click(hour.x, hour.y, { button: "right" });
+    await page.getByRole("menu").waitFor();
+    expect((await items(page)).slice(0, 2)).toEqual(["Neuer Termin um 14:30", "Tag öffnen"]);
+  });
+  // who may not write is offered nothing new
+  await pages.open(scene({ edits: undefined }), WIDE, async (page) => {
+    const free = await inDay(page, "2027-03-16");
+    await page.mouse.click(free.x, free.y, { button: "right" });
+    await page.getByRole("menu").waitFor();
+    expect(await items(page)).toEqual(["Tag öffnen", "Woche öffnen"]);
+  });
+}, 40_000);
+
+test("an entry can be pulled out of the list of a day", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await page.locator('[data-more="2027-03-09"]').first().click();
+    const row = page.locator(".k2-tcal-window [data-entry='pallets']");
+    const box = (await row.boundingBox())!;
+    await pull(page, { x: box.x + 30, y: box.y + box.height / 2 }, await inDay(page, "2027-03-25"));
+    expect([await page.locator(".k2-tcal-window").count(), await marked(page)]).toEqual([0, ["2027-03-25"]]);
+    await page.mouse.up();
+    expect(await changes(page)).toEqual(["move pallets 2027-03-25T12:30 2027-03-25T13:15"]);
+    expect(await leftovers(page)).toEqual([]);
+  });
+}, 20_000);
+
+test("a movement touches the same few elements whatever the calendar holds", async () => {
+  const work = async (count: number, step: "month" | "week") => {
+    let found = { added: 0, changed: 0 };
+    await pages.open(scene({ step, events: manyEvents(count) }), WIDE, async (page) => {
+      const link = page.locator(step === "week" ? "[data-front] [data-entry]" : ".k2-tcal-band [data-entry]");
+      const boxes = await link.evaluateAll((all) =>
+        all.map((element) => element.getBoundingClientRect()).map(({ left, top, bottom }) => ({ left, top, bottom })),
+      );
+      const start = boxes.find(({ left, top, bottom }) => left > 200 && top > 250 && bottom < 600)!;
+      const at = { x: start.left + 20, y: start.top + 10 };
+      await pull(page, at, { x: at.x + 10, y: at.y + 10 });
+      await page.evaluate(() => {
+        const seen = { added: 0, changed: 0 };
+        Reflect.set(window, "work", seen);
+        new MutationObserver((records) => {
+          for (const { type, addedNodes } of records) {
+            if (type === "attributes") seen.changed++;
+            else seen.added += addedNodes.length;
+          }
+        }).observe(document.querySelector(".k2-tcal")!, { subtree: true, childList: true, attributes: true });
+      });
+      for (let nr = 1; nr <= 20; nr++) {
+        await page.mouse.move(at.x + nr * 20, at.y + (nr % 5) * 8);
+        await nextFrames(page);
+      }
+      found = await page.evaluate(() => Reflect.get(window, "work"));
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    });
+    return found;
+  };
+  for (const step of ["month", "week"] as const) {
+    const [few, many] = [await work(300, step), await work(3000, step)];
+    // per step at most the picture at the pointer, its text, and one or two areas that mark where it lands
+    for (const { added, changed } of [few, many]) expect([step, added <= 60, changed <= 60]).toEqual([step, true, true]);
+    expect(Math.abs(many.added - few.added)).toBeLessThanOrEqual(4);
+  }
+}, 60_000);
