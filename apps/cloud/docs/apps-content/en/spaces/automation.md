@@ -256,6 +256,12 @@ of it. To delete less, pass `occurrence` with the `recurrenceId` that
 - `following` deletes that event and all later ones. An event counts by its place
   in the series, not by the time it was moved to.
 
+A series stores no time zone of its own. Which events it has for a deletion
+follows the time zone of the installation, never that of the caller.
+`recurrenceId` is therefore the time of the event in that zone, or the stored
+`recurrenceId` of a changed event. A time calculated in another zone can differ
+after a clock change. The request is then refused and nothing changes.
+
 Deleting the same event again changes nothing. A series with no event left is
 deleted. Deleting the `itemId` of a changed event deletes only that event.
 
