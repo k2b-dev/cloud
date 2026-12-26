@@ -181,7 +181,7 @@
   max-width: min(100%, var(--notebook-measure));
   margin-inline: auto;
   padding-block: 4px;
-  white-space: pre-wrap;
+  white-space: break-spaces;
   word-break: break-word;
   overflow-wrap: anywhere;
   tab-size: 2;
@@ -213,7 +213,6 @@
   column-gap: 12px;
   justify-content: center;
   max-width: none;
-  white-space: break-spaces;
 }
 [data-mode="source"] .notebook-note-preview__line {
   font-family: var(--font-mono);

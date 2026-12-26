@@ -49,7 +49,7 @@
 .notebook-note-preview__content .note-section-arrow {position: absolute; inset-inline-start: -16px; top: 50%; transform: translateY(-50%); display: grid; place-items: center; width: 16px; height: 24px; border: none; padding: 0; background: transparent; color: inherit; cursor: pointer; opacity: 0.55;}
 .notebook-note-preview__content .note-section-arrow::before {content: ''; width: 6px; height: 6px; border-inline-end: 1.5px solid; border-bottom: 1.5px solid; transform: translateY(-1px) rotate(45deg);}
 .notebook-note-preview__content .note-section-arrow[aria-expanded=false]::before {transform: rotate(-45deg);}
-@media (hover: hover) and (pointer: fine) {.notebook-note-preview__content .note-section-heading .note-section-arrow {opacity: 0;} .ͼ1 .note-section-heading:hover .note-section-arrow {opacity: 0.55;}}
+@media (hover: hover) and (pointer: fine) {.notebook-note-preview__content .note-section-heading .note-section-arrow {opacity: 0;} .notebook-note-preview__content .note-section-heading:hover .note-section-arrow {opacity: 0.55;}}
 .notebook-note-preview__content .note-section-heading .note-section-arrow:hover, .notebook-note-preview__content .note-section-heading .note-section-arrow:focus-visible {opacity: 1;}
 .notebook-note-preview__content .cm-katex-inline {display: inline-block; padding: 0 4px; border-radius: var(--radius-sm); line-height: 1;}
 .notebook-note-preview__content .cm-katex-inline:hover {background: rgba(59, 130, 246, 0.05);}

@@ -58,9 +58,14 @@ const [lightClass, darkClass] = rulesOf(
 
 /** One rule of an editor theme for the early view, or none where it draws a box of its own. */
 const earlyRule = (rule: string, scope: string): string[] => {
-  // `.ͼ5 .cm-image-widget {…}`, or the same inside an at-rule.
-  const [, at = "", inside] = /^(@[^{]*\{)?\s*(.*)$/s.exec(rule)!;
-  const selector = inside!.slice(0, inside!.indexOf("{"));
+  // `@media (…) {.ͼ1 .a {…} .ͼ1 .b {…}}` holds rules of its own.
+  const [, at, inside] = /^(@[^{]*\{)(.*)\}$/s.exec(rule) ?? [];
+  if (at && inside) {
+    const rules = (inside.match(/[^{}]+\{[^{}]*\}/g) ?? []).flatMap((inner) => earlyRule(inner.trim(), scope));
+    return rules.length ? [`${at}${rules.join(" ")}}`] : [];
+  }
+  // `.ͼ5 .cm-image-widget {…}`
+  const selector = rule.slice(0, rule.indexOf("{"));
   const targets = selector.split(",").map((part) => /^\s*\.(ͼ[\w$]+)\s+(.*?)\s*$/.exec(part));
   // A rule without a target is for the whole editor.
   if (targets.some((target) => !target?.[2] || OWN_BOX.test(target[2]) || target[2].startsWith("&"))) return [];
@@ -68,7 +73,7 @@ const earlyRule = (rule: string, scope: string): string[] => {
     const theme = target![1] === lightClass ? LIGHT : target![1] === darkClass ? DARK : scope;
     return `${theme && `${theme} `}.notebook-note-preview__content ${target![2]}`;
   });
-  return [`${at}${drawn.join(", ")} ${inside!.slice(selector.length)}`];
+  return [`${drawn.join(", ")} ${rule.slice(selector.length)}`];
 };
 
 /** The stylesheet of the early view for the extensions that draw it. */
