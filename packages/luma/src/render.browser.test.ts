@@ -111,12 +111,10 @@ const fading = png(900, 600, (x, y) => [(x * 255) / 899, (y * 255) / 599, 255 - 
  */
 const close = { mean: 1.2, worst: 3 };
 const withEdges = { mean: 1.5, worst: 13 };
-/** WebKit moves the letters of the saved picture to whole pixels. In a photo as small as these, that is seen at their edges. */
-const withLetters = { mean: 1.5, worst: browserName === "webkit" ? 25 : 13 };
 /** The strongest contrast turns the smallest difference between neighboring pixels into a large one. */
 const extreme = { mean: 3, worst: 9 };
 const allowedFor = (title: string, { marks }: EditState) =>
-  title === "contrast at its end" ? extreme : title === "turned with marks" ? withLetters : marks.length > 0 ? withEdges : close;
+  title === "contrast at its end" ? extreme : marks.length > 0 ? withEdges : close;
 
 describe(`one calculation for the preview and the saved picture (${browserName})`, () => {
   for (const name of ["photo", "logo", "fading"])

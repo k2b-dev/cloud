@@ -1,5 +1,5 @@
-import { pictureMatrix, type Size, turnedSize } from "./geometry";
-import type { EditState, Mark, Point, Redaction } from "./state";
+import { outputSize, pictureMatrix, type Size, toPhoto, toPicture, turnedSize } from "./geometry";
+import type { EditState, Mark, Point, Redaction, TextMark } from "./state";
 
 /** Marks and redactions as one list. Redactions always come first, because they are drawn last. */
 export type Layer = Mark | Redaction;
@@ -54,16 +54,25 @@ export const raiseLayer = (state: EditState, id: number, by: 1 | -1): EditState 
 const inPhoto = ({ points }: Layer, photo: Size): Point[] => points.map(({ x, y }) => ({ x: x * photo.width, y: y * photo.height }));
 const lineWidth = (layer: Layer, photo: Size) => (layer.tool === "redact" ? 0 : (layer.width * Math.max(photo.width, photo.height)) / 1000);
 
+/** Height of a line of text, in sizes of its letters. */
+export const textLine = 1.2;
 let ruler: CanvasRenderingContext2D | null | undefined;
-const textWidth = (text: string, size: number): number => {
+const measure = (text: string, size: number): TextMetrics | undefined => {
   if (ruler === undefined) {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 0;
     ruler = canvas.getContext("2d");
   }
-  if (!ruler) return 0;
+  if (!ruler) return undefined;
   ruler.font = `${size}px sans-serif`;
-  return ruler.measureText(text).width;
+  return ruler.measureText(text);
+};
+const textWidth = (text: string, size: number): number => measure(text, size)?.width ?? 0;
+/** How far the letters stand on their line below its top, in sizes of the letters. They are in the middle of the line. */
+export const textBaseline = (): number => {
+  // Of large letters, because a browser rounds these lengths to whole pixels.
+  const { fontBoundingBoxAscent = 900, fontBoundingBoxDescent = 200 } = measure("x", 1000) ?? {};
+  return (textLine + (fontBoundingBoxAscent - fontBoundingBoxDescent) / 1000) / 2;
 };
 
 const whole = { x: 0, y: 0, width: 1, height: 1 };
@@ -85,7 +94,7 @@ const boxOf = (state: EditState, layer: Layer, photo: Size) => {
   const line = lineWidth(layer, photo);
   const size =
     layer.tool === "text"
-      ? { width: textWidth(layer.text, line), height: line * 1.2 }
+      ? { width: textWidth(layer.text, line), height: line * textLine }
       : { width: Math.max(...points.map(({ x }) => x)) - left, height: Math.max(...points.map(({ y }) => y)) - top };
   /** Back to pixels of the photo. */
   const toPhoto = (x: number, y: number): Point => ({ x: x * right.x + y * down.x, y: x * right.y + y * down.y });
@@ -159,6 +168,27 @@ const mapPoints = <T extends Layer>(layer: T, change: (point: Point, index: numb
 /** Moves a layer by shares of the photo. */
 export const moveLayer = <T extends Layer>(layer: T, dx: number, dy: number): T =>
   mapPoints(layer, ({ x, y }) => ({ x: x + dx, y: y + dy }));
+
+/**
+ * Puts a text into the picture as a whole, with the shortest move. A text that is longer than the picture covers all of its
+ * width instead. `least` is a width that the text has at least, in pixels of the photo.
+ */
+export const fitText = (state: EditState, mark: TextMark, photo: Size, least = 0): TextMark => {
+  const [corner] = inPhoto(mark, photo);
+  if (!corner) return mark;
+  const picture = outputSize(photo, state);
+  const matrix = pictureMatrix(photo, state, picture);
+  const scale = Math.hypot(matrix.a, matrix.b);
+  const frame = layerFrame(state, mark, photo);
+  const inside = (at: number, length: number, room: number) =>
+    Math.max(Math.min(0, room - length), Math.min(at, Math.max(0, room - length)));
+  const at = toPicture(matrix, corner);
+  const x = inside(at.x, Math.max(frame.width, least) * scale, picture.width);
+  const y = inside(at.y, frame.height * scale, picture.height);
+  if (x === at.x && y === at.y) return mark;
+  const next = toPhoto(matrix, { x, y });
+  return { ...mark, points: [{ x: next.x / photo.width, y: next.y / photo.height }] };
+};
 
 /** Which corner of the frame a person holds: -1 is left or top, 1 is right or bottom. */
 export type FrameCorner = { x: -1 | 1; y: -1 | 1 };

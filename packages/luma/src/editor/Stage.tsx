@@ -61,9 +61,7 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
   const box = () => {
     const { x, y, zoom } = view.view();
     const { width, height } = model.picture();
-    // On whole pixels of the screen, because the browser would mix neighboring ones otherwise.
-    const place = (at: number) => Math.round(at * view.screen()) / view.screen();
-    return { width: `${width * zoom}px`, height: `${height * zoom}px`, transform: `translate(${place(x)}px, ${place(y)}px)` };
+    return { width: `${width * zoom}px`, height: `${height * zoom}px`, transform: `translate(${view.onPixel(x)}px, ${view.onPixel(y)}px)` };
   };
   /** Both halves of a comparison ask for the same pixels, so that they differ only in what the person changed. */
   const sharpen = () => model.area() !== "crop";

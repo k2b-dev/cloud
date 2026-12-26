@@ -69,6 +69,8 @@ export const createView = (picture: () => Size) => {
     insets,
     /** Pixels of the screen for each pixel of the page. */
     screen,
+    /** The closest whole pixel of the screen, because the browser would mix neighboring ones otherwise. */
+    onPixel: (at: number) => Math.round(at * screen()) / screen(),
     /** Whether the tools stand under the photo. It follows the place of the editor, never the window. */
     narrow: () => isNarrow(area()),
     /** Whether the place has little height. */
