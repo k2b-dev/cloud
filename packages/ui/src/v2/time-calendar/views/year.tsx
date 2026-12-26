@@ -12,7 +12,9 @@ import { yearMessages } from "./year-messages";
 /** A year that stands in the document, with as many of its months as are drawn. */
 type Year = { readonly year: number; readonly drawn: Accessor<number>; readonly setDrawn: (months: number) => void };
 
-/** The years beside the one in the picture come at rest, this many months a frame. */
+/** At rest so many years on both sides of the picture are drawn as well, the nearest first, so that a second turn finds one. */
+const STOCK = 2;
+/** Their months come a few in each frame. */
 const STOCK_A_FRAME = 3;
 /** Further away than this a year is let go. */
 const KEEP = 3;
@@ -76,7 +78,9 @@ const YearView = (props: ViewProps) => {
     };
     const stock = (from: number, to: number) => {
       cancelStock = calendar.clock.frame(() => {
-        if (stand(to + 1, STOCK_A_FRAME) || stand(from - 1, STOCK_A_FRAME)) stock(from, to);
+        for (let away = 1; away <= STOCK; away++) {
+          if (stand(to + away, STOCK_A_FRAME) || stand(from - away, STOCK_A_FRAME)) return stock(from, to);
+        }
       });
     };
     const pages = createYearPages({

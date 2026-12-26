@@ -389,9 +389,11 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
       });
     };
     expect(await page.locator(".k2-tcal-year-page").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.year))).toEqual([
+      "2025",
       "2026",
       "2027",
       "2028",
+      "2029",
     ]);
     await hoverInPlace(day(page, "2027-06-15"));
     const rolled = await work(async () => {
