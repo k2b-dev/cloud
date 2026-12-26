@@ -1319,7 +1319,8 @@ describe("a Space on v2", () => {
       }, 60_000);
 });
 
-// The page's own "New event" and its key create in the calendar's small window, at the day the person tapped last.
+// "New event" in the list of a day and the page's own key create in the calendar's small window, at the day the person
+// tapped last.
 for (const calendarView of ["month", "week"])
   test(`390 ${calendarView}: New event starts on the day chosen in the phone's calendar, also after another one`, async () => {
     const { tab, context, errors } = await open(phone, `/app/spaces/Space1?view=calendar&cv=${calendarView}&cd=2026-10-15`);
@@ -1334,7 +1335,9 @@ for (const calendarView of ["month", "week"])
           .first()
           .tap({ position: { x: 12, y: 8 } });
         await tab.waitForURL(new RegExp(`cd=${day}`));
-        await tab.getByRole("link", { name: "New event" }).tap();
+        // the button in the list of the day is the only one on the page
+        expect(await tab.locator(".k2-fab").filter({ visible: true }).count()).toBe(0);
+        await tab.getByRole("button", { name: "New event" }).tap();
         const window = tab.locator('.k2-tcal-window[data-kind="new"]');
         await window.getByText(start).waitFor();
         await shoot(tab, `new-event-390-${calendarView}-${day}.png`);
