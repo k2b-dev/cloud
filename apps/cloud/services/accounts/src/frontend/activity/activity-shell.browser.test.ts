@@ -69,7 +69,7 @@ const styles: Record<string, string> = {};
 let iconFont = "";
 beforeAll(async () => {
   const sources = {
-    "/public/global.css": resolve(import.meta.dir, "../../../../../../../styles.css"),
+    "/public/global.css": resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
     "/public/accounts/app.css": resolve(import.meta.dir, "../../styles/app.css"),
   };
   for (const [path, entry] of Object.entries(sources)) {

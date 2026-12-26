@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Testing
@@ -206,6 +206,12 @@ it. Integration files keep their 30 s integration timeout.
 Tests that render dates use a fixed instant. In behavior tests, use
 `setSystemTime(new Date("2026-10-14T10:00:00.000Z"))` from `bun:test` and
 restore the clock with `setSystemTime()` after each test.
+
+A fixed date is safe only when everything the test compares uses the same
+clock. When something else reads the real time, such as PostgreSQL with
+`now()` or a page after a reload, start the test's clock at the real time and
+move it from there. With a fixed date, the test passes until the day on which
+its token or stored entry expires for the other clock.
 
 In browser tests, fixtures stamp their data from a fixed clock, and each
 context gets an init script that replaces the page's `Date` with one that

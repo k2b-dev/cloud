@@ -49,7 +49,7 @@ const buildCss = async (entry: string): Promise<string> => {
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 // The Tabler font, so screenshots show the icons that tell contacts and mailbox addresses apart.
 const iconsCssPath = Bun.resolveSync("@k2b/ui/icons/tabler.css", import.meta.dir);

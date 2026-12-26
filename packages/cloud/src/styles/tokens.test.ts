@@ -18,7 +18,10 @@ const ruleBlocks = (css: string) =>
 
 let compiledGlobal: Promise<string> | undefined;
 const compileGlobal = () =>
-  (compiledGlobal ??= Bun.build({ entrypoints: [resolve(workspaceRoot, "styles.css")], plugins: [tailwind] }).then((build) => {
+  (compiledGlobal ??= Bun.build({
+    entrypoints: [resolve(workspaceRoot, "packages/cloud/src/styles/global.css")],
+    plugins: [tailwind],
+  }).then((build) => {
     if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
     return build.outputs[0]!.text();
   }));
