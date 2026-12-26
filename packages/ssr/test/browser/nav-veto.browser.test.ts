@@ -691,6 +691,23 @@ test("a check knows its island when another copy of the package mounted it", () 
   expect(check).not.toHaveBeenCalled();
 });
 
+test("a check that registers on mount knows its island after a second island mounted", () => {
+  const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
+  for (let i = 0; i < 2; i++) {
+    const element = document.createElement("solid-island");
+    element.dataset.id = "shell-pair";
+    element.innerHTML = `<!--ssr-props:${JSON.stringify(toJSON({}))}-->`;
+    document.querySelector("nav")!.append(element);
+  }
+  // Both render before the first onMount runs.
+  mount(() => {
+    onMount(() => onBeforeLeave(check));
+    return null;
+  }, 'solid-island[data-id="shell-pair"]');
+  expect(ask()).toBe(true);
+  expect(check).not.toHaveBeenCalled();
+});
+
 test("restored stays pending when no check vetoes", async () => {
   const restored = mock(() => {});
   register((event) => {
