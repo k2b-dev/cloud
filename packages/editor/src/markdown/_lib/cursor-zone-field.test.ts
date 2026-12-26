@@ -1,5 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
-import { markdown } from "@codemirror/lang-markdown";
+import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { Decoration } from "@codemirror/view";
@@ -8,9 +8,11 @@ import {
   cursorZoneStateField,
   holdsDecorations,
   isPointerSelectionTransaction,
+  markdownEditorFocused,
   pointerSelectionHeld,
   pointerSelectionHoldEffect,
   refreshMarkdownDecorationsEffect,
+  revealedSelection,
   selectionIntersectsRange,
   treeOrDocChanged,
 } from "./cursor-zone-field";
@@ -94,6 +96,73 @@ describe("cursorZoneStateField in incremental mode", () => {
     } finally {
       now.mockRestore();
     }
+  });
+});
+
+describe("cursorZoneStateField and code", () => {
+  /** Finds every `x!` outside of code, and is told that no edit matters. */
+  const create = (doc: string, anchor: number) =>
+    EditorState.create({
+      doc,
+      selection: { anchor },
+      extensions: [markdown({ base: markdownLanguage }), markdownEditorFocused.init(() => true), marks],
+    });
+  let reads = 0;
+  const marks = cursorZoneStateField(
+    (state) => {
+      reads++;
+      const ranges = [...state.doc.toString().matchAll(/x!/g)]
+        .map(({ index }) => ({ from: index, to: index + 2 }))
+        .filter(({ from }) => !/Code/.test(syntaxTree(state).resolveInner(from, 1).name));
+      return {
+        decorations: Decoration.set(
+          ranges
+            .filter(({ from, to }) => !selectionIntersectsRange(revealedSelection(state)?.main, from, to))
+            .map(({ from, to }) => Decoration.replace({}).range(from, to)),
+        ),
+        ranges,
+        hasSyntax: ranges.length > 0,
+      };
+    },
+    { changesMightAffectSyntax: () => false },
+  );
+  const drawn = (state: EditorState) => {
+    const found: number[] = [];
+    state.field(marks).decorations.between(0, state.doc.length, (from) => void found.push(from));
+    return found;
+  };
+
+  test.each([
+    ["a fence that opens far above", "words\n\nmore\n\nx! end\n", { from: 5, insert: "\n```" }],
+    ["a fence that closes far above", "```\nwords\n\nmore\n\nx! end\n", { from: 9, insert: "\n```" }],
+    ["a fence that is deleted", "```\nwords\n\nmore\n\nx! end\n", { from: 0, to: 4 }],
+    ["a backtick that goes", "a `b\nx! c` d", { from: 2, to: 3 }],
+    ["a backtick that comes", "a b\nx! c` d", { from: 2, insert: "`" }],
+    ["a backslash", "a `b\nx! c` d", { from: 2, insert: "\\" }],
+    ["an indent", "words\n\nx! end", { from: 7, insert: "    " }],
+    ["an empty line above an indent", "words\n    x! end", { from: 5, insert: "\n" }],
+    ["a comment that ends", "<b t='`\nx!'> ` x!", { from: 1, insert: " " }],
+  ])("reads again after %s", (_name, doc, changes) => {
+    const state = create(doc, 0).update({ changes }).state;
+    expect(drawn(state)).toEqual(drawn(create(state.doc.toString(), state.selection.main.head)));
+  });
+
+  test("words beside code only move what is drawn", () => {
+    const doc = "# Title\n\na `b` c x! `d`\n\n```\ncode\n```\n\nx! end https://example.com/a end\n";
+    let state = create(doc, 0);
+    reads = 0;
+    for (const find of ["itle", "b`", "` c", " c", "ode", "nd https", "xample", " end\n"]) {
+      const from = state.doc.toString().indexOf(find);
+      state = state.update({ changes: { from, insert: "w" }, selection: { anchor: from + 1 } }).state;
+      expect(drawn(state)).toEqual([...state.doc.toString().matchAll(/x!/g)].map(({ index }) => index));
+    }
+    expect(reads).toBe(0);
+  });
+
+  test("a caret that jumps away with an edit elsewhere hides the source it leaves", () => {
+    const state = create("x! one\n\ntwo", 1);
+    expect(drawn(state)).toEqual([]);
+    expect(drawn(state.update({ changes: { from: 9, insert: "w" }, selection: { anchor: 10 } }).state)).toEqual([0]);
   });
 });
 

@@ -209,11 +209,45 @@ describe("blocks followed through edits", () => {
         import("./sub-sup"),
         import("./katex"),
       ]);
-      const extensions = [markdownEditorFocused.init(() => true), markExtension(), subSupExtension(), katexExtension()];
-      const create = (doc: string, anchor: number) => EditorState.create({ doc, selection: { anchor }, extensions });
+      const { markdownExtension } = await import("./markdown");
+      const extensions = [
+        markdownEditorFocused.init(() => true),
+        markdownExtension(),
+        markExtension(),
+        subSupExtension(),
+        katexExtension(),
+      ];
+      const parsed = (state: EditorState) => {
+        ensureSyntaxTree(state, state.doc.length, 1000);
+        return state.update({}).state;
+      };
+      const create = (doc: string, anchor: number) => parsed(EditorState.create({ doc, selection: { anchor }, extensions }));
       const text =
-        "A ==marked== word, a = b and H~2~O or x^2^.\n\nCosts $12 or ~5 people.\nInline $a^2$ and \\(b)\\) here.\n\n$$\nE = mc\n$$\n\n\\[ x \\]\n\n==two\nlines==";
-      const pieces = ["=", "==", "~", "^", "$", "$$", "\\(", "\\)", "\\[", "\\]", ")", " ", "\n"];
+        'A ==marked== word, a = b and H~2~O or x^2^.\n\nCosts $12 or ~5 people.\nInline $a^2$ and \\(b)\\) here.\n\n$$\nE = mc\n$$\n\n\\[ x \\]\n\n==two\nlines==\n\nThe code `$a$` and `b` is\nno $c$ formula.\n\n```math\nx^2\n```\n\n<a title="$d$">';
+      const pieces = [
+        "=",
+        "==",
+        "~",
+        "^",
+        "$",
+        "$$",
+        "\\(",
+        "\\)",
+        "\\[",
+        "\\]",
+        ")",
+        " ",
+        "\n",
+        "`",
+        "`",
+        "\\",
+        "```\n",
+        "~~~\n",
+        "    ",
+        "<",
+        ">",
+        "math",
+      ];
       const next = random(seed);
       expect(editor).toBeDefined();
       let state = create(text, 0);
@@ -223,15 +257,40 @@ describe("blocks followed through edits", () => {
         const to = next() < 0.6 ? from : Math.min(state.doc.length, from + Math.floor(next() * 3));
         const insert = next() < 0.5 ? "ab yz"[Math.floor(next() * 5)]! : pieces[Math.floor(next() * pieces.length)]!;
         const before = state.doc.toString();
-        // The person puts the caret there first.
-        state = state.update({ selection: { anchor: to } }).state;
-        state = state.update({ changes: { from, to, insert }, selection: { anchor: from + insert.length } }).state;
+        // Sometimes another person writes: the caret stays where it is.
+        const selection = next() < 0.7 ? { anchor: from + insert.length } : undefined;
+        state = parsed(state.update({ changes: { from, to, insert }, selection }).state);
         const fresh = create(state.doc.toString(), state.selection.main.head);
         expect(places(state), JSON.stringify({ before, from, to, insert })).toEqual(places(fresh));
       }
     },
     60_000,
   );
+
+  test.each([
+    ["a shell block", "```", "echo $HOME"],
+    ["a script", "```js", "const a = `${b}`;"],
+  ])("formulas are drawn again as soon as %s above them is closed", async (_name, fence, line) => {
+    using editor = await setup();
+    expect(editor).toBeDefined();
+    const [{ katexExtension }, { markdownExtension }] = await Promise.all([import("./katex"), import("./markdown")]);
+    const doc = "# Costs\n\nWrite here\n\n$$\nE = mc^2\n$$\n\nInline $a^2 + b^2$ here.\n\nLast line";
+    for (const caret of [true, false]) {
+      let at = doc.indexOf("Write here") + "Write here".length;
+      let state = EditorState.create({
+        doc,
+        selection: { anchor: caret ? at : doc.length },
+        extensions: [markdownEditorFocused.init(() => true), markdownExtension(), katexExtension()],
+      });
+      const formulas = () => places(state).flat().length;
+      expect(formulas()).toBe(2);
+      for (const insert of ["\n", "\n", ...fence, "\n", ...line, "\n", "`", "`", "`"]) {
+        state = state.update({ changes: { from: at, insert }, selection: caret ? { anchor: at + insert.length } : undefined }).state;
+        at += insert.length;
+      }
+      expect(formulas()).toBe(2);
+    }
+  });
 
   test("show the same as in a newly opened note when a paragraph begins or ends on an empty line anywhere", async () => {
     using editor = await setup();

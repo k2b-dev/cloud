@@ -147,8 +147,9 @@ class BlockMathWidget extends WidgetType {
 }
 
 /** Whether an edit can make, end or change the place of a formula: it changes the marks in its lines, or one of the lines
- *  has the mark of a formula that stands alone, which only counts without words beside it. Edits inside a drawn formula
- *  are found by its range. */
+ *  has the mark of a formula that stands alone, which only counts without words beside it. A code block in the
+ *  language `math` is a formula too. Edits inside a drawn formula are found by its range, and the field sees when an edit
+ *  makes a formula code. */
 const changesMightAffectMath = (tr: Transaction): boolean => {
   let might = false;
   tr.changes.iterChanges((fromA, toA, fromB, toB) => {
@@ -156,7 +157,7 @@ const changesMightAffectMath = (tr: Transaction): boolean => {
     const lines = (doc: Text, from: number, to: number) => doc.sliceString(doc.lineAt(from).from, doc.lineAt(to).to);
     const before = lines(tr.startState.doc, fromA, toA);
     const after = lines(tr.state.doc, fromB, toB);
-    might = mathMarkers(before) !== mathMarkers(after) || /\$\$|\\[[\]]/.test(after);
+    might = mathMarkers(before) !== mathMarkers(after) || /\$\$|\\[[\]]/.test(after) || /(?:```|~~~).*math/i.test(`${before}\n${after}`);
   });
   return might;
 };
