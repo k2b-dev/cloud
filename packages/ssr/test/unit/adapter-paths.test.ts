@@ -29,6 +29,8 @@ describe.each(Object.keys(adapters))("%s dev endpoints", (name) => {
       { dev: true, basePath: "/docs", ssrPath: "/docs/_ssr" },
       new Request("http://localhost/docs/_ssr/_reload", { signal: connection.signal }),
     );
+    // A "not found" answer has a body that ends as well.
+    expect(response.status).toBe(200);
     const reader = response.body!.getReader();
     expect((await reader.read()).done).toBe(false);
     connection.abort();
