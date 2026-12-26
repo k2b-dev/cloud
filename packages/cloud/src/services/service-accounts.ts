@@ -28,9 +28,19 @@ export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind): kind is S
 export const serviceAccountMayHoldCredentials = (kind: string): kind is Exclude<ServiceAccountKind, "code"> =>
   kind === "user_delegated" || kind === "resource_bound" || kind === "standalone" || kind === "agent";
 
+/** Whose rights an account uses: those of the person it belongs to, or its own. */
+export type ServiceAccountAccess = "owner" | "own";
+
+/** The one translation of today's kinds. New code asks for the access, never for the kind. */
+export const serviceAccountAccess = (account: Pick<ServiceAccount, "kind">): ServiceAccountAccess =>
+  account.kind === "user_delegated" ? "owner" : "own";
+
 export type ServiceAccount = {
   id: string;
   name: string;
+  /** What people see instead of the technical `name` of a Code account. Only a sign-in fills this and `avatarHash`. */
+  title?: string | null;
+  avatarHash?: string | null;
   kind: ServiceAccountKind;
   status: ServiceAccountStatus;
   delegatedUserId: string | null;

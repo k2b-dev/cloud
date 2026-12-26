@@ -659,6 +659,10 @@ export type InvocationProvenance = {
   invocationId: string;
   parentInvocationId?: string;
   requestId?: string | null;
+  /** The OAuth client of the original sign-in, also for a person. */
+  oauthClientId?: string;
+  /** The end of the original sign-in, never that of this invocation. */
+  credentialExpiresAt?: string;
   mandateId?: string;
   mandateRevision?: number;
   workloadType?: string;

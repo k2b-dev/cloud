@@ -1,0 +1,110 @@
+import { expect, test } from "bun:test";
+import { person } from "../_internal/define-app.test-fixture";
+import type { ServiceAccountKind } from "../services/service-accounts";
+import { requestCaller } from "./caller";
+import type { RequestAuthority, ServiceAccountRequestActor } from "./middleware/auth";
+
+const accountId = "33333333-3333-4333-8333-333333333333";
+const keyId = "44444444-4444-4444-8444-444444444444";
+
+/** `owned` hands the account to the person, also for kinds that have no owner today. */
+const key = (kind: ServiceAccountKind, options: { owned?: boolean; scopes?: string[] } = {}): RequestAuthority => {
+  const scopes = options.scopes ?? [];
+  const account = {
+    id: accountId,
+    name: "code:mail.mailbox:1",
+    kind,
+    status: "active" as const,
+    delegatedUserId: null,
+    appId: null,
+    resourceType: null,
+    resourceId: null,
+    createdBy: null,
+    createdAt: "2026-12-01T10:00:00.000Z",
+  };
+  const actor: ServiceAccountRequestActor = {
+    kind: "service_account",
+    serviceAccount: account,
+    delegatedUser: options.owned ? person : null,
+    scopes,
+    credentialId: keyId,
+    credentialExpiresAt: null,
+  };
+  return { actor, accessSubject: { type: "service_account", serviceAccountId: accountId }, credentialKind: "api_key", scopes };
+};
+
+test("only an account with its owner's access has a person", () => {
+  expect(requestCaller(key("user_delegated", { owned: true })).person).toBe(person);
+  for (const kind of ["resource_bound", "standalone", "agent", "code"] as const) {
+    expect(requestCaller(key(kind)).person).toBeNull();
+    expect(requestCaller(key(kind)).account).toMatchObject({ ownerName: null });
+    // The account belongs to a person, but does not have their rights: the name is there, the way back to them is not.
+    const owned = requestCaller(key(kind, { owned: true }));
+    expect(owned.person).toBeNull();
+    expect(owned.account).toMatchObject({ id: accountId, ownerName: "Mia Muster" });
+    expect(JSON.stringify(owned)).not.toContain(person.id);
+    expect(JSON.stringify(owned)).not.toContain(person.uid);
+  }
+});
+
+test("the type makes an application handle a missing person and offers no id of the owner", () => {
+  const caller = requestCaller(key("standalone", { owned: true }));
+  // @ts-expect-error `person` can be null.
+  expect(() => caller.person.id).toThrow();
+  // @ts-expect-error A service account names its owner only for display.
+  expect(caller.account.ownerId).toBeUndefined();
+});
+
+test("no scopes mean no limit only for the key of a person", () => {
+  const scopes = (authority: RequestAuthority) => requestCaller(authority).credential?.scopes;
+  expect(scopes(key("user_delegated", { owned: true }))).toBeNull();
+  expect(scopes(key("user_delegated", { owned: true, scopes: ["read"] }))).toEqual(["read"]);
+  expect(scopes(key("standalone"))).toEqual([]);
+  expect(scopes(key("standalone", { owned: true }))).toEqual([]);
+  const oauth: RequestAuthority = {
+    actor: { kind: "user", user: person, oauthScopes: [] },
+    accessSubject: { type: "user", userId: person.id },
+    credentialKind: "oauth",
+    scopes: [],
+  };
+  expect(scopes(oauth)).toEqual([]);
+});
+
+test("a title replaces the technical name, and a person without a name shows their user name", () => {
+  const authority = key("code");
+  expect(requestCaller(authority).account.name).toBe("code:mail.mailbox:1");
+  if (authority.actor.kind === "service_account") authority.actor.serviceAccount.title = "Invoices";
+  expect(requestCaller(authority).account.name).toBe("Invoices");
+  const unnamed: RequestAuthority = {
+    actor: { kind: "user", user: { ...person, displayName: "" } },
+    accessSubject: { type: "user", userId: person.id },
+    credentialKind: "session",
+    scopes: [],
+  };
+  expect(requestCaller(unnamed).account.name).toBe("mmuster");
+});
+
+test("the end of the sign-in and the short life of an invocation stay apart, and a call without provenance is refused", () => {
+  const authority = key("standalone", { scopes: ["read"] });
+  const relayed: RequestAuthority = {
+    ...authority,
+    credentialKind: "invocation",
+    actor: {
+      ...(authority.actor as ServiceAccountRequestActor),
+      credentialExpiresAt: "2026-12-26T12:00:30.000Z",
+      delegation: {
+        kind: "invocation",
+        callingAppId: "core",
+        credentialKind: "api_key",
+        invocationId: keyId,
+        credentialExpiresAt: "2027-01-31T00:00:00.000Z",
+      },
+    },
+  };
+  expect(requestCaller(relayed)).toMatchObject({
+    credential: { kind: "api_key", id: keyId, scopes: ["read"], expiresAt: "2027-01-31T00:00:00.000Z" },
+    relayedBy: "core",
+    mandate: null,
+  });
+  expect(() => requestCaller({ ...authority, credentialKind: "invocation" })).toThrow("Missing invocation provenance");
+});
