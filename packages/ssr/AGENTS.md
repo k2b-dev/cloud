@@ -74,12 +74,12 @@ bun run --cwd packages/ssr typecheck
 - After every `await`, a swap checks that it is still the newest before it
   changes anything. The commit itself has no `await`. Otherwise a newer navigation
   could stop it halfway.
+- A commit checks again after it disposed the old islands, also on Back and Forward. A
+  cleanup can uninstall the swap or replace the column.
 - A swap that fails while it is still the newest ends in one document load. So does
   a rollback that cannot finish, unless a newer swap already owns the entry. Call
   `reportFallback()` right before the load, or hosts do not count it. A new way to
   fail gets a `SwapFallbackReason` of its own.
-- A veto whose entry is already current clears `state.rollback` at once, without a
-  traversal. Otherwise nav would absorb the next Back.
 - A swap writes history at most once. Browsers limit how often a page may write
   and then throw or drop the write.
 - A helper that moves history or loads a document calls `cancelIntent()` and
