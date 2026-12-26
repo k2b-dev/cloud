@@ -69,16 +69,14 @@ export type LineEdit = {
  * the whole text.
  */
 export const lineEdit = (changes: ChangeSet, before: Text, after: Text): LineEdit | null => {
-  let only: { fromA: number; toA: number; fromB: number; toB: number } | undefined;
-  let count = 0;
-  changes.iterChangedRanges((fromA, toA, fromB, toB) => {
-    count++;
-    only = { fromA, toA, fromB, toB };
-  });
-  if (!only || count > 1) return null;
-  const old = before.lineAt(only.fromA);
-  const line = after.lineAt(only.fromB);
-  if (only.toA > old.to || only.toB > line.to) return null;
+  const ranges: [fromA: number, toA: number, fromB: number, toB: number][] = [];
+  changes.iterChangedRanges((...range) => ranges.push(range));
+  const [range, ...more] = ranges;
+  if (!range || more.length) return null;
+  const [fromA, toA, fromB, toB] = range;
+  const old = before.lineAt(fromA);
+  const line = after.lineAt(fromB);
+  if (toA > old.to || toB > line.to) return null;
   const next = textOf(after, line.number + 1);
   const start = startOf(line.text || old.text, next);
   if (start === null) return null;

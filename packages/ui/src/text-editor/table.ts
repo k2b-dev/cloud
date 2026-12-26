@@ -154,16 +154,12 @@ export const tableIssuesIn = (state: EditorState) => T.tableIssues(scanOf(state)
 /** Shared table coordinates for this immutable document. Treat the result as read-only. */
 export const tablesIn = (state: EditorState): T.Table[] => scanOf(state).tables;
 
-const currentTable = (view: EditorView, dom: HTMLElement): T.Table | null => {
-  if (!dom.isConnected || !view.dom.contains(dom)) return null;
-  const pos = view.posAtDOM(dom);
-  return tablesIn(view.state).find((t) => pos >= t.from && pos <= t.to) ?? null;
-};
 const tableIndex = (view: EditorView, dom: HTMLElement): number => {
   if (!dom.isConnected || !view.dom.contains(dom)) return -1;
   const pos = view.posAtDOM(dom);
   return tablesIn(view.state).findIndex((t) => pos >= t.from && pos <= t.to);
 };
+const currentTable = (view: EditorView, dom: HTMLElement): T.Table | null => tablesIn(view.state)[tableIndex(view, dom)] ?? null;
 /** The grid element of the n-th table, looked up again: CodeMirror may have replaced it. */
 const findWrap = (view: EditorView, index: number): HTMLElement | null =>
   [...view.contentDOM.querySelectorAll<HTMLElement>(".k2b-ste-table")].find((el) => tableIndex(view, el) === index) ?? null;

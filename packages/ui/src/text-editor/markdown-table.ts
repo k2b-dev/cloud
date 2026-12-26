@@ -67,7 +67,18 @@ const parseLine = (text: string, from: number, lineBreak: string): Line => {
 const alignOf = (text: string): Align =>
   text.startsWith(":") ? (text.endsWith(":") ? "center" : "left") : text.endsWith(":") ? "right" : null;
 
-const parseNote = (doc: string) => {
+export type TableScan = {
+  tables: Table[];
+  /** Two adjacent pipe-framed rows in a paragraph: a damaged separator makes GFM read a table as one. */
+  missingSeparator: boolean;
+};
+
+/** The tables and the damaged ones, from one parse. Only top-level blocks count, never code, quotations or lists. */
+export const scanTables = (doc: string): TableScan => {
+  const tables: Table[] = [];
+  let missingSeparator = false;
+  // Both need a pipe. Avoid parsing ordinary prose.
+  if (!doc.includes("|")) return { tables, missingSeparator };
   const lines: { text: string; from: number; normalizedFrom: number; lineBreak: string }[] = [];
   let from = 0,
     normalizedFrom = 0;
@@ -79,14 +90,17 @@ const parseNote = (doc: string) => {
     from += match[0].length;
     normalizedFrom += text.length + (lineBreak ? 1 : 0);
   }
-  const normalized = doc.replace(/\r\n?/g, "\n");
-  return { lines, normalized, tree: gfm.parse(normalized) };
-};
-
-const tablesOf = ({ lines, tree }: ReturnType<typeof parseNote>): Table[] => {
   const lineAt = (pos: number) => lines.findLastIndex((line) => line.normalizedFrom <= pos);
-  const tables: Table[] = [];
-  for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
+  const normalized = doc.replace(/\r\n?/g, "\n");
+  for (let node = gfm.parse(normalized).topNode.firstChild; node; node = node.nextSibling) {
+    if (node.name === "Paragraph") {
+      let consecutive = 0;
+      for (const text of normalized.slice(node.from, node.to).split("\n")) {
+        const line = parseLine(text, 0, "");
+        consecutive = line.leadingPipe && line.trailingPipe ? consecutive + 1 : 0;
+        if (consecutive > 1) missingSeparator = true;
+      }
+    }
     if (node.name !== "Table") continue;
     const rows = lines.slice(lineAt(node.from), lineAt(node.to) + 1).map((line) => parseLine(line.text, line.from, line.lineBreak));
     const header = rows[0]!,
@@ -100,43 +114,13 @@ const tablesOf = ({ lines, tree }: ReturnType<typeof parseNote>): Table[] => {
       columns: header.cells.length,
     });
   }
-  return tables;
+  return { tables, missingSeparator };
 };
 
-/** Only top-level Lezer GFM tables: never code, block quotes, or list items. */
-export const findTables = (doc: string): Table[] =>
-  // GFM requires a pipe. Avoid parsing ordinary prose.
-  doc.includes("|") ? tablesOf(parseNote(doc)) : [];
+export const findTables = (doc: string): Table[] => scanTables(doc).tables;
 
 export const tableAt = (doc: string, pos: number): Table | null =>
   findTables(doc).find((table) => pos >= table.from && pos <= table.to) ?? null;
-
-export type TableScan = {
-  tables: Table[];
-  /** Two adjacent pipe-framed rows in a paragraph: a damaged separator makes GFM read a table as one. */
-  missingSeparator: boolean;
-};
-
-/** The tables and the damaged ones, from one parse. Only top-level paragraphs count, never code, quotations or lists. */
-export const scanTables = (doc: string): TableScan => {
-  // Both GFM tables and the damaged pipe-framed rows below require a pipe.
-  if (!doc.includes("|")) return { tables: [], missingSeparator: false };
-  const parsed = parseNote(doc);
-  let missingSeparator = false;
-  for (let node = parsed.tree.topNode.firstChild; node && !missingSeparator; node = node.nextSibling) {
-    if (node.name !== "Paragraph") continue;
-    let consecutive = 0;
-    for (const text of parsed.normalized.slice(node.from, node.to).split("\n")) {
-      const line = parseLine(text, 0, "");
-      consecutive = line.leadingPipe && line.trailingPipe ? consecutive + 1 : 0;
-      if (consecutive >= 2) {
-        missingSeparator = true;
-        break;
-      }
-    }
-  }
-  return { tables: tablesOf(parsed), missingSeparator };
-};
 
 /** Problems that must stay visible before formatted output is sent. This only inspects; it does not repair any text. */
 export const tableIssues = ({ tables, missingSeparator }: TableScan): { extraCells: boolean; missingSeparator: boolean } => ({
