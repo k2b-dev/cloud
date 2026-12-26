@@ -239,6 +239,8 @@ Use it for the picture of the open item at the top of its details, such as the f
 
 The preview keeps its shape in every state, so the page does not move. Its icon shows while the picture loads, when it fails and when there is none, so always pass a fitting `icon`. `label` describes the picture for screen readers. `emptyText` shows only when you pass no `image`.
 
+`count` puts a number of photos on the bottom right corner, across from `kind`, such as "6 photos". Pass the finished words, so your app decides the language and the plural. Screen readers hear it with `label`. It stays while the picture loads or fails, and is left out while `emptyText` shows.
+
 <Props of="Preview" />
 
 ### Lightbox
