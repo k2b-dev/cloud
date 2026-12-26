@@ -34,8 +34,12 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     a: () => model.area() === "adjust" && session.auto(),
   };
 
+  /** The whole editor. The strip with the pictures stands beside the root. */
+  const whole = () => root().parentElement ?? root();
   const isMine = ({ target }: Event) => {
-    if (target instanceof Node && root().contains(target)) return true;
+    // While another photo is being opened, a key would still reach this one.
+    if (root().inert) return false;
+    if (target instanceof Node && whole().contains(target)) return true;
     return target === document.body && used === root();
   };
   const actionFor = (event: KeyboardEvent): (() => void) | undefined => {
@@ -75,8 +79,9 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
       used = root();
     };
     use();
-    root().addEventListener("pointerdown", use, true);
-    root().addEventListener("focusin", use);
+    const place = whole();
+    place.addEventListener("pointerdown", use, true);
+    place.addEventListener("focusin", use);
     // On the window, after the document: there `@k2b/ui` closes what is open with Escape, wherever the focus is. An open
     // panel, list or dialog takes the key first, and the editor closes only when there is none.
     window.addEventListener("keydown", press);
@@ -84,6 +89,8 @@ export const createShortcuts = (root: () => HTMLElement, model: EditorModel) => 
     window.addEventListener("blur", away);
     onCleanup(() => {
       if (used === root()) used = undefined;
+      place.removeEventListener("pointerdown", use, true);
+      place.removeEventListener("focusin", use);
       window.removeEventListener("keydown", press);
       document.removeEventListener("keyup", release);
       window.removeEventListener("blur", away);

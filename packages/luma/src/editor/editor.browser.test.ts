@@ -405,6 +405,23 @@ describe(`the photo editor (${browserName})`, () => {
       await page.getByRole("button", { name: lang === "de" ? "Ausgabe" : "Output" }).click();
       await page.getByRole("combobox").waitFor();
       expect(await problems()).toEqual([]);
+      // The messages over the photo, with their buttons: a caller that refuses the file, then a preview that cannot be drawn.
+      await page.keyboard.press("Escape");
+      await page.getByRole("combobox").waitFor({ state: "hidden" });
+      await page.evaluate(() => {
+        window.host.answer = "refuse";
+      });
+      await button(page, lang === "de" ? "Speichern" : "Save").click();
+      await page.getByText(lang === "de" ? "Nicht gespeichert." : "Not saved.").waitFor();
+      expect(await problems()).toEqual([]);
+      await page.evaluate(() => {
+        HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+      });
+      await page.getByRole("button", { name: lang === "de" ? "Anpassen" : "Adjust", exact: true }).click();
+      await last.check({ force: true });
+      await grain.press("ArrowLeft");
+      await page.getByText(lang === "de" ? "Die Vorschau konnte nicht gezeichnet werden." : "The preview could not be drawn.").waitFor();
+      expect(await problems()).toEqual([]);
       expect(errors).toEqual([]);
       await page.close();
     });
