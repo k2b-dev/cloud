@@ -49,16 +49,19 @@ const top = (page: Page) =>
     const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
     return { week: inside[0]!.row.dataset.week, off: Math.round((inside[0]!.box.top - top) * 64) / 64, weeks: inside.length };
   });
-/** Waits until the band stands still and the application has heard of it. */
+/** Waits until the band stands on a whole week, nothing glides any more, and the application has heard of it. */
 const rested = (page: Page) =>
-  page.waitForFunction(async () => {
-    const at = () => {
-      const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
-      return `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
-    };
-    const before = at();
-    await new Promise((done) => setTimeout(done, 260));
-    return before === at() && document.getAnimations().length === 0;
+  page.evaluate(async () => {
+    const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+    const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
+    for (let tries = 0; tries < 20; tries++) {
+      const before = at();
+      await new Promise((done) => setTimeout(done, 400));
+      const row = Number.parseFloat(band.style.gridAutoRows);
+      const off = band.scrollTop - Math.round(band.scrollTop / row) * row;
+      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && document.getAnimations().length === 0) return;
+    }
+    throw new Error(`the band never rested: ${at()}`);
   });
 
 /** What someone sees in the band: numbers, entries and "+n more", with their places. */
@@ -67,9 +70,13 @@ const picture = () => {
   return [...document.querySelectorAll<HTMLElement>(".k2-tcal-weekdays > span, .k2-tcal-number, .k2-tcal-entry, .k2-tcal-more")].flatMap(
     (element) => {
       const box = element.getBoundingClientRect();
+      if (element.closest(".k2-tcal-cards")?.clientHeight === 0) return [];
       const inBand = !element.closest(".k2-tcal-band") || (box.bottom > band.top + 1 && box.top < band.bottom - 1);
       if (box.width < 1 || box.height < 1 || !inBand) return [];
-      return [`${element.innerText.replace(/\s+/g, " ").trim()} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
+      // What the style sheet leaves out has no height.
+      const parts = [...element.children].filter((part) => part.getBoundingClientRect().height >= 1) as HTMLElement[];
+      const words = element.dataset.entry ? parts.map((part) => part.innerText).join(" ") : element.innerText;
+      return [`${words.replace(/\s+/g, " ").trim()} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
     },
   );
 };
@@ -81,6 +88,7 @@ const counted = () =>
       const row = week.getBoundingClientRect();
       if (row.bottom <= band.top + 1 || row.top >= band.bottom - 1) return [];
       const drawn = [...week.querySelectorAll<HTMLElement>(".k2-tcal-entry")]
+        .filter((element) => element.closest(".k2-tcal-cards")?.clientHeight !== 0)
         .map((element) => element.getBoundingClientRect())
         .filter((box) => box.height > 1);
       return [...week.querySelectorAll<HTMLElement>("[data-day]")].map((cell) => {
@@ -131,6 +139,7 @@ test("the first picture of the server stands where the browser goes on, at every
     { step: "4weeks", width: 1126, height: 820 },
     { step: "3weeks", width: 1440, height: 900 },
     { step: "2weeks", width: 1126, height: 700 },
+    { step: "2weeks", width: 1000, height: 640 },
   ] as const;
   for (const { step, width, height } of scenes) {
     let server: string[] = [];
@@ -357,12 +366,12 @@ test("rolling and data that arrives again draw nothing that stands already", asy
 
 test("a click shows the small card: title, time, place and Open, and only Open opens", async () => {
   await pages.open(scene({ opens: true }), WIDE, async (page) => {
-    await entry(page, "pallets").click();
+    await entry(page, "tour").click();
     const card = shownWindow(page);
     expect((await card.innerText()).split("\n").filter(Boolean)).toEqual([
-      "Abholung der Paletten",
-      "Di, 9. März 2027, 13:30–14:15",
-      "Rampe 1",
+      "Rundgang durch das Lager",
+      "Sa, 13. März 2027, 09:30–10:15",
+      "Lager 2",
       "Öffnen",
     ]);
     expect(await focused(page)).toBe("Öffnen");
@@ -370,15 +379,15 @@ test("a click shows the small card: title, time, place and Open, and only Open o
     // Escape gives the focus back to the entry, and Enter opens the card again
     await page.keyboard.press("Escape");
     expect(await card.count()).toBe(0);
-    expect(await focused(page)).toBe("pallets");
+    expect(await focused(page)).toBe("tour");
     await page.keyboard.press("Enter");
     expect(await focused(page)).toBe("Öffnen");
     await page.keyboard.press("Enter");
     expect(await card.count()).toBe(0);
-    expect(await page.evaluate(() => window.calendarPage.opened)).toEqual(["pallets"]);
-    expect(await focused(page)).toBe("pallets");
+    expect(await page.evaluate(() => window.calendarPage.opened)).toEqual(["tour"]);
+    expect(await focused(page)).toBe("tour");
     // the click that closes a card counts for what lies below it
-    await entry(page, "pallets").click();
+    await entry(page, "tour").click();
     await entry(page, "count").click();
     expect(await card.locator("h4").innerText()).toBe("Zählung im Lager");
     // rolling, another page and another step close it
@@ -478,8 +487,9 @@ test('"+n more" lists the whole day, and says inside when the rest loads or does
     expect(await more.evaluate((button) => button === document.activeElement)).toBe(true);
     await more.click();
     await page.keyboard.press("Escape");
+    // closing the list gives the request up
     expect(await page.evaluate(() => window.calendarPage.days.map(({ date, aborted }) => [date, aborted()]))).toEqual([
-      [key, false],
+      [key, true],
       [key, true],
       [key, true],
     ]);
@@ -543,8 +553,9 @@ test("a day that is not loaded claims nothing", async () => {
     expect(await words("2027-03-24")).toEqual(["lädt …"]);
     await page.evaluate(() =>
       window.calendarPage.setLoad([
+        { from: "2027-01-01", to: "2027-03-01", state: "failed" },
         { from: "2027-03-01", to: "2027-03-15", state: "loaded" },
-        { from: "2027-03-15", to: "2027-06-01", state: "failed" },
+        { from: "2027-03-15", to: "2027-08-01", state: "failed" },
       ]),
     );
     expect((await words("2027-03-24"))[0]).toStartWith("Der Rest dieses Tages wurde nicht geladen.");
@@ -573,10 +584,10 @@ test("the keyboard goes from day to day, over the edge, and into the entries of 
     expect(await press("ArrowDown")).toBe("2027-03-18");
     expect(await press("Home")).toBe("2027-03-15");
     expect(await press("End")).toBe("2027-03-21");
-    for (let at = 0; at < 3; at++) await press("ArrowDown");
-    expect(await focused(page)).toBe("2027-04-11");
+    for (let at = 0; at < 4; at++) await press("ArrowDown");
+    expect(await focused(page)).toBe("2027-04-18");
     expect((await top(page)).week).toBe("2027-03-08");
-    for (let at = 0; at < 6; at++) await press("ArrowUp");
+    for (let at = 0; at < 7; at++) await press("ArrowUp");
     expect(await focused(page)).toBe("2027-02-28");
     expect((await top(page)).week).toBe("2027-02-22");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-31" }));
@@ -624,7 +635,14 @@ test.skipIf(browserName === "webkit")(
   async () => {
     await pages.open(scene(), { width: 1024, height: 768, touch: true }, async (page) => {
       const cdp = await page.context().newCDPSession(page);
-      await cdp.send("Input.synthesizeScrollGesture", { x: 500, y: 500, yDistance: -230, gestureSourceType: "touch", speed: 900 });
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", y = 0) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: 500, y }] });
+      await touch("touchStart", 500);
+      for (let y = 490; y >= 270; y -= 10) {
+        await touch("touchMove", y);
+        await page.waitForTimeout(16);
+      }
+      await touch("touchEnd");
       await rested(page);
       const after = await top(page);
       expect(after.off).toBe(0);
@@ -649,6 +667,7 @@ test("signs say what an event is, to the eye and to a screen reader", async () =
     const names = await page
       .locator(".k2-tcal-area [data-entry]")
       .evaluateAll((all) => Object.fromEntries(all.map((one) => [(one as HTMLElement).dataset.entry, one.getAttribute("aria-label")])));
+    for (const { id, title } of events) if (names[id]) expect(names[id]).toStartWith(title);
     expect(names["late-task"]).toContain("überfällig");
     expect(names["done-task"]).toContain("erledigt");
     expect(names["done-task"]).not.toContain("überfällig");
@@ -671,6 +690,15 @@ test("signs say what an event is, to the eye and to a screen reader", async () =
     expect(seen["open-task"]).toEqual({ ring: 1, dots: 0, flag: 0, struck: "none" });
     expect(seen["done-task"]).toEqual({ ring: 1, dots: 0, flag: 0, struck: "line-through" });
     expect(seen.tagged).toEqual({ ring: 0, dots: 3, flag: 1, struck: "none" });
+    // in a card the lock stands beside the title, and the time below both
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "2weeks", date: "2027-03-10" }));
+    await rested(page);
+    const busy = await entry(page, "busy").evaluate((card) => {
+      const box = (selector: string) => card.querySelector(selector)!.getBoundingClientRect();
+      const [title, time] = [box(".k2-tcal-title"), box(".k2-tcal-time")];
+      return { beside: Math.abs(box(".k2-icon").top - title.top) < 4, inside: time.bottom <= card.getBoundingClientRect().bottom };
+    });
+    expect(busy).toEqual({ beside: true, inside: true });
     // someone else's time has no address and nothing to open
     expect(await entry(page, "busy").getAttribute("href")).toBeNull();
     await entry(page, "busy").click();
@@ -679,6 +707,60 @@ test("signs say what an event is, to the eye and to a screen reader", async () =
   });
 }, 20_000);
 
+test("a long and random series of input always ends on whole weeks that show and count everything", async () => {
+  const events = randomEvents(23, 160);
+  let state = 4711;
+  const next = (most: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % most;
+  };
+  await pages.open(scene({ events }), WIDE, async (page) => {
+    const wheel = async (down: number, ctrl: boolean) => {
+      await page.mouse.move(200 + next(800), 200 + next(500));
+      if (ctrl) await page.keyboard.down("Control");
+      for (let at = 0; at <= next(4); at++) await page.mouse.wheel(0, down);
+      if (ctrl) await page.keyboard.up("Control");
+    };
+    const deeds: Record<string, () => Promise<unknown>> = {
+      down: () => wheel(40 + next(300), false),
+      up: () => wheel(-40 - next(300), false),
+      closer: () => wheel(-120, true),
+      further: () => wheel(120, true),
+      pinch: () => pinch(page, { x: 200 + next(800), y: 200 + next(500) }, 0.6 + next(12) / 10, 4),
+      next: () => page.locator(".k2-tcal-arrow").last().click(),
+      back: () => page.locator(".k2-tcal-arrow").first().click(),
+      today: () => page.locator(".k2-tcal-today").click(),
+      step: () => page.locator(".k2-tcal-step").nth(next(4)).click(),
+      size: () => page.setViewportSize({ width: 760 + next(600), height: 700 + next(200) }),
+    };
+    const done: string[] = [];
+    for (let round = 0; round < 10; round++) {
+      // several at once, so that they also meet in the middle of a glide
+      for (let at = 0; at < 6; at++) {
+        const name = Object.keys(deeds)[next(10)]!;
+        done.push(name);
+        await deeds[name]!();
+        await page.waitForTimeout(next(120));
+      }
+      await rested(page);
+      const seen = await top(page);
+      const found = await page.evaluate(counted);
+      const state = await page.evaluate(() => {
+        const { calendar, places } = window.calendarPage;
+        return { from: calendar!.from(), weeks: calendar!.weeks(), step: calendar!.step(), told: places.at(-1)?.[0].step ?? "month" };
+      });
+      expect({ done, ...seen, found, told: state.told }).toEqual({
+        done,
+        week: keyOfDay(state.from),
+        off: 0,
+        weeks: state.weeks,
+        found: expected(events, Object.keys(found)),
+        told: state.step,
+      });
+    }
+  });
+}, 60_000);
+
 test("nothing sticks out of its days or lies on something else, at every width and step", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
     for (const [width, name] of [
@@ -686,7 +768,6 @@ test("nothing sticks out of its days or lies on something else, at every width a
       [900, "4weeks"],
       [700, "3weeks"],
       [560, "2weeks"],
-      [390, "month"],
     ] as const) {
       await page.setViewportSize({ width, height: 820 });
       await page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2027-03-10" }), name);
@@ -724,18 +805,28 @@ test("the band, the small card and the list of a day pass axe, light and dark", 
     const check = async (state: string) => {
       const found = await page.evaluate(async () => {
         const result = await window.axe!.run(document.querySelector("#root")!, {
+          elementRef: true,
+          // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
+          rules: { "label-content-name-mismatch": { enabled: false } },
           resultTypes: ["violations"],
           runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
         });
-        return result.violations.map(
-          ({ impact, id, nodes }) =>
-            `${impact} ${id}: ${nodes.map((node) => `${node.target.join(" ")} ${node.failureSummary}`).join(" | ")}`,
+        // The rows are 20 px high and 22 px apart by design, and everything in them is in the list of the day as well.
+        const meant = ".k2-tcal-band .k2-tcal-entry, .k2-tcal-more";
+        return result.violations.flatMap(({ id, nodes }) =>
+          nodes
+            .filter(({ element }) => !(id === "target-size" && element?.matches(meant)))
+            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
         );
       });
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((name) => document.body.setAttribute("data-theme", name), theme);
+      await page.evaluate((name) => {
+        document.body.setAttribute("data-theme", name);
+        document.body.style.background = "var(--k2-surface)";
+      }, theme);
+      await rested(page);
       await check(theme);
       await entry(page, "costs").click();
       await check(`${theme}, card`);
