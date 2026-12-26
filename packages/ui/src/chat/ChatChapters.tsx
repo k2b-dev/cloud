@@ -232,6 +232,7 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
 
   const move = (event: KeyboardEvent) => {
     if (event.key === "Escape" && shown() !== undefined) {
+      event.preventDefault();
       event.stopPropagation();
       setShown(undefined);
       return;
@@ -255,7 +256,8 @@ export function ChatChapters(props: ChatChaptersProps): JSX.Element {
             class="k2b-chat-chapters__nav"
             aria-label={props.label ?? t().jumpInChat}
             style={{ top: `${layout().top}px`, height: `${layout().height}px` }}
-            onKeyDown={move}
+            // on the marks themselves: a dialog around them hears Escape before Solid's delegated handlers
+            on:keydown={move}
             onFocusOut={(event) => {
               if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
               setFocused(undefined);

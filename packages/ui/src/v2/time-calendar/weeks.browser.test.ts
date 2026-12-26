@@ -404,6 +404,38 @@ test("zooming keeps the day below the pointer and rests on a step, with fingers,
   });
 }, 30_000);
 
+test("+ and - go to the chosen day while the pointer rests on the title, a button or the names of the days", async () => {
+  for (const [name, x, y] of [
+    ["the title", 60, 28],
+    ["an arrow", 900, 28],
+    ["the names of the days", 500, 70],
+  ] as const) {
+    await pages.open(scene(), WIDE, async (page) => {
+      await day(page, "2027-03-30").locator(".k2-tcal-number").click();
+      await page.mouse.move(x, y);
+      // settled: the head does not move
+      expect(await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest(".k2-tcal-band"), [x, y] as const)).toBe(true);
+      const seen: unknown[] = [];
+      for (const key of ["+", "+", "+", "-", "-", "-"]) {
+        await page.keyboard.press(key);
+        await rested(page);
+        seen.push([await step(page), (await top(page)).week, await focused(page)]);
+      }
+      expect({ name, seen }).toEqual({
+        name,
+        seen: [
+          ["4weeks", "2027-03-15", "2027-03-30"],
+          ["3weeks", "2027-03-22", "2027-03-30"],
+          ["2weeks", "2027-03-29", "2027-03-30"],
+          ["3weeks", expect.any(String), "2027-03-30"],
+          ["4weeks", expect.any(String), "2027-03-30"],
+          ["month", "2027-03-01", "2027-03-30"],
+        ],
+      });
+    });
+  }
+}, 60_000);
+
 test("the slider offers only what can be drawn, and dragging it stretches the band until it rests on a step", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const offered = await page.locator(".k2-tcal-step").evaluateAll((steps) => steps.map((step) => (step as HTMLElement).dataset.step));
@@ -743,9 +775,14 @@ test('"+n more" lists the whole day, and says inside when the rest loads or does
     expect(await list.getByRole("status").innerText()).toBe("lädt …");
     await page.evaluate(() => window.calendarPage.days[0]!.refuse());
     await list.getByRole("alert").waitFor();
-    await list.getByRole("button", { name: "Erneut" }).click();
+    // The button goes away while it loads, and the focus stays in the list: on its first entry.
+    await list.getByRole("button", { name: "Erneut" }).focus();
+    await page.keyboard.press("Enter");
+    const first = await list.locator("[data-entry]").first().getAttribute("data-entry");
+    expect([await list.getByRole("status").count(), await focused(page)]).toEqual([1, first!]);
     await page.evaluate((events) => window.calendarPage.days[1]!.answer(events), all);
     await page.waitForFunction(() => document.querySelectorAll(".k2-tcal-window [data-entry]").length === 9);
+    expect(await focused(page)).toBe(first!);
     expect(await list.locator('[role="status"], [role="alert"]').count()).toBe(0);
     // the arrows go through the list, and an entry shows its card where the list was
     await list.locator("[data-entry]").first().focus();
@@ -856,6 +893,21 @@ test("a day that is not loaded claims nothing", async () => {
     );
     expect((await words("2027-03-24"))[0]).toStartWith("Der Rest dieses Tages wurde nicht geladen.");
     expect(await page.locator(".k2-tcal-heading").innerText()).toContain("Nicht geladen");
+    // "Retry" goes away when it is pressed, in the head and in a list without an entry. The keyboard goes on all the same.
+    await page.locator(".k2-tcal-heading").getByRole("button", { name: "Erneut" }).focus();
+    await page.keyboard.press("Enter");
+    expect(await focused(page)).toBe("2027-03-10");
+    await page.evaluate(() => window.calendarPage.setLoad([{ from: "2027-01-01", to: "2027-08-01", state: "failed" }]));
+    await page.keyboard.press("Space");
+    await shownWindow(page).getByRole("button", { name: "Erneut" }).focus();
+    await page.keyboard.press("Enter");
+    expect(await shownWindow(page).evaluate((list) => list === document.activeElement)).toBe(true);
+    await page.evaluate(() => {
+      window.calendarPage.setLoad([{ from: "2027-01-01", to: "2027-08-01", state: "loaded" }]);
+      window.calendarPage.setEvents([{ id: "late", title: "Nachzügler", start: "2027-03-10T10:00" }]);
+    });
+    await page.keyboard.press("ArrowDown");
+    expect(await focused(page)).toBe("late");
   });
 }, 20_000);
 
@@ -1107,6 +1159,83 @@ test("a long and random series of input always ends on whole weeks that show and
     }
   });
 }, 60_000);
+
+test("another start of the week and other steps count in the open month, at rest, while it pages and in the middle of a zoom", async () => {
+  const events = randomEvents(31, 160);
+  for (const [change, steps] of [
+    ["week", { still: "month", pages: "month", zooms: "3weeks" }],
+    ["steps", { still: "3weeks", pages: "3weeks", zooms: "3weeks" }],
+    ["both", { still: "3weeks", pages: "3weeks", zooms: "3weeks" }],
+  ] as const) {
+    for (const when of ["still", "pages", "zooms"] as const) {
+      await pages.open(scene({ events }), WIDE, async (page) => {
+        await rested(page);
+        const [x, y] = [500, 300];
+        // In one task with the last movement, so the change comes in the middle of it, however slow the machine is.
+        await page.evaluate(
+          async ({ change, when, x, y }) => {
+            const { setWeekStart, setSteps, calendar } = window.calendarPage;
+            if (when === "pages") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+            for (let turn = 0; when === "zooms" && turn < 6; turn++) {
+              const step = { ctrlKey: true, deltaY: -8, clientX: x, clientY: y, bubbles: true, cancelable: true };
+              document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent("wheel", step));
+              await new Promise(requestAnimationFrame);
+            }
+            if (when === "zooms" && calendar!.weeks() === 6) throw new Error("nothing is stretched");
+            if (change !== "steps") setWeekStart(0);
+            if (change !== "week") setSteps(["2weeks", "3weeks"]);
+          },
+          { change, when, x, y },
+        );
+        await rested(page);
+        const [sunday, seen, found] = [change !== "steps", await top(page), await page.evaluate(counted)];
+        const which = { change, when };
+        expect({ ...which, step: await step(page), off: seen.off, weekday: new Date(seen.week!).getUTCDay(), found }).toEqual({
+          ...which,
+          step: steps[when],
+          off: 0,
+          weekday: sunday ? 0 : 1,
+          found: expected(events, Object.keys(found)),
+        });
+        expect(await page.locator(".k2-tcal-weekdays > span").nth(1).innerText()).toBe(sunday ? "So" : "Mo");
+        if (when === "pages" && change === "week") expect(seen.week).toBe("2027-03-28");
+        // and the calendar goes on from there
+        await page.locator(".k2-tcal-today").click();
+        await rested(page);
+        expect(await page.locator('[data-day="2027-03-10"]').getAttribute("aria-current")).toBe("date");
+      });
+    }
+  }
+}, 90_000);
+
+test("midnight marks the new day, also the first one of a new week, and today leads there", async () => {
+  await pages.open(scene({ step: "2weeks", manual: true }), WIDE, async (page) => {
+    const run = (ms: number) =>
+      page.evaluate(async (ms) => {
+        const { clock } = window.calendarPage;
+        // The computer sleeps in between, and then the timers go on.
+        clock!.sleep(ms);
+        for (let turn = 0; turn < 50; turn++) {
+          clock!.run(500);
+          await new Promise(requestAnimationFrame);
+        }
+      }, ms);
+    const marked = () =>
+      page.locator("[data-day][data-today]").evaluateAll((days) => days.map((day) => [(day as HTMLElement).dataset.day, day.ariaCurrent]));
+    await run(0);
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-10", "date"]], "2027-03-08"]);
+    // It is 10:24 in Berlin: 14 hours later the next day has begun, and four days later the next week.
+    await run(14 * 3_600_000);
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-11", "date"]], "2027-03-08"]);
+    await run(4 * 86_400_000);
+    // The picture stays where someone left it.
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-15", "date"]], "2027-03-08"]);
+    await page.locator(".k2-tcal-today").click();
+    await run(0);
+    // settled: `run` plays the time of the test until everything stands
+    expect((await top(page)).week).toBe("2027-03-15");
+  });
+}, 20_000);
 
 test("nothing sticks out of its days or lies on something else, at every width and step", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {

@@ -182,7 +182,8 @@ export function TimeInput(props: TimeInputProps): JSX.Element {
             // A refused text stops being red once it means an allowed time.
             if (failure() && !("failure" in resolve(next))) setFailure(undefined);
           }}
-          onKeyDown={onKeyDown}
+          // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+          on:keydown={onKeyDown}
           onBlur={(event) => {
             if (dirty()) commit();
             const handler = local.onBlur;

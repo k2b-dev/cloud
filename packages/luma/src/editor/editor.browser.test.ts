@@ -79,7 +79,7 @@ describe(`the photo editor (${browserName})`, () => {
     const values: Record<string, string> = {};
     const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
     // The strip, the row of looks, the frame of a mark and the field for text have variables of their own.
-    for (const keys of [["2"], ["3"], ["r", "Enter"], ["t", "Enter"]]) {
+    for (const keys of [["2"], ["3"], ["s", "Enter"], ["t", "Enter"]]) {
       for (const key of keys) await page.keyboard.press(key);
       await settled(page);
       const found = await page.evaluate((names) => {
