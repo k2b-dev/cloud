@@ -3,7 +3,7 @@
  * exactly what `scripts/release.ts version` writes.
  *
  *   bun scripts/check-changeset.ts                      committed changes since origin/main
- *   bun scripts/check-changeset.ts --base HEAD^1 --event pull_request --author <login>
+ *   bun scripts/check-changeset.ts --base HEAD^1 --event pull_request --author <login> --target <branch>
  *
  * Who must be named follows from the path of each changed file:
  * - tests, repository scripts, CI, and contributor documentation ship nothing and need no entry;
@@ -13,6 +13,10 @@
  *   package says in its text why nothing is released.
  * Deleting an entry never counts as one. Taking an unreleased change back deletes its entry and adds one without a
  * package that says so.
+ *
+ * Only main releases. A pull request to any other branch (`--target line/<name>`) can bring main along, also a release:
+ * its versions and their changelogs must be those of the newest commit of main that it contains. What main brings needs
+ * no entry again; what the pull request changes beyond that does. This needs the history and `origin/main`.
  *
  * Dependabot cannot write an entry, so its updates only get the finding as a note. If one changes a published
  * package, add the entry in a pull request of its own: the packed consumer check refuses the release without it.
@@ -129,6 +133,8 @@ export type ReleasePullRequest = {
 const withoutCommits = (changelog: string): string =>
   changelog.replace(/^- [0-9a-f]{7}: /gm, "- ").replace(/^(- Updated dependencies) \[[0-9a-f]{7}\]$/gm, "$1");
 
+const read = (root: string, file: string) => (existsSync(join(root, file)) ? withoutCommits(readFileSync(join(root, file), "utf8")) : "");
+
 /** A release pull request is exactly what the release script writes from the entries of its base. */
 export const releaseFindings = ({ changed, actual, expected }: ReleasePullRequest): string[] => {
   const units = releaseUnits(actual);
@@ -136,7 +142,6 @@ export const releaseFindings = ({ changed, actual, expected }: ReleasePullReques
   const stale = "The release pull request is out of date; wait until Main has refreshed it.";
   const wrongVersions = units.filter(({ name, version }) => planned.find((unit) => unit.name === name)?.version !== version);
   const written = ["bun.lock", ...units.flatMap(({ dir }) => [`${dir}/package.json`, `${dir}/CHANGELOG.md`])];
-  const read = (root: string, file: string) => (existsSync(join(root, file)) ? withoutCommits(readFileSync(join(root, file), "utf8")) : "");
   return [
     ...wrongVersions.map(({ name, version }) => {
       const right = planned.find((unit) => unit.name === name)?.version;
@@ -151,6 +156,41 @@ export const releaseFindings = ({ changed, actual, expected }: ReleasePullReques
       .filter((file) => !written.includes(file) && !isEntryFile(file))
       .map((file) => `${file} does not belong into a release. Versions change only through scripts/release.ts.`),
   ];
+};
+
+export type LinePullRequest = {
+  /** The units before the pull request. */
+  before: ReleaseUnit[];
+  /** The tree of the pull request, and the tree of the newest commit of main that it contains. */
+  actual: string;
+  main: string;
+};
+
+/** Outside main, versions change only by bringing main along. A package that is new there keeps its first version. */
+export const lineFindings = ({ before, actual, main }: LinePullRequest): string[] => {
+  const released = releaseUnits(main);
+  return releaseUnits(actual).flatMap(({ name, dir, version }) => {
+    const old = before.find((unit) => unit.name === name)?.version;
+    const onMain = released.find((unit) => unit.name === name);
+    const right = onMain?.version ?? old;
+    if (right !== undefined && version !== right)
+      return [`${name} is ${version}, but ${right} on main. Only main releases; take the version and the changelog from there.`];
+    if (!onMain || version === old || read(actual, `${dir}/CHANGELOG.md`) === read(main, `${onMain.dir}/CHANGELOG.md`)) return [];
+    return [`${dir}/CHANGELOG.md is not the one that main has for ${name} ${version}. Take it from there.`];
+  });
+};
+
+/**
+ * What Git makes of the base and main without help, and the files it leaves in conflict. Main's changes are in there, so
+ * only the rest is the pull request's own. A conflict has to be solved by hand, which is no change of its own either.
+ */
+const withMain = (from: string, main: string, root: string): { tree: string; conflicts: string[] } => {
+  const command = ["git", "merge-tree", "--write-tree", "--name-only", "--no-messages", from, main];
+  const { exitCode, stdout, stderr } = Bun.spawnSync(command, { cwd: root, timeout: 60_000 });
+  // It ends with 1 when files are in conflict.
+  if (exitCode !== 0 && exitCode !== 1) throw new Error(`${command.join(" ")} failed: ${stderr}`);
+  const [tree = "", ...conflicts] = stdout.toString().split("\n").filter(Boolean);
+  return { tree, conflicts };
 };
 
 /** Extracts what a release reads and writes: manifests, lockfile, dependency patches, entries and changelogs. */
@@ -178,26 +218,41 @@ const nextVersions = (dir: string): ReleaseUnit[] => {
 const newVersions = (before: ReleaseUnit[], after: ReleaseUnit[]): ReleaseUnit[] =>
   after.filter(({ name, version }) => before.some((unit) => unit.name === name && unit.version !== version));
 
-export const checkChangesets = async ({ root = workspaceRoot, base = "origin/main", event = "pull_request", author = "" } = {}) => {
+export const checkChangesets = async ({
+  root = workspaceRoot,
+  base = "origin/main",
+  event = "pull_request",
+  author = "",
+  /** The branch it goes to, also as refs/heads/<name>. */
+  target = "main",
+} = {}) => {
   const git = (...args: string[]) => run(["git", ...args], root);
   const from = git("merge-base", base, "HEAD");
-  const changed = git("diff", "--name-only", "--no-renames", from, "HEAD").split("\n").filter(Boolean);
-  const [before, after] = await Promise.all([treeAt(from, root), treeAt("HEAD", root)]);
+  const main = /^(?:refs\/heads\/)?main$/.test(target) ? undefined : git("merge-base", "origin/main", "HEAD");
+  const start = main ? withMain(from, main, root) : { tree: from, conflicts: [] };
+  const diff = (...options: string[]) =>
+    git("diff", "--name-only", "--no-renames", ...options, start.tree, "HEAD")
+      .split("\n")
+      .filter((file) => file && !start.conflicts.includes(file));
+  const changed = diff();
+  const [before, after, released] = await Promise.all([treeAt(from, root), treeAt("HEAD", root), main ? treeAt(main, root) : undefined]);
   try {
     const old = releaseUnits(before);
     const units = releaseUnits(after);
-    const release = newVersions(old, units);
+    const release = released ? [] : newVersions(old, units);
     if (release.length > 0) {
       if (pendingEntries(before).length > 0) writeRelease(before);
       return { release: true, findings: releaseFindings({ changed, actual: after, expected: before }), notes: [], next: release };
     }
-    const findings = strayFiles(git("ls-tree", "-r", "--name-only", "HEAD", "--", ".changeset/").split("\n"));
+    const findings = [
+      ...(released ? lineFindings({ before: old, actual: after, main: released }) : []),
+      ...strayFiles(git("ls-tree", "-r", "--name-only", "HEAD", "--", ".changeset/").split("\n")),
+    ];
     const notes: string[] = [];
     // The merge queue tests a merge that already passed this part as a pull request.
     if (event === "pull_request") {
       const entries = (commit: string, filter: string) =>
-        git("diff", "--name-only", "--no-renames", `--diff-filter=${filter}`, from, "HEAD", "--", ".changeset")
-          .split("\n")
+        diff(`--diff-filter=${filter}`)
           .filter(isEntryFile)
           .flatMap((file) => {
             try {
@@ -207,14 +262,20 @@ export const checkChangesets = async ({ root = workspaceRoot, base = "origin/mai
               return [];
             }
           });
-      const change = { changed, units, workspaces: workspacePackages(after), entries: entries("HEAD", "d"), removed: entries(from, "D") };
+      const change = {
+        changed,
+        units,
+        workspaces: workspacePackages(after),
+        entries: entries("HEAD", "d"),
+        removed: entries(start.tree, "D"),
+      };
       (isDependencyUpdate(author, changed) ? notes : findings).push(...pullRequestFindings(change));
     }
     // Changesets must be able to read what lands on main, or the next release pull request cannot be written.
     const next = findings.length > 0 ? [] : newVersions(units, nextVersions(after));
     return { release: false, findings, notes, next };
   } finally {
-    await Promise.all([before, after].map((dir) => rm(dir, { recursive: true, force: true })));
+    await Promise.all([before, after, released].map((dir) => dir && rm(dir, { recursive: true, force: true })));
   }
 };
 
@@ -222,13 +283,16 @@ if (import.meta.main) {
   const args = Bun.argv.slice(2);
   const option = (name: string) => (args.includes(name) ? args[args.indexOf(name) + 1] : undefined);
   if (args.includes("--help")) {
-    console.log("usage: bun scripts/check-changeset.ts [--base <commit>] [--event <github.event_name>] [--author <login>]");
+    console.log(
+      "usage: bun scripts/check-changeset.ts [--base <commit>] [--event <github.event_name>] [--author <login>] [--target <branch>]",
+    );
     process.exit(0);
   }
   const { release, findings, notes, next } = await checkChangesets({
     base: option("--base"),
     event: option("--event"),
     author: option("--author"),
+    target: option("--target"),
   });
   for (const finding of findings) console.error(`${finding}\n`);
   if (findings.length > 0) {

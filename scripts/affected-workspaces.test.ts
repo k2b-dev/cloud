@@ -326,6 +326,58 @@ test("the PR diff uses its merge base and excludes changes that landed only on t
   }
 });
 
+test("a queue entry with a merge commit is compared with the state right before it, not with an older one", () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-affected-queue-"));
+  const run = (cwd: string, args: string[], env: Record<string, string> = {}) => {
+    const child = Bun.spawnSync(args, { cwd, env: { ...process.env, ...env }, stderr: "pipe" });
+    if (child.exitCode !== 0) throw new Error(`${args.join(" ")} failed (exit ${child.exitCode}): ${child.stderr}`);
+    return child.stdout.toString().trim();
+  };
+  const origin = join(root, "origin");
+  const git = (...args: string[]) => run(origin, ["git", "-c", "user.name=t", "-c", "user.email=t@example.test", ...args]);
+  const commit = (file: string) => {
+    writeFileSync(join(origin, file), file);
+    git("add", ".");
+    git("commit", "-qm", file);
+  };
+  try {
+    run(root, ["git", "init", "-q", "--initial-branch=main", "origin"]);
+    commit("start");
+    git("branch", "line/next");
+    git("branch", "feature");
+    commit("main-1");
+    commit("main-2");
+    // The first entry brings main into the line, the second is a change of several commits that began before it.
+    git("checkout", "-qb", "queue-1", "line/next");
+    git("merge", "-q", "--no-ff", "-m", "first entry", "main");
+    git("checkout", "-q", "feature");
+    for (const file of ["feature-1", "feature-2", "feature-3"]) commit(file);
+    git("checkout", "-qb", "queue-2", "queue-1");
+    git("merge", "-q", "--no-ff", "-m", "second entry", "feature");
+
+    // The step's own commands, from choosing the base to the list of changed files.
+    const compare = /if \[\[ "\$EVENT" == "pull_request" \]\]; then[\s\S]*?changed=\$\(git diff .*/.exec(changesStep)?.[0];
+    if (!compare) throw new Error("the changes job no longer chooses a base and sets changed=$(git diff …)");
+    const changed = (branch: string, base: string, event: string, target: string, depth: string[]) => {
+      const clone = `${branch}-${event}`;
+      run(root, ["git", "clone", "-q", ...depth, "--branch", branch, `file://${origin}`, clone]);
+      const script = `set -euo pipefail\nall() { echo "compared with nothing"; }\n${compare}\nprintf '%s\\n' "$changed"`;
+      return run(join(root, clone), ["bash", "-c", script], { BASE: base, EVENT: event, TARGET: target }).split("\n");
+    };
+    // The checkout of the queue has two commits of each side. GitHub names the entry ahead as the base.
+    const queued = (branch: string, base: string) => changed(branch, git("rev-parse", base), "merge_group", "HEAD", ["--depth", "2"]);
+    expect(queued("queue-1", "line/next")).toEqual(["main-1", "main-2"]);
+    expect(queued("queue-2", "queue-1")).toEqual(["feature-1", "feature-2", "feature-3"]);
+    // The base that GitHub names is also the first parent, which check-changeset.ts gets as HEAD^1.
+    expect(git("rev-parse", "queue-2^1")).toBe(git("rev-parse", "queue-1"));
+    // The pull request itself is compared with where it began, whatever the line got since.
+    const feature = git("rev-parse", "feature");
+    expect(changed("queue-2", git("rev-parse", "queue-1"), "pull_request", feature, [])).toEqual(["feature-1", "feature-2", "feature-3"]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a workspace whose source loops over every workspace references all of them (#4672 review 2)", () => {
   expect(affectedWorkspaces(["apps/cloud/services/notebooks/src/index.ts"], real)).toContain("apps/cloud/services/core");
   // A glob over the packages directory (`*/src/skills.ts`) walks every app too (#4672 delta review): Assistant's menu copy
