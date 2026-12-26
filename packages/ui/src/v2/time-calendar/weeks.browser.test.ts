@@ -1107,6 +1107,83 @@ test("a long and random series of input always ends on whole weeks that show and
   });
 }, 60_000);
 
+test("another start of the week and other steps count in the open month, at rest, while it pages and in the middle of a zoom", async () => {
+  const events = randomEvents(31, 160);
+  for (const [change, steps] of [
+    ["week", { still: "month", pages: "month", zooms: "3weeks" }],
+    ["steps", { still: "3weeks", pages: "3weeks", zooms: "3weeks" }],
+    ["both", { still: "3weeks", pages: "3weeks", zooms: "3weeks" }],
+  ] as const) {
+    for (const when of ["still", "pages", "zooms"] as const) {
+      await pages.open(scene({ events }), WIDE, async (page) => {
+        await rested(page);
+        const [x, y] = [500, 300];
+        // In one task with the last movement, so the change comes in the middle of it, however slow the machine is.
+        await page.evaluate(
+          async ({ change, when, x, y }) => {
+            const { setWeekStart, setSteps, calendar } = window.calendarPage;
+            if (when === "pages") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+            for (let turn = 0; when === "zooms" && turn < 6; turn++) {
+              const step = { ctrlKey: true, deltaY: -8, clientX: x, clientY: y, bubbles: true, cancelable: true };
+              document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent("wheel", step));
+              await new Promise(requestAnimationFrame);
+            }
+            if (when === "zooms" && calendar!.weeks() === 6) throw new Error("nothing is stretched");
+            if (change !== "steps") setWeekStart(0);
+            if (change !== "week") setSteps(["2weeks", "3weeks"]);
+          },
+          { change, when, x, y },
+        );
+        await rested(page);
+        const [sunday, seen, found] = [change !== "steps", await top(page), await page.evaluate(counted)];
+        const which = { change, when };
+        expect({ ...which, step: await step(page), off: seen.off, weekday: new Date(seen.week!).getUTCDay(), found }).toEqual({
+          ...which,
+          step: steps[when],
+          off: 0,
+          weekday: sunday ? 0 : 1,
+          found: expected(events, Object.keys(found)),
+        });
+        expect(await page.locator(".k2-tcal-weekdays > span").nth(1).innerText()).toBe(sunday ? "So" : "Mo");
+        if (when === "pages" && change === "week") expect(seen.week).toBe("2027-03-28");
+        // and the calendar goes on from there
+        await page.locator(".k2-tcal-today").click();
+        await rested(page);
+        expect(await page.locator('[data-day="2027-03-10"]').getAttribute("aria-current")).toBe("date");
+      });
+    }
+  }
+}, 90_000);
+
+test("midnight marks the new day, also the first one of a new week, and today leads there", async () => {
+  await pages.open(scene({ step: "2weeks", manual: true }), WIDE, async (page) => {
+    const run = (ms: number) =>
+      page.evaluate(async (ms) => {
+        const { clock } = window.calendarPage;
+        // The computer sleeps in between, and then the timers go on.
+        clock!.sleep(ms);
+        for (let turn = 0; turn < 50; turn++) {
+          clock!.run(500);
+          await new Promise(requestAnimationFrame);
+        }
+      }, ms);
+    const marked = () =>
+      page.locator("[data-day][data-today]").evaluateAll((days) => days.map((day) => [(day as HTMLElement).dataset.day, day.ariaCurrent]));
+    await run(0);
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-10", "date"]], "2027-03-08"]);
+    // It is 10:24 in Berlin: 14 hours later the next day has begun, and four days later the next week.
+    await run(14 * 3_600_000);
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-11", "date"]], "2027-03-08"]);
+    await run(4 * 86_400_000);
+    // The picture stays where someone left it.
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-15", "date"]], "2027-03-08"]);
+    await page.locator(".k2-tcal-today").click();
+    await run(0);
+    // settled: `run` plays the time of the test until everything stands
+    expect((await top(page)).week).toBe("2027-03-15");
+  });
+}, 20_000);
+
 test("nothing sticks out of its days or lies on something else, at every width and step", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
     for (const [width, name] of [
