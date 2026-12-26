@@ -445,6 +445,27 @@ test("Ctrl and the wheel go one step a notch, and one pinch changes the view onc
   });
 }, 30_000);
 
+test("a wheel that is turned calmly with Ctrl is one step back in the history", async () => {
+  await pages.open({ step: "month", manual: true }, wide, async (page) => {
+    const told = await page.evaluate(() => {
+      const { clock, places } = window.calendarPage;
+      const area = document.querySelector(".k2-tcal-area")!;
+      const zoom = (notches: number, deltaY: number) => {
+        for (let notch = 0; notch < notches; notch++) {
+          area.dispatchEvent(new WheelEvent("wheel", { deltaY, ctrlKey: true, clientX: 560, clientY: 400, cancelable: true }));
+          clock!.run(250);
+        }
+        clock!.run(1000);
+      };
+      clock!.run(1000);
+      zoom(3, -120);
+      zoom(2, 120);
+      return places.map(([place, history]) => `${history} ${place.step}`);
+    });
+    expect(told).toEqual(["push 2weeks", "push 4weeks"]);
+  });
+}, 20_000);
+
 test("the head says that days are missing only after a moment, and a failure offers to try again", async () => {
   const load = [{ from: "2027-03-15", to: "2027-03-22", state: "loading" as const }];
   await pages.open({ step: "week", load }, wide, async (page) => {
