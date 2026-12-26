@@ -86,7 +86,7 @@ test("the button and every step lead back, and pressing a day opens it", async (
     await button.click();
     await page.locator('[data-open-day="2027-03-19"]').click();
     expect(await step(page)).not.toBe("list");
-    expect(await page.locator('.k2-tcal-area [data-day="2027-03-19"]').first().isVisible()).toBe(true);
+    await page.locator('.k2-tcal-area [data-day="2027-03-19"]').first().waitFor();
     expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.day)).toBe("2027-03-19");
   });
 }, 20_000);
