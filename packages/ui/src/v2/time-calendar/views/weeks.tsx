@@ -122,19 +122,6 @@ const Weeks = (props: ViewProps) => {
     let left = false;
     let nextFrame: (() => void) | undefined;
     let band: Band | undefined;
-    /** The week that has the focus leaves the band, and the calendar would hear no key any more. */
-    let focusLost = false;
-    createEffect(
-      on(
-        weeks,
-        () => {
-          if (!focusLost) return;
-          focusLost = false;
-          scroller.querySelector<HTMLElement>('[data-day][tabindex="0"]')?.focus({ preventScroll: true });
-        },
-        { defer: true },
-      ),
-    );
 
     const formNow = (): WeekForm =>
       showsCards(view.rowHeight, calendar.bandRoom())
@@ -206,7 +193,6 @@ const Weeks = (props: ViewProps) => {
         }
         for (const start of standing.keys()) {
           if (start >= from - 7 * KEEP && start <= from + 7 * (view.weeks + KEEP)) continue;
-          if (scroller.querySelector(`[data-week="${keyOfDay(start)}"]`)?.contains(document.activeElement)) focusLost = true;
           standing.delete(start);
           changed = true;
         }

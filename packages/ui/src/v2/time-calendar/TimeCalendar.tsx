@@ -4,6 +4,7 @@ import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { keepFocus } from "./focus";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
 import { watchKeys } from "./keys";
@@ -120,8 +121,10 @@ export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonl
     calendar.cover = (window) => listen(window, ({ target }) => ({ scrolls: scrollsWithin(window, target) }));
     const clicks = watchClicks(root, calendar, save);
     const unwatchKeys = watchKeys(root, calendar, clicks);
+    const releaseFocus = keepFocus(root, clicks);
     onCleanup(() => {
       unwatchKeys();
+      releaseFocus();
       clicks.dispose();
       watch.disconnect();
       touch.removeEventListener("change", measure);
