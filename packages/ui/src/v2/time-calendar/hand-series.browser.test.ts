@@ -134,6 +134,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await page.keyboard.up("Alt");
       },
       "pull an end": async () => {
+        // settled: a hand takes what lies below it at this moment, also while the picture still moves
         const grips = await page.locator(".k2-tcal-area [data-grip]").evaluateAll((all) =>
           all.flatMap((grip) => {
             const { left, top, width, height } = grip.getBoundingClientRect();
