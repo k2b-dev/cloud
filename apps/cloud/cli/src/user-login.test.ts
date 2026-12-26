@@ -584,8 +584,10 @@ describe("cld login --ttl", () => {
   }
 
   test("an unreachable Cloud names a network error in the person's language", async () => {
-    const { server, origin } = startServer();
-    server.stop(true);
+    // It drops every connection and holds its number, so no other program can answer there.
+    const gone = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (socket) => void socket.end(), data: () => {} } });
+    cleanups.defer(() => gone.stop(true));
+    const origin = `http://127.0.0.1:${gone.port}`;
     const config = await configPath();
     const result = await runCli(config, ["--locale", "de", ...userArgs(origin)]);
     expect(result.exitCode).toBe(1);

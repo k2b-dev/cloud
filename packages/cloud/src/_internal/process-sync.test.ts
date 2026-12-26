@@ -21,14 +21,17 @@ const isolate = async () => {
 };
 
 /**
- * A loopback port that refuses connections until `open()`, then forwards each
- * connection to the test NATS server: NATS that becomes reachable only after
- * the process started, as after a restart of the whole stack.
+ * A loopback port that resets every connection until `open()`, then forwards
+ * each one to the test NATS server: NATS that becomes reachable only after the
+ * process started, as after a restart of the whole stack. It listens all along,
+ * so no other program can take the number in between.
  */
 const delayedNats = async () => {
   const upstream = new URL(natsServers()[0]!);
   const sockets = new Set<Socket>();
+  let open = false;
   const server = createServer((client) => {
+    if (!open) return void client.resetAndDestroy();
     const broker = tcpConnect(Number(upstream.port || 4222), upstream.hostname);
     for (const socket of [client, broker]) {
       sockets.add(socket);
@@ -40,19 +43,17 @@ const delayedNats = async () => {
     }
     client.pipe(broker).pipe(client);
   });
-  // Reserve a free port, then leave it closed until open().
-  const port = await new Promise<number>((resolve) => {
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address();
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0));
-    });
-  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : 0;
   return {
     url: `nats://127.0.0.1:${port}`,
-    open: () => server.listen(port, "127.0.0.1"),
+    open: () => {
+      open = true;
+    },
     close: async () => {
       for (const socket of sockets) socket.destroy();
-      if (server.listening) await new Promise((resolve) => server.close(resolve));
+      await new Promise((resolve) => server.close(resolve));
     },
   };
 };
