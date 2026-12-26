@@ -21,8 +21,6 @@ export type Draft = {
 export const canCreate = (calendar: Calendar): boolean => calendar.props.onCreate !== undefined;
 const kindsOf = (calendar: Calendar): readonly NewKind[] => calendar.props.createKinds ?? ["event"];
 
-let made = 0;
-
 /**
  * What is about to be created. It belongs to the calendar and not to a view, so that rolling, new data, another width or
  * another view leave the window and everything typed into it where they are.
@@ -121,7 +119,7 @@ export const createCreating = (
       options.marks.clear();
       const outcome = await options
         .saving()
-        .create({ ...sent, ...(task && { end: undefined }), id: `new ${++made}` }, () => onCreate(sent));
+        .create({ ...sent, ...(task && { end: undefined }), id: calendar.makeId("new") }, () => onCreate(sent));
       const mine = untrack(draft) === now;
       if (typeof outcome === "object" && !mine) {
         const { failed: reason } = outcome;

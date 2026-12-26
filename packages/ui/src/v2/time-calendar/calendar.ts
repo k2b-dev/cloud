@@ -171,6 +171,13 @@ export type Calendar = CalendarWindows & {
   readonly carried: (id: string) => "move" | "size" | undefined;
   /** Whether this is the entry that the page has open (`open`). */
   readonly isOpen: (id: string) => boolean;
+  /** An id for an entry that the application has not given yet, such as a copy that is still being saved. */
+  makeId: (name: string) => string;
+  /**
+   * The calendar made this id up. The application does not know it, so such an entry only shows: nobody can move, check
+   * or open it until the application's own one is there.
+   */
+  isMade: (id: string) => boolean;
 
   /** Whether there is a picture of this kind. */
   readonly draws: (view: ViewName) => boolean;
@@ -413,6 +420,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     touch();
   };
 
+  const made = new Set<string>();
   const calendar: Calendar = {
     props,
     clock,
@@ -582,6 +590,12 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     setCarried,
     carried: (id) => (isCarried(id) ? carried()?.as : undefined),
     isOpen: createSelector(() => props.open),
+    makeId: (name) => {
+      const id = `${name} ${made.size + 1}`;
+      made.add(id);
+      return id;
+    },
+    isMade: (id) => made.has(id),
     ...createWindows(),
     draws,
     handle,

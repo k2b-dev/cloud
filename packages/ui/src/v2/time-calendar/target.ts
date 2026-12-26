@@ -10,7 +10,7 @@ export type Aim = { readonly day: Day; readonly minute?: number };
 
 /**
  * What the pointer holds. `by` says what it counts in: whole days, or the minutes of the hours. `offset` is how far
- * behind the beginning an entry was taken, so that it does not jump below the pointer.
+ * behind the beginning an entry was taken, or behind the edge that is pulled, so that it does not jump below the pointer.
  */
 export type Hold =
   | HeldEntry
@@ -20,16 +20,21 @@ export type Hold =
   | { readonly kind: "incoming"; readonly minutes: number; readonly task: boolean };
 type HeldEntry =
   | { readonly kind: "move"; readonly by: "days" | "minutes"; readonly entry: Entry; readonly offset: number }
-  | { readonly kind: "start" | "end"; readonly by: "days" | "minutes"; readonly entry: Entry };
+  | { readonly kind: "start" | "end"; readonly by: "days" | "minutes"; readonly entry: Entry; readonly offset: number };
 
 const nearestStep = (minute: number) => Math.round(minute / STEP_MINUTES) * STEP_MINUTES;
+/** So close to a time that it means this one, also where it lies beside the quarters of an hour. */
+const isAt = (minute: number, own: WallMinute) => Math.abs(minute - own) < STEP_MINUTES / 2;
 const stepBefore = (minute: number) => Math.floor(minute / STEP_MINUTES) * STEP_MINUTES;
 /** The day in which something ends. Midnight belongs to the day before. */
 const lastDayOf = ({ from, to }: Pick<Entry, "from" | "to">): Day => Math.max(dayOfMinute(from), dayOfMinute(to - 1));
 
-/** How far from the beginning of an entry the pointer took it. */
-export const offsetIn = (entry: Entry, by: "days" | "minutes", { day, minute = 0 }: Aim): number =>
-  by === "days" ? clamp(day, entry.first, entry.last) - entry.first : day * DAY_MINUTES + minute - entry.from;
+/** How far from the beginning of an entry the pointer took it, and in the hours how far from the edge that it pulls. */
+export const offsetIn = (entry: Entry, kind: HeldEntry["kind"], by: "days" | "minutes", { day, minute = 0 }: Aim): number => {
+  if (kind === "move") return by === "days" ? clamp(day, entry.first, entry.last) - entry.first : day * DAY_MINUTES + minute - entry.from;
+  if (by === "days") return 0;
+  return minute - (kind === "start" ? entry.from - entry.first * DAY_MINUTES : entry.to - lastDayOf(entry) * DAY_MINUTES);
+};
 
 const onDays = (hold: HeldEntry, day: Day, zone: Zone): Times => {
   const { entry } = hold;
@@ -53,27 +58,37 @@ const drawn = (start: WallMinute, minute: number, zone: Zone): Times => {
   return { from, to: Math.max(zone.existing(to), from + STEP_MINUTES), allDay: false };
 };
 
+/** In quarters of an hour. The time that an entry has now stays reachable, so that one put back never changes. */
 const onMinutes = (hold: HeldEntry, day: Day, minute: number, zone: Zone): Times => {
   const midnight = day * DAY_MINUTES;
   const { entry } = hold;
   const { from, to } = entry;
   if (hold.kind === "move") {
-    let next = nearestStep(midnight + minute - hold.offset);
+    const at = midnight + minute - hold.offset;
+    const inOneDay = lastDayOf(entry) === entry.first;
+    // On another day it is the same time of the clock.
+    const own = from + Math.round((at - from) / DAY_MINUTES) * DAY_MINUTES;
+    if (isAt(at, own) && (!inOneDay || dayOfMinute(own) === day)) return movedBy(entry, own - from, zone);
+    let next = nearestStep(at);
     const length = to - from;
     // What fits into a day does not slip over midnight.
-    if (lastDayOf(entry) === entry.first) next = clamp(next, midnight, midnight + DAY_MINUTES - Math.max(length, STEP_MINUTES));
+    if (inOneDay) next = clamp(next, midnight, midnight + DAY_MINUTES - Math.max(length, STEP_MINUTES));
     return movedBy(entry, next - from, zone);
   }
   if (hold.kind === "start") {
     const begin = entry.first * DAY_MINUTES;
+    const at = begin + minute - hold.offset;
+    if (isAt(at, from)) return { from, to, allDay: false };
     return {
-      from: Math.min(zone.existing(clamp(nearestStep(begin + minute), begin, to - STEP_MINUTES)), to - STEP_MINUTES),
+      from: Math.min(zone.existing(clamp(nearestStep(at), begin, to - STEP_MINUTES)), to - STEP_MINUTES),
       to,
       allDay: false,
     };
   }
   const begin = lastDayOf(entry) * DAY_MINUTES;
-  const next = zone.existing(clamp(nearestStep(begin + minute), from + STEP_MINUTES, begin + DAY_MINUTES));
+  const at = begin + minute - hold.offset;
+  if (isAt(at, to)) return { from, to, allDay: false };
+  const next = zone.existing(clamp(nearestStep(at), from + STEP_MINUTES, begin + DAY_MINUTES));
   return { from, to: Math.max(next, from + STEP_MINUTES), allDay: false };
 };
 

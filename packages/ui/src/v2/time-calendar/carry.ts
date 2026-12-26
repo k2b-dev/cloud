@@ -335,8 +335,8 @@ export const createCarry = (options: CarryOptions) => {
     return (start, { finger }) => {
       flying();
       const entry = options.entryOf(id) ?? first;
-      const hold: Hold =
-        grip === "start" || grip === "end" ? { kind: grip, by, entry } : { kind: "move", by, entry, offset: offsetIn(entry, by, aim) };
+      const kind = grip === "start" || grip === "end" ? grip : "move";
+      const hold: Hold = { kind, by, entry, offset: offsetIn(entry, kind, by, aim) };
       return carry(
         {
           hold,

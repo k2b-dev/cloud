@@ -136,6 +136,72 @@ test("Alt leaves the entry where it is and puts a copy down", async () => {
   });
 }, 20_000);
 
+test("what is still being saved only shows, and the application never hears of an id it did not give", async () => {
+  /** Tries everything that would tell the application something about an entry, and says what it heard. */
+  const tried = async (page: Page, id: string) => {
+    const before = (await changes(page)).length;
+    await drag(page, await inside(page, id), await inDay(page, "2027-03-26"));
+    await page.keyboard.press("Escape");
+    const link = page.locator(`.k2-tcal-area [data-entry="${id}"]`).first();
+    await link.focus();
+    for (const key of ["Alt+ArrowRight", "Alt+Shift+ArrowRight", "Control+z", "Space"]) await page.keyboard.press(key);
+    await nextFrames(page);
+    await page.keyboard.press("Escape");
+    const { x, y } = await inside(page, id);
+    await page.mouse.click(x, y, { button: "right" });
+    await nextFrames(page);
+    const menu = await page.getByRole("menu").count();
+    await page.keyboard.press("Escape");
+    await page.mouse.click(x, y, { button: "middle" });
+    await page.mouse.click(x, y);
+    await nextFrames(page);
+    return {
+      changes: (await changes(page)).length - before,
+      menu,
+      window: await page.locator(".k2-tcal-window").allInnerTexts(),
+      open: await page.locator(".k2-tcal-window a, .k2-tcal-window button").count(),
+      signs: await link.evaluate((element) => [
+        element.hasAttribute("data-movable"),
+        element.hasAttribute("href"),
+        element.querySelector("[data-grip]") !== null,
+        element.getAttribute("aria-label")!.endsWith("wird noch gespeichert"),
+      ]),
+      told: await page.evaluate(() => [window.calendarPage.opened, window.calendarPage.heard]),
+    };
+  };
+  const nothing = { changes: 0, menu: 0, open: 0, signs: [false, false, false, true], told: [[], []] };
+  for (const card of [true, false]) {
+    await pages.open(scene({ edits: "wait", opens: true, menus: true, card }), WIDE, async (page) => {
+      await pull(page, await inside(page, "tour"), await inDay(page, "2027-03-24"));
+      await page.keyboard.down("Alt");
+      await page.mouse.up();
+      await page.keyboard.up("Alt");
+      await nextFrames(page);
+      const copy = await tried(page, "tour copy 1");
+      expect(copy).toMatchObject(nothing);
+      expect(copy.window).toEqual(card ? [expect.stringContaining("wird noch gespeichert")] : []);
+      expect(await dayOf(page, "tour copy 1")).toBe("2027-03-24");
+      await page.keyboard.press("Escape");
+      // once the application has its own one, that can be moved
+      await answer(page, 0);
+      await nextFrames(page);
+      expect(await page.locator('[data-entry="tour copy 1"], .k2-tcal-window').count()).toBe(0);
+      await drag(page, await inside(page, "added 1"), await inDay(page, "2027-03-19"));
+      expect((await changes(page)).at(-1)).toBe("move added 1 2027-03-19T08:30 2027-03-19T09:15");
+      expect(await dayOf(page, "added 1")).toBe("2027-03-19");
+
+      const free = await inDay(page, "2027-03-02");
+      await page.mouse.dblclick(free.x, free.y);
+      await page.keyboard.type("Neu");
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+      await nextFrames(page);
+      expect(await tried(page, "new 2")).toMatchObject(nothing);
+      expect(await dayOf(page, "new 2")).toBe("2027-03-02");
+    });
+  }
+}, 40_000);
+
 test("something from outside lands on a time, and nowhere beside the calendar", async () => {
   await pages.open(week(), WIDE, async (page) => {
     await page.evaluate(() => {

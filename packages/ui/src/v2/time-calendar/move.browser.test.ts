@@ -195,8 +195,9 @@ test("the ends of a bar and of a block can be pulled, never past the shortest le
   });
   await pages.open(week(), WIDE, async (page) => {
     const block = (await pieces(page, "costs"))[0]!;
-    const to = await atTime(page, "2027-03-10", 12.6);
-    await pull(page, { x: block.left + 40, y: block.bottom - 3 }, { x: to.x, y: to.y });
+    // The end goes as far as the pointer does, from wherever its handle was taken.
+    const [end, to] = [await atTime(page, "2027-03-10", 11), await atTime(page, "2027-03-10", 12.6)];
+    await pull(page, { x: block.left + 40, y: block.bottom - 3 }, { x: to.x, y: block.bottom - 3 + to.y - end.y });
     expect(await page.locator(".k2-tcal-entry[data-drawn]").innerText()).toContain("09:30–12:30");
     await page.mouse.up();
     expect(await changes(page)).toEqual(["resize costs 2027-03-10T08:30 2027-03-10T11:30"]);
@@ -204,6 +205,47 @@ test("the ends of a bar and of a block can be pulled, never past the shortest le
     await drag(page, { x: now.left + 40, y: now.top + 2 }, await atTime(page, "2027-03-12", 18));
     expect((await changes(page)).at(-1)).toBe("resize costs 2027-03-10T11:15 2027-03-10T11:30");
     expect(await leftovers(page)).toEqual([]);
+  });
+}, 30_000);
+
+test("an event beside the quarters of an hour keeps its times when it is put back or only trembles", async () => {
+  const events = [
+    { id: "call", title: "Rückruf", start: "2027-03-10T09:10", end: "2027-03-10T10:50" },
+    { id: "task", title: "Ablage", kind: "task" as const, start: "2027-03-11T09:20" },
+    { id: "night", title: "Nachtdienst", start: "2027-03-12T08:40", end: "2027-03-13T02:20" },
+  ];
+  await pages.open(week({ events }), WIDE, async (page) => {
+    const tremble = async (from: { x: number; y: number }) => {
+      for (const [dx, dy] of [
+        [5, 0],
+        [0, 5],
+        [0, -5],
+        [6, 0],
+      ] as const) {
+        await pull(page, from, { x: from.x + dx, y: from.y + dy });
+        // the last one goes away and exactly back
+        if (dx === 6) await page.mouse.move(from.x, from.y);
+        await page.mouse.up();
+        await nextFrames(page);
+      }
+    };
+    for (const id of ["call", "task", "night"]) {
+      const box = (await pieces(page, id))[0]!;
+      await tremble({ x: box.left + 30, y: box.top + Math.min(box.height / 2, 30) });
+    }
+    const call = (await pieces(page, "call"))[0]!;
+    await tremble({ x: call.left + 40, y: call.top + 3 });
+    await tremble({ x: call.left + 40, y: call.bottom - 3 });
+    expect([await changes(page), await toast(page).count(), await leftovers(page)]).toEqual([[], 0, []]);
+    // sideways it keeps its time, and up or down it goes to the quarters
+    const from = { x: call.left + 30, y: call.top + 30 };
+    const there = await atTime(page, "2027-03-09", 9, 30);
+    await drag(page, from, { x: there.x, y: from.y + 2 });
+    expect(await changes(page)).toEqual(["move call 2027-03-09T08:10 2027-03-09T09:50"]);
+    const now = (await pieces(page, "call"))[0]!;
+    const hour = (await atTime(page, "2027-03-09", 10)).y - (await atTime(page, "2027-03-09", 9)).y;
+    await drag(page, { x: now.left + 30, y: now.top + 30 }, { x: now.left + 30, y: now.top + 30 + (hour * 35) / 60 });
+    expect((await changes(page)).at(-1)).toBe("move call 2027-03-09T08:45 2027-03-09T10:25");
   });
 }, 30_000);
 

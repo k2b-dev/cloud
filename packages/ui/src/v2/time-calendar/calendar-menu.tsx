@@ -80,7 +80,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     if (link) {
       const id = link.dataset.entry!;
       const entry = clicks.entryOf(id);
-      const entries = entry && !entry.event.busy ? calendar.props.eventMenu?.(entry.event) : undefined;
+      const entries = entry && !entry.event.busy && !calendar.isMade(id) ? calendar.props.eventMenu?.(entry.event) : undefined;
       if (!entries?.length) return undefined;
       origin = () => (link.isConnected ? link : (clicks.find(id) ?? clicks.anyDay()));
       mark(link);

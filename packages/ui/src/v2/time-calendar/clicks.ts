@@ -49,7 +49,7 @@ export const watchClicks = (
     const entry = entryOf(id);
     if (!entry) return true;
     if (calendar.props.card === false) {
-      if (entry.event.busy) return true;
+      if (entry.event.busy || calendar.isMade(id)) return true;
       calendar.closeWindow();
       if (!calendar.props.onOpen) return entry.event.href === undefined;
       calendar.props.onOpen(entry.event);

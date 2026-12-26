@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { DAY_MINUTES, dayOfKey, dayOfMinute, keyOfDay } from "./days";
 import { type Entry, readEntry } from "./entries";
-import { type Aim, type Hold, halfHour, nudged, offsetIn, oneHour, type Times, targetOf } from "./target";
+import { type Aim, type Hold, halfHour, nudged, offsetIn, oneHour, sameTimes, type Times, targetOf } from "./target";
 import type { TimeCalendarEvent } from "./types";
 import { createZone } from "./zone";
 
@@ -14,8 +14,9 @@ const clock = (minute: number) => {
 };
 const said = ({ from, to, allDay }: Times) => `${clock(from)} – ${clock(to)}${allDay ? " all day" : ""}`;
 const move = (entry: Entry, by: "days" | "minutes", from: Aim, to: Aim) =>
-  said(targetOf({ kind: "move", by, entry, offset: offsetIn(entry, by, from) }, to, zone));
-const pull = (kind: "start" | "end", by: "days" | "minutes", entry: Entry, to: Aim) => said(targetOf({ kind, by, entry }, to, zone));
+  said(targetOf({ kind: "move", by, entry, offset: offsetIn(entry, "move", by, from) }, to, zone));
+const pull = (kind: "start" | "end", by: "days" | "minutes", entry: Entry, to: Aim, from?: Aim) =>
+  said(targetOf({ kind, by, entry, offset: from ? offsetIn(entry, kind, by, from) : 0 }, to, zone));
 
 describe("moving by days", () => {
   test("holds an entry at the day where it was taken", () => {
@@ -50,6 +51,60 @@ describe("moving by minutes", () => {
   test("a task keeps no length and never lands on the next midnight", () => {
     const task = entryOf({ kind: "task", start: "2027-03-10T09:30" });
     expect(move(task, "minutes", at("2027-03-10", 570), at("2027-03-10", 1440))).toBe("2027-03-10 23:45 – 2027-03-10 23:45");
+  });
+});
+
+describe("an entry beside the quarters of an hour", () => {
+  const call = entryOf({ start: "2027-03-10T09:10", end: "2027-03-10T10:50" });
+  const taken = at("2027-03-10", 600);
+  test("stays where it is when it is put back, and keeps its time on another day", () => {
+    for (const minute of [593, 600, 607])
+      expect(move(call, "minutes", taken, at("2027-03-10", minute))).toBe("2027-03-10 09:10 – 2027-03-10 10:50");
+    expect(move(call, "minutes", taken, at("2027-03-12", 600))).toBe("2027-03-12 09:10 – 2027-03-12 10:50");
+  });
+  test("stays at every time of the day, over midnight and when the clocks change", () => {
+    const changed: string[] = [];
+    for (const day of ["2027-03-10", "2027-03-28", "2027-10-31"]) {
+      for (let start = 0; start < DAY_MINUTES; start += 7) {
+        for (const length of [0, 5, 100, 400]) {
+          const two = (value: number) => String(value).padStart(2, "0");
+          const time = (minute: number) =>
+            `${keyOfDay(dayOfKey(day) + dayOfMinute(minute))}T${two(Math.floor((minute % DAY_MINUTES) / 60))}:${two(minute % 60)}`;
+          const entry = entryOf(length ? { start: time(start), end: time(start + length) } : { start: time(start), kind: "task" });
+          for (const kind of length ? (["move", "start", "end"] as const) : (["move"] as const)) {
+            const [from, to] = [600, 600 + (start % 15) - 7];
+            const hold = { kind, by: "minutes" as const, entry, offset: offsetIn(entry, kind, "minutes", at(day, from)) };
+            const now = targetOf(hold, at(day, to), zone);
+            if (!sameTimes(entry, now)) changed.push(`${kind} ${said(entry)} by ${to - from}: ${said(now)}`);
+          }
+        }
+      }
+    }
+    expect(changed).toEqual([]);
+  });
+  test("goes to the quarters from there", () => {
+    expect(move(call, "minutes", taken, at("2027-03-10", 608))).toBe("2027-03-10 09:15 – 2027-03-10 10:55");
+    expect(move(call, "minutes", taken, at("2027-03-10", 592))).toBe("2027-03-10 09:00 – 2027-03-10 10:40");
+  });
+  test("keeps an end that is put back, wherever the handle was taken", () => {
+    for (const grip of [643, 650, 656]) {
+      expect(pull("end", "minutes", call, at("2027-03-10", grip), at("2027-03-10", grip))).toBe("2027-03-10 09:10 – 2027-03-10 10:50");
+      expect(pull("end", "minutes", call, at("2027-03-10", grip - 10), at("2027-03-10", grip))).toBe("2027-03-10 09:10 – 2027-03-10 10:45");
+    }
+    expect(pull("start", "minutes", call, at("2027-03-10", 555), at("2027-03-10", 553))).toBe("2027-03-10 09:10 – 2027-03-10 10:50");
+    expect(pull("start", "minutes", call, at("2027-03-10", 543), at("2027-03-10", 553))).toBe("2027-03-10 09:00 – 2027-03-10 10:50");
+  });
+  test("shorter than a quarter, or close to midnight, it stays as well", () => {
+    const short = entryOf({ start: "2027-03-10T23:50", end: "2027-03-10T23:58" });
+    const late = at("2027-03-10", 1432);
+    expect(move(short, "minutes", late, late)).toBe("2027-03-10 23:50 – 2027-03-10 23:58");
+    expect(pull("end", "minutes", short, late, late)).toBe("2027-03-10 23:50 – 2027-03-10 23:58");
+    expect(pull("start", "minutes", short, late, late)).toBe("2027-03-10 23:50 – 2027-03-10 23:58");
+    const early = entryOf({ start: "2027-03-10T00:05", end: "2027-03-10T00:35" });
+    expect(move(early, "minutes", at("2027-03-10", 5), at("2027-03-10", 1440))).toBe("2027-03-10 23:30 – 2027-03-11 00:00");
+    const night = entryOf({ start: "2027-03-10T22:10", end: "2027-03-11T02:20" });
+    expect(move(night, "minutes", at("2027-03-11", 60), at("2027-03-11", 62))).toBe("2027-03-10 22:10 – 2027-03-11 02:20");
+    expect(pull("end", "minutes", night, at("2027-03-11", 136), at("2027-03-11", 138))).toBe("2027-03-10 22:10 – 2027-03-11 02:20");
   });
 });
 

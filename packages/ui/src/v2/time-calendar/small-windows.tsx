@@ -139,7 +139,8 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
   const entry = createMemo((last: Entry) => calendar.index().get(props.shown.entry.id) ?? last, props.shown.entry);
   const event = () => entry().event;
   const title = () => entry().title || calendar.words().messages.untitled;
-  const opens = () => !event().busy && (calendar.props.onOpen !== undefined || event().href !== undefined);
+  const saving = () => calendar.isMade(entry().id);
+  const opens = () => !event().busy && !saving() && (calendar.props.onOpen !== undefined || event().href !== undefined);
   return (
     <Surface shown={props.shown} label={title()} focus={() => button?.querySelector<HTMLElement>("a, button") ?? undefined}>
       <h4>
@@ -148,6 +149,9 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
       </h4>
       <p>{calendar.words().when(entry())}</p>
       <Show when={event().busy ? entryMessages(calendar.words().locale).onlyBusy : event().lines?.[0]}>{(line) => <p>{line()}</p>}</Show>
+      <Show when={saving()}>
+        <p role="status">{entryMessages(calendar.words().locale).saving}</p>
+      </Show>
       <Show when={opens()}>
         <div ref={button} class="k2-tcal-window-foot">
           <Button

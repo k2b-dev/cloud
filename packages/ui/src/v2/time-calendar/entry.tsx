@@ -9,13 +9,13 @@ import { eventTone, toneOf, toneStyle } from "./tones";
 /** Whether an entry has a ring that checks it off, and whether this reader may press it. */
 export const hasRing = ({ event, task }: Entry): boolean => (task || event.done !== undefined) && !event.busy;
 export const canCheck = (calendar: Calendar, entry: Entry): boolean =>
-  hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false;
+  hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false && !calendar.isMade(entry.id);
 
 /** Whether this reader may move an entry or change its length. A task has none. */
-export const canMove = ({ props }: Calendar, { event }: Entry): boolean =>
-  props.onMove !== undefined && !event.busy && event.can?.move !== false;
-export const canResize = ({ props }: Calendar, { event, task }: Entry): boolean =>
-  props.onResize !== undefined && !task && !event.busy && event.can?.resize !== false;
+export const canMove = ({ props, isMade }: Calendar, { id, event }: Entry): boolean =>
+  props.onMove !== undefined && !event.busy && event.can?.move !== false && !isMade(id);
+export const canResize = ({ props, isMade }: Calendar, { id, event, task }: Entry): boolean =>
+  props.onResize !== undefined && !task && !event.busy && event.can?.resize !== false && !isMade(id);
 
 /** A task whose time has come. One for a whole day has until that day is over. */
 export const isOverdue = (calendar: Calendar, entry: Entry): boolean =>
@@ -32,6 +32,7 @@ export const entryName = (calendar: Calendar, entry: Entry): string => {
     isOverdue(calendar, entry) && words.overdue,
     repeats && words.repeats,
     !busy && flag?.label,
+    calendar.isMade(entry.id) && words.saving,
   ]
     .filter(Boolean)
     .join(", ");
@@ -152,6 +153,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-open={calendar.isOpen(props.entry.id) ? "" : undefined}
         data-carried={calendar.carried(props.entry.id)}
         data-movable={movable() ? "" : undefined}
+        data-saving={calendar.isMade(props.entry.id) ? "" : undefined}
         href={href()}
         role={href() === undefined ? "button" : undefined}
         aria-label={name()}

@@ -18,8 +18,6 @@ export const eventAt = (event: TimeCalendarEvent, times: TimeCalendarTimes, size
   ...((sized || event.end !== undefined) && { end: times.end }),
 });
 
-let copies = 0;
-
 /**
  * Sends a change to the application: it shows at once, a message offers to take it back, and a refused one glides to
  * where it was. Changes of one entry reach the application one after the other, those of others do not wait for them.
@@ -97,7 +95,7 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       };
       const times = timesAt(to);
       const shown = eventAt(event, times, kind === "size");
-      const next = kind === "copy" ? { ...shown, id: `${event.id} copy ${++copies}`, href: undefined } : shown;
+      const next = kind === "copy" ? { ...shown, id: calendar.makeId(`${event.id} copy`), href: undefined } : shown;
       const text = said(kind, next);
       dismiss();
       const sent = send(next, () => ask(event, times));

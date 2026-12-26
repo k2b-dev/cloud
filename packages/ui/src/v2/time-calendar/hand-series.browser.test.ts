@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../test/browser";
-import { type At, atRest, changes, leftovers, newWindow, nextFrames, pinchAt } from "../../../test/time-calendar-hand";
+import { type At, atRest, changes, leftovers, newWindow, nextFrames, pinchAt, soon } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { keyOfDay } from "./days";
@@ -31,6 +31,7 @@ const randomEvents = (next: (below: number) => number, count: number): TimeCalen
     if (at % 3 === 0) return { ...rest, start: keyOfDay(on), end: keyOfDay(on + 1 + next(5)) };
     const hour = 6 + next(12);
     const two = (value: number) => String(value).padStart(2, "0");
+    if (at % 7 === 1) return { ...rest, kind: "task", start: `${keyOfDay(on)}T${two(hour)}:${two(10 * next(6))}` };
     return { ...rest, start: `${keyOfDay(on)}T${two(hour)}:${two(15 * next(4))}`, end: `${keyOfDay(on)}T${two(hour + 1 + next(3))}:45` };
   });
 
@@ -49,8 +50,38 @@ const held = (page: Page): Promise<Record<string, string>> =>
 const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rounds: number) => {
   const next = lehmer(seed);
   const events = randomEvents(next, 70);
-  const scene: CalendarScene = { views: "real", step, date: "2027-03-10", events, edits: "apply", opens: true };
+  const scene: CalendarScene = { views: "real", step, date: "2027-03-10", events, edits: "apply", opens: true, checks: true, menus: true };
   await pages.open(scene, WIDE, async (page) => {
+    // What lay below the pointer when it was pressed last, because the picture may still move when a click comes.
+    await page.evaluate(() => {
+      const note = ({ target }: Event) => {
+        if (!(target instanceof Element)) return;
+        const inside = target.closest(".k2-tcal-area") !== null;
+        Reflect.set(window, "pressedBefore", Reflect.get(window, "pressed"));
+        Reflect.set(window, "pressed", {
+          entry: (inside && target.closest<HTMLElement>("[data-entry]")?.dataset.entry) || undefined,
+          check: (inside && target.closest<HTMLElement>("[data-check]")?.dataset.check) || undefined,
+          free: inside && target.closest("[data-day]") !== null && !target.closest("a, button, .k2-tcal-times, .k2-tcal-corner"),
+        });
+      };
+      window.addEventListener("pointerdown", note, true);
+    });
+    const pressed = (): Promise<{ entry?: string; check?: string; free: boolean }> => page.evaluate(() => Reflect.get(window, "pressed"));
+    const card = () =>
+      page.evaluate(() => {
+        const shown = window.calendarPage.calendar!.window();
+        return shown?.kind === "card" && document.querySelector(".k2-tcal-window[data-kind='card']") ? shown.entry.id : undefined;
+      });
+    const counted = { clicks: 0, menus: 0, checks: 0, made: 0 };
+    /** A click on an entry shows the card of just this one, however much still moves. */
+    const clickOnAnEntry = async (at: At, last: readonly string[]) => {
+      await page.mouse.click(at.x, at.y);
+      const { entry } = await pressed();
+      if (entry === undefined) return;
+      counted.clicks++;
+      expect({ seed, last, card: await soon(card, entry) }).toEqual({ seed, last, card: entry });
+    };
+    const from = () => page.evaluate(() => window.calendarPage.calendar!.from());
     const somewhere = (): At => ({ x: 70 + next(1040), y: 110 + next(690) });
     /** A place without an entry or a button, so that a press there draws something new. */
     const freePlace = async (): Promise<At> => {
@@ -98,13 +129,42 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await page.waitForTimeout(500);
         await page.mouse.up();
       },
-      click: async () => {
+      click: async () => clickOnAnEntry(await anEntry(), done.slice(-6)),
+      "click beside": async () => clickOnAnEntry(somewhere(), done.slice(-6)),
+      "right click": async () => {
         const { x, y } = await anEntry();
-        await page.mouse.click(x, y);
+        await page.mouse.click(x, y, { button: "right" });
+        const { entry, free } = await pressed();
+        if (entry === undefined && !free) return;
+        counted.menus++;
+        const first = page.getByRole("menuitem").first();
+        await first.waitFor();
+        expect((await first.innerText()) === "Duplizieren").toBe(entry !== undefined);
+        await page.keyboard.press("Escape");
+        await page.getByRole("menu").waitFor({ state: "detached" });
       },
-      "click beside": async () => {
-        const { x, y } = somewhere();
-        await page.mouse.click(x, y);
+      "check off": async () => {
+        const rings = await page.locator(".k2-tcal-area .k2-tcal-check").evaluateAll((all) =>
+          all.flatMap((ring) => {
+            const { left, top, width, height } = ring.getBoundingClientRect();
+            const at = { x: left + width / 2, y: top + height / 2 };
+            return document.elementFromPoint(at.x, at.y) === ring ? [at] : [];
+          }),
+        );
+        const at = rings[next(rings.length || 1)];
+        if (!at) return;
+        const asked = () => page.evaluate(() => window.calendarPage.checks.map(({ id }) => id));
+        const before = await asked();
+        await page.mouse.click(at.x, at.y);
+        const { check } = await pressed();
+        if (check === undefined) return;
+        counted.checks++;
+        expect({ seed, last: done.slice(-6), asked: await soon(asked, [...before, check]) }).toEqual({
+          seed,
+          last: done.slice(-6),
+          asked: [...before, check],
+        });
+        await page.evaluate(() => window.calendarPage.checks.at(-1)!.answer());
       },
       "draw and Escape": async () => {
         await hold(await freePlace(), somewhere());
@@ -114,10 +174,21 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       },
       "double click and type": async () => {
         const { x, y } = somewhere();
+        const before = (await changes(page)).length;
         await page.mouse.dblclick(x, y);
-        if (await newWindow(page)) {
+        const free = await page.evaluate(() => Reflect.get(window, "pressed").free && Reflect.get(window, "pressedBefore").free);
+        await nextFrames(page);
+        const opened = (await newWindow(page)) !== undefined;
+        if (free) {
+          counted.made++;
+          expect({ seed, last: done.slice(-6), opened }).toEqual({ seed, last: done.slice(-6), opened: true });
+        }
+        if (opened) {
           await page.keyboard.type("Neu");
           await page.keyboard.press("Enter");
+          expect(
+            await soon(async () => (await changes(page)).slice(before).map((change) => change.split(" ", 2)), [["create", "Neu"]]),
+          ).toEqual([["create", "Neu"]]);
         } else await page.keyboard.press("Escape");
       },
       wheel: async () => {
@@ -131,8 +202,25 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await swing(page, next(2) ? 260 : -260);
       },
       pinch: () => pinchAt(page, somewhere(), next(2) ? 1.6 : 0.6, 4),
-      key: () => page.keyboard.press(["j", "k", "h", "+", "-", "Escape", "Control+z"][next(7)]!),
-      arrow: () => page.locator(".k2-tcal-arrow").nth(next(2)).click(),
+      key: async () => {
+        const key = ["j", "k", "h", "+", "-", "Escape", "Control+z"][next(7)]!;
+        const before = await from();
+        const hears = await page.evaluate(() => document.querySelector(".k2-tcal")!.contains(document.activeElement));
+        await page.keyboard.press(key);
+        if (hears && (key === "j" || key === "k"))
+          expect({ seed, last: done.slice(-6), key, turned: (await from()) !== before }).toEqual({
+            seed,
+            last: done.slice(-6),
+            key,
+            turned: true,
+          });
+      },
+      arrow: async () => {
+        const [before, side] = [await from(), next(2)];
+        await page.locator(".k2-tcal-arrow").nth(side).click();
+        // What a pinch comes to rest at can lead to another week, so only that the page turned is certain.
+        expect({ seed, last: done.slice(-6), turned: (await from()) !== before }).toEqual({ seed, last: done.slice(-6), turned: true });
+      },
     };
     const names = Object.keys(deeds);
     const done: string[] = [];
@@ -142,10 +230,13 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       const name = names[next(names.length)]!;
       done.push(name);
       await deeds[name]!();
-      if (next(3)) await page.waitForTimeout(next(200));
       // what was drawn opens its window a moment after the pointer let go
       await nextFrames(page);
       if (await newWindow(page)) await page.keyboard.press("Escape");
+      // Right after every deed a click counts, also while the picture still glides or a change is being saved.
+      await clickOnAnEntry(await anEntry(), done.slice(-6));
+      await page.keyboard.press("Escape");
+      if (next(3)) await page.waitForTimeout(next(200));
       await page.waitForFunction(() => !document.getAnimations().some((animation) => animation.timeline === document.timeline));
       await nextFrames(page);
       const now = await held(page);
@@ -177,6 +268,9 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       if (name === "click" || name === "click beside" || name.endsWith("Escape"))
         expect({ seed, last, heard }).toEqual({ seed, last, heard: [] });
     }
+    // Most rounds had something to click on. Otherwise the series would say nothing about lost clicks.
+    expect(counted.clicks).toBeGreaterThan(rounds / 2);
+    console.log(`seed ${seed}: ${JSON.stringify(counted)}`);
     // After all of it a click still does what it says.
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-11" }));

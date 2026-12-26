@@ -1516,6 +1516,20 @@
 .k2-ui .k2-tcal-entry[data-carried="move"] {
   opacity: 0.35;
 }
+/* A new one that the application has not given yet. Only a slow answer shows it, so that a quick one does not flicker. */
+.k2-ui .k2-tcal-entry[data-saving] {
+  cursor: progress;
+}
+.k2-ui .k2-tcal-entry[data-saving]:not(:focus-visible) {
+  outline: 1px dashed transparent;
+  outline-offset: -1px;
+  animation: k2-tcal-saving 1ms 0.4s forwards;
+}
+@keyframes k2-tcal-saving {
+  to {
+    outline-color: var(--tcal-dot);
+  }
+}
 .k2-ui .k2-tcal-entry[data-carried="size"] {
   visibility: hidden;
 }
