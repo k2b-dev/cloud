@@ -372,7 +372,8 @@ describe("routes", () => {
       mkdirSync(join(rootDir, "_ssr"), { recursive: true });
       const path = join(rootDir, "_ssr", "island.js");
       writeFileSync(path, "export default 1;");
-      const changedAt = new Date("2026-01-02T03:04:05Z");
+      // A file knows its milliseconds, a date in a header does not.
+      const changedAt = new Date("2026-01-02T03:04:05.500Z");
       utimesSync(path, changedAt, changedAt);
       const app = routes({ dev: true, rootDir, basePath: "", ssrPath: "/_ssr" });
       const status = async (since: string) => (await app.request("/island.js", { headers: { "If-Modified-Since": since } })).status;
