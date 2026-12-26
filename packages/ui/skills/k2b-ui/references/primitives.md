@@ -2464,6 +2464,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
   others leave; a `status` stands on a line of its own above them, short or
   long, so its coming or going leaves every button its size and place.
+  Buttons that do not fit side by side stand below each other in their
+  order, the main one last, and a label longer than a line wraps in its
+  button, so write each label in full.
   The buttons stand as far from the right and the bottom as the title from
   the left (20 px, 16 px on the phone); `foot={null}` leaves no empty bar.
   Fields that Enter should send may stand in one `<form>` directly in the
@@ -2483,9 +2486,13 @@ For a button whose only deed is its menu, use `Menu` with words or an
   place: the dialog grows down while it has air, then the content gives
   room and scrolls, never past the end of the focused field; past that the
   dialog moves up, then the content scrolls as little as shows the field.
-  A sheet keeps its box (growing would move the field under the finger):
-  its content gives the room and scrolls. There is no other
-  place for it: never a second status above the foot.
+  A sheet keeps its height (growing would move the field under the
+  finger): its content gives the room and scrolls, and a status that goes
+  leaves its room free over the buttons. All of this is for a status that
+  changes alone: content of another height (it has loaded) sizes the
+  dialog anew, whether the status came before it or with it, so a late
+  status needs no placeholder. There is no other place for a status: never
+  a second one above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.

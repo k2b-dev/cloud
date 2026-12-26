@@ -176,7 +176,8 @@ const DialogRoot = (incoming: DialogProps) => {
   // it grows up only where the field itself would not fit.
   // All of this holds for a status that changes while the content stays the same. Content of another height (it has
   // loaded, a part came or went) sizes the dialog as at rest, whether the status came with it, before it or after it.
-  // A sheet nobody has pressed, typed in or put a cursor into has no field to keep still: it is laid out as at rest too.
+  // A sheet keeps its height also where the status takes less room than at rest, and the room stays free over the
+  // buttons until other content sizes the sheet. Content that is scrolled never gets so tall that it scrolls back.
   // Back at its first words, the status gives everything back. A window that changes size (turned, a keyboard, a
   // shorter window) lays the dialog out anew with the words it has, as at rest. Anything else that changes the
   // dialog's size (its content, its styles arriving) still does, as before. A stage has one fixed size anyway.
@@ -212,11 +213,16 @@ const DialogRoot = (incoming: DialogProps) => {
     // (`offsetHeight`): an opening dialog's scale does not change them
     let rest: ReturnType<typeof atRest> | undefined;
     let kept = false;
-    // whether a person has pressed or typed in the dialog
-    let used = false;
+    // where the content is scrolled to, noted as it scrolls: once a status takes less room, laying the dialog out has
+    // already scrolled the content back
+    let scrolled = body?.scrollTop ?? 0;
+    const scroll = () => {
+      scrolled = body?.scrollTop ?? 0;
+    };
     const release = () => {
       kept = false;
       if (body) body.style.height = "";
+      dialogOf()?.style.removeProperty("height");
       if (anchor !== undefined) return hold();
       dialogOf()?.style.removeProperty("margin-top");
       dialogOf()?.style.removeProperty("margin-bottom");
@@ -235,9 +241,8 @@ const DialogRoot = (incoming: DialogProps) => {
     const held = new ResizeObserver(hold);
     const engage = (event: Event) => {
       const box = dialogOf();
-      if (!box || !(event.target instanceof Node) || !box.contains(event.target)) return;
-      used = true;
-      if (anchor !== undefined || props.stage || box.getAttribute("data-presentation") === "sheet") return;
+      if (anchor !== undefined || !box || props.stage || box.getAttribute("data-presentation") === "sheet") return;
+      if (!(event.target instanceof Node) || !box.contains(event.target)) return;
       // a margin the dialog was given (a kept status change) or the middle it stands in, as layout heights
       anchor = box.style.marginTop ? Number.parseFloat(box.style.marginTop) : (window.innerHeight - box.offsetHeight) / 2;
       held.observe(box);
@@ -257,7 +262,7 @@ const DialogRoot = (incoming: DialogProps) => {
       const box = field?.getBoundingClientRect();
       const end = box ? box.bottom - content.getBoundingClientRect().top + Number.parseFloat(style.paddingBottom) : 0;
       const floor = Math.min(at.body, Math.max(0, end));
-      let height = Math.min(at.body, room);
+      let height = Math.min(at.body, room, at.content - scrolled);
       // not even the field fits: a dialog moves up as far as it must, within its air; a sheet stays and its content
       // scrolls, and it grows up only where the field itself would not fit. What is still missing, the content scrolls.
       if (height < floor) {
@@ -265,10 +270,12 @@ const DialogRoot = (incoming: DialogProps) => {
         height = Math.max(height, Math.min(need, view - (sheet ? 48 : 64) - frame));
       }
       content.style.height = `${height}px`;
-      if (!sheet) {
+      if (sheet) dialog.style.height = `${Math.max(at.dialog, frame + height)}px`;
+      else {
         dialog.style.marginTop = `${Math.max(32, Math.min(top, view - 32 - frame - height))}px`;
         dialog.style.marginBottom = "auto";
       }
+      content.scrollTop = scrolled;
       if (field) reveal(content, field);
     };
     // the content scrolls as little as shows the whole field: its end, or its start where it is taller than the room
@@ -292,17 +299,13 @@ const DialogRoot = (incoming: DialogProps) => {
     });
     const said = (box: HTMLElement, content: HTMLElement, at: NonNullable<typeof rest>) => {
       const grown = bar.offsetHeight - at.foot;
-      // the status takes its first room again: the dialog and its content get their own height back
-      if (Math.abs(grown) < 0.5) {
+      // the status takes its first room again: the dialog and its content get their own height back, where that height
+      // holds the place the content is scrolled to
+      if (Math.abs(grown) < 0.5 && scrolled <= at.content - at.body + 0.5) {
         if (kept) release();
         return;
       }
       if (!kept && words() === at.words) return;
-      const field = fieldIn(content);
-      if (box.getAttribute("data-presentation") === "sheet" && !used && !(field && typed(field))) {
-        rest = atRest(box, content);
-        return;
-      }
       kept = true;
       fit(content, box, at, grown);
     };
@@ -352,6 +355,7 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     if (body) sizes.observe(body);
     sizes.observe(bar);
+    body?.addEventListener("scroll", scroll, { passive: true });
     changed.observe(bar, { childList: true, subtree: true, characterData: true });
     if (body) changed.observe(body, { childList: true, subtree: true, characterData: true, attributes: true });
     const content = body;
@@ -364,6 +368,7 @@ const DialogRoot = (incoming: DialogProps) => {
       sizes.disconnect();
       changed.disconnect();
       content?.removeEventListener("load", loaded, true);
+      content?.removeEventListener("scroll", scroll);
       held.disconnect();
       anchor = undefined;
       document.removeEventListener("pointerdown", engage, true);

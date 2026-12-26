@@ -104,3 +104,17 @@ test("buttons that fit side by side keep their line and size", async () => {
       else expect(main!.width).toBeLessThan(2 * cancel!.width);
     });
 }, 20_000);
+
+test("in a touch workspace the main button takes the room the other leaves", async () => {
+  for (const width of [1440, 390])
+    await withPage(width, { touch: true }, async (page) => {
+      const [cancel, main] = await buttons(page);
+      expect(main!.top).toBe(cancel!.top);
+      // the other one is as wide as its words: what it is when nothing may make it grow (engines round halves apart)
+      await page.addStyleTag({ content: ".k2-ui .k2-ws .k2-dialog .k2-bar-end > .k2-btn:first-child { flex: none !important; }" });
+      await settled(page);
+      const fixed = await buttons(page);
+      for (const [index, button] of [cancel!, main!].entries()) expect(Math.abs(fixed[index]!.width - button.width)).toBeLessThanOrEqual(1);
+      expect(main!.width).toBeGreaterThan(1.5 * cancel!.width);
+    });
+}, 20_000);
