@@ -1599,6 +1599,10 @@
 }
 
 /* The ends of an entry that can be pulled. */
+/* The one part of an entry that a press begins at. */
+.k2-ui .k2-tcal-entry > .k2-tcal-grip {
+  pointer-events: auto;
+}
 .k2-ui .k2-tcal-grip {
   position: absolute;
   top: 0;
