@@ -1296,6 +1296,9 @@
   .k2-ui .k2-tcal-entry[data-look="block"]:hover {
     background: var(--tcal-hover);
   }
+  .k2-ui button.k2-tcal-name:hover > span:first-child {
+    color: var(--k2-muted);
+  }
   .k2-ui button.k2-tcal-name:hover,
   .k2-ui .k2-tcal-entry[data-look="due"]:hover {
     background: var(--k2-secondary);

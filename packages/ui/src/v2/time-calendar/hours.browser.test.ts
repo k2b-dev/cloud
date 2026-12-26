@@ -303,6 +303,7 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
     await pinch(page, at, 1.3);
     await page.waitForTimeout(300);
     expect([await step(page), (await stand(page)).day]).toEqual(["day", "2027-03-18"]);
+    await page.locator(".k2-tcal-cursor").focus();
     await page.keyboard.press("2");
     await rested(page);
     expect([await step(page), (await stand(page)).day]).toEqual(["week", "2027-03-15"]);
@@ -319,7 +320,9 @@ test("the heads grow once the week rests, and the hours stay where they are, als
   const whole = (count: number) =>
     Array.from({ length: count }, (_, at) => ({ id: `w${at}`, title: `Ganzer Tag ${at}`, start: "2027-03-17", end: "2027-03-19" }));
   await pages.open(scene({ events: [...shopEvents(), ...whole(3)] }), WIDE, async (page) => {
+    await rested(page);
     const [before, line] = [await stand(page), await yOf(page, 12)];
+    // a week with other heads is no reason to stay at the one that rests
     await arrow(page, "on").click();
     expect(await title(page)).toBe("15.–21. März 2027");
     await rested(page);
@@ -437,14 +440,16 @@ test.skipIf(browserName === "webkit")(
   async () => {
     await pages.open(scene(), { width: 1024, height: 768, touch: true }, async (page) => {
       const cdp = await page.context().newCDPSession(page);
-      const swipe = (xDistance: number) =>
-        cdp.send("Input.synthesizeScrollGesture", {
-          x: 550 - xDistance / 2,
-          y: 500,
-          xDistance,
-          gestureSourceType: "touch",
-          speed: 1500,
-        });
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 500 }] });
+      const swipe = async (way: number) => {
+        await touch("touchStart", 550 - way / 2);
+        for (let at = 1; at <= 24; at++) {
+          await touch("touchMove", 550 - way / 2 + (way * at) / 24);
+          await page.waitForTimeout(12);
+        }
+        await touch("touchEnd");
+      };
       for (let at = 1; at <= 3; at++) {
         await swipe(-600);
         await rested(page);

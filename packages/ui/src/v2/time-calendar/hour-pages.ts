@@ -281,7 +281,8 @@ export const createHourPages = (options: HourPagesOptions) => {
     },
     /** The heads of the page in front want another height, because its entries changed. */
     settle() {
-      if (!moving) rest();
+      // On its way to another page it does so once that one rests, and not for the page it leaves.
+      if (!moving && Math.abs(pageOf(calendar.from()) * width - left) <= 1) rest();
     },
     finish: stretching.finish,
     hold,
