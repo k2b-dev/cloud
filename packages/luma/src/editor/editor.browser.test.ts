@@ -72,16 +72,16 @@ describe(`the photo editor (${browserName})`, () => {
       .filter(({ text, isHead }) => text && !isHead && !text.startsWith("--"))
       .map(({ text }) => [text.slice(0, text.indexOf(":")).trim(), text.slice(text.indexOf(":") + 1).trim()] as const);
     expect(declarations.length).toBeGreaterThan(300);
-    const { page, errors } = await open({ file: "photo" });
+    const { page, errors } = await open({ file: "photo,logo" });
     // A value with a variable is only checked when the browser uses it, so every variable gets the value it has on the page.
     const values: Record<string, string> = {};
     const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
-    // The row of looks, the frame of a mark and the field for text have variables of their own.
+    // The strip, the row of looks, the frame of a mark and the field for text have variables of their own.
     for (const keys of [["2"], ["3"], ["r", "Enter"], ["t", "Enter"]]) {
       for (const key of keys) await page.keyboard.press(key);
       await settled(page);
       const found = await page.evaluate((names) => {
-        const styles = [...document.querySelectorAll(".luma-editor, .luma-editor *")].map((element) => getComputedStyle(element));
+        const styles = [...document.querySelectorAll(".luma, .luma *")].map((element) => getComputedStyle(element));
         return names.map((name) => [name, styles.map((style) => style.getPropertyValue(name).trim()).find(Boolean)] as const);
       }, names);
       for (const [name, value] of found) if (value) values[name] = value;
@@ -459,7 +459,22 @@ describe(`the photo editor (${browserName})`, () => {
       await page.locator(".luma-mark-frame").waitFor();
       expect(await problems()).toEqual([]);
       await button(page, "Export").click();
-      await page.getByRole("combobox").waitFor();
+      await page.getByRole("combobox", { name: "Format" }).waitFor();
+      expect(await problems()).toEqual([]);
+      // The messages over the photo, with their buttons: a caller that refuses the file, then a preview that cannot be drawn.
+      await page.evaluate(() => {
+        window.host.answer = "refuse";
+      });
+      await button(page, lang === "de" ? "Speichern" : "Save").click();
+      await page.getByText(lang === "de" ? "Nicht gespeichert." : "Not saved.").waitFor();
+      expect(await problems()).toEqual([]);
+      await page.evaluate(() => {
+        HTMLCanvasElement.prototype.getContext = (() => null) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+      });
+      await page.getByRole("button", { name: lang === "de" ? "Anpassen" : "Adjust", exact: true }).click();
+      await last.check({ force: true });
+      await grain.press("ArrowLeft");
+      await page.getByText(lang === "de" ? "Die Vorschau konnte nicht gezeichnet werden." : "The preview could not be drawn.").waitFor();
       expect(await problems()).toEqual([]);
       expect(errors).toEqual([]);
       await page.close();

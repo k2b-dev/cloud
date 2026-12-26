@@ -753,7 +753,7 @@ const instantiateVenueTemplate = async (
     if (isUniqueViolation(error, VENUE_SLUG_CONSTRAINT)) return venueSlugTaken();
     log.error("Venue template instantiation failed", {
       templateId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     if (error instanceof TemplateError) return fail(error.resultError);
     return fail(err.internal("Could not create venue from template."));

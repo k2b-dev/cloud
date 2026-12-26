@@ -6,6 +6,7 @@ import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, pageErrors, settled } from "../../test/browser";
 import { emptyPageFixture, pdfFixture, scanFixture, whiteScanFixture } from "../../test/pdf-fixture";
 import { toneFixture } from "../../test/tone-fixture";
+import { explained, recordVideos } from "../../test/video-events";
 
 // #6121: the v2 Lightbox. A page offers it with its shell; the frame loads when one opens, from the shipped browser
 // build with its chunks, as in an app. It draws pictures, video, audio, content and PDFs itself (#6153), a PDF's pages
@@ -51,7 +52,7 @@ const result = await Bun.build({
       { name: "Meeting-notes.md", meta: "Markdown · 2 KB", file: { path: "Meeting-notes.md", mediaType: "text/markdown" }, downloadUrl: "/notes.md",
         load: () => later({ encoding: "utf8", mediaType: "text/markdown", content: "# Meeting notes\\n\\nThe roof is **done**.\\n\\n- Gutter\\n- Chimney\\n" }) },
       // a short-lived address: it runs out, the Lightbox asks once more, and the second one fails too
-      { name: "Site-visit.webm", meta: "Video · 8 MB", src: () => later((query.has("clip") ? "/clip.webm?n=" : "/expired.webm?n=") + window.renewed++), downloadUrl: "/site-visit.webm" },
+      { name: "Site-visit.webm", meta: "Video · 8 MB", src: () => later((query.has("clip") ? "/clip.webm?n=" : "/expired.webm?n=") + (window.renewed++ && query.has("same") ? 0 : window.renewed - 1)), downloadUrl: "/site-visit.webm" },
       { name: "Archive.zip", meta: "ZIP · 12 MB", downloadUrl: "/archive.zip" },
       { name: "Facade.png", meta: "PNG · 1 MB", src: picture("#93c5fd", 800, 600), thumbnail: picture("#93c5fd", 64, 64) },
     ];
@@ -205,6 +206,8 @@ type Options = {
   /** The PDF to show in place of the usual four pages. */
   document?: Uint8Array;
   clock?: boolean;
+  /** How the browser fails to play the renewed address of the clip on. */
+  fault?: NonNullable<Parameters<typeof recordVideos>[1]>["kind"];
   /** The PDF answers only once this settles. */
   hold?: Promise<void>;
 };
@@ -218,6 +221,7 @@ const load = async ({
   scan,
   document,
   clock,
+  fault,
   hold,
 }: Options = {}): Promise<Page> => {
   const context = await browser.newContext({
@@ -237,6 +241,7 @@ const load = async ({
   page.setDefaultTimeout(12_000);
   // a clock the test can move on, for waits of the Lightbox such as the grace of a renewed video address
   if (clock) await page.clock.install();
+  if (search.includes("clip")) await recordVideos(page, fault && { kind: fault, address: "?n=1" });
   await page.route(`${origin}**`, async (route) => {
     const path = new URL(route.request().url()).pathname.slice(1);
     if (path === "doc.pdf") await hold;
@@ -840,38 +845,98 @@ describe("v2 Lightbox", () => {
 
   // Seek to a known playback position. In WebKit a playing or timeupdate callback can arrive only once
   // this short clip has ended. Dispatch the expiry in the same turn as play, then verify actual playback
-  // at the renewed URL before continuing.
-  const expireAt = (page: Page, at: number) =>
-    page.locator("video.k2-lightbox-video").evaluate(async (element, seconds) => {
-      const video = element as HTMLVideoElement;
-      video.muted = true;
-      video.pause();
-      const sought = new Promise<void>((resolve) => video.addEventListener("seeked", () => resolve(), { once: true }));
-      video.currentTime = seconds;
-      await sought;
-      void video.play().catch((error) => {
-        if (error.name !== "AbortError") throw error;
-      });
-      const expired = video.currentTime;
-      if (video.paused || video.ended || Math.abs(expired - seconds) > 0.1)
-        throw new Error("Cannot expire clip at " + seconds + ", at " + expired);
-      video.dispatchEvent(new Event("error"));
-      return expired;
-    }, at);
+  // at the renewed URL before continuing. `paused` leaves the video paused; `stopped` is a browser that
+  // stops the video over the failing address before it says so.
+  const expireAt = (page: Page, at: number, how: "playing" | "paused" | "stopped" = "playing") =>
+    page.locator("video.k2-lightbox-video").evaluate(
+      async (element, [seconds, how]) => {
+        const video = element as HTMLVideoElement;
+        const next = (event: string) => new Promise<void>((resolve) => video.addEventListener(event, () => resolve(), { once: true }));
+        video.pause();
+        const sought = next("seeked");
+        video.currentTime = seconds;
+        await sought;
+        if (how !== "paused")
+          void video.play().catch((error) => {
+            if (error.name !== "AbortError") throw error;
+          });
+        if (how === "stopped") {
+          await next("play");
+          Object.defineProperty(video, "error", { configurable: true, value: { code: MediaError.MEDIA_ERR_NETWORK } });
+          const stopped = next("pause");
+          video.pause();
+          await stopped;
+        }
+        const expired = video.currentTime;
+        if (video.paused !== (how !== "playing") || video.ended || Math.abs(expired - seconds) > 0.1)
+          throw new Error("Cannot expire clip at " + seconds + ", at " + expired);
+        video.dispatchEvent(new Event("error"));
+        Reflect.deleteProperty(video, "error");
+        return expired;
+      },
+      [at, how] as const,
+    );
   /** The video shows address `n` at `time` or later, with a picture. */
   const shownFrom = (page: Page, n: number, time: number) =>
-    page.waitForFunction(
-      ([address, from]) => {
-        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
-        return Boolean(video?.currentSrc.endsWith(address) && !video.seeking && video.readyState >= 2 && video.currentTime >= from - 0.05);
-      },
-      [`?n=${n}`, time] as const,
+    explained(
+      page,
+      `address ${n} shows ${time} s`,
+      page.waitForFunction(
+        ([address, from]) => {
+          const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+          return Boolean(
+            video?.currentSrc.endsWith(address) && !video.seeking && video.readyState >= 2 && video.currentTime >= from - 0.05,
+          );
+        },
+        [`?n=${n}`, time] as const,
+      ),
     );
-  /** The video went on after `time`. On a slow machine this short clip is over before the question, and an end pauses it. */
-  const playedOn = (time: number) => {
-    const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
-    return Boolean(video && (video.ended || !video.paused) && video.currentTime > time);
+  /**
+   * The video went on after `time`, further than the engine moves it before it stands still. On a slow machine this short
+   * clip is over before the question.
+   */
+  const playedOn = (page: Page, time: number) =>
+    explained(
+      page,
+      `it plays on after ${time} s`,
+      page.waitForFunction((from) => {
+        const video = document.querySelector<HTMLVideoElement>("video.k2-lightbox-video");
+        return Boolean(video && (video.ended || (!video.paused && video.currentTime > from + 0.2)));
+      }, time),
+    );
+  const videoState = (page: Page) =>
+    page.locator("video.k2-lightbox-video").evaluate((element) => {
+      const { paused, controls, muted, volume, currentTime } = element as HTMLVideoElement;
+      return { paused, controls, muted, volume, currentTime };
+    });
+  /** The video stands at `time`, paused, with its controls, and one press plays it on. */
+  const waitsForPress = async (page: Page, time: number) => {
+    const { currentTime, ...shown } = await videoState(page);
+    expect(shown).toMatchObject({ paused: true, controls: true });
+    expect(Math.abs(currentTime - time)).toBeLessThan(0.1);
+    expect(await page.locator('.k2-lightbox-notice[role="alert"]').count()).toBe(0);
+    await page.locator("video.k2-lightbox-video").focus();
+    await page.keyboard.press("k");
+    await playedOn(page, currentTime);
   };
+  const startsAt = (page: Page, n: number) =>
+    explained(
+      page,
+      `play() at address ${n}`,
+      page.waitForFunction(
+        (address) =>
+          (window as unknown as { videoEvents: string[] }).videoEvents.some(
+            (event) => event.startsWith("play()") && event.endsWith(address),
+          ),
+        `?n=${n}`,
+      ),
+    );
+
+  const eventsAfterRefusal = (page: Page) =>
+    page.evaluate(() => {
+      const names = (window as unknown as { videoEvents: string[] }).videoEvents.map((event) => event.split(":")[0]);
+      return names.slice(names.indexOf("play() NotAllowedError") + 1).filter((name) => name === "play" || name === "pause");
+    });
 
   test("a video address that runs out twice is renewed twice, and the video plays on where it stopped", async () => {
     const page = await load({ search: "?index=3&clip", clock: true });
@@ -880,14 +945,107 @@ describe("v2 Lightbox", () => {
       await shownFrom(page, 0, 0);
       const first = await expireAt(page, 0.4);
       await shownFrom(page, 1, first);
-      await page.waitForFunction(playedOn, first);
+      await playedOn(page, first);
       // the renewed address held for longer than the grace: the next expiry is one again, not a broken video
       await page.clock.fastForward(11_000);
       const second = await expireAt(page, 0.8);
       await shownFrom(page, 2, second);
-      await page.waitForFunction(playedOn, second);
+      await playedOn(page, second);
       expect(await page.evaluate(() => (window as unknown as { renewed: number }).renewed)).toBe(3);
       expect(await page.locator('.k2-lightbox-notice[role="alert"]').count()).toBe(0);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a video that plays plays on after its address ran out, also when the browser stopped it before it said so", async () => {
+    const page = await load({ search: "?index=3&clip" });
+    try {
+      await shownFrom(page, 0, 0);
+      const expired = await expireAt(page, 0.4, "stopped");
+      await shownFrom(page, 1, expired);
+      await playedOn(page, expired);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a video whose renewal brings the same address again loads it anew and plays on", async () => {
+    const page = await load({ search: "?index=3&clip&same" });
+    try {
+      await shownFrom(page, 0, 0);
+      const expired = await expireAt(page, 0.4);
+      await explained(
+        page,
+        "the address loads a second time",
+        page.waitForFunction(
+          () =>
+            (window as unknown as { videoEvents: string[] }).videoEvents.filter((event) => event.startsWith("loadedmetadata")).length === 2,
+        ),
+      );
+      await playedOn(page, expired);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a video that counts as playing and stands still after its address was renewed is started again", async () => {
+    const page = await load({ search: "?index=3&clip", fault: "stands" });
+    try {
+      await shownFrom(page, 0, 0);
+      const expired = await expireAt(page, 0.4);
+      await playedOn(page, expired);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a video the browser refuses to play on waits paused where it stopped, with its sound, and one press plays it", async () => {
+    const page = await load({ search: "?index=3&clip", fault: "refused" });
+    try {
+      await shownFrom(page, 0, 0);
+      await page.locator("video.k2-lightbox-video").evaluate((element) => {
+        (element as HTMLVideoElement).volume = 0.5;
+      });
+      const expired = await expireAt(page, 0.4);
+      await startsAt(page, 1);
+      expect(await videoState(page)).toMatchObject({ muted: false, volume: 0.5 });
+      // the controls of WebKit offer Play only once the video has said that it is paused
+      expect(await eventsAfterRefusal(page)).toEqual(["pause"]);
+      await waitsForPress(page, expired);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a video that stands still again and again after its address was renewed ends up paused, and one press plays it", async () => {
+    const page = await load({ search: "?index=3&clip", fault: "stands-for-good" });
+    try {
+      await shownFrom(page, 0, 0);
+      const expired = await expireAt(page, 0.4);
+      await startsAt(page, 1);
+      await explained(
+        page,
+        "it is left paused after three restarts",
+        page.waitForFunction(() => {
+          const events = (window as unknown as { videoEvents: string[] }).videoEvents;
+          const starts = events.filter((event) => event.startsWith("play():") && event.endsWith("?n=1")).length;
+          return starts === 4 && document.querySelector<HTMLVideoElement>("video.k2-lightbox-video")?.paused;
+        }),
+      );
+      await waitsForPress(page, expired);
+    } finally {
+      await page.context().close();
+    }
+  });
+
+  test("a paused video whose address ran out stays paused where it stood, and one press plays it", async () => {
+    const page = await load({ search: "?index=3&clip" });
+    try {
+      await shownFrom(page, 0, 0);
+      const expired = await expireAt(page, 0.4, "paused");
+      await shownFrom(page, 1, expired);
+      await waitsForPress(page, expired);
     } finally {
       await page.context().close();
     }

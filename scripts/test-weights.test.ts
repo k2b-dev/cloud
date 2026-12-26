@@ -8,6 +8,7 @@ import {
   parseSuiteTimes,
   recommendShardCount,
   refreshSuiteWeights,
+  staleShards,
 } from "./test-weights";
 
 test("parses bare and timestamped suite times, ignoring headers and keeping the maximum", () => {
@@ -176,4 +177,22 @@ test("WebKit recommendations reserve slowdown headroom instead of planning to th
   expect(target).toBe(11);
   expect(recommendShardCount(suites, weights, target)).toBe(15);
   expect(recommendShardCount(suites, { ...weights, "file-0": 661 }, target)).toBeUndefined();
+});
+
+test("names a shard only when its measured suite times exceed 1.2 times its weights (#6641)", () => {
+  const suites = ["big", "other", "small", "new"].map((name) => ({ name, cwd: "", command: [] }));
+  // Two shards: "big" alone, and the three others, the unmeasured "new" at the table's median.
+  const weights = { big: 600, other: 200, small: 100 };
+  const report = (times: Record<string, number>) => staleShards("unit", suites, weights, new Map(Object.entries(times)), 2);
+
+  expect(report({ big: 720, other: 240, small: 120, new: 240 })).toEqual([]);
+  // A suite CI has not run counts at its weight, so it neither hides nor causes a finding.
+  expect(report({})).toEqual([]);
+  expect(report({ big: 730, other: 200, small: 100 })).toEqual([
+    "- unit shard 1/2: 730 s measured, 600 s planned (1.22x). `big` 730 s instead of 600 s",
+  ]);
+  // The whole table took only 1.18 times its weights here; only the shard shows the grown suite.
+  expect(report({ big: 600, other: 380, small: 110, new: 210 })).toEqual([
+    "- unit shard 2/2: 700 s measured, 500 s planned (1.40x). `other` 380 s instead of 200 s, `small` 110 s instead of 100 s, `new` 210 s instead of 200 s",
+  ]);
 });

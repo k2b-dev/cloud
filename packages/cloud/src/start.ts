@@ -7,6 +7,7 @@ import { assertSupportedBun } from "./runtime/bun-version";
 import { initializeClients } from "./runtime/clients";
 import { bindConnections, hasConnections } from "./runtime/connections";
 import { resolveConnections } from "./runtime/resolve-connections";
+import { guardConsole, printForgottenRejections, withoutDatabaseValues } from "./services/logging/database-error";
 
 export type PlatformStartOptions = {
   appId: string;
@@ -19,6 +20,7 @@ let initializing = false;
 /** Initialize before importing any application module, also in dev and data workers. */
 export const initializePlatform = async ({ appId, source }: PlatformStartOptions): Promise<void> => {
   assertSupportedBun();
+  guardConsole();
   if (!/^[a-z][a-z0-9-]{0,79}$/.test(appId)) throw new Error("Platform start requires a valid appId");
   if (initializing || hasConnections()) throw new Error("Platform has already started");
   initializing = true;
@@ -55,5 +57,11 @@ export const initializePlatform = async ({ appId, source }: PlatformStartOptions
 
 export const startPlatform = async <T>({ load, ...options }: PlatformStartOptions & { load: () => Promise<T> }): Promise<T> => {
   await initializePlatform(options);
-  return load();
+  printForgottenRejections();
+  try {
+    return await load();
+  } catch (error) {
+    // Bun prints an error that ends the process with all its fields, past the console.
+    throw withoutDatabaseValues(error);
+  }
 };

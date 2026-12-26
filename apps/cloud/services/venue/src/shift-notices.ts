@@ -80,7 +80,7 @@ const attempt = async (
   try {
     return (await send()).created ? "created" : "existing";
   } catch (error) {
-    log.error("Venue notification failed", { kind, ...context, error: error instanceof Error ? error.message : String(error) });
+    log.error("Venue notification failed", { kind, ...context, error });
     return "failed";
   }
 };
@@ -134,7 +134,7 @@ export const notifyShiftCancelled = async (input: {
     log.error("Venue cancellation notice failed", {
       venueId: venue.id,
       assignmentId: cancelled.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };

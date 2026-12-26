@@ -25,7 +25,8 @@
   -webkit-user-select: none;
 }
 @media (any-pointer: coarse) {
-  .luma-editor {
+  .luma-editor,
+  .luma-strip-beside {
     --k2-h-control: 44px;
   }
 }
@@ -39,10 +40,14 @@
   gap: 12px;
   padding: 16px;
 }
+/* The photo before stays in sight until the next one is there. */
+.luma-opening[data-over] {
+  background: color-mix(in srgb, var(--k2-n100) 60%, transparent);
+}
 
 /* What stays over the photo is the shared glass for a layer over a picture. `v2.css` alone has no look for that class, so
    the editor gives it one from the colors of v2, also where the styles of the Cloud shell are on the page. */
-.luma .luma-editor .k2b-overlay-surface {
+.luma :is(.luma-editor .k2b-overlay-surface, .luma-strip-beside) {
   border-radius: 14px;
   background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
   box-shadow:
@@ -57,7 +62,7 @@
   backdrop-filter: none;
 }
 @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
-  .luma .luma-editor .k2b-overlay-surface {
+  .luma :is(.luma-editor .k2b-overlay-surface, .luma-strip-beside) {
     background: var(--k2-surface);
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
@@ -480,21 +485,76 @@
     display: none;
   }
 }
-/* On a phone, the words about a running save take the place of the name and the size, and a sign alone says that a mark is
-   hidden. On the smallest, a sign alone says that the photo is saved. */
-@container luma-editor (width < 600px) {
-  .luma-facts[data-saving]:has([data-turning]) > :is(.luma-name, .luma-size) {
+/* Where the name opens the panel with all pictures, it needs the room. "Export" has the size, and the crop during a drag. */
+.luma-editor .luma-facts[data-panel] {
+  flex: 0 1 auto;
+  gap: 0;
+  padding: 0;
+
+  .luma-size {
     display: none;
   }
+  .luma-dot {
+    flex: none;
+    margin-inline-start: 12px;
+  }
+  .luma-name {
+    display: inline;
+  }
+  .luma-state {
+    margin-inline-start: 12px;
+  }
+  .luma-state:last-child {
+    margin-inline: 0 8px;
+  }
+}
+/* The button of a panel never gets narrower than its words. This one gives way. */
+.luma .luma-facts > .k2-btn {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding-inline: 10px;
+}
+@container luma-editor (width < 380px) or (height < 480px) {
+  .luma .luma-facts > .k2-btn {
+    padding-inline: 6px;
+  }
+}
+.luma-facts .k2-btn-label:has(> .luma-names) {
+  min-width: 0;
+  overflow: hidden;
+}
+.luma-names {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.luma-position {
+  flex: none;
+  color: var(--k2-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* On a phone, and beside the tools in a small place, the words about a running save take the place of the name and the size,
+   and signs alone say that a mark is hidden and, where there is still less room, that the photo is saved. */
+@container luma-editor (width < 760px) {
+  .luma-facts[data-saving]:has([data-turning]) > :is(.luma-name, .luma-size),
   .luma-format {
     display: none;
   }
-  .luma-state-words[data-word="hidden"] {
+  .luma-state-words[data-word="hidden"],
+  .luma-editor:not([data-narrow]) .luma-state-words[data-word="saved"],
+  .luma-facts[data-panel] .luma-state-words {
     position: absolute;
     width: 1px;
     height: 1px;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+}
+@container luma-editor (width < 600px) {
+  .luma-editor:not([data-narrow]) :is(.luma-facts > .luma-name, .luma-unit) {
+    display: none;
   }
 }
 @container luma-editor (width < 350px) {
@@ -512,6 +572,106 @@
   height: 8px;
   border-radius: 50%;
   background: var(--k2-blue);
+}
+
+/* All pictures, beside the bar with the zoom, or in a panel behind the name of the open one */
+.luma-strip-beside {
+  position: absolute;
+  bottom: 12px;
+  left: var(--luma-left, 12px);
+  box-sizing: border-box;
+  max-width: calc(100% - var(--luma-left, 12px) - var(--luma-right, 12px));
+  padding: 4px;
+}
+.luma-strip {
+  min-width: 0;
+}
+.luma-tiles {
+  --luma-tile: var(--k2-h-control);
+  --luma-start: 0px;
+  --luma-end: 0px;
+  position: relative;
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
+  list-style: none;
+  scrollbar-width: none;
+  /* It fades only at a side where more pictures follow. */
+  mask-image: linear-gradient(to right, transparent, #000 var(--luma-start), #000 calc(100% - var(--luma-end)), transparent);
+}
+.luma-tiles[data-fade~="start"] {
+  --luma-start: 44px;
+}
+.luma-tiles[data-fade~="end"] {
+  --luma-end: 44px;
+}
+.luma-tiles[data-rows] {
+  --luma-tile: 44px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 16px 16px;
+  overflow: visible;
+  mask-image: none;
+}
+.luma-tiles > li {
+  flex: none;
+}
+.luma-tile {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--luma-tile);
+  height: var(--luma-tile);
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--k2-n200);
+  color: var(--k2-muted);
+  outline: none;
+  cursor: pointer;
+}
+.luma-tile > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+.luma-tile::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px rgb(9 9 11 / 0.12);
+  pointer-events: none;
+}
+.luma-tile:hover::after {
+  box-shadow: inset 0 0 0 2px var(--k2-subtle);
+}
+/* The white line keeps the ring in sight on a blue picture. */
+.luma-tile[aria-current]::after {
+  box-shadow:
+    inset 0 0 0 2px var(--k2-blue),
+    inset 0 0 0 3px #fff;
+}
+.luma-tile:focus-visible {
+  outline: 2px solid var(--k2-text);
+  outline-offset: -2px;
+}
+.luma-tile .luma-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  z-index: 1;
+  box-shadow: 0 0 0 2px #fff;
+}
+.luma-tile .luma-dot[data-failed] {
+  background: var(--k2-bad-dot);
+}
+.luma-tile-add {
+  background: none;
 }
 
 .luma-problems {
@@ -652,7 +812,7 @@
 .luma-sizes > * {
   grid-column: 1 / -1;
 }
-.luma-sizes[data-both] > .k2-field + .k2-field {
+.luma-sizes[data-fields="2"] > .k2-field + .k2-field {
   grid-column: auto;
 }
 @media (pointer: fine) {
@@ -1025,6 +1185,13 @@
   /* Format and quality share a row. */
   .luma-export > :is(.luma-hidden, .luma-hint, .luma-sizes) {
     grid-column: 1 / -1;
+  }
+  /* The choice and its one number share a row, so both stay in sight with the size that comes out. */
+  .luma-sizes {
+    gap: 8px 16px;
+  }
+  .luma-sizes[data-fields="1"] > .k2-field {
+    grid-column: auto;
   }
   .luma-foot {
     gap: 4px;

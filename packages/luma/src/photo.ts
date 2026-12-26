@@ -22,7 +22,7 @@ export type Photo = Size & {
   detail?: Copy;
   /** What each canvas keeps for its next drawing. */
   placed: WeakMap<HTMLCanvasElement, Placed>;
-  /** Gives the memory of the preview back. */
+  /** Gives the memory of all copies back. A closed photo can still be saved, and `reopenPhoto` makes it ready to be shown. */
   close: () => void;
 };
 
@@ -95,8 +95,27 @@ const drawCopy = (canvas: HTMLCanvasElement, bitmap: ImageBitmap, area: Area, fa
   return context;
 };
 
-/** Reads a photo. It fails with a `LumaError`, or with the reason of the signal. */
-export const openPhoto = async (file: Blob, signal?: AbortSignal): Promise<Photo> => {
+let line: Promise<void> | undefined;
+/**
+ * The one way to work with a full picture. Each piece of work waits until the one before has given its memory back,
+ * whichever came first and whichever photo it belongs to: opening, a copy for the preview, a small picture, or a saved
+ * file. So no two full pictures are in the memory at once. The first piece starts at once.
+ */
+export const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+  const turn = line ? line.then(work) : work();
+  const end: Promise<void> = turn.then(
+    () => {},
+    () => {},
+  );
+  line = end;
+  void end.then(() => {
+    if (line === end) line = undefined;
+  });
+  return turn;
+};
+
+/** What a file holds, with the copy for the preview. It fails with a `LumaError`, or with the reason of the signal. */
+const readPhoto = async (file: Blob, signal?: AbortSignal): Promise<Pick<Photo, "type" | "width" | "height" | "preview">> => {
   signal?.throwIfAborted();
   const bytes = await file.arrayBuffer().catch((cause: unknown) => {
     throw new LumaError("unreadable", { cause });
@@ -111,36 +130,51 @@ export const openPhoto = async (file: Blob, signal?: AbortSignal): Promise<Photo
     return new LumaError(code, { cause });
   };
 
-  const bitmap = await decode(file, signal).catch(async (cause: unknown) => {
-    throw await refused(cause);
+  return inTurn(async () => {
+    signal?.throwIfAborted();
+    const bitmap = await decode(file, signal).catch(async (cause: unknown) => {
+      throw await refused(cause);
+    });
+    const image = document.createElement("canvas");
+    try {
+      const { width, height } = bitmap;
+      const context = drawCopy(image, bitmap, { x: 0, y: 0, width, height });
+      // WebKit hands over an empty picture for a file that it cannot decode.
+      if (isBlank(context, image)) throw await refused();
+      return { type: found.type, width, height, preview: { image, width, height } };
+    } catch (error) {
+      releaseCanvas(image);
+      throw error;
+    } finally {
+      bitmap.close();
+    }
   });
-  const canvas = document.createElement("canvas");
-  try {
-    const { width, height } = bitmap;
-    const context = drawCopy(canvas, bitmap, { x: 0, y: 0, width, height });
-    // WebKit hands over an empty picture for a file that it cannot decode.
-    if (isBlank(context, canvas)) throw await refused();
-    const photo: Photo = {
-      file,
-      type: found.type,
-      width,
-      height,
-      preview: { image: canvas, width, height },
-      placed: new WeakMap(),
-      close: () => {
-        releaseCanvas(canvas);
-        for (const copy of [photo.part, photo.detail]) if (copy) releaseCanvas(copy.image);
-        photo.part = photo.detail = undefined;
-        photo.placed = new WeakMap();
-      },
-    };
-    return photo;
-  } catch (error) {
-    releaseCanvas(canvas);
-    throw error;
-  } finally {
-    bitmap.close();
-  }
+};
+
+/** Reads a photo. It fails with a `LumaError`, or with the reason of the signal. */
+export const openPhoto = async (file: Blob, signal?: AbortSignal): Promise<Photo> => {
+  const photo: Photo = {
+    file,
+    ...(await readPhoto(file, signal)),
+    placed: new WeakMap(),
+    close: () => {
+      for (const copy of [photo.preview, photo.part, photo.detail]) if (copy) releaseCanvas(copy.image);
+      photo.part = photo.detail = undefined;
+      photo.placed = new WeakMap();
+      wishes.delete(photo);
+    },
+  };
+  return photo;
+};
+
+/**
+ * Reads a closed photo once more, so that it can be shown again. It stays the same object: whatever belongs to the photo,
+ * such as its history or a save on its way, goes on with it. It fails as `openPhoto` does, and the photo then stays closed.
+ */
+export const reopenPhoto = async (photo: Photo, signal?: AbortSignal): Promise<void> => {
+  const { preview } = await readPhoto(photo.file, signal);
+  photo.close();
+  photo.preview = preview;
 };
 
 export type PreviewOptions = {
@@ -191,26 +225,6 @@ export const drawPreview = (photo: Photo, input: EditState, canvas: HTMLCanvasEl
   for (const _ of render(source, state, { canvas, maxEdge, section, background: backgroundFor(format), placed }));
 };
 
-const lines = new WeakMap<Photo, Promise<void>>();
-/**
- * The one way to work with the full picture of an open photo. Each piece of work waits until the one before has given its
- * memory back, whichever came first: a copy for the preview or a saved file. So the full picture is never in the memory
- * twice. The first piece starts at once.
- */
-export const inTurn = <T>(photo: Photo, work: () => Promise<T>): Promise<T> => {
-  const before = lines.get(photo);
-  const turn = before ? before.then(work) : work();
-  const end: Promise<void> = turn.then(
-    () => {},
-    () => {},
-  );
-  lines.set(photo, end);
-  void end.then(() => {
-    if (lines.get(photo) === end) lines.delete(photo);
-  });
-  return turn;
-};
-
 /** What the preview still lacks, by photo. Only the newest wish for each copy counts, also for a reading on its way. */
 type Wish = { area: Area; density: number };
 const wishes = new WeakMap<Photo, { part?: Wish; detail?: Wish }>();
@@ -238,6 +252,26 @@ const decodeAside = async (file: Blob): Promise<ImageBitmap> => {
     URL.revokeObjectURL(address);
   }
 };
+
+/**
+ * Draws the middle of a photo as a small square, without opening the photo. The canvas gets the length of the `edge`. The
+ * full picture is read beside the page and is gone afterwards. It fails with a `LumaError`, or with the reason of the signal.
+ */
+export const drawThumbnail = (file: Blob, canvas: HTMLCanvasElement, edge: number, signal?: AbortSignal): Promise<void> =>
+  inTurn(async () => {
+    signal?.throwIfAborted();
+    const bitmap = await decodeAside(file).catch(async (cause: unknown) => {
+      throw new LumaError((await canRead(file)) ? "damaged" : "unreadable", { cause });
+    });
+    try {
+      const { width, height } = bitmap;
+      const side = Math.min(width, height);
+      const middle = { x: Math.floor((width - side) / 2), y: Math.floor((height - side) / 2), width: side, height: side };
+      drawCopy(canvas, bitmap, middle, edge / side);
+    } finally {
+      bitmap.close();
+    }
+  });
 
 /** Copies one part of the full picture. */
 const copyPart = (photo: Photo, bitmap: ImageBitmap, { area, density: factor }: Wish): Copy => {
@@ -332,7 +366,7 @@ export const sharpenPreview = async (
   if (!lacks) return false;
   const running = readings.get(photo);
   if (running) return running;
-  const reading = inTurn(photo, () => readParts(photo));
+  const reading = inTurn(() => readParts(photo));
   readings.set(photo, reading);
   return reading;
 };

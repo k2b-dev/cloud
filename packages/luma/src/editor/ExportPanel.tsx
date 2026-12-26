@@ -72,7 +72,7 @@ const Sizes = () => {
     reveal(sizes);
   };
   return (
-    <div class="luma-sizes" ref={sizes} data-both={size.choice() === "both" ? "" : undefined}>
+    <div class="luma-sizes" ref={sizes} data-fields={size.fields().length}>
       <Field label={t().size}>
         <Select value={size.choice()} onChange={choose} options={options()} />
       </Field>

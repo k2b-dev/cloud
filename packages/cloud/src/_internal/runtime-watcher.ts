@@ -84,12 +84,16 @@ export const ensureRuntimeWatcher = (): Promise<void> => {
             ready();
           },
         }).catch((error: unknown) => {
-          if (!initialized) fail(error);
+          if (!initialized) {
+            // The caller reports and repeats a failed initialization, so the supervisor does neither.
+            fail(error);
+            controller.abort();
+          }
           throw error;
         }),
       onError: ({ error, failureCount, retryInMs }) =>
         log.error("Registry watcher failed; restarting", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
           failureCount,
           retryInMs,
         }),
@@ -101,6 +105,8 @@ export const ensureRuntimeWatcher = (): Promise<void> => {
     } catch (error) {
       controller.abort();
       await watcherTask;
+      // The next caller starts over instead of inheriting this failure.
+      initPromise = undefined;
       throw error;
     } finally {
       controller.signal.removeEventListener("abort", cancelled);

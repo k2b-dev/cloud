@@ -188,9 +188,7 @@ const counts = async (params: CountsParams, waitMs: number): Promise<MailboxConv
   }
   if (!snapshot) return waitFor(fill(key, params.load), waitMs);
   if (Date.now() - snapshot.at >= REFRESH_AFTER_MS && cachedReadLoadsRunning() < cachedReadLoadLimit()) {
-    void fill(key, params.load).catch((error: unknown) =>
-      log.warn("Count refresh failed; the next read retries", { error: error instanceof Error ? error.message : String(error) }),
-    );
+    void fill(key, params.load).catch((error: unknown) => log.warn("Count refresh failed; the next read retries", { error }));
   }
   return snapshot.counts;
 };

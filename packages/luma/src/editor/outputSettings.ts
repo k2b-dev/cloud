@@ -25,6 +25,7 @@ const fieldsOf: Record<SizeChoice, readonly SizeField[]> = {
   height: ["height"],
   both: ["width", "height"],
 };
+const usualQuality = 0.9;
 
 /**
  * Format, quality and size of the file. What stands in a field for the size counts at once and not only when the person
@@ -36,11 +37,11 @@ export const createOutput = (
   photo: Photo,
   session: Session,
   own: SaveFormat,
-  /** The place where the person changes the settings. */
-  { shown, show }: { shown: () => boolean; show: () => void },
+  /** Whether the person sees the settings of this photo. */
+  isShown: () => boolean,
 ) => {
   const locale = useLocale();
-  const [chosen, setChosen] = createSignal<Omit<OutputSettings, "maxEdge">>({ quality: 0.9 });
+  const [chosen, setChosen] = createSignal<Omit<OutputSettings, "maxEdge">>({ quality: usualQuality });
   const change = (next: Partial<Omit<OutputSettings, "maxEdge">>) => setChosen((chosen) => ({ ...chosen, ...next }));
   const [choice, setChoice] = createSignal<SizeChoice>("original");
   const fields = () => fieldsOf[choice()];
@@ -48,7 +49,7 @@ export const createOutput = (
   const [limits, setLimits] = createSignal<Partial<Record<SizeField, number>>>({});
   /** The text of a field while the person writes, and as long as it is no size of the picture. */
   const [typed, setTyped] = createSignal<Partial<Record<SizeField, string>>>({});
-  /** The field that still has to take the focus, because a save found the mistake in it. */
+  /** The field that still has to be shown and take the focus, because a save found the mistake in it. */
   const [pointedAt, pointAt] = createSignal<SizeField>();
 
   const measured = (size: { width: number; height: number }) => ({ ...size, edge: Math.max(size.width, size.height) });
@@ -68,6 +69,7 @@ export const createOutput = (
     return Boolean(text) && read(field, text!) === undefined;
   };
   const wrongField = () => fields().find(isFieldWrong);
+  const isWrong = () => wrongField() !== undefined;
   /** The limit in use. An empty field sets none, and a wrong one changes nothing. */
   const limit = (field: SizeField) => {
     const text = typed()[field]?.trim();
@@ -83,6 +85,7 @@ export const createOutput = (
     }),
   );
   const result = () => outputSize(photo, session.state(), settings().maxEdge);
+  const isFull = () => result().width === full().width && result().height === full().height;
   /** The person is done with a field. A size then stands there as it is used. */
   const finish = (field: SizeField) => {
     if (typed()[field] === undefined || isFieldWrong(field)) return;
@@ -93,7 +96,7 @@ export const createOutput = (
   };
   // A size that was too large fits after the crop became wider, also while the field is not shown.
   createEffect(() => {
-    if (!shown()) for (const field of fields()) finish(field);
+    if (!isShown()) for (const field of fields()) finish(field);
   });
 
   const limitTo = (next: SizeChoice, lengths: Partial<Record<SizeField, number>>) =>
@@ -130,18 +133,19 @@ export const createOutput = (
       type: (field: SizeField, text: string) => void setTyped((typed) => ({ ...typed, [field]: text })),
       finish,
       isFieldWrong,
-      isWrong: () => wrongField() !== undefined,
+      isWrong,
       /** The largest number that a field takes. */
       longest: (field: SizeField) => full()[field],
       pointedAt,
       /** The field has the focus now. */
       reached: () => void pointAt(undefined),
     },
+    /** Whether the person chose nothing: the format of the photo, the usual quality, and every pixel. */
+    isUsual: () => settings().quality === usualQuality && (settings().format ?? own) === own && !isWrong() && isFull(),
     /** Whether the settings can be used as they stand. If not, it shows where the mistake is. */
     ready: () => {
       const wrong = wrongField();
       if (!wrong) return true;
-      show();
       pointAt(wrong);
       return false;
     },

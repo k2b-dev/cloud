@@ -1,25 +1,19 @@
-import { createContext, createMemo, createSignal, useContext } from "solid-js";
+import { createContext, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
 import { outputSize, turnedSize } from "../geometry";
-import type { Photo } from "../photo";
-import type { SaveFormat } from "../save";
+import type { Edits } from "./edits";
 import { createMarking } from "./marking";
-import { createOutput } from "./outputSettings";
+import type { Pictures } from "./pictures";
 import { createPlace } from "./place";
-import { createSaving, type SaveHandler } from "./saving";
-import { createSession } from "./session";
+import type { StripRoom } from "./stripRoom";
 import { createView } from "./view";
 
 export type EditorArea = "crop" | "adjust" | "mark" | "export";
 const whole = { x: 0, y: 0, width: 1, height: 1 };
 
 /** Everything that the parts of the editor share about one open photo. The parts only show it and call it. */
-export const createModel = (photo: Photo, options: { format: SaveFormat; onSave: SaveHandler; close?: () => void }) => {
-  const session = createSession(photo);
-  const [area, setArea] = createSignal<EditorArea>("adjust");
-  const output = createOutput(photo, session, options.format, {
-    shown: () => area() === "export",
-    show: () => goTo("export"),
-  });
+export const createModel = (edits: Edits, options: { pictures: Pictures; room: StripRoom; close?: () => void }) => {
+  const { photo, session, output, saving } = edits;
+  const [area, setArea] = options.pictures.area;
   /** Where the line between before and after stands, as a share of the picture, while the person compares. */
   const [split, setSplit] = createSignal<number>();
   const [before, setBefore] = createSignal(false);
@@ -37,12 +31,15 @@ export const createModel = (photo: Photo, options: { format: SaveFormat; onSave:
     const id = marking.writing()?.id;
     return id === undefined ? framed() : { ...framed(), marks: framed().marks.filter((mark) => mark.id !== id) };
   });
-  const saving = createSaving(photo, session, output, options.onSave);
   const goTo = (next: EditorArea) => {
     marking.finish();
     session.settle();
     setArea(next);
   };
+  // A save found a wrong number. Its field is in "Export" and takes the focus there.
+  createEffect(() => {
+    if (output.size.pointedAt()) untrack(() => goTo("export"));
+  });
 
   return {
     photo,
@@ -53,6 +50,8 @@ export const createModel = (photo: Photo, options: { format: SaveFormat; onSave:
     /** The tool, the selected mark, and what a person does with marks. */
     marking,
     saving,
+    pictures: options.pictures,
+    room: options.room,
     close: options.close,
     area,
     setArea: goTo,

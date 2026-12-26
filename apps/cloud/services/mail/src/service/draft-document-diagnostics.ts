@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { channel } from "node:diagnostics_channel";
+import { errorStack, errorText } from "@k2b/cloud/services";
 import { mailDraftDocumentMessageSchema } from "../lib/draft-document-protocol";
 
 /** Opt-in, payload-free timings. No subscriber means no tracing or retained edit map. */
@@ -36,7 +37,7 @@ export const draftTraceError = (error: unknown, source: string) =>
     source,
     error:
       error instanceof Error
-        ? { name: error.name, message: error.message, stack: error.stack, ...("code" in error ? { code: error.code } : {}) }
+        ? { name: error.name, message: errorText(error), stack: errorStack(error), ...("code" in error ? { code: error.code } : {}) }
         : String(error),
   });
 

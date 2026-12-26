@@ -925,10 +925,13 @@ export const recordRefusedProviderLogin = async (params: { bindingId: string; se
     SELECT connection_id FROM mail.provider_bindings WHERE id = ${params.bindingId}::uuid
   `;
   if (!binding) return;
-  const refused = Object.assign(new Error(providerErrorMessage(params.error, "The mail server refused the login")), {
-    code: "EAUTH",
-    authenticationFailed: true,
-  });
+  const refused = Object.assign(
+    new Error(providerErrorMessage(params.error, "The mail server refused the login"), { cause: params.error }),
+    {
+      code: "EAUTH",
+      authenticationFailed: true,
+    },
+  );
   await markRediscoveryFailure(params.bindingId, binding.connection_id, params.secretRevision, refused);
 };
 

@@ -77,13 +77,13 @@ const recover = (): Promise<void> => {
       try {
         await enqueueNotificationDeliveries(await recoverNotificationDeliveries());
       } catch (error) {
-        log.error("Delivery recovery failed", { error: error instanceof Error ? error.message : String(error) });
+        log.error("Delivery recovery failed", { error });
       }
       // Message history must never hold back delivery recovery.
       try {
         await reconcileNotificationMessages();
       } catch (error) {
-        log.error("Notification message reconciliation failed", { error: error instanceof Error ? error.message : String(error) });
+        log.error("Notification message reconciliation failed", { error });
       }
     }) ?? Promise.resolve()
   ).finally(() => {
@@ -102,7 +102,7 @@ const lifecycle = createRuntimeLifecycle({
       {
         concurrency,
         onError: ({ context, error }) => {
-          log.error("Delivery worker failed", { deliveryId: context.input.deliveryId, attempt: context.attempt, error: error.message });
+          log.error("Delivery worker failed", { deliveryId: context.input.deliveryId, attempt: context.attempt, error });
           return { action: "retry" };
         },
       },

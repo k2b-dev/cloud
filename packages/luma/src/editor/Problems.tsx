@@ -4,12 +4,13 @@ import { outputSize } from "../geometry";
 import { type FailureCode, openingText, savingText } from "./errors";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
+import { NotSaved } from "./NotSaved";
 import type { Preview } from "./preview";
 
 /** What did not work, over the photo and with a way on. */
 export const Problems = (props: { preview?: Preview }) => {
   const t = useMessages();
-  const { photo, session, saving, output, area, setArea } = useModel();
+  const { photo, session, saving, output, area, setArea, pictures } = useModel();
   const refused = () => {
     const failure = saving.failure();
     return failure?.code === "refused" ? failure : undefined;
@@ -21,6 +22,7 @@ export const Problems = (props: { preview?: Preview }) => {
   /** With this format, another try fails as well. In the area with the formats, the person is there already. */
   const wayOn = (code: FailureCode) =>
     code === "cannot-encode" && area() !== "export" ? { label: t().chooseFormat, onClick: () => setArea("export") } : retry();
+  const kept = () => (session.unsaved() ? t().editsKept : "");
   const retry = () => ({ label: t().retry, onClick: () => void saving.save() });
   /** Puts the size into the output settings, as if the person had chosen it there, and saves. */
   const saveSmaller = (maxEdge: number) => {
@@ -39,7 +41,7 @@ export const Problems = (props: { preview?: Preview }) => {
         <Match when={refused()}>
           {(failure) => (
             <Notice tone="bad" title={t().notSaved} actions={[retry()]}>
-              {failure().reason || t().refused} {t().editsKept}
+              {failure().reason || t().refused} {kept()}
             </Notice>
           )}
         </Match>
@@ -48,12 +50,13 @@ export const Problems = (props: { preview?: Preview }) => {
             const smaller = () => failure().maxEdge;
             return (
               <Notice tone="bad" title={t().notSaved} actions={[smaller() ? saveSmaller(smaller()!) : wayOn(failure().code)]}>
-                {savingText(t(), failure().code)} {t().editsKept}
+                {savingText(t(), failure().code)} {kept()}
               </Notice>
             );
           }}
         </Match>
       </Switch>
+      <NotSaved pictures={pictures} />
       <Show when={props.preview?.failure()}>
         {(code) => (
           <Notice tone="bad" title={t().previewFailed} actions={[{ label: t().retry, onClick: () => props.preview?.draw() }]}>

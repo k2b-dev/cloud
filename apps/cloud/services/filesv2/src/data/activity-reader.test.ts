@@ -237,7 +237,7 @@ test("a failed cancellation connection is observed before the original query set
     expect(control.close).toHaveBeenCalledWith({ timeout: 0 });
     expect(own.release).not.toHaveBeenCalled();
     expect(warning).toHaveBeenCalledWith("[filesv2:activity-reader]", "History SQL cancellation failed", {
-      error: expect.any(Object),
+      error: "cancellation connection unavailable",
     });
     result.reject(new Error("socket closed"));
     await own.released;

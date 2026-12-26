@@ -16,7 +16,9 @@ export const SaveState = () => {
         <Match when={saving.running()}>
           <span class="luma-state" data-turning="">
             <Icon name="loader-2" />
-            {t().saving}
+            <span class="luma-state-words" data-word="saving">
+              {t().saving}
+            </span>
           </span>
         </Match>
         <Match when={saving.done()}>

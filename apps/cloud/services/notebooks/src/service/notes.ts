@@ -2096,7 +2096,7 @@ export const adoptSnapshotAtHead = async (params: {
       summary: detail,
     })
     .catch((error: unknown) => {
-      log.warn("Could not record the Yjs history loss trace", { noteId, error: error instanceof Error ? error.message : String(error) });
+      log.warn("Could not record the Yjs history loss trace", { noteId, error });
     });
   if (!result.ok && result.status !== 404 && result.status !== 403) throw new Error(result.error);
   return result.ok ? { cursor: head } : null;
@@ -2584,7 +2584,7 @@ export const copyToNotebook = async (params: {
   } catch (error) {
     log.error("Failed to decode copied note content", {
       sourceNoteId: noteId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return { ok: false, error: "Failed to copy note content", status: 500 };
   }

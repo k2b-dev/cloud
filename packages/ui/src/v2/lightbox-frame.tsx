@@ -18,6 +18,7 @@ import { Dynamic } from "solid-js/web";
 import { fileViewExtension, getFileViewPreviewKind, maxPreviewBytes } from "../content/file-view-preview";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
 import { standAbove } from "../internal/open-layers";
+import { resumeVideo } from "../internal/resume-video";
 import { createDelayedLoading } from "../surfaces/Skeleton";
 import { swipeDirection } from "./behavior/swipe";
 import { Button } from "./button";
@@ -1310,17 +1311,23 @@ const LightboxVideo = (props: {
     const timer = setTimeout(() => setLate(true), VIDEO_FACTS_MS);
     onCleanup(() => clearTimeout(timer));
   });
-  // the last renewal: where the video goes on, whether it played, and when the renewed address showed that point
-  let renewal: { at: number; play: boolean; resumed: boolean; readyAt: number | null } | null = null;
-  /** The renewed address holds once the video shows the point where it goes on. */
+  // the last renewal: where the video goes on, and when the renewed address showed that point
+  let renewal: { at: number; resumed: boolean; readyAt: number | null } | null = null;
+  /** Playing as the person meant it: a failing address and a new one stop the video too. */
+  let playing = false;
+  /** The renewed address holds once the video shows the point where it goes on, and only then a video that played does. */
   const ready = (event: Event & { currentTarget: HTMLVideoElement }) => {
     const element = event.currentTarget;
-    if (renewal?.resumed && renewal.readyAt === null && !element.seeking && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA)
-      renewal.readyAt = performance.now();
+    if (!renewal?.resumed || renewal.readyAt !== null) return;
+    if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return;
+    renewal.readyAt = performance.now();
+    if (playing) resumeVideo(element);
   };
   const toggle = (element: HTMLVideoElement) => {
-    if (element.paused) void element.play().catch(() => {});
-    else element.pause();
+    if (element.paused) return void element.play().catch(() => {});
+    // the person's own pause counts also while the address is being renewed
+    playing = false;
+    element.pause();
   };
   const fullscreen = (element: HTMLVideoElement) => {
     if (document.fullscreenElement) return void document.exitFullscreen().catch(() => {});
@@ -1389,17 +1396,32 @@ const LightboxVideo = (props: {
         if (!renewal || renewal.resumed) return;
         renewal.resumed = true;
         event.currentTarget.currentTime = renewal.at;
-        if (renewal.play) void event.currentTarget.play().catch(() => {});
       }}
       onLoadedData={ready}
       onSeeked={ready}
+      onCanPlay={ready}
+      onPlay={() => {
+        playing = true;
+      }}
+      onPause={(event) => {
+        // a video that stops because its address failed has not been paused by the person
+        if (!event.currentTarget.error) playing = false;
+      }}
       onError={(event) => {
+        const element = event.currentTarget;
         const renew = props.renew;
         // a renewed address that failed again before it held for a while is no expiry: the video cannot play
         const recent = renewal && (renewal.readyAt === null || performance.now() - renewal.readyAt < RENEWED_GRACE_MS);
         if (!renew || recent) return props.onError();
-        renewal = { at: event.currentTarget.currentTime, play: !event.currentTarget.paused, resumed: false, readyAt: null };
-        renew().then((fresh) => (fresh ? setSrc(fresh) : props.onError()), props.onError);
+        // a video that was started a moment ago has not reported it yet
+        playing ||= !element.paused;
+        renewal = { at: element.currentTime, resumed: false, readyAt: null };
+        renew().then((fresh) => {
+          if (!fresh) return props.onError();
+          // the same address again loads only when it is asked to
+          if (fresh === src()) element.load();
+          else setSrc(fresh);
+        }, props.onError);
       }}
     />
   );

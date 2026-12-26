@@ -15,7 +15,7 @@ const tick = () => {
     })
     .catch((error) => {
       log.warn("Grids v2 maintenance failed; the next tick retries", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     })
     .finally(() => {

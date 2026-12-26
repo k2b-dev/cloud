@@ -109,7 +109,7 @@ describe(`the area "Export" (${browserName})`, () => {
       await page.keyboard.press("4");
       await chooseSize(page, "Original size");
       // An edit, because the caller has the smaller file already.
-      await page.keyboard.press("1");
+      await button(page, "Crop").click();
       await button(page, "Mirror").click();
     }
     // A browser that answers with another format than the one it was asked for.
@@ -172,6 +172,31 @@ describe(`the area "Export" (${browserName})`, () => {
           await page.close();
         }),
       );
+  });
+
+  test("on a phone Escape does the same in all four areas: it leaves the editor, and asks first when edits would be lost", async () => {
+    const { page, errors } = await open({ file: "photo" }, phone);
+    await button(page, "Crop").tap();
+    await button(page, "Rotate right").tap();
+    const question = page.getByRole("alertdialog", { name: "Discard your edits?" });
+    for (const [, area] of areas) {
+      await button(page, area).tap();
+      await page.keyboard.press("Escape");
+      await question.getByRole("button", { name: "Keep editing" }).tap();
+      await question.waitFor({ state: "detached" });
+      await isIn(page, area);
+    }
+    // An open list takes the key first.
+    await page.getByRole("combobox", { name: "Format" }).tap();
+    await page.getByRole("listbox").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("listbox").waitFor({ state: "detached" });
+    expect([await question.count(), await page.evaluate(() => window.host.closed)]).toEqual([0, 0]);
+    await page.keyboard.press("Escape");
+    await question.getByRole("button", { name: "Discard" }).tap();
+    await page.waitForFunction(() => window.host.closed === 1);
+    expect(errors).toEqual([]);
+    await page.close();
   });
 
   test("a save with a wrong size shows what is wrong, also in a small place and beside the note about hidden marks", async () => {
@@ -286,7 +311,7 @@ describe(`the area "Export" (${browserName})`, () => {
     await field("Width").fill("500");
     await isSize(500, 333);
     // An upright picture has its long edge in the other direction.
-    await page.keyboard.press("1");
+    await button(page, "Crop").click();
     await button(page, "Rotate right").click();
     await page.keyboard.press("4");
     await isSize(267, 400);
@@ -312,8 +337,8 @@ describe(`the area "Export" (${browserName})`, () => {
         await chooseSize(page, choice);
         await settled(page);
         const view = await box(page, ".luma-export");
-        const sizes = await box(page, ".luma-sizes");
-        expect([lang, choice, sizes.y >= view.y - 1, sizes.y + sizes.height <= view.y + view.height]).toEqual([lang, choice, true, true]);
+        const [chosen, sizes] = [await box(page, ".luma-sizes .k2-input"), await box(page, ".luma-sizes")];
+        expect([lang, choice, chosen.y >= view.y - 1, sizes.y + sizes.height <= view.y + view.height]).toEqual([lang, choice, true, true]);
       }
       expect(errors).toEqual([]);
       await page.close();

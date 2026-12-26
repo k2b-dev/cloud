@@ -98,7 +98,7 @@ function pump() {
         failed.add(baseId);
         log.warn("Grids v2 change delivery failed; it is tried again", {
           baseId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       })
       .finally(() => {
@@ -135,7 +135,7 @@ const tick = () => {
   if (backgroundWork.paused()) return;
   void sweepPage().catch((error) => {
     log.warn("Grids v2 change sweep failed; the next tick reads the page again", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   });
 };

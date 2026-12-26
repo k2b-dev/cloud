@@ -74,7 +74,7 @@ const detectBackend = async (): Promise<SearchBackend> => {
 export const getSearchBackend = (): Promise<SearchBackend> => {
   backendPromise ??= withoutRequestSql(detectBackend).catch((error) => {
     log.warn("Search backend detection failed; using native PostgreSQL FTS", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return "native";
   });
@@ -243,7 +243,7 @@ const searchWithCondition = async (params: {
   const rowsPromise = searchPageQuery({ ...params, filters, condition, backend }).catch((error) => {
     if (backend !== "bm25" || !isBm25CapabilityError(error)) throw error;
     log.warn("BM25 query failed; falling back to native PostgreSQL FTS", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     backendPromise = Promise.resolve("native");
     return searchPageQuery({ ...params, filters, condition, backend: "native" });

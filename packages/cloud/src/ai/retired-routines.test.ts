@@ -93,7 +93,7 @@ test.each(["background", "queued", "automation", "send-now", "resumed interrupt"
     executor["finalize"] = async (_conversation, _turn, _pipeline, status, failure) => {
       finalized++;
       expect(status).toBe("failed");
-      expect(failure?.detail).toContain("Scheduled chat routines are retired");
+      expect(failure?.detail).toMatchObject({ message: expect.stringContaining("Scheduled chat routines are retired") });
       return "completed";
     };
     const pipeline = new __aiExecutorTest.StreamPipeline({

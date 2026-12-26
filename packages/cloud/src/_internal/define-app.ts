@@ -108,6 +108,7 @@ import {
 import { normalizeInvocationRequestId } from "../services/identity/invocation-token";
 import { startLinksRuntime } from "../services/links/runtime";
 import { logger } from "../services/logging";
+import { errorText } from "../services/logging/database-error";
 import { startMaintenanceQuiesce } from "../services/maintenance-quiesce";
 import { startNotificationDefinitionRegistration } from "../services/notifications/catalog";
 import { startPreviewsRuntime } from "../services/previews/runtime";
@@ -143,6 +144,7 @@ import { getProcessSync, startProcessSync } from "./process-sync";
 import { readPwaStaticAssets } from "./pwa-assets";
 import { APP_READINESS_PATH, appReadinessResponse } from "./readiness";
 import { appInstanceRegistry, appMembershipLock, appRegistry, type CapabilityRegistryRecord, capabilityRegistry, getApp } from "./registry";
+import { createRegistryStartup, RegistryStartupEndedError } from "./registry-startup";
 import { canonicalRoute, isOwnAppPath, validateAppRegistryEntry } from "./registry-validation";
 import { ensureRuntimeWatcher, getCurrentRuntime, registeredCoreRelease, stopRuntimeWatcher } from "./runtime-watcher";
 import { runSetupExclusively } from "./setup-lock";
@@ -154,6 +156,9 @@ import { createAppWorkloadCredential } from "./workload-credential";
 
 /** Only development links use this start stamp to pick up rebuilds. */
 const developmentStamp = Date.now();
+
+/** Bounds the cleanup of a start that waited for the app registry in vain: long enough for what does not need NATS. */
+const UNANSWERED_START_CLEANUP_MS = 3_000;
 
 export type PageOptions = {
   title?: string;
@@ -842,7 +847,7 @@ export const defineApp = <
           try {
             await stop();
           } catch (error) {
-            log.error("Application cleanup failed", { appId: meta.id, error: error instanceof Error ? error.message : String(error) });
+            log.error("Application cleanup failed", { appId: meta.id, error });
           }
         }
       })());
@@ -954,15 +959,22 @@ export const defineApp = <
         startedAt: entry.startedAt,
         bootstrap: connections().bootstrap,
       });
-      const publishSkills = createCatalogPublication();
+      // Every registry step of this start shares one allowance.
+      const registryStartup = createRegistryStartup({ appId: meta.id });
+      const publishCatalog = createCatalogPublication();
+      const publishSkills = async (options?: Parameters<typeof publishCatalog>[2]): Promise<void> => {
+        if (appSkills && skillsManifestHash)
+          await publishCatalog(skillsManifestHash, () => registerAppSkills(meta.id, appSkills, skillsManifestHash), options);
+      };
       // Heartbeat
       const heartbeat = createHeartbeat(meta.id, entry, {
         registry: appRegistry(),
         membership,
+        startup: (register) => registryStartup.run("register the app", register),
         beforeWrite: async (force = false) => {
           const current = force ? null : await getApp(meta.id);
           if (appSkills && skillsManifestHash)
-            await publishSkills(skillsManifestHash, () => registerAppSkills(meta.id, appSkills, skillsManifestHash), {
+            await publishSkills({
               force: force || usesLegacyCatalogRenewal("ai.app_skill_catalogs"),
               verify:
                 current?.skills?.manifestHash === skillsManifestHash
@@ -974,12 +986,12 @@ export const defineApp = <
         onError: (error) =>
           log.error("Registry heartbeat failed", {
             appId: meta.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
         onStale: (error) => {
           log.error("Registry heartbeat could not renew the app lease; restarting", {
             appId: meta.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
           process.exit(1);
         },
@@ -996,15 +1008,16 @@ export const defineApp = <
             key: `capabilities/${meta.id}`,
             registry: capabilityRegistry(),
             membership,
+            startup: (register) => registryStartup.run("register its capabilities", register),
             onError: (error) =>
               log.error("Capability registry heartbeat failed", {
                 appId: meta.id,
-                error: error instanceof Error ? error.message : String(error),
+                error,
               }),
             onStale: (error) => {
               log.error("Capability registry lease expired; restarting", {
                 appId: meta.id,
-                error: error instanceof Error ? error.message : String(error),
+                error,
               });
               process.exit(1);
             },
@@ -1020,7 +1033,7 @@ export const defineApp = <
       // the lifecycle context below see populated cluster state. Idempotent: the
       // watcher is a module-level singleton, only one runs per process.
       cleanup.push(() => stopRuntimeWatcher());
-      await ensureRuntimeWatcher();
+      await registryStartup.run("read the registered apps", ensureRuntimeWatcher);
 
       // Build Hono server. Framework owns these mounts (registered first so
       // they take precedence over any catch-all in the user's fetch):
@@ -1151,7 +1164,7 @@ export const defineApp = <
                   appId: meta.id,
                   kind,
                   capabilityId: c.req.param("capabilityId") ?? "",
-                  error: error instanceof Error ? error.message : String(error),
+                  error,
                 }),
             };
             const result =
@@ -1306,12 +1319,12 @@ export const defineApp = <
         onDrainErrors: (errors) =>
           log.warn("Background work did not drain completely for maintenance quiesce", {
             appId: meta.id,
-            errors: errors.map((error) => (error instanceof Error ? error.message : String(error))),
+            errors,
           }),
         onResumeFailed: (errors) => {
           log.error("Background work could not resume after maintenance quiesce; restarting", {
             appId: meta.id,
-            errors: errors.map((error) => (error instanceof Error ? error.message : String(error))),
+            errors,
           });
           void shutdown().finally(() => process.exit(1));
         },
@@ -1320,12 +1333,12 @@ export const defineApp = <
             appId: meta.id,
             attempt,
             retryInMs,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
         onReportError: (error) =>
           log.warn("Maintenance quiesce status unavailable", {
             appId: meta.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           }),
       });
       cleanup.push(() => quiesce.stop());
@@ -1372,7 +1385,7 @@ export const defineApp = <
       // never runs under an earlier approval.
       if (compiledCapabilities) await applyCapabilityRevisions(meta.id, compiledCapabilities.manifest);
       // The instance can obtain its credential before workers run; routes remain undiscoverable.
-      await membership.register();
+      await registryStartup.run("register this instance", membership.register);
       workloadCredential = createAppWorkloadCredential({
         appId: meta.id,
         instanceId: membership.instanceId,
@@ -1395,10 +1408,13 @@ export const defineApp = <
       cleanup.push(await startPreviewsRuntime());
 
       // Provision resources declared during application setup before exposing readiness.
-      await processSync.sync.ready();
+      await registryStartup.run("prepare its NATS resources", () => processSync.sync.ready());
 
       // Only advertise after setup, workers, and their declared resources are ready.
       // Publish supporting entries first; the app entry makes them discoverable.
+      await publishSkills().catch((error: unknown) => {
+        throw new Error(`App "${meta.id}" could not write its Skills to PostgreSQL: ${errorText(error)}`, { cause: error });
+      });
       await capabilityHeartbeat?.start();
       await heartbeat.start();
       log.info(`Registered "${meta.id}"`, { baseUrl });
@@ -1422,7 +1438,7 @@ export const defineApp = <
         void shutdown().then(
           () => process.exit(0),
           (error: unknown) => {
-            log.error("HTTP shutdown failed", { appId: meta.id, error: error instanceof Error ? error.message : String(error) });
+            log.error("HTTP shutdown failed", { appId: meta.id, error });
             process.exit(1);
           },
         );
@@ -1438,6 +1454,11 @@ export const defineApp = <
           http.fetch(request, bunServer, (request) => withRequestSql(request, () => server.fetch(request, bunServer))),
       };
     } catch (error) {
+      if (error instanceof RegistryStartupEndedError) {
+        // Releases that need the silent registry would only wait again; the leases in NATS end by themselves.
+        await Promise.race([stopStartedResources(), Bun.sleep(UNANSWERED_START_CLEANUP_MS)]);
+        process.exit(1);
+      }
       await stopStartedResources();
       throw error;
     }
