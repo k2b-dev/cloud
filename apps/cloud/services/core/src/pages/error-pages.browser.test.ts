@@ -17,7 +17,7 @@ import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-te
 
 // Core's error pages on v2, as the server sends them, in the Cloud shell before any island runs: the 404 of every
 // unknown address (Core's words), and the shared error page of `ssr.error` for 403, a generic 404 and a failure, with
-// the waiting game where it is offered. Pictures with CLOUD_ERROR_SHOTS.
+// the mini game's invitation where it is offered (the game itself: error-pages-game.browser.test.ts). Pictures with CLOUD_ERROR_SHOTS.
 const root = mkdtempSync(join(tmpdir(), "core-error-pages-browser-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
@@ -25,7 +25,6 @@ process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 const { ssr } = await import("../config");
 const notFoundPage = (await import("./NotFound")).default;
 const { buildFontAssets } = await import("../../scripts/font-assets");
-const { LAUF_CSS, LAUF_SCRIPT, maintenanceGameMessages } = await import("@k2b/cloud/maintenance-game");
 const { buildTablerIconAssets } = await import("../../scripts/tabler-assets");
 const origin = "https://cloud.example.test";
 const shots = process.env.CLOUD_ERROR_SHOTS;
@@ -168,15 +167,13 @@ describe("error pages on v2", () => {
           expect(await actions.count()).toBe(2);
           expect(await actions.first().getAttribute("data-variant")).toBe("primary");
           expect(await actions.first().getAttribute("href")).toBe(page.primary);
-          // the waiting game only as an invitation, where it is offered
+          // the mini game only as an invitation, where it is offered
           expect(await screen.locator(".k2-es-foot").count()).toBe(page.game ? 1 : 0);
           if (page.game) {
-            // a plain symbol with quiet words, no frame, and the words that fit the device: keys or a tap
+            // the words fit the device: keys or a tap
             const invite = screen.getByRole("button", { name: "Mini-Spiel starten" });
-            expect(await invite.evaluate((element) => getComputedStyle(element).borderStyle)).toBe("none");
-            expect(await invite.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
-            const keys = invite.locator(".k2-es-invite-keys");
-            const touch = invite.locator(".k2-es-invite-touch");
+            const keys = invite.locator('b[data-gesture="key"]');
+            const touch = invite.locator('[data-gesture="finger"]');
             expect([await keys.isVisible(), await touch.isVisible()]).toEqual(view.touch ? [false, true] : [true, false]);
           }
           // the words stand in the middle of the page
@@ -185,7 +182,11 @@ describe("error pages on v2", () => {
           if (box && pane) expect(Math.abs(box.x + box.width / 2 - (pane.x + pane.width / 2))).toBeLessThan(2);
           const outline = await describeV2Page(tab, ".layout-content-main");
           if (outline.includes("Problems (")) findings.push(`${page.name} ${view.name}:\n${outline.slice(outline.indexOf("Problems ("))}`);
-          const layout = await measureV2Layout(tab, { root: "[data-k2-workspace]" });
+          // the invitation is a piece of the game's own picture, letters included
+          const layout = await measureV2Layout(tab, {
+            root: "[data-k2-workspace]",
+            untyped: "[data-k2-avatar], [data-k2-glyph], .mini-game-start",
+          });
           for (const problem of layout.problems) findings.push(`${page.name} ${view.name} layout: ${problem}`);
           if (shots) await tab.screenshot({ path: join(shots, `${page.name}-${view.name}.png`) });
         } finally {
@@ -194,52 +195,6 @@ describe("error pages on v2", () => {
       }
     expect(findings).toEqual([]);
   }, 180_000);
-
-  test("the waiting game plays below the ways out: they stay reachable while it runs and after leaving it", async () => {
-    const texts = maintenanceGameMessages.resolve(["de"]).t;
-    for (const view of [views[0]!, views[2]!]) {
-      const { tab } = await open(view, "/gone");
-      try {
-        // what the invitation does when pressed, without the island bundle: the game on the screen's stage
-        await tab.addStyleTag({ content: LAUF_CSS });
-        await tab.addScriptTag({ content: `window.__k2bLauf=${LAUF_SCRIPT};` });
-        await tab.evaluate((t) => {
-          const host = document.querySelector<HTMLElement>(`[data-k2-part="ErrorScreen"]`)!;
-          const factory = Reflect.get(window, "__k2bLauf") as (options: object) => { open(): void; start(): void };
-          const game = factory({
-            host,
-            anchor: () => host.querySelector("[data-k2-stage-anchor]"),
-            t,
-            dark: () => false,
-            onFinish: () => {},
-          });
-          host.setAttribute("data-k2-stage", "");
-          game.open();
-          game.start();
-        }, texts);
-        const primary = tab.locator(".k2-es-actions .k2-btn").first();
-        const reachable = async () => {
-          const box = (await primary.boundingBox())!;
-          return tab.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.closest(".k2-btn")?.getAttribute("data-variant") ?? null, {
-            x: box.x + box.width / 2,
-            y: box.y + box.height / 2,
-          });
-        };
-        await tab.waitForTimeout(400);
-        expect(await tab.evaluate(() => document.documentElement.dataset.lauf)).toBe("run");
-        expect(await reachable()).toBe("primary");
-        // the words moved to the top, so the road has the room below the ways out
-        const actions = (await tab.locator(".k2-es-actions").boundingBox())!;
-        if (shots) await tab.screenshot({ path: join(shots, `404-${view.name}-game.png`) });
-        await tab.keyboard.press("Escape");
-        await tab.waitForFunction(() => document.documentElement.dataset.lauf === "wait");
-        expect(await reachable()).toBe("primary");
-        expect(actions.y + actions.height).toBeLessThan(view.height / 2);
-      } finally {
-        await tab.close();
-      }
-    }
-  }, 60_000);
 
   test.if(Boolean(shots))(
     "the dark theme takes the dark tokens, the outline too",
