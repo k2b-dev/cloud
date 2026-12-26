@@ -2229,7 +2229,7 @@ for (const leaves of [false, true])
     }
   }, 45_000);
 
-test("the browser asks before it closes a note while letters still wait", async () => {
+test("the browser asks before it reloads a note while letters still wait", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   try {
     const { takeOver, read } = await openHeld(page, "parity");
@@ -2237,11 +2237,13 @@ test("the browser asks before it closes a note while letters still wait", async 
     await page.keyboard.type("immer ");
     await takeOver();
     const asked = page.waitForEvent("dialog");
-    const closed = page.close({ runBeforeUnload: true });
+    // Playwright's WebKit closes a tab without the question.
+    await page.evaluate(() => {
+      setTimeout(() => location.reload());
+    });
     const dialog = await asked;
     expect(dialog.type()).toBe("beforeunload");
     await dialog.dismiss();
-    await closed;
     read();
     await page.locator(".cm-line").filter({ hasText: "Nachher immer steht" }).waitFor();
   } finally {
