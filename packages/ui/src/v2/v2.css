@@ -9241,6 +9241,7 @@
   height: calc(var(--k2-h-control) - 2 * var(--k2-seg-gap));
   border: 0;
   border-radius: var(--k2-seg-value-radius);
+  color: var(--k2-seg-ink);
 }
 @media (any-pointer: coarse) {
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
@@ -23532,6 +23533,15 @@
 .k2-ui .k2-board-sizes > .k2-seg-item {
   min-width: 28px;
   padding: 0 8px;
+}
+/* at the end of a row it is as high as the button beside it; a finger gets 44 px, in the middle of that button */
+.k2-ui .k2-row-end > .k2-board-sizes {
+  height: 28px;
+}
+@media (any-pointer: coarse) {
+  .k2-ui .k2-row-end > .k2-board-sizes {
+    margin-block: -8px;
+  }
 }
 /* among the tools of a tile it is as high as the buttons there, and no wider than a small tile on a phone has room for;
    a finger gets the height of the whole foot */

@@ -973,7 +973,10 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
       element.matches('[aria-checked="true"], [aria-current="true"], [aria-pressed="true"], [data-chosen], :has(> input:checked)'),
     );
     if (!chosen.includes(true)) throw new Error(`offLook: no chosen value among ${elements.length}`);
-    const [track, raised] = theme === "light" ? ["rgb(236, 238, 241)", "rgb(255, 255, 255)"] : ["rgb(32, 36, 42)", "rgb(62, 68, 78)"];
+    const [track, raised, ink, quiet] =
+      theme === "light"
+        ? ["rgb(236, 238, 241)", "rgb(255, 255, 255)", "rgb(27, 30, 36)", "rgb(98, 102, 111)"]
+        : ["rgb(32, 36, 42)", "rgb(62, 68, 78)", "rgb(250, 250, 250)", "rgb(161, 164, 173)"];
     const paint = (element: Element) => {
       const css = getComputedStyle(element);
       return `${css.backgroundColor}, corner ${css.borderTopLeftRadius}, ${css.boxShadow === "none" ? "flat" : "raised"}, edge ${css.borderTopWidth}`;
@@ -981,11 +984,12 @@ export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Pro
     const off = (name: string, found: string, expected: string) => (found === expected ? [] : [`${name}: ${found}; expected ${expected}`]);
     return elements.flatMap((element, index) => {
       const name = element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "";
+      const value = `${paint(element)}, words ${getComputedStyle(element).color}`;
       return [
         ...(index === 0 ? off("track", paint(element.parentElement!), `${track}, corner 8px, flat, edge 0px`) : []),
         ...(chosen[index]
-          ? off(`${name}, chosen`, paint(element), `${raised}, corner 6px, raised, edge 0px`)
-          : off(name, paint(element), "rgba(0, 0, 0, 0), corner 6px, flat, edge 0px")),
+          ? off(`${name}, chosen`, value, `${raised}, corner 6px, raised, edge 0px, words ${ink}`)
+          : off(name, value, `rgba(0, 0, 0, 0), corner 6px, flat, edge 0px, words ${quiet}`)),
       ];
     });
   }, theme);

@@ -928,7 +928,14 @@ describe("the dashboard on v2 in a browser", () => {
         await sizes.waitFor();
         await settled(page);
         expect(await offLook(sizes.getByRole("radio"))).toEqual([]);
-        expect((await sizes.boundingBox())!.height).toBe(view === phone ? 44 : 32);
+        // as high as the button beside it, or a finger's 44 px, and in one line with it
+        const [track, add] = await sizes.evaluate((element) =>
+          [element, element.nextElementSibling!]
+            .map((part) => part.getBoundingClientRect())
+            .map((box) => [box.height, box.top + box.height / 2]),
+        );
+        expect(track![0]).toBe(view === phone ? 44 : add![0]!);
+        expect(track![1]).toBe(add![1]!);
       } finally {
         await close();
       }

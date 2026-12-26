@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, offLook, pageErrors, settled } from "../../test/browser";
 import type {} from "../../test/v2-board.client";
 import { bundleV2Entry } from "../../test/v2-bundle";
@@ -12,7 +12,7 @@ import { measureV2Layout } from "./testing";
 // the arranged board with its tools, moving by drag, by keyboard and by ← →, sizes, removing, the long press that
 // asks to arrange, and the empty board.
 
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 

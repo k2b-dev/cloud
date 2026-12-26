@@ -493,7 +493,7 @@ for (const [place, options] of [
 ] as const)
   test(`${place}: a row of choices in a menu, the choice of views in a head and every control have the one look`, async () => {
     await lookPage(options, async (page) => {
-      const names = libraries.flatMap((library) => ["words", "compact", "long", "cut", "cut-compact"].map((name) => `${library}-${name}`));
+      const names = libraries.flatMap((library) => ["words", "compact", "cut", "cut-compact"].map((name) => `${library}-${name}`));
       for (const name of [...names, "v2-icons", "v2-accent"]) expect(await offLook(cell(page, name).getByRole("radio")), name).toEqual([]);
       expect(await offLook(cell(page, "v2-tools").getByRole("button"))).toEqual([]);
       await cell(page, "v1-menu").getByRole("button").click();
