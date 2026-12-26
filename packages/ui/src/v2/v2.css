@@ -9818,8 +9818,8 @@
     position: absolute;
     inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
   }
-  /* a plain bar is lower than that and gives the control its room */
-  .k2-ui .k2-bar:has(> :is(.k2-bar-start, .k2-bar-end) > .k2-seg) {
+  /* a plain bar is lower than that and gives the control its room, also the choice of views drawn as one */
+  .k2-ui .k2-bar:has(> :is(.k2-bar-start, .k2-bar-end) > .k2-seg, > .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]) {
     min-height: 48px;
   }
 }
