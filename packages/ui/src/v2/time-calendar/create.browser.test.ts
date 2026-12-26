@@ -351,6 +351,30 @@ test("the page creates on the day someone tapped, also when no click of the brow
   });
 }, 20_000);
 
+test("on a phone the list of the chosen day has a button for something new, and only where something can be created", async () => {
+  const phone = { width: 390, height: 844, touch: true };
+  await pages.open(scene(), phone, async (page) => {
+    await page.locator('[data-day="2027-03-23"]').tap();
+    const button = page.getByRole("button", { name: "Neuer Termin" });
+    const { width, height } = await button.evaluate((one) => {
+      const [box, more] = [one.getBoundingClientRect(), Number.parseFloat(getComputedStyle(one, "::after").top)];
+      return { width: box.width, height: box.height - 2 * more };
+    });
+    expect(width).toBeGreaterThanOrEqual(44);
+    expect(height).toBeGreaterThanOrEqual(44);
+    await button.tap();
+    expect(await newWindow(page)).toEqual({ text: "", when: "Di, 23. März", ready: false, typing: true });
+    await page.keyboard.type("Chorprobe");
+    await page.keyboard.press("Enter");
+    await nextFrames(page);
+    expect(await changes(page)).toEqual(["create Chorprobe 2027-03-22T23:00 2027-03-23T23:00 all day"]);
+  });
+  await pages.open(scene({ edits: undefined }), phone, async (page) => {
+    await page.locator(".k2-tcal-chosen h3").waitFor();
+    expect(await page.getByRole("button", { name: "Neuer Termin" }).count()).toBe(0);
+  });
+}, 30_000);
+
 test("the keyboard creates on the chosen day and hour, and gets the focus back", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await page.locator('[data-day="2027-03-17"]').focus();

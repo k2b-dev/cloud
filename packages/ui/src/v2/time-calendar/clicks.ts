@@ -1,9 +1,11 @@
 import type { Calendar } from "./calendar";
 import type { SaveChange } from "./changes";
+import type { Creating } from "./creating";
 import { clamp, dayOfKey, keyOfDay } from "./days";
 import type { Entry } from "./entries";
 import { canCheck } from "./entry";
 import { type Pressed, watchPress } from "./press";
+import { wholeDay } from "./target";
 
 const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
   (target instanceof Element && target.closest<HTMLElement>(`[data-${name}]`)) || undefined;
@@ -16,7 +18,7 @@ export const watchClicks = (
   root: HTMLElement,
   calendar: Calendar,
   save: SaveChange,
-  editing: { lift: (event: PointerEvent) => Pressed["lift"] },
+  editing: { lift: (event: PointerEvent) => Pressed["lift"]; creating: Pick<Creating, "open"> },
 ) => {
   const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
   // An entry over several weeks also stands in the pages beside the one in front.
@@ -92,6 +94,8 @@ export const watchClicks = (
     if (entry) return { element: entry, run: (x) => open(entry.dataset.entry!, entry, x) };
     const more = closest(target, "more");
     if (more) return does(more, () => listDay(more.dataset.more!, more));
+    const fresh = closest(target, "new-on");
+    if (fresh) return does(fresh, () => editing.creating.open(wholeDay(dayOfKey(fresh.dataset.newOn!))));
     const week = closest(target, "open-week");
     if (week) {
       return does(week, () => {

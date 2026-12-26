@@ -1002,13 +1002,45 @@
   margin-top: 6px;
   border-top: 1px solid var(--k2-line);
 }
-.k2-ui .k2-tcal-chosen > h3 {
+.k2-ui .k2-tcal-chosen-head {
   flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 50px;
+  padding: 10px 16px 6px;
+}
+.k2-ui .k2-tcal-chosen-head > h3 {
   margin: 0;
-  padding: 16px 16px 12px;
   font-size: 15px;
   line-height: 22px;
   font-weight: 600;
+}
+.k2-ui .k2-tcal-chosen-head > button {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 12px 0 9px;
+  border-radius: 8px;
+  background: var(--k2-secondary);
+  font-size: 13px;
+  font-weight: 500;
+}
+/* 44 px for a finger */
+.k2-ui .k2-tcal-chosen-head > button::after {
+  content: "";
+  position: absolute;
+  inset: -5px 0;
+}
+/* The page's own floating button gives way to the one in the list. */
+@media (width < 560px) {
+  .k2-ui .k2-ws:has(.k2-tcal-chosen-head > button) > .k2-fab {
+    display: none;
+  }
 }
 .k2-ui .k2-tcal-chosen-list {
   flex: 1;
@@ -1251,14 +1283,14 @@
 }
 .k2-ui .k2-tcal-date[aria-current="date"] {
   font-weight: 600;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::before {
   border-radius: 50%;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
 }
 .k2-ui .k2-tcal-date[aria-current="date"]::after {
-  background: #fff;
+  background: var(--k2-tcal-today-ink, #fff);
 }
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-date:hover:not([aria-current="date"])::before,
@@ -1421,9 +1453,9 @@
 }
 .k2-ui [data-today] > .k2-tcal-list-date {
   border-radius: 50%;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   font-size: 17px;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-list-day > h3 :is(b, small) {
   display: block;

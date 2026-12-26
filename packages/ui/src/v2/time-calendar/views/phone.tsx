@@ -1,6 +1,8 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { Icon } from "../../icon";
 import { BAND_ROWS, type Band, createBand } from "../band";
 import type { Calendar } from "../calendar";
+import { canCreate } from "../creating";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
 import type { Entry } from "../entries";
 import { entryMessages } from "../entry-messages";
@@ -260,7 +262,15 @@ const DayEntries = (props: { calendar: Calendar }) => {
   createEffect(on(calendar.day, () => list.scrollTo({ top: 0, behavior: "instant" }), { defer: true }));
   return (
     <section class="k2-tcal-chosen" aria-label={words().date(calendar.day(), { weekday: "long", year: false })}>
-      <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
+      <div class="k2-tcal-chosen-head">
+        <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
+        <Show when={canCreate(calendar)}>
+          <button type="button" data-new-on={keyOfDay(calendar.day())}>
+            <Icon name="plus" />
+            {words().messages.newEvent}
+          </button>
+        </Show>
+      </div>
       <div ref={list} class="k2-tcal-chosen-list">
         <EntryRows entries={entries()} when={(entry) => dayWhen(words(), entry, calendar.day())} />
         <Show when={omitted() > 0}>
