@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { cssDeclarations, parseCssRules } from "./css-contract-test-helpers";
+import { cssDeclarations, parseCssRules, splitTopLevel } from "./css-contract-test-helpers";
 
 // Include nested imports such as file-grid.css as well as entry.css's imports.
 const rules = readdirSync(import.meta.dir)
@@ -98,6 +98,18 @@ describe("selection hooks", () => {
         '.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]',
       ].sort(),
     );
+  });
+
+  test("no place around a choice paints its values", () => {
+    // A rule of the place, such as `.sheet .k2b-dropdown__item`, outweighs the look of the value itself, often on a narrow
+    // screen only: the chosen one then looks like the others. A place names its own entries: `.section > .k2b-dropdown__item`.
+    const v2 = parseCssRules("v2.css", readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8"));
+    const painted = [...rules, ...v2]
+      .filter((rule) => [...cssDeclarations(rule.body).keys()].some((property) => /^(?:background|border|box-shadow)/.test(property)))
+      .map((rule) => splitTopLevel(rule.selector, " "))
+      .filter((parts) => /\.(?:k2b-segmented-control__option|k2b-dropdown__item|k2-seg-item)(?![\w-])/.test(parts.at(-1)!));
+    expect(painted.length).toBeGreaterThan(0);
+    expect(painted.filter((parts) => ![">", ".k2b-ui", ".k2-ui"].includes(parts.at(-2) ?? "")).map((parts) => parts.join(" "))).toEqual([]);
   });
 
   test("content selection changes paint without weight, padding, or border width", () => {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, offLook, settled } from "../../../../../../packages/ui/test/browser";
 import type { DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
@@ -919,12 +919,16 @@ describe("the dashboard on v2 in a browser", () => {
     }
   }, 30_000);
 
-  test("an empty board offers the gallery in its room", async () => {
+  test("an empty board offers the gallery in its room, with the sizes as a quiet segmented control", async () => {
     for (const view of [desktop, phone]) {
       const { page, close } = await open(view, { props: { ...baseProps, board: [], kept: [] } });
       try {
         await page.locator(".k2-board-empty").getByRole("button", { name: "Add widget" }).click();
-        await page.getByRole("dialog", { name: "Add widget" }).waitFor();
+        const sizes = page.getByRole("dialog", { name: "Add widget" }).getByRole("radiogroup").first();
+        await sizes.waitFor();
+        await settled(page);
+        expect(await offLook(sizes.getByRole("radio"))).toEqual([]);
+        expect((await sizes.boundingBox())!.height).toBe(view === phone ? 44 : 32);
       } finally {
         await close();
       }

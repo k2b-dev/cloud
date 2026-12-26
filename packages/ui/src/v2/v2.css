@@ -23524,40 +23524,27 @@
     display: none;
   }
 }
+/* the sizes are a segmented control (`.k2-seg`) of single letters, so a value is as narrow as a letter allows */
 .k2-ui .k2-board-sizes {
-  display: inline-flex;
-  height: 26px;
   flex: none;
-  border: 1px solid var(--k2-line-control);
-  border-radius: var(--k2-r-control);
-  overflow: hidden;
+  align-self: center;
 }
-.k2-ui .k2-board-size {
-  display: grid;
-  place-items: center;
-  min-width: 26px;
+.k2-ui .k2-board-sizes > .k2-seg-item {
+  min-width: 28px;
   padding: 0 8px;
-  border: 0;
-  border-left: 1px solid var(--k2-line-control);
-  background: none;
-  color: var(--k2-muted);
-  font: 500 12px/16px var(--k2-font);
-  cursor: pointer;
 }
-.k2-ui .k2-board-size:first-child {
-  border-left: 0;
+/* among the tools of a tile it is as high as the buttons there, and no wider than a small tile on a phone has room for;
+   a finger gets the height of the whole foot */
+.k2-ui .k2-board-tools > .k2-board-sizes {
+  height: 26px;
+  min-height: 0;
 }
-.k2-ui .k2-board-size[data-checked] {
-  background: var(--k2-app-tint);
-  color: var(--k2-app-ink, var(--k2-blue-ink));
+.k2-ui .k2-board-tools > .k2-board-sizes > .k2-seg-item {
+  min-width: 24px;
+  padding: 0 6px;
 }
-.k2-ui .k2-board-size:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
-}
-.k2-ui .k2-board-sizes[data-disabled] .k2-board-size {
-  cursor: default;
-  opacity: 0.6;
+.k2-ui .k2-board-tools > .k2-board-sizes > .k2-seg-item::after {
+  inset-block: -11px;
 }
 /* nothing on the board: the shared state in the middle of its free ground, over the quiet things in the foot */
 .k2-ui .k2-board:has(> .k2-board-empty) {
@@ -23621,12 +23608,6 @@
   }
   .k2-ui .k2-board-tile[data-size="small"] .k2-board-source {
     display: none;
-  }
-}
-@media (forced-colors: active) {
-  .k2-ui .k2-board-size[data-checked] {
-    background: Highlight;
-    color: HighlightText;
   }
 }
 /* A split button that floats on the phone: the floating button stands for its main way, so the head keeps the other
