@@ -17,8 +17,8 @@ export type EarlyCell = { row: number; column: number; offset: number };
 /** A click into the text: a row, and the point in it or the table cell. */
 export type EarlyClick = Omit<Place, "path"> & { x: number; y: number; cell?: EarlyCell };
 export type EarlyKey = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey">;
-/** `pos` is a place in the editor's text, for a click made there. */
-export type EarlyStep = { click: EarlyClick } | { pos: number; cell: boolean } | { text: string } | EarlyKey;
+/** `pos` is a place in the editor's text, for a click made there; `gone` once another person deleted its line. */
+export type EarlyStep = { click: EarlyClick } | { pos: number; cell: boolean; gone?: boolean } | { text: string } | EarlyKey;
 /** What was typed since the first click, in order. The text after the last step still stands in the field. */
 export type EarlyTyping = {
   note: string;

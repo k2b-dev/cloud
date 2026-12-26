@@ -1800,6 +1800,8 @@ test("letters stay at the place that was clicked when they were typed", async ()
     await page.keyboard.type("n");
     await clickBefore(page, "Früh", "schicht");
     await page.keyboard.type("jahrs");
+    await clickBefore(page, "Quel", "le: ");
+    await page.keyboard.type("lenangabe | Que");
     await takeOver();
     await clickBefore(page, "Nachher ", "steht");
     await page.keyboard.type("immer ");
@@ -1809,6 +1811,7 @@ test("letters stay at the place that was clicked when they were typed", async ()
     const text = await page.locator(".cm-content").evaluate((content) => (content as HTMLElement).innerText);
     expect(text).toContain("Zweite Zeilen im Zitat");
     expect(text).toContain("Frühjahrsschicht");
+    expect(text).toContain("Quellenangabe | Quelle: ");
     expect(await atCaret(page)).toEqual({ text: "Nachher immer steht der Text unter der Tabelle.", before: "Nachher immer " });
   } finally {
     await page.close();
@@ -1821,9 +1824,9 @@ for (const [change, saved, expected] of [
     parityMarkdown
       .replace("Vorher ein Absatz", "Ein neuer Absatz.\n\nNoch einer.\n\nVorher ein Absatz")
       .replace("Nachher steht", "Danach und nachher steht"),
-    "steht immer der Text unter der Tabelle.",
+    /^Danach und nachher steht immer der Text unter der Tabelle\.$/,
   ],
-  ["the clicked line is gone", parityMarkdown.replace("Nachher steht der Text unter der Tabelle.\n\n", ""), "immer "],
+  ["the clicked line is gone", parityMarkdown.replace("Nachher steht der Text unter der Tabelle.\n\n", ""), /^immer $/],
 ] as const)
   test(`letters keep their place when another person changed the note since: ${change}`, async () => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
@@ -1832,14 +1835,16 @@ for (const [change, saved, expected] of [
       await clickBefore(page, "Nachher steht ", "der Text");
       await page.keyboard.type("im");
       await takeOver();
+      const entry = (await editorLines(page)).find((line) => line.includes("Erster Punkt"));
       await page.keyboard.type("mer ");
       read();
       await page.locator(WRITABLE).waitFor();
       await settle(page);
       const lines = await editorLines(page);
-      expect(lines.filter((line) => line.includes("immer"))).toEqual([expect.stringContaining(expected)]);
+      expect(lines.filter((line) => line.includes("immer"))).toEqual([expect.stringMatching(expected)]);
       expect((await atCaret(page))?.before.endsWith("immer ")).toBe(true);
-      expect(lines.some((line) => line.includes("Erster Punkt"))).toBe(true);
+      expect(entry).toContain("Erster Punkt");
+      expect(lines).toContain(entry!);
     } finally {
       await page.close();
     }

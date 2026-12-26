@@ -3,7 +3,7 @@
  * (`early-input.ts`) until the note's document has been read. The clicked places move along with every change of the
  * text, and the letters go through the editor's own input, as if they were typed now.
  */
-import { type EditorSelection, findClusterBreak } from "@codemirror/state";
+import { type ChangeDesc, type EditorSelection, findClusterBreak, type Text } from "@codemirror/state";
 import { EditorView, runScopeHandlers } from "@codemirror/view";
 import { cellAt, tableAround, tablesOf } from "@k2b/editor";
 import { cellDisplayMap, escapeCell, gridLine, insertRow, rowCount } from "@k2b/ui/text-editor/model";
@@ -88,6 +88,27 @@ const pressCellKey = (view: EditorView, { key }: EarlyKey): boolean => {
   return true;
 };
 
+/** Another person deleted the clicked line: the letters get a paragraph between what stood before and after it. */
+const ownLine = (view: EditorView, step: { pos: number; cell: boolean }) => {
+  // Never above the title, where they would become it.
+  step.pos ||= view.state.doc.length;
+  const line = view.state.doc.lineAt(step.pos);
+  if (step.cell || !line.length || (step.pos !== line.from && step.pos !== line.to)) return;
+  const before = step.pos === line.from;
+  view.dispatch({ changes: { from: step.pos, insert: "\n\n" }, userEvent: "input" });
+  step.pos = before ? line.from : line.to + 2;
+};
+
+/** Whether a change deletes the text around a place, or the whole line it stands in. */
+const deletes = (changes: ChangeDesc, doc: Text, pos: number) => {
+  const line = doc.lineAt(pos);
+  let gone = false;
+  changes.iterChangedRanges((from, to) => {
+    if ((from < pos && to > pos) || (line.length > 0 && from <= line.from && to >= line.to)) gone = true;
+  });
+  return gone;
+};
+
 export const followEarlyTyping = (options: {
   noteId: string;
   port: () => HTMLElement | undefined;
@@ -132,8 +153,10 @@ export const followEarlyTyping = (options: {
       write(view, step.text);
       shown = null;
     } else if ("pos" in step) {
-      cell = step.cell;
-      view.dispatch({ selection: { anchor: step.pos } });
+      const table = step.cell ? tableAround(view.state, step.pos) : null;
+      const at = table && cellAt(table, step.pos);
+      cell = !!at;
+      view.dispatch({ selection: { anchor: at ? Math.max(at.from, Math.min(step.pos, at.to)) : step.pos } });
     } else if (cell) cell = pressCellKey(view, step);
     else pressKey(view, step);
   };
@@ -152,14 +175,16 @@ export const followEarlyTyping = (options: {
     const active = document.activeElement;
     // Any other field was chosen since. The editor has the focus by itself when the person let it write in this tab only.
     const ours = active === field || (!shown && (view.hasFocus || (active === document.body && view.state.selection.main.empty)));
-    const steps = early.steps.splice(0);
     const last = field.value;
     const top = port.scrollTop;
     const restore = keepReadingPosition(view, port);
     if (!ours) kept = view.state.selection;
     let seen = !!shown && onScreen(view);
-    for (const step of steps) {
+    // One after the other, because the places still ahead move with the letters written before them.
+    for (let step = early.steps.shift(); step; step = early.steps.shift()) {
       if ("click" in step) continue;
+      if ("pos" in step && step.gone && (last || early.steps.some((next) => "key" in next || ("text" in next && next.text))))
+        ownLine(view, step);
       run(view, step);
       if ("pos" in step) seen = onScreen(view);
     }
@@ -181,10 +206,12 @@ export const followEarlyTyping = (options: {
       view.focus();
       // With the focus, so the others see the caret, and a table takes it into its cell.
       view.dispatch({ selection: view.state.selection });
-      const blank = cell && / +$/.exec(last)?.[0];
+      const { head } = view.state.selection.main;
+      const table = cell ? tableAround(view.state, head) : null;
+      const blanks = head - ((table && cellAt(table, head)?.to) ?? head);
       queueMicrotask(() => {
-        // The text of a cell ends without the blank after which the person goes on typing.
-        if (blank) document.execCommand("insertText", false, blank);
+        // The text of a cell ends without the blanks after which the person goes on typing.
+        if (blanks > 0) document.execCommand("insertText", false, " ".repeat(blanks));
         if (!seen) port.scrollTop = top;
       });
     }
@@ -219,9 +246,13 @@ export const followEarlyTyping = (options: {
   window.addEventListener(EARLY_INPUT, told);
 
   return {
-    extension: EditorView.updateListener.of(({ docChanged, changes }) => {
+    extension: EditorView.updateListener.of(({ docChanged, changes, startState }) => {
       if (!docChanged) return;
-      for (const step of typing()?.steps ?? []) if ("pos" in step) step.pos = changes.mapPos(step.pos);
+      for (const step of typing()?.steps ?? [])
+        if ("pos" in step) {
+          step.gone ||= deletes(changes, startState.doc, step.pos);
+          step.pos = changes.mapPos(step.pos);
+        }
       if (shown) shown = { from: changes.mapPos(shown.from, -1), to: changes.mapPos(shown.to, 1) };
       kept = kept?.map(changes) ?? null;
     }),
