@@ -1,12 +1,10 @@
 /**
- * What a page needs before anybody plays: words, the invitation, and the code that starts the game. The game itself is
- * `./game`; import it only on demand.
+ * What the server needs to offer the mini game: words, the invitation, and the rule where it stands. In the browser
+ * `./offer` brings the invitation to life, and `./game` is the game itself, loaded only when somebody starts it. The
+ * gateway bundles both from `./offer-entry` and `./entry`.
  */
-export type { MaintenanceGameController, MaintenanceGameOptions } from "./game";
 export { INVITATION_CSS, invitationHtml } from "./invitation";
-export { loadGameScript } from "./load-script";
 export { type MaintenanceGameTexts, maintenanceGameMessages } from "./messages";
-export { offerMaintenanceGame } from "./offer";
 
 /**
  * Error pages that may offer the mini game: the generic „not found“ and the generic server failure, and only

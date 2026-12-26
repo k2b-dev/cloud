@@ -1,0 +1,145 @@
+import type { Page } from "playwright";
+
+// The mini game in a real browser, for the tests of the pages that offer it: frames advance only when the test steps
+// them and chance is seeded, so every round plays the same way on every run.
+
+type Waiting = { frames: number; timers: number; sounds: number };
+
+/**
+ * Runs before the page (`context.addInitScript`): pins the clock to `at`, seeds chance, holds every animation frame for
+ * `step`, and counts what still waits. `known` is what the browser remembers of the controls: 7 is somebody who has
+ * played before, so no lesson holds a move back. A timer of `hold` milliseconds waits for `releaseTimer`.
+ */
+export const pinGame = ({ at, known, hold }: { at: number; known: number; hold?: number }) => {
+  const realNow = Date.now.bind(Date);
+  const offset = at - realNow(); // real clock: the page's distance to the pinned instant
+  Date.now = () => realNow() + offset; // real clock: flows from the pinned instant
+  let seed = 7;
+  Math.random = () => {
+    seed = (seed * 16_807) % 2_147_483_647;
+    return (seed - 1) / 2_147_483_646;
+  };
+  const frames = new Map<number, FrameRequestCallback>();
+  let id = 0;
+  let time = 1_000;
+  performance.now = () => time;
+  window.requestAnimationFrame = (callback) => {
+    frames.set(++id, callback);
+    return id;
+  };
+  window.cancelAnimationFrame = (handle) => {
+    frames.delete(handle);
+  };
+  const timers = new Set<number>();
+  const realSetTimeout = window.setTimeout.bind(window);
+  const realClearTimeout = window.clearTimeout.bind(window);
+  Reflect.set(window, "setTimeout", (handler: (...rest: unknown[]) => void, ms?: number, ...rest: unknown[]) => {
+    if (hold !== undefined && ms === hold) {
+      Reflect.set(window, "__releaseTimer", handler);
+      return 0;
+    }
+    const timer = realSetTimeout(() => {
+      timers.delete(timer);
+      handler(...rest);
+    }, ms);
+    timers.add(timer);
+    return timer;
+  });
+  Reflect.set(window, "clearTimeout", (timer?: number) => {
+    if (timer !== undefined) timers.delete(timer);
+    realClearTimeout(timer);
+  });
+  const sounds: AudioContext[] = [];
+  const RealAudio = window.AudioContext;
+  window.AudioContext = class extends RealAudio {
+    constructor(options?: AudioContextOptions) {
+      super(options);
+      sounds.push(this);
+    }
+  };
+  if (known) localStorage.setItem("k2b-wartespiel-spuren-stand", JSON.stringify({ known }));
+  Reflect.set(window, "__stepFrames", (count: number) => {
+    for (let i = 0; i < count; i++) {
+      time += 1000 / 60;
+      const due = [...frames.values()];
+      frames.clear();
+      for (const callback of due) callback(time);
+    }
+  });
+  Reflect.set(window, "__waiting", () => ({
+    frames: frames.size,
+    timers: timers.size,
+    sounds: sounds.filter((sound) => sound.state !== "closed").length,
+  }));
+};
+
+/** Draws the next `count` frames, 60 for a second. */
+export const step = (page: Page, count: number): Promise<void> => page.evaluate((n) => Reflect.get(window, "__stepFrames")(n), count);
+/** Waits for something in the page in real time; Playwright's own polling would wait for a frame that only `step` draws. */
+const polling = { polling: 50 };
+/** The page's own transitions have ended; they run in real time while the game's frames are stepped. */
+export const faded = (page: Page) =>
+  page.waitForFunction(
+    () => document.getAnimations().every((run) => run.playState !== "running" || run.effect?.getTiming().iterations === Infinity),
+    undefined,
+    polling,
+  );
+/** Nothing of the game waits any more: no frame, no sound, and as many timers as `before`. */
+export const quiet = (page: Page, before: Waiting) =>
+  page.waitForFunction(
+    (before) => {
+      const now = Reflect.get(window, "__waiting")();
+      return now.frames === before.frames && now.sounds === before.sounds && now.timers === before.timers;
+    },
+    before,
+    polling,
+  );
+/** What still waits to run in the page. */
+export const waiting = (page: Page): Promise<Waiting> => page.evaluate(() => Reflect.get(window, "__waiting")());
+export const releaseTimer = (page: Page): Promise<void> => page.evaluate(() => Reflect.get(window, "__releaseTimer")());
+
+export const mode = (page: Page): Promise<string> =>
+  page.evaluate(() => document.querySelector<HTMLElement>(".lauf")?.dataset.mode ?? "closed");
+export const playing = (page: Page): Promise<void> => page.locator('.lauf[data-mode="run"]').waitFor();
+export const inviting = (page: Page): Promise<boolean> => page.locator(".lauf-start").isVisible();
+/** What a screen reader hears last. */
+export const said = (page: Page): Promise<string | null> => page.locator(".lauf-sr").textContent();
+
+/** Lets the robot drive on alone until it falls. */
+export const playUntilOver = async (page: Page): Promise<void> => {
+  for (let frames = 0; frames < 3_600; frames += 30) {
+    await step(page, 30);
+    if ((await mode(page)) === "over") return;
+  }
+  throw new Error("The round did not end without input.");
+};
+
+/** Which moves the glance at the controls has crossed off because they were made: change lane, jump, duck. */
+export const made = (page: Page): Promise<boolean[]> =>
+  page.locator(".lauf-hilfe > div").evaluateAll((ways) => ways.map((way) => way.classList.contains("lauf-weg")));
+
+/** A stroke of a finger from the middle of the road. */
+export const swipe = (page: Page, dx: number, dy: number): Promise<void> =>
+  page.locator(".lauf canvas").evaluate(
+    (canvas, [dx, dy]) => {
+      const box = canvas.getBoundingClientRect();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const send = (type: string, clientX: number, clientY: number) =>
+        canvas.dispatchEvent(
+          new PointerEvent(type, {
+            clientX,
+            clientY,
+            pointerId: 1,
+            pointerType: "touch",
+            isPrimary: true,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      send("pointerdown", x, y);
+      send("pointermove", x + dx, y + dy);
+      send("pointerup", x + dx, y + dy);
+    },
+    [dx, dy] as const,
+  );
