@@ -282,6 +282,17 @@ await page.waitForFunction(again);
   ).toEqual([1, 2, 3, 4, 5, 6, 7, 9, 10, 12]);
 });
 
+// The rule reads syntax and has no types. These are asynchronous too, and it does not see them.
+test("does not see a promise of another call or of a later assignment", () => {
+  expect(
+    asynchronous(`await page.waitForFunction(() => window.harness.save());
+await page.waitForFunction(() => response.json());
+await page.waitForFunction(() => document.body.getAnimations()[0].finished);
+await page.waitForFunction(() => { let request; request = fetch('/x'); return request; });
+`),
+  ).toEqual([]);
+});
+
 test("accepts conditions that answer at once and waits that await their condition", () => {
   expect(
     asynchronous(`const mounted = () => document.querySelector("main") !== null;

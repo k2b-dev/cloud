@@ -252,9 +252,9 @@ promise needs `waitInPageAsync(page, what, condition, { arg })`:
 such a condition where the source shows the promise: `async`, `new Promise`,
 `then()`, a `fetch` or another promise call of the browser that the rule lists,
 and a function or value of this kind named in the file or by a relative import.
-It has no types, so it does not see a promise that a function of the page
-returns, such as `window.harness.save()`, a method such as `response.json()` or
-`animation.finished`, or a value that is assigned later.
+It has no types, so a promise from any other call or property stays unseen, such
+as `window.harness.save()`, `response.json()` or `animation.finished`, and so
+does a value that is assigned later.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read
 (`GET /api/capabilities/v1/catalog`) with an empty catalog, in the page and
