@@ -11,7 +11,7 @@ import {
   Placeholder,
   panelDialogFixedOptions,
   prompts,
-  SegmentedControl,
+  SelectChip,
   TextInput,
   toast,
   useLocale,
@@ -529,20 +529,18 @@ function MailSearchRootEditor(props: {
         icon="ti ti-filter"
         actions={
           <Show when={rootChildren().length > 1}>
-            <div class="whitespace-nowrap">
-              <SegmentedControl<"and" | "or">
-                ariaLabel={messages().filterCombination}
-                value={() => rootGroup()?.type ?? "and"}
-                onValueChange={(type) => {
-                  const current = rootGroup();
-                  if (current) props.onReplace([], { type, expressions: current.expressions });
-                }}
-                options={[
-                  { value: "and", label: messages().matchAll },
-                  { value: "or", label: messages().matchAny },
-                ]}
-              />
-            </div>
+            <SelectChip<"and" | "or">
+              aria-label={messages().filterCombination}
+              value={() => rootGroup()?.type ?? "and"}
+              onValueChange={(type) => {
+                const current = rootGroup();
+                if (current) props.onReplace([], { type, expressions: current.expressions });
+              }}
+              options={[
+                { value: "and", label: messages().matchAll },
+                { value: "or", label: messages().matchAny },
+              ]}
+            />
           </Show>
         }
       >

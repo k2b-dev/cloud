@@ -1,12 +1,14 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { resolve } from "node:path";
 import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import type { states } from "../../skills/k2b-ui/recipes/article-table";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { demoBundle } from "../../test/v2-behavior/harness";
 import { describeV2Page, measureV2Layout } from "./testing";
 
-const css = await Bun.file(`${import.meta.dir}/v2.css`).text();
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 declare global {
   interface Window {
     axe?: typeof axeCore;
