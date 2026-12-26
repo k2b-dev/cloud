@@ -2,17 +2,7 @@ import { afterAll, beforeAll, expect } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../../../../../../../packages/ui/test/browser";
 import { wide } from "../../../../../test/v2-screen-browser";
-import {
-  addShellLink,
-  createLeavingBrowser,
-  field,
-  type Text,
-  testTexts,
-  texts,
-  type Way,
-  ways,
-  write,
-} from "./space-screen-leaving.fixture";
+import { addShellLink, createLeavingBrowser, field, type Text, testTexts, type Way, ways, write } from "./space-screen-leaving.fixture";
 
 // The person leaves an item while the save of an earlier change is still running. The words of a subtask can be changed
 // again by then, and the last ones wait for their turn in a page that is about to end. A title or a description takes
@@ -39,7 +29,7 @@ const allWays: [string, Way][] = [
 ];
 
 for (const [way, go] of allWays)
-  testTexts(`the last words of a text are stored after ${way} while the save before is still running`, texts, async (text) => {
+  testTexts(`the last words of a text are stored after ${way} while the save before is still running`, async (text) => {
     const { openItem, stop, server, stored, arrives } = await openSpace(wide);
     server.slow = 2000;
     const last = text === "subtask" ? "Second words" : "First words";

@@ -76,7 +76,7 @@ import { invalidateSpacesData, requestSpacesRouteNavigation } from "../workspace
 import type { SpaceItemDetail } from "../workspace/workspace-types";
 import { canTransferThroughWormhole, showWormholeTransferToast, transferThroughWormhole } from "../wormhole-transfer";
 import CommentsSection from "./CommentsSection.port";
-import ItemDescription, { type DescriptionChange } from "./ItemDescription.port";
+import ItemDescription from "./ItemDescription.port";
 import ItemHead from "./ItemHead.port";
 import ItemHistorySection from "./ItemHistorySection.port";
 import ItemLinksSection from "./ItemLinksSection.port";
@@ -267,26 +267,14 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
     if (error instanceof ChangedMeanwhileError) void invalidateSpacesData().catch(() => undefined);
     return error;
   };
-  const { drafts } = props.route;
   /** Never overwrites a name someone else gave meanwhile. */
   const saveTitle = async (itemId: string, title: string, expectedTitle: string) => {
     const json = { title, expectedTitle };
-    const res = await drafts.send(`title:${itemId}`, { itemId, itemTitle: expectedTitle, text: title, base: expectedTitle }, () =>
-      sendPastPage(json, (init) => apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json }, { init })),
+    const res = await sendPastPage(json, (init) =>
+      apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json }, { init }),
     );
     if (res.ok) return reconcileAfterWrite();
     throw readChanged(await readSaveError(res, { changed: { TITLE_CONFLICT: t.titleChanged }, failed: t.updateItemFailed }));
-  };
-  /** Never overwrites a description someone else changed meanwhile. */
-  const saveDescription = async (change: DescriptionChange, signal: AbortSignal) => {
-    const json = { description: change.text, expectedDescription: change.base };
-    const res = await drafts.send(`description:${change.itemId}`, change, () =>
-      sendPastPage(json, (init) =>
-        apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId: change.itemId }, json }, { init: { ...init, signal } }),
-      ),
-    );
-    if (res.ok) return reconcileAfterWrite();
-    throw readChanged(await readSaveError(res, { changed: { DESCRIPTION_CONFLICT: t.descriptionChanged }, failed: t.updateItemFailed }));
   };
   const updateMutation = mutations.create<SpaceItem, Record<string, unknown>>({
     mutation: (data) => patchItem(item().id, data),
@@ -1213,8 +1201,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                 itemId={item().id}
                 value={item().title}
                 canEdit={canEditItem()}
-                drafts={drafts}
-                restored={props.route.restoredDraft()}
+                drafts={props.route.commentDrafts}
                 save={saveTitle}
               />
             }
@@ -1524,9 +1511,16 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
                   </Menu>
                 ) : undefined
               }
-              drafts={drafts}
-              restored={props.route.restoredDraft()}
-              save={saveDescription}
+              drafts={props.route.commentDrafts}
+              save={async (itemId, description, expectedDescription, signal) => {
+                const json = { description, expectedDescription };
+                const response = await sendPastPage(json, (init) =>
+                  apiClient[":id"].items[":itemId"].$patch({ param: { id: spaceId, itemId }, json }, { init: { ...init, signal } }),
+                );
+                if (response.ok) return reconcileAfterWrite();
+                const say = { changed: { DESCRIPTION_CONFLICT: t.descriptionChanged }, failed: t.updateItemFailed };
+                throw readChanged(await readSaveError(response, say));
+              }}
             />
           </Show>
 
@@ -1535,7 +1529,6 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
               spaceId={spaceId}
               itemId={item().id}
               itemTitle={item().title}
-              drafts={drafts}
               entries={props.detail.checklist}
               canWrite={canEditItem()}
               adding={addingEntry()}
@@ -1612,7 +1605,7 @@ function ItemDetail(props: Props & { detail: SpaceItemDetail; close: () => JSXEl
           {/* What it is comes first, then who said and did what: comments, then the history. */}
           <Show when={props.canWrite || comments.page().total > 0}>
             <CommentsSection
-              drafts={drafts}
+              drafts={props.route.commentDrafts}
               spaceId={spaceId}
               itemId={props.detail.commentTarget.itemId}
               itemTitle={item().title}

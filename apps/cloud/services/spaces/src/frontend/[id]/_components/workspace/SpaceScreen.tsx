@@ -100,7 +100,6 @@ export default function SpaceScreen(props: SpaceScreenProps) {
   const detail = useItemDetailRoute(
     {
       spaceId: state.space.id,
-      userId: state.currentUserId,
       initialSource: route().initialHref,
       owns: active.owns,
       onSelect: active.cancel,

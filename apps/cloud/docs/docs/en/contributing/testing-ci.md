@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Continuous integration checks
@@ -331,9 +331,9 @@ The unit suites take 346.5 minutes in total and the WebKit files 595.8 minutes.
 With the 15% reserve this gives 28 unit shards of at most 12.7 minutes and
 64 WebKit shards of at most 9.6 minutes.
 The parts `workspace` and `workspace-item` of Spaces and the WebKit files
-`space-screen-leaving*` and `space-screen-left-texts` are newer. Their weights are
-estimates from run [51840914046](https://github.com/k2b-dev/cloud/actions/runs/51840914046)
-until the next refresh. With them, a unit shard takes at most 13.1 minutes.
+`space-screen-leaving*` are newer. Their weights are estimates from run
+[51840914046](https://github.com/k2b-dev/cloud/actions/runs/51840914046) until
+the next refresh. With them, a unit shard takes at most 13.0 minutes.
 These are historical planning estimates, not new CI wall times or a guarantee
 for files of any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;

@@ -5,7 +5,7 @@ section: Frontend
 order: 850
 description: Call typed application APIs and handle user-initiated writes consistently.
 tags: [browser, api, mutations]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Browser clients and mutations
@@ -257,26 +257,15 @@ button take it away without a blur. Handle all of them:
   request when its page goes. It accepts at most 64 KiB for all such requests
   of a page together and rejects one beyond that, so count the bytes and send
   the rest as ordinary requests.
-- **Keep the text in the browser until the answer arrives.** Nobody reads the
-  answer to a page that is gone. Put the text under
-  `userStoragePrefix(userId)` from `@k2b/cloud/browser/user-storage`, which
-  signing out clears. The next page of the application compares it with the
-  stored one.
 - **Send a text that waits behind an earlier save on `pagehide` too.** A queue
   in the page ends with the page, so a text that is only in it is lost.
-- **Compare, and never conclude.** The next page cannot know what the server
-  did with a save that nobody saw answered. If the person's text stands there,
-  forget the kept one. If anything else stands there once the save had its
-  time, tell the person in every case: they left before their text was
-  confirmed, and this is what stands there now. Offer their text again, and let
-  them choose. Do not say that it was not saved or that someone changed it.
-  Say "was not saved" only of a text that its own page saw refused or never
-  sent. An error of the server or the gateway is not a refusal, because the
-  save may have gone through. If the person can no longer open the item, say
-  that once with the server's reason, and forget the text.
+- **Tell the person about a refusal** as long as the page is there, also when the
+  part that sent the save is closed by then. Name the text and keep it
+  available. Nobody reads the answer to a page that is gone, so a refusal after
+  that is not told.
 
 Save each change once, whichever way out comes first. The open item in Spaces
-does this in `createTypedChange`, `sendPastPage`, and `ItemDrafts`.
+does this in `createTypedChange` and `sendPastPage`.
 
 ## Add optimistic state carefully
 

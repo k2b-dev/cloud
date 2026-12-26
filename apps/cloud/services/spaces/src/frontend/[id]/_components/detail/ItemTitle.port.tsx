@@ -5,16 +5,14 @@ import { batch, createEffect, createMemo, createSignal, createUniqueId, on, onCl
 import { MAX_ITEM_TITLE_LENGTH } from "@/contracts";
 import { ChangedMeanwhileError, changedMeanwhile } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
-import type { ItemDrafts } from "./item-drafts";
 import { createTypedChange } from "./typed-change";
 
 type Save = { itemId: string; base: string; next: string };
 /**
  * Why the title is not saved: what to say, the person's own text while it waits in the title's place, and whether the
- * server refused it because someone else changed the title. `unconfirmed`: an earlier page left before the answer, so
- * nobody knows whether it was saved.
+ * server refused it because someone else changed the title.
  */
-type Problem = { say: string; text?: string; retry?: boolean; refused?: boolean; unconfirmed?: boolean };
+type Problem = { say: string; text?: string; retry?: boolean; refused?: boolean };
 
 /**
  * The name of the open item, changed where it stands: a press on it, or Enter while it has the focus. Enter and leaving
@@ -27,9 +25,7 @@ export default function ItemTitle(props: {
   value: string;
   canEdit: boolean;
   /** Unsaved texts of the detail's items with the names they started from, as the description keeps its own. */
-  drafts: ItemDrafts;
-  /** The draft that an earlier page left and that came back just now. */
-  restored: string | undefined;
+  drafts: Map<string, string>;
   /** Saves over `expected`; rejects with a `ChangedMeanwhileError` when another name stands there by now. */
   save: (itemId: string, title: string, expected: string) => Promise<unknown>;
 }) {
@@ -47,9 +43,7 @@ export default function ItemTitle(props: {
   const baseKey = (itemId: string) => `base:${key(itemId)}`;
   const waiting = (): Problem | undefined => {
     const text = props.drafts.get(key(props.itemId));
-    return text === undefined
-      ? undefined
-      : { say: t.titleNotSaved, text, retry: true, unconfirmed: props.drafts.unconfirmed.has(key(props.itemId)) };
+    return text === undefined ? undefined : { say: t.titleNotSaved, text, retry: true };
   };
   /** The saved name shows at once; the next read of the item takes over. */
   const [shown, setShown] = createSignal(props.value);
@@ -67,7 +61,6 @@ export default function ItemTitle(props: {
     return kept?.retry ? changedMeanwhile(base(), shown(), kept.refused === true) : undefined;
   };
   const say = () => {
-    if (problem()?.unconfirmed) return t.titleLeft({ title: shown() });
     const state = changed();
     return state === "named" ? t.titleChangedMeanwhile({ title: shown() }) : state === "unread" ? t.titleChangedUnread : problem()?.say;
   };
@@ -79,39 +72,15 @@ export default function ItemTitle(props: {
     if (field && field.textContent !== text()) field.textContent = text();
   };
   createEffect(() => setShown(props.value));
-  // The words are the saved name by now: the save of an earlier page arrived late, or someone else wrote the same.
-  createEffect(
-    on(shown, (name) => {
-      if (saving.loading() || !problem()?.retry || props.drafts.get(key(props.itemId)) !== name) return;
-      forget();
-      settle();
-      setBase(name);
-    }),
-  );
-  /** Takes up the draft of the item that waits. */
-  const takeUp = () => {
-    setBase(startedFrom());
-    setProblem(waiting());
-    write();
-  };
   // Only another item starts anew: a refresh of this one keeps the notice and what it says.
   createEffect(
     on(
       createMemo(() => props.itemId),
       () => {
         typed.settle();
-        takeUp();
-      },
-      { defer: true },
-    ),
-  );
-  createEffect(
-    on(
-      () => props.restored,
-      (restored) => {
-        if (restored !== key(props.itemId)) return;
-        typed.drop();
-        takeUp();
+        setBase(startedFrom());
+        setProblem(waiting());
+        write();
       },
       { defer: true },
     ),
@@ -186,8 +155,7 @@ export default function ItemTitle(props: {
     const why = refused(next);
     if (why) {
       const held = inNotice(document.activeElement);
-      if (next) wait({ itemId: props.itemId, base: replaced(), next });
-      else forget();
+      if (!next) forget();
       setProblem({ say: why, text: next || undefined });
       write();
       if (held) heading?.focus({ preventScroll: true });
@@ -209,19 +177,12 @@ export default function ItemTitle(props: {
     if (document.activeElement === field) heading?.focus({ preventScroll: true });
     else commit();
   };
-  /** The words cannot be saved as they are. They wait for the person, also beyond this page. */
-  const wait = (intent: Save) => {
-    props.drafts.set(key(intent.itemId), intent.next);
-    props.drafts.set(baseKey(intent.itemId), intent.base);
-    props.drafts.keep(key(intent.itemId), { itemId: intent.itemId, itemTitle: intent.base, text: intent.next, base: intent.base });
-  };
-  /** The item or the page goes before the focus left the name. */
+  /** The item or the page goes before the focus left the name. Words that cannot be saved wait in the draft. */
   const flush = (intent: Save) => {
     if (!intent.next || intent.next === intent.base) return forget(intent.itemId);
     const why = refused(intent.next);
-    if (!why) return store(intent);
-    wait(intent);
-    toast(t.textNotSaved({ title: intent.base, message: why }), { status: "bad" });
+    if (why) toast(t.textNotSaved({ title: intent.base, message: why }), { status: "bad", keep: true });
+    else store(intent);
   };
   const press = (event: KeyboardEvent) => {
     if (isComposingKey(event) || !field || !heading) return;
@@ -322,7 +283,7 @@ export default function ItemTitle(props: {
                     : [{ label: t.discard, danger: true, onClick: discard }]
               }
             >
-              <Show when={kept().unconfirmed || changed()} fallback={say()}>
+              <Show when={changed()} fallback={say()}>
                 <span class="it-changed">{say()}</span>
               </Show>
             </Notice>

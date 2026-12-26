@@ -2,7 +2,6 @@ import { describe, expect, mock, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
-import { ItemDrafts } from "../src/frontend/[id]/_components/detail/item-drafts";
 
 let entries = [
   {
@@ -83,7 +82,6 @@ describe("Spaces task checklist", () => {
           spaceId: "Space1",
           itemId: "Item01",
           itemTitle: "Count stock",
-          drafts: new ItemDrafts("user", "Space1"),
           entries,
           canWrite: true,
           get adding() {
@@ -173,7 +171,6 @@ describe("Spaces task checklist", () => {
           spaceId: "Space1",
           itemId: "Item01",
           itemTitle: "Count stock",
-          drafts: new ItemDrafts("user", "Space1"),
           entries: [],
           canWrite: true,
           get adding() {
@@ -205,7 +202,6 @@ describe("Spaces task checklist", () => {
           spaceId: "Space1",
           itemId: "Item01",
           itemTitle: "Count stock",
-          drafts: new ItemDrafts("user", "Space1"),
           get entries() {
             return liveEntries();
           },

@@ -105,7 +105,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: href,
           currentUserId: "user",
           columns: [],
@@ -138,7 +137,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource,
           currentUserId: "user",
           columns: [],
@@ -183,7 +181,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: requested,
           currentUserId: "user",
           columns: [],
@@ -220,7 +217,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: initialHref,
           currentUserId: "user",
           columns: [],
@@ -274,7 +270,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: href,
           currentUserId: "user",
           columns: [],
@@ -315,7 +310,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: href,
           currentUserId: "user",
           columns: [],
@@ -360,7 +354,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: BASE,
           currentUserId: "user",
           columns: [],
@@ -404,7 +397,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: href,
           currentUserId: "user",
           columns: [],
@@ -454,7 +446,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: href,
           currentUserId: "user",
           columns: [],
@@ -504,7 +495,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: initial,
           currentUserId: "user",
           columns: [],
@@ -564,7 +554,6 @@ describe("Spaces detail navigation", () => {
       () =>
         createComponent(ItemDetailRoute!, {
           spaceId: SPACE_ID,
-          userId: "user",
           initialSource: initial,
           currentUserId: "user",
           columns: [],

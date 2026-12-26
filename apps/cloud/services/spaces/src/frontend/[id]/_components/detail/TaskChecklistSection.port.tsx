@@ -7,7 +7,6 @@ import type { SpaceTaskChecklistEntry } from "@/contracts";
 import { createRetryToasts } from "../../../lib/feedback";
 import { readResponseError } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
-import type { ItemDrafts } from "./item-drafts";
 import Tick from "./Tick.port";
 import { createTypedChange } from "./typed-change";
 import { type SubtaskWords, useSubtaskWords } from "./use-subtask-words";
@@ -17,7 +16,6 @@ type Props = {
   itemId: string;
   /** The item's name, for new words that fail after the item was closed. */
   itemTitle: string;
-  drafts: ItemDrafts;
   entries: SpaceTaskChecklistEntry[];
   canWrite: boolean;
   /** The row for a new subtask is open; the button that opens it stands with the other ways to add something. */
@@ -56,13 +54,13 @@ export default function TaskChecklistSection(props: Props) {
       return { completed: saved.completed };
     });
   };
-  const subtasks = useSubtaskWords(props.drafts);
+  const subtasks = useSubtaskWords();
   let closed = false;
   onCleanup(() => {
     closed = true;
   });
   const typed = createTypedChange<SubtaskWords>((words, leaving) => {
-    const current = entry(words.entryId)?.label ?? words.base;
+    const current = entry(words.entryId)?.label ?? words.saved;
     forget(words.entryId);
     const next = { ...words, text: words.text.trim() };
     // Empty words are no subtask, so the saved ones come back.
@@ -202,7 +200,7 @@ export default function TaskChecklistSection(props: Props) {
                         itemTitle: props.itemTitle,
                         entryId: id,
                         text: value,
-                        base: entry(id)?.label ?? null,
+                        saved: entry(id)?.label ?? "",
                       });
                     }}
                     // Enter or leaving the field saves.

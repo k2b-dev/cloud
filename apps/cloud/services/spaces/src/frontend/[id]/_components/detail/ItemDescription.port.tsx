@@ -1,10 +1,9 @@
 import { MarkdownField } from "@k2b/editor/field";
 import { mutation } from "@k2b/stdlib/solid";
 import { Notice, Prose, useToast } from "@k2b/ui/v2";
-import { batch, createEffect, createSignal, type JSX, on, onCleanup, Show } from "solid-js";
+import { batch, createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { ChangedMeanwhileError, changedMeanwhile } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
-import type { ItemDrafts } from "./item-drafts";
 import { createTypedChange, type Leaving } from "./typed-change";
 
 type Props = {
@@ -13,13 +12,9 @@ type Props = {
   value: string | null;
   canEdit: boolean;
   choice?: JSX.Element;
-  drafts: ItemDrafts;
-  /** The draft that an earlier page left and that came back just now. */
-  restored: string | undefined;
-  save: (change: DescriptionChange, signal: AbortSignal) => Promise<void>;
+  drafts: Map<string, string>;
+  save: (itemId: string, description: string | null, base: string | null, signal: AbortSignal) => Promise<void>;
 };
-/** A new description over the one it is to replace. `itemTitle` names the item in a message once it is closed. */
-export type DescriptionChange = { itemId: string; itemTitle: string; text: string | null; base: string | null };
 
 export default function ItemDescription(props: Props) {
   const t = useSpaceMessages();
@@ -56,14 +51,11 @@ function DescriptionField(props: Props) {
   const [error, setError] = createSignal(drafts.has(key) ? t.descriptionNotSaved : undefined);
   /** Whether the server refused the last save because someone else changed the description. */
   const [refused, setRefused] = createSignal(false);
-  /** An earlier page left before the answer, so nobody knows whether the text was saved. */
-  const [unconfirmed, setUnconfirmed] = createSignal(drafts.unconfirmed.has(key));
   /** The text the change started from, or the one the notice named when it was saved over. */
   const [base, setBaseText] = createSignal(drafts.get(baseKey) ?? null);
   const value = () => draft() ?? shown() ?? "";
   const changed = () => changedMeanwhile(base(), shown(), refused());
   const say = () => {
-    if (unconfirmed()) return t.descriptionLeft({ description: shown() ?? "" });
     const state = changed();
     return state === "named"
       ? t.descriptionChangedMeanwhile({ description: shown() ?? "" })
@@ -72,25 +64,6 @@ function DescriptionField(props: Props) {
         : error();
   };
   createEffect(() => setShown(props.value));
-  // The words are the saved text by now: the save of an earlier page arrived late, or someone else wrote the same.
-  createEffect(
-    on(shown, (text) => {
-      if (error() && !saving.loading() && draft() === (text ?? "")) clear();
-    }),
-  );
-  createEffect(
-    on(
-      () => props.restored,
-      (restored) => {
-        if (restored !== key) return;
-        setBaseText(drafts.get(baseKey) ?? null);
-        setDraft(drafts.get(key));
-        setUnconfirmed(drafts.unconfirmed.has(key));
-        setError(t.descriptionNotSaved);
-      },
-      { defer: true },
-    ),
-  );
   let closed = false;
   onCleanup(() => {
     closed = true;
@@ -113,43 +86,36 @@ function DescriptionField(props: Props) {
     setDraft(undefined);
     setError(undefined);
     setRefused(false);
-    setUnconfirmed(false);
   };
-  const save = props.save;
-  const saving = mutation.create<void, DescriptionChange, DescriptionChange>({
+  type Save = { title: string; next: string | null; expected: string | null };
+  const saving = mutation.create<void, Save, Save>({
     onBefore: (intent) => intent,
-    mutation: (intent, { abortSignal }) => save(intent, abortSignal),
+    mutation: ({ next, expected }, { abortSignal }) => props.save(itemId, next, expected, abortSignal),
     onSuccess: (_, saved) => {
       if (!saved) return;
-      setShown(saved.text);
-      if ((drafts.get(key)?.trim() ? drafts.get(key) : null) === saved.text) clear();
+      setShown(saved.next);
+      if ((drafts.get(key)?.trim() ? drafts.get(key) : null) === saved.next) clear();
     },
     onError: (failure, intent) => {
       if (!closed && intent)
         batch(() => {
-          setBase(intent.base);
+          setBase(intent.expected);
           setRefused(failure instanceof ChangedMeanwhileError);
-          setUnconfirmed(false);
           setError(failure.message);
         });
-      else toast(t.textNotSaved({ title: intent?.itemTitle ?? "", message: failure.message }), { status: "bad", keep: true });
+      else toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true });
     },
   });
-  const typed = createTypedChange<string>((itemTitle, leaving) => commit(itemTitle, leaving));
-  const commit = (itemTitle: string, how: Leaving | "retry") => {
+  const typed = createTypedChange<string>((itemTitle, leaving) => save(itemTitle, leaving));
+  const save = (title: string, how: Leaving | "retry") => {
     const retry = how === "retry";
-    if (saving.loading() || draft() === undefined) return;
+    // While the notice stands, only its buttons decide.
+    if (saving.loading() || draft() === undefined || (error() && !retry)) return;
     const next = value().trim() ? value() : null;
     if (next === shown() || (!retry && next === base())) return clear();
-    const intent = { itemId, itemTitle, text: next, base: base() };
-    // While the notice stands, only its buttons decide. The words wait, also beyond this page.
-    if (error() && !retry) return drafts.keep(key, intent);
-    if (how === "on" && base() !== shown()) {
-      drafts.keep(key, intent);
-      return setError(t.descriptionNotSaved);
-    }
+    if (how === "on" && base() !== shown()) return setError(t.descriptionNotSaved);
     // The notice names any other text than the one the change started from, so Retry replaces it knowingly.
-    void saving.mutate(retry ? { ...intent, base: shown() } : intent);
+    void saving.mutate({ title, next, expected: retry ? shown() : base() });
   };
 
   return (
@@ -171,7 +137,7 @@ function DescriptionField(props: Props) {
         <Notice
           tone="bad"
           deeds={[
-            { label: t.retry, icon: "refresh", onClick: () => commit(props.itemTitle, "retry") },
+            { label: t.retry, icon: "refresh", onClick: () => save(props.itemTitle, "retry") },
             {
               label: t.discard,
               danger: true,
@@ -181,7 +147,7 @@ function DescriptionField(props: Props) {
             },
           ]}
         >
-          <Show when={unconfirmed() || changed()} fallback={say()}>
+          <Show when={changed()} fallback={say()}>
             <span class="it-changed">{say()}</span>
           </Show>
         </Notice>

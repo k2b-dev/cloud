@@ -13,34 +13,25 @@ import { SPACE_NOW, spaceScreenProps } from "./space-screen.fixture";
 // | title, description, subtask | none | every way | takes it | stored once | leaving |
 // | subtask | still running | every way | takes both | the last words are stored | leaving-twice |
 // | title, description | still running | every way | takes it | stored; nobody can type before it ends | leaving-twice |
-// | title, description, subtask | none | link | fails | told, waits, Retry | left-texts |
-// | title, description, subtask | none | every way that ends the page | refuses it, someone was faster | the same | left-texts |
-// | title, description, subtask | none | link | takes it, then it is set back | the same | left-texts |
-// | title, description, subtask | none | reload | takes it, then it changes again | the same | left-texts |
-// | title, description, subtask | none | link | fails, then the item is gone or closed to the person | told once | left-texts |
-// | title | none | reload | takes it late | no word, the item has the text | left-texts |
-// | title | refused while the page was there | link | - | "was not saved" | left-texts |
+// | title, description, subtask | none | back to the list | refuses it | told in a toast, and the words are still there | leaving |
 
 export const PANE = '[data-k2-part="Pane"][data-detail]';
 const LIST = "/app/spaces/Space1?view=list";
 const ITEM = `${LIST}&item=Item05`;
 const OTHER_APP = "/app/other";
 const at = "2026-10-01T09:00:00.000Z";
-/** When a person leaves, and a minute later, when no save is still on its way. */
-export const LEFT_AT = Date.parse(SPACE_NOW);
-export const LATER = LEFT_AT + 60_000;
 
 export type Text = "title" | "description" | "subtask";
-export const texts: Text[] = ["title", "description", "subtask"];
+const texts: Text[] = ["title", "description", "subtask"];
 /**
  * One test that does the same with each text at the same time, each in a browser context and on a server of its own.
  * Every one runs to its end, so none leaves its context behind, and a failure names its text.
  */
-export const testTexts = <Name extends Text>(name: string, names: readonly Name[], run: (text: Name) => Promise<void>) =>
+export const testTexts = (name: string, run: (text: Text) => Promise<void>) =>
   test(name, async () => {
-    const ends = await Promise.allSettled(names.map(run));
+    const ends = await Promise.allSettled(texts.map(run));
     const failed = ends.flatMap((end, index) =>
-      end.status === "rejected" ? [new Error(`${names[index]}: ${end.reason}`, { cause: end.reason })] : [],
+      end.status === "rejected" ? [new Error(`${texts[index]}: ${end.reason}`, { cause: end.reason })] : [],
     );
     if (failed.length > 0) throw new AggregateError(failed, failed.map((error) => error.message).join("\n"));
   }, 60_000);
@@ -59,16 +50,13 @@ export const createLeavingBrowser = () => {
     const props = spaceScreenProps(`${ITEM}&description`);
     const detail = props.state.selectedItemDetail!;
     detail.checklist = [{ id: "Chk001", label: "Shelf B, top row", completed: false, createdAt: at, updatedAt: at }];
-    const server = { slow: 300, saves: [] as Record<string, unknown>[], cancelled: 0, refuse: 0, closed: 0 };
+    const server = { slow: 300, saves: [] as Record<string, unknown>[], refuse: 0 };
     const stored = (text: Text) => (text === "subtask" ? detail.checklist[0]!.label : detail.item[text]);
     const path = "/api/spaces/Space1/items/Item05";
     const save = async (url: URL, request: Request) => {
       const body: Record<string, unknown> = await request.json();
       await Bun.sleep(server.slow);
-      if (request.signal.aborted) {
-        server.cancelled++;
-        return new Response(null, { status: 499 });
-      }
+      if (request.signal.aborted) return new Response(null, { status: 499 });
       server.saves.push(body);
       if (server.refuse) return Response.json({ message: "Spaces is unavailable" }, { status: server.refuse });
       if (url.pathname === `${path}/checklist/Chk001`) {
@@ -89,10 +77,7 @@ export const createLeavingBrowser = () => {
     const served = screen.serve(async (url, request) => {
       if (url.pathname === OTHER_APP)
         return new Response("<!doctype html><title>Other</title><h1>Other app</h1>", { headers: { "content-type": "text/html" } });
-      if (url.pathname === `${path}/detail`)
-        return server.closed
-          ? Response.json({ message: server.closed === 404 ? "Item not found" : "Access denied" }, { status: server.closed })
-          : Response.json(detail);
+      if (url.pathname === `${path}/detail`) return Response.json(detail);
       if (url.pathname === `${path}/comments/page`) return Response.json(detail.comments);
       if (url.pathname === "/api/spaces/workspace/view")
         return Response.json({ kind: "list", currentView: "list", itemsResult: props.state.itemsResult });
@@ -110,34 +95,33 @@ export const createLeavingBrowser = () => {
       return read();
     };
     const context = await screen.newContext(view);
-    /** A tab that came from another app to the list. */
-    const openList = async (now = LEFT_AT) => {
+    /** A tab that came from another app to the list and opened the item. */
+    const openItem = async () => {
       const tab = await context.newPage();
-      await pinDate(tab, now);
+      await pinDate(tab, Date.parse(SPACE_NOW));
       tab.setDefaultTimeout(10_000);
       const errors = pageErrors(tab);
       await tab.goto(`${served.origin}${OTHER_APP}`);
       await tab.goto(`${served.origin}${LIST}`);
       await tab.waitForSelector('body[data-ready="true"]');
-      return { tab, errors };
-    };
-    /** The same tab with the item open. */
-    const openItem = async () => {
-      const { tab, errors } = await openList();
-      await tab.getByRole("link", { name: /^Count stock on shelf B/ }).click();
-      await field(tab, "title").waitFor();
-      await settled(tab);
+      await openRow(tab);
       return { tab, errors };
     };
     const stop = async () => {
       await context.close();
       served.stop();
     };
-    return { openItem, openList, stop, server, stored, arrives, detail };
+    return { openItem, stop, server, stored, arrives };
   };
   return { start: screen.start, stop: screen.stop, openSpace };
 };
 
+/** Opens the item from its row in the list. */
+export const openRow = async (tab: Page) => {
+  await tab.getByRole("link", { name: /^Count stock on shelf B/ }).click();
+  await field(tab, "title").waitFor();
+  await settled(tab);
+};
 /** Writes `words` over the text and leaves the cursor in it. */
 export const write = async (tab: Page, text: Text, words: string) => {
   await field(tab, text).click();

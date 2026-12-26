@@ -17,14 +17,11 @@ import {
   subscribeToSpacesDataInvalidation,
 } from "../workspace/workspace-events";
 import type { SpaceItemDetail } from "../workspace/workspace-types";
-import { ItemDrafts } from "./item-drafts";
-import { useLeftTexts } from "./use-left-texts";
 
 export type ItemDetailRouteProps = {
   owns?: (url: URL) => boolean;
   onSelect?: () => void;
   spaceId: string;
-  userId: string;
   initialSource: string;
   wormholes: SpaceWormhole[];
   initialDetail: SpaceItemDetail | null;
@@ -326,13 +323,8 @@ export function useItemDetailRoute(props: ItemDetailRouteProps, onError: (messag
   const scrollKey = () =>
     `spaces-detail-${props.spaceId}-${detail()?.item.id ?? "empty"}-${detail()?.recurringContext?.recurrenceId ?? "series"}`;
 
-  const drafts = new ItemDrafts(props.userId, props.spaceId);
-  const restoredDraft = useLeftTexts(drafts, () => detail()?.item.id);
-
   return {
-    /** Unsaved texts and unsent comments of the Space's items. */
-    drafts,
-    restoredDraft,
+    commentDrafts: new Map<string, string>(),
     /** The open item, or null while none is open, it loads, or it failed. */
     detail,
     /** Whether the address names an item. */
