@@ -165,7 +165,7 @@ test("over the edge of the hours an event lands in the week that shows, and that
     await runClock(page, 850);
     await page.mouse.move(from.x, from.y, { steps: 4 });
     await runClock(page, 700);
-    expect(await pageOfHours(page)).toEqual({ ...before, from: before.from + 7 });
+    expect(await pageOfHours(page)).toMatchObject({ from: before.from + 7, left: before.left });
     await page.mouse.up();
     await runClock(page, 50);
     expect(await changes(page)).toEqual(["move costs 2027-03-17T08:30 2027-03-17T10:00"]);

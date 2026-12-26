@@ -211,14 +211,14 @@ test("drawing over the edges of the hours stays in its week, and that week is wh
       await nextFrames(page);
       expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
     };
-    const free = await atTime(page, "2027-03-11", 14);
-    const times = await atTime(page, "2027-03-11", 16);
-    await draw(free, { x: 40, y: times.y }, "Do, 11. März, 14:00–16:00", "Über die Leiste");
+    const free = await atTime(page, "2027-03-10", 12.1);
+    const times = await atTime(page, "2027-03-10", 14.05);
+    await draw(free, { x: 40, y: times.y }, "Mi, 10. März, 12:00–14:00", "Über die Leiste");
     const [head] = await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-08"]');
     const y = head!.bottom - 8;
     await draw({ x: head!.left + 60, y }, { x: WIDE.width + 60, y }, "8.–14. März · 7 Tage", "Über den Rand");
     expect(await changes(page)).toEqual([
-      "create Über die Leiste 2027-03-11T13:00 2027-03-11T15:00",
+      "create Über die Leiste 2027-03-10T11:00 2027-03-10T13:00",
       "create Über den Rand 2027-03-07T23:00 2027-03-14T23:00 all day",
     ]);
   });
