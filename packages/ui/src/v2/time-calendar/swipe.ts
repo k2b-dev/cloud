@@ -95,6 +95,8 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
   let across = 0;
   let axis: "along" | "across" | undefined;
   let held: { page: number; from: number } | undefined;
+  /** Let go before it was far enough: what still comes of this movement goes on with it. */
+  let returned = false;
   let cancelWait = () => {};
 
   const letGo = () => {
@@ -102,8 +104,17 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
     if (!held) return;
     const { page } = held;
     held = undefined;
-    stroke.spent = true;
-    pages.turnTo(page + (Math.abs(along) >= TURN ? Math.sign(along) : 0));
+    const turns = Math.abs(along) >= TURN;
+    stroke.spent = turns;
+    returned = !turns;
+    pages.turnTo(page + (turns ? Math.sign(along) : 0));
+  };
+  /** `way`: what the fingers have gone already. */
+  const take = (way: number) => {
+    const page = pages.page();
+    pages.take();
+    held = { page, from: pages.position() - way };
+    returned = false;
   };
 
   return {
@@ -116,6 +127,7 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
         along = 0;
         across = 0;
         axis = undefined;
+        returned = false;
         stroke.spent = false;
       }
       along += stepAlong;
@@ -124,27 +136,26 @@ export const createSwipe = (clock: Clock, pages: Pages): Swipe => {
         const mostlyAlong = Math.abs(along) > Math.abs(across);
         if (Math.hypot(along, across) < DECIDE) return mostlyAlong;
         axis = mostlyAlong ? "along" : "across";
-        if (mostlyAlong) {
-          const page = pages.page();
-          pages.take();
-          held = { page, from: pages.position() };
-        }
+        if (mostlyAlong) take(0);
       }
       if (axis === "across") return false;
+      if (returned) take(along - stepAlong);
       if (!held) return true;
       const size = pages.size();
       const position = clamp(held.from + along, (held.page - 1) * size, (held.page + 1) * size);
       pages.move(position);
       cancelWait();
       const far = Math.abs(position - held.page * size) > size * 0.45;
-      const flung = stroke.fading && stroke.largest.step > 12 && Math.abs(along) >= TURN;
-      if (far || flung) letGo();
+      const flung = stroke.fading && stroke.largest.step > 12;
+      // Taken over early in a glide the page is far from its place, though the fingers have hardly moved.
+      if (Math.abs(along) >= TURN && (far || flung)) letGo();
       else cancelWait = clock.after(100, letGo);
       return true;
     },
     drop() {
       cancelWait();
       held = undefined;
+      returned = false;
       axis = undefined;
       stroke.spent = true;
     },

@@ -355,11 +355,17 @@ test("Ctrl and the wheel go one step a notch, and one pinch changes the view onc
     }
     expect(steps).toEqual(["4weeks", "3weeks", "2weeks", "week"]);
     // Far more than the whole way from a week to a year, in one gesture
-    for (let at = 0; at < 60; at++) {
-      await page.mouse.wheel(0, 14);
-      await page.waitForTimeout(8);
-    }
     await page.keyboard.up("Control");
+    await page.evaluate(async () => {
+      for (let at = 0; at < 60; at++) {
+        document
+          .elementFromPoint(560, 400)!
+          .dispatchEvent(
+            new WheelEvent("wheel", { deltaY: 14, ctrlKey: true, clientX: 560, clientY: 400, bubbles: true, cancelable: true }),
+          );
+        await new Promise((done) => setTimeout(done, 8));
+      }
+    });
     await page.waitForTimeout(350);
     await rested(page);
     expect(await step(page)).toBe("2weeks");
