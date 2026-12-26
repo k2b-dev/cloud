@@ -136,6 +136,10 @@ const Weeks = (props: ViewProps) => {
         rows.append(snap);
       }
       snaps.replaceChildren(rows);
+      const rolled = () => {
+        calendar.rolled();
+        calendar.placeWindow();
+      };
       band = createBand({
         clock: calendar.clock,
         still: isStill,
@@ -149,8 +153,8 @@ const Weeks = (props: ViewProps) => {
           fill();
         },
         arrive: calendar.arrive,
-        onScrolled: () => calendar.closeWindow(),
-        onMoved: calendar.placeWindow,
+        onScrolled: rolled,
+        onMoved: rolled,
       });
       return band;
     };

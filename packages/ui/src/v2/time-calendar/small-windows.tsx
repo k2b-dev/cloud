@@ -267,8 +267,11 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 /** Draws the small window of the calendar, whichever view is in the picture. */
 export const SmallWindows = () => {
   const calendar = useCalendar();
-  // Another picture, another step or another page: what it belonged to is gone.
-  createEffect(on([calendar.picture, calendar.step, calendar.from], () => calendar.closeWindow(), { defer: true }));
+  // Another picture or another step: what it belonged to is gone.
+  createEffect(on([calendar.picture, calendar.step], () => calendar.closeWindow(), { defer: true }));
+  createEffect(() => {
+    if (calendar.window()) onCleanup(calendar.closeOnRoll(() => calendar.closeWindow()));
+  });
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
   createEffect(
     on(
