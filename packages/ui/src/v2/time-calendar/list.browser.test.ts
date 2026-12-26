@@ -305,6 +305,7 @@ test('"+n more" opens the day where the button is, and the focus comes back to i
       const window = page.locator('.k2-tcal-window[data-kind="day"]');
       expect(await window.locator("h4").innerText()).toBe("Samstag, 13. März");
       const known = await window.locator("[data-entry]").count();
+      await settled(page);
       const [button, box] = [(await more.boundingBox())!, (await window.boundingBox())!];
       expect({
         width,
