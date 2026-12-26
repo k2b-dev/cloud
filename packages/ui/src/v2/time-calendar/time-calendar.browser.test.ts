@@ -19,21 +19,28 @@ const stepAt = async (page: Page, name: string) => {
   const box = (await page.locator(`.k2-tcal-step[data-step="${name}"]`).boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
-/** Waits until nothing glides and the application has heard of it. */
+/**
+ * Waits until nothing glides and the application has heard of it. The loop stands in the page, because `waitForFunction`
+ * takes the promise of an async condition for a yes and never asks again.
+ */
 const rested = async (page: Page) => {
-  await page.waitForFunction(async () => {
+  await page.evaluate(async () => {
     const at = () => {
-      const pages = document.querySelector(".trial-pages");
-      return [pages?.scrollLeft, pages?.scrollTop, document.querySelector<HTMLElement>(".trial-rows")?.style.cssText].join();
+      const pages = document.querySelector<HTMLElement>(".trial-pages");
+      const rows = document.querySelector<HTMLElement>(".trial-rows");
+      const animations = document.getAnimations().filter((animation) => animation.timeline === document.timeline).length;
+      const moving = pages?.dataset.gliding !== undefined || animations > 0;
+      return { moving, place: [pages?.scrollLeft, pages?.scrollTop, rows?.style.cssText].join() };
     };
-    const before = at();
-    await new Promise((done) => setTimeout(done, 200));
-    return (
-      before === at() &&
-      !document.querySelector("[data-gliding]") &&
-      !document.getAnimations().some((animation) => animation.timeline === document.timeline)
-    );
+    for (let tries = 0; tries < 40; tries++) {
+      const before = at();
+      await new Promise((done) => setTimeout(done, 200));
+      const now = at();
+      if (!before.moving && !now.moving && before.place === now.place) return;
+    }
+    throw new Error(`the calendar never rested: ${JSON.stringify(at())}`);
   });
+  await settled(page);
 };
 /** The page that shows, with how far it is from its place. */
 const shown = (page: Page) =>
@@ -108,8 +115,6 @@ test("every step of the slider can be clicked, moves nothing beside it and says 
     for (const name of ["3weeks", "day", "4weeks", "week", "2weeks", "year", "month", "day", "year", "2weeks", "month"]) {
       const { x, y } = await stepAt(page, name);
       await page.mouse.click(x, y);
-      // A busy browser can take longer for the click than `rested` looks at the picture.
-      await page.locator(`.k2-tcal[data-step="${name}"]`).waitFor();
       await rested(page);
       expect([name, await step(page), await places()]).toEqual([name, name, before]);
       if (titles[name]) expect(await title(page)).toBe(titles[name]);
@@ -269,6 +274,24 @@ test("one swipe is one page, also when the browser hangs while it rolls out", as
   });
 }, 30_000);
 
+test("a swipe that hesitates after its first steps is still one page", async () => {
+  await pages.open({ step: "week" }, wide, async (page) => {
+    await page.locator(".trial-pages").evaluate(async (element) => {
+      const swipe = (steps: number) => {
+        for (let step = 0; step < steps; step++)
+          element.dispatchEvent(new WheelEvent("wheel", { deltaX: 12, bubbles: true, cancelable: true }));
+      };
+      const letGo = new Promise((done) => new MutationObserver(done).observe(element, { attributeFilter: ["data-gliding"] }));
+      swipe(4);
+      // Too short for a page, so it goes back after 100 ms. The fingers go on at that very moment.
+      await letGo;
+      swipe(8);
+    });
+    await rested(page);
+    expect([await shown(page), await from(page)]).toEqual([["2027-03-22", true], "2027-03-22"]);
+  });
+}, 20_000);
+
 test("steps that come at uneven times stay one swipe", async () => {
   await pages.open({ step: "week" }, wide, async (page) => {
     const short = Array.from({ length: 12 }, (_, at) => Math.round((400 * Math.sin((Math.PI * (at + 0.6)) / 12.2) * 1.57) / 12));
@@ -423,7 +446,7 @@ const pressed = async (page: Page) => {
   });
   return {
     log: () => page.evaluate(() => (Reflect.get(window, "log") as string[]).splice(0)),
-    button: page.locator("#press button"),
+    button: page.locator("#press button").last(),
   };
 };
 
@@ -460,6 +483,34 @@ test("a press: a click counts when new data draws its element again, a drag swal
     await page.keyboard.press("Escape");
     await page.mouse.up();
     expect(await log()).toEqual(["lift", "cancel"]);
+    await button.click();
+    expect(await log()).toEqual(["click"]);
+  });
+}, 20_000);
+
+test("a click counts once, for what lay under the pointer when it was pressed, also when the picture rolls on below it", async () => {
+  await pages.open({}, wide, async (page) => {
+    const { log, button } = await pressed(page);
+    /** Rolls the button away under the pointer. Another one that says so comes in its place, or free ground. */
+    const roll = (other: boolean) =>
+      page.evaluate((other) => {
+        const next = document.createElement(other ? "button" : "div");
+        next.style.cssText = "display:block;width:100px;height:40px";
+        next.addEventListener("click", () => (Reflect.get(window, "log") as string[]).push("another one"));
+        document.getElementById("press")!.prepend(next);
+      }, other);
+    for (const other of [true, false]) {
+      await settled(page);
+      const box = (await button.boundingBox())!;
+      const [x, y] = [box.x + 20, box.y + 20];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await roll(other);
+      await page.mouse.up();
+      await settled(page);
+      expect([other, await log()]).toEqual([other, ["click"]]);
+    }
+    // The click after it is the browser's own again.
     await button.click();
     expect(await log()).toEqual(["click"]);
   });

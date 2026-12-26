@@ -3,6 +3,7 @@ import { manualClock } from "../../../test/manual-clock";
 import { createEdgeSteps, edgeOf, edgeScroll, WEEK_PACE } from "./edge";
 import { createGlide } from "./glide";
 import { bandSteps } from "./measures";
+import { createRolls } from "./rolls";
 import { SCALE, type ScaleStep } from "./steps";
 import { beginsStroke, createSwipe, freshStroke } from "./swipe";
 import { createWheel, type WheelStep } from "./wheel";
@@ -437,6 +438,39 @@ test("the slider's face follows the number of weeks and only leans past the ends
   expect([placeOfWeeks(60, band), placeOfWeeks(0.1, band)]).toEqual([5.45, 1.55]);
   const now = { room: 700, rowHeight: 175, factor: 1, step: "4weeks" } as const;
   expect(restingStep(band, SCALE, now)).toBe("4weeks");
+});
+
+test("a window that opens while the picture rolls goes along until it stands, and the next movement closes it", () => {
+  const clock = manualClock();
+  const rolls = createRolls(clock);
+  const closed: string[] = [];
+  const roll = (ms: number) => {
+    for (let passed = 0; passed < ms; passed += 16) {
+      rolls.rolled();
+      clock.run(16);
+    }
+  };
+  clock.run(1000);
+  // Opened in the middle of a long roll, which takes far more than a moment to end.
+  roll(160);
+  rolls.closeOnRoll(() => closed.push("in the middle"));
+  roll(800);
+  // Opened just before the picture begins to move.
+  clock.run(300);
+  expect(closed).toEqual([]);
+  rolls.closeOnRoll(() => closed.push("just before"));
+  clock.run(200);
+  roll(480);
+  expect(closed).toEqual(["in the middle"]);
+  // It hangs for a moment and goes on: still the same movement.
+  clock.run(150);
+  roll(160);
+  expect(closed).toEqual(["in the middle"]);
+  const gone = rolls.closeOnRoll(() => closed.push("gone already"));
+  gone();
+  clock.run(300);
+  roll(32);
+  expect(closed).toEqual(["in the middle", "just before"]);
 });
 
 test("near an edge the picture goes on after a moment, then faster, and starts over when the pointer turns", () => {
