@@ -78,16 +78,16 @@ const faults = (page: Page) =>
       const disabled = control.matches(":disabled, :has(:disabled)");
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
-      // The scale of a ruler runs on, and a busy button has a word for screen readers only. The name of a picture ends with
+      // The scale of a ruler runs on, a busy button has a word for screen readers only, and the button of a row has none. The name of a picture ends with
       // "…", so its box counts. A small picture that is still being made has nothing in it.
       const words = control.querySelector(".luma-names")?.getBoundingClientRect() ?? text(control);
-      if (!control.matches("input, .luma-ruler, [aria-busy]") && words.width > 0 && !inside(words, box))
+      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
           wrong.push(`${name(control)} meets ${name(other)}`);
     }
-    for (const scroller of all(".luma-looks, .luma-settings, .luma-shapes, .luma-tools")) {
+    for (const scroller of all(".luma-looks, .luma-settings, .luma-shapes, .luma-mark-look, .luma-layers-list, .luma-tools")) {
       scroller.scrollLeft = 0;
       scroller.scrollTop = 0;
     }
@@ -119,8 +119,16 @@ const faults = (page: Page) =>
 
 describe(`the place of the editor (${browserName})`, () => {
   const words = {
-    en: { crop: "Crop", adjust: "Adjust", output: "Output", look: "Mono hard", save: "Save" },
-    de: { crop: "Zuschnitt", adjust: "Anpassen", output: "Ausgabe", look: "Schwarzweiß", save: "Speichern" },
+    en: { crop: "Crop", adjust: "Adjust", mark: "Mark up", hide: "Hide Arrow 1", output: "Output", look: "Mono hard", save: "Save" },
+    de: {
+      crop: "Zuschnitt",
+      adjust: "Anpassen",
+      mark: "Markieren",
+      hide: "Pfeil 1 ausblenden",
+      output: "Ausgabe",
+      look: "Schwarzweiß",
+      save: "Speichern",
+    },
   };
   /**
    * The place is the window of a phone, or a box that the caller has in a wide window, where only the box says how much room
@@ -138,6 +146,13 @@ describe(`the place of the editor (${browserName})`, () => {
     // The longest texts: a look with a strength, an edit that is not saved, and three digits of the zoom.
     await page.getByRole("radio", { name: words[lang].look, exact: true }).check({ force: true });
     await page.keyboard.press("Shift+Digit0");
+    // Three marks, one of them hidden, so that the list, its buttons and the notice before saving are there.
+    await page.keyboard.press("3");
+    for (let mark = 0; mark < 3; mark++) {
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+    }
+    await page.getByRole("button", { name: words[lang].hide }).click();
     // A tooltip that opens in the frame of the first new size would be reported as a "ResizeObserver loop" in WebKit.
     await page.mouse.move(0, 0);
     await settled(page);
@@ -164,7 +179,7 @@ describe(`the place of the editor (${browserName})`, () => {
           const { page, errors, found, resize, look } = await open(lang, by);
           for (const place of places.filter((_, index) => index % 3 === lane)) {
             await resize(place);
-            for (const area of [t.crop, t.adjust]) {
+            for (const area of [t.crop, t.adjust, t.mark]) {
               await page.getByRole("button", { name: area, exact: true }).click();
               await look(place, area);
             }
@@ -223,6 +238,7 @@ describe(`the place of the editor (${browserName})`, () => {
       for (const [key, tools] of [
         ["1", ".luma-shapes"],
         ["2", ".luma-looks"],
+        ["3", ".luma-mark-tools"],
       ] as const) {
         await page.setViewportSize({ width: 1440, height });
         await page.keyboard.press(key);
@@ -236,7 +252,7 @@ describe(`the place of the editor (${browserName})`, () => {
           ),
         );
       }
-    expect(seen).toEqual(Array.from({ length: 4 }, () => [1412, 1412]));
+    expect(seen).toEqual(Array.from({ length: 6 }, () => [1412, 1412]));
     expect(errors).toEqual([]);
     await page.close();
   });
