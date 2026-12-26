@@ -37,7 +37,15 @@ import { notebookWorkspaceMessages } from "../../messages";
 import { drawnBesideNew } from "./drawn-beside-new.browser-harness";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
 import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
-import { countEditorWork, type EditorWork, mountBareEditor, timeKeys, timeUntil, watchTasks } from "./editor-work.browser-harness";
+import {
+  countEditorWork,
+  type EditorWork,
+  mountBareEditor,
+  steadyClock,
+  timeKeys,
+  timeUntil,
+  watchTasks,
+} from "./editor-work.browser-harness";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
@@ -312,15 +320,19 @@ function Harness() {
         text.insert(at + after.length, insert);
       },
       edit(from, to, insert, by) {
-        if (by === "peer") {
-          peer.transact(() => {
-            const text = peer.getText("codemirror");
-            text.delete(from, to - from);
-            text.insert(from, insert);
-          });
-          return;
+        const release = steadyClock();
+        try {
+          if (by === "me")
+            view()!.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input.type" });
+          else
+            peer.transact(() => {
+              const text = peer.getText("codemirror");
+              text.delete(from, to - from);
+              text.insert(from, insert);
+            });
+        } finally {
+          release();
         }
-        view()!.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input.type" });
       },
       besideNew: () => drawnBesideNew(view()!),
       peerCursor(inside, color = "#0a7f5a") {

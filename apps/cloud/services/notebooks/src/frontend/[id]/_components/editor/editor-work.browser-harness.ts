@@ -103,7 +103,7 @@ const holdPauses = () => {
  * Lets the clock stand still while a piece of work runs. CodeMirror stops its parser after 20 ms: on a busy machine that
  * comes in the middle of a key, and the blocks below are drawn without their Markdown until the rest arrives.
  */
-const steadyClock = () => {
+export const steadyClock = () => {
   const { now } = Date;
   let time: number | null = null;
   Date.now = () => {
