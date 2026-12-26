@@ -1,6 +1,19 @@
 import { installPageSwap } from "@k2b/ssr/nav";
+import { type ComponentProps, createComponent, mergeProps } from "solid-js";
 import { mount } from "../../../../../../../../../packages/ssr/src/mount";
+import { afterEarlyPress } from "./early-input";
 import NoteEditor from "./NoteEditor";
+import NotePreview from "./NotePreview";
+
+/** The note's editor with what stands under its title, which its workspace holds on a page. */
+const Editor = (props: ComponentProps<typeof NoteEditor> & { headHtml: string | null }) =>
+  createComponent(NoteEditor, mergeProps(props, { noteHead: () => props.headHtml }));
 
 if (document.querySelector("[data-nav-shell]")) installPageSwap();
-mount(NoteEditor, 'solid-client[data-id="note-editor"]');
+// As NoteWorkspace does: a press that began in the early view ends there.
+const editor = () => afterEarlyPress(() => mount(Editor, 'solid-client[data-id="note-editor"]'));
+if (document.querySelector('solid-island[data-id="note-preview"]')) {
+  // The page draws the early view anew, and the editor's code comes some frames later.
+  mount(NotePreview, 'solid-island[data-id="note-preview"]');
+  if (new URLSearchParams(location.search).get("anew") !== "alone") setTimeout(editor, 200);
+} else editor();

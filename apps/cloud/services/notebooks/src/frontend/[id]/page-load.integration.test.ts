@@ -23,10 +23,12 @@ const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
  * One SSR load in write mode, including the first activity page. Removing general comments and the access panel
  * saved three reads. Twelve more notes, tags and links add no statements. The session, screen preferences and AI
  * configuration account for seven. The notebook is read before and after the event cursor. Margin annotations
- * reuse the notebook grant and read the selected note's Yjs state again.
+ * reuse the notebook grant and read the selected note's Yjs state again. What stands under the title reads the number of
+ * versions, the newest ones and the one from before yesterday (3); in Book it reads the links in both directions and the
+ * activity as well (6).
  */
-const NOTE_PAGE_STATEMENTS = 26;
-const BOOK_PAGE_STATEMENTS = 15;
+const NOTE_PAGE_STATEMENTS = 29;
+const BOOK_PAGE_STATEMENTS = 21;
 
 suite("the notebook page's SSR load", () => {
   test("Write reads the note once and Book skips the workspace sidebar", async () => {

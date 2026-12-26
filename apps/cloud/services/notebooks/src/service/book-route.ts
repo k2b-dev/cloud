@@ -6,9 +6,9 @@ import { type BookSnapshot, bookNavigationTarget } from "../frontend/[id]/_compo
 import { bookMessages } from "../frontend/[id]/_components/book/messages";
 import { parseQueryPages, QUERY_PAGES_PARAM } from "../lib/query-blocks";
 import type { NotebookPermissions } from "../permissions";
-import * as activity from "./activity";
 import { countOpenAnnotations } from "./annotation-count";
 import { readBookNote } from "./book";
+import { loadNoteHead } from "./note-head";
 import * as notebooks from "./notebooks";
 import * as tags from "./tags";
 import { countNotes } from "./tree-levels";
@@ -23,6 +23,7 @@ export const loadBookRoute = async ({
   permissions: NotebookPermissions;
   notebookId: string;
   notebookShortId: string;
+  requestId: string;
   userId: string;
   locale: string;
   origin: string;
@@ -67,6 +68,7 @@ export const loadBookRoute = async ({
       locked: false,
       historyIncomplete: false,
       openComments: 0,
+      head: null,
       // the state BookReader draws for the same place
       html: renderToString(() =>
         Placeholder({
@@ -85,10 +87,18 @@ export const loadBookRoute = async ({
       pages: parseQueryPages(target.searchParams.get(QUERY_PAGES_PARAM)),
     });
     if (!loaded) return { kind: "not_found" as const };
-    // the note's people and its comment count; neither keeps the note from opening
-    const [openComments, authors] = await Promise.all([
+    // the note's comment count; it never keeps the note from opening
+    const [openComments, head] = await Promise.all([
       countOpenAnnotations(loaded.note.id).catch(() => 0),
-      activity.noteAuthors({ noteId: loaded.note.id }).catch(() => null),
+      loadNoteHead({
+        requestId: params.requestId,
+        note: loaded.note,
+        notebookShortId: params.notebookShortId,
+        canWrite: common.canWrite,
+        userId: params.userId,
+        bypassAccess: params.bypassAccess ?? false,
+        anchors: loaded.document.headings,
+      }),
     ]);
     const snapshot: BookSnapshot = {
       ...common,
@@ -98,8 +108,7 @@ export const loadBookRoute = async ({
       locked: !!loaded.note.lockedAt,
       historyIncomplete: loaded.note.historyIncomplete,
       openComments,
-      authors,
-      updatedAt: loaded.note.updatedAt,
+      head,
     };
     return { kind: "ok" as const, snapshot };
   }

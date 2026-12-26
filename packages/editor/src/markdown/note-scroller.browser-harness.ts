@@ -88,7 +88,7 @@ const harness = {
    * edge fell before the resize.
    *
    * `before` happens first: `edit` inserts paragraphs at the start of the note, as another person would, without
-   * scrolling; `column` narrows the column inside the same scroller, as "Full width" does, and the reader then
+   * scrolling; `column` narrows the column inside the same scroller, as comments beside it do, and the reader then
    * scrolls on to the given paragraph.
    */
   resizeColumn: async (text: string, widths: number[], focused: boolean, before?: "edit" | "column") => {

@@ -19,6 +19,13 @@ export type PopoverPanelProps = TriggerProps & {
    * line. They stay in view while a long content scrolls above them.
    */
   foot?: JSX.Element;
+  /**
+   * A button the page drew itself, such as one in the server's HTML of a text: it opens the panel, which then draws no
+   * button of its own. `label` names the panel. Another element, such as the same button drawn anew, takes over in place.
+   */
+  trigger?: HTMLElement;
+  /** The panel's width in px on a wide screen; 280 by default. */
+  width?: number;
   /** Whether the panel is open, for a caller that closes it itself, such as after a pick; with `onOpenChange`. */
   open?: boolean;
   /** Called when the panel opens or closes, by its button, Escape or a press outside. */
@@ -59,36 +66,59 @@ const Panel = (incoming: PopoverPanelProps) => {
     // only the turn to the phone closes it: a caller that opens it there itself (from its "…") keeps it open
     if (untrack(() => props.open)) props.onOpenChange?.(false);
   });
+  /** A panel of a width of its own opens to the right of its button's left edge wherever it fits there. */
+  const fitsAtStart = () =>
+    !!props.width && !!trigger && trigger.getBoundingClientRect().left + props.width + 8 <= document.documentElement.clientWidth;
   const popover = usePopover(() => ({
     presentation: phone() ? "sheet" : "popover",
     ...(props.open !== undefined ? { open: props.open } : props.wideOnly ? { open: opened() } : {}),
     onOpenChange: (open: boolean) => {
       setOpened(open);
-      if (open) setAlign(alignTo(trigger));
+      if (open) setAlign(fitsAtStart() ? "start" : alignTo(trigger));
       props.onOpenChange?.(open);
     },
   }));
+  createEffect(() => {
+    const given = props.trigger;
+    if (!given) return;
+    trigger = given;
+    onCleanup(popover.bindTrigger(given, { disabled: props.disabled }));
+  });
+  const OwnTrigger = () => (
+    <popover.Trigger
+      ref={(element: HTMLElement) => {
+        trigger = element;
+      }}
+      disabled={props.disabled}
+      class="k2-btn"
+      data-k2-part="Button"
+      data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
+      data-icon-only={iconOnly() ? "" : undefined}
+      data-menu={iconOnly() ? undefined : ""}
+      data-floats={props.floats ? "" : undefined}
+      data-wide-only={props.wideOnly ? "" : undefined}
+      data-flush={props.flush ? "" : undefined}
+      aria-label={iconOnly() ? name() : undefined}
+      data-k2-tip={iconOnly() ? tipText() : undefined}
+    >
+      <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
+    </popover.Trigger>
+  );
   return (
     <>
-      <popover.Trigger
-        ref={(element: HTMLElement) => {
-          trigger = element;
-        }}
-        disabled={props.disabled}
-        class="k2-btn"
-        data-k2-part="Button"
-        data-variant={(props.variant ?? (iconOnly() ? "ghost" : "secondary")) === "secondary" ? undefined : (props.variant ?? "ghost")}
-        data-icon-only={iconOnly() ? "" : undefined}
-        data-menu={iconOnly() ? undefined : ""}
-        data-floats={props.floats ? "" : undefined}
-        data-wide-only={props.wideOnly ? "" : undefined}
-        data-flush={props.flush ? "" : undefined}
-        aria-label={iconOnly() ? name() : undefined}
-        data-k2-tip={iconOnly() ? tipText() : undefined}
+      <Show when={!props.trigger}>
+        <OwnTrigger />
+      </Show>
+      <popover.Popup
+        class="k2-pop"
+        data-k2-part="Popover"
+        side="bottom"
+        align={align()}
+        sideOffset={4}
+        collisionPadding={8}
+        aria-label={props.trigger && !props.title ? props.label : undefined}
+        style={props.width ? { "--k2-pop-w": `${props.width}px` } : undefined}
       >
-        <TriggerFace icon={props.icon ?? (iconOnly() ? "dots" : undefined)} label={words()} iconOnly={iconOnly()} chevron={!iconOnly()} />
-      </popover.Trigger>
-      <popover.Popup class="k2-pop" data-k2-part="Popover" side="bottom" align={align()} sideOffset={4} collisionPadding={8}>
         <Show when={props.title}>{(title) => <popover.Title class="k2-pop-title">{title()}</popover.Title>}</Show>
         <div class="k2-pop-body">
           <OverPage>{props.content}</OverPage>

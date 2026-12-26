@@ -20,30 +20,36 @@ import type { DecorationSet } from "@codemirror/view";
 import { Decoration, EditorView } from "@codemirror/view";
 import { refreshMarkdownDecorationsEffect, treeOrDocChanged } from "./_lib/cursor-zone-field";
 
-const codeMark = Decoration.mark({ class: "cm-md-code" });
-const blockCodeMark = Decoration.mark({ class: "cm-md-code cm-md-code-block" });
+const marksOf = (tagName?: string) => ({
+  inline: Decoration.mark({ class: "cm-md-code", tagName }),
+  block: Decoration.mark({ class: "cm-md-code cm-md-code-block", tagName }),
+});
+const editorMarks = marksOf();
+const pageMarks = marksOf("code");
 
-const buildCodeFontDecorations = (state: EditorState): Range<Decoration>[] => {
+const buildCodeFontDecorations = (state: EditorState, marks: typeof editorMarks): Range<Decoration>[] => {
   const decorations: Range<Decoration>[] = [];
   syntaxTree(state).iterate({
     enter: (node) => {
       const { name, from, to } = node;
       if (to <= from) return;
-      if (name === "InlineCode") decorations.push(codeMark.range(from, to));
-      else if (name === "FencedCode" || name === "CodeBlock") decorations.push(blockCodeMark.range(from, to));
+      if (name === "InlineCode") decorations.push(marks.inline.range(from, to));
+      else if (name === "FencedCode" || name === "CodeBlock") decorations.push(marks.block.range(from, to));
     },
   });
   return decorations;
 };
 
-export const codeFontExtension = (): Extension => {
+/** `page` draws code for a page without a view (`renderStaticRows`), where the elements themselves say that it is code. */
+export const codeFontExtension = ({ page = false } = {}): Extension => {
+  const marks = page ? pageMarks : editorMarks;
   return StateField.define<DecorationSet>({
     create(state) {
-      return RangeSet.of(buildCodeFontDecorations(state), true);
+      return RangeSet.of(buildCodeFontDecorations(state, marks), true);
     },
     update(decorations, tr) {
       if (treeOrDocChanged(tr) || tr.effects.some((effect) => effect.is(refreshMarkdownDecorationsEffect))) {
-        return RangeSet.of(buildCodeFontDecorations(tr.state), true);
+        return RangeSet.of(buildCodeFontDecorations(tr.state, marks), true);
       }
       return decorations;
     },

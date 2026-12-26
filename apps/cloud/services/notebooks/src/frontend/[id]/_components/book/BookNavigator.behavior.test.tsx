@@ -30,6 +30,7 @@ const snapshot = (noteId: string): BookSnapshot => ({
   locked: false,
   historyIncomplete: false,
   cursor: null,
+  head: null,
 });
 const flush = () => Bun.sleep(20);
 

@@ -1,74 +1,30 @@
 import { cloudAvatarSource } from "@k2b/cloud/account/ui";
 import { useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import type { NotebookPresenceParticipant } from "@k2b/cloud/contracts";
 import type { NamedBlockSummary } from "@k2b/editor/markdown";
 import { swapPage } from "@k2b/ssr/nav";
-import { type DateContext, dates, fileIcons } from "@k2b/stdlib";
+import { type DateContext, dates } from "@k2b/stdlib";
 import { clipboard, files } from "@k2b/stdlib/browser";
-import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import { type DetailPresencePerson, type DetailPresenceState, fileKindLabel, formatFileViewSize, useLocale } from "@k2b/ui";
-import {
-  Button,
-  Canvas,
-  Digest,
-  type Fact,
-  Facts,
-  Failed,
-  List,
-  Loading,
-  Menu,
-  type MenuEntry,
-  Notice,
-  Pane,
-  type Person,
-  phoneQuery,
-  Row,
-  Section,
-  useToast,
-  VirtualList,
-  type VirtualPaging,
-} from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, For, Index, Match, mapArray, onCleanup, onMount, Show, Switch } from "solid-js";
-import { apiClient } from "@/api/client";
+import { mutation as mutations } from "@k2b/stdlib/solid";
+import { type DetailPresencePerson, type DetailPresenceState, formatFileViewSize, useLocale } from "@k2b/ui";
+import { Button, Canvas, type Fact, Facts, Menu, type MenuEntry, Pane, phoneQuery, Row, Section, useToast } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, For, Index, onCleanup, onMount, Show } from "solid-js";
 import { notebookCommandMessages } from "../../../../commands";
-import type { NoteAuthors, NotebookActivityActor } from "../../../../lib/activity-actions";
 import type { NoteLook } from "../../../../lib/note-appearance";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
-import type { Backlink } from "../../../../service/links";
-import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
-import { describeNoteActivityEntry } from "../../../activity-messages";
-import { attachmentPreviewKind, openAttachment } from "../../../lib/attachment-preview";
-import { buildAttachmentContentUrl } from "../../../lib/editor/attachment-url";
-import { shortWhen } from "../../../lib/short-when";
 import { buildGraphUrl, buildNoteUrl, buildTagPageUrl, buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
-import { type Attachment, confirmAndDownload } from "../editor/attachments-client";
+import type { Attachment } from "../editor/attachments-client";
 import { CONNECT_SETTLE_MS } from "../editor/sync-state";
 import { NoteSymbolGlyph } from "../look/NoteLook";
 import { NOTE_LOOK_EVENT } from "../look/note-look";
 import { useCopyNoteLink } from "../note-link";
 import { setDetailPanelOpen } from "../settings/NotebookSettingsStore";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import type { LastChange } from "../title-meta";
-import {
-  type Face,
-  FaceMark,
-  type IndexRow,
-  IndexSection,
-  LinkEntryView,
-  type LinkRow,
-  LinkRowLoading,
-  type MapRow,
-  OutlineMap,
-  TasksOnly,
-} from "./details-map";
+import { type Face, FaceMark } from "./details-map";
 import { useDuplicateNote } from "./duplicate-note";
 import {
-  ACTIVE_HEADING_EVENT,
-  type ActiveHeadingEventDetail,
-  ATTACHMENTS_UPDATE_EVENT,
   DETAIL_PANEL_STATE_EVENT,
   DETAIL_PANEL_TOGGLE_EVENT,
   DUPLICATE_NOTE_EVENT,
@@ -96,51 +52,24 @@ import {
   SYNC_STATE_REQUEST_EVENT,
   type SyncStateEventDetail,
   TAGS_UPDATE_EVENT,
-  TASKS_UPDATE_EVENT,
-  TOC_SCROLL_EVENT,
-  TOC_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "./events";
-import { OUTLINE_OPEN } from "./MarginContents";
 import { openNotePdfDialog } from "./NotePdfDialog";
 import { launchNotebookNoteAssistant } from "./notebook-assistant-launch";
 import { useSaveAsTemplate } from "./save-as-template";
-import type { TaskProgress } from "./tasks";
-import { extractOutline, type OutlineItem, type TocItem } from "./toc";
-
-/** An outline entry as the editor and the server send it: with its section's tasks and digest where they know them. */
-type OutlineEntry = TocItem & Partial<Pick<OutlineItem, "tasks" | "digest">>;
-/** What the panel shows: the note's map, or one of the lists it opens in place. */
-type DetailView = "main" | "linkedBy" | "linksTo" | "attachments";
-
 export type NoteDetailsProps = {
-  /** Tells who changed the open note last and when, at first and after each save: the line under its title says the same. */
-  onLastChange?: (noteId: string, change: LastChange) => void;
   presentationMode?: PresentationMode;
-  noteAuthors?: NoteAuthors;
-  initialActivity?: NoteActivitySnapshot | null;
   mode: "edit" | "read";
   initiallyOpen: boolean;
-  fullWidth: boolean;
-  tocItems: OutlineEntry[];
-  taskProgress: TaskProgress;
-  /** Attachments referenced from the current note's markdown — initial SSR
-   *  hydration. Live updates flow through `ATTACHMENTS_UPDATE_EVENT`. */
-  attachments: Attachment[];
-  /** The first page of the notes that link here; `backlinksTotal` counts them all, and the rest load on demand. */
-  backlinks: Backlink[];
-  backlinksTotal: number;
-  /** What the note links to and its tags. */
-  relations: NoteDetailRelations;
-  currentNotebookId: string;
+  /** The files of the text now (head/head-store.ts), for the note's size. */
+  attachments: readonly Attachment[];
+  tags: string[];
   notebookId: string;
   noteId: string;
   noteTitle: string;
   /** The note's symbol, shown in the head's sign. */
   noteIcon?: string | null;
   contentMd: string | null;
-  createdAt: string;
-  updatedAt: string;
   lockedAt: string | null;
   historyIncomplete: boolean;
   isLocked: boolean;
@@ -148,60 +77,19 @@ export type NoteDetailsProps = {
   currentUserId: string;
   dateConfig: DateContext;
   namedBlocks: NamedBlockSummary[];
-  /** The server's time, so the server and the first browser render show the same activity times. */
-  now: string;
 };
 
 type SoftNavigatedDetail = {
-  noteAuthors: NoteAuthors;
-  initialActivity?: NoteActivitySnapshot | null;
   noteId: string;
   noteTitle: string;
   contentMd: string | null;
-  createdAt: string;
-  updatedAt: string;
   lockedAt: string | null;
   historyIncomplete: boolean;
-  isLocked: boolean;
-  tocItems: OutlineEntry[];
-  taskProgress: TaskProgress;
-  attachments: Attachment[];
-  backlinks: Backlink[];
-  backlinksTotal: number;
-  relations: NoteDetailRelations;
+  tags: string[];
   namedBlocks: NamedBlockSummary[];
   look?: NoteLook;
 };
 
-type NoteActivityItem = {
-  id: string;
-  actor: NotebookActivityActor;
-  action: string;
-  metadata: Record<string, unknown>;
-  occurrenceCount: number;
-  lastOccurredAt: string;
-};
-
-/** `noteId` is the note the page was read for: while another note loads, the old note's pages are still shown. */
-type ActivityPage = { data: NoteActivityItem[]; nextCursor: string | null; noteId: string };
-/** The actions that change a note's text, as the server's last-editor query counts them. */
-const EDIT_ACTIONS = new Set(["note.edited", "note.restored", "note.created"]);
-
-/** Activity rows before "n more": enough to see what happened lately without pushing the panel's end away. */
-const NEWEST_ACTIVITY = 4;
-const ACTIVITY_PAGE_SIZE = 10;
-/** Backlinks per page: the server's first page (`NOTE_LINKS_PAGE`) and the API's `per_page` maximum. */
-const BACKLINKS_PAGE = 100;
-/** The map's tree goes this many levels below its top level, as before (mockup B3: "bis Ebene 3"). */
-const OUTLINE_DEPTH = 2;
-/** "Changed since yesterday" compares with the newest version older than this. */
-const CHANGED_SINCE_MS = 24 * 60 * 60 * 1000;
-const NO_AUTHORS: NoteAuthors = { createdBy: null, lastEditedBy: null };
-const isImage = (attachment: Attachment) => attachmentPreviewKind(attachment) === "image";
-/** Words read per minute for the reading time in the properties. */
-const WORDS_PER_MINUTE = 200;
-/** Words of the text: Markdown marks such as "#", "-" or "|" between spaces are no words. */
-const countWords = (markdown: string | null) => (markdown ?? "").split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
 const firstName = (name: string) => name.trim().split(/\s+/)[0] || name;
 const REFERENCE_ICONS: Partial<Record<NamedBlockSummary["type"], string>> = {
   table: "ti-table",
@@ -210,42 +98,15 @@ const REFERENCE_ICONS: Partial<Record<NamedBlockSummary["type"], string>> = {
   section: "ti-section",
 };
 
-// Incoming and outgoing links have identical rows. Incoming links page as the reader scrolls.
-const LinkRows = (props: { label: string; rows: LinkRow[]; paging?: VirtualPaging; restoreKey: string }) => {
-  // false in the server's markup, then the window's own answer once the panel is live
-  const [phone, setPhone] = createSignal(false);
-  onMount(() => {
-    const media = window.matchMedia(phoneQuery);
-    const follow = () => setPhone(media.matches);
-    follow();
-    media.addEventListener("change", follow);
-    onCleanup(() => media.removeEventListener("change", follow));
-  });
-  return (
-    <section class="nb-links" aria-label={props.label}>
-      <VirtualList
-        items={props.rows}
-        rowKey={(entry) => entry.key}
-        label={props.label}
-        restoreKey={props.restoreKey}
-        rowHeight={phone() ? 40 : 32}
-        paging={props.paging}
-        loadingRow={() => <LinkRowLoading />}
-        row={(entry) => <LinkEntryView row={entry()} />}
-      />
-    </section>
-  );
-};
-
 /**
- * The note and its properties, connections and activity share one pane. Lists expand in place.
+ * The note's actions, the people here, its tags, references and properties. Its last change, links, files, tasks and
+ * contents stand under its title (head/).
  *
  * Event flow (all through window CustomEvents, see `events.ts`):
  *  - editor toolbar / readonly footer → DETAIL_PANEL_TOGGLE_EVENT → toggles open
- *  - editor → TOC_UPDATE_EVENT / ACTIVE_HEADING_EVENT → outline and its current section
  *  - workspace socket → PRESENCE_EVENT → people here; editor → PRESENCE_LOCATIONS_EVENT → where they are
  *  - editor → SYNC_STATE_EVENT → offline state; panel → RECONNECT_EVENT retries
- *  - panel → TOC_SCROLL_EVENT / JUMP_TO_PARTICIPANT_EVENT → editor scrolls
+ *  - panel → JUMP_TO_PARTICIPANT_EVENT → editor scrolls
  *  - panel → TOGGLE_RICH_MODE_EVENT → editor flips its `richMode` signal
  *  - panel → EDITOR_COPY_EVENT / EDITOR_DOWNLOAD_EVENT / EDITOR_PDF_EVENT → editor uses its
  *    current `ytext` rather than the SSR-time `contentMd` snapshot
@@ -256,189 +117,23 @@ export default function NoteDetails(props: NoteDetailsProps) {
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const toast = useToast();
   const copyNoteLink = useCopyNoteLink();
-  const formatCount = (value: number) => new Intl.NumberFormat(locale()).format(value);
   const duplicateNote = useDuplicateNote(props.notebookId);
   const saveAsTemplate = useSaveAsTemplate(props.notebookId);
   const [open, setOpen] = createSignal(props.initiallyOpen);
-  const [tocItems, setTocItems] = createSignal<OutlineEntry[]>(props.tocItems);
-  const [view, setView] = createSignal<DetailView>("main");
-  const [outlineExpanded, setOutlineExpanded] = createSignal(false);
-  const [activeHeading, setActiveHeading] = createSignal<string | null>(null);
-  const [tasks, setTasks] = createSignal<TaskProgress>(props.taskProgress);
   const [noteId, setNoteId] = createSignal(props.noteId);
   const [noteTitle, setNoteTitle] = createSignal(props.noteTitle);
   const [noteIcon, setNoteIcon] = createSignal(props.noteIcon ?? null);
   const [contentMd, setContentMd] = createSignal(props.contentMd);
   const [historyIncomplete, setHistoryIncomplete] = createSignal(props.historyIncomplete);
-  const [backlinksSnapshot, setBacklinksSnapshot] = createSignal({
-    noteId: props.noteId,
-    data: props.backlinks,
-    total: props.backlinksTotal,
-  });
-  const firstBacklinksPage = (source: ReturnType<typeof backlinksSnapshot>) => ({
-    ...source,
-    nextPage: source.data.length < source.total ? 2 : null,
-  });
-  // The server sends page one with the note. Only subsequent pages need another request.
-  const backlinkPages = query.createInfinite<ReturnType<typeof backlinksSnapshot>, ReturnType<typeof firstBacklinksPage>, number>({
-    source: backlinksSnapshot,
-    initial: { source: backlinksSnapshot(), pages: [firstBacklinksPage(backlinksSnapshot())] },
-    loadPage: async (source, { cursor, abortSignal }) => {
-      if (cursor === undefined) return firstBacklinksPage(source);
-      const page = cursor;
-      const response = await apiClient[":id"].notes[":noteId"].backlinks.$get(
-        {
-          param: { id: props.notebookId, noteId: source.noteId },
-          query: { page: String(page), per_page: String(BACKLINKS_PAGE) },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().backlinksLoadShort);
-      const result = await response.json();
-      return {
-        noteId: source.noteId,
-        data: result.data,
-        total: result.pagination.total,
-        nextPage: result.pagination.has_next ? page + 1 : null,
-      };
-    },
-    getNextCursor: (page) => page.nextPage,
-  });
-  const currentBacklinkPages = () => backlinkPages.pages().filter((page) => page.noteId === noteId());
-  const backlinks = createMemo(() => {
-    const seen = new Set<string>();
-    return currentBacklinkPages()
-      .flatMap((page) => page.data)
-      .filter((link) => {
-        if (seen.has(link.noteId)) return false;
-        seen.add(link.noteId);
-        return true;
-      });
-  });
-  const backlinksTotal = () => currentBacklinkPages().at(-1)?.total ?? backlinksSnapshot().total;
-  const [relations, setRelations] = createSignal<NoteDetailRelations>(props.relations);
   /** The tags of the note's text: the server's first, then the editor's after each pause, also after an undo. */
-  const [tags, setTags] = createSignal(props.relations.tags);
-  const [createdAt, setCreatedAt] = createSignal(props.createdAt);
-  const [updatedAt, setUpdatedAt] = createSignal(props.updatedAt);
+  const [tags, setTags] = createSignal(props.tags);
   const [lockedAt, setLockedAt] = createSignal(props.lockedAt);
-  const [authors, setAuthors] = createSignal<NoteAuthors>(props.noteAuthors ?? NO_AUTHORS);
-  const [, setIsLocked] = createSignal(props.isLocked);
   const [namedBlocks, setNamedBlocks] = createSignal<NamedBlockSummary[]>(props.namedBlocks);
   // Online until the editor says otherwise: the server rendered a connected page, and Read has no live connection.
   const [sync, setSync] = createSignal<SyncStateEventDetail>({ connected: true, lastSavedAt: null });
   const offline = () => props.mode === "edit" && !sync().connected;
   const [reconnecting, setReconnecting] = createSignal(false);
   const [propertiesOpen, setPropertiesOpen] = createSignal(false);
-  const [activityExpanded, setActivityExpanded] = createSignal(false);
-  /** What the activity read last asked for: a failed refresh says so above the rows, a failed older page at their end. */
-  const [activityRead, setActivityRead] = createSignal<"fresh" | "older">("fresh");
-  const [activitySnapshot, setActivitySnapshot] = createSignal({ noteId: props.noteId, page: props.initialActivity ?? null, retry: 0 });
-  const noteActivity = query.createInfinite<ReturnType<typeof activitySnapshot>, ActivityPage | null, string>({
-    source: activitySnapshot,
-    enabled: () => activitySnapshot().page !== null || activitySnapshot().retry > 0,
-    initial: { source: activitySnapshot(), pages: [props.initialActivity ? { ...props.initialActivity, noteId: props.noteId } : null] },
-    loadPage: async (snapshot, { cursor, abortSignal, cause }): Promise<ActivityPage | null> => {
-      const currentNoteId = snapshot.noteId;
-      if (cause.type === "source" && snapshot.retry === 0 && cursor === undefined)
-        return snapshot.page ? { ...snapshot.page, noteId: currentNoteId } : null;
-      const response = await apiClient.overview.activity.$get(
-        {
-          query: {
-            notebook: props.notebookId,
-            note: currentNoteId,
-            limit: String(ACTIVITY_PAGE_SIZE),
-            ...(cursor ? { cursor } : {}),
-          },
-        },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(t().loadActivityFailed);
-      const page = (await response.json()) as Omit<ActivityPage, "noteId">;
-      return { ...page, noteId: currentNoteId };
-    },
-    getNextCursor: (page) => page?.nextCursor,
-    // Refresh on changes to this note only.
-    subscribe: ({ invalidate }) => {
-      const onWorkspaceEvent = (raw: Event) => {
-        const { event, cover } = (raw as CustomEvent<WorkspaceEventDetail>).detail;
-        const changed = event.type === "note.updated" && event.note.id === noteId();
-        if (!changed || event.notebookId !== props.notebookId) return;
-        setActivityRead("fresh");
-        cover(invalidate());
-      };
-      window.addEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
-      return () => window.removeEventListener(WORKSPACE_EVENT, onWorkspaceEvent);
-    },
-  });
-  const activityLoaded = () => noteActivity.pages()[0]?.noteId === noteId();
-  // Creation is always the last row and comes from the note itself, so it is not repeated from the log.
-  const activityItems = createMemo(() =>
-    noteActivity
-      .pages()
-      .flatMap((page) => (page?.noteId === noteId() ? page.data : []))
-      .filter((item) => item.action !== "note.created" && !item.action.startsWith("comment.")),
-  );
-  /**
-   * The newest edit seen in the log for this note, which a refresh keeps current when someone else saves. It stays
-   * when later comments push it off the first page; the server's snapshot covers the time before the log loads.
-   */
-  const seenEdit = createMemo<{ noteId: string; item: NoteActivityItem | undefined }>(
-    (previous) => {
-      const id = noteId();
-      const kept = previous.noteId === id ? previous.item : undefined;
-      const first = noteActivity.pages()[0];
-      const onPage = first?.noteId === id ? first.data.find((item) => EDIT_ACTIONS.has(item.action)) : undefined;
-      const newer = onPage && (!kept || Date.parse(onPage.lastOccurredAt) >= Date.parse(kept.lastOccurredAt));
-      return { noteId: id, item: newer ? onPage : kept };
-    },
-    { noteId: noteId(), item: undefined },
-  );
-  const newestEdit = () => seenEdit().item;
-  const lastEditor = () => newestEdit()?.actor ?? authors().lastEditedBy;
-  const editedAt = () => {
-    const logged = newestEdit()?.lastOccurredAt;
-    return logged && Date.parse(logged) > Date.parse(updatedAt()) ? logged : updatedAt();
-  };
-  createEffect(() => props.onLastChange?.(noteId(), { by: lastEditor(), at: editedAt() }));
-  const visibleActivity = () => (activityExpanded() ? activityItems() : activityItems().slice(0, NEWEST_ACTIVITY));
-  const hiddenActivity = () => Math.max(0, activityItems().length - NEWEST_ACTIVITY);
-
-  const buildAttachmentSource = (currentNoteId: string, ids: string[]) => `${props.notebookId}:${currentNoteId}:${ids.join(",")}`;
-  const initialAttachmentIds = props.attachments.map((attachment) => attachment.id);
-  const [attachmentRoute, setAttachmentRoute] = createSignal({ noteId: props.noteId, ids: initialAttachmentIds });
-  const initialAttachmentSource = buildAttachmentSource(props.noteId, initialAttachmentIds);
-  const [attachmentSnapshot, setAttachmentSnapshot] = createSignal<{ source: string; attachments: Attachment[] } | null>({
-    source: initialAttachmentSource,
-    attachments: props.attachments,
-  });
-  const attachmentSource = createMemo(() => buildAttachmentSource(attachmentRoute().noteId, attachmentRoute().ids));
-  const attachmentMetadata = query.create<string, { source: string; attachments: Attachment[] }>({
-    source: attachmentSource,
-    initial: {
-      source: initialAttachmentSource,
-      data: {
-        source: initialAttachmentSource,
-        attachments: props.attachments,
-      },
-    },
-    load: async (source, { abortSignal }) => {
-      const exactSnapshot = attachmentSnapshot();
-      if (exactSnapshot?.source === source) return exactSnapshot;
-      const ids = source.split(":").at(-1)?.split(",").filter(Boolean) ?? [];
-      if (ids.length === 0) return { source, attachments: [] };
-      const response = await apiClient[":id"].attachments.$get({ param: { id: props.notebookId } }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(t().loadAttachmentsFailed({ status: response.status }));
-      const byId = new Map((await response.json()).map((attachment) => [attachment.id, attachment]));
-      return { source, attachments: ids.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])) };
-    },
-  });
-  // The short and the full list keep one order: files first, then images.
-  const visibleAttachments = createMemo(() => {
-    const loaded = attachmentMetadata.data();
-    const attachments = loaded?.source === attachmentSource() ? loaded.attachments : [];
-    return [...attachments.filter((attachment) => !isImage(attachment)), ...attachments.filter(isImage)];
-  });
   const [participants, setParticipants] = createSignal<NotebookPresenceParticipant[]>([]);
   const [locations, setLocations] = createSignal<PresenceLocationsEventDetail>({});
   // Unknown until the workspace socket reports, so the server render and the first client render both show loading.
@@ -470,21 +165,16 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   const downloadFilename = () => `${(noteTitle() || "note").trim() || "note"}.md`;
 
-  // The panel opens on the note's map, never on a list opened the last time.
   const toggleOpen = () => {
     const next = !open();
-    setView("main");
     setOpen(next);
     setDetailPanelOpen(next);
   };
 
   const closePanel = () => {
-    setView("main");
     setOpen(false);
     setDetailPanelOpen(false);
   };
-
-  const toggleList = (next: DetailView) => setView((current) => (current === next ? "main" : next));
 
   // Broadcast open state so the editor toolbar's toggle button can flip its
   // expand/collapse icon. Fires once on hydration with the initial value, then
@@ -579,12 +269,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       );
   });
 
-  const _onTocItemClick = (event: MouseEvent, id: string) => {
-    if (props.mode === "read") return;
-    event.preventDefault();
-    window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
-  };
-
   const scrollToNamedBlock = (block: NamedBlockSummary) => {
     window.dispatchEvent(new CustomEvent(NAMED_BLOCK_SCROLL_EVENT, { detail: block }));
   };
@@ -613,20 +297,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
     };
     window.addEventListener(DUPLICATE_NOTE_EVENT, onDuplicate);
     onCleanup(() => window.removeEventListener(DUPLICATE_NOTE_EVENT, onDuplicate));
-    const onTocUpdate = (event: Event) => {
-      const detail = (event as CustomEvent<OutlineEntry[]>).detail;
-      if (Array.isArray(detail)) setTocItems(detail);
-    };
-    const onActiveHeading = (event: Event) => {
-      const detail = (event as CustomEvent<ActiveHeadingEventDetail>).detail;
-      if (detail && "id" in detail) setActiveHeading(detail.id);
-    };
-    const onTasksUpdate = (event: Event) => {
-      const detail = (event as CustomEvent<TaskProgress>).detail;
-      if (detail && typeof detail.done === "number" && typeof detail.total === "number") {
-        setTasks(detail);
-      }
-    };
     const onPresenceUpdate = (event: Event) => {
       const detail = (event as CustomEvent<NotebookPresenceParticipant[]>).detail;
       if (!Array.isArray(detail)) return;
@@ -658,13 +328,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       if (typeof detail?.isRich === "boolean") setIsRich(detail.isRich);
     };
 
-    const onAttachmentsUpdate = (event: Event) => {
-      const ids = (event as CustomEvent<string[]>).detail ?? [];
-      const nextRoute = { noteId: noteId(), ids };
-      const nextSource = buildAttachmentSource(nextRoute.noteId, nextRoute.ids);
-      if (attachmentSnapshot()?.source !== nextSource) setAttachmentSnapshot(null);
-      setAttachmentRoute(nextRoute);
-    };
     const onNamedBlocksUpdate = (event: Event) => {
       const detail = (event as CustomEvent<NamedBlockSummary[]>).detail;
       if (Array.isArray(detail)) setNamedBlocks(detail);
@@ -687,26 +350,9 @@ export default function NoteDetails(props: NoteDetailsProps) {
       setNoteIcon(detail.look?.icon ?? null);
       setContentMd(detail.contentMd);
       setHistoryIncomplete(detail.historyIncomplete);
-      setCreatedAt(detail.createdAt);
-      setUpdatedAt(detail.updatedAt);
       setLockedAt(detail.lockedAt);
-      setIsLocked(detail.isLocked);
-      setAuthors(detail.noteAuthors ?? NO_AUTHORS);
-      setTocItems(detail.tocItems);
-      setActiveHeading(null);
-      setTasks(detail.taskProgress);
-      setBacklinksSnapshot({ noteId: detail.noteId, data: detail.backlinks, total: detail.backlinksTotal });
-      setActivityRead("fresh");
-      setActivitySnapshot({ noteId: detail.noteId, page: detail.initialActivity ?? null, retry: 0 });
-      setView("main");
-      setOutlineExpanded(false);
-      setRelations(detail.relations);
-      setTags(detail.relations.tags);
-      setActivityExpanded(false);
+      setTags(detail.tags);
       setPropertiesOpen(false);
-      const ids = detail.attachments.map((attachment) => attachment.id);
-      setAttachmentSnapshot({ source: buildAttachmentSource(detail.noteId, ids), attachments: detail.attachments });
-      setAttachmentRoute({ noteId: detail.noteId, ids });
       setNamedBlocks(detail.namedBlocks);
     };
     const onTitleChanged = (event: Event) => {
@@ -726,11 +372,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
       }
     };
 
-    window.addEventListener(TOC_UPDATE_EVENT, onTocUpdate);
-    window.addEventListener(ACTIVE_HEADING_EVENT, onActiveHeading);
-    window.addEventListener(TASKS_UPDATE_EVENT, onTasksUpdate);
     window.addEventListener(TAGS_UPDATE_EVENT, onTagsUpdate);
-    window.addEventListener(ATTACHMENTS_UPDATE_EVENT, onAttachmentsUpdate);
     window.addEventListener(NAMED_BLOCKS_UPDATE_EVENT, onNamedBlocksUpdate);
     window.addEventListener(PRESENCE_EVENT, onPresenceUpdate);
     window.addEventListener(PRESENCE_STATUS_EVENT, onPresenceStatus);
@@ -746,11 +388,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
     window.dispatchEvent(new CustomEvent(SYNC_STATE_REQUEST_EVENT));
 
     onCleanup(() => {
-      window.removeEventListener(TOC_UPDATE_EVENT, onTocUpdate);
-      window.removeEventListener(ACTIVE_HEADING_EVENT, onActiveHeading);
-      window.removeEventListener(TASKS_UPDATE_EVENT, onTasksUpdate);
       window.removeEventListener(TAGS_UPDATE_EVENT, onTagsUpdate);
-      window.removeEventListener(ATTACHMENTS_UPDATE_EVENT, onAttachmentsUpdate);
       window.removeEventListener(NAMED_BLOCKS_UPDATE_EVENT, onNamedBlocksUpdate);
       window.removeEventListener(PRESENCE_EVENT, onPresenceUpdate);
       window.removeEventListener(PRESENCE_STATUS_EVENT, onPresenceStatus);
@@ -767,17 +405,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
   // ── Derived view state ────────────────────────────────────────────────
 
-  /** The note's title is its first H1 and already heads the panel; the outline lists what comes below it, from one heading on. */
-  const outline = createMemo(() => {
-    const items = tocItems();
-    return items[0]?.level === 1 ? items.slice(1) : items;
-  });
-  const outlineBase = () => Math.min(...outline().map((item) => item.level));
-
-  const relative = (value: string) => shortWhen(value, props.dateConfig);
-  const isSelf = (actor: NotebookActivityActor | null | undefined) => actor?.kind === "user" && actor.id === props.currentUserId;
-  const actorName = (actor: NotebookActivityActor | null | undefined) => (isSelf(actor) ? t().you : (actor?.displayName ?? ""));
-
   const presenceState = (): DetailPresenceState => {
     if (offline()) return "offline";
     const status = presenceStatus();
@@ -789,7 +416,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
       const self = participant.userId === props.currentUserId;
       const location = locations()[participant.userId];
       const writing = !self && location?.writing === true;
-      const place = self ? outline().find((item) => item.id === activeHeading())?.text : location?.headingText;
       return {
         id: participant.userId,
         name: participant.displayName,
@@ -797,7 +423,7 @@ export default function NoteDetails(props: NoteDetailsProps) {
         src: cloudAvatarSource(participant.userId, participant.avatarHash),
         color: participant.color,
         activity: writing ? "writing" : "reading",
-        place: place ?? undefined,
+        place: location?.headingText ?? undefined,
         self,
         trailing: participant.peerCount > 1 ? t().tabs({ count: participant.peerCount }) : undefined,
         onSelect: writing
@@ -806,76 +432,18 @@ export default function NoteDetails(props: NoteDetailsProps) {
       };
     }),
   );
-  /** Who writes under each heading, for the outline's fixed presence slot. */
-  const writersByHeading = createMemo(() => {
-    const byHeading = new Map<string, DetailPresencePerson[]>();
-    if (presenceState() !== "live") return byHeading;
-    for (const person of presencePeople()) {
-      const headingId = locations()[person.id]?.headingId;
-      if (person.self || person.activity !== "writing" || !headingId) continue;
-      byHeading.set(headingId, [...(byHeading.get(headingId) ?? []), person]);
-    }
-    return byHeading;
-  });
-
-  const words = () => countWords(contentMd());
   const cloudId = useCloudIdCopy();
-  const attachmentHref = (attachment: Attachment) => buildAttachmentContentUrl(props.notebookId, attachment.id);
-
-  /** Every entry is loaded and shown, so the timeline reaches its start: the note's creation. */
-  const activityFailed = () => !!noteActivity.error() || !activityLoaded();
-  const activityRefreshFailed = createMemo<boolean>(
-    (failed) => activityFailed() || ((noteActivity.loadingMore() || noteActivity.refreshing()) && failed),
-    false,
-  );
-  const activityComplete = () =>
-    activityLoaded() && !activityFailed() && !noteActivity.hasMore() && (activityExpanded() || hiddenActivity() === 0);
-  /** The opened activity pages on at its end; an older page that fails says so there, with its retry. */
-  const activityPaging: VirtualPaging = {
-    hasMore: () => activityLoaded() && noteActivity.hasMore(),
-    loadingMore: noteActivity.loadingMore,
-    error: () => {
-      const error = noteActivity.error();
-      return activityRead() === "older" ? error : null;
-    },
-    loadMore: () => {
-      setActivityRead("older");
-      return noteActivity.loadMore();
-    },
-  };
-  /** The shown entries, and the note's creation as the last row once the log reaches its start. */
-  const activityRows = createMemo<(NoteActivityItem | "created")[]>(() =>
-    activityComplete() ? [...visibleActivity(), "created"] : visibleActivity(),
-  );
-  const retryActivity = () => {
-    if (!activityLoaded()) setActivitySnapshot((snapshot) => ({ ...snapshot, retry: snapshot.retry + 1 }));
-    else void noteActivity.refresh();
-  };
-
   // ── Drawing (v2) ──────────────────────────────────────────────────────
 
-  /**
-   * The head's one meta line, who changed the note last and when, as the mockup says it: "Jana Berger · zuletzt vor 12
-   * Minuten", after the state that matters more (locked, read only); offline it is the problem itself, in its colour.
-   */
+  /** The head's one meta line: locked, read only or offline, the last in its colour. Nothing to say, no line. */
   const metaText = (): string => {
     if (offline()) {
       const savedAt = sync().lastSavedAt;
       return savedAt ? `${t().offline} · ${t().lastSaved} ${dates.formatTime(savedAt, props.dateConfig)}` : t().offline;
     }
-    const editor = lastEditor();
-    const edited = t().editedMeta({ time: relative(editedAt()), name: editor ? actorName(editor) : "", self: isSelf(editor) });
-    if (lockedAt()) return `${t().locked} · ${edited}`;
-    if (!props.canWrite) return `${t().readOnlyShort} · ${edited}`;
-    return edited;
+    if (lockedAt()) return t().locked;
+    return props.canWrite ? "" : t().readOnlyShort;
   };
-  const person = (actor: NotebookActivityActor | null | undefined): Person => ({
-    name: actor?.kind === "system" || !actor ? t().automatic : actor.displayName,
-    image:
-      actor?.kind === "user" && actor.id && actor.avatarHash
-        ? `/api/accounts/users/${encodeURIComponent(actor.id)}/avatar?rev=${encodeURIComponent(actor.avatarHash)}`
-        : undefined,
-  });
   const moreMenu = (): MenuEntry[] => {
     const main = [
       // The head keeps two actions (mockup B); editing with AI leads the menu, where it waits for a connection.
@@ -950,63 +518,25 @@ export default function NoteDetails(props: NoteDetailsProps) {
     color: entry.color ?? undefined,
     src: entry.src ?? undefined,
   });
-  // One list for the page's life whose labels and values follow the note: typing, saving and presence never draw its
-  // rows anew.
-  const keyFacts: Fact[] = [
-    {
-      get label() {
-        return t().created;
-      },
-      // plain words, so a long name wraps and the date after it is never cut
-      get value() {
-        const creator = authors().createdBy;
-        const date = dates.formatDate(createdAt(), props.dateConfig);
-        return creator ? `${actorName(creator)} · ${date}` : date;
-      },
-    },
-    {
-      get label() {
-        return t().extent;
-      },
-      get value() {
-        return `${t().words({ count: words() })} · ${t().readingMinutes({ count: Math.max(1, Math.round(words() / WORDS_PER_MINUTE)) })}`;
-      },
-    },
-  ];
-  /** The note's properties: the key facts, then its size with its attachments (its last edit is in the head). */
+  // One list for the page's life whose values follow the note: typing never draws its rows anew.
   const propertyFacts: Fact[] = [
-    ...keyFacts,
     {
       get label() {
         return t().size;
       },
       get value() {
         const textBytes = new TextEncoder().encode(contentMd() ?? "").length;
-        const attachmentBytes = visibleAttachments().reduce((sum, attachment) => sum + attachment.sizeBytes, 0);
         return t().sizeWithAttachments({
           text: formatFileViewSize(textBytes, locale()),
-          count: visibleAttachments().length,
-          attachments: formatFileViewSize(attachmentBytes, locale()),
+          count: props.attachments.length,
+          attachments: formatFileViewSize(
+            props.attachments.reduce((sum, attachment) => sum + attachment.sizeBytes, 0),
+            locale(),
+          ),
         });
       },
     },
   ];
-  const attachmentMenu = (attachment: Attachment): MenuEntry[] => [
-    {
-      label: t().downloadNamedAttachment({ filename: attachment.filename }),
-      icon: "download",
-      onClick: () => void confirmAndDownload(attachment.filename, attachmentHref(attachment)),
-    },
-    {
-      label: saveFilesLabel(locale(), { name: attachment.filename }),
-      icon: "cloud-upload",
-      onClick: () => void saveFiles([{ name: attachment.filename, content: attachmentHref(attachment) }]),
-    },
-  ];
-  const attachmentIcon = (attachment: Attachment) =>
-    isImage(attachment)
-      ? "photo"
-      : fileIcons.getFileIcon({ name: attachment.filename, type: "file", mimeType: attachment.mimeType }).replace(/^ti-/, "");
   /** Tags are words of the note: the editor writes the `#` at its end and opens its list; the phone's sheet closes first. */
   const addTag = () => {
     const open = () => window.dispatchEvent(new CustomEvent(EDITOR_ADD_TAG_EVENT));
@@ -1014,158 +544,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
     closePanel();
     requestAnimationFrame(open);
   };
-  const scrollToHeading = (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
-  /** A heading of the map: on a wide screen the note scrolls there; on the phone the panel closes first (mockup B). */
-  const openHeading = (id: string) => {
-    if (!window.matchMedia(phoneQuery).matches) return scrollToHeading(id);
-    closePanel();
-    requestAnimationFrame(() => scrollToHeading(id));
-  };
-
-  // ── The note's map (mockup B) ─────────────────────────────────────────
-
-  /** Which drawn heading stands for each one of the outline: itself, or the nearest one above it with a lower level. */
-  const standIns = (drawn: ReadonlySet<string>) => {
-    const standIn = new Map<string, string | undefined>();
-    const above: { level: number; id: string | undefined }[] = [];
-    for (const item of outline()) {
-      while (above.length > 0 && above.at(-1)!.level >= item.level) above.pop();
-      const id = drawn.has(item.id) ? item.id : above.at(-1)?.id;
-      standIn.set(item.id, id);
-      above.push({ level: item.level, id });
-    }
-    return standIn;
-  };
-  const idsOf = (items: OutlineEntry[]) => new Set(items.map((item) => item.id));
-  /** The outline down to its third level (B3: "bis Ebene 3"); what is deeper counts for the heading that stands for it. */
-  const drawnItems = createMemo(() => {
-    const base = outlineBase();
-    return outline().filter((item) => item.level - base <= OUTLINE_DEPTH);
-  });
-  const mapStandIns = createMemo(() => standIns(idsOf(drawnItems())));
-  const mapItems = createMemo(() => {
-    const tasks = new Map<string, TaskProgress>();
-    for (const item of outline()) {
-      const id = mapStandIns().get(item.id);
-      if (!id || !item.tasks) continue;
-      const sum = tasks.get(id) ?? { done: 0, total: 0 };
-      tasks.set(id, { done: sum.done + item.tasks.done, total: sum.total + item.tasks.total });
-    }
-    return drawnItems().map((item) => ({ ...item, tasks: tasks.get(item.id) }));
-  });
-  const currentHeading = createMemo(() => mapStandIns().get(activeHeading() ?? "") ?? null);
-  /** The open part of the map: its first headings, and the current one with the headings above it, never folded away. */
-  const shownItems = createMemo(() => {
-    const items = mapItems();
-    if (outlineExpanded() || items.length <= OUTLINE_OPEN) return items;
-    const keep = new Set(items.slice(0, OUTLINE_OPEN));
-    const current = items.findIndex((item) => item.id === currentHeading());
-    if (current >= OUTLINE_OPEN) {
-      let level = items[current]!.level;
-      keep.add(items[current]!);
-      for (let index = current - 1; index >= 0; index--)
-        if (items[index]!.level < level) {
-          keep.add(items[index]!);
-          level = items[index]!.level;
-        }
-    }
-    return items.filter((item) => keep.has(item));
-  });
-  const hiddenHeadings = () => mapItems().length - shownItems().length;
-
-  /**
-   * "Changed since yesterday": the digests of the note's sections in its newest version older than a day, read once
-   * when the panel opens for a note (one statement, `version-before`); the comparison runs here whenever the editor
-   * sends a new outline after a pause. A note without such a version shows no dots; a failed read says so with Retry.
-   */
-  const baseline = query.create<string, { noteId: string; digests: Map<string, string> | null }>({
-    source: noteId,
-    enabled: open,
-    load: async (id, { abortSignal }) => {
-      const response = await apiClient[":id"].notes[":noteId"]["version-before"].$get(
-        { param: { id: props.notebookId, noteId: id }, query: { before: new Date(Date.now() - CHANGED_SINCE_MS).toISOString() } },
-        { init: { signal: abortSignal } },
-      );
-      if (!response.ok) throw new Error(`version-before ${response.status}`);
-      const { version } = await response.json();
-      return { noteId: id, digests: version ? new Map(extractOutline(version.contentMd).map((item) => [item.id, item.digest])) : null };
-    },
-  });
-  /** The note whose comparison failed; it stays through the retry, so the message and the button stand until the answer. */
-  const baselineFailedFor = createMemo<string | undefined>((failed) => {
-    if (baseline.error()) return noteId();
-    return (baseline.loading() || baseline.refreshing()) && failed === noteId() ? failed : undefined;
-  });
-  const changedHeadings = createMemo(() => {
-    const changed = new Set<string>();
-    const base = baseline.data();
-    if (!base?.digests || base.noteId !== noteId()) return changed;
-    for (const item of outline()) {
-      const id = item.digest !== undefined && base.digests.get(item.id) !== item.digest && mapStandIns().get(item.id);
-      if (id) changed.add(id);
-    }
-    return changed;
-  });
-  /** The open part of the map as a tree: each heading under the nearest one above it with a lower level. */
-  const mapRows = createMemo<MapRow[]>(() => {
-    const roots: MapRow[] = [];
-    const stack: { level: number; row: MapRow }[] = [];
-    const shown = standIns(idsOf(shownItems()));
-    const writers = new Map<string, DetailPresencePerson[]>();
-    for (const [headingId, people] of writersByHeading()) {
-      const id = shown.get(headingId);
-      if (id) writers.set(id, [...(writers.get(id) ?? []), ...people]);
-    }
-    for (const item of shownItems()) {
-      const row: MapRow = {
-        id: item.id,
-        text: item.text || t().untitled,
-        tasks: item.tasks,
-        changed: changedHeadings().has(item.id),
-        writers: (writers.get(item.id) ?? []).map(face),
-        children: [],
-      };
-      while (stack.length > 0 && stack.at(-1)!.level >= item.level) stack.pop();
-      (stack.at(-1)?.row.children ?? roots).push(row);
-      stack.push({ level: item.level, row });
-    }
-    return roots;
-  });
-
-  const indexRows = (): IndexRow[] => [
-    {
-      key: "linkedBy",
-      icon: "arrow-back-up",
-      label: t().linkedBy,
-      count: formatCount(backlinksTotal()),
-      onOpen: backlinksTotal() > 0 ? () => toggleList("linkedBy") : undefined,
-    },
-    {
-      key: "linksTo",
-      icon: "arrow-forward-up",
-      label: t().linksTo,
-      count: formatCount(relations().outgoing.length),
-      onOpen: relations().outgoing.length > 0 ? () => toggleList("linksTo") : undefined,
-    },
-    {
-      key: "attachments",
-      icon: "paperclip",
-      label: t().attachments,
-      count: formatCount(visibleAttachments().length),
-      onOpen: visibleAttachments().length > 0 || attachmentMetadata.error() ? () => toggleList("attachments") : undefined,
-    },
-  ];
-  const linkRow = (link: Backlink): LinkRow => ({
-    key: `${link.notebookId}:${link.noteId}`,
-    title: link.title || t().untitled,
-    href: `/app/notebooks/${link.notebookId}/notes/${link.noteId}`,
-    // the row stays while the clock goes on: its time is told whenever it is shown
-    get meta() {
-      return link.notebookId === props.currentNotebookId ? relative(link.updatedAt) : link.notebookName;
-    },
-  });
-  const backlinkRows = createMemo(mapArray(backlinks, linkRow));
-  const outgoingRows = createMemo(mapArray(() => relations().outgoing, linkRow));
   // The details stay mounted while closed, so they follow the note through soft navigation and the toggle.
   return (
     <Show when={open()}>
@@ -1196,22 +574,24 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 </span>
                 <div class="nb-oname">
                   <h2 title={noteTitle() || t().untitled}>{noteTitle() || t().untitled}</h2>
-                  <p class="nb-ometa" data-tone={offline() ? "bad" : undefined}>
-                    {/* a cut line shows its whole words under the pointer */}
-                    <span title={metaText()}>{metaText()}</span>
-                    <Show when={offline() && !sync().ended}>
-                      <Button
-                        variant="text"
-                        icon="refresh"
-                        busy={reconnecting()}
-                        disabled={reconnecting()}
-                        title={`${t().offlineTitle}. ${t().offlineDetail}`}
-                        onClick={reconnect}
-                      >
-                        {t().reconnect}
-                      </Button>
-                    </Show>
-                  </p>
+                  <Show when={metaText()}>
+                    <p class="nb-ometa" data-tone={offline() ? "bad" : undefined}>
+                      {/* a cut line shows its whole words under the pointer */}
+                      <span title={metaText()}>{metaText()}</span>
+                      <Show when={offline() && !sync().ended}>
+                        <Button
+                          variant="text"
+                          icon="refresh"
+                          busy={reconnecting()}
+                          disabled={reconnecting()}
+                          title={`${t().offlineTitle}. ${t().offlineDetail}`}
+                          onClick={reconnect}
+                        >
+                          {t().reconnect}
+                        </Button>
+                      </Show>
+                    </p>
+                  </Show>
                 </div>
                 <span class="nb-x">
                   <Menu label={t().moreActions} items={moreMenu()} />
@@ -1224,10 +604,10 @@ export default function NoteDetails(props: NoteDetailsProps) {
                 <span class="nb-faces">
                   <For each={presenceState() === "live" || presenceState() === "offline" ? others().slice(0, 3) : []}>
                     {(entry) => (
-                      <Show when={entry.onSelect} fallback={<FaceMark face={face(entry)} size={22} live={presenceState() === "live"} />}>
+                      <Show when={entry.onSelect} fallback={<FaceMark face={face(entry)} live={presenceState() === "live"} />}>
                         {(jump) => (
                           <button type="button" class="nb-face" aria-label={t().jumpTo({ name: entry.name })} onClick={() => jump()()}>
-                            <FaceMark face={face(entry)} size={22} live />
+                            <FaceMark face={face(entry)} live />
                           </button>
                         )}
                       </Show>
@@ -1251,134 +631,31 @@ export default function NoteDetails(props: NoteDetailsProps) {
           </Canvas>
         }
       >
-        <Show when={outline().length > 0 || tasks().total > 0}>
-          <Canvas label={t().contents}>
+        <Section level={3} title={t().tags}>
+          <Canvas label={t().tags}>
             <div class="nb-details">
               <Show
-                when={outline().length > 0}
-                fallback={
-                  <TasksOnly title={t().tasks} tasks={tasks()} tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })} />
-                }
+                when={tags().length > 0 || canEditText()}
+                fallback={<span class="nb-tags-hint">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
               >
-                <OutlineMap
-                  title={t().contents}
-                  count={outline().length}
-                  tasks={tasks()}
-                  tasksLabel={t().noteTasks({ done: tasks().done, total: tasks().total })}
-                  rows={mapRows()}
-                  current={currentHeading()}
-                  words={{
-                    tasks: (done, total) => t().tasksDone({ done, total }),
-                    changed: t().changedSinceYesterday,
-                    writes: (names) => t().writesHere({ names }),
-                  }}
-                  onOpen={openHeading}
-                  more={
-                    outlineExpanded() || hiddenHeadings() > 0
-                      ? {
-                          label: outlineExpanded() ? t().showLess : t().moreHeadings({ count: hiddenHeadings() }),
-                          expanded: outlineExpanded(),
-                          onToggle: () => setOutlineExpanded(!outlineExpanded()),
-                        }
-                      : undefined
-                  }
-                  anyChanged={changedHeadings().size > 0}
-                  failed={
-                    baselineFailedFor() ? { label: t().compareFailed, retry: t().retry, onRetry: () => void baseline.refresh() } : undefined
-                  }
-                  changes={versionsHref() ? { label: t().viewChanges, href: versionsHref()! } : undefined}
-                />
+                <span class="nb-chips">
+                  <For each={tags()}>
+                    {(tag) => (
+                      <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
+                        {tag}
+                      </a>
+                    )}
+                  </For>
+                  <Show when={canEditText()}>
+                    <button type="button" class="nb-chip nb-chip-add" onClick={addTag}>
+                      {t().addTag}
+                    </button>
+                  </Show>
+                </span>
               </Show>
             </div>
           </Canvas>
-        </Show>
-        <Canvas label={t().noteLinks}>
-          <div class="nb-details">
-            <IndexSection
-              label={t().noteLinks}
-              rows={indexRows()}
-              tagsLabel={t().tags}
-              tags={
-                <Show
-                  when={tags().length > 0 || canEditText()}
-                  fallback={<span class="nb-tags-hint">{props.canWrite ? t().tagsHint : t().noneYet}</span>}
-                >
-                  <span class="nb-chips">
-                    <For each={tags()}>
-                      {(tag) => (
-                        <a class="nb-chip" href={buildTagPageUrl(props.notebookId, tag, props.presentationMode)}>
-                          {tag}
-                        </a>
-                      )}
-                    </For>
-                    <Show when={canEditText()}>
-                      <button type="button" class="nb-chip nb-chip-add" onClick={addTag}>
-                        {t().addTag}
-                      </button>
-                    </Show>
-                  </span>
-                </Show>
-              }
-              expanded={view()}
-            >
-              <Switch>
-                <Match when={view() === "linkedBy"}>
-                  <Canvas label={t().linkedBy}>
-                    <div class="nb-details">
-                      <LinkRows
-                        label={t().linkedBy}
-                        rows={backlinkRows()}
-                        paging={backlinkPages}
-                        restoreKey={`notebook-backlinks:${props.notebookId}:${noteId()}`}
-                      />
-                    </div>
-                  </Canvas>
-                </Match>
-
-                <Match when={view() === "linksTo"}>
-                  <Canvas label={t().linksTo}>
-                    <div class="nb-details">
-                      <LinkRows
-                        label={t().linksTo}
-                        rows={outgoingRows()}
-                        restoreKey={`notebook-outgoing:${props.notebookId}:${noteId()}`}
-                      />
-                    </div>
-                  </Canvas>
-                </Match>
-
-                <Match when={view() === "attachments"}>
-                  <Show
-                    when={!attachmentMetadata.error()}
-                    fallback={<Failed text={t().attachmentsNotLoaded} onRetry={() => void attachmentMetadata.refresh()} />}
-                  >
-                    {/* The row that opened the list already names and counts it. */}
-                    <List label={t().attachments}>
-                      {/* k2b-ui gap: a Row has no image thumbnail (Mark thumbnail #4208); an image shows its kind's symbol. */}
-                      <For each={visibleAttachments()}>
-                        {(attachment) => (
-                          <Menu.Context items={attachmentMenu(attachment)}>
-                            <Row
-                              icon={attachmentIcon(attachment)}
-                              lines={[
-                                attachment.filename,
-                                `${fileKindLabel({ name: attachment.filename, mediaType: attachment.mimeType }, locale())} · ${formatFileViewSize(attachment.sizeBytes, locale())}`,
-                              ]}
-                              onOpen={() => openAttachment(props.notebookId, attachment, visibleAttachments())}
-                              end={
-                                <Menu label={t().attachmentActions({ filename: attachment.filename })} items={attachmentMenu(attachment)} />
-                              }
-                            />
-                          </Menu.Context>
-                        )}
-                      </For>
-                    </List>
-                  </Show>
-                </Match>
-              </Switch>
-            </IndexSection>
-          </div>
-        </Canvas>
+        </Section>
         <Show when={namedBlocks().length > 0}>
           <Section level={3} title={t().references} count={namedBlocks().length}>
             <Index each={namedBlocks()}>
@@ -1396,75 +673,6 @@ export default function NoteDetails(props: NoteDetailsProps) {
 
         <Section level={3} title={t().properties} open={propertiesOpen()} onOpenChange={setPropertiesOpen}>
           <Facts items={propertyFacts} />
-        </Section>
-
-        {/* The first activity page comes from the same authorized server snapshot as the note. */}
-        <Section
-          level={3}
-          title={t().activity}
-          onOpenChange={() => {}}
-          more={
-            // the opened activity loads its older pages at its end; closed, it shows the newest entries
-            activityExpanded()
-              ? { label: t().showLess, onClick: () => setActivityExpanded(false) }
-              : hiddenActivity() > 0 || (activityLoaded() && !activityRefreshFailed() && noteActivity.hasMore())
-                ? {
-                    label: hiddenActivity() > 0 ? t().showMore({ count: hiddenActivity() }) : t().showOlder,
-                    onClick: () => setActivityExpanded(true),
-                  }
-                : undefined
-          }
-        >
-          <Show when={activityFailed() && !noteActivity.loading() && !noteActivity.refreshing() && activityItems().length === 0}>
-            <Failed text={t().activityNotLoaded} onRetry={retryActivity} />
-          </Show>
-          <Show
-            when={!noteActivity.loading() && !(noteActivity.refreshing() && !activityLoaded())}
-            fallback={<Loading rows={Math.max(1, visibleActivity().length)} lines={2} lead="timeline" />}
-          >
-            <VirtualList
-              items={activityRows()}
-              rowKey={(entry) => (entry === "created" ? "created" : entry.id)}
-              lines={2}
-              loadingShape={{ lead: "timeline" }}
-              label={t().activity}
-              paging={activityExpanded() ? activityPaging : undefined}
-              row={(entry, index) => {
-                const event = createMemo(() => {
-                  const value = entry();
-                  const item = value === "created" ? undefined : value;
-                  const by = person(item ? item.actor : authors().createdBy);
-                  const at = item?.lastOccurredAt ?? createdAt();
-                  return {
-                    actor: by.name,
-                    person: by,
-                    text: item
-                      ? describeNoteActivityEntry(item.action, locale()) +
-                        (item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : "")
-                      : t().createdNote,
-                    time: relative(at),
-                    at,
-                    href: versionsHref(),
-                  };
-                });
-                return <Digest.Event virtual timeline connected={index() < activityRows().length - 1} entry={event()} />;
-              }}
-            />
-          </Show>
-          <Show when={activityRefreshFailed() && activityRead() === "fresh" && activityItems().length > 0}>
-            <Notice
-              tone="bad"
-              actions={[
-                {
-                  label: t().reload,
-                  icon: "refresh",
-                  onClick: retryActivity,
-                },
-              ]}
-            >
-              {t().activityLoadShort}
-            </Notice>
-          </Show>
         </Section>
       </Pane>
     </Show>

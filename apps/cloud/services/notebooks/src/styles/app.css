@@ -2,6 +2,7 @@
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "./note-early-view.css";
 @import "@k2b/editor/styles.css";
 @import "./admin.port.css";
 @import "./book.port.css";
@@ -9,6 +10,7 @@
 @import "./note-details.port.css";
 @import "./note.port.css";
 @import "./note-look.port.css";
+@import "./note-head.port.css";
 @import "./versions.port.css";
 @import "./graph.port.css";
 @source "../**/*.{ts,tsx}";
@@ -29,7 +31,7 @@
 .notebook-book-document {
   display: flex;
 }
-/* Book's own scroller inside its Canvas: the reading position and full width measure it. */
+/* Book's own scroller inside its Canvas: the reading position measures it. */
 .notebook-book-main {
   flex: 1;
   min-width: 0;
@@ -153,17 +155,56 @@
 }
 
 /* The reading column: text in Write, read-only and Book stands at most this
-   wide, centered in the free space. The editor theme reads it too. */
+   wide and starts at the note's inset, so it keeps its place while the window
+   changes. The editor theme reads the measure too. */
 :root {
-  --notebook-measure: 44rem;
+  --notebook-measure: 820px;
+}
+/* How far a table or a chart reaches past the text to the right: to the note's
+   own edge. A length, so a table with a size container of its own keeps it. */
+@property --notebook-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.notebook-document-surface {
+  --notebook-inset: 48px;
+}
+@container k2b-app-area (max-width: 880px) {
+  .notebook-document-surface {
+    --notebook-inset: 20px;
+  }
+}
+/* The scroller keeps 1rem beside the text itself; the rest of the inset is the column's. */
+.notebook-document-surface :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
+  max-width: min(100% - 2 * (var(--notebook-inset) - 1rem), var(--notebook-measure));
+  margin-inline: calc(var(--notebook-inset) - 1rem) auto;
+}
+.notebook-document-surface .notebook-comments-host .cm-gutters {
+  margin-left: calc(var(--notebook-inset) - 1rem);
+}
+.notebook-document-surface .notebook-comments-host .cm-gutters + .cm-content {
+  margin-inline: 0 auto;
+}
+.notebook-document-surface .k2b-ste-table {
+  --k2b-ste-room: var(--notebook-room);
+}
+/* A chart, and a list of notes drawn as a table, take the full width as a table does. */
+.notebook-document-surface
+  :is(
+    .cm-query-block-widget:has(.notebook-book-chart, .md-table-wrap),
+    .notebook-book-content:not(.cm-query-block-preview) > :is(.notebook-book-chart, .notebook-book-query:has(.md-table-wrap))
+  ) {
+  margin-inline-end: calc(-1 * var(--notebook-room));
 }
 .cm-editor {
   --editor-measure: var(--notebook-measure);
 }
 /* The note's server preview (`NotePreview.tsx`) stands where the editor will
    put its lines: these rules repeat the editor theme (`theme.ts`) and
-   CodeMirror's base theme for the scroller, column, lines and type. The
-   preview's browser test fails when the two drift apart. Font families are
+   CodeMirror's base theme for the scroller, column and lines; what stands in
+   the lines comes from `note-early-view.css`, which a test writes from the
+   editor. The preview's browser test fails when the two drift apart. Font families are
    set per element, as in the editor theme, because Cloud's global stylesheet
    gives every element the Sans family. */
 .notebook-note-preview__scroller {
@@ -176,59 +217,52 @@
   color: var(--color-zinc-100);
 }
 .notebook-note-preview__content {
-  max-width: min(100%, var(--notebook-measure));
-  margin-inline: auto;
   padding-block: 4px;
   white-space: pre-wrap;
   word-break: break-word;
   overflow-wrap: anywhere;
   tab-size: 2;
 }
-/* The title can rise above the body line box, like the editor’s first heading. */
-.notebook-note-preview__heading-1 {
+/* The rows as the server drew them; they stand directly in the column (and in Markdown's grid). */
+.notebook-note-preview__rows {
   display: contents;
 }
-.notebook-note-preview__strong {
-  font-weight: 700;
+/* Rows below a common screen (`early-view.ts`): while the page starts, its parts read positions many times, and each time
+   the browser would lay out every row of the note. A group far from the screen waits instead. Its height is a guess until
+   it comes near, which moves nothing above it. What stands beside the text, such as a fold arrow or a table's handles,
+   needs the free room inside the group, because a group cuts off what hangs out of it. So does a table or a chart that
+   reaches past the text (`--notebook-room`). */
+.notebook-note-preview__later {
+  --later-room: min(40px, var(--notebook-inset));
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 64rem;
+  margin-inline: calc(-1 * var(--later-room)) calc(-1 * (var(--later-room) + var(--notebook-room)));
+  padding-inline: var(--later-room) calc(var(--later-room) + var(--notebook-room));
 }
-/* The editor's heading weight wins over bold inside a heading. */
-[class^="notebook-note-preview__heading-"] .notebook-note-preview__strong {
-  font-weight: 600;
+/* CodeMirror's base theme for the empty images it sets beside a widget, which give the line its height. */
+.notebook-note-preview__content .cm-widgetBuffer {
+  display: inline;
+  width: 0;
+  height: 1em;
+  vertical-align: text-top;
 }
-.notebook-note-preview__emphasis {
-  font-style: italic;
-}
-.notebook-note-preview__strike {
-  text-decoration: line-through;
-}
-.notebook-note-preview__meta {
-  color: var(--color-gray-400);
-}
-.dark .notebook-note-preview__meta {
-  color: var(--color-gray-500);
-}
-.notebook-note-preview__code {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-}
-.notebook-note-preview__code span {
-  font-family: inherit;
-}
-.notebook-note-preview__code.notebook-note-preview__code-block {
-  font-size: 0.85em;
+/* The room a table takes beside the text for its row handles: the editor measures it, here the note's inset gives it. */
+.notebook-note-preview__content .k2b-ste-table {
+  --k2b-ste-bleed: min(40px, var(--notebook-inset));
 }
 /* Source mode: Mono, CodeMirror's line height and the line numbers, which
-   center with the column. The grid keeps a number beside its wrapped line. */
+   start at the note's inset. The grid keeps a number beside its wrapped line. */
 [data-mode="source"] .notebook-note-preview__scroller {
   font-size: 14px;
   line-height: 1.4;
 }
-[data-mode="source"] .notebook-note-preview__content {
+.notebook-document-surface [data-mode="source"] .notebook-note-preview__content {
   display: grid;
   grid-template-columns: auto minmax(0, var(--notebook-measure));
   column-gap: 12px;
-  justify-content: center;
+  justify-content: start;
   max-width: none;
+  margin-inline-end: 0;
   white-space: break-spaces;
 }
 [data-mode="source"] .notebook-note-preview__line {
@@ -248,17 +282,6 @@
 .notebook-note-preview__spacer {
   height: 0;
   visibility: hidden;
-}
-/* The personal "Full width" lifts the column: the text fills the reading
-   surface. The server renders the attribute from the settings cookie. It
-   applies only from a 64 rem app host, where its switch, menu choice and command exist,
-   so a narrow app never shows wide text that nothing there can switch back.
-   The host decides, not the window, so the app beside Cloud's panel column
-   behaves like a window as wide as the app. */
-@container k2b-app-area (min-width: 64rem) {
-  .notebook-document-surface[data-full-width] {
-    --notebook-measure: 100%;
-  }
 }
 /* The navigation button in the editor's and the graph's toolbar: those pages
    draw no workspace head, so from 48 rem it opens the overlay navigation below
@@ -289,7 +312,7 @@
   margin-block: 1.6em 0.6em;
   scroll-margin-top: 1.5rem;
 }
-.notebook-book-content h1, .cm-line .nb-heading-1, .notebook-note-preview__heading-1 {
+.notebook-book-content h1, :is(.cm-line, .notebook-note-preview__line) .nb-heading-1 {
   font-size: 1.875em;
   font-weight: 600;
   line-height: 1.25;
@@ -297,7 +320,7 @@
 }
 /* A CodeMirror line always reserves the body line box. Top-align its smaller
    headings so mixing two font sizes cannot add extra descent under the line. */
-.notebook-book-content h2, .cm-line .nb-heading-2, .notebook-note-preview__heading-2 {
+.notebook-book-content h2, :is(.cm-line, .notebook-note-preview__line) .nb-heading-2 {
   font-size: 1.125em;
   font-weight: 600;
   line-height: 1.6rem;
@@ -305,8 +328,7 @@
   letter-spacing: -.028em;
 }
 .notebook-book-content :is(h3, h4, h5, h6),
-.cm-line :is(.nb-heading-3, .nb-heading-4, .nb-heading-5, .nb-heading-6),
-:is(.notebook-note-preview__heading-3, .notebook-note-preview__heading-4, .notebook-note-preview__heading-5, .notebook-note-preview__heading-6) {
+:is(.cm-line, .notebook-note-preview__line) :is(.nb-heading-3, .nb-heading-4, .nb-heading-5, .nb-heading-6) {
   font-size: .875em;
   font-weight: 600;
   line-height: 1.6rem;
@@ -1490,11 +1512,9 @@
 }
 
 /* Where comments stand depends only on the width of the note's surface, never
-   on how many there are (F2): beside the centered column from 90 rem, beside
-   the column moved to the left from 69.5 rem, otherwise as dots beside the
-   lines with a popover, and in sheets on a phone. Full width and the open
-   detail panel use dots. The margin reads the layout from
-   `--notebook-comments-layout`. */
+   on how many there are (F2): beside the text from 73 rem, otherwise as dots
+   beside the lines with a popover, and in sheets on a phone. The margin reads
+   the layout from `--notebook-comments-layout`. */
 .notebook-document-surface[data-comments] {
   container: notebook-surface / inline-size;
 }
@@ -1506,50 +1526,32 @@
   .notebook-comments-host {
     --notebook-comments-layout: compact;
   }
-  /* Room for the dots beside the column. */
-  .notebook-comments-host .cm-content,
-  [data-comments] .notebook-note-preview__content {
+  /* Room for the dots beside the text. */
+  .notebook-document-surface :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
     max-width: min(100% - 5rem, var(--notebook-measure));
+    --notebook-room: calc(100cqi - 2 * var(--notebook-inset) - min(100cqi - 7rem, var(--notebook-measure)));
+  }
+  /* Markdown's preview holds the line numbers too: the text beside them gets the editor's width, not the whole grid. */
+  .notebook-document-surface [data-mode="source"] .notebook-note-preview__content.notebook-note-preview__content {
+    grid-template-columns: auto minmax(0, min(100% + var(--notebook-inset) - 6rem, var(--notebook-measure)));
+    max-width: none;
   }
 }
-@container notebook-surface (min-width: 69.5rem) {
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host {
-    --notebook-comments-layout: shift;
-  }
-  /* The column moves left so the margin (40 + 288 px) fits beside it. */
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
-    max-width: var(--notebook-measure);
-    margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host .cm-gutters {
-    margin-left: max(1.5rem, (100cqi - 66.5rem) / 2);
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) [data-mode="source"] .notebook-note-preview__content {
-    justify-content: start;
-    margin-inline: 0;
-    padding-inline-start: max(1.5rem, (100cqi - 66.5rem) / 2);
-  }
-}
-@container notebook-surface (min-width: 90rem) {
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host {
+@container notebook-surface (min-width: 73rem) {
+  .notebook-comments-host {
     --notebook-comments-layout: wide;
   }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
-    margin-inline: auto;
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host .cm-gutters {
-    margin-left: auto;
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) [data-mode="source"] .notebook-note-preview__content {
-    justify-content: center;
-    padding-inline-start: 0;
+  /* Comments beside the text take the place where tables and charts go on. */
+  .notebook-document-surface[data-comment-cards] :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
+    --notebook-room: 0px;
   }
 }
 
+/* the text, 24 px, the cards, and the lines at the right edge (note-head.port.css) */
 .notebook-comments {
   position: absolute;
   top: 0;
-  width: 18rem;
+  width: min(18rem, 100cqi - var(--notebook-inset) - var(--notebook-measure) - 24px - 44px);
   height: 100%;
 }
 .notebook-comments__head {

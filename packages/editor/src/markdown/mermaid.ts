@@ -1,8 +1,8 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
-import { Decoration, type EditorView, WidgetType } from "@codemirror/view";
-import mermaid, { type MermaidConfig } from "mermaid";
+import { Decoration, type EditorView } from "@codemirror/view";
+import type { MermaidConfig } from "mermaid";
 import { createComponent, createSignal } from "solid-js";
 import { render } from "solid-js/web";
 import {
@@ -13,9 +13,14 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { codeFenceLanguage } from "./lib/markdown-fences";
 import { MermaidEditorPreview, type MermaidPreviewState } from "./mermaid-preview";
 import { renderMermaid } from "./mermaid-render";
+import { markdownMessages } from "./messages";
+
+const pageLocale = () => (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
 
 const isDarkTheme = () => document.documentElement.classList.contains("dark");
 
@@ -55,7 +60,10 @@ interface MermaidBlockParams {
   fromPos: number;
 }
 
-class MermaidWidget extends WidgetType {
+/** Mermaid is most of an editor's code: it loads with the first diagram that has to be drawn. */
+const loadMermaid = async () => (await import("mermaid")).default;
+
+class MermaidWidget extends HtmlWidget {
   private code: string;
   private id: string;
   private fromPos: number;
@@ -77,10 +85,13 @@ class MermaidWidget extends WidgetType {
     return other.code === this.code && other.fromPos === this.fromPos;
   }
 
-  override toDOM(view: EditorView) {
-    const container = document.createElement("div");
-    container.className = "cm-mermaid-widget !m-0";
-    container.setAttribute("contenteditable", "false");
+  /** The frame has a fixed height, so the diagram arrives without moving the text below it. */
+  override html() {
+    const { t } = markdownMessages.resolve([this.options.locale ?? pageLocale()]);
+    return `<div class="cm-mermaid-widget !m-0" contenteditable="false"><div class="rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-hidden" style="height: min(30vh, 400px); min-height: 200px"><div class="flex h-full items-center justify-center gap-2 p-4 text-gray-500"><i class="ti ti-loader animate-spin" aria-hidden="true"></i><span class="text-sm">${escapeHtml(t.loadingDiagram)}</span></div></div></div>`;
+  }
+
+  protected override connect(container: HTMLElement, view: EditorView) {
     const edit = () => {
       view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
       view.focus();
@@ -99,10 +110,8 @@ class MermaidWidget extends WidgetType {
       if (!onControl(event) && zoomedIn()) edit();
     };
 
-    const wrapper = document.createElement("div");
-    wrapper.className = "rounded border border-[var(--ui-border)] bg-[var(--ui-surface)] overflow-hidden";
-    wrapper.style.height = "min(30vh, 400px)";
-    wrapper.style.minHeight = "200px";
+    const wrapper = container.firstElementChild as HTMLElement;
+    wrapper.replaceChildren();
 
     const cached = this.globalSvgCache.get(svgCacheKey(this.code));
     // Cache hit: show the SVG straight away and skip mermaid.render. The key is
@@ -124,9 +133,6 @@ class MermaidWidget extends WidgetType {
     // Only schedule the expensive mermaid.render (~50–200ms Dagre layout)
     // when there is nothing cached to display.
     if (!cached) this.debouncedRender(setState);
-
-    container.appendChild(wrapper);
-    return container;
   }
 
   /** Called by CM when the widget's DOM is being removed (user
@@ -157,7 +163,7 @@ class MermaidWidget extends WidgetType {
     try {
       const cacheKey = svgCacheKey(this.code);
       const renderId = `${this.id}-${Date.now()}`;
-      const { svg } = await renderMermaid(mermaid, this.options.configuration({ dark: isDarkTheme() }), renderId, this.code);
+      const { svg } = await renderMermaid(await loadMermaid(), this.options.configuration({ dark: isDarkTheme() }), renderId, this.code);
 
       this.globalSvgCache.set(cacheKey, { svg, timestamp: Date.now() });
 
@@ -173,7 +179,7 @@ class MermaidWidget extends WidgetType {
    *  render poorly outside a browser. */
   private async renderExportSvg(): Promise<string> {
     const config = this.options.configuration({ dark: isDarkTheme() });
-    return (await renderMermaid(mermaid, { ...config, htmlLabels: false }, `${this.id}-export-${Date.now()}`, this.code)).svg;
+    return (await renderMermaid(await loadMermaid(), { ...config, htmlLabels: false }, `${this.id}-export-${Date.now()}`, this.code)).svg;
   }
 
   override ignoreEvent() {

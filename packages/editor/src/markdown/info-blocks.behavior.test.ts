@@ -4,10 +4,11 @@ import { EditorView } from "@codemirror/view";
 import { isServer } from "solid-js/web";
 import { createDomTestHarness } from "../../../ui/test/dom";
 import { markdownEditorFocused } from "./_lib/cursor-zone-field";
+import type { DecorateBody } from "./info-blocks";
 
 const doc = "Intro\n\n:::warning\nBack up **first**.\n:::\n\nOutro";
 
-const mount = async (anchor: number, source = doc, decorate?: (body: HTMLElement, source: string, from: number) => void) => {
+const mount = async (anchor: number, source = doc, decorate?: DecorateBody) => {
   const dom = createDomTestHarness();
   // @k2b/ui's browser build needs the DOM globals before it loads.
   const { infoBlocksExtension } = await import("./info-blocks");
@@ -49,12 +50,12 @@ describe("editor notice blocks", () => {
 
   test("a body decorator receives current source offsets after trimming and edits before the block", async () => {
     const source = "Intro\n\n:::note Title\n  \n   **first** #tag  \n:::\n\nEnd";
-    using editor = await mount(0, source, (body, raw, from) => {
-      body.dataset.offset = String(from);
-      body.dataset.source = raw;
+    using editor = await mount(0, source, {
+      html: (body, raw, from) => `<b data-offset="${from}" data-source="${raw}">${body}</b>`,
+      connect: () => {},
     });
     const check = () => {
-      const body = editor.root.querySelector<HTMLElement>(".k2b-notice-card__body")!;
+      const body = editor.root.querySelector<HTMLElement>(".k2b-notice-card__body > b")!;
       expect(body.querySelector("strong")?.textContent).toBe("first");
       expect(body.dataset.source).toBe("**first** #tag");
       expect(Number(body.dataset.offset)).toBe(editor.view.state.doc.toString().indexOf("**first**"));

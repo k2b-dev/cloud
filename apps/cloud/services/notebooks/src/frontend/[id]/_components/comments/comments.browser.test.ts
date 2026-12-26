@@ -135,10 +135,10 @@ describe("inline comments", () => {
     }
   }, 60_000);
 
-  test("the width alone decides the layout, never the comments: the column stands where it stands without them", async () => {
+  test("the width alone decides the layout, never the comments: the text stands where it stands without them", async () => {
     for (const [width, expected] of [
       [2000, "wide"],
-      [1440, "shift"],
+      [1440, "wide"],
       [1100, "compact"],
       [390, "phone"],
     ] as const) {
@@ -148,18 +148,14 @@ describe("inline comments", () => {
         expect(await layout(full), `${width}`).toBe(expected);
         expect(await layout(empty), `${width}`).toBe(expected);
         expect(await columnLeft(full), `${width}`).toBe(await columnLeft(empty));
-        if (expected === "wide" || expected === "shift") {
-          expect(await full.locator(".nb-margin-contents").count()).toBe(0);
-          const jump = empty.locator(".nb-margin-contents").getByRole("button", { name: /Vorstand/ });
-          await jump.click();
-          expect(await empty.locator(".cm-content").evaluate((el) => el === document.activeElement)).toBe(true);
+        if (expected === "wide") {
           await settle(full);
           const margin = await full.evaluate(() => {
             const content = document.querySelector(".cm-content")!.getBoundingClientRect();
             const aside = document.querySelector(".notebook-comments")!.getBoundingClientRect();
-            return { gap: aside.left - content.right, width: aside.width, fits: aside.right <= document.documentElement.clientWidth };
+            return { gap: aside.left - content.right, fits: aside.right <= document.documentElement.clientWidth };
           });
-          expect(margin).toEqual({ gap: 40, width: 288, fits: true });
+          expect(margin).toEqual({ gap: 24, fits: true });
         }
         if (expected === "compact") expect(await full.locator(".notebook-comments-dot").count()).toBeGreaterThan(0);
       } finally {

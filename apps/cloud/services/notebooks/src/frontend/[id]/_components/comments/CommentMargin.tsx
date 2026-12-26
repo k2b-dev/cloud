@@ -1,6 +1,6 @@
 import type { EditorView } from "@codemirror/view";
 import { personMarkColor } from "@k2b/ui";
-import { type Accessor, batch, createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import type { AnnotationMark } from "../../../lib/editor/annotations";
 import { CommentCard } from "./CommentCard";
@@ -10,8 +10,8 @@ import { CommentKeys, CommentsLoading } from "./comment-controls";
 import type { CommentsUi } from "./comments-ui";
 import { type CommentsLayout, commentsLayout, groupDots, stackCards } from "./margin-layout";
 
-/** The margin: 40 px beside the column, 288 px wide, its head the fixed place for counts, loading and errors. */
-const GAP = 40;
+/** The margin: 24 px beside the text, up to 288 px wide, its head the fixed place for counts, loading and errors. */
+const GAP = 24;
 const HEAD_TOP = 16;
 const HEAD_HEIGHT = 44;
 const MIN_TOP = HEAD_TOP + HEAD_HEIGHT + 8;
@@ -21,7 +21,6 @@ const POPOVER_WIDTH = 340;
 
 type Props = {
   ui: CommentsUi;
-  contents?: () => JSX.Element;
   view: Accessor<EditorView | undefined>;
   /** The positioned element around the editor that cards are placed in. */
   host: Accessor<HTMLElement | undefined>;
@@ -76,6 +75,11 @@ export function CommentMargin(props: Props) {
     onCleanup(() => observer.disconnect());
   });
 
+  // Cards beside the text take the place where a table or a chart would go on (app.css); the server says so at first.
+  createEffect(() => {
+    if (ui.store.projection()) props.surface()?.toggleAttribute("data-comment-cards", ui.visible().length > 0 || !!ui.draft());
+  });
+
   const markOf = (id: string) => props.marks().find((mark) => mark.id === id);
   /** The top of a document position in the host, measured where drawn and estimated from the height map elsewhere. */
   const topOf = (view: EditorView, host: HTMLElement, pos: number) => {
@@ -99,7 +103,6 @@ export function CommentMargin(props: Props) {
       const view = props.view();
       const host = props.host();
       if (!view || !host) return;
-      // The detail panel and full width change the layout without resizing anything observed.
       setLayout(commentsLayout(host));
       const hostBox = host.getBoundingClientRect();
       const content = view.contentDOM.getBoundingClientRect();
@@ -112,7 +115,7 @@ export function CommentMargin(props: Props) {
       const draft = ui.draft();
       if (draft) wants.set("__draft", topOf(view, host, draft.from));
       setTops(wants);
-      if (layout() !== "wide" && layout() !== "shift") return;
+      if (layout() !== "wide") return;
       const order = [...wants.keys()].sort((a, b) => wants.get(a)! - wants.get(b)!);
       const focus = draft ? "__draft" : ui.active();
       const stacked = stackCards(
@@ -285,17 +288,14 @@ export function CommentMargin(props: Props) {
           {ui.counts().open}
         </button>
       </Show>
-      <Show when={(layout() === "wide" || layout() === "shift") && column()}>
+      <Show when={layout() === "wide" && column()}>
         {(col) => (
           <aside class="notebook-comments" aria-label={t().comments} style={{ left: `${col().right + GAP}px` }} onKeyDown={onKeyDown}>
             <Show
               when={ui.store.projection() && !ui.store.error() && !ui.counts().open && !ui.counts().resolved && !ui.draft()}
               fallback={head()}
             >
-              <div class="nb-bare-margin">
-                {props.contents?.()}
-                {head()}
-              </div>
+              <div class="nb-bare-margin">{head()}</div>
             </Show>
             <Show when={!ui.store.projection() && !ui.store.error()}>
               <For each={[0, 1]}>
@@ -346,7 +346,7 @@ export function CommentMargin(props: Props) {
                   type="button"
                   class="notebook-comments-dot"
                   data-active={group.some((entry) => entry.item.id === ui.active()) ? "" : undefined}
-                  style={{ top: `${group[0]!.top + 2}px`, left: `${col().right + 10}px` }}
+                  style={{ top: `${group[0]!.top + 2}px`, left: `min(${col().right + 10}px, 100% - 1.75rem)` }}
                   aria-label={t().dots({ count: group.length })}
                   onClick={() => ui.activateFrom(group.map((entry) => entry.item.id))}
                 >

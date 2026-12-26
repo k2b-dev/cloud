@@ -1,22 +1,29 @@
+import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import type { MenuItem } from "@k2b/ui/v2";
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { withPresentationMode } from "../../../../lib/presentation-url";
 import { buildVersionsUrl } from "../../../params";
 import { notebookWorkspaceMessages } from "../../messages";
 import { commentMessages } from "../comments/messages";
+import { TOC_SCROLL_EVENT } from "../detail/events";
+import { ContentsButton } from "../head/ContentsButton";
+import { headHeadings } from "../head/note-head";
 import NoteViewMenu, { printEntry } from "../NoteViewMenu";
 import { useCopyNoteLink } from "../note-link";
+import { BookHead } from "./BookHead";
 import { commentsHref } from "./book-comments";
 import { BOOK_SNAPSHOT_EVENT, type BookInitial, type BookMetadata, requestBookState } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookBarProps = {
   notebookId: string;
-  /** The server's full-width cookie value, so the first frame matches. */
-  fullWidth: boolean;
   /** The note the page opened with; later notes arrive as snapshots without a new page. */
   initial: BookInitial;
+  /** The server's time and the reader, for what stands under the title. */
+  now: string;
+  dateConfig: DateContext;
+  userId: string;
 };
 
 /**
@@ -56,35 +63,60 @@ export default function BookBar(props: BookBarProps) {
       printEntry(t().print),
     ];
   };
+  const headings = createMemo(() => {
+    const head = shown().head;
+    return head ? headHeadings(head.tocItems, head.yesterday) : [];
+  });
   return (
-    <div class="nb-pillrow">
-      <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain" data-mode="book">
-        <Show when={shown().canWrite}>
-          <a class="nb-back" href={noteHref()}>
-            <i class="ti ti-arrow-left" aria-hidden="true" />
-            <span>{book().backToNote}</span>
-          </a>
-          <span class="nb-sep" aria-hidden="true" />
-        </Show>
-        {/* the note's open comments: their sign and number, named in words; the note opens at the first of them */}
-        <Show when={openComments() > 0}>
-          <a class="nb-comments" href={commentsHref(shown().href)} aria-label={entry()} title={entry()}>
-            <i class="ti ti-message-circle" aria-hidden="true" />
-            <span>{String(openComments())}</span>
-          </a>
-        </Show>
-        <NoteViewMenu
-          mode="read"
-          fullWidth={props.fullWidth}
-          initialRich
-          compact
-          versionsHref={
-            shown().canWrite && shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined
-          }
-          actions={actions}
-          host={() => document.querySelector(".notebook-book-document")}
-        />
+    <>
+      <Show when={shown().head}>
+        {(head) => (
+          <BookHead
+            notebookId={props.notebookId}
+            data={head()}
+            now={props.now}
+            dateConfig={props.dateConfig}
+            currentUserId={props.userId}
+            canWrite={shown().canWrite}
+          />
+        )}
+      </Show>
+      <div class="nb-pillrow">
+        <div class="k2b-pill nb-pill k2-floatbar k2-floatbar-plain" data-mode="book">
+          <Show when={shown().canWrite}>
+            <a class="nb-back" href={noteHref()}>
+              <i class="ti ti-arrow-left" aria-hidden="true" />
+              <span>{book().backToNote}</span>
+            </a>
+            <span class="nb-sep" aria-hidden="true" />
+          </Show>
+          {/* the note's open comments: their sign and number, named in words; the note opens at the first of them */}
+          <Show when={openComments() > 0}>
+            <a class="nb-comments" href={commentsHref(shown().href)} aria-label={entry()} title={entry()}>
+              <i class="ti ti-message-circle" aria-hidden="true" />
+              <span>{String(openComments())}</span>
+            </a>
+          </Show>
+          <Show when={shown().head}>
+            <span class="nb-bar-contents">
+              <ContentsButton
+                headings={headings}
+                onOpen={(id) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }))}
+              />
+            </span>
+          </Show>
+          <NoteViewMenu
+            mode="read"
+            initialRich
+            compact
+            versionsHref={
+              shown().canWrite && shown().selectedNoteId ? buildVersionsUrl(props.notebookId, shown().selectedNoteId!) : undefined
+            }
+            actions={actions}
+            host={() => document.querySelector(".notebook-book-document")}
+          />
+        </div>
       </div>
-    </div>
+    </>
   );
 }

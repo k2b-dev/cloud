@@ -3,6 +3,7 @@ import { listSharedTextOfflineGenerations } from "@k2b/cloud/browser/shared-text
 import { LocaleProvider } from "@k2b/ui";
 import { render } from "solid-js/web";
 import NoteEditor from "../../[id]/_components/editor/NoteEditor";
+import { noteHeadOf } from "../../[id]/_components/head/note-head.fixture";
 import type { NotebookDeviceState } from "./offline";
 import { notebookDevice } from "./offline.browser-controller";
 
@@ -36,11 +37,9 @@ render(
         displayName="Reader"
         canWrite
         initialContent={"Saved\n"}
-        initialPanelOpen={false}
         initialRichMode={new URLSearchParams(location.search).has("rich") ? "rich" : "source"}
         initialHref={location.pathname + location.search}
         initialDetail={{
-          noteAuthors: { createdBy: null, lastEditedBy: null },
           noteId: "Note01",
           noteTitle: "Saved",
           contentMd: null,
@@ -49,12 +48,8 @@ render(
           lockedAt: null,
           historyIncomplete: false,
           isLocked: false,
-          tocItems: [],
-          taskProgress: { total: 0, done: 0 },
-          attachments: [],
-          backlinks: [],
-          backlinksTotal: 0,
-          relations: { outgoing: [], tags: [] },
+          tags: [],
+          head: noteHeadOf("Saved\n", { noteId: "Note01" }),
           namedBlocks: [],
         }}
       />

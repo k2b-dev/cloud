@@ -8,7 +8,7 @@ import * as Y from "yjs";
 import type { apiClient } from "@/api/client";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
 import { EDITOR_ADD_TAG_EVENT, EDITOR_INSERT_ATTACHMENT_EVENT } from "../detail/events";
-import type { LastChange } from "../title-meta";
+import { TASK_TOGGLE_EVENT } from "../head/head-events";
 import type { NoteEditorProps } from "./NoteEditor";
 import { NOTE_EDITOR_MAX_LENGTH } from "./table-structure";
 
@@ -19,7 +19,8 @@ const load = async () => {
     const { LocaleProvider } = await import("@k2b/ui");
     const { yjs } = await import("../../../lib/yjs");
     const offline = await import("../../../lib/yjs/offline");
-    return { NoteEditor, LocaleProvider, yjs, offline };
+    const { noteHeadOf } = await import("../head/note-head.fixture");
+    return { NoteEditor, LocaleProvider, yjs, offline, noteHeadOf };
   } finally {
     dom.cleanup();
   }
@@ -65,7 +66,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
   }
   const href = "/app/notebooks/Book01/notes/Note01?mode=write";
   window.history.replaceState({}, "", href);
-  const { NoteEditor, LocaleProvider, yjs } = loaded!;
+  const { NoteEditor, LocaleProvider, yjs, noteHeadOf } = loaded!;
   // The editor and its sources reach the notebook API through fetch: each answer has its route's response type, and a
   // request outside the table or an error the editor only logs (a completion source that throws) fails the test.
   const unexpected: string[] = [];
@@ -150,11 +151,9 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
           displayName="Reader"
           canWrite
           initialContent={markdown}
-          initialPanelOpen={false}
           initialRichMode="rich"
           initialHref={href}
           initialDetail={{
-            noteAuthors: { createdBy: null, lastEditedBy: null },
             noteId: "Note01",
             noteTitle: "Note",
             contentMd: null,
@@ -163,12 +162,8 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
             lockedAt: null,
             historyIncomplete: false,
             isLocked: false,
-            tocItems: [],
-            taskProgress: { total: 0, done: 0 },
-            attachments: [],
-            backlinks: [],
-            backlinksTotal: 0,
-            relations: { outgoing: [], tags: [] },
+            tags: [],
+            head: noteHeadOf(markdown, { noteId: "Note01" }),
             namedBlocks: [],
           }}
           {...props}
@@ -288,30 +283,20 @@ describe("Notebook attachment and recovery surface integration", () => {
         <LocaleProvider locale="de">
           <NoteDetails
             mode="edit"
-            initialActivity={null}
             initiallyOpen
-            fullWidth={false}
-            tocItems={[]}
-            taskProgress={{ done: 0, total: 0 }}
             attachments={[]}
-            backlinks={[]}
-            backlinksTotal={0}
-            relations={{ outgoing: [], tags: ["ware"] }}
+            tags={["ware"]}
             namedBlocks={[]}
-            currentNotebookId="Book01"
             notebookId="Book01"
             noteId="Note01"
             noteTitle="Note"
             contentMd={"Intro\n\n#ware"}
-            createdAt="2026-01-01T00:00:00Z"
-            updatedAt="2026-01-01T00:00:00Z"
             lockedAt={null}
             historyIncomplete={false}
             isLocked={false}
             canWrite
             currentUserId="User01"
             dateConfig={{ locale: "de", timeZone: "UTC" }}
-            now="2026-01-01T00:00:00Z"
           />
         </LocaleProvider>
       ),
@@ -336,28 +321,50 @@ describe("Notebook attachment and recovery surface integration", () => {
     }
   });
 
-  test("the line under the title names the newest change while the note is open and written, and never touches the text", async () => {
-    const by = (name: string): LastChange["by"] => ({ kind: "user", id: name, displayName: name, avatarHash: null });
-    const [change, setChange] = createSignal<LastChange>();
-    await using app = await mount("# Plan\n\nText", undefined, [], {
-      lastChange: { by: by("Ada Renz"), at: "2026-01-01T09:00:00Z" },
-      liveChange: (noteId) => (noteId === "Note01" ? change() : undefined),
-      now: "2026-01-01T10:00:00Z",
-    });
-    // the editor takes a changed extension after the update that changed it
-    const line = async () => {
-      await Promise.resolve();
-      return app.view.contentDOM.querySelector(".nb-title-meta > span:last-child")?.textContent;
-    };
-    expect(await line()).toBe("Ada Renz · last changed Jan 1, 09:00");
+  test("what stands under the title follows the page while the note is written, keeps its buttons and never touches the text", async () => {
+    const { headState, noteHeadHtml } = await import("../head/note-head");
+    const { noteHeadOf } = loaded!;
+    const html = (by: string, at: string) =>
+      noteHeadHtml(
+        headState(
+          noteHeadOf("# Plan\n\n- [ ] Pack", {
+            noteAuthors: { createdBy: null, lastEditedBy: { kind: "user", id: by, displayName: by, avatarHash: null } },
+            updatedAt: at,
+          }),
+        ),
+        { now: "2026-01-01T10:00:00Z", timeZone: "UTC", locale: "en" },
+      );
+    const [head, setHead] = createSignal(html("Ada Renz", "2026-01-01T09:00:00Z"));
+    await using app = await mount("# Plan\n\nText", undefined, [], { noteHead: (noteId) => (noteId === "Note01" ? head() : null) });
+    const part = () => app.view.contentDOM.querySelector<HTMLButtonElement>('[data-nb-part="change"]');
+    const button = part()!;
+    expect(button.lastElementChild?.textContent).toBe("Ada Renz · last changed Jan 1, 09:00");
     app.view.dispatch({ changes: { from: app.view.state.doc.length, insert: " more" }, userEvent: "input.type" });
-    setChange({ by: by("Reader"), at: "2026-01-01T10:01:00Z" });
-    expect(await line()).toBe("Reader · last changed Jan 1, 10:01");
-    app.view.dispatch({ changes: { from: app.view.state.doc.length, insert: "!" }, userEvent: "input.type" });
-    setChange({ by: by("Ben Roth"), at: "2026-01-01T10:04:00Z" });
-    expect(await line()).toBe("Ben Roth · last changed Jan 1, 10:04");
-    expect(app.view.contentDOM.querySelectorAll(".nb-title-meta")).toHaveLength(1);
-    expect(app.view.state.doc.toString()).toBe("# Plan\n\nText more!");
+    setHead(html("Ben Roth", "2026-01-01T10:04:00Z"));
+    await Promise.resolve();
+    expect(part()).toBe(button);
+    expect(button.lastElementChild?.textContent).toBe("Ben Roth · last changed Jan 1, 10:04");
+    expect(app.view.contentDOM.querySelectorAll(".nb-head")).toHaveLength(1);
+    expect(app.view.state.doc.toString()).toBe("# Plan\n\nText more");
+  });
+
+  test("a task checked in the panel changes the text while someone types in its line, and one undo takes it back", async () => {
+    await using app = await mount("# Plan\n\n- [ ] Pack\n- [ ] Load");
+    const toggle = (index: number) => {
+      const event = new CustomEvent(TASK_TOGGLE_EVENT, { cancelable: true, detail: { index } });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const text = () => app.view.state.doc.toString();
+    // The panel knows the tasks as they were sent last; the line grew since.
+    app.view.dispatch({ changes: { from: text().indexOf("- [ ] Load"), insert: "Later\n" }, userEvent: "input.type" });
+    app.view.dispatch({ changes: { from: text().length, insert: " the van" }, userEvent: "input.type" });
+    expect(toggle(1)).toBe(true);
+    expect(text()).toBe("# Plan\n\n- [ ] Pack\nLater\n- [x] Load the van");
+    app.provider().undoManager!.undo();
+    expect(text()).toBe("# Plan\n\n- [ ] Pack\nLater\n- [ ] Load the van");
+    expect(toggle(0)).toBe(true);
+    expect(text()).toContain("- [x] Pack");
   });
 
   test("another note loads under the page's progress line; the open note keeps its text without a message over it", async () => {

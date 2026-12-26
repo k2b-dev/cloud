@@ -126,7 +126,6 @@ const ctx = (): NotebookContext => ({
   userId: "user-1",
   settings: { lastNoteId: null, richMode: "rich", treeSort: "title" },
   navigationHidden: false,
-  fullWidth: false,
   permission: "write",
   attachmentCount: 0,
   favoriteNoteIds: [],

@@ -1,7 +1,8 @@
+import type { DateContext } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
 import { Canvas, Pane, Workspace } from "@k2b/ui/v2";
-import type { NoteAuthors } from "../../../../lib/activity-actions";
 import { bookPager } from "../../../../lib/book-pager";
+import type { NoteHeadData } from "../../../../service/note-head";
 import type { BookNavigatorProps } from "./BookNavigatorBody";
 import BookReader from "./BookReader";
 import BookSidebar from "./BookSidebar.island";
@@ -9,7 +10,7 @@ import type { BookInitial } from "./book-state";
 import { bookMessages } from "./messages";
 
 export type BookPageProps = BookNavigatorProps & {
-  fullWidth: boolean;
+  userId: string;
   html: string | null;
   noteTitle: string | null;
   canWrite: boolean;
@@ -17,13 +18,11 @@ export type BookPageProps = BookNavigatorProps & {
   historyIncomplete: boolean;
   cursor: string | null;
   openComments?: number;
-  /** Who wrote the note and who changed it last, when known. */
-  authors?: NoteAuthors | null;
-  /** When the note last changed. */
-  updatedAt?: string | null;
+  /** What stands under the note's title, with its panels. */
+  head: NoteHeadData | null;
   /** The server's time and the reader's time zone, for the line under the title. */
   now: string;
-  timeZone: string;
+  dateConfig: DateContext;
 };
 
 /**
@@ -47,8 +46,7 @@ export default function BookPage(props: BookPageProps) {
     historyIncomplete: props.historyIncomplete,
     cursor: props.cursor,
     openComments: props.openComments,
-    authors: props.authors ?? null,
-    updatedAt: props.updatedAt ?? null,
+    head: props.head,
   };
   const navigator: BookNavigatorProps = {
     userId: props.userId,
@@ -68,15 +66,15 @@ export default function BookPage(props: BookPageProps) {
       sidebar={<BookSidebar {...navigator} />}
     >
       <Pane label={props.notebookName}>
-        {/* the reading surface keeps its own scroller (reading position, full width) in a Canvas of the pane's height */}
+        {/* the reading surface keeps its own scroller (reading position) in a Canvas of the pane's height */}
         <Canvas label={book().book} height="fill">
           <BookReader
             notebookId={props.notebookId}
             html={props.html}
-            fullWidth={props.fullWidth}
             initial={initial}
             now={props.now}
-            timeZone={props.timeZone}
+            dateConfig={props.dateConfig}
+            userId={props.userId}
             pager={{
               selectedNoteId: props.selectedNoteId,
               pager: bookPager(props.navigation.levels, props.selectedNoteId, props.navigation.previousLevels),

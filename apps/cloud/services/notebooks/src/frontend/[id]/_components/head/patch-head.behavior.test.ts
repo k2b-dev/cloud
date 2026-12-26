@@ -1,0 +1,40 @@
+import { afterAll, expect, test } from "bun:test";
+import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
+
+const dom = createDomTestHarness();
+afterAll(() => dom.cleanup());
+const { patchHead } = await import("./patch-head");
+
+const mount = (html: string) => {
+  const host = dom.document.createElement("div");
+  host.innerHTML = html;
+  dom.document.body.append(host);
+  return host.firstElementChild as unknown as Element;
+};
+const part = (name: string, text: string) => `<button data-nb-part="${name}" aria-haspopup="dialog"><span>${text}</span></button>`;
+const heading = (id: string, text = id) => `<li><button data-nb-heading="${id}">${text}</button></li>`;
+
+test("an open button keeps its element, focus and state while its words and the parts around it change", () => {
+  const head = mount(`<div class="nb-head"><div>${part("change", "Ada")}${part("tasks", "1 of 3 done")}</div></div>`);
+  const tasks = head.querySelector<HTMLElement>('[data-nb-part="tasks"]')!;
+  tasks.setAttribute("aria-expanded", "true");
+  tasks.focus();
+  patchHead(
+    head,
+    `<div class="nb-head"><div>${part("change", "Ben")}${part("files", "1 file")}${part("tasks", "2 of 3 done")}</div></div>`,
+  );
+  expect(head.querySelector('[data-nb-part="tasks"]')).toBe(tasks);
+  expect(tasks.textContent).toBe("2 of 3 done");
+  expect(tasks.getAttribute("aria-expanded")).toBe("true");
+  expect(tasks.ownerDocument.activeElement).toBe(tasks);
+  expect([...head.querySelectorAll("[data-nb-part]")].map((button) => button.textContent)).toEqual(["Ben", "1 file", "2 of 3 done"]);
+});
+
+test("a heading keeps its element when others come and go before it", () => {
+  const head = mount(`<div><ul>${heading("a")}${heading("b")}${heading("c")}</ul></div>`);
+  const c = head.querySelector('[data-nb-heading="c"]')!;
+  patchHead(head, `<div data-new="1"><ul>${heading("new")}${heading("c", "C now")}</ul></div>`);
+  expect(head.querySelector('[data-nb-heading="c"]')).toBe(c);
+  expect(head.textContent).toBe("newC now");
+  expect(head.getAttribute("data-new")).toBe("1");
+});

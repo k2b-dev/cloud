@@ -20,6 +20,7 @@ const snapshot: BookSnapshot = {
   locked: false,
   historyIncomplete: false,
   cursor: "2-0",
+  head: null,
 };
 const changed: PublicNotebookWorkspaceEvent = {
   v: 1,

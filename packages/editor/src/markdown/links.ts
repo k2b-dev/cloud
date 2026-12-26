@@ -1,7 +1,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorState, Extension, Range } from "@codemirror/state";
 import { RangeSet } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import {
   type MarkdownReference,
   markdownLinkReference,
@@ -10,6 +10,8 @@ import {
   markdownReferenceTypeLabel,
 } from "@k2b/ui";
 import { type CursorZoneState, cursorZoneStateField, revealedSelection, selectionIntersectsRange } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { makeOpener } from "./_lib/link-opener";
 import { parseNoteLink } from "./lib/heading-anchors";
 import { extractAttachmentId, isSafeMarkdownUrl, type MarkdownUrlOptions } from "./urls";
@@ -26,66 +28,48 @@ type LinkData = {
   options: MarkdownUrlOptions;
 };
 
-class LinkWidget extends WidgetType {
+class LinkWidget extends HtmlWidget {
   constructor(private linkData: LinkData) {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    const { attachmentId, label, reference, url } = this.linkData;
+  override html() {
+    const { attachmentId, label, reference, resolvedUrl, url } = this.linkData;
     if (reference) {
       // A reference renders as the shared calm pill of rendered Markdown: icon
-      // and text, no brackets, and a name that starts with its type. The whole
-      // pill acts while the editor keeps its cursor: an attachment opens its
-      // preview (or asks to download), anything else navigates as Book does.
+      // and text, no brackets, and a name that starts with its type.
       // The pill is drawn by `.k2b-reference`, so hover only darkens its fill.
       const type = markdownReferenceType(reference, label);
-      const el = document.createElement("span");
-      el.className = "k2b-reference";
-      el.dataset.reference = type;
-      if (parseNoteLink(url)) el.dataset.noteHref = this.linkData.resolvedUrl;
-      else el.title = attachmentId ? label : url;
-      el.setAttribute("aria-label", `${markdownReferenceTypeLabel(type)}: ${label}`);
-
-      const icon = document.createElement("i");
-      icon.className = `k2b-reference__icon ti ${markdownReferenceIcon(type, label)}`;
-      icon.setAttribute("aria-hidden", "true");
-
-      el.append(icon, label);
-      // `note://<shortId>` is internal and not navigable; `resolvedUrl` carries
-      // the full path. The shared helper uses client-side editor navigation
-      // when mounted and falls back to document navigation otherwise.
-      makeOpener(el, view, () => {
-        if (this.linkData.options.openLink) this.linkData.options.openLink(this.linkData.resolvedUrl, url, label);
-        else window.location.assign(this.linkData.resolvedUrl);
-      });
-      return el;
+      const target = parseNoteLink(url)
+        ? ` data-note-href="${escapeHtml(resolvedUrl)}"`
+        : ` title="${escapeHtml(attachmentId ? label : url)}"`;
+      return `<span class="k2b-reference" data-reference="${type}"${target} aria-label="${escapeHtml(`${markdownReferenceTypeLabel(type, this.linkData.options.locale)}: ${label}`)}"><i class="k2b-reference__icon ti ${escapeHtml(markdownReferenceIcon(type, label))}" aria-hidden="true"></i>${escapeHtml(label)}</span>`;
     }
-
     // Web and mail links read like rendered ones: prose text with a thin
     // accent underline. CodeMirror handles caret placement and selection on
     // web link text; the ↗ opens it. Mail link text opens the link.
-    const container = document.createElement("span");
-    container.className = "cm-link-widget";
-    const open = () => window.open(this.linkData.resolvedUrl, "_blank", "noopener,noreferrer");
+    const mail = /^(?:mailto|tel):/i.test(url);
+    const title = ` title="${escapeHtml(url)}"`;
+    const text = `<span class="cm-link-label k2b-text-link"${mail ? title : ""}>${escapeHtml(label)}</span>`;
+    const arrow = `<i class="cm-link-icon k2b-text-link__external ti ti-arrow-up-right"${title} aria-label="${escapeHtml(label)}"></i>`;
+    return `<span class="cm-link-widget">${text}${mail ? "" : arrow}</span>`;
+  }
 
-    const labelSpan = document.createElement("span");
-    labelSpan.className = "cm-link-label k2b-text-link";
-    labelSpan.textContent = label;
-    container.appendChild(labelSpan);
-
-    if (/^(?:mailto|tel):/i.test(url)) {
-      labelSpan.title = url;
-      makeOpener(labelSpan, view, open);
-      return container;
+  protected override connect(element: HTMLElement, view: EditorView) {
+    const { label, options, reference, resolvedUrl, url } = this.linkData;
+    if (reference) {
+      // The whole pill acts while the editor keeps its cursor: an attachment opens its preview (or asks to download),
+      // anything else navigates as Book does. `note://<shortId>` is internal and not navigable; `resolvedUrl` carries
+      // the full path. The shared helper uses client-side editor navigation
+      // when mounted and falls back to document navigation otherwise.
+      makeOpener(element, view, () => {
+        if (options.openLink) options.openLink(resolvedUrl, url, label);
+        else window.location.assign(resolvedUrl);
+      });
+      return;
     }
-    const iconSpan = document.createElement("i");
-    iconSpan.className = "cm-link-icon k2b-text-link__external ti ti-arrow-up-right";
-    iconSpan.title = url;
-    iconSpan.setAttribute("aria-label", label);
-    makeOpener(iconSpan, view, open);
-    container.appendChild(iconSpan);
-    return container;
+    const opener = element.querySelector<HTMLElement>(".cm-link-icon") ?? element.querySelector<HTMLElement>(".cm-link-label");
+    if (opener) makeOpener(opener, view, () => window.open(resolvedUrl, "_blank", "noopener,noreferrer"));
   }
 
   override eq(other: WidgetType) {

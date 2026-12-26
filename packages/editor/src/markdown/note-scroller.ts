@@ -103,7 +103,7 @@ const holdReadingPosition = ViewPlugin.fromClass(
 
     /**
      * Records where the reader is. A resized scroller keeps the old place for its resize callback; a column that
-     * changed inside an unchanged scroller, such as for "Full width", is not this plugin's to hold.
+     * changed inside an unchanged scroller, such as when comments take room beside it, is not this plugin's to hold.
      */
     private readAnchor() {
       const width = this.view.contentDOM.getBoundingClientRect().width;

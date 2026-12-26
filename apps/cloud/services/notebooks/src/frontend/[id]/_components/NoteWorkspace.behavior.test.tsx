@@ -4,23 +4,39 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
 import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
-import type { NoteDetailsProps } from "./detail/NoteDetails";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import type { NoteView } from "./NoteWorkspace";
 import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
 
 const domTest = isServer ? test.skip : test;
 const noteId = "N00000";
+/** What reads a note's text loads with the page: its modules need the document. */
+const loadHead = async () => ({ ...(await import("./head/note-head")), ...(await import("./head/note-head.fixture")) });
 /** The open note as the page hands it over. */
 const noteView = (
+  { headState, noteHeadHtml, noteHeadOf }: Awaited<ReturnType<typeof loadHead>>,
   ctx: ReturnType<typeof notesContext>,
   text: string,
-  { mode, details = null, ...editor }: { mode: "read" | "edit"; details?: NoteDetailsProps | null } & Partial<NoteEditorProps>,
+  {
+    mode,
+    details = null,
+    head = noteHeadOf(text, { noteId }),
+    ...editor
+  }: { mode: "read" | "edit"; details?: NoteView["details"]; head?: NoteView["head"] } & Partial<NoteView["editor"]>,
 ): NoteView => ({
   details,
+  head,
+  now: NOTES_NOW,
   images: [],
   look: { icon: null, cover: null },
-  preview: { text, me: ctx.userId, historyIncomplete: false, annotations: null, mode: "rich" },
+  text,
+  early: {
+    parts: [
+      `<div data-line="1" class="notebook-note-preview__line">${text}</div>`,
+      noteHeadHtml(headState(head), { now: NOTES_NOW, timeZone: "UTC", locale: "en" }),
+    ],
+    lastNumber: "9",
+  },
   editor: {
     noteId,
     noteTitle: "Tourenplanung KW 48",
@@ -31,28 +47,20 @@ const noteView = (
     appUrl: "https://cloud.example.test",
     userId: ctx.userId,
     displayName: "Reader",
-    initialContent: text,
+    initialAnnotations: null,
     initialRichMode: "rich",
-    initialPanelOpen: false,
     canWrite: true,
     readOnly: mode === "read",
     initialHref: "/app/notebooks/Lager1/notes/N00000",
     initialDetail: {
       noteId,
       noteTitle: "Tourenplanung KW 48",
-      contentMd: text,
-      noteAuthors: { createdBy: null, lastEditedBy: null },
       createdAt: NOTES_NOW,
       updatedAt: NOTES_NOW,
       lockedAt: null,
       historyIncomplete: false,
       isLocked: false,
-      tocItems: [],
-      taskProgress: { total: 0, done: 0 },
-      attachments: [],
-      backlinks: [],
-      backlinksTotal: 0,
-      relations: { outgoing: [], tags: [] },
+      tags: [],
       namedBlocks: [],
     },
     ...editor,
@@ -90,6 +98,7 @@ for (const [mode, works] of [
       delegateEvents(["click"], dom.document);
       const loader = await import("./editor/load-editor");
       const { default: Workspace } = await import("./NoteWorkspace");
+      const heads = await loadHead();
       const load = spyOn(loader, "loadNoteEditor").mockRejectedValue(new Error("offline"));
       const warn = spyOn(console, "warn").mockImplementation(() => {});
       const reload = spyOn(dom.window.location, "reload").mockImplementation(() => {});
@@ -104,7 +113,7 @@ for (const [mode, works] of [
               mode,
               canEdit: true,
               emptyText: "",
-              note: noteView(ctx, text, { mode }),
+              note: noteView(heads, ctx, text, { mode }),
             }),
           dom.root,
         );
@@ -114,7 +123,7 @@ for (const [mode, works] of [
         const error = "The editor could not load.";
         const notice = dom.root.querySelector('.notebook-note-preview__content > [role="alert"]');
         expect(notice?.textContent).toContain(error);
-        expect(notice?.nextElementSibling?.textContent).toBe(text);
+        expect(notice?.nextElementSibling?.querySelector(".notebook-note-preview__line")?.textContent).toBe(text);
         expect(notice?.querySelector("i,svg")).toBeNull();
         // Without the editor nothing offers to write: neither the bar's Bearbeiten nor the asleep tools.
         const pill = dom.root.querySelector(".nb-pill-page")!;
@@ -173,6 +182,7 @@ domTest("the last change, the people here and the text's mode are current when t
   delegateEvents(["click"], dom.document);
   const loader = await import("./editor/load-editor");
   const { default: Workspace } = await import("./NoteWorkspace");
+  const heads = await loadHead();
   const load = spyOn(loader, "loadNoteEditor").mockRejectedValue(new Error("offline"));
   const warn = spyOn(console, "warn").mockImplementation(() => {});
   const person = (name: string) => ({ kind: "user" as const, id: name, displayName: name, avatarHash: null });
@@ -213,43 +223,29 @@ domTest("the last change, the people here and the text's mode are current when t
         mode: "edit",
         canEdit: true,
         emptyText: "",
-        note: noteView(ctx, text, {
+        note: noteView(heads, ctx, text, {
           mode: "edit",
-          lastChange: { by: lastEditedBy, at: NOTES_NOW },
-          now: NOTES_NOW,
+          head: heads.noteHeadOf(text, { noteId, noteAuthors: { createdBy: null, lastEditedBy }, updatedAt: NOTES_NOW }),
           details: {
             mode: "edit",
             initiallyOpen: false,
-            initialActivity: { data: [], nextCursor: null },
-            noteAuthors: { createdBy: null, lastEditedBy },
-            fullWidth: false,
-            tocItems: [],
-            taskProgress: { total: 0, done: 0 },
-            attachments: [],
-            backlinks: [],
-            backlinksTotal: 0,
-            relations: { outgoing: [], tags: [] },
+            tags: [],
             namedBlocks: [],
-            currentNotebookId: ctx.notebook.id,
             notebookId: ctx.notebook.id,
             noteId,
             noteTitle: "Tour",
-            contentMd: text,
-            createdAt: NOTES_NOW,
-            updatedAt: NOTES_NOW,
             lockedAt: null,
             historyIncomplete: false,
             isLocked: false,
             canWrite: true,
             currentUserId: ctx.userId,
             dateConfig: ctx.dateConfig,
-            now: NOTES_NOW,
           },
         }),
       }),
     dom.root,
   );
-  const line = () => dom.root.querySelector(".nb-title-meta > span:last-child")?.textContent;
+  const line = () => dom.root.querySelector('[data-nb-part="change"] > span:last-child')?.textContent;
   const shows = async (expected: string) => {
     while (line() !== expected) await Bun.sleep(5);
   };
@@ -275,7 +271,7 @@ domTest("the last change, the people here and the text's mode are current when t
     await shows("Ben Roth · last changed Nov 20, 13:09");
 
     load.mockResolvedValue((props: NoteEditorProps) => [
-      props.liveChange?.(props.noteId)?.by?.displayName,
+      props.noteHead?.(props.noteId)?.includes("Ben Roth") ? "Ben Roth" : "",
       props.pagePill?.({ open: 0, onOpen: () => {} }),
     ]);
     dom.root.querySelector<HTMLButtonElement>(".nb-editor-error button")!.click();
@@ -305,6 +301,7 @@ for (const canWrite of [true, false])
     delegateEvents(["click"], dom.document);
     const loader = await import("./editor/load-editor");
     const { default: Workspace } = await import("./NoteWorkspace");
+    const heads = await loadHead();
     const load = spyOn(loader, "loadNoteEditor").mockResolvedValue(() => null);
     const ctx = notesContext(sampleNotes(), canWrite ? "write" : "read");
     const dispose = render(
@@ -314,7 +311,7 @@ for (const canWrite of [true, false])
           mode: "read",
           canEdit: false,
           emptyText: "",
-          note: noteView(ctx, "Text", { mode: "read", canWrite }),
+          note: noteView(heads, ctx, "Text", { mode: "read", canWrite }),
         }),
       dom.root,
     );

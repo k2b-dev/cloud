@@ -66,31 +66,43 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     yjsSnapshotAt: null,
   });
   const backlinks = spyOn(notebooksService.note.backlinks, "list").mockResolvedValue({ items: [], total: 0 });
-  const linked = { noteId: "note02", title: "Glossary", notebookId: "book02", notebookName: "Private", updatedAt: timestamp };
+  const linked = {
+    noteId: "note02",
+    title: "Glossary",
+    notebookId: "book02",
+    notebookName: "Private",
+    updatedAt: timestamp,
+    icon: null,
+    sentence: null,
+  };
   const outgoing = spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([linked]);
   const authorsRead = spyOn(notebooksService.activity, "noteAuthors").mockResolvedValue(authors);
   const activityRead = spyOn(notebooksService.activity, "list").mockResolvedValue({ items: [], nextCursor: null });
+  const versionsRead = spyOn(notebooksService.note.versions, "list").mockResolvedValue({ versions: [], total: 0 });
+  const yesterdayRead = spyOn(notebooksService.note.versions, "latestBefore").mockResolvedValue(null);
   try {
     const result = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
     expect(result.kind).toBe("ok");
     if (result.kind !== "ok") throw new Error("Expected editable route state");
-    expect(result.state.detail.noteAuthors).toEqual(authors);
+    expect(result.state.detail.head.noteAuthors).toEqual(authors);
     expect(authorsRead).toHaveBeenCalledWith({ noteId });
-    expect(result.state.detail.relations).toEqual({ outgoing: [linked], tags: ["cold-chain"] });
+    expect(result.state.detail.head.outgoing).toEqual([linked]);
+    expect(result.state.detail.tags).toEqual(["cold-chain"]);
     // Outgoing links follow the backlinks' access rule, including the admin bypass.
     expect(outgoing).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
     // Backlinks are bounded the same way: the first page and the total (#4417).
     expect(backlinks).toHaveBeenCalledWith({ noteId, userId: base.userId, bypassAccess: base.bypassAccess, limit: 100 });
-    expect(result.state.detail.backlinksTotal).toBe(0);
-    expect(result.state.detail.initialActivity).toEqual({ data: [], nextCursor: null });
+    expect(result.state.detail.head.backlinksTotal).toBe(0);
+    expect(result.state.detail.head.initialActivity).toEqual({ data: [], nextCursor: null });
     expect(activityRead).toHaveBeenCalledWith({ notebookId: base.notebookId, noteId, userId: base.userId, bypassAccess: false, limit: 10 });
     activityRead.mockRejectedValueOnce(new Error("Activity unavailable"));
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const failed = await loadEditableNoteRouteData({ ...base, href: "/app/notebooks/book01/notes/note01" });
-      expect(failed.kind === "ok" && failed.state.detail.initialActivity).toBeNull();
-      expect(logged).toHaveBeenCalledWith("[notebooks:route-state]", "Activity snapshot failed", {
+      expect(failed.kind === "ok" && failed.state.detail.head.initialActivity).toBeNull();
+      expect(logged).toHaveBeenCalledWith("[notebooks:note-head]", "A part under the title failed", {
         requestId: base.requestId,
+        part: "activity",
         error: "Activity unavailable",
       });
     } finally {
@@ -102,5 +114,7 @@ test("the authorized route snapshot carries authors, outgoing links, and tags in
     outgoing.mockRestore();
     authorsRead.mockRestore();
     activityRead.mockRestore();
+    versionsRead.mockRestore();
+    yesterdayRead.mockRestore();
   }
 });

@@ -5,7 +5,7 @@ section: Work
 order: 121
 description: Create a note, share a notebook, read in Book, and recover from common editing problems.
 tags: [notebooks, guide, markdown, collaboration]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Write and share notes
@@ -108,8 +108,7 @@ A view in the URL takes precedence.
 
 The bar at the bottom of the page switches between them. While you write,
 **Edit** is pressed. Press it again, or choose the book next to it, to read
-the page in Book. There, **Back to note** returns you to writing. The line
-under the title shows who changed the note last and when.
+the page in Book. There, **Back to note** returns you to writing.
 
 A locked page or a link to a comment can open the editor with the text
 protected. You can read the page and its comments there.
@@ -122,23 +121,59 @@ At the end of a page in Book, the forward link opens its first subpage or the
 next page in the reading order. The back link follows the same order in
 reverse, including the last subpage of the chapter before.
 
+A note opens with its whole first screen: lists, tables, callouts, images,
+queries and links look as they do in the editor. You can read, scroll, select
+text and follow links while the editor still loads. If you press a task or a
+button before the editor is ready, Notebooks does it as soon as you can write.
+If the note changed there in the meantime, a message asks you to press again.
+
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
 
 Use **⋯** in the bar to switch between **Formatted** and **Markdown** in the
 editor, add the note to your favorites, copy its link or text, print, export
-or delete it. On wide screens, **Full width** gives text more room in the
-editor and Book. The setting applies to all notebooks in this browser.
+or delete it.
 
-On wide screens, **Contents** in the margin takes you to a heading.
-In the editor, comments use the same space. The outline stays available
-in **Details**. Hover over a heading or use **Tab** to reveal its arrow.
-On a touchscreen the arrow stays visible. Collapsing a section affects only
-your view.
+Lines of text are at most 820 pixels wide, so they stay easy to read on a wide
+screen. Covers, tables and charts use the whole width of the note. While
+comments stand beside the text, tables and charts end where the text ends.
+
+Hover over a heading or use **Tab** to reveal its arrow. On a touchscreen the
+arrow stays visible. Collapsing a section affects only your view.
 
 On a phone, the bar shows **Edit**, the book, details and **⋯**, which also
 holds the note's symbol, cover and comments. Tap the text to get the writing
 tools above the keyboard, and **Done** to close them.
+
+### See what belongs to the note
+
+The line under the title shows who changed the note last and when, how many
+links and files it has, and how many of its tasks are done. A note without
+files shows no files, and the same holds for links and tasks. Choose a part to
+open its panel. **Esc** closes it.
+
+| Part | What the panel shows |
+| --- | --- |
+| Last change | The newest saved versions and **All versions** if you can edit the notebook. Below them the activity, who created the note and when, its number of words and the reading time. |
+| Links | The notes that link here, each with the words around the link, then the notes this one links to. |
+| Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
+| Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
+
+Links from and to notes you cannot open are not counted and not listed.
+
+A note with three or more headings shows its **Contents** below that line.
+Choose a heading to go there, or choose **Contents** to close the list. A dot
+marks a heading whose text changed since yesterday, a face shows who is writing
+there, and a number shows its finished tasks. If the text has a table of
+contents of its own, the note shows only that one.
+
+When you scroll past the contents, short lines at the right edge take their
+place, one for each heading. Point at them, tap them, or reach them with
+**Tab** to see the list. In a window that leaves the note 880 pixels or less,
+the first button of the bar opens the contents instead.
+
+Book and notes you can only read show the same line and contents. Tasks cannot
+be checked there.
 
 ### Write and format text
 
@@ -196,16 +231,16 @@ read which column and row to correct.
 
 ## Use the note side panel
 
-Choose **Details** in the bar to open the panel. Its header shows the last
-editor, the edit time and any locked or offline state. **Here now** shows who
-is present. Select a writer's avatar to jump to their cursor.
+Choose **Details** in the bar to open the panel. Its header shows any locked
+or offline state. **Here now** shows who is present. Select a writer's avatar
+to jump to their cursor.
 
 Open **⋯** in the panel for **Edit with AI**, **Copy content**, **Download
 as Markdown**, **Export as PDF**, **Version history**, **Show in graph**
 or **Duplicate**, depending on your permissions.
 
-The panel shows tasks, contents, links, attachments, and references when
-available. Hover over a timestamp or focus it to see the exact date.
+The panel also shows the note's tags, its named tables and lists under
+**References**, and its size.
 
 Select text and choose **Comment** to discuss a passage. Open the comment
 in the margin to read replies or resolve the thread. From Book, the comment

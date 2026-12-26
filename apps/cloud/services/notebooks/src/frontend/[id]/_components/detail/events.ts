@@ -11,14 +11,9 @@ export const DETAIL_PANEL_STATE_EVENT = "notebooks.detail-panel.stateChanged";
 export const TOGGLE_RICH_MODE_EVENT = "notebooks.editor.toggleRich";
 /** Settings → editor: the personal Tab key preference changed; the editor rereads it. */
 export const TAB_KEY_PREFERENCE_EVENT = "notebooks.editor.tabKeyPreference";
-/** Panel, settings or command → reading surfaces, panel and command: the personal full-width preference changed; listeners reread it. */
-export const FULL_WIDTH_PREFERENCE_EVENT = "notebooks.view.fullWidthPreference";
 /** Editor → panel: current rich/raw mode after every flip (and on mount). */
 export const RICH_MODE_CHANGED_EVENT = "notebooks.editor.richModeChanged";
-export const TOC_UPDATE_EVENT = "notebooks.toc.updated";
 export const TOC_SCROLL_EVENT = "notebooks.editor.scrollToHeading";
-/** Editor → panel: GFM task-list progress after every doc change. */
-export const TASKS_UPDATE_EVENT = "notebooks.tasks.updated";
 /** The note's detail panel (`AppWorkspace.Detail` id), for controls that open it. */
 export const NOTEBOOK_DETAIL_ID = "notebook-detail";
 /** Workspace socket → panel: participants of the opened note, including readers. */
@@ -68,9 +63,6 @@ export const EDITOR_INSERT_ATTACHMENT_EVENT = "notebooks.editor.insertAttachment
 /** Panel → editor: start a tag at the note's end and open the list of tags there. */
 export const EDITOR_ADD_TAG_EVENT = "notebooks.editor.addTag";
 
-/** Editor → panel: list of `attach://<shortId>` ids referenced in current
- *  doc, debounced like TOC/Tasks. Detail = `string[]`. */
-export const ATTACHMENTS_UPDATE_EVENT = "notebooks.attachments.updated";
 /** Editor → panel: the tags in the note's current text, lowercased. Detail = `string[]`. */
 export const TAGS_UPDATE_EVENT = "notebooks.tags.updated";
 /** Editor → panel: current `@name` block handles in the note. */
@@ -101,7 +93,7 @@ export type SyncStateRequestEventDetail = undefined;
 /** Panel → editor: retry a dropped connection; terminal sync-ended states stay stopped. */
 export const RECONNECT_EVENT = "notebooks.editor.reconnect";
 export type ReconnectEventDetail = undefined;
-/** Editor or reading view → panel: section containing the top of the reading area. */
+/** Editor → line and contents: section containing the top of the reading area. */
 export const ACTIVE_HEADING_EVENT = "notebooks.toc.activeHeading";
 export type ActiveHeadingEventDetail = { id: string | null };
 /** Editor → panel: remote users' cursor locations, keyed by user id. */

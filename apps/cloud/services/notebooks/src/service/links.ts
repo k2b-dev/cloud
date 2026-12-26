@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
+import { linkSentence } from "../lib/link-sentence";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 
 const log = logger("notebooks:links");
@@ -21,7 +22,14 @@ export type Backlink = {
   updatedAt: string;
   /** In a page of backlinks: how many of them come from this notebook, also those on other pages. */
   notebookTotal?: number;
+  /** The note's symbol (lib/note-appearance.ts), or none. */
+  icon?: string | null;
+  /** In a page of backlinks: the words around the first link, or null where the line says no more than the link. */
+  sentence?: string | null;
 };
+
+/** Characters read before and after the first link of a source, for its sentence. */
+const SENTENCE_REACH = 400;
 
 export type NoteRelation = {
   direction: "incoming" | "outgoing";
@@ -30,6 +38,7 @@ export type NoteRelation = {
   notebookId: string;
   notebookName: string;
   updatedAt: string;
+  icon: string | null;
 };
 
 // Graph view payload — nodes + edges scoped to a single notebook. The shape
@@ -157,6 +166,7 @@ type BacklinkRow = {
   notebook_short_id: string;
   notebook_name: string;
   updated_at: Date;
+  icon: string | null;
 };
 
 /**
@@ -169,7 +179,8 @@ type BacklinkRow = {
  * only the sources of this one note, which `idx_note_links_target` finds, read by their primary keys. The order
  * follows `updated_at`, so a source edited while someone pages through the list moves to the top of its group: a
  * later page can then repeat a backlink (callers drop it by id) or skip one until the list is read again. For this
- * list that is acceptable; it needs no snapshot.
+ * list that is acceptable; it needs no snapshot. The words around the link come from the page's rows alone, after the
+ * access filter, so no words of a note its reader cannot open ever leave the database.
  *
  * `bypassAccess: true` skips the access filter — used for global admins so the backlinks panel reflects the full link
  * graph for them.
@@ -204,12 +215,14 @@ export const listBacklinks = async (params: {
             AND (${boundNotebookId}::text IS NULL OR src.notebook_id::text = ${boundNotebookId})
         )`;
   const sources = sql`
-    SELECT DISTINCT src.id, src.short_id, src.title, src.notebook_id, src.updated_at
+    SELECT DISTINCT src.id, src.short_id, src.title, src.icon, src.notebook_id, src.updated_at
     FROM notebooks.note_links nl
     JOIN notebooks.notes src ON src.id = nl.source_note_id
     WHERE nl.target_note_id = ${noteId}::uuid ${titleMatch} ${readable}
   `;
-  const rows = await sql<(BacklinkRow & { total: number; notebook_total: number })[]>`
+  const rows = await sql<
+    (BacklinkRow & { total: number; notebook_total: number; target_short_id: string | null; excerpt: string | null })[]
+  >`
     SELECT
       linked.id AS note_id,
       linked.short_id AS note_short_id,
@@ -218,13 +231,21 @@ export const listBacklinks = async (params: {
       linked.notebook_short_id,
       linked.notebook_name,
       linked.updated_at,
+      linked.icon,
       linked.total,
-      linked.notebook_total
+      linked.notebook_total,
+      linked.target_short_id,
+      substring(
+        source.content_md
+        FROM GREATEST(1, strpos(source.content_md, 'note://' || linked.target_short_id) - ${SENTENCE_REACH}::int)
+        FOR ${2 * SENTENCE_REACH}::int
+      ) AS excerpt
     FROM (
       SELECT
         sources.*,
         nb.short_id AS notebook_short_id,
         nb.name AS notebook_name,
+        target.short_id AS target_short_id,
         sources.notebook_id IS NOT DISTINCT FROM target.notebook_id AS own,
         COUNT(*) OVER ()::int AS total,
         COUNT(*) OVER (PARTITION BY sources.notebook_id)::int AS notebook_total
@@ -234,6 +255,7 @@ export const listBacklinks = async (params: {
       ORDER BY own DESC, nb.name, sources.notebook_id, sources.updated_at DESC, sources.id
       LIMIT ${params.limit} OFFSET ${offset}
     ) linked
+    JOIN notebooks.notes source ON source.id = linked.id
     ORDER BY linked.own DESC, linked.notebook_name, linked.notebook_id, linked.updated_at DESC, linked.id
   `;
   const total =
@@ -248,6 +270,8 @@ export const listBacklinks = async (params: {
       notebookId: r.notebook_short_id,
       notebookName: r.notebook_name,
       updatedAt: r.updated_at.toISOString(),
+      icon: r.icon,
+      sentence: r.target_short_id ? linkSentence(r.excerpt, r.target_short_id) : null,
       notebookTotal: r.notebook_total,
     })),
   };
@@ -277,6 +301,7 @@ export const listOutgoingLinks = async (params: {
       notebookId: relation.notebookId,
       notebookName: relation.notebookName,
       updatedAt: relation.updatedAt,
+      icon: relation.icon,
     }));
   }
   const rows = await sql<BacklinkRow[]>`
@@ -284,6 +309,7 @@ export const listOutgoingLinks = async (params: {
       target.id AS note_id,
       target.short_id AS note_short_id,
       target.title,
+      target.icon,
       target.notebook_id,
       nb.short_id AS notebook_short_id,
       nb.name AS notebook_name,
@@ -301,6 +327,7 @@ export const listOutgoingLinks = async (params: {
     notebookId: row.notebook_short_id,
     notebookName: row.notebook_name,
     updatedAt: row.updated_at.toISOString(),
+    icon: row.icon,
   }));
 };
 
@@ -332,6 +359,7 @@ export const listNoteRelations = async (params: {
       notebook_short_id: string;
       notebook_name: string;
       updated_at: Date;
+      icon: string | null;
     }[]
   >`
     WITH related AS (
@@ -340,6 +368,7 @@ export const listNoteRelations = async (params: {
         src.id AS note_id,
         src.short_id AS note_short_id,
         src.title,
+        src.icon,
         src.notebook_id,
         src.updated_at
       FROM notebooks.note_links nl
@@ -354,6 +383,7 @@ export const listNoteRelations = async (params: {
         target.id AS note_id,
         target.short_id AS note_short_id,
         target.title,
+        target.icon,
         target.notebook_id,
         target.updated_at
       FROM notebooks.note_links nl
@@ -366,6 +396,7 @@ export const listNoteRelations = async (params: {
       related.note_id,
       related.note_short_id,
       related.title,
+      related.icon,
       related.notebook_id,
       nb.short_id AS notebook_short_id,
       nb.name AS notebook_name,
@@ -391,6 +422,7 @@ export const listNoteRelations = async (params: {
     notebookId: row.notebook_short_id,
     notebookName: row.notebook_name,
     updatedAt: row.updated_at.toISOString(),
+    icon: row.icon,
   }));
 };
 

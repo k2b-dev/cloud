@@ -1,0 +1,175 @@
+import { useLocale } from "@k2b/ui";
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { notebookWorkspaceMessages } from "../../messages";
+import type { NoteHeadStore } from "./head-store";
+import { CONTENTS_FROM } from "./note-head";
+
+type Props = {
+  head: NoteHeadStore;
+  surface: () => HTMLElement | undefined;
+  /** The part of the page the note scrolls in; another element takes its place when the editor takes over. */
+  scroller: () => HTMLElement | undefined;
+  /** The heading the reader is at. */
+  current: string | null;
+  onOpen: (id: string) => void;
+};
+
+/**
+ * The contents once they are out of view: a short line for each heading at the note's right edge. The pointer or the
+ * keyboard turns them into the list, in which a line and its entry mark each other; a finger opens it with a tap.
+ */
+export function HeadStrokes(props: Props) {
+  const locale = useLocale();
+  const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
+  const [away, setAway] = createSignal(false);
+  const [open, setOpen] = createSignal(false);
+  const [marked, setMarked] = createSignal<string | null>(null);
+  const headings = props.head.headings;
+  let box: HTMLElement | undefined;
+  let button: HTMLButtonElement | undefined;
+  let list: HTMLUListElement | undefined;
+
+  let frame: number | undefined;
+  const look = () => {
+    frame = undefined;
+    const contents = props.surface()?.querySelector<HTMLElement>(".nb-contents");
+    const top = props.scroller()?.getBoundingClientRect().top;
+    // Contents the editor does not draw, because they are far above, are out of view too.
+    setAway(top !== undefined && (!contents?.getClientRects().length || contents.getBoundingClientRect().bottom < top + 20));
+  };
+  const soon = () => {
+    frame ??= requestAnimationFrame(look);
+  };
+  onMount(() => {
+    const surface = props.surface();
+    if (!surface) return;
+    // A scroll does not bubble; taken on its way down it is heard from every scroller the note gets.
+    surface.addEventListener("scroll", soon, { capture: true, passive: true });
+    const sizes = new ResizeObserver(soon);
+    sizes.observe(surface);
+    onCleanup(() => {
+      surface.removeEventListener("scroll", soon, true);
+      sizes.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    });
+  });
+  createEffect(() => {
+    headings();
+    soon();
+  });
+
+  const close = (focus = false) => {
+    if (focus && list?.contains(document.activeElement)) button?.focus();
+    setOpen(false);
+    setMarked(null);
+  };
+  const mark = (id: string) => {
+    setMarked(id);
+    list?.querySelector(`[data-nb-stroke-to="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" });
+  };
+  const nearest = (y: number) => {
+    let found: { id: string; distance: number } | undefined;
+    for (const stroke of button?.querySelectorAll<HTMLElement>("[data-stroke]") ?? []) {
+      const place = stroke.getBoundingClientRect();
+      const distance = Math.abs(place.top + place.height / 2 - y);
+      if (!found || distance < found.distance) found = { id: stroke.dataset.stroke!, distance };
+    }
+    return found?.id;
+  };
+  const pick = (id: string) => {
+    close();
+    props.onOpen(id);
+  };
+  const step = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && open()) {
+      event.preventDefault();
+      event.stopPropagation();
+      close(true);
+      return;
+    }
+    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+    event.preventDefault();
+    setOpen(true);
+    const entries = [...(list?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const at = entries.indexOf(document.activeElement as HTMLButtonElement);
+    const start = Math.max(
+      0,
+      headings().findIndex((heading) => heading.id === props.current),
+    );
+    entries[at < 0 ? start : Math.min(entries.length - 1, Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)))]?.focus();
+  };
+
+  return (
+    <Show when={away() && headings().length >= CONTENTS_FROM}>
+      <nav
+        ref={box}
+        class="nb-strokes"
+        aria-label={t().contents}
+        data-open={open() ? "" : undefined}
+        onPointerEnter={(event) => event.pointerType !== "touch" && setOpen(true)}
+        onPointerLeave={(event) => {
+          if (event.pointerType !== "touch" && !box?.contains(document.activeElement)) close();
+        }}
+        onFocusOut={(event) => {
+          if (!(event.relatedTarget instanceof Node && box?.contains(event.relatedTarget))) close();
+        }}
+        onKeyDown={step}
+      >
+        <button
+          ref={button}
+          type="button"
+          class="nb-strokes-lines"
+          aria-expanded={open()}
+          aria-label={t().contents}
+          onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOpen(true)}
+          onPointerMove={(event) => {
+            const id = event.pointerType !== "touch" && nearest(event.clientY);
+            if (id) mark(id);
+          }}
+          onClick={(event) => {
+            const touch = event instanceof PointerEvent && event.pointerType === "touch";
+            const id = nearest(event.clientY);
+            // The keyboard's press has no place; a finger is too wide for one line.
+            if (touch || event.detail === 0 || !id) setOpen(!open());
+            else pick(id);
+          }}
+        >
+          <For each={headings()}>
+            {(heading) => (
+              <span
+                data-stroke={heading.id}
+                data-current={props.current === heading.id ? "" : undefined}
+                data-marked={marked() === heading.id ? "" : undefined}
+              />
+            )}
+          </For>
+        </button>
+        <Show when={open()}>
+          <ul ref={list}>
+            <For each={headings()}>
+              {(heading) => (
+                <li data-depth={heading.depth}>
+                  <button
+                    type="button"
+                    data-nb-stroke-to={heading.id}
+                    aria-current={props.current === heading.id ? "location" : undefined}
+                    data-marked={marked() === heading.id ? "" : undefined}
+                    onPointerEnter={() => setMarked(heading.id)}
+                    onFocus={() => setMarked(heading.id)}
+                    onClick={() => pick(heading.id)}
+                  >
+                    <span class="nb-nm">{heading.text || t().untitled}</span>
+                    <Show when={heading.changed}>
+                      <span class="nb-dot" title={t().changedSinceYesterday} />
+                      <span class="nb-sr">{` · ${t().changedSinceYesterday}`}</span>
+                    </Show>
+                  </button>
+                </li>
+              )}
+            </For>
+          </ul>
+        </Show>
+      </nav>
+    </Show>
+  );
+}

@@ -1,5 +1,6 @@
 import { type ChangeSet, type EditorState, type Extension, RangeSetBuilder, StateEffect, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { escapeHtml, HtmlWidget } from "@k2b/editor/markdown";
 import { markColor } from "../color";
 
 /**
@@ -53,7 +54,7 @@ const mapMark = (mark: AnnotationMark, changes: ChangeSet): AnnotationMark => {
   return { ...mark, from: at, to: at, orphan: true };
 };
 
-class OrphanDot extends WidgetType {
+class OrphanDot extends HtmlWidget {
   constructor(
     readonly id: string,
     readonly color: string,
@@ -67,15 +68,8 @@ class OrphanDot extends WidgetType {
     return other.id === this.id && other.color === this.color && other.label === this.label && other.strong === this.strong;
   }
 
-  override toDOM() {
-    const dot = document.createElement("span");
-    dot.className = "cm-annotation-orphan";
-    dot.dataset.annotation = this.id;
-    if (this.strong) dot.dataset.strong = "";
-    dot.style.setProperty("--annotation-color", markColor(this.color));
-    dot.setAttribute("role", "button");
-    dot.setAttribute("aria-label", this.label);
-    return dot;
+  override html() {
+    return `<span class="cm-annotation-orphan" data-annotation="${escapeHtml(this.id)}"${this.strong ? ' data-strong=""' : ""} style="--annotation-color: ${escapeHtml(markColor(this.color))}" role="button" aria-label="${escapeHtml(this.label)}"></span>`;
   }
 
   override ignoreEvent() {
@@ -83,7 +77,7 @@ class OrphanDot extends WidgetType {
   }
 }
 
-class SuggestionPreview extends WidgetType {
+class SuggestionPreview extends HtmlWidget {
   constructor(readonly insert: string) {
     super();
   }
@@ -92,11 +86,8 @@ class SuggestionPreview extends WidgetType {
     return other.insert === this.insert;
   }
 
-  override toDOM() {
-    const inserted = document.createElement("ins");
-    inserted.className = "cm-annotation-insert";
-    inserted.textContent = this.insert;
-    return inserted;
+  override html() {
+    return `<ins class="cm-annotation-insert">${escapeHtml(this.insert)}</ins>`;
   }
 }
 
@@ -160,6 +151,15 @@ const decorationsFor = ({ marks, focus, preview, draft, flash }: AnnotationState
 
 const clampMarks = (marks: readonly AnnotationMark[], length: number) =>
   marks.map((mark) => ({ ...mark, from: Math.min(mark.from, length), to: Math.min(Math.max(mark.to, mark.from), length) }));
+
+/** The comments of a page without a view, as the editor starts with them. */
+export const staticAnnotations = (marks: readonly AnnotationMark[]): Extension =>
+  EditorView.decorations.compute(["doc"], (state) =>
+    decorationsFor(
+      { marks: clampMarks(marks, state.doc.length), focus: { hover: null, active: null }, preview: null, draft: null, flash: null },
+      state.doc.length,
+    ),
+  );
 
 /**
  * The field is created when the editor adds the extension, which can be after the comments arrived: it starts from

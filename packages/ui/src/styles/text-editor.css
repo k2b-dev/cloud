@@ -109,10 +109,13 @@
 /* Table affordances occupy reserved gutters outside the grid: grips left of the
    rows and above the columns. Revealing them never changes size or covers text.
    The grid reaches into the host's margin (`--k2b-ste-bleed`, measured) so cell
-   text lines up with the paragraphs. */
-.k2b-ui .k2b-ste-table { --k2b-ste-gutter: 28px; --k2b-ste-gutter-top: 22px; display: grid; grid-template-columns: max-content 32px; container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: var(--k2b-ste-gutter-top) 0 0 var(--k2b-ste-gutter); margin-left: calc(-1 * var(--k2b-ste-bleed, 0px)); max-width: calc(100% + var(--k2b-ste-bleed, 0px)); isolation: isolate; }
+   text lines up with the paragraphs. A page with free space right of its text
+   lets the grid go on there (`--k2b-ste-room`, a length): columns keep their own
+   width, and a table stands at least as wide as the text. */
+@property --k2b-ste-room { syntax: "<length>"; inherits: true; initial-value: 0px; }
+.k2b-ui .k2b-ste-table { --k2b-ste-gutter: 28px; --k2b-ste-gutter-top: 22px; display: grid; grid-template-columns: max-content 32px; container-type: inline-size; overflow-x: auto; overscroll-behavior-x: contain; padding: var(--k2b-ste-gutter-top) 0 0 var(--k2b-ste-gutter); margin-left: calc(-1 * var(--k2b-ste-bleed, 0px)); margin-right: calc(-1 * var(--k2b-ste-room)); max-width: calc(100% + var(--k2b-ste-bleed, 0px) + var(--k2b-ste-room)); isolation: isolate; }
 .k2b-ui .k2b-ste-table > table { grid-column: 1; grid-row: 1; }
-.k2b-ui .k2b-ste-table table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: calc(100cqw - 32px); }
+.k2b-ui .k2b-ste-table table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: calc(100cqw - 32px - var(--k2b-ste-room)); }
 /* Every cell of a row is as tall as the row: focus, hover and marks fill it. */
 .k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td { position: relative; height: 1px; min-width: 4.5rem; max-width: 18rem; }
 .k2b-ui .k2b-ste-cell { box-sizing: border-box; height: 100%; min-width: 4.5rem; width: max-content; max-width: 18rem; min-height: 37px; overflow-wrap: anywhere; }
@@ -144,7 +147,7 @@
 .k2b-ui .k2b-ste-table-source button:not(.k2b-button) { border: 0; border-radius: var(--k2b-radius-control); background: var(--k2b-surface); color: var(--k2b-text-secondary); padding: 6px 12px; font: inherit; cursor: pointer; }
 .k2b-ui .k2b-ste-table-add button:hover, .k2b-ui .k2b-ste-table-source button:not(.k2b-button):hover { background: var(--k2b-hover); }
 .k2b-ui .k2b-ste-table[data-readonly="1"] { grid-template-columns: max-content; }
-.k2b-ui .k2b-ste-table[data-readonly="1"] table { min-width: 100cqw; }
+.k2b-ui .k2b-ste-table[data-readonly="1"] table { min-width: calc(100cqw - var(--k2b-ste-room)); }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-grip, .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-table-add { display: none; }
 /* Desktop copy menus use the context/key anchor; only phones show a copy control. */
 .k2b-ui .k2b-ste-copy-menu { display: inline-flex; visibility: hidden; gap: 6px; width: 0; height: 0; min-height: 0; padding: 0; border: 0; box-shadow: none; }
@@ -166,7 +169,7 @@
 @keyframes k2b-ste-source-changed { from { background-color: var(--k2b-selected); } }
 @media (prefers-reduced-motion: reduce) { .k2b-ui .k2b-ste-table tr[data-source-changed] > :is(th, td) { animation: none; } }
 @media (max-width: 63.999rem) {
- .k2b-ui .k2b-ste-table table { min-width: 100cqw; }
+ .k2b-ui .k2b-ste-table table { min-width: calc(100cqw - var(--k2b-ste-room)); }
  .k2b-ui .k2b-ste-table th, .k2b-ui .k2b-ste-table td, .k2b-ui .k2b-ste-cell { max-width: 14rem; }
  .k2b-ui .k2b-ste-table tr > :first-child .k2b-ste-cell { max-width: 8.5rem; }
  /* No hover on a phone: the focused cell's row and column show their grips, with 30 x 44 px targets in the gutters. */

@@ -1,16 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   parseDetailPanelOpen,
-  parseFullWidth,
   parseLastNotebookId,
   parseNavigationHidden,
   parseSettings,
-  readFullWidth,
   readNavigationHidden,
   readSettings,
   readTabMovesFocus,
   setDetailPanelOpen,
-  setFullWidth,
   setLastNotebookId,
   setTabMovesFocus,
   writeNavigationHidden,
@@ -56,7 +53,6 @@ describe("NotebookSettingsStore", () => {
         detailPanelOpen: false,
         navigationHidden: false,
         tabMovesFocus: false,
-        fullWidth: false,
         notebooks: {},
       }),
     )}`;
@@ -66,78 +62,40 @@ describe("NotebookSettingsStore", () => {
       expect(readNavigationHidden()).toBe(false);
       expect(parseNavigationHidden(cookieHeader())).toBe(false);
       expect(readTabMovesFocus()).toBe(false);
-      expect(readFullWidth()).toBe(false);
-      expect(parseFullWidth(cookieHeader())).toBe(false);
       expect(readSettings("first")).toEqual({ lastNoteId: null, richMode: "rich", treeSort: "title" });
       expect(parseSettings(cookieHeader(), "first")).toEqual(readSettings("first"));
     };
     expectDefaults();
-    setFullWidth(false);
+    setTabMovesFocus(false);
     expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({});
     expectDefaults();
 
     setDetailPanelOpen(true);
     writeNavigationHidden(true);
     setTabMovesFocus(true);
-    setFullWidth(true);
     writeSettings("first", { richMode: "source" });
     setDetailPanelOpen(false);
     writeNavigationHidden(false);
     setTabMovesFocus(false);
-    setFullWidth(false);
     writeSettings("first", { richMode: "rich" });
     expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({});
     expectDefaults();
   });
 
-  test("full width defaults off without a cookie or with an older cookie", () => {
-    expect(readFullWidth()).toBe(false);
-    expect(parseFullWidth(undefined)).toBe(false);
-    cookie = `${COOKIE_NAME}=${encodeURIComponent(JSON.stringify({ navigationHidden: true }))}`;
-    expect(readFullWidth()).toBe(false);
-    expect(parseFullWidth(cookieHeader())).toBe(false);
-  });
-
-  test("reads full width on the server and in the browser", () => {
-    cookie = `${COOKIE_NAME}=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}`;
-    expect(parseFullWidth(cookieHeader())).toBe(true);
-    expect(readFullWidth()).toBe(true);
-  });
-
-  for (const value of ["true", 1, null, {}]) {
-    test(`full width ignores ${JSON.stringify(value)}`, () => {
-      cookie = `${COOKIE_NAME}=${encodeURIComponent(JSON.stringify({ fullWidth: value }))}`;
-      expect(parseFullWidth(cookieHeader())).toBe(false);
-      expect(readFullWidth()).toBe(false);
-    });
-  }
-
-  test("full width ignores a malformed cookie", () => {
-    cookie = `${COOKIE_NAME}=%7Bbroken`;
-    expect(parseFullWidth(cookieHeader())).toBe(false);
-    expect(readFullWidth()).toBe(false);
-  });
-
-  test("full width and other preference writers preserve one another", () => {
+  test("preference writers preserve one another", () => {
     writeNavigationHidden(true);
     setTabMovesFocus(true);
     writeSettings("first", { lastNoteId: "note01", richMode: "source" });
-    setFullWidth(true);
     expect(readNavigationHidden()).toBe(true);
     expect(readTabMovesFocus()).toBe(true);
     expect(readSettings("first")).toEqual({ lastNoteId: "note01", richMode: "source", treeSort: "title" });
-    expect(parseFullWidth(cookieHeader())).toBe(true);
 
     setTabMovesFocus(false);
     writeSettings("second", { treeSort: "created" });
     writeNavigationHidden(false);
     setDetailPanelOpen(true);
     setLastNotebookId("second");
-    expect(readFullWidth()).toBe(true);
-    expect(parseFullWidth(cookieHeader())).toBe(true);
 
-    setFullWidth(false);
-    expect(readFullWidth()).toBe(false);
     expect(readSettings("first").richMode).toBe("source");
     expect(readSettings("second").treeSort).toBe("created");
   });
@@ -185,8 +143,8 @@ describe("NotebookSettingsStore", () => {
 
   test("drops the pinned notebooks of the former overview on the next write", () => {
     cookie = `${COOKIE_NAME}=${encodeURIComponent(JSON.stringify({ lastNotebookId: "Book01", pinnedNotebookIds: ["Book02"] }))}`;
-    setFullWidth(true);
-    expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({ lastNotebookId: "Book01", fullWidth: true });
+    setTabMovesFocus(true);
+    expect(JSON.parse(decodeURIComponent(cookie.slice(COOKIE_NAME.length + 1)))).toEqual({ lastNotebookId: "Book01", tabMovesFocus: true });
   });
 
   test("keeps the hidden navigation for every notebook and for server rendering", () => {
@@ -244,21 +202,17 @@ describe("NotebookSettingsStore", () => {
       detailPanelOpen: true,
       navigationHidden: true,
       tabMovesFocus: true,
-      fullWidth: true,
       notebooks: { Book01: { lastNoteId: "note01", richMode: "source", treeSort: "created" } },
     });
   });
 
-  test("bounds notebook-specific preferences without losing full width", () => {
-    setFullWidth(true);
+  test("bounds notebook-specific preferences", () => {
     for (let index = 0; index < 30; index++) {
       writeSettings(`notebook-${index}`, { lastNoteId: `note-${index}` });
     }
 
     expect(parseSettings(cookieHeader(), "notebook-0").lastNoteId).toBeNull();
     expect(parseSettings(cookieHeader(), "notebook-29").lastNoteId).toBe("note-29");
-    expect(parseFullWidth(cookieHeader())).toBe(true);
     writeSettings("notebook-29", { lastNoteId: null });
-    expect(readFullWidth()).toBe(true);
   });
 });

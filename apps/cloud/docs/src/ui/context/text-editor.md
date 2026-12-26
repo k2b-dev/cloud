@@ -226,7 +226,10 @@ through `extensions` and calls its `undo` and `redo` commands. `setMode` also
 re-reads `presentation`.
 Applications with an existing CodeMirror surface can compose `tableGrid()`
 and `tableHost.of(host)` with their other extensions. These exports use the
-same cell editing implementation as the component.
+same cell editing implementation as the component. `tableGridHtml()` returns
+the same grid as an HTML string for a server. While a document opens, set
+`settling` on the host: the grid keeps the room of its controls although the
+text cannot be edited yet.
 
 The optional `@k2b/ui/text-editor/model` entry point contains pure table
 parsing and minimal text operations for a server action. It does not import

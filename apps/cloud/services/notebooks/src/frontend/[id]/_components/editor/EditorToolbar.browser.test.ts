@@ -1343,7 +1343,7 @@ test("the phone's ⋯ offers the view options and the note's symbol and cover, a
     await page.locator('.nb-pill button[aria-label="Weitere Aktionen"]').tap();
     const menu = page.getByRole("menu");
     await menu.waitFor();
-    for (const name of [/^Formatiert/, /^Markdown/, /^Volle Breite/, /^Versionsverlauf/])
+    for (const name of [/^Formatiert/, /^Markdown/, /^Versionsverlauf/])
       await menu
         .getByRole("menuitemradio", { name })
         .or(menu.getByRole("menuitemcheckbox", { name }))

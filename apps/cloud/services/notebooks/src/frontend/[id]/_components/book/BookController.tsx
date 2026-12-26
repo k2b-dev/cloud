@@ -19,12 +19,8 @@ import { formatQueryPages, parseQueryPages, QUERY_PAGES_PARAM } from "../../../.
 import { attachmentFromContentUrl } from "../../../lib/editor/attachment-url";
 import { followNoteLinks } from "../../../lib/editor/link-preview";
 import { stayOnNotebookPage } from "../../../lib/soft-navigation";
-import { notebookWorkspaceMessages } from "../../messages";
-import { MarginContents } from "../detail/MarginContents";
-import type { TocItem } from "../detail/toc";
-import { followFullWidth } from "../full-width";
+import { headState, noteHeadHtml, withNoteHead } from "../head/note-head";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { titleMetaHtml, withTitleMeta } from "../title-meta";
 import { followBookReadingPosition, restoreBookPosition } from "./book-reading-position";
 import {
   answerBookState,
@@ -51,7 +47,6 @@ const SCROLL_KEY = "notebooksBookScroll";
 export default function BookController(props: Props) {
   const locale = useLocale();
   const t = () => bookMessages.resolve([locale()]).t;
-  const workspaceText = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const initialHref = withPresentationMode(props.initial.href, "book");
   const [source, setSource] = createSignal(initialHref);
   // The initial article already stands in the document. Only a response to a later request has a snapshot to apply.
@@ -66,16 +61,6 @@ export default function BookController(props: Props) {
   let article: HTMLElement | null = null;
   let scrollContainer: HTMLElement | null = null;
   let mounted = false;
-  const [sections, setSections] = createSignal<TocItem[]>([]);
-  // Use only the server-rendered heading IDs. Diagrams and embedded query results have their own structure.
-  const readSections = () =>
-    setSections(
-      Array.from(article?.querySelectorAll(":scope > :is(h2,h3,h4,h5,h6)[id]") ?? [], (heading) => ({
-        id: heading.id,
-        text: heading.textContent ?? "",
-        level: Number(heading.tagName[1]),
-      })),
-    );
   /** What the islands were last told, for one that mounts after it. */
   let shown: BookMetadata | undefined;
 
@@ -162,12 +147,10 @@ export default function BookController(props: Props) {
         );
     // This string is produced only by the permission-aware server renderer; the line under the title escapes its words.
     if (html !== null)
-      article.innerHTML = withTitleMeta(
+      article.innerHTML = withNoteHead(
         html,
-        titleMetaHtml(
-          { by: metadata.authors?.lastEditedBy ?? null, at: metadata.updatedAt ?? null },
-          { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() },
-        ),
+        metadata.head &&
+          noteHeadHtml(headState(metadata.head), { now: new Date().toISOString(), timeZone: props.timeZone, locale: locale() }),
       );
     else article.textContent = metadata.hasNotes ? t().selectNote : t().empty;
     for (const block of article.querySelectorAll<HTMLElement>(".notebook-book-query[data-query-line]")) {
@@ -191,7 +174,6 @@ export default function BookController(props: Props) {
     shown = metadata;
     setShownNote(metadata.selectedNoteId);
     window.dispatchEvent(new CustomEvent<BookMetadata>(BOOK_SNAPSHOT_EVENT, { detail: metadata }));
-    readSections();
     window.dispatchEvent(new CustomEvent(BOOK_CONTENT_EVENT));
     if (!navigating) scrollContainer?.scrollTo(scrollLeft, scrollTop);
     if (navigating) {
@@ -236,11 +218,8 @@ export default function BookController(props: Props) {
   onMount(() => {
     mounted = true;
     article = document.getElementById("notebook-book-content");
-    readSections();
     if (article) onCleanup(followNoteLinks(article, props.notebookId, locale()).destroy);
     scrollContainer = article?.closest<HTMLElement>(".notebook-book-main") ?? null;
-    // Full width changes the article's width, which the reading position follows below; no second restore here.
-    if (scrollContainer) followFullWidth(scrollContainer, () => null, workspaceText);
     const previousScrollRestoration = history.scrollRestoration;
     history.scrollRestoration = "manual";
     // A reader may already have followed a server-rendered link. Only reflect the mode of this entry.
@@ -451,7 +430,6 @@ export default function BookController(props: Props) {
 
   return (
     <>
-      <MarginContents items={sections()} />
       <div aria-live="polite">
         <Show when={workspace.error()}>
           <NoticeCard tone="warning">

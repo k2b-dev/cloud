@@ -336,10 +336,8 @@ export const createEditorComments = (options: {
     host: Accessor<HTMLElement | undefined>,
     surface: Accessor<HTMLElement | undefined>,
     onExtent: (bottom: number) => void,
-    contents: () => JSX.Element,
   ) => (
     <CommentMargin
-      contents={contents}
       listButton={options.readOnly}
       ui={ui}
       view={options.view}
