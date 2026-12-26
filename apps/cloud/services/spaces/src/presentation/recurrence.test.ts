@@ -1,6 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import type { Recurrence } from "@/contracts";
-import { emptyRecurrenceState, type RecurrenceFormState, recurrenceMessages, repeatSentence, summarizeRecurrence } from "./recurrence";
+import {
+  emptyRecurrenceState,
+  type RecurrenceFormState,
+  recurrenceFromFormState,
+  recurrenceMessages,
+  recurrenceToFormState,
+  repeatSentence,
+  summarizeRecurrence,
+} from "./recurrence";
 
 const recurrence = (rrule: string): Recurrence => ({
   rrule,
@@ -72,5 +80,18 @@ describe("the sentence under the repeat fields", () => {
     expect(repeatSentence(rule({}), "", "de")).toBe("");
     expect(say({ endMode: "on" })).toBe("Jeden Donnerstag");
     expect(say({ endMode: "after" })).toBe("Jeden Donnerstag");
+  });
+});
+
+describe("an all-day series that ends on a plain day", () => {
+  test("shows the day of its last event, and saving the form keeps that event", () => {
+    // 7 June in Berlin starts on 6 June in UTC, and so does the plain day that ends the series.
+    const dateConfig = { timeZone: "Europe/Berlin" };
+    const stored = { rrule: "FREQ=DAILY;UNTIL=20270608", dtstart: "2027-06-06T22:00:00.000Z", exdate: [] };
+
+    const form = recurrenceToFormState(stored, dateConfig);
+
+    expect(form.until).toBe("2027-06-09");
+    expect(recurrenceFromFormState(form, stored.dtstart, dateConfig)?.rrule).toBe("FREQ=DAILY;UNTIL=20270609T215959Z");
   });
 });

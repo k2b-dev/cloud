@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  endRecurrenceBefore,
   expandRecurringEvents,
   parseRecurrenceRule,
   resolveRecurringOccurrence,
@@ -301,5 +302,36 @@ describe("recurrence series changes", () => {
         nextStart: "2026-05-04T10:00:00.000Z",
       })?.isFirstOccurrence,
     ).toBe(true);
+  });
+});
+
+describe("the end of a series before one of its events", () => {
+  const daily = (start: string) => ({
+    ...baseEvent,
+    start,
+    end: new Date(Date.parse(start) + 86_400_000).toISOString(),
+    allDay: true,
+    recurrence: { rrule: "FREQ=DAILY;COUNT=9", exdate: [] },
+  });
+
+  test("is a plain day for an all-day series, the day of its last event", () => {
+    // Midnights in Berlin in winter, and in New York in summer.
+    expect(endRecurrenceBefore(daily("2027-01-04T23:00:00.000Z"), "2027-01-07T23:00:00.000Z", { timeZone: "Europe/Berlin" }).rrule).toBe(
+      "FREQ=DAILY;UNTIL=20270106",
+    );
+    expect(endRecurrenceBefore(daily("2027-06-07T04:00:00.000Z"), "2027-06-10T04:00:00.000Z", { timeZone: "America/New_York" }).rrule).toBe(
+      "FREQ=DAILY;UNTIL=20270609",
+    );
+  });
+
+  test("stays an instant where no plain day can part the two events", () => {
+    // In London the midnights of 28 and 29 March fall on the same day in UTC.
+    expect(endRecurrenceBefore(daily("2027-03-27T00:00:00.000Z"), "2027-03-28T23:00:00.000Z", { timeZone: "Europe/London" }).rrule).toBe(
+      "FREQ=DAILY;UNTIL=20270328T225959Z",
+    );
+  });
+
+  test("an end that is a plain day moves by whole days with its series", () => {
+    expect(shiftRecurrenceRule("FREQ=DAILY;UNTIL=20270106", 2 * 86_400_000 + 3_600_000)).toBe("FREQ=DAILY;UNTIL=20270108");
   });
 });

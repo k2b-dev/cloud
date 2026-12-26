@@ -512,6 +512,8 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
     "An event needs a date": "Ein Termin braucht ein Datum.",
     "Recurring occurrence not found": "Diesen Termin gibt es in der Serie nicht.",
     "Item is not a recurring series": "Der Eintrag ist keine Serie.",
+    "A changed event keeps its date in the series. To move it, change its start and end.":
+      "Ein geänderter Termin behält sein Datum in der Serie. Verschiebe ihn über Beginn und Ende.",
     "A series can leave out at most 1000 events. Delete this and the following events, or the whole series.":
       "Eine Serie kann höchstens 1000 Termine auslassen. Lösche diesen und die folgenden Termine oder die ganze Serie.",
     "Pass either a date or no date, not both": "Gib entweder ein Datum oder kein Datum an, nicht beides.",

@@ -1108,17 +1108,18 @@ function spacesCommands(locale?: string) {
             throw new Error(t({ en: "--occurrence needs a date and time.", de: "--occurrence braucht Datum und Uhrzeit." }));
           const item = await resolveItem(ctx, args.item);
           // What goes away, for the question and the answer alike.
+          // A changed event has a title of its own, which is not the name of its series.
           const what = occurrence
             ? following
-              ? t({ en: "this and all following events of the series", de: "diesen und alle folgenden Termine der Serie" })
-              : t({ en: "only this event of the series", de: "nur diesen Termin der Serie" })
+              ? t({ en: "all events of the series from this one on:", de: "alle Termine der Serie ab diesem:" })
+              : t({ en: "one event of the series", de: "einen Termin der Serie" })
             : item.recurrence
               ? t({
                   en: "the series with all its events, also changed ones,",
                   de: "die Serie mit allen Terminen, auch geänderten,",
                 })
               : item.recurringEventId
-                ? t({ en: "only this event of the series", de: "nur diesen Termin der Serie" })
+                ? t({ en: "only one event of a series:", de: "nur einen Termin einer Serie:" })
                 : null;
           if (!yes)
             throw new Error(

@@ -6,26 +6,26 @@ const catalog = i18n.define({
   messages: {
     en: {
       deletedSeries: ({ title }: { title: string }) => `Deleted the series “${title}” with all its events.`,
-      deletedOccurrence: ({ title }: { title: string }) => `Deleted one event of the series “${title}”. The other events stay.`,
-      deletedFollowing: ({ title }: { title: string }) => `Deleted this and the following events of the series “${title}”.`,
+      deletedOccurrence: ({ title }: { title: string }) => `Deleted the event “${title}” from its series. The other events stay.`,
+      deletedFollowing: ({ title }: { title: string }) => `Deleted “${title}” and the following events of its series.`,
       occurrenceAlreadyDeleted: ({ title }: { title: string }) => `Nothing changed: this event of “${title}” was already deleted.`,
       reviewDeleteSeries: ({ title }: { title: string }) =>
         `Permanently delete the series ${title} with all its events, also the ones that were changed on their own.`,
       reviewDeleteOccurrence: ({ title, date }: { title: string; date: string }) =>
-        `Permanently delete only the event on ${date} of the series ${title}. The other events stay.`,
+        `Permanently delete only the event “${title}” on ${date} from its series. The other events stay.`,
       reviewDeleteFollowing: ({ title, date }: { title: string; date: string }) =>
-        `Permanently delete the event on ${date} of the series ${title} and all following events, also changed ones.`,
+        `Permanently delete “${title}” on ${date} and all following events of its series, also changed ones.`,
     },
     de: {
       deletedSeries: ({ title }) => `Serie „${title}“ mit allen Terminen gelöscht.`,
-      deletedOccurrence: ({ title }) => `Einen Termin der Serie „${title}“ gelöscht. Die anderen Termine bleiben.`,
-      deletedFollowing: ({ title }) => `Diesen und die folgenden Termine der Serie „${title}“ gelöscht.`,
+      deletedOccurrence: ({ title }) => `Den Termin „${title}“ aus seiner Serie gelöscht. Die anderen Termine bleiben.`,
+      deletedFollowing: ({ title }) => `„${title}“ und die folgenden Termine der Serie gelöscht.`,
       occurrenceAlreadyDeleted: ({ title }) => `Nichts geändert: Dieser Termin von „${title}“ war schon gelöscht.`,
       reviewDeleteSeries: ({ title }) => `Serie ${title} mit allen Terminen endgültig löschen, auch den einzeln geänderten.`,
       reviewDeleteOccurrence: ({ title, date }) =>
-        `Nur den Termin am ${date} der Serie ${title} endgültig löschen. Die anderen Termine bleiben.`,
+        `Nur den Termin „${title}“ am ${date} aus seiner Serie endgültig löschen. Die anderen Termine bleiben.`,
       reviewDeleteFollowing: ({ title, date }) =>
-        `Den Termin am ${date} der Serie ${title} und alle folgenden Termine endgültig löschen, auch geänderte.`,
+        `„${title}“ am ${date} und alle folgenden Termine der Serie endgültig löschen, auch geänderte.`,
     },
   },
 });

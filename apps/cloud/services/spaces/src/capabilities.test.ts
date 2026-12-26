@@ -756,16 +756,16 @@ describe("deleting an event of a series", () => {
     prepare(series);
     expect(await message({ itemId })).toContain("with all its events, also the ones that were changed on their own");
     expect(await message({ itemId }, { ...userContext, locale: "de" })).toContain("mit allen Terminen endgültig löschen");
-    expect(await message({ itemId, occurrence })).toContain("only the event on");
+    expect(await message({ itemId, occurrence })).toContain("Permanently delete only the event “");
     expect(await message({ itemId, occurrence: { ...occurrence, scope: "following" } })).toContain("and all following events");
     prepare(changed);
-    expect(await message({ itemId })).toContain("Permanently delete only the event on");
+    expect(await message({ itemId })).toContain("Permanently delete only the event “");
   });
 
   test("deletes only the named events of the series", async () => {
     const calls = prepare(series);
     const result = await action.run(action.input.parse({ itemId, occurrence }), userContext);
-    expect(result).toMatchObject({ ok: true, data: { summary: expect.stringContaining("Deleted one event of the series") } });
+    expect(result).toMatchObject({ ok: true, data: { summary: expect.stringContaining("from its series") } });
     expect(calls.removeRecurrence).toHaveBeenCalledWith(expect.objectContaining({ id: itemUuid, data: occurrence }));
     expect(calls.remove).not.toHaveBeenCalled();
     const whole = await action.run(action.input.parse({ itemId }), userContext);

@@ -3,7 +3,8 @@ import { sql } from "@k2b/cloud";
 import type { User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import * as settings from "@k2b/cloud/services/settings";
-import type { DateContext } from "@k2b/stdlib";
+import { type DateContext, dates } from "@k2b/stdlib";
+import ICAL from "ical.js";
 import { testAuthority } from "@/permissions.test-fixture";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -548,6 +549,7 @@ suite("Spaces series removal", () => {
     const space = await board();
     const id = await series(space, { startsAt: "2027-03-16T08:00:00.000Z", dateConfig: berlin });
     const own = await change(space, id, "2027-04-06T07:00:00.000Z", "2027-04-06T12:00:00.000Z", berlin);
+    expect((await items.update({ id: own, data: { title: "Auditors" }, dateConfig: berlin })).ok).toBe(true);
     const context = await capabilityContext(space);
     const action = spacesCapabilities.actions["item.delete"];
 
@@ -558,10 +560,166 @@ suite("Spaces series removal", () => {
     );
 
     expect([changed.ok, generated.ok]).toEqual([true, true]);
+    if (changed.ok) expect(changed.data.summary).toContain("Deleted the event “Auditors” from its series");
     expect(await calendar(space, berlin)).toEqual([
       "Standup 2027-03-16T08:00:00.000Z",
       "Standup 2027-03-23T08:00:00.000Z",
       "Standup 2027-04-13T07:00:00.000Z",
     ]);
+  });
+
+  test("whatever way an event leaves its series, its date stays away and an emptied series goes", async () => {
+    installationZone = "Europe/Berlin";
+    const berlin: DateContext = { timeZone: installationZone };
+    const april = ["04-06T07", "04-13T07", "04-20T07"];
+    const requests = [
+      { name: "from the same zone", zone: "Europe/Berlin", dates: april },
+      { name: "from another zone", zone: "Asia/Tokyo", dates: april },
+      { name: "across the clock change", zone: "Asia/Tokyo", dates: ["03-23T08", "03-30T07", "04-06T07"] },
+    ];
+    for (const request of requests)
+      for (const position of ["first", "middle", "last remaining"] as const)
+        for (const way of ["delete the changed event", "scope this", "scope following", "update it out of the series"] as const) {
+          const all = request.dates.map((date) => `2027-${date}:00:00.000Z`);
+          const index = position === "first" ? 0 : position === "middle" ? 1 : 2;
+          const target = all[index]!;
+          const moved = target.replace("T0", "T1");
+          const space = await board();
+          const id = await series(space, { startsAt: all[0], rrule: "FREQ=WEEKLY;COUNT=3", dateConfig: berlin });
+          if (position === "last remaining") for (const date of all.slice(0, 2)) await remove(space, id, date, "this");
+          const own = way.startsWith("scope") ? null : await change(space, id, target, moved, berlin);
+          const headers = {
+            authorization: `Bearer ${await apiToken(space)}`,
+            cookie: `cloud.timezone=${encodeURIComponent(request.zone)}`,
+            "content-type": "application/json",
+          };
+          const path = async (item: string) => `/${space.short_id}/items/${await shortId(item)}`;
+          const response =
+            way === "delete the changed event"
+              ? await spacesApi.request(await path(own!), { method: "DELETE", headers })
+              : way === "update it out of the series"
+                ? await spacesApi.request(await path(own!), {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ recurringEventId: null, recurrenceId: null }),
+                  })
+                : await spacesApi.request(`${await path(id)}/recurrence/remove`, {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({ recurrenceId: target, scope: way === "scope this" ? "this" : "following" }),
+                  });
+          const name = `${way}, ${position}, ${request.name}`;
+          expect(response.status, name).toBeLessThan(300);
+
+          const before = position === "last remaining" ? [target] : all;
+          const left = way === "scope following" ? before.filter((date) => date < target) : before.filter((date) => date !== target);
+          const seen = left.map((date) => `Standup ${date}`);
+          if (way === "update it out of the series") seen.push(`Changed ${moved}`);
+          expect((await calendar(space, berlin)).sort(), name).toEqual(seen.sort());
+          expect((await items.get({ id })) !== null, `${name}: the series`).toBe(left.length > 0);
+        }
+  }, 120_000);
+
+  test("an update cannot give a changed event another date of its series", async () => {
+    const space = await board();
+    const id = await series(space);
+    const own = await change(space, id, week(2), week(2, 11));
+
+    const refused = await items.update({ id: own, data: { recurrenceId: week(3) } });
+
+    expect(refused).toMatchObject({ ok: false, status: 400 });
+    if (!refused.ok) expect(spacesApiErrorMessage(400, "de", refused.error)).toContain("behält sein Datum");
+    expect((await items.update({ id: own, data: { recurrenceId: week(2), title: "Kept" } })).ok).toBe(true);
+    expect(await calendar(space)).toContain(`Kept ${week(2, 11)}`);
+    expect(await calendar(space)).not.toContain(`Standup ${week(2)}`);
+  });
+
+  test("the activity names what went away: the event, the later events, or the series", async () => {
+    const space = await board();
+    const id = await series(space);
+    const own = await change(space, id, week(2), week(2, 11));
+    await items.update({ id: own, data: { title: "Visit of the auditors" } });
+    const deleted = async () =>
+      (
+        await sql<{ title: string; removed: string | null }[]>`
+          SELECT metadata->>'itemTitle' AS title, metadata->>'removed' AS removed FROM spaces.activity_events
+          WHERE space_id = ${space.id}::uuid AND action = 'event.deleted' ORDER BY id
+        `
+      ).map((entry) => [entry.title, entry.removed]);
+
+    await deleteItem(space, own);
+    expect(await deleted()).toEqual([["Visit of the auditors", null]]);
+    await remove(space, id, week(4), "following");
+    expect(await deleted()).toContainEqual(["Standup", "following"]);
+    await deleteItem(space, id);
+    expect(await deleted()).toContainEqual(["Standup", "series"]);
+    expect(await deleted()).toHaveLength(3);
+  });
+
+  test("an all-day series ends on a plain day, and the feed has the days the calendar has", async () => {
+    for (const zone of ["Europe/Berlin", "America/New_York", "Asia/Tokyo", "UTC"]) {
+      installationZone = zone;
+      const dateConfig: DateContext = { timeZone: zone };
+      const day = (number: number) => new Date(dates.zonedDateTimeToInstant(`2027-06-${number}T00:00:00`, zone)).toISOString();
+      const options = { startsAt: day(10), endsAt: day(11), allDay: true, rrule: "FREQ=DAILY;COUNT=5", dateConfig };
+
+      const removed = await board();
+      const id = await series(removed, options);
+      await remove(removed, id, day(13), "following");
+      const split = await board();
+      const source = await series(split, options);
+      const tail = await items.splitRecurring({
+        id: source,
+        data: { recurrenceId: day(13), startsAt: day(13), endsAt: day(14), allDay: true },
+        createdBy: split.user.id,
+        dateConfig,
+      });
+      expect(tail.ok, zone).toBe(true);
+
+      for (const [space, seriesId, count] of [
+        [removed, id, 3],
+        [split, source, 5],
+      ] as const) {
+        expect((await items.get({ id: seriesId }))?.recurrence?.rrule, zone).toMatch(/UNTIL=\d{8}$/);
+        expect(await calendar(space, dateConfig), zone).toHaveLength(count);
+        const feed = await generate({ spaceId: space.id, baseUrl: "https://cloud.example.test", dateConfig });
+        const events = new ICAL.Component(ICAL.parse(feed)).getAllSubcomponents("vevent").map((entry) => new ICAL.Event(entry));
+        let days = 0;
+        for (const event of events) {
+          const iterator = event.iterator();
+          while (iterator.next()) days += 1;
+        }
+        expect(days, `${zone}: days in the feed`).toBe(count);
+      }
+    }
+  });
+
+  test("a series stored with an end at a time of day reads as before", async () => {
+    installationZone = "Europe/Berlin";
+    const space = await board();
+    const id = await series(space, {
+      startsAt: "2027-06-09T22:00:00.000Z",
+      endsAt: "2027-06-10T22:00:00.000Z",
+      allDay: true,
+      rrule: "FREQ=DAILY",
+    });
+    await sql`UPDATE spaces.items SET recurrence_rrule = 'FREQ=DAILY;UNTIL=20270612T215959Z' WHERE id = ${id}::uuid`;
+
+    expect(await calendar(space, { timeZone: installationZone })).toHaveLength(3);
+  });
+
+  test("splitting after every earlier event was deleted leaves no empty series", async () => {
+    const space = await board();
+    const id = await series(space);
+    await remove(space, id, week(1), "this");
+
+    const split = await items.splitRecurring({
+      id,
+      data: { recurrenceId: week(2), startsAt: week(2, 11), endsAt: week(2, 12), allDay: false },
+      createdBy: space.user.id,
+    });
+
+    expect(split).toMatchObject({ ok: true, data: { id } });
+    expect(await rows(space)).toEqual(["Standup"]);
   });
 });

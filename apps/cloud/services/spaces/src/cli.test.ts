@@ -591,7 +591,7 @@ describe("changes", () => {
     expect(writes(refused.requests)).toEqual([]);
     const occurrence = ["--occurrence", "2026-10-21T08:00:00Z"];
     expect((await failing(["rm", "Serie1", "--following", "--yes"])).requests).toEqual([]);
-    expect((await failing(["rm", "Serie1", ...occurrence])).stderr).toContain("only this event of the series");
+    expect((await failing(["rm", "Serie1", ...occurrence])).stderr).toContain("one event of the series");
     const removed = await run(["rm", "Serie1", ...occurrence, "--following", "--yes"]);
     expect(writes(removed.requests)).toEqual([
       {

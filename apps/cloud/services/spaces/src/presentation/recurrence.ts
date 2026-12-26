@@ -318,7 +318,16 @@ const compactUtc = (date: Date): string =>
  * ends the series the day before, such as the moment a series was split at.
  */
 const lastDay = (until: string, dtstart: string | null | undefined, dateConfig?: DateContext): string => {
-  if (/^\d{8}$/.test(until)) return `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6)}`;
+  if (/^\d{8}$/.test(until)) {
+    const day = `${until.slice(0, 4)}-${until.slice(4, 6)}-${until.slice(6)}`;
+    const start = validDate(dtstart);
+    if (!start) return day;
+    // A plain day names an all-day series' last event as its start is stored: the day of that instant in UTC, which
+    // east of Greenwich is the day before the one the person sees.
+    const zone = dateConfig?.timeZone ?? "UTC";
+    if (!dates.instantToZonedInput(start.toISOString(), zone).endsWith("T00:00")) return day;
+    return dates.instantToZonedInput(`${day}T${start.toISOString().slice(11)}`, zone).slice(0, 10);
+  }
   const date = validDate(until.replace(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z$/, "$1-$2-$3T$4:$5:$6Z"));
   if (!date) return "";
   const wall = (instant: string) => dates.instantToZonedInput(instant, dateConfig?.timeZone ?? "UTC");

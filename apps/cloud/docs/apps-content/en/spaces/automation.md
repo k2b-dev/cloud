@@ -271,6 +271,11 @@ In the terminal, `cld spaces rm <item> --occurrence <time>` deletes one event an
 `scope`, where `itemId` is the series. A series can leave out at most 1,000
 events one by one.
 
+However an event leaves its series, its date leaves with it. An item update that
+clears or changes `recurringEventId` does the same as a deletion for the old
+series. An update cannot give a changed event another `recurrenceId`; move it
+with `startsAt` and `endsAt`.
+
 ### Calendar invitations
 
 Use `spaces.calendar-invitation.preview` before importing a Mail invitation.

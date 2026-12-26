@@ -2226,16 +2226,22 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
     if (input.occurrence) {
       const seriesId = await seriesOfOccurrence(item, internalId, input.occurrence);
       if (!seriesId) return capabilityFail(context, err.badInput("Item has no such series event"), "itemNotSeries");
+      // One event goes by its own title, which a changed one may have; read it before it is gone.
+      const ownTitle =
+        item.recurrence && input.occurrence.scope === "this"
+          ? (await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: input.occurrence.recurrenceId }))
+              ?.title
+          : undefined;
       const result = await authorizedSpace.removeRecurrence(proof, { id: seriesId, data: input.occurrence, ...change });
       if (!result.ok) return mutationError(result, context);
       const message = !result.data.removed
         ? series.occurrenceAlreadyDeleted
-        : result.data.seriesDeleted
+        : result.data.seriesDeleted && item.recurrence
           ? series.deletedSeries
           : input.occurrence.scope === "this"
             ? series.deletedOccurrence
             : series.deletedFollowing;
-      return deleted(message({ title: item.title }));
+      return deleted(message({ title: ownTitle ?? item.title }));
     }
 
     const result = await authorizedSpace.removeItem(proof, { id: internalId, ...change });
@@ -2270,7 +2276,9 @@ const reviewItemDelete = async (
   const startsAt = own?.startsAt ?? occurrence?.recurrenceId ?? item.startsAt!;
   const dateConfig = await capabilityDateConfig(context);
   const date = (own ?? item).allDay ? dates.formatDate(startsAt, dateConfig) : dates.formatDateTime(startsAt, dateConfig);
-  return scope === "this" ? series.reviewDeleteOccurrence({ title, date }) : series.reviewDeleteFollowing({ title, date });
+  return scope === "this"
+    ? series.reviewDeleteOccurrence({ title: own?.title ?? title, date })
+    : series.reviewDeleteFollowing({ title, date });
 };
 
 /** Comments are written by the user behind the call or by a standalone or agent account under its own name. */
