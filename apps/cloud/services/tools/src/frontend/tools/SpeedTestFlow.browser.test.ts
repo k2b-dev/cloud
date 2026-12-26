@@ -39,6 +39,8 @@ afterAll(async () => {
 const open = async (scenario: string, width = 390, lang = "de") => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   await page.clock.install({ time: new Date("2026-11-07T12:00:00Z") });
+  // The test's clock moves only with `runFor`. Left running, a slow machine finishes a measurement before the test looks.
+  await page.clock.pauseAt(new Date("2026-11-07T12:00:01Z"));
   await page.goto(`${server.url.href}?scenario=${scenario}&lang=${lang}`);
   await page.locator('[data-k2-part="Pane"]').first().waitFor();
   return page;

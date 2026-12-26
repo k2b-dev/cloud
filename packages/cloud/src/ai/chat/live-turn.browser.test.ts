@@ -48,6 +48,8 @@ const buildHarness = async (): Promise<string> => {
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
+/** While set, a file of the chat arrives only when the test lets it. */
+let heldImage: PromiseWithResolvers<void> | undefined;
 beforeAll(async () => {
   const [harness, styles] = await Promise.all([
     buildHarness(),
@@ -63,7 +65,7 @@ beforeAll(async () => {
       if (url.pathname === "/harness.js") return new Response(harness, { headers: { "content-type": "text/javascript" } });
       // A tall screenshot that arrives late, so a thumbnail that sized itself by its image would move the rows below it.
       if (url.pathname === "/files")
-        return Bun.sleep(400).then(
+        return (heldImage?.promise ?? Promise.resolve()).then(
           () =>
             new Response(
               '<svg xmlns="http://www.w3.org/2000/svg" width="390" height="1200"><rect width="390" height="1200" fill="#e4e4e7"/><rect x="24" y="24" width="342" height="64" fill="#a1a1aa"/></svg>',

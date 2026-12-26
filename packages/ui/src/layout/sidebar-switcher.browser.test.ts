@@ -36,11 +36,14 @@ const switcher = {
     attempts++;
     document.body.dataset.loadStarts = String(attempts);
     setError(undefined);
-    setTimeout(() => {
+    const answer = () => {
       loading = false;
       if (params.has("error") && attempts === 1) setError("Could not load notebooks");
       else setOptions(containers);
-    }, Number(params.get("delay")) || 100);
+    };
+    // With "held" the options arrive only when the test asks for them, as loaded() does.
+    if (params.has("held")) window.answerOptions = answer;
+    else setTimeout(answer, 100);
   },
   actions: [
     { id: "new", label: "New notebook", icon: "ti-plus", action: () => { document.body.dataset.created = "true"; } },
@@ -117,7 +120,10 @@ const load = async (width = 1366, params = "", touch = false, height = 800, host
   return page;
 };
 const focused = (page: Page, selector: string) => page.waitForFunction((value) => document.activeElement?.matches(value), selector);
-const loaded = (page: Page) => page.locator(option("work")).waitFor({ state: "attached" });
+const loaded = async (page: Page) => {
+  await page.evaluate(() => window.answerOptions?.());
+  await page.locator(option("work")).waitFor({ state: "attached" });
+};
 const prime = async (page: Page) => {
   await page.locator(trigger).hover();
   await loaded(page);
@@ -310,7 +316,7 @@ describe("AppWorkspace.SidebarSwitcher in the browser", () => {
   test(
     "focus and opening request options, and arriving options leave focus on the loading panel",
     async () => {
-      const page = await load(1366, "delay=500");
+      const page = await load(1366, "held=1");
       try {
         await page.keyboard.press("Tab");
         await focused(page, trigger);
@@ -356,7 +362,7 @@ describe("AppWorkspace.SidebarSwitcher in the browser", () => {
   test(
     "loading, opening and closing keep the trigger and following rows in place",
     async () => {
-      for (const params of ["delay=500", "delay=500&description=1"]) {
+      for (const params of ["held=1", "held=1&description=1"]) {
         const page = await load(1366, params);
         try {
           const before = await geometry(page);
@@ -386,8 +392,8 @@ describe("AppWorkspace.SidebarSwitcher in the browser", () => {
     async () => {
       const fullName = "Offene Fahrradwerkstatt der Nachbarschaftsinitiative Südviertel im Hinterhof";
       for (const [width, base] of [
-        [1366, "delay=500"],
-        [390, "navigation=1&delay=500"],
+        [1366, "held=1"],
+        [390, "navigation=1&held=1"],
       ] as const) {
         const heads: Awaited<ReturnType<typeof geometry>>[] = [];
         for (const variant of ["", "&long=1", "&long=1&description=1"]) {
@@ -632,7 +638,7 @@ describe("AppWorkspace.SidebarSwitcher in the browser", () => {
   test(
     "the panel keeps its side and its edge by the trigger while options load and a search narrows them",
     async () => {
-      const page = await load(390, "navigation=1&many=1&long=1&low=420&delay=300", true, 844);
+      const page = await load(390, "navigation=1&many=1&long=1&low=420&held=1", true, 844);
       try {
         const box = () =>
           page.evaluate(() => {
