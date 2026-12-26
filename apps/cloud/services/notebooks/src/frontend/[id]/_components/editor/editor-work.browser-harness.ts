@@ -311,11 +311,13 @@ const afterTask = (run: () => void) => {
 };
 
 /**
- * Times every key: the work from the key press until the frame with its result is drawn, without the idle wait for that
- * frame. The same clock measures the Notebook editor and the bare CodeMirror.
+ * Times every key, without the idle wait for its frame. `drawn` lasts until the frame with the result is drawn, and a
+ * machine can add the rest of a whole frame to it. `work` ends when that frame is laid out, so it holds only what the
+ * page does. The same clock measures the Notebook editor and the bare CodeMirror.
  */
 export const timeKeys = () => {
-  const times: number[] = [];
+  const drawn: number[] = [];
+  const work: number[] = [];
   let pending: { start: number; handled: number } | undefined;
   const press = () => {
     const key = { start: performance.now(), handled: 0 };
@@ -325,17 +327,25 @@ export const timeKeys = () => {
     addEventListener("input", handled, { capture: true, once: true });
     requestAnimationFrame(() => {
       const frame = performance.now();
+      let laidOut = frame;
+      // Its first call comes in this frame, after every other callback and the layout.
+      const layout = new ResizeObserver(() => {
+        laidOut = performance.now();
+        layout.disconnect();
+      });
+      layout.observe(document.documentElement);
       afterTask(() => {
-        const drawn = performance.now();
         // The frame can come before the task's end is noted; then nothing was idle in between.
-        times.push(key.handled ? drawn - key.start - Math.max(0, frame - key.handled) : drawn - key.start);
+        const idle = key.handled ? Math.max(0, frame - key.handled) : 0;
+        drawn.push(performance.now() - key.start - idle);
+        work.push(laidOut - key.start - idle);
         if (pending === key) pending = undefined;
       });
     });
   };
   addEventListener("keydown", press, true);
   return {
-    times: () => times,
+    times: () => ({ drawn, work }),
     idle: () => !pending,
     stop: () => removeEventListener("keydown", press, true),
   };

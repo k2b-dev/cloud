@@ -15,14 +15,15 @@ const RUNS = 3;
 const LONG_TASK = 50;
 
 /**
- * What #6943 reached in a long note, with room for the spread between runs. A time is the median as a multiple of a key
- * in bare CodeMirror of the same run: a busy machine slows both down, so only a slower editor exceeds it. `longTasks`
- * counts the tasks over 50 ms while 120 keys are typed. The goals of #6942 are lower: 16 ms and twice bare CodeMirror
- * for a key, 50 ms for everything else, and no long task. Whoever makes a value smaller lowers it here.
+ * What #6943 reached in a long note: the largest value of five runs on a busy machine, times 1.3, and 1.5 for the count.
+ * A time is a multiple of the work of one key in bare CodeMirror in the same run: a busy machine slows both down, so
+ * only a slower editor exceeds it. A key counts with its work too, because the wait for a frame would hide a loss.
+ * `longTasks` counts the tasks over 50 ms while 120 keys are typed. The goals of #6942 are lower: 16 ms and twice bare
+ * CodeMirror for a key, 50 ms for everything else, and no long task. Whoever makes a value smaller lowers it here.
  */
 const REACHED = {
-  chromium: { textKey: 6, cellKey: 6, cellClick: 12, columnMenu: 24, slashMenu: 24, longTasks: 60 },
-  webkit: { textKey: 6, cellKey: 6, cellClick: 24, columnMenu: 24, slashMenu: 30, longTasks: 60 },
+  chromium: { textWork: 3, cellWork: 4.4, cellClick: 9.4, columnMenu: 23.4, slashMenu: 16.5, longTasks: 27 },
+  webkit: { textWork: 3.8, cellWork: 4.9, cellClick: 17.9, columnMenu: 25.6, slashMenu: 22.5, longTasks: 72 },
 };
 
 let browser: Browser;
@@ -37,6 +38,11 @@ afterAll(async () => {
 });
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+/** The mean of the middle half: as steady as a median, and finer than the clock of WebKit, which counts whole milliseconds. */
+const middle = (values: number[]) => {
+  const half = [...values].sort((a, b) => a - b).slice(Math.floor(values.length / 4), Math.ceil((values.length * 3) / 4));
+  return half.reduce((sum, value) => sum + value, 0) / half.length;
+};
 const pause = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
 
 /** Types into the place that has the caret, one key after the other, each once the page is done with the last. */
@@ -49,13 +55,13 @@ const typeTimed = async (page: Page) => {
   await page.keyboard.type("a".repeat(KEYS), { delay: 40 });
   await pause(page);
   const tasks = await task.evaluate((stop) => stop());
-  const skipped = await keys.evaluate(({ times }) => times().length);
+  const skipped = await keys.evaluate(({ times }) => times().drawn.length);
   for (let key = 0; key < KEYS; key++) {
     await page.keyboard.press("b");
     await page.waitForFunction((timer) => timer.idle(), keys);
   }
-  const times = (await keys.evaluate(({ times, stop }) => (stop(), times()))).slice(skipped);
-  return { keys: times, tasks };
+  const { drawn, work } = await keys.evaluate(({ times, stop }) => (stop(), times()));
+  return { drawn: drawn.slice(skipped), work: work.slice(skipped), tasks };
 };
 
 const timed = async (page: Page, kind: "click" | "key", shown: string, act: () => Promise<void>) => {
@@ -111,8 +117,10 @@ const measureNote = async (note: string, part: number) => {
     await page.keyboard.press("End");
     const inCell = await typeTimed(page);
     return {
-      textKey: text.keys,
-      cellKey: inCell.keys,
+      textKey: text.drawn,
+      textWork: text.work,
+      cellKey: inCell.drawn,
+      cellWork: inCell.work,
       cellClick: clicks,
       columnMenu: menus,
       slashMenu: slashes,
@@ -143,22 +151,28 @@ test("a key, a click and a menu in a long note stay within what they reached", a
   ] as const) {
     const runs: Record<string, number[]> = {};
     const tasks: { longest: number; over: number }[] = [];
+    const add = (samples: Record<string, number[]>) => {
+      for (const [key, values] of Object.entries(samples)) runs[key] = [...(runs[key] ?? []), ...values];
+    };
     for (let run = 0; run < RUNS; run++) {
-      // Bare and full take turns, so a busy moment of the machine meets both.
-      const bare = await measureBare(note, part);
+      // Bare CodeMirror types before and after, so a busy moment of the machine meets both.
+      const before = await measureBare(note, part);
       const { tasks: found, ...times } = await measureNote(note, part);
+      const after = await measureBare(note, part);
+      add({ ...times, bareKey: [...before.drawn, ...after.drawn], bareWork: [...before.work, ...after.work] });
       tasks.push(...found);
-      for (const [key, values] of Object.entries({ bareKey: bare.keys, ...times })) runs[key] = [...(runs[key] ?? []), ...values];
     }
     results[name] = {
-      ...Object.fromEntries(Object.entries(runs).map(([key, values]) => [key, rounded(median(values))])),
+      ...Object.fromEntries(
+        Object.entries(runs).map(([key, values]) => [key, rounded(key.endsWith("Work") ? middle(values) : median(values))]),
+      ),
       longTasks: tasks.reduce((sum, { over }) => sum + over, 0),
       longestTask: rounded(Math.max(...tasks.map(({ longest }) => longest))),
     };
   }
   const long = results.long!;
   const { longTasks, ...times } = REACHED[browserName === "webkit" ? "webkit" : "chromium"];
-  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / long.bareKey!)]));
+  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / long.bareWork!)]));
   console.info(
     `notebook-typing ${JSON.stringify({
       commit: process.env.GITHUB_SHA ?? "local",
@@ -170,7 +184,9 @@ test("a key, a click and a menu in a long note stay within what they reached", a
   );
   const exceeded = Object.entries(times).flatMap(([key, limit]) =>
     multiples[key]! > limit
-      ? [`${key}: ${long[key]} ms is ${multiples[key]} times a key in bare CodeMirror (${long.bareKey} ms), limit ${limit} times`]
+      ? [
+          `${key}: ${long[key]} ms is ${multiples[key]} times the work of a key in bare CodeMirror (${long.bareWork} ms), limit ${limit} times`,
+        ]
       : [],
   );
   if (long.longTasks! > longTasks) exceeded.push(`longTasks: ${long.longTasks} over ${LONG_TASK} ms, limit ${longTasks}`);
