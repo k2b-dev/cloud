@@ -1319,31 +1319,33 @@ describe("a Space on v2", () => {
       }, 60_000);
 });
 
-// The month's grid is hidden on the phone and stands months away, so its own "shown day" says nothing about the day the
-// person tapped. The week has the same hidden grid.
+// The page's own "New event" and its key create in the calendar's small window, at the day the person tapped last.
 for (const calendarView of ["month", "week"])
   test(`390 ${calendarView}: New event starts on the day chosen in the phone's calendar, also after another one`, async () => {
     const { tab, context, errors } = await open(phone, `/app/spaces/Space1?view=calendar&cv=${calendarView}&cd=2026-10-15`);
     try {
       for (const [day, start] of [
-        ["2026-10-13", "10/13/2026"],
-        ["2026-10-16", "10/16/2026"],
+        ["2026-10-13", "October 13"],
+        ["2026-10-16", "October 16"],
       ] as const) {
-        await tab.locator(`.sp-cal-phone .sp-cal-pd[href*="cd=${day}"]`).tap();
+        await tab
+          .locator(`.k2-tcal-area [data-day="${day}"]`)
+          .filter({ visible: true })
+          .first()
+          .tap({ position: { x: 12, y: 8 } });
         await tab.waitForURL(new RegExp(`cd=${day}`));
         await tab.getByRole("link", { name: "New event" }).tap();
-        const dialog = tab.getByRole("dialog");
-        await dialog.waitFor();
+        const window = tab.locator('.k2-tcal-window[data-kind="new"]');
+        await window.getByText(start).waitFor();
         await shoot(tab, `new-event-390-${calendarView}-${day}.png`);
-        expect(await dialog.getByRole("group", { name: "Start" }).getByRole("textbox").first().inputValue()).toBe(start);
-        await dialog.getByRole("button", { name: "Cancel" }).tap();
-        await dialog.waitFor({ state: "detached" });
+        await tab.keyboard.press("Escape");
+        await window.waitFor({ state: "detached" });
         // the command for a task with a due date asks the same day
         await tab.keyboard.press("Shift+N");
-        await dialog.waitFor();
-        expect(await dialog.getByRole("group", { name: "Due" }).getByRole("textbox").first().inputValue()).toBe(start);
-        await dialog.getByRole("button", { name: "Cancel" }).tap();
-        await dialog.waitFor({ state: "detached" });
+        await window.getByText(start).waitFor();
+        expect(await window.getByRole("radio", { name: "Task" }).getAttribute("aria-checked")).toBe("true");
+        await tab.keyboard.press("Escape");
+        await window.waitFor({ state: "detached" });
       }
       expect(errors).toEqual([]);
     } finally {

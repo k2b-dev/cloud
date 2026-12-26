@@ -6,7 +6,6 @@ import {
   type MenuEntry,
   Notice,
   Pane,
-  pageAccent,
   TimeCalendar,
   type TimeCalendarController,
   type TimeCalendarPlace,
@@ -286,11 +285,11 @@ export default function SpacesCalendarRoute(props: Props) {
       ...open,
       "separator",
       {
-        label: t.duplicateItem,
+        label: t.duplicate,
         icon: "copy",
         onClick: () => void writes.copy(item).catch((error: Error) => toast(error.message, { status: "bad" })),
       },
-      { label: t.deleteItem, icon: "trash", danger: true, onClick: () => void removeItem(item) },
+      { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item) },
     ];
   };
 
@@ -337,13 +336,6 @@ export default function SpacesCalendarRoute(props: Props) {
     return tray;
   };
 
-  // The Space's colour on the calendar only: today and the chosen day; the primary stays the app's blue, now stays red.
-  const accent = createMemo(() => {
-    const vars = pageAccent(props.space.color)?.vars;
-    if (!vars) return undefined;
-    return Object.fromEntries(Object.entries(vars).filter(([name]) => !name.startsWith("--k2-primary") && !name.includes("-edge-")));
-  });
-
   return (
     <Pane label={t.calendar}>
       <Show when={readFailed()}>
@@ -352,7 +344,7 @@ export default function SpacesCalendarRoute(props: Props) {
         </Notice>
       </Show>
       <Canvas label={t.calendar} height="fill">
-        <div class="sp-cal" data-k2-accent={accent() ? "" : undefined} style={accent()}>
+        <div class="sp-cal">
           <CalendarToolbar
             filter={filter()}
             columns={props.columns}
@@ -366,6 +358,7 @@ export default function SpacesCalendarRoute(props: Props) {
           <div class="sp-cal-time">
             <TimeCalendar
               label={t.calendar}
+              accent={props.space.color}
               events={events()}
               timeZone={props.dateConfig?.timeZone ?? "UTC"}
               weekStart={props.dateConfig?.firstDayOfWeek ?? props.dateConfig?.weekStartsOn}

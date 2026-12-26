@@ -492,7 +492,7 @@ export const CalendarItemSchema = z.object({
     .string()
     .nullable()
     .optional()
-    .describe("When the item was completed (ISO); a Space's month and week also list what was completed in their range"),
+    .describe("When the item was completed (ISO); a Space's calendar also lists what was completed in its range"),
   isRecurringInstance: z.boolean().optional().describe("Whether this calendar item is an expanded recurring instance"),
   tags: z.array(SpaceTagSchema).optional().describe("Attached tags"),
   columnId: ResourceShortIdSchema.describe("Current column ID; the column's color colors the item when it has no tag"),

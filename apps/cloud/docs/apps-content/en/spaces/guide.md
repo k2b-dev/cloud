@@ -69,10 +69,8 @@ to the previous day. In the API response, all-day events carry `allDay: true`.
 
 When you switch Spaces in the sidebar, the next Space opens in the same view. The table and an open item scroll independently.
 
-With task details open, the calendar adapts to the width left in its pane.
-Use the view, color and filter icons even when their labels no longer fit.
-A dot on the filter icon marks active filters. In a very narrow pane the
-controls move below the date.
+With task details open, the calendar adapts to the width left in its pane and
+keeps the days you were looking at.
 
 ## Plan tasks and events
 
@@ -134,14 +132,45 @@ cards. Automatic **Blocked** and **Overdue** columns gather matching tasks from
 other statuses. They are not drop destinations. A task shown there still has its
 original status, shown on the card.
 
-Calendar has day, week, month, and year views. There is no timeline view, and an
-event is never tentative; only an answer to an invitation can be. Week and month
-retain completed tasks crossed out. Select free time to create an event. Drag an undated
-task into free time to give it a timed deadline. You can also choose **Schedule**
-beside the task and enter a date, start time and duration. **With details** opens
-the full form with the time you selected. Moving a dated task preserves
-its all-day or timed state. Use the date arrows to continue beyond the loaded
-range.
+### Use the calendar
+
+The slider above the calendar chooses how much time you see: a day, a week, two to
+four weeks, or a month. Click a step, drag the slider, hold **Ctrl** and turn
+the wheel, or pinch with two fingers. The day you looked at stays in the picture.
+Scroll or swipe to go through time. The arrows go one step on, and **Today**
+brings you back.
+
+Days that are still on their way show **loading …** beside the title. If days do
+not load, **Not loaded** and **Retry** stand there. Until then, do not take an
+empty day for a free one.
+
+- **Open:** Click an entry for a small card with its time and place. **Open** in the
+  card shows the details. A middle click opens the entry in a new tab.
+- **Create:** Double-click a free time or draw it with the mouse, type a title and
+  press **Enter**. Choose **Event** or **Task**. **More details** opens the full
+  form with what you typed.
+- **Move:** Drag an entry to another time or day. Pull its lower edge to change its
+  length. Hold **Alt** while you let go to make a copy. **Undo** takes a move back.
+  A deadline keeps its kind: a whole day stays a whole day.
+- **Repeat:** If the event repeats, you choose what the change applies to. The event
+  stays at its new place until you answer.
+- **More actions:** Right-click an entry to open, duplicate or delete it. Right-click
+  a free time to create an all-day event or use a template.
+
+The line above the calendar shows overdue tasks, the filter, how many entries you
+see, and what the colors stand for. Completed tasks stay in the calendar, crossed
+out. An event is never tentative; only an answer to an invitation can be.
+
+In the day, a row below the hours lists overdue tasks and your own tasks without a
+date. Drag one into free time, or choose **Schedule** and enter a date, a start and
+a duration. A task planned this way keeps its deadline.
+
+The address keeps the step, the day and the time you are looking at. Reload, Back
+and Forward return to the same picture, and you can send the link to someone else.
+
+**Calendar** in the sidebar shows all your Spaces and the calendars of other apps
+together. You can look and open there, and you change an entry in its own app. If
+one app does not answer, the calendar names it and shows the others.
 
 To subscribe from another calendar app, open **Space settings → Integrations
 → Calendar feed** and copy the iCal address. It is a read-only feed. A manager
