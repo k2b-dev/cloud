@@ -179,8 +179,10 @@ export const createBand = (options: BandOptions) => {
     cancelFrame ??= clock.frame(() => {
       cancelFrame = undefined;
       if (free) return;
+      // Read before the new weeks are drawn: asking the browser after that lays all of them out for it.
+      const row = topRow();
       draw();
-      options.arrive(weekOf(topRow()), false);
+      options.arrive(weekOf(row), false);
       options.onMoved(rolling);
     });
   };
