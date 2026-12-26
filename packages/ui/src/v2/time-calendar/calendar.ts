@@ -619,8 +619,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
         if (!moved) {
           batch(() => {
             setShape(nextShape);
-            if (lens() !== old) setFrom(refitted(old));
+            setFrom(refitted(old));
           });
+          // The same shape again: a glide goes on to its target, and what is told does not wait any longer.
           if (lens() === old) return;
           target = undefined;
           return touch();

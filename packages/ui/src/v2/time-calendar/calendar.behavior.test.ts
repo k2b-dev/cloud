@@ -236,7 +236,7 @@ test("only days that are missing are asked for, a range left behind is given up,
 });
 
 /** An application that answers after some time. `marks` says whether it also names the days it is loading in `load`. */
-const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded: TimeCalendarLoad[] = []) => {
+const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded: TimeCalendarLoad[] = [], width = 1200) => {
   let load = loaded;
   const count = { asked: 0, aborted: 0 };
   const set = (next: TimeCalendarLoad[]) => {
@@ -254,19 +254,23 @@ const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded:
     });
     if (wait < Infinity) page.clock.after(wait, () => signal.aborted || set([...others(), { from, to, state: "loaded" }]));
   };
-  const page = calendarAt({ step, date: "2027-03-17" }, { onNeed });
+  const page = calendarAt({ step, date: "2027-03-17" }, { onNeed }, width);
   // Only now, because the first asking needs a page that can answer.
   set(loaded);
   return { ...page, count };
 };
 
-test("however long an answer takes, no step gives up a request it still needs or asks for the same days twice", () => {
+test("however long an answer takes, no view gives up a request it still needs or asks for the same days twice", () => {
   const year: TimeCalendarLoad = { from: "2027-01-01", to: "2028-01-01", state: "loaded" };
-  for (const step of ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const) {
+  const wide = (["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const).map((step) => ({ step, width: 1200 }));
+  const phone = (["week", "month", "year", "list"] as const).map((step) => ({ step, width: 390 }));
+  const seen = new Set<string>();
+  for (const { step, width } of [...wide, ...phone]) {
     for (const wait of [50, 500, 5000, Infinity]) {
       for (const marks of [true, false]) {
         for (const loaded of step === "year" ? [[], [year]] : [[]]) {
-          const { calendar, clock, count } = answering(step, wait, marks, loaded);
+          const { calendar, clock, count } = answering(step, wait, marks, loaded, width);
+          seen.add(calendar.view());
           for (let time = 0; time < 50; time++) {
             // Another day in the same picture asks for nothing new.
             calendar.choose(dayOfKey("2027-03-17") + (time % 2));
@@ -275,12 +279,14 @@ test("however long an answer takes, no step gives up a request it still needs or
           // The year itself, and once it is there the one on either side.
           const beside = step === "year" && (loaded.length > 0 || wait < Infinity) ? 2 : 0;
           const asked = beside + (loaded.length > 0 ? 0 : 1);
-          expect({ step, wait, marks, loaded, ...count }).toEqual({ step, wait, marks, loaded, asked, aborted: 0 });
+          const scene = { step, width, wait, marks, loaded };
+          expect({ ...scene, ...count }).toEqual({ ...scene, asked, aborted: 0 });
           dispose();
         }
       }
     }
   }
+  expect([...seen].sort()).toEqual(["hours", "list", "phone", "weeks", "year"]);
 });
 
 test("the year someone pages to keeps its request, and only one out of reach is given up", () => {
@@ -395,6 +401,21 @@ test("everything given again as new objects with the same contents asks for noth
     end();
     dispose();
   }
+});
+
+test("the same steps, times and start of the week given again in every frame do not stop a glide or hold back what is told", () => {
+  const { calendar, clock, heard, asked, shown, setInputs, first } = calendarAt({ step: "week", date: "2027-03-17" }, { load: [] });
+  heard.length = 0;
+  calendar.turn(1);
+  for (let frame = 0; frame < 15; frame++) {
+    setInputs({ steps: ["day", "week", "month", "year"], times: true, weekStart: 1 });
+    // The view still glides past the week it comes from, which is not where the calendar stands.
+    calendar.arrive(dayOfKey("2027-03-15"));
+    expect(first()).toBe("2027-03-22");
+    clock.run(16);
+  }
+  expect([shown, heard]).toEqual([["glide 2027-03-22"], ["replace week 2027-03-24", "shows 2027-03-22 2027-03-29"]]);
+  expect(asked.length).toBe(2);
 });
 
 test("another start of the week, other steps and days without times keep the day in the picture and load what it needs", () => {
