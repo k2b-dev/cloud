@@ -1082,9 +1082,11 @@
 .k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-time {
   min-width: 78px;
   font-size: 13px;
-  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time {
+  font-variant-numeric: tabular-nums;
 }
 /* Nobody sees or hears it: a wide time gives every one its width, so that all titles begin at the same place. */
 .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {

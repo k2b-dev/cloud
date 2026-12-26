@@ -240,6 +240,20 @@ test("the place gives way to the title, whose words break only when one is wider
   }
 }, 40_000);
 
+test("times above each other have digits of one width, and the date at the end of a bar has normal ones", async () => {
+  for (const [step, width] of [
+    ["list", 1126],
+    ["list", 390],
+    ["month", 390],
+  ] as const) {
+    await pages.open(scene({ step, date: "2027-03-11" }), { width, height: 820 }, async (page) => {
+      const digits = (id: string) =>
+        page.locator(`[data-look="row"][data-entry="${id}"] .k2-tcal-time`).evaluate((time) => getComputedStyle(time).fontVariantNumeric);
+      expect([step, width, await digits("holidays"), await digits("sketch")]).toEqual([step, width, "normal", "tabular-nums"]);
+    });
+  }
+}, 20_000);
+
 test("when all events were given, no gap is too long to show what comes after it", async () => {
   const far = (id: string, day: string) => ({ id, title: "Fern", start: `${day}T10:00`, end: `${day}T11:00` });
   const cases: { what: string; scene: CalendarScene; last: string; first: string }[] = [
