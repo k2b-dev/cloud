@@ -30,9 +30,7 @@ export const createCreating = (
   options: { marks: Marks; saving: () => Saving; focusDay: () => HTMLElement | undefined },
 ) => {
   const toast = useToast();
-  // Read in one place: an application can give and take the right with a condition, which costs a memo for each reading.
-  const onCreate = createMemo(() => calendar.props.onCreate);
-  const allowed = () => onCreate() !== undefined;
+  const allowed = createMemo(() => calendar.props.onCreate !== undefined);
   const [draft, setDraft] = createSignal<Draft>();
   const [title, setTitle] = createSignal("");
   const [wish, setKind] = createSignal<NewKind>("event");
@@ -135,8 +133,8 @@ export const createCreating = (
     async submit() {
       const sent = current();
       const now = untrack(draft);
-      const ask = untrack(onCreate);
-      if (!sent?.title || !now || !ask || untrack(busy)) return;
+      const { onCreate } = calendar.props;
+      if (!sent?.title || !now || !onCreate || untrack(busy)) return;
       const task = sent.kind === "task";
       batch(() => {
         setBusy(true);
@@ -145,7 +143,7 @@ export const createCreating = (
       options.marks.clear();
       const outcome = await options
         .saving()
-        .create({ ...sent, ...(task && { end: undefined }), id: calendar.makeId("new") }, () => ask(sent));
+        .create({ ...sent, ...(task && { end: undefined }), id: calendar.makeId("new") }, () => onCreate(sent));
       const mine = !gone && untrack(draft) === now;
       if (typeof outcome === "object" && !mine) {
         const { failed: reason } = outcome;

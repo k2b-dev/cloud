@@ -1,4 +1,5 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { safeProps } from "../safe-props";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
@@ -24,7 +25,9 @@ type PinchEvent = UIEvent & { readonly scale: number; readonly clientX: number; 
 export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {...props} views={views} />;
 
 /** The frame around the views: it draws the head, holds one view at a time and hands the wheel to it. */
-export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
+export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const clock = props.clock ?? browserClock;
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   const save = createChanges(calendar);
