@@ -779,9 +779,14 @@ test('"+n more" lists the whole day, and says inside when the rest loads or does
     expect(await list.getByRole("status").innerText()).toBe("lädt …");
     await page.evaluate(() => window.calendarPage.days[0]!.refuse());
     await list.getByRole("alert").waitFor();
-    await list.getByRole("button", { name: "Erneut" }).click();
+    // The button goes away while it loads, and the focus stays in the list: on its first entry.
+    await list.getByRole("button", { name: "Erneut" }).focus();
+    await page.keyboard.press("Enter");
+    const first = await list.locator("[data-entry]").first().getAttribute("data-entry");
+    expect([await list.getByRole("status").count(), await focused(page)]).toEqual([1, first!]);
     await page.evaluate((events) => window.calendarPage.days[1]!.answer(events), all);
     await page.waitForFunction(() => document.querySelectorAll(".k2-tcal-window [data-entry]").length === 9);
+    expect(await focused(page)).toBe(first!);
     expect(await list.locator('[role="status"], [role="alert"]').count()).toBe(0);
     // the arrows go through the list, and an entry shows its card where the list was
     await list.locator("[data-entry]").first().focus();
@@ -892,6 +897,21 @@ test("a day that is not loaded claims nothing", async () => {
     );
     expect((await words("2027-03-24"))[0]).toStartWith("Der Rest dieses Tages wurde nicht geladen.");
     expect(await page.locator(".k2-tcal-heading").innerText()).toContain("Nicht geladen");
+    // "Retry" goes away when it is pressed, in the head and in a list without an entry. The keyboard goes on all the same.
+    await page.locator(".k2-tcal-heading").getByRole("button", { name: "Erneut" }).focus();
+    await page.keyboard.press("Enter");
+    expect(await focused(page)).toBe("2027-03-10");
+    await page.evaluate(() => window.calendarPage.setLoad([{ from: "2027-01-01", to: "2027-08-01", state: "failed" }]));
+    await page.keyboard.press("Space");
+    await shownWindow(page).getByRole("button", { name: "Erneut" }).focus();
+    await page.keyboard.press("Enter");
+    expect(await shownWindow(page).evaluate((list) => list === document.activeElement)).toBe(true);
+    await page.evaluate(() => {
+      window.calendarPage.setLoad([{ from: "2027-01-01", to: "2027-08-01", state: "loaded" }]);
+      window.calendarPage.setEvents([{ id: "late", title: "Nachzügler", start: "2027-03-10T10:00" }]);
+    });
+    await page.keyboard.press("ArrowDown");
+    expect(await focused(page)).toBe("late");
   });
 }, 20_000);
 
