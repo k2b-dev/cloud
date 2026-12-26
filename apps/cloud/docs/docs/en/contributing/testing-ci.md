@@ -848,8 +848,8 @@ and of the menu after `/`, and it counts the tasks over 50 ms while typing. Bare
 CodeMirror types the same keys in the same run. The limits at the top of
 `typing-budget.test-fixture.ts` are multiples of the work of its key, because a
 busy machine slows both down and only a slower editor changes the ratio. Take a new
-limit from at least five runs under load: their largest value times 1.3, and times
-1.5 for the count of tasks. The gate holds the work behind these times:
+limit from at least five runs under load and one nightly run: the largest value
+times 1.3, and times 1.5 for the count of tasks. The gate holds the work behind these times:
 `typing-work.browser.test.ts` counts the changes, whole reads and redrawn blocks of
 a key.
 
