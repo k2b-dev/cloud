@@ -426,6 +426,34 @@ describe("creating", () => {
     }
   }, 60_000);
 
+  test("a title, a time and a done task that someone else changed show at once, and changed again", async () => {
+    const server = calendarServer();
+    const { tab, context, errors } = await open(wide, WEEK, server);
+    try {
+      const { hour } = await grid(tab);
+      const before = (await entry(tab, "Item06")).box;
+      const item = (id: string) => server.items.find((one) => one.id === id)!;
+      const ring = tab.locator('.k2-tcal-area [data-check="Item05"]').first();
+      expect(await ring.getAttribute("aria-checked")).toBe("false");
+      for (const [title, start, end, done] of [
+        ["Supplier visit in hall 3", "14:00", "15:00", true],
+        ["Supplier visit Brandt", "12:00", "13:00", false],
+      ] as const) {
+        item("Item14").title = title;
+        item("Item06").startsAt = `2026-10-15T${start}:00Z`;
+        item("Item06").endsAt = `2026-10-15T${end}:00Z`;
+        item("Item05").completedAt = done ? "2026-10-15T07:00:00.000Z" : null;
+        await changedElsewhere(tab);
+        await tab.locator('.k2-tcal-area [data-entry="Item14"]').filter({ hasText: title }).first().waitFor();
+        await tab.locator(`.k2-tcal-area [data-check="Item05"][aria-checked="${done}"]`).first().waitFor();
+        expect((await entry(tab, "Item06")).box.y).toBeCloseTo(before.y + (done ? 2 * hour : 0), 0);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("More details opens the full form with the typed title and the times", async () => {
     const server = calendarServer();
     const { tab, context } = await open(wide, WEEK, server);

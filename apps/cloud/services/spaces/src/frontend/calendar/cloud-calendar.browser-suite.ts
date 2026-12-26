@@ -882,6 +882,36 @@ describe("calendar of all Spaces and apps", () => {
     }
   }, 60_000);
 
+  test("a title, a time and a done task that changed in their app show after the next read", async () => {
+    const data: Case = { locale: "en", items: ITEMS };
+    const { page, errors, close } = await open(desktop, "/app/spaces/calendar?view=week&date=2026-10-27", data);
+    try {
+      await readAround(page);
+      const boxOf = async (name: RegExp) => (await (await onScreen(page, name)).boundingBox())!;
+      const [call, day] = [await boxOf(/Call with the forwarder/), await box(page, `${AREA} .k2-tcal-hour-day`)];
+      expect(await (await onScreen(page, /Approve invoices/)).getAttribute("data-done")).toBeNull();
+      const later = (time: string) => new Date(Date.parse(time) + 2 * 3_600_000).toISOString();
+      data.items = ITEMS.map((item) => {
+        if (item.type === "event" && item.title === "Forklift inspection") return { ...item, title: "Forklift inspection, hall 3" };
+        if (item.type === "event" && item.title === "Call with the forwarder" && item.time.kind === "instant")
+          return { ...item, time: { ...item.time, start: later(item.time.start), end: later(item.time.end) } };
+        return item.type === "deadline" && item.title === "Approve invoices" ? { ...item, done: true } : item;
+      });
+      // The page reads again once it comes back to the front after five minutes.
+      await page.evaluate(() => {
+        const now = Date.now;
+        Date.now = () => now() + 6 * 60_000;
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      await page.locator(`${AREA} [data-entry]`).filter({ hasText: "Forklift inspection, hall 3" }).first().waitFor();
+      expect((await boxOf(/Call with the forwarder/)).y).toBeCloseTo(call.y + (2 * day.height) / 24, 0);
+      expect(await (await onScreen(page, /Approve invoices/)).getAttribute("data-done")).toBe("");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
   test("a busy-only calendar says so and shows Busy without any detail", async () => {
     const { page, close } = await open(
       desktop,
