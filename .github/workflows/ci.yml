@@ -29,6 +29,9 @@ name: CI
 # on the exact merge result and merges only when it passed. main itself is
 # never re-verified here: main.yml starts straight from the push.
 
+# A long-lived branch line/<name> can have a merge queue of its own. It runs the
+# same jobs with the same rules; which branch has a queue is a setting on GitHub.
+
 # The queue lands only reviewed commits: scripts/review-lock.ts runs in
 # `changes`, which every test job waits for, and once more in `gate`. It reads
 # the statuses of the pull requests and does nothing outside the queue.
@@ -194,8 +197,9 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # The first parent is the base branch, for the release entry check.
-          fetch-depth: 2
+          # The first parent is the base branch, for the release entry check. For any other branch than main, the check
+          # also looks for the commit of main that the change contains, which needs the history and origin/main.
+          fetch-depth: ${{ (github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && '2' || '0' }}
       - name: Require a Conventional Commit pull request title
         if: github.event_name == 'pull_request'
         env:
@@ -215,7 +219,8 @@ jobs:
         if: github.event_name != 'workflow_dispatch'
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: bun scripts/check-changeset.ts --base HEAD^1 --event "$GITHUB_EVENT_NAME" --author "$AUTHOR"
+          TARGET: ${{ github.base_ref || github.event.merge_group.base_ref }}
+        run: bun scripts/check-changeset.ts --base HEAD^1 --event "$GITHUB_EVENT_NAME" --author "$AUTHOR" --target "$TARGET"
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ui-dist
