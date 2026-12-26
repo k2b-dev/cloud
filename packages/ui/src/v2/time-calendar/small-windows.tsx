@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbovePopover } from "../../internal/open-layers";
+import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { useCalendar } from "./calendar";
 import { clamp, type Day, keyOfDay } from "./days";
@@ -66,7 +66,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   let root!: HTMLDivElement;
   onMount(() => {
     root.showPopover();
-    standAbovePopover(root);
+    onCleanup(standAbove(root, () => root.matches(":popover-open")));
     const place = () => {
       const anchor = props.shown.anchor();
       if (!anchor) return calendar.closeWindow();
@@ -272,8 +272,11 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
 /** Draws the small window of the calendar, whichever view is in the picture. */
 export const SmallWindows = () => {
   const calendar = useCalendar();
-  // Another picture, another step or another page: what it belonged to is gone.
-  createEffect(on([calendar.picture, calendar.step, calendar.from], () => calendar.closeWindow(), { defer: true }));
+  // Another picture or another step: what it belonged to is gone.
+  createEffect(on([calendar.picture, calendar.step], () => calendar.closeWindow(), { defer: true }));
+  createEffect(() => {
+    if (calendar.window()) onCleanup(calendar.closeOnRoll(() => calendar.closeWindow()));
+  });
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
   createEffect(
     on(

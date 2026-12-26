@@ -814,15 +814,18 @@
   }
 }
 
-/* The first picture, whose size nobody knows yet: the same whole px as later, worked out by the browser. */
+/*
+ * The first picture, whose size nobody knows yet: the same whole px as later, worked out by the browser. The hundredth of
+ * a px is for Safari, where a height that divides evenly can come out just below its whole px.
+ */
 .k2-ui .k2-tcal-weeks[data-first] {
   container: k2-tcal-weeks / size;
-  --tcal-column: round(down, calc((100cqw - 56px) / 7), 1px);
+  --tcal-column: round(down, calc((100cqw - 56px) / 7 + 0.01px), 1px);
   --tcal-left: calc(100cqw - 7 * var(--tcal-column));
 }
 .k2-ui .k2-tcal-weeks[data-first] > * {
   --shown: 6;
-  --row: round(down, calc((100cqh - 28px) / var(--shown)), 1px);
+  --row: round(down, calc((100cqh - 28px) / var(--shown) + 0.01px), 1px);
 }
 .k2-ui .k2-tcal-weeks[data-first][data-weeks="1"] > * {
   --shown: 1;
@@ -1430,7 +1433,6 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
 }
 .k2-ui .k2-tcal-window-list > p,
 .k2-ui .k2-tcal-window[data-kind="day"] > p {

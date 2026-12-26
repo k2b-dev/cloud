@@ -167,7 +167,10 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
       }
       const g = gesture;
       g.cancelEnd();
-      g.cancelEnd = clock.after(whole ? 320 : 170, end);
+      // On a busy page the time can run out while more steps wait. They come before the next frame, so it ends only then.
+      g.cancelEnd = clock.after(whole ? 320 : 170, () => {
+        g.cancelEnd = clock.frame(end);
+      });
       if (g.done || !picture?.stretch) return;
       if (whole) {
         const { least, most } = picture.stretch.limits();

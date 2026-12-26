@@ -5,8 +5,20 @@ export type TextWidth = {
   forget: () => void;
 };
 
-/** Roughly the width of 12 px text, for the server, which has no font. */
-export const guessWidth = (text: string): number => text.length * 6;
+/** Letters of 12 px in the font of the interface that are not as wide as most of them. */
+const LETTERS: readonly (readonly [string, number])[] = [
+  ["ijlI .,:", 3],
+  ["ft1r()", 4.3],
+  ["ABCDEFGHJKLNOPQRSTUVXYZÄÖÜ", 8.3],
+  ["mwMW", 10],
+];
+const WIDTHS = new Map(LETTERS.flatMap(([letters, width]) => [...letters].map((letter) => [letter, width] as const)));
+/** Roughly the width of a text, for the server, which has no font. */
+export const guessWidth = (text: string): number => {
+  let width = 0;
+  for (const letter of text) width += WIDTHS.get(letter) ?? 6.8;
+  return width;
+};
 
 export const createTextWidth = (element: HTMLElement, font: string): TextWidth => {
   const context = document.createElement("canvas").getContext("2d");
