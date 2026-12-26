@@ -28,6 +28,7 @@ const lehmer = (seed: number) => {
 
 /** Where the held event stands, and whether the pointer finds it there. */
 const stands = (page: Page) =>
+  // settled: the press right after a drop is the subject, and it meets whatever stands there at that moment
   page.evaluate(() => {
     const all = [...document.querySelectorAll<HTMLElement>("[data-front] [data-entry='hand']")];
     const box = all[0]?.getBoundingClientRect();
