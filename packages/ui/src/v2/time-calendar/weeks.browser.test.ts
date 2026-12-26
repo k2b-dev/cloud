@@ -194,6 +194,14 @@ test("the band rolls with the wheel, rests on whole weeks and tells the applicat
     expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
     expect(await title(page)).toBe("März 2027");
     await hoverInPlace(day(page, "2027-03-17"));
+    await page.evaluate(() => {
+      const seen = { last: 0, pauses: 0 };
+      document.querySelector(".k2-tcal-band")!.addEventListener("scroll", ({ timeStamp }) => {
+        if (seen.last && timeStamp - seen.last > 100) seen.pauses++;
+        seen.last = timeStamp;
+      });
+      Object.assign(window, { seen });
+    });
     await swing(page, 0, 620, 20);
     await rested(page);
     const after = await top(page);
@@ -206,7 +214,11 @@ test("the band rolls with the wheel, rests on whole weeks and tells the applicat
     const name = new Intl.DateTimeFormat("de", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${most}-15`));
     expect(await title(page)).toBe(name);
     const places = await page.evaluate(() => window.calendarPage.places);
-    expect(places).toEqual([[{ step: "month", date: "2027-03-10", from: after.week! }, "replace"]]);
+    expect(places.at(-1)).toEqual([{ step: "month", date: "2027-03-10", from: after.week! }, "replace"]);
+    // Once, unless the machine paused in the middle: then nobody can tell that from someone who stopped there.
+    const pauses = await page.evaluate(() => (window as unknown as { seen: { pauses: number } }).seen.pauses);
+    expect(places.length).toBeLessThanOrEqual(1 + pauses);
+    expect(places.every(([, history]) => history === "replace")).toBe(true);
   });
 }, 20_000);
 
