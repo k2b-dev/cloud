@@ -339,6 +339,9 @@ for (const host of ["window", "side bar"] as const)
  */
 const recorded = (recording: Recording) => {
   const token = "00000000-0000-4000-8000-000000000001";
+  // a mobile network: the ping jumps, also across the step from two digits to three
+  const pings = [68, 9, 8, 140, 190, 9, 210, 72, 8, 66, 180, 9, 75, 70, 69, 71, 73];
+  let asked = 0;
   const buffer = new Uint8Array(32 * 1024 * 1024);
   /** One clock per phase: each window of the recording hands its bytes to whichever request is open. */
   const feeder = (rows: Recording["download"], deliver: (bytes: number) => void) => {
@@ -429,7 +432,7 @@ const recorded = (recording: Recording) => {
     if (url.pathname === "/session") return Response.json({ limited: false });
     if (url.pathname === "/session/end") return new Response(null, { status: 204 });
     if (url.pathname.endsWith("/ping")) {
-      await new Promise((resolve) => setTimeout(resolve, 12));
+      await new Promise((resolve) => setTimeout(resolve, pings[asked++ % pings.length]));
       return new Response(null, { status: 204 });
     }
     return new Response(
@@ -478,8 +481,12 @@ const frames = (page: Awaited<ReturnType<typeof play>>) => page.evaluate(() => R
 const furthest = (seen: readonly Frame[]) =>
   Math.max(...seen.slice(1).map((frame, index) => Math.hypot(frame.x - seen[index]!.x, frame.y - seen[index]!.y)));
 
+/** The labels in the order they appear. */
+const steps = (seen: readonly Frame[]) => seen.map((frame) => frame.label).filter((label, index, all) => label !== all[index - 1]);
+const SPEED = /Mbit\/s$/;
+
 for (const [name, recording] of Object.entries(recordings))
-  test(`over a whole run on the ${name} line the arc glides and the gauge never empties or reads 0`, async () => {
+  test(`over a whole run on the ${name} line each phase starts at zero and the gauge ends at "Done"`, async () => {
     const page = await play(recording, "no-preference");
     try {
       const errors = pageErrors(page);
@@ -487,21 +494,36 @@ for (const [name, recording] of Object.entries(recordings))
       await page.clock.runFor(16_000);
       await page.getByRole("button", { name: "Erneut testen", exact: true }).waitFor();
       await page.clock.runFor(1_000);
-      const seen = await frames(page);
-      expect(seen.length).toBeGreaterThan(500);
-      expect(furthest(seen)).toBeLessThanOrEqual(12);
-      const speeds = seen.slice(seen.findIndex((frame) => frame.label.endsWith("Mbit/s")));
-      // from the first speed on there is always one, through the upload and at the end
-      expect(speeds.filter((frame) => !frame.label.endsWith("Mbit/s") || /^(—|0|0,0+)$/.test(frame.value))).toEqual([]);
-      // download, then upload, and the download again at the end
-      expect(speeds.map((frame) => frame.label).filter((label, index, all) => label !== all[index - 1])).toEqual([
+      const all = await frames(page);
+      expect(all.length).toBeGreaterThan(500);
+      expect(furthest(all)).toBeLessThanOrEqual(12);
+      const seen = all.slice(all.findIndex((frame) => frame.label === "Ping wird gemessen"));
+      expect(steps(seen).filter((label) => label !== "Ergebnis wird geprüft")).toEqual([
+        "Ping wird gemessen",
+        "Download wird gemessen",
         "Download · Mbit/s",
+        "Upload wird gemessen",
         "Upload · Mbit/s",
-        "Download · Mbit/s",
+        "Fertig",
       ]);
-      // at the end the gauge reads the download as its tile does
-      const tile = await page.locator(".spd-figs dd").first().textContent();
-      expect(`${seen.at(-1)!.value} Mbit/s`).toBe(tile!.trim());
+      // without a speed there is no number but zero, and no result stays
+      expect(
+        seen.filter((frame) => !SPEED.test(frame.label) && frame.label.startsWith("Ping") && (frame.value !== "0" || frame.x !== 30)),
+      ).toEqual([]);
+      expect(seen.filter((frame) => frame.value === "—")).toEqual([]);
+      for (const phase of ["Upload wird gemessen", "Fertig"]) {
+        const from = seen.findIndex((frame) => frame.label === phase || (phase === "Fertig" && frame.label === "Ergebnis wird geprüft"));
+        const back = seen.findIndex((frame, index) => index >= from && frame.y === 130 && frame.x === 30);
+        // the way back to zero takes about half a second, at 16 ms a frame
+        expect({ phase, frames: back - from >= 22 && back - from <= 42 }).toEqual({ phase, frames: true });
+        expect(seen[back]!.value).toBe("0");
+        // and it only goes down on the way
+        for (let index = from + 1; index <= back; index++) expect(seen[index]!.x).toBeLessThanOrEqual(seen[index - 1]!.x);
+      }
+      expect(seen.at(-1)).toEqual({ x: 30, y: 130, value: "0", label: "Fertig" });
+      // the results stand in the tiles
+      const tiles = await page.locator(".spd-figs dd").allTextContents();
+      expect(tiles.slice(0, 2).join(" | ")).toMatch(/^[\d,.]+ Mbit\/s \| [\d,.]+ Mbit\/s$/);
       // and nothing moves any more: the loop has stopped, so the recorder is the one that still asks for frames
       await page.evaluate(() => {
         const request = window.requestAnimationFrame.bind(window);
@@ -516,6 +538,62 @@ for (const [name, recording] of Object.entries(recordings))
       const asked = await page.evaluate(() => Number(Reflect.get(globalThis, "asked_")));
       expect(asked).toBeLessThanOrEqual((await frames(page)).length - noted + 1);
       expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+/**
+ * Notes, in every frame while the ping runs, the place, size and opacity of every element of the page, and says which
+ * of them differ from the frame before.
+ */
+const watch = () => {
+  const changes: string[] = [];
+  const shown: string[] = [];
+  Reflect.set(globalThis, "changes_", changes);
+  Reflect.set(globalThis, "shown_", shown);
+  let before: Map<Element, string> | undefined;
+  const look = () => {
+    if (document.querySelector(".spd-unit")?.textContent?.trim() === "Ping wird gemessen") {
+      const now = new Map<Element, string>();
+      for (const element of document.querySelectorAll("body *")) {
+        // the terminal writes its lines anew, which is its content; the box that holds them is measured
+        if (element.closest(".k2-codeline-line")) continue;
+        const box = element.getBoundingClientRect();
+        now.set(element, [box.x, box.y, box.width, box.height].map(Math.round).join(" ") + " " + getComputedStyle(element).opacity);
+      }
+      const name = (element: Element) => `${element.tagName}.${element.getAttribute("class")} ${element.textContent?.slice(0, 30)}`;
+      if (before) {
+        for (const [element, state] of now)
+          if (before.get(element) !== state) changes.push(`${name(element)}: ${before.get(element) ?? "new"} → ${state}`);
+        for (const element of before.keys()) if (!now.has(element)) changes.push(`${name(element)}: gone`);
+      }
+      before = now;
+      shown.push(document.querySelector(".spd-figs > div:nth-child(3) dd")!.textContent!.trim());
+    }
+    requestAnimationFrame(look);
+  };
+  look();
+};
+
+for (const width of [1440, 390])
+  test(`while the ping runs nothing changes its place, size or opacity, and the figure changes calmly at ${width}px`, async () => {
+    const page = await play(recordings.mobile, "no-preference");
+    try {
+      await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
+      await page.getByText("Genau · 29 s", { exact: true }).click();
+      await page.getByRole("button", { name: "Test starten", exact: true }).click();
+      // what the press itself changes (the button that now stops the test) settles first
+      await page.clock.runFor(300);
+      await settled(page);
+      await page.evaluate(watch);
+      await page.clock.runFor(4_000);
+      expect(await page.evaluate(() => Reflect.get(globalThis, "changes_"))).toEqual([]);
+      const shown = await page.evaluate(() => Reflect.get(globalThis, "shown_") as string[]);
+      const changed = shown.flatMap((value, index) => (index && value !== shown[index - 1] ? [index] : []));
+      // the median so far, which changes at most twice a second (30 frames of 16 ms)
+      expect(changed.length).toBeGreaterThan(0);
+      for (let index = 1; index < changed.length; index++) expect(changed[index]! - changed[index - 1]!).toBeGreaterThanOrEqual(30);
     } finally {
       await page.close();
     }
@@ -552,6 +630,7 @@ test("a stop and a new start show what they showed before, and nothing of the ol
     await page.clock.runFor(200);
     const seen = (await frames(page)).slice(before);
     expect(seen.filter((frame) => frame.x !== 30 || frame.label.endsWith("Mbit/s"))).toEqual([]);
+    expect(seen.at(-1)!.value).toBe("0");
   } finally {
     await page.close();
   }

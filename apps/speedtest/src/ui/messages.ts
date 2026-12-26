@@ -12,7 +12,7 @@ export const speedTestMessages = i18n.define({
       runtime: "Run with",
       command: "Command",
       about: "Notes",
-      phasePing: "Pinging server",
+      phasePing: "Measuring ping",
       phaseDownload: "Measuring download",
       phaseUpload: "Measuring upload",
       phaseVerify: "Verifying result",

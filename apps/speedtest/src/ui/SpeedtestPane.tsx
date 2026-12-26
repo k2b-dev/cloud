@@ -175,7 +175,9 @@ export default function SpeedtestPane(
             {
               icon: "activity",
               label: t().ping,
-              value: reading(s.done("ping") ? (s.progress()?.ping_ms ?? null) : null),
+              value: reading(s.ping()),
+              // its unit stays where it is while the digits of a running ping change
+              width: s.state() === "ping" ? "4ch" : undefined,
               unit: "ms",
               note: t().jitterValue({ value: reading(s.done("ping") ? (s.progress()?.jitter_ms ?? null) : null) }),
             },

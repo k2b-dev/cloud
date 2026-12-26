@@ -22,6 +22,8 @@ const ARC_PER_S = 2.1;
 const ARC_PER_FRAME = 0.042;
 /** A later frame than this counts as this much. */
 const FRAME_S = 0.1;
+/** The way back to zero between the phases and at the end. */
+const RETURN_S = 0.5;
 /** How often the gliding number changes: digits that change every frame cannot be read. */
 const NUMBER_MS = 80;
 
@@ -41,6 +43,8 @@ export function createMotion(target: () => MotionTarget) {
   let frame = 0;
   let last = 0;
   let written = 0;
+  /** Where the way back to zero started and how long it has taken, while the target is zero. */
+  let back: { share: number; speed: number; passed: number } | undefined;
   let reduced: MediaQueryList | undefined;
   /** Asked anew each time: WebKit does not always bring a kept list up to date. `true` before the page is there. */
   const still = () => !reduced || matchMedia(reduced.media).matches;
@@ -48,6 +52,7 @@ export function createMotion(target: () => MotionTarget) {
   const stand = () => {
     cancelAnimationFrame(frame);
     frame = 0;
+    back = undefined;
     at = { share: goal.share, speed: goal.speed, ceiling: goal.ceiling, seconds: goal.seconds };
     setShare(at.share);
     setCeiling(at.ceiling);
@@ -63,17 +68,26 @@ export function createMotion(target: () => MotionTarget) {
     const passed = Math.max(0, Math.min(FRAME_S, (now - last) / 1_000));
     last = now;
     const part = 1 - Math.exp(-passed / EASE_S);
-    const most = Math.min(ARC_PER_FRAME, ARC_PER_S * passed);
-    at.share += Math.max(-most, Math.min(most, (goal.share - at.share) * part));
     at.ceiling += (goal.ceiling - at.ceiling) * part;
-    if (goal.speed !== null) at.speed = at.speed! + (goal.speed - at.speed!) * part;
+    if (back) {
+      // zero is reached in a fixed time, slow at both ends
+      back.passed += passed;
+      const left = (1 + Math.cos(Math.PI * Math.min(1, back.passed / RETURN_S))) / 2;
+      at.share = Math.max(back.share * left, at.share - ARC_PER_FRAME);
+      at.speed = back.speed * left;
+    } else {
+      const most = Math.min(ARC_PER_FRAME, ARC_PER_S * passed);
+      at.share += Math.max(-most, Math.min(most, (goal.share - at.share) * part));
+      if (goal.speed !== null) at.speed = at.speed! + (goal.speed - at.speed!) * part;
+    }
     // the course grows by the second, and catches up when the windows came late
     at.seconds = Math.min(goal.seconds, Math.max(at.seconds + passed, goal.seconds - 0.5));
     if (arrived()) return stand();
     setShare(at.share);
     setCeiling(at.ceiling);
     setReveal(at.seconds);
-    if (now - written >= NUMBER_MS) {
+    // on the way back the number is not read, and a step every 80 ms would end in a jump to zero
+    if (back || now - written >= NUMBER_MS) {
       written = now;
       setSpeed(goal.speed === null ? null : at.speed);
     }
@@ -86,6 +100,8 @@ export function createMotion(target: () => MotionTarget) {
       at.speed = goal.speed;
       setSpeed(null);
     }
+    if (goal.speed !== 0) back = undefined;
+    else if (!back && at.speed) back = { share: at.share, speed: at.speed, passed: 0 };
     // an empty course has no height to come from
     if (at.seconds === 0) at.ceiling = goal.ceiling;
     if (arrived()) return stand();

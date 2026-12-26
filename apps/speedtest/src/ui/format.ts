@@ -11,7 +11,7 @@ export const formatSpeedTestReading = (value: number | null, locale: string): st
  * below; a speed too small for that keeps its digits instead of reading as 0.
  */
 export const formatRunningReading = (value: number, locale: string): string => {
-  if (value > 0 && value < 0.05) return formatSpeedTestReading(value, locale);
+  if (value < 0.05) return formatSpeedTestReading(value, locale);
   const digits = value >= 99.95 ? 0 : 1;
   return new Intl.NumberFormat(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false }).format(value);
 };

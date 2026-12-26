@@ -182,24 +182,27 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       });
       expect(colours.ramp).toBe(colours.neutral);
       expect(colours.download).not.toBe(colours.neutral);
+      // the arc takes the app's colour from its token, as the shell sets it
+      const arc = await page.evaluate(() => {
+        document.getElementById("app")!.style.setProperty("--k2-app", "#c2410c");
+        return getComputedStyle(document.querySelector(".spd-gauge .spd-arc")!).stroke;
+      });
+      expect(arc).toBe("rgb(194, 65, 12)");
       await page.clock.runFor(14_000);
       await settled(page);
       expect(await lead(page)).toMatch(/^Fertig nach/);
       expect(await geometry(page)).toEqual(initial);
       await expectResultHierarchy(page);
       await expectCleanHistory(page);
-      // the arc and the download line take the app's colour from its token (as the shell sets it), the upload stays dashed
+      // no result stays in the gauge: it is back at zero and says that the test is done
+      expect(await page.locator(".spd-gauge .spd-arc").count()).toBe(0);
+      expect(await page.locator(".spd-gauge text").allTextContents()).toEqual(["0", "Fertig"]);
+      // the download line takes the app's colour too, the upload stays dashed
       const appColours = await page.evaluate(() => {
-        document.getElementById("app")!.style.setProperty("--k2-app", "#c2410c");
         const stroke = (selector: string) => getComputedStyle(document.querySelector(selector)!);
-        return {
-          arc: stroke(".spd-gauge .spd-arc").stroke,
-          download: stroke(".spd-down").stroke,
-          upload: stroke(".spd-up").strokeDasharray,
-        };
+        return { download: stroke(".spd-down").stroke, upload: stroke(".spd-up").strokeDasharray };
       });
-      expect({ arc: appColours.arc, download: appColours.download, dashed: appColours.upload !== "none" }).toEqual({
-        arc: "rgb(194, 65, 12)",
+      expect({ download: appColours.download, dashed: appColours.upload !== "none" }).toEqual({
         download: "rgb(194, 65, 12)",
         dashed: true,
       });
@@ -264,14 +267,14 @@ test("on a phone the time left and the stop stand whole beside the longest phase
         };
       }, stop);
       expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
-      // the gauge keeps the download until the upload has its first value: it never empties
+      // the gauge stays at zero and names the phase until its first value
       const gauge = await page.locator(".spd-gauge").evaluate((element) => ({
         value: element.querySelector(".spd-value")?.textContent,
         label: element.querySelector(".spd-unit")?.textContent,
       }));
       expect({
         lang,
-        label: gauge.label === "Download · Mbit/s" || gauge.label === "Upload · Mbit/s",
+        label: gauge.label === phase || gauge.label === "Upload · Mbit/s",
         value: /\d/.test(gauge.value ?? ""),
       }).toEqual({
         lang,

@@ -1,4 +1,4 @@
-import { createMemo, createUniqueId, For, type JSX, Show } from "solid-js";
+import { createMemo, createUniqueId, For, Index, type JSX, Show } from "solid-js";
 import { curve, type Point } from "./curve";
 import { createMotion } from "./motion";
 
@@ -42,7 +42,15 @@ const Gauge = (props: { share: number; text: string; name: string; label: string
 };
 
 /** One figure of the strip: its sign and name, the value with its unit, and what it means. */
-export type SpeedtestFigure = { icon: string; label: string; value: string; unit: string; note: string };
+export type SpeedtestFigure = {
+  icon: string;
+  label: string;
+  value: string;
+  /** Room the value keeps, so that what follows it stays in place while it changes. */
+  width?: string;
+  unit: string;
+  note: string;
+};
 
 /** The throughput over time: download, upload and their ramp-up, on three quiet grid lines. */
 const Course = (props: {
@@ -201,34 +209,38 @@ export const SpeedtestView = (props: {
             <section class="spd-part">
               <h3>{props.facts.title}</h3>
               <dl class="spd-kv">
-                <For each={props.facts.items}>
+                {/* by place: a new value changes its text and leaves every element where it is */}
+                <Index each={props.facts.items}>
                   {(item) => (
                     <>
-                      <dt>{item.label}</dt>
-                      <dd>{item.value}</dd>
+                      <dt>{item().label}</dt>
+                      <dd>{item().value}</dd>
                     </>
                   )}
-                </For>
+                </Index>
               </dl>
             </section>
             <div class="spd-part spd-notes">{props.notes}</div>
           </div>
           <div class="spd-main">
             <dl class="spd-figs">
-              <For each={props.figures}>
+              <Index each={props.figures}>
                 {(figure) => (
                   <div>
                     <dt>
-                      <i class={`ti ti-${figure.icon}`} aria-hidden="true" />
-                      {figure.label}
+                      <i class={`ti ti-${figure().icon}`} aria-hidden="true" />
+                      {figure().label}
                     </dt>
                     <dd>
-                      {figure.value} <small>{figure.unit}</small>
+                      <span class="spd-fig" style={{ "min-width": figure().width }}>
+                        {figure().value}
+                      </span>{" "}
+                      <small>{figure().unit}</small>
                     </dd>
-                    <p>{figure.note}</p>
+                    <p>{figure().note}</p>
                   </div>
                 )}
-              </For>
+              </Index>
             </dl>
             <section class="spd-block">
               <h3>
