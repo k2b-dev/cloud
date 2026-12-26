@@ -4,7 +4,7 @@ import type { Calendar } from "../calendar";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
 import type { Entry } from "../entries";
 import { entryMessages } from "../entry-messages";
-import { EntryRows, widestTime } from "../entry-rows";
+import { EntryRows, timeWidths } from "../entry-rows";
 import { isStill } from "../glide";
 import { focusMonth, PHONE_WEEKDAYS_HEIGHT } from "../measures";
 import { eventTone, toneOf, toneStyle } from "../tones";
@@ -286,7 +286,7 @@ const DayEntries = (props: { calendar: Calendar }) => {
   return (
     <section class="k2-tcal-chosen" aria-label={words().date(calendar.day(), { weekday: "long", year: false })}>
       <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>
-      <div ref={list} class="k2-tcal-chosen-list" style={{ "--tcal-widest-time": widestTime(words()) }}>
+      <div ref={list} class="k2-tcal-chosen-list" style={timeWidths(words())}>
         <EntryRows entries={entries()} when={(entry) => dayWhen(words(), entry, calendar.day())} />
         <Show when={omitted() > 0}>
           <button type="button" class="k2-tcal-rest" data-more={keyOfDay(calendar.day())}>

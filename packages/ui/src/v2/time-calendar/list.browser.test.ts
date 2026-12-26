@@ -170,12 +170,21 @@ test("all titles begin at the same place, with short and long times of every kin
               left: Math.round(title!.left * 10) / 10,
               begins: Math.round(time!.left * 10) / 10,
               tight: text.getBoundingClientRect().right > title!.left - 5,
+              apart: / [AP]M/.test(one.querySelector(".k2-tcal-time")!.textContent!),
+              lines: Math.round(text.getBoundingClientRect().height / 22) || 1,
             };
           }),
         );
         expect(seen.length).toBeGreaterThanOrEqual(step === "list" ? 9 : 8);
         const [first] = seen;
-        const off = seen.filter((one) => one.left !== first!.left || one.begins !== first!.begins || one.tight);
+        const off = seen.filter((one) => one.left !== first!.left || one.begins !== first!.begins || one.tight || one.apart);
+        // Only a time that goes on past noon or midnight takes two lines, and only on a phone.
+        const long = seen.filter(({ lines }) => lines > 1).map(({ id }) => id);
+        expect({ locale, width, long: long.sort() }).toEqual({
+          locale,
+          width,
+          long: locale === "en" && width < 560 ? ["night", "wide"] : [],
+        });
         if (off.length > 0) wrong.push({ locale, step, width, first, off });
       });
     }

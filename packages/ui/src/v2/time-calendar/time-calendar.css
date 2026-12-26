@@ -1086,13 +1086,23 @@
   white-space: nowrap;
   color: var(--k2-muted);
 }
-/* Nobody sees or hears it: the widest time gives every one its width, so that all titles begin at the same place. */
+/* Nobody sees or hears it: a wide time gives every one its width, so that all titles begin at the same place. */
 .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
   content: var(--tcal-widest-time, "");
   display: block;
   height: 0;
   overflow: hidden;
+  white-space: nowrap;
   visibility: hidden;
+}
+@container k2-tcal (width < 560px) {
+  .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time {
+    width: min-content;
+    white-space: normal;
+  }
+  .k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
+    content: var(--tcal-usual-time, "");
+  }
 }
 .k2-ui .k2-tcal-entry[data-look="row"] > :is(.k2-tcal-dot, .k2-tcal-ring, .k2-tcal-signs) {
   align-self: center;
