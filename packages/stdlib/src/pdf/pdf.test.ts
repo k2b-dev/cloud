@@ -851,3 +851,98 @@ test("reads bytes in front of the header and a Node buffer", async () => {
   const form = Buffer.from(file("form"));
   expect((await readPdfjs(data(await pdf.reorderPages(form, [2, 1, 3])).bytes)).pages[0]!.text).toBe("form page 2");
 });
+
+describe("the newest state of a file counts", () => {
+  test("a table for old programs comes before the hidden table that its trailer names", async () => {
+    const bytes = file("hybrid-revised");
+    for (const result of [
+      await pdf.rotatePages(bytes, { degrees: 180 }),
+      await pdf.reorderPages(bytes, [1, 2]),
+      await pdf.append([bytes, file("plain")]),
+    ]) {
+      const [page] = (await readPdfjs(data(result).bytes)).pages;
+      expect(page).toMatchObject({ text: "Amount 900 new", width: 500, height: 600 });
+      // The note was deleted, although the hidden table still has it.
+      expect(page!.annotations.map(({ target }) => target)).toEqual(["https://example.com/new"]);
+    }
+    expect(data(await pdf.inspect(bytes))).toMatchObject({ pages: [{ width: 500, height: 600 }, {}] });
+  });
+});
+
+describe("a packed object ends where the next one starts", () => {
+  /** `next` stands behind the size of the page. */
+  const packed = (size: string, next: string, options: { tight?: boolean; moved?: number }) => {
+    const draft = new Draft("packed");
+    const [box, other] = [draft.pdf.add(size), draft.pdf.add(next)];
+    draft.page({ box: `${box} 0 R` });
+    const moved = new Map([[other, options.moved ?? 0]]);
+    return draft.build("", { compressed: true, tight: options.tight, moved });
+  };
+  test("two numbers stay two numbers", async () => {
+    const bytes = file("packed-without-space");
+    expect(data(await pdf.inspect(bytes))).toMatchObject({ pages: [{ width: 300, height: 400 }] });
+    const turned = data(await pdf.rotatePages(bytes, { degrees: 90 }));
+    expect((await readPdfjs(turned.bytes)).pages).toMatchObject([{ width: 400, height: 300 }]);
+  });
+  test("a value may touch the next one, but not run into it", async () => {
+    const box = "[0 0 300 400]";
+    for (const next of ["1", "[1]", "(1)", "/One", "<< /One 1 >>", "<31>", "true"]) {
+      expect(data(await pdf.inspect(packed(box, next, { tight: true })))).toMatchObject({ pages: [{ width: 300, height: 400 }] });
+      for (const moved of [-1, -3, -box.length + 1])
+        expect(refused(await pdf.inspect(packed(box, next, { tight: true, moved }))).code).toBe("DAMAGED");
+    }
+  });
+  test("a comment can stand at the start of the next one", async () => {
+    for (const tight of [true, false])
+      for (const value of ["1", "/One", "(1)", "[1]", "<< /One 1 >>", "null"]) {
+        const draft = new Draft("comment");
+        const [, width, height] = [draft.pdf.add(value), draft.pdf.add("% width\n300"), draft.pdf.add("% height\n400 % points\n")];
+        draft.page({ box: `[0 0 ${width} 0 R ${height} 0 R]` });
+        const bytes = draft.build("", { compressed: true, tight });
+        expect(data(await pdf.inspect(bytes))).toMatchObject({ pages: [{ width: 300, height: 400 }] });
+        expect((await readPdfjs(data(await pdf.rotatePages(bytes, { degrees: 90 })).bytes)).pages).toHaveLength(1);
+      }
+  });
+  test("an object without a value does not take the next one", async () => {
+    for (const next of ["[0 0 300 400]", "300", "<< /One 1 >>"])
+      expect(refused(await pdf.inspect(packed("", next, { moved: 1, tight: true }))).code).toBe("DAMAGED");
+  });
+});
+
+describe("layers of a file that does not say which are on", () => {
+  /** The first page has a layer. `entries` stand in the list of layers. */
+  const layered = (entries: string) => {
+    const draft = new Draft("layer");
+    const layer = `${draft.pdf.add("<< /Type /OCG /Name (own layer) >>")} 0 R`;
+    const page = draft.page({ content: "/OC /Own BDC 1 0 0 rg 60 200 60 60 re f EMC" });
+    const object = draft.pdf.objects[page]!;
+    object.body = object.body.replace("/Resources <<", `/Resources << /Properties << /Own ${layer} >>`);
+    return draft.build(`/OCProperties << ${entries.replaceAll("LAYER", layer)} >>`);
+  };
+  test("all of them are on, alone and next to other layers", async () => {
+    for (const entries of ["/OCGs [LAYER]", "/OCGs [LAYER] /D null", "/OCGs [LAYER] /D << >>", "/OCGs []", "", "/D << >>"]) {
+      const bytes = layered(entries);
+      const [before] = (await readPdfjs(bytes)).pages;
+      const others = { layers: file("layers"), "layers-without-view": file("layers-without-view"), plain: file("plain") };
+      for (const [name, other] of Object.entries(others))
+        for (const [files, at] of [
+          [[bytes, other], 0],
+          [[other, bytes], -1],
+        ] as const) {
+          const read = await readPdfjs(data(await pdf.append([...files])).bytes);
+          expect({ entries, name, drawn: read.pages.at(at)!.drawn }).toEqual({ entries, name, drawn: before!.drawn });
+          expect(read.layers["own layer"] ?? true).toBe(true);
+          // The other file keeps the layer that it switched off.
+          if (name === "layers") expect(read.layers).toMatchObject({ "layers shown": true, "layers hidden": false });
+        }
+      for (const result of [await pdf.rotatePages(bytes, { degrees: 90 }), await pdf.reorderPages(bytes, [1])]) {
+        expect(data(result).notices).toEqual([]);
+        expect((await readPdfjs(data(result).bytes)).pages[0]!.drawn).toBe(before!.drawn);
+      }
+    }
+  });
+  test("a list or a view of another kind is still damage", async () => {
+    for (const entries of ["/OCGs (x) /D << >>", "/OCGs [LAYER] /D 1"])
+      expect(refused(await pdf.rotatePages(layered(entries), { degrees: 90 })).code).toBe("DAMAGED");
+  });
+});

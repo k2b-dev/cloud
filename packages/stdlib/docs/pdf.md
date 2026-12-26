@@ -135,6 +135,8 @@ else in each file, so the notices come also when the text is the same.
   scripts can still do that.
 - If two attached files have the same name, both stay. Links open the file of their own document.
 - Comments go with their page.
+- If a file lists layers but does not say which of them are on, all of them are on, as viewers
+  show them.
 
 ### When pages move
 

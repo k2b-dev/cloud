@@ -413,7 +413,11 @@ export const writeNames = async (
   };
 };
 
-/** Layers. A layer that was switched off in its file stays switched off. */
+/**
+ * Layers. A layer that was switched off in its file stays switched off. Some programs leave out the default view or the list.
+ * Viewers then show all layers, and so does the result: without a view, or with these layers switched on in that of another
+ * file.
+ */
 export const writeLayers = async (
   copiers: readonly Copier[],
   out: PDFContext,
@@ -434,16 +438,18 @@ export const writeLayers = async (
     const { source } = copier;
     const from = source.dict(source.catalog.get(name("OCProperties")));
     if (!from) continue;
-    const settings = source.dict(from.get(D));
-    if (!settings || !(source.get(from.get(OCGS)) instanceof PDFArray)) throw source.damaged("The list of layers is damaged.");
+    const [settings, listed] = [source.get(from.get(D)), source.get(from.get(OCGS))];
+    if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
+      throw source.damaged("The list of layers is damaged.");
     const all = source.array(from.get(OCGS));
-    const own = (key: string) => source.array(settings.get(name(key)));
-    const intent = String(source.get(settings.get(name("Intent"))) ?? "/View");
+    const own = (key: string) => source.array(settings?.get(name(key)));
+    const intent = String(source.get(settings?.get(name("Intent"))) ?? "/View");
     base ??= { copier, intent };
     if (intent !== base.intent) base.copier.widened.add("OCProperties.D.Intent");
     if (!result) {
       result = copier.dictionary(from, new Set([OCGS, D]));
       result.set(OCGS, copier.list(all, true));
+      if (!settings) continue;
       const view = PDFDict.withContext(out);
       for (const [key, value] of source.entries(settings)) {
         if (pace.due) await pace.pause();
@@ -452,10 +458,12 @@ export const writeLayers = async (
       result.set(D, view);
       continue;
     }
-    const view = result.get(D) as PDFDict;
+    const known = result.get(D);
+    const view = known instanceof PDFDict ? known : PDFDict.withContext(out);
+    if (settings) result.set(D, view);
     const off = new Set(own("OFF"));
     const on = new Set(own("ON"));
-    const hidden = source.get(settings.get(name("BaseState"))) === name("OFF");
+    const hidden = source.get(settings?.get(name("BaseState"))) === name("OFF");
     for (const layer of all) {
       if (pace.due) await pace.pause();
       const copy = copier.copy(layer);

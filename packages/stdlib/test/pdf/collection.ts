@@ -320,8 +320,8 @@ const lateLabels = () => {
   return draft.build("/PageLabels << /Nums [2 << /S /A /P (Annex ) >>] >>");
 };
 
-/** Two layers; the second one is switched off and must stay invisible. */
-const layers = (title: string) => {
+/** Two layers; the second one is switched off and must stay invisible. `view`: the file says which layers are on. */
+const layers = (title: string, view = true) => {
   const draft = new Draft(title);
   const { pdf } = draft;
   const [on, off] = [pdf.add(`<< /Type /OCG /Name (${title} shown) >>`), pdf.add(`<< /Type /OCG /Name (${title} hidden) >>`)];
@@ -333,7 +333,7 @@ const layers = (title: string) => {
     object.body = object.body.replace(/\/Resources << \/Font << [^>]*>> >>/, resources);
   }
   return draft.build(
-    `/OCProperties << /OCGs [${on} 0 R ${off} 0 R] /D << /Name (default) /Order [${on} 0 R ${off} 0 R] /OFF [${off} 0 R] >> >>`,
+    `/OCProperties << /OCGs [${on} 0 R ${off} 0 R] ${view ? `/D << /Name (default) /Order [${on} 0 R ${off} 0 R] /OFF [${off} 0 R] >>` : ""} >>`,
   );
 };
 
@@ -425,6 +425,41 @@ const revised = () => {
     ]),
     size + 1,
   );
+};
+/**
+ * A file with a table for old programs and a hidden one for new programs, changed later. The new trailer names the old hidden
+ * table again, as Microsoft Word files get it, so that one still has the old page, link and note.
+ */
+const revisedHybrid = () => {
+  const draft = new Draft("hybrid");
+  const { pdf } = draft;
+  const [link, note] = [
+    pdf.add("<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 300 140 315] /A << /S /URI /URI (https://example.com/old) >> >>"),
+    pdf.add("<< /Type /Annot /Subtype /Square /Contents (deleted) /Rect [20 200 60 240] >>"),
+  ];
+  const page = draft.page({ annotations: [`${link} 0 R`, `${note} 0 R`] });
+  draft.page();
+  const file = draft.build("", { hybrid: true });
+  const hidden = /\/XRefStm (\d+)/.exec(Buffer.from(file).toString("latin1"))![1];
+  const size = pdf.objects.length + 10;
+  const text = "BT /F1 14 Tf 25 60 Td (Amount 900 new) Tj ET";
+  const changes = new Map([
+    [
+      page,
+      `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 500 600] /Resources << /Font << /F1 ${draft.font} 0 R >> >> /Contents ${size} 0 R /Annots [${link} 0 R ${note} 0 R] >>`,
+    ],
+    [link, "<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 300 140 315] /A << /S /URI /URI (https://example.com/new) >> >>"],
+    [note, undefined],
+    [size, `<< /Length ${text.length} >>\nstream\n${text}\nendstream`],
+  ]);
+  return revise(file, draft.catalog, changes, size + 1, `/XRefStm ${hidden}`);
+};
+/** Two numbers that stand side by side without a space between them, as packed objects can. */
+const tight = () => {
+  const draft = new Draft("tight");
+  const [width, height] = [draft.pdf.add("300"), draft.pdf.add("400")];
+  draft.page({ box: `[0 0 ${width} 0 R ${height} 0 R]` });
+  return draft.build("", { compressed: true, tight: true });
 };
 /** Saved a second time: everything but the content of the pages stands in the newer part, and the table of the older one. */
 const resaved = () => {
@@ -1102,6 +1137,7 @@ export const readable = (): Sample[] => [
   { name: "labels-start-late", bytes: lateLabels() },
   { name: "layers", bytes: layers("layers") },
   { name: "layers-more", bytes: layers("more layers") },
+  { name: "layers-without-view", bytes: layers("all layers", false) },
   { name: "tagged", bytes: tagged("tagged") },
   { name: "tagged-more", bytes: tagged("more tagged") },
   { name: "notes-and-scripts", bytes: extras() },
@@ -1109,6 +1145,8 @@ export const readable = (): Sample[] => [
   { name: "same-page-twice", bytes: samePageTwice() },
   { name: "revised", bytes: revised() },
   { name: "resaved", bytes: resaved() },
+  { name: "hybrid-revised", bytes: revisedHybrid() },
+  { name: "packed-without-space", bytes: tight() },
 ];
 /** One page with a value in an entry of its own. */
 export const withValue = (value: string): Uint8Array => {
@@ -1240,7 +1278,6 @@ export const damaged = (): Sample[] => {
     { name: "level without a parent", bytes: edit(inherited(), (text) => text.replaceAll("/Parent", "/Pare8t")) },
     { name: "label without a key", bytes: edit(lateLabels(), (text) => text.replace("/Nums [2 <<", "/Nums [2/<<")) },
     { name: "label without a list", bytes: edit(lateLabels(), (text) => text.replace("/Nums", "/Nuns")) },
-    { name: "layer without settings", bytes: edit(layers("broken"), (text) => text.replace("/D <<", "/D5<<")) },
     {
       name: "bookmark behind a wrong one",
       bytes: edit(bookmarks("broken"), (text) =>

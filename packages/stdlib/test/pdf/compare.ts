@@ -120,7 +120,11 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
     labels: sources.some((source) => source.labels)
       ? picks.map(([file, index]) => sources[file]!.labels?.[index] ?? String(index + 1))
       : null,
-    layers: Object.assign({}, ...sources.map((source) => source.layers)),
+    // Of a file that does not say which layers are on, pdf.js shows all and lists none. In the result it can list them.
+    layers: Object.assign(
+      Object.fromEntries(Object.entries(found.layers).filter(([, shown]) => shown)),
+      ...sources.map((source) => source.layers),
+    ),
     fields: sources[0]!.fields,
   };
 };

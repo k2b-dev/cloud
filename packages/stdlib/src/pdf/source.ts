@@ -196,6 +196,7 @@ const END = "endobj";
 class Reader {
   private from: number;
   private object = 0;
+  private end = Number.POSITIVE_INFINITY;
   constructor(
     private readonly bytes: Bytes,
     private readonly cost: Cost,
@@ -209,6 +210,21 @@ class Reader {
       this.from = offset;
       moveTo(offset);
     };
+    const done = bytes.done.bind(bytes);
+    bytes.done = () => done() || bytes.offset() >= this.end;
+    // Nothing stands at the end, as at the end of all bytes. Otherwise a comment there would be skipped again and again.
+    bytes.peek = () => bytes.peekAt(bytes.offset() < this.end ? bytes.offset() : Number.POSITIVE_INFINITY);
+  }
+  /** Reads something that must end before `end`. A number or a word stops there, also if nothing stands in between. */
+  until<T>(end: number, read: () => T): T {
+    this.end = end;
+    try {
+      const value = read();
+      if (this.bytes.offset() > end) throw damaged("A value of the file runs into the next one.");
+      return value;
+    } finally {
+      this.end = Number.POSITIVE_INFINITY;
+    }
   }
   /** Reads one object. It can need the length of a stream in the middle, which is an object of its own. */
   one<T>(read: () => T): T {
@@ -406,7 +422,9 @@ class FileParser extends PDFParser {
 }
 
 class PackedParser extends PDFObjectStreamParser {
-  readonly offsets = new Map<number, number>();
+  private readonly offsets = new Map<number, number>();
+  /** Where the object behind each one starts. They can stand in any order. */
+  private readonly ends = new Map<number, number>();
   private readonly reader: Reader;
   constructor(
     stream: PDFRawStream,
@@ -416,19 +434,26 @@ class PackedParser extends PDFObjectStreamParser {
   ) {
     super(stream);
     this.reader = new Reader(this.bytes, cost);
-    for (let i = 0; i < count; i++) {
-      cost.count(1);
-      this.skipWhitespaceAndComments();
-      const number = this.parseRawInt();
-      this.skipWhitespaceAndComments();
-      this.offsets.set(number, this.parseRawInt());
-    }
+    const starts = new Set<number>();
+    this.reader.until(first, () => {
+      for (let i = 0; i < count; i++) {
+        cost.count(1);
+        this.skipWhitespaceAndComments();
+        const number = this.parseRawInt();
+        this.skipWhitespaceAndComments();
+        const offset = this.parseRawInt();
+        this.offsets.set(number, offset);
+        starts.add(offset);
+      }
+    });
+    const sorted = [...starts].sort((a, b) => a - b);
+    for (const [index, start] of sorted.entries()) this.ends.set(start, first + (sorted[index + 1] ?? Number.POSITIVE_INFINITY));
   }
   read(number: number): PDFObject {
     const offset = this.offsets.get(number);
     if (offset === undefined) throw damaged(`Object ${number} is missing.`);
     this.bytes.moveTo(this.first + offset);
-    return this.reader.one(() => this.parseObject());
+    return this.reader.until(this.ends.get(offset)!, () => this.reader.one(() => this.parseObject()));
   }
   override parseObject(): PDFObject {
     this.skipWhitespaceAndComments();
@@ -832,13 +857,15 @@ export class Source {
       const trailer = parser.valueAt(at + 7);
       if (!(trailer instanceof PDFDict)) throw damaged("The file has no trailer.");
       checkTrailer(trailer);
-      // A file for old and new programs hides its packed objects: the table calls them free, this stream has them.
+      // The first entry of an object counts, so the order is this table, its hidden stream, and then the older tables. When a
+      // program changes such a file, it often names the old stream again, and only this table knows what changed.
+      for (const [number, entry] of rows) add(number, entry);
+      // A file for old and new programs hides its packed objects: an older table calls them free, this stream has them.
       const hidden = trailer.get(name("XRefStm"));
       if (hidden instanceof PDFNumber && !hiddenSeen.has(hidden.asNumber())) {
         hiddenSeen.add(hidden.asNumber());
         readStream(skip(hidden.asNumber() + shift));
       }
-      for (const [number, entry] of rows) add(number, entry);
       return trailer;
     };
     const readStream = (at: number): PDFDict => {
