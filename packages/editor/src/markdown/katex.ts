@@ -8,10 +8,10 @@ import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
   cursorZoneStateField,
-  placeMarkdownCaret,
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { showBlockSource } from "./_lib/drawn-block";
 import { blockMathPattern, hasMathMarker, inlineMathPattern } from "./_lib/math-syntax";
 import { codeFenceLanguage } from "./lib/markdown-fences";
 
@@ -101,10 +101,7 @@ class InlineMathWidget extends WidgetType {
 }
 
 class BlockMathWidget extends WidgetType {
-  constructor(
-    private latex: string,
-    private fromPos: number,
-  ) {
+  constructor(private latex: string) {
     super();
   }
 
@@ -115,8 +112,7 @@ class BlockMathWidget extends WidgetType {
     container.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
-      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
-      view.focus();
+      showBlockSource(view, container);
     };
     container.ondblclick = (event) => {
       event.stopPropagation();
@@ -142,7 +138,7 @@ class BlockMathWidget extends WidgetType {
   }
 
   override eq(other: WidgetType) {
-    return other instanceof BlockMathWidget && other.latex === this.latex && other.fromPos === this.fromPos;
+    return other instanceof BlockMathWidget && other.latex === this.latex;
   }
 
   override ignoreEvent() {
@@ -198,7 +194,7 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
           if (selectionIntersectsRange(cursor, prevLine.from, nextLine.to)) return false;
           const latex = lines.slice(1, -1).join("\n");
           const blockDecoration = Decoration.replace({
-            widget: new BlockMathWidget(latex, node.from),
+            widget: new BlockMathWidget(latex),
             block: true,
           }).range(node.from, node.to);
           decorations.push(blockDecoration);
@@ -224,7 +220,7 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
    * same match → infinite loop → tab freeze. Observed when the doc
    * contained a `$$…$$` or `\[…\]` inside a code block.
    */
-  const scanMath = (re: RegExp, makeWidget: (latex: string, from: number) => WidgetType, blockWidget: boolean) => {
+  const scanMath = (re: RegExp, makeWidget: (latex: string) => WidgetType, blockWidget: boolean) => {
     let match: RegExpExecArray | null = re.exec(doc);
     while (match !== null) {
       const from = match.index;
@@ -252,15 +248,16 @@ const buildKatexDecorations = (state: EditorState): CursorZoneState => {
       const skip = intersectsMarkdownSpans(code, from, to) || cursorInside;
       match = re.exec(doc);
       if (skip) continue;
-      const decoration = Decoration.replace(
-        blockWidget ? { widget: makeWidget(latex, from), block: true } : { widget: makeWidget(latex, from) },
-      ).range(from, to);
+      const decoration = Decoration.replace(blockWidget ? { widget: makeWidget(latex), block: true } : { widget: makeWidget(latex) }).range(
+        from,
+        to,
+      );
       decorations.push(decoration);
       if (blockWidget) atomicDecorations.push(decoration);
     }
   };
 
-  scanMath(blockMathPattern(), (latex, from) => new BlockMathWidget(latex, from), true);
+  scanMath(blockMathPattern(), (latex) => new BlockMathWidget(latex), true);
   scanMath(inlineMathPattern(), (latex) => new InlineMathWidget(latex), false);
 
   return {
