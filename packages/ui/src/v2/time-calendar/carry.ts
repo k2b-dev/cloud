@@ -88,17 +88,18 @@ export const createCarry = (options: CarryOptions) => {
       start: Point;
       drop: (times: Times, keys: { alt: boolean }) => void;
     },
-    finger: boolean,
+    { finger, alt: altHeld }: { finger: boolean; alt: boolean },
   ): Carried => {
     let { hold } = held;
     let entry = held.entry;
+    const copies = () => entry !== undefined && hold.kind === "move" && calendar.props.onCopy !== undefined;
     const known = entry !== undefined && calendar.index().get(entry.id) !== undefined;
     const moving = hold.kind === "move" || hold.kind === "incoming";
     const byMinutes = hold.kind !== "incoming" && hold.by === "minutes";
     const title = entry ? entry.title || words().messages.untitled : (held.item?.title ?? words().messages.newEvent);
     const release = calendar.keep();
     const stop = new AbortController();
-    let alt = false;
+    let alt = altHeld && copies();
     let target: Times | undefined;
     let ghost: HTMLElement | undefined;
     let ghostText: HTMLElement | undefined;
@@ -114,13 +115,19 @@ export const createCarry = (options: CarryOptions) => {
       if (entry) calendar.setCarried(moving && alt ? undefined : { id: entry.id, as: moving ? "move" : "size" });
     };
     showOld();
-    const altChanged = (event: KeyboardEvent) => {
-      if (event.key !== "Alt" || !entry || hold.kind !== "move" || !calendar.props.onCopy) return;
-      // The browser would take the focus to its menu.
-      event.preventDefault();
-      alt = event.type === "keydown";
+    const setAlt = (now: boolean) => {
+      if (now === alt || !copies()) return;
+      alt = now;
       showOld();
     };
+    const altChanged = (event: KeyboardEvent) => {
+      if (event.key !== "Alt" || !copies()) return;
+      // The browser would take the focus to its menu.
+      event.preventDefault();
+      setAlt(event.type === "keydown");
+    };
+    // Letting go asks the pointer, so what shows follows it as well: the page does not hear of a key while another window has the focus.
+    window.addEventListener("pointermove", (event) => setAlt(event.altKey), { signal: stop.signal });
     window.addEventListener("keydown", altChanged, { signal: stop.signal });
     window.addEventListener("keyup", altChanged, { signal: stop.signal });
 
@@ -316,7 +323,7 @@ export const createCarry = (options: CarryOptions) => {
       spot.minute === undefined
         ? { kind: "new", by: "days", day: spot.day }
         : { kind: "new", by: "minutes", from: spot.day * DAY_MINUTES + Math.floor(spot.minute / STEP_MINUTES) * STEP_MINUTES };
-    return (start, { finger }) => carry({ hold, start, drop: options.drawn }, finger);
+    return (start, how) => carry({ hold, start, drop: options.drawn }, how);
   };
   const pressedEntry = (link: HTMLElement, grip: string | undefined, at: Point): Pressed["lift"] => {
     const id = link.dataset.entry!;
@@ -332,7 +339,7 @@ export const createCarry = (options: CarryOptions) => {
     const cell = link.closest<HTMLElement>("[data-day]");
     const day = cell && calendar.handle()?.rectOf({ day: dayOfKey(cell.dataset.day!) });
     const row = day ? rect.top - day.top : 0;
-    return (start, { finger }) => {
+    return (start, how) => {
       flying();
       const entry = options.entryOf(id) ?? first;
       const kind = grip === "start" || grip === "end" ? grip : "move";
@@ -348,7 +355,7 @@ export const createCarry = (options: CarryOptions) => {
             void saving.change(options.entryOf(id) ?? entry, times, kind);
           },
         },
-        finger,
+        how,
       );
     };
   };
@@ -358,8 +365,8 @@ export const createCarry = (options: CarryOptions) => {
     /** Something pressed outside of the calendar that is dragged into it. */
     incoming:
       (item: TimeCalendarIncoming, drop: (times: Times) => void): NonNullable<Pressed["lift"]> =>
-      (start, { finger }) =>
-        carry({ hold: { kind: "incoming", minutes: item.minutes, task: item.kind === "task" }, item, start, drop }, finger),
+      (start, how) =>
+        carry({ hold: { kind: "incoming", minutes: item.minutes, task: item.kind === "task" }, item, start, drop }, how),
   };
 };
 export type Carry = ReturnType<typeof createCarry>;

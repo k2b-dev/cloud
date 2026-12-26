@@ -138,6 +138,119 @@ test("Alt leaves the entry where it is and puts a copy down", async () => {
   });
 }, 20_000);
 
+test("Alt held before the event is taken says copy from the start, and letting go of the key says move again", async () => {
+  for (const [step, title, moved] of [
+    ["month", "Mi, 24. März, 09:30", "move tour 2027-03-24T08:30 2027-03-24T09:15"],
+    ["week", "14:00–14:45", "move tour 2027-03-12T13:00 2027-03-12T13:45"],
+  ] as const) {
+    await pages.open(scene({ step }), WIDE, async (page) => {
+      const away = async () => {
+        const from = await inside(page, "tour", 20);
+        if (step === "month") return pull(page, from, await inDay(page, "2027-03-24"));
+        const [taken, to] = [await atTime(page, "2027-03-13", 9.5), await atTime(page, "2027-03-12", 14)];
+        return pull(page, from, { x: to.x, y: to.y + from.y - taken.y });
+      };
+      const seen = async () => [
+        (await ghost(page).innerText()).split("\n").at(-1),
+        await page.locator('.k2-tcal-area [data-entry="tour"]').first().getAttribute("data-carried"),
+      ];
+      await page.keyboard.down("Alt");
+      await away();
+      expect([step, ...(await seen())]).toEqual([step, `Kopie · ${title}`, null]);
+      await page.keyboard.up("Alt");
+      await nextFrames(page);
+      expect([step, ...(await seen())]).toEqual([step, title, "move"]);
+      await page.keyboard.down("Alt");
+      await nextFrames(page);
+      expect([step, ...(await seen())]).toEqual([step, `Kopie · ${title}`, null]);
+      await page.mouse.up();
+      await page.keyboard.up("Alt");
+      await nextFrames(page);
+      expect([await changes(page), await leftovers(page)]).toEqual([[moved.replace("move", "copy")], []]);
+      // The page did not hear that the key was let go, because another window had the focus. The pointer knows it.
+      await page.keyboard.down("Alt");
+      await away();
+      await page.evaluate(() =>
+        window.addEventListener("keyup", (event) => event.stopImmediatePropagation(), { capture: true, once: true }),
+      );
+      await page.keyboard.up("Alt");
+      const { x, y } = step === "month" ? await inDay(page, "2027-03-24", 0.8) : await atTime(page, "2027-03-12", 14);
+      if (step === "month") await page.mouse.move(x, y);
+      else await page.mouse.move(x + 6, y + (await inside(page, "tour", 20)).y - (await atTime(page, "2027-03-13", 9.5)).y);
+      await nextFrames(page);
+      expect([step, ...(await seen())]).toEqual([step, title, "move"]);
+      await page.mouse.up();
+      expect((await changes(page)).at(-1)).toBe(moved);
+    });
+  }
+}, 30_000);
+
+test("a new event and a copy stand there exactly once until the application's own one is there", async () => {
+  const ways = [
+    ["other", "yes", "own"],
+    ["yes", "other", "own"],
+    ["own", "other", "yes"],
+  ] as const;
+  for (const step of ["month", "week"] as const) {
+    await pages.open(scene({ step, edits: "late" }), WIDE, async (page) => {
+      /** From now on, how many entries with this title every frame shows. */
+      const watch = (title: string) =>
+        page.evaluate((title) => {
+          const counts: number[] = [];
+          Reflect.set(window, "counts", counts);
+          const look = () => {
+            if (Reflect.get(window, "counts") !== counts) return;
+            const links = [...document.querySelectorAll<HTMLElement>(".k2-tcal-area [data-entry]")].filter(
+              (link) => !link.closest("[aria-hidden='true']") && link.querySelector(".k2-tcal-title")?.textContent === title,
+            );
+            counts.push(new Set(links.map((link) => link.dataset.entry)).size);
+            requestAnimationFrame(look);
+          };
+          look();
+        }, title);
+      const does = (what: (typeof ways)[number][number], title: string, nr: number) =>
+        page.evaluate(
+          ({ what, title, nr }) => {
+            const { calendar, changes, setEvents } = window.calendarPage;
+            const { start, end, allDay, answer } = changes.at(-1)!;
+            if (what === "yes") return answer(nr % 2 ? { id: `own ${nr}` } : undefined);
+            const own = { id: `own ${nr}`, title, start, end, allDay };
+            const other = { id: `other ${nr}`, title: "Von nebenan", start: "2027-03-08" };
+            setEvents([...calendar!.props.events, what === "own" ? own : other]);
+          },
+          { what, title, nr },
+        );
+      let nr = 0;
+      for (const kind of ["create", "copy"] as const) {
+        for (const way of ways) {
+          const day = ["2027-03-09", "2027-03-11", "2027-03-12"][nr % 3]!;
+          const to = step === "month" ? await inDay(page, `2027-03-${22 + nr}`) : await atTime(page, day, kind === "create" ? 17 : 14);
+          const title = kind === "create" ? `Neu ${nr}` : "Rundgang durch das Lager";
+          if (kind === "create") {
+            await page.mouse.dblclick(to.x, to.y);
+            await page.keyboard.type(title);
+            await page.keyboard.press("Enter");
+          } else {
+            await page.keyboard.down("Alt");
+            await drag(page, await inside(page, "tour", 20), to);
+            await page.keyboard.up("Alt");
+          }
+          await nextFrames(page);
+          await watch(title);
+          for (const what of way) {
+            await does(what, title, nr);
+            await nextFrames(page);
+          }
+          const counts = await page.evaluate(() => [...new Set(Reflect.get(window, "counts") as number[])]);
+          expect({ step, kind, way, counts }).toEqual({ step, kind, way, counts: [kind === "create" ? 1 : 2 + (nr % 3)] });
+          expect(await dayOf(page, `own ${nr}`)).toBeDefined();
+          nr++;
+        }
+      }
+    });
+  }
+}, 60_000);
+
 test("what is still being saved only shows, and the application never hears of an id it did not give", async () => {
   /** Tries everything that would tell the application something about an entry, and says what it heard. */
   const tried = async (page: Page, id: string) => {
@@ -179,15 +292,15 @@ test("what is still being saved only shows, and the application never hears of a
       await page.mouse.up();
       await page.keyboard.up("Alt");
       await nextFrames(page);
-      const copy = await tried(page, "tour copy 1");
+      const copy = await tried(page, "k2-tcal:tour copy 1");
       expect(copy).toMatchObject(nothing);
       expect(copy.window).toEqual(card ? [expect.stringContaining("wird noch gespeichert")] : []);
-      expect(await dayOf(page, "tour copy 1")).toBe("2027-03-24");
+      expect(await dayOf(page, "k2-tcal:tour copy 1")).toBe("2027-03-24");
       await page.keyboard.press("Escape");
       // once the application has its own one, that can be moved
       await answer(page, 0);
       await nextFrames(page);
-      expect(await page.locator('[data-entry="tour copy 1"], .k2-tcal-window').count()).toBe(0);
+      expect(await page.locator('[data-entry="k2-tcal:tour copy 1"], .k2-tcal-window').count()).toBe(0);
       await drag(page, await inside(page, "added 1"), await inDay(page, "2027-03-19"));
       expect((await changes(page)).at(-1)).toBe("move added 1 2027-03-19T08:30 2027-03-19T09:15");
       expect(await dayOf(page, "added 1")).toBe("2027-03-19");
@@ -198,8 +311,8 @@ test("what is still being saved only shows, and the application never hears of a
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
       await nextFrames(page);
-      expect(await tried(page, "new 2")).toMatchObject(nothing);
-      expect(await dayOf(page, "new 2")).toBe("2027-03-02");
+      expect(await tried(page, "k2-tcal:new 2")).toMatchObject(nothing);
+      expect(await dayOf(page, "k2-tcal:new 2")).toBe("2027-03-02");
     });
   }
 }, 40_000);

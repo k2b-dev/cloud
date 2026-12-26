@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, o
 import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { useCalendar } from "./calendar";
+import { isSameEntry } from "./changes";
 import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
@@ -223,7 +224,9 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
       const newer = changed.get(entry.id);
       return calendar.index().get(entry.id) ?? (newer && readEntry(newer, calendar.zone())) ?? entry;
     });
-    return [...now, ...known.filter((entry) => !ids.has(entry.id))].sort(entryOrder(calendar.words().locale));
+    // A new entry gives way to the application's own event for it, which the answer can hold before `events` does.
+    const isThere = (entry: Entry) => ids.has(entry.id) || (calendar.isMade(entry.id) && more.some((one) => isSameEntry(entry, one)));
+    return [...now, ...known.filter((entry) => !isThere(entry))].sort(entryOrder(calendar.words().locale));
   });
   calendar.lendEntries((id) => entries().find((entry) => entry.id === id));
   onCleanup(() => calendar.lendEntries(undefined));

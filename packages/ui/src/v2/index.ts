@@ -348,6 +348,7 @@ export type {
   TimeCalendarEvent,
   TimeCalendarIncoming,
   TimeCalendarLoad,
+  TimeCalendarNewAnswer,
   TimeCalendarPlace,
   TimeCalendarPlaceChange,
   TimeCalendarProps,

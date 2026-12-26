@@ -100,6 +100,15 @@ export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading"
  */
 export type TimeCalendarAnswer = Promise<unknown>;
 
+/**
+ * The answer to a new event or a copy, as `TimeCalendarAnswer`. Resolve with the event you made, or only its `id`: what the
+ * calendar shows stays until `events` holds this id. Without an id it looks for a new event with the same title and time.
+ *
+ * An event that `events` never holds, such as one behind a filter, does not stay for good: 30 seconds after the answer it
+ * goes, once other events have come.
+ */
+export type TimeCalendarNewAnswer = Promise<{ readonly id: string } | boolean | void>;
+
 /** What the small window for creating sends. */
 export type TimeCalendarDraft = TimeCalendarTimes & {
   title: string;
@@ -202,14 +211,14 @@ export type TimeCalendarProps = {
   card?: boolean;
 
   /** Without it there is no way to create anything here. */
-  onCreate?: (draft: TimeCalendarDraft) => TimeCalendarAnswer;
+  onCreate?: (draft: TimeCalendarDraft) => TimeCalendarNewAnswer;
   /** What the window for creating can make. Defaults to events only. */
   createKinds?: readonly ("event" | "task")[];
   /** "More details" in the window for creating: the page goes on with what was typed. */
   onCreateMore?: (draft: TimeCalendarDraft) => void;
   onMove?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
   /** Alt held while letting go: the entry stays, and a copy goes to `next`. */
-  onCopy?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
+  onCopy?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarNewAnswer;
   onResize?: (event: TimeCalendarEvent, next: TimeCalendarTimes) => TimeCalendarAnswer;
   onCheck?: (event: TimeCalendarEvent, done: boolean) => TimeCalendarAnswer;
 

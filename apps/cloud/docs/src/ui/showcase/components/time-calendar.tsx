@@ -61,7 +61,9 @@ export default showcase(TimeCalendar, {
     };
     let added = 0;
     const add = async (event: Omit<TimeCalendarEvent, "id">) => {
-      setEvents([...events(), { ...event, id: `new ${++added}` }]);
+      const id = `new ${++added}`;
+      setEvents([...events(), { ...event, id }]);
+      return { id };
     };
     const remove = (id: string) => setEvents(events().filter((event) => event.id !== id));
     return (

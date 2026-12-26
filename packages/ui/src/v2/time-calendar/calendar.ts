@@ -610,7 +610,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     carried: (id) => (isCarried(id) ? carried()?.as : undefined),
     isOpen: createSelector(() => props.open),
     makeId: (name) => {
-      const id = `${name} ${made.size + 1}`;
+      // Nothing an application would give: one that counts "new 1" itself would never get its own event back otherwise.
+      const id = `k2-tcal:${name} ${made.size + 1}`;
       made.add(id);
       return id;
     },

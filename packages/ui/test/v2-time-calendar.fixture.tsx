@@ -43,10 +43,10 @@ export type CalendarScene = {
   opens?: boolean;
   checks?: boolean;
   /**
-   * The page takes changes: `apply` as an application whose server is quick, `wait` until the test answers. Without it
-   * nothing can be changed.
+   * The page takes changes: `apply` as an application whose server is quick, `wait` until the test answers, and `late` when
+   * the test also gives the changed events itself, before or after the answer. Without it nothing can be changed.
    */
-  edits?: "apply" | "wait";
+  edits?: "apply" | "wait" | "late";
   createKinds?: TimeCalendarProps["createKinds"];
   /** "More details" in the window for creating. */
   more?: boolean;
@@ -67,9 +67,11 @@ export type SceneChange = {
   end: string;
   allDay: boolean;
   kind?: string;
-  answer: (value?: unknown) => void;
+  answer: (value?: Answer) => void;
   refuse: (message: string) => void;
 };
+/** Yes, `false`, or the id of what the application made. */
+type Answer = boolean | { id: string } | undefined;
 
 /** What the page heard from the calendar, and how a test changes what it gives. */
 export type CalendarPage = {
@@ -152,9 +154,9 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const plain = ({ start, end, allDay }: TimeCalendarTimes) => ({ start: start.toISOString(), end: end.toISOString(), allDay });
   /** Notes a change and answers it. An application that applies it has its new events before its answer arrives. */
   const heard = (what: SceneChange["what"], name: string, times: TimeCalendarTimes, apply: () => void, kind?: string) =>
-    new Promise<unknown>((answer, reject) => {
-      const done = (value?: unknown) => {
-        if (value !== false) apply();
+    new Promise<Answer>((answer, reject) => {
+      const done = (value?: Answer) => {
+        if (value !== false && scene.edits !== "late") apply();
         answer(value);
       };
       page.changes.push({ what, name, ...plain(times), kind, answer: done, refuse: (message) => reject(new Error(message)) });
