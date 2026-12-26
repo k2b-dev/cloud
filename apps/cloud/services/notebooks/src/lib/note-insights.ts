@@ -4,6 +4,7 @@
  */
 import { literalMarkdownLines } from "@k2b/editor/markdown/lib/markdown-context";
 import { normalizeNoteTitle } from "./note-title";
+import { parseNotebookTocBlocks } from "./query-blocks";
 
 export type TocItem = {
   level: number;
@@ -102,8 +103,8 @@ export const extractTasks = (md: string | null): NoteTask[] => {
   return tasks;
 };
 
-/** The text draws its own contents (`:::toc`). */
-export const hasOwnContents = (md: string | null): boolean => /^ {0,3}:::[ \t]*toc\b/m.test(md ?? "");
+/** The text draws its own contents (`:::toc`). The parser that draws them decides: an example in a code block draws none. */
+export const hasOwnContents = (md: string | null): boolean => parseNotebookTocBlocks(md).blocks.length > 0;
 
 /** Words of the text: Markdown marks such as "#", "-" or "|" between spaces are no words. */
 export const countWords = (md: string | null): number => (md ?? "").split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;

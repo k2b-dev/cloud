@@ -214,6 +214,16 @@ const SAMPLES: Record<string, Sample> = {
     noteTitle: "Fest",
     currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=contents",
   },
+  // the text shows how to write contents and draws none
+  example: {
+    ...bookNote(
+      ["# Fest", "```md\n:::toc\n:::\n```", ...["Ort", "Ablauf", "Regen"].map((title) => `## ${title}\n\n${sentence.repeat(60)}`)].join(
+        "\n\n",
+      ),
+    ),
+    noteTitle: "Fest",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=example",
+  },
   // a notebook without notes
   empty: {
     notebookName: "Leer",
@@ -1225,6 +1235,21 @@ test("contents in the text count as the contents: the lines at the edge come onc
     await page.locator(".nb-strokes").waitFor();
     await page.locator(main).evaluate((port) => port.scrollTo(0, 0));
     await page.locator(".nb-strokes").waitFor({ state: "detached" });
+  } finally {
+    await close(page);
+  }
+}, 60_000);
+
+test("contents shown as an example in a code block leave the contents under the title", async () => {
+  const page = await open(1440, "/app/notebooks/book01/notes/note01?mode=book&data=example");
+  try {
+    await page.locator(".nb-contents").waitFor();
+    await settled(page);
+    expect(await page.locator(".nb-contents [data-nb-heading]").count()).toBe(3);
+    expect(await page.locator(".notebook-book-toc").count()).toBe(0);
+    expect(await page.locator(".nb-strokes").count()).toBe(0);
+    await page.locator(main).evaluate((port) => port.scrollTo(0, 900));
+    await page.locator(".nb-strokes").waitFor();
   } finally {
     await close(page);
   }

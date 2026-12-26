@@ -512,6 +512,27 @@ test("contents in the text count as the contents: the lines at the edge come onc
   }
 }, 60_000);
 
+test("contents shown as an example in a code block leave the contents under the title", async () => {
+  const example = text.replace("## Tasks", "```md\n:::toc\n:::\n```\n\n## Tasks");
+  for (const page of [
+    { ...plan, text: example },
+    { ...plan, text: example, as: "reader" as const },
+  ]) {
+    const { tab, close } = await open(1440, page);
+    try {
+      await tab.locator(".cm-content .nb-contents").waitFor();
+      await settled(tab);
+      expect(await tab.locator(".cm-content .notebook-book-toc").count()).toBe(0);
+      expect(await tab.locator(".nb-strokes").count()).toBe(0);
+      const port = tab.locator(".notebook-document-surface .k2b-scroll-area");
+      await port.evaluate((element) => element.scrollTo(0, 1500));
+      await tab.locator(".nb-strokes").waitFor();
+    } finally {
+      await close();
+    }
+  }
+}, 60_000);
+
 test("a link written into the text is counted and listed at once, and one that cannot be looked up offers to try again", async () => {
   const contacts = link("note08", "Contacts", null);
   const written = `${text}\n\nCall [Contacts](note://note08).`;

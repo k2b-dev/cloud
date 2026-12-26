@@ -44,6 +44,7 @@ test("the contents start at three headings, leave out the title, and give way to
   expect(shown.match(/data-nb-heading/g)).toHaveLength(CONTENTS_FROM);
   expect(shown).not.toContain('data-nb-heading="plan"');
   expect(html(`# Plan\n:::toc\n:::\n${headings(5)}`)).not.toContain("nb-contents");
+  expect(html(`# Plan\n\`\`\`md\n:::toc\n:::\n\`\`\`\n${headings(5)}`)).toContain("nb-contents");
   // one heading more than fits is shown at once; from two on they wait behind a button
   expect(html(headings(13)).match(/<li /g)).toHaveLength(13);
   expect(html(headings(14)).match(/<li /g)).toHaveLength(12);

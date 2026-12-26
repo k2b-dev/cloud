@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { renderNotebookBook } from "./book-renderer";
 import {
   countWords,
   extractHeadingLines,
@@ -88,9 +89,41 @@ test("tasks are read in their order, with their line and words, and never from a
   expect(extractTasks(null)).toEqual([]);
 });
 
-test("the length counts words, not marks, and a text with its own contents is known", () => {
+test("the length counts words, not marks", () => {
   expect(countWords("# Plan\n\n- [ ] Ask the office | 3 lanterns\n---")).toBe(6);
   expect(countWords(null)).toBe(0);
-  expect(hasOwnContents("# Plan\n\n:::toc\n:::")).toBe(true);
-  expect(hasOwnContents("# Plan\n\n:::tochter\n:::")).toBe(false);
+});
+
+test("a text has its own contents exactly when Book draws them", () => {
+  const drawn = [
+    ":::toc\n:::",
+    "  :::toc  \n  :::",
+    ":::toc\r\n:::",
+    ":::toc\nmin-depth: 2\n:::",
+    "```md\n:::toc\n:::\n```\n\n:::toc\n:::",
+  ];
+  const example = [
+    "```md\n:::toc\n:::\n```",
+    "~~~~\n~~~\n:::toc\n:::\n~~~~",
+    "    :::toc\n    :::",
+    "- Write\n  :::toc\n  :::",
+    ":::query\n:::toc\n:::",
+    "Write :::toc in a line",
+  ];
+  // The text shows these as they are or with a message, never as contents.
+  const broken = [":::toc", ":::toc\nmax-depth: 42\n:::", ":::toc now\n:::", "::: toc\n:::", ":::tochter\n:::"];
+  for (const [blocks, own] of [
+    [drawn, true],
+    [example, false],
+    [broken, false],
+  ] as const)
+    for (const block of blocks) {
+      const markdown = `# Plan\n\n${block}\n\n## One`;
+      expect([block, hasOwnContents(markdown)]).toEqual([block, own]);
+      expect([block, renderNotebookBook({ markdown, notebookId: "ABC123", locale: "en" }).html.includes("notebook-book-toc")]).toEqual([
+        block,
+        own,
+      ]);
+    }
+  expect(hasOwnContents(null)).toBe(false);
 });
