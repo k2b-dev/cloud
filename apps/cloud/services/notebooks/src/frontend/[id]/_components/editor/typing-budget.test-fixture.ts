@@ -15,15 +15,15 @@ const RUNS = 3;
 const LONG_TASK = 50;
 
 /**
- * What #6943 reached in a long note: the largest value of five runs on a busy machine, times 1.3, and 1.5 for the count.
- * A time is a multiple of the work of one key in bare CodeMirror in the same run: a busy machine slows both down, so
- * only a slower editor exceeds it. A key counts with its work too, because the wait for a frame would hide a loss.
- * `longTasks` counts the tasks over 50 ms while 120 keys are typed. The goals of #6942 are lower: 16 ms and twice bare
- * CodeMirror for a key, 50 ms for everything else, and no long task. Whoever makes a value smaller lowers it here.
+ * What #6943 reached in a long note: the largest value of five runs on a busy machine and of the nightly run, times 1.3,
+ * and 1.5 for the count. A time is a multiple of the work of one key in bare CodeMirror in the same run: a busy machine
+ * slows both down, so only a slower editor exceeds it. A key counts with its work too, because the wait for a frame would
+ * hide a loss. `longTasks` counts the tasks over 50 ms while 120 keys are typed. The goals of #6942 are lower: 16 ms and
+ * twice bare CodeMirror for a key, 50 ms for everything else, and no long task. Whoever makes a value smaller lowers it here.
  */
 const REACHED = {
   chromium: { textWork: 3, cellWork: 4.4, cellClick: 9.4, columnMenu: 23.4, slashMenu: 16.5, longTasks: 27 },
-  webkit: { textWork: 3.8, cellWork: 4.9, cellClick: 17.9, columnMenu: 25.6, slashMenu: 22.5, longTasks: 72 },
+  webkit: { textWork: 3.8, cellWork: 4.9, cellClick: 26, columnMenu: 31.2, slashMenu: 24.2, longTasks: 72 },
 };
 
 let browser: Browser;
@@ -38,6 +38,21 @@ afterAll(async () => {
 });
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)]!;
+/**
+ * Starts to add up how long the page is busy, without any wait. Only Chromium tells it; in WebKit the times of the keys
+ * hold no wait.
+ */
+const busyTime = async (page: Page) => {
+  if (browserName !== "chromium") return undefined;
+  const session = await page.context().newCDPSession(page);
+  await session.send("Performance.enable");
+  const read = async () => {
+    const { metrics } = await session.send("Performance.getMetrics");
+    return metrics.find(({ name }) => name === "TaskDuration")!.value * 1000;
+  };
+  const start = await read();
+  return async () => (await read()) - start;
+};
 /** The mean of the middle half: as steady as a median, and finer than the clock of WebKit, which counts whole milliseconds. */
 const middle = (values: number[]) => {
   const half = [...values].sort((a, b) => a - b).slice(Math.floor(values.length / 4), Math.ceil((values.length * 3) / 4));
@@ -55,13 +70,15 @@ const typeTimed = async (page: Page) => {
   await page.keyboard.type("a".repeat(KEYS), { delay: 40 });
   await pause(page);
   const tasks = await task.evaluate((stop) => stop());
-  const skipped = await keys.evaluate(({ times }) => times().drawn.length);
+  const skipped = await keys.evaluate(({ times }) => times().length);
+  const busy = await busyTime(page);
   for (let key = 0; key < KEYS; key++) {
     await page.keyboard.press("b");
     await page.waitForFunction((timer) => timer.idle(), keys);
   }
-  const { drawn, work } = await keys.evaluate(({ times, stop }) => (stop(), times()));
-  return { drawn: drawn.slice(skipped), work: work.slice(skipped), tasks };
+  const work = busy && (await busy()) / KEYS;
+  const times = (await keys.evaluate(({ times, stop }) => (stop(), times()))).slice(skipped);
+  return { keys: times, work: [work ?? middle(times)], tasks };
 };
 
 const timed = async (page: Page, kind: "click" | "key", shown: string, act: () => Promise<void>) => {
@@ -117,9 +134,9 @@ const measureNote = async (note: string, part: number) => {
     await page.keyboard.press("End");
     const inCell = await typeTimed(page);
     return {
-      textKey: text.drawn,
+      textKey: text.keys,
       textWork: text.work,
-      cellKey: inCell.drawn,
+      cellKey: inCell.keys,
       cellWork: inCell.work,
       cellClick: clicks,
       columnMenu: menus,
@@ -159,13 +176,11 @@ test("a key, a click and a menu in a long note stay within what they reached", a
       const before = await measureBare(note, part);
       const { tasks: found, ...times } = await measureNote(note, part);
       const after = await measureBare(note, part);
-      add({ ...times, bareKey: [...before.drawn, ...after.drawn], bareWork: [...before.work, ...after.work] });
+      add({ ...times, bareKey: [...before.keys, ...after.keys], bareWork: [...before.work, ...after.work] });
       tasks.push(...found);
     }
     results[name] = {
-      ...Object.fromEntries(
-        Object.entries(runs).map(([key, values]) => [key, rounded(key.endsWith("Work") ? middle(values) : median(values))]),
-      ),
+      ...Object.fromEntries(Object.entries(runs).map(([key, values]) => [key, rounded(median(values))])),
       longTasks: tasks.reduce((sum, { over }) => sum + over, 0),
       longestTask: rounded(Math.max(...tasks.map(({ longest }) => longest))),
     };
