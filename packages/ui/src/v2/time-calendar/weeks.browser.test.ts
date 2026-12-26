@@ -484,6 +484,13 @@ test("a click shows the small card: title, time, place and Open, and only Open o
       "Lager 2",
       "Öffnen",
     ]);
+    // the calendar's own look for its buttons leaves a button of the library alone
+    await settled(page);
+    const look = await card.getByRole("button", { name: "Öffnen" }).evaluate((button) => {
+      const { paddingLeft, paddingRight, backgroundColor } = getComputedStyle(button);
+      return [paddingLeft, paddingRight, backgroundColor !== "rgba(0, 0, 0, 0)"];
+    });
+    expect(look).toEqual(["12px", "12px", true]);
     expect(await focused(page)).toBe("Öffnen");
     expect(await page.evaluate(() => window.calendarPage.opened)).toEqual([]);
     // Escape gives the focus back to the entry, and Enter opens the card again
