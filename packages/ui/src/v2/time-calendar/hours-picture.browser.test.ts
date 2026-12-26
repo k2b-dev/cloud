@@ -456,7 +456,11 @@ test("week and day pass axe, light and dark, with the small card and the list of
       expect({ state, found }).toEqual({ state, found: [] });
     };
     for (const theme of ["light", "dark"]) {
-      await page.evaluate((name) => document.body.setAttribute("data-theme", name), theme);
+      await page.evaluate((name) => {
+        document.body.setAttribute("data-theme", name);
+        document.body.style.background = "var(--k2-surface)";
+      }, theme);
+      await settle(page);
       await check(`${theme}, week`);
       await front(page, '[data-entry="sketch"]').click();
       await check(`${theme}, card`);

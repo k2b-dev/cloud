@@ -714,7 +714,7 @@ test("a long and random series of input always ends on whole weeks that show and
     state = (state * 48271) % 2147483647;
     return state % most;
   };
-  await pages.open(scene({ events }), WIDE, async (page) => {
+  await pages.open(scene({ events, steps: ["2weeks", "3weeks", "4weeks", "month"] }), WIDE, async (page) => {
     const wheel = async (down: number, ctrl: boolean) => {
       await page.mouse.move(200 + next(800), 200 + next(500));
       if (ctrl) await page.keyboard.down("Control");
