@@ -404,8 +404,14 @@ beforeAll(async () => {
         const body: unknown = await request.json();
         const draft =
           typeof body === "object" && body && "markdown" in body && typeof body.markdown === "string" ? body.markdown : markdown;
-        const { blocks } = renderNotebookBook({ markdown: draft, notebookId: "book01", noteId: "note01", locale: "en", linkMode: "write" });
-        return Response.json({ markdown: draft, blocks, diagnostics: [], headings: [] });
+        const { blocks, headings } = renderNotebookBook({
+          markdown: draft,
+          notebookId: "book01",
+          noteId: "note01",
+          locale: "en",
+          linkMode: "write",
+        });
+        return Response.json({ markdown: draft, blocks, diagnostics: [], headings: headings.map(({ id, line }) => ({ id, line })) });
       }
       const { text: note, snapshot: served } =
         notes[
@@ -1995,7 +2001,8 @@ const PRESSABLE: Record<string, Pressable> = {
       await page.locator('.cm-content[contenteditable="true"]').waitFor();
       await page.waitForTimeout(500);
       await settle(page);
-      const heading = page.locator(".cm-line").filter({ hasText: /^Ganz unten$/ });
+      // With the caret in it, the heading shows its Markdown.
+      const heading = page.locator(".cm-line").filter({ hasText: /^(## )?Ganz unten$/ });
       const { top, scrolled } = await heading.evaluate((line) => {
         const port = line.closest(".k2b-scroll-area")!;
         return { top: line.getBoundingClientRect().top - port.getBoundingClientRect().top, scrolled: port.scrollTop };
@@ -2084,6 +2091,22 @@ for (const moment of ["the early view", "an editor whose document is still openi
     }
   }, 30_000);
 }
+
+// Every change draws the contents anew, and the server says a little later what stands in them.
+for (const name of ["a task", "the x of a tag", "the x of a tag in a table", "+ Row"])
+  test(`a jump through the contents still comes after a change before it: ${name}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    try {
+      const { preview, takeOver } = await openEarly(page, "press&page");
+      await PRESSABLE[name]!.element(preview).click();
+      await PRESSABLE["a link of the contents"]!.element(preview).click();
+      await takeOver();
+      await PRESSABLE["a link of the contents"]!.done(page);
+      expect(await page.getByText("The note changed here while it was opening.").count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 test("several presses are all done: in one row, above a new row of a table, and before a jump far away", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });

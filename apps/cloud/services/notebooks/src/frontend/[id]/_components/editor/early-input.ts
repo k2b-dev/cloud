@@ -3,6 +3,7 @@
  * waits: the press is kept with its place and done in the editor's row, which has the same elements. A selection moves
  * along in the same way. A change pressed in an editor that cannot be written in yet waits here as well.
  */
+import type { ChangeDesc } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import { onCleanup } from "solid-js";
 
@@ -10,7 +11,7 @@ import { onCleanup } from "solid-js";
 type Place = { note: string; line: number; block: boolean; path: number[] };
 /**
  * `changes`: the press changes the note, as a task or the remove button of a tag does. `text` is what the pressed row
- * says, or the name of a button in a drawn block: a change is only done where the same still stands.
+ * says, or in a drawn block the name of a button or the address of a link: a change is only done where the same still stands.
  */
 type Press = Place & { changes: boolean; text: string };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
@@ -107,7 +108,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       };
     }
     const place = placeOf(row, element);
-    const text = (place.block ? element.getAttribute("aria-label") : row.textContent) ?? "";
+    const text = (place.block ? (element.getAttribute("aria-label") ?? link) : row.textContent) ?? "";
     return { press: { ...place, changes, text }, element };
   };
   const act = (action: NonNullable<ReturnType<typeof actionOf>>) => {
@@ -369,6 +370,8 @@ const pressIn = (view: EditorView, note: string, element: Element): Press | null
   return { note, line: lineOf(view, row), block, path, changes: true, text };
 };
 
+/** Where a press stands in the note now: the start of its row, or of the heading that its link names. */
+type Kept = { at: number; heading: string | null };
 type Found = { press: Press; element: HTMLElement | null };
 /** Changes come first, then what opens beside the text and closes with a change, then everything else as it was pressed. */
 const stepOf = ({ press, element }: Found) => (!press.changes ? 2 : element?.matches(".cm-tag-add") ? 1 : 0);
@@ -385,6 +388,19 @@ const inOrder = (one: Found, other: Found): number => {
   return other.press.line - one.press.line || addsRow(one) - addsRow(other) || (there[apart] ?? 0) - (here[apart] ?? 0);
 };
 
+/** What a mouse says when its button goes down or up on an element. */
+const pointer = (element: Element, type: "pointerdown" | "pointerup", at: MouseEventInit = {}) =>
+  element.dispatchEvent(
+    new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      ...at,
+      buttons: Number(type === "pointerdown"),
+      isPrimary: true,
+      pointerType: "mouse",
+    }),
+  );
+
 /**
  * Does in the editor what was pressed in the early view, now or as soon as it is pressed. A task and
  * every other change wait until the person can write: also those pressed in the editor itself, which stands a while before
@@ -395,43 +411,102 @@ export const followEarlyPresses = (options: {
   view: () => EditorView | undefined;
   /** Whether the person can write, will be able to once the document has opened, or cannot in this editor. */
   writing: () => "now" | "soon" | "never";
+  /** The line of the heading with this id in the editor's text. */
+  headingLine: (id: string) => number | null;
   lost: () => void;
 }) => {
+  let stopped = false;
+  /** The places of the presses that wait; `moved` carries them through every change of the text. */
+  const kept = new Map<Press, Kept>();
+  const placeNow = (view: EditorView, press: Press): Kept => {
+    const { doc } = view.state;
+    // A link of the contents means its heading: the block with the link is drawn anew after every change.
+    const line = press.block && press.text.startsWith("#") ? options.headingLine(press.text.slice(1)) : null;
+    if (line !== null) return { at: doc.line(line).from, heading: doc.line(line).text };
+    return { at: doc.line(Math.min(press.line, doc.lines)).from, heading: null };
+  };
+  const rowNow = (view: EditorView, press: Press) => {
+    const place = kept.get(press);
+    return editorRow(view, place ? { ...press, line: view.state.doc.lineAt(place.at).number } : press);
+  };
   /** The pressed element, while the same still stands there; rows far outside the screen are not drawn. */
   const find = (view: EditorView, press: Press): HTMLElement | null => {
-    const row = editorRow(view, press);
+    const row = rowNow(view, press);
     const element = nodeAt(row, press.path);
     if (!(element instanceof HTMLElement) || element.matches(":disabled")) return null;
     if (!press.changes) return element;
     const text = press.block ? element.getAttribute("aria-label") : row?.textContent;
     return options.writing() === "now" && (text ?? "") === press.text ? element : null;
   };
-  const perform = (view: EditorView, { press, element: found }: Found): boolean => {
+  /**
+   * A change draws blocks such as a query anew, and what stands in them comes from the server a little later. A press
+   * there waits for it, unless the person does something else first.
+   */
+  const onceDrawn = (view: EditorView, press: Press) =>
+    new Promise<HTMLElement | null>((resolve) => {
+      const until = performance.now() + 10_000;
+      let over = false;
+      const acts = ["pointerdown", "keydown", "wheel"] as const;
+      const end = (event: Event) => {
+        over ||= event.isTrusted;
+      };
+      for (const act of acts) window.addEventListener(act, end, { capture: true, passive: true });
+      const look = () => {
+        over ||= stopped || performance.now() > until;
+        const element = over ? null : find(view, press);
+        const there =
+          element && (!press.block || (element.getAttribute("aria-label") ?? element.getAttribute("href") ?? "") === press.text);
+        if (!there && !over) return void requestAnimationFrame(look);
+        for (const act of acts) window.removeEventListener(act, end, true);
+        resolve(element);
+      };
+      look();
+    });
+  const openHeading = (view: EditorView, { at, heading }: Kept): boolean => {
+    if (view.state.doc.lineAt(at).text !== heading) return false;
+    // A new row of a table takes the caret a little later, unless the pointer went down somewhere else by then.
+    pointer(view.contentDOM, "pointerdown");
+    pointer(view.contentDOM, "pointerup");
+    view.dispatch({ selection: { anchor: at }, scrollIntoView: true });
+    view.focus();
+    return true;
+  };
+  const perform = async (view: EditorView, { press, element: found }: Found): Promise<boolean> => {
+    const place = kept.get(press);
+    if (place?.heading) return openHeading(view, place);
     // A press before this one may have drawn the row anew.
-    const element = found?.isConnected ? found : found && nodeAt(editorRow(view, press), press.path);
+    const element = found?.isConnected
+      ? found
+      : press.changes
+        ? found && nodeAt(rowNow(view, press), press.path)
+        : await onceDrawn(view, press);
     if (!(element instanceof HTMLElement)) return false;
-    const place = element.getBoundingClientRect();
-    const at = { bubbles: true, cancelable: true, view: window, clientX: place.x + place.width / 2, clientY: place.y + place.height / 2 };
+    const box = element.getBoundingClientRect();
+    const at = { bubbles: true, cancelable: true, view: window, clientX: box.x + box.width / 2, clientY: box.y + box.height / 2 };
+    pointer(element, "pointerdown", at);
     element.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1, detail: 1 }));
+    pointer(element, "pointerup", at);
     element.dispatchEvent(new MouseEvent("mouseup", { ...at, detail: 1 }));
     // Pressing a task redraws its line, so its box is gone by now.
     if (element.isConnected) element.click();
     return true;
   };
-  const replay = () => {
+  const replay = async () => {
     const input = window.notebookEarlyInput;
     const view = options.view();
     if (!input || !view) return;
     const mine = input.presses.filter((press) => press.note === options.noteId);
+    for (const press of mine) if (!kept.has(press)) kept.set(press, placeNow(view, press));
     // A jump to a heading would leave the row of a change that waits, so everything waits with it.
     if (options.writing() === "soon" && mine.some((press) => press.changes)) return;
     input.presses = input.presses.filter((press) => press.note !== options.noteId);
     // All are looked up before the first one acts: a change may move or redraw what the next one belongs to.
-    const undone = mine
-      .map((press) => ({ press, element: find(view, press) }))
-      .sort(inOrder)
-      .filter((found) => !perform(view, found));
-    if (undone.length) options.lost();
+    const found = mine.map((press) => ({ press, element: find(view, press) })).sort(inOrder);
+    let undone = false;
+    // Each one is awaited: what a press left for right after it runs before the next, as between two presses of a person.
+    for (const one of found) if (!(await perform(view, one))) undone = true;
+    for (const press of mine) kept.delete(press);
+    if (undone && !stopped) options.lost();
   };
   const hold = (event: Event) => {
     const input = window.notebookEarlyInput;
@@ -444,14 +519,21 @@ export const followEarlyPresses = (options: {
     event.stopPropagation();
     if (event.type !== "click") return;
     element.setAttribute("aria-busy", "true");
-    if (!input.presses.some((other) => JSON.stringify(other) === JSON.stringify(press))) input.presses.push(press);
+    if (input.presses.some((other) => JSON.stringify(other) === JSON.stringify(press))) return;
+    input.presses.push(press);
+    kept.set(press, placeNow(view, press));
   };
   const presses = ["mousedown", "click"] as const;
   window.addEventListener(EARLY_INPUT, replay);
   for (const type of presses) document.addEventListener(type, hold, true);
   return {
     replay,
+    /** The text changed: what waits stays with its row or its heading. */
+    moved: (changes: ChangeDesc) => {
+      for (const place of kept.values()) place.at = changes.mapPos(place.at, 1);
+    },
     stop: () => {
+      stopped = true;
       window.removeEventListener(EARLY_INPUT, replay);
       for (const type of presses) document.removeEventListener(type, hold, true);
     },

@@ -15,6 +15,7 @@ import {
   notebookSourceFormulasExtension,
   pressMissedEditor,
 } from "@k2b/editor/markdown";
+import { renderedHeadingLine } from "@k2b/editor/markdown/lib/heading-anchors";
 import { extractNamedBlockSummaries, type NamedBlockSummary } from "@k2b/editor/markdown/lib/named-blocks";
 import {
   linkClick,
@@ -873,6 +874,12 @@ function EditorInstance(
   const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
+  let earlyPresses: ReturnType<typeof followEarlyPresses> | undefined;
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      if (update.docChanged) earlyPresses?.moved(update.changes);
+    }),
+  );
   /** Something put the caret into the text since the editor came: a link to a heading, a selection, a press. */
   let caretPlaced = false;
   addExtension(
@@ -1444,8 +1451,10 @@ function EditorInstance(
       noteId: props.noteId,
       view: editorView,
       writing: () => (settling() ? "soon" : props.readOnly || syncEnded.ended() ? "never" : "now"),
+      headingLine: (id) => (props.early?.blocks ? renderedHeadingLine(props.early.blocks, id, currentText()) : null),
       lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
     });
+    earlyPresses = presses;
     onCleanup(presses.stop);
     holdEarlyPresses(props.noteId);
     if (!props.readOnly) {
