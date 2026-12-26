@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { contrast, rgbOf, SURFACE_DARK, SURFACE_LIGHT } from "../v2/colors";
+import { PERSON_COLORS, personMarkColorOf } from "../surfaces/person-color";
+import { contrast, rgbOf, SURFACE_DARK, SURFACE_LIGHT } from "./colors";
 import { markColorOf } from "./mark-color";
-import { PERSON_COLORS, personMarkColorOf } from "./person-color";
 
 // Tag, status and priority colors as apps store them, the lightest and darkest of them included.
 const stored = ["#312e81", "#1e1b4b", "#eab308", "#a1a1aa", "#06b6d4", "#10b981", "#ef4444", "#3b82f6", "#6b7280", "#ffffff", "#000000"];

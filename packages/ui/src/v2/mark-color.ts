@@ -1,5 +1,5 @@
-import { BLACK, contrast, hexOf, mix, type Rgb, rgbOf, SURFACE_DARK, SURFACE_LIGHT, WHITE } from "../v2/colors";
-import { personMarkColorOf } from "./person-color";
+import { personMarkColorOf } from "../surfaces/person-color";
+import { BLACK, contrast, hexOf, mix, type Rgb, rgbOf, SURFACE_DARK, SURFACE_LIGHT, WHITE } from "./colors";
 
 /**
  * The contrast a mark keeps against the surface: 4.5:1, so it also keeps the 3:1 of a non-text mark on the tinted fills
