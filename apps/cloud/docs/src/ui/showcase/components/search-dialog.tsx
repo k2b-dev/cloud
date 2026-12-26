@@ -57,7 +57,7 @@ export default showcase(SearchDialog, {
     const [open, setOpen] = createSignal(false);
     const [query, setQuery] = createSignal("north");
     const [position, setPosition] = createSignal(0);
-    const found = () => (p.content === "results" ? find(query()) : []);
+    const found = (): typeof entries => (p.content === "results" ? find(query()) : []);
     const marked = () => found()[position()];
     const move = (step: number) => found().length > 0 && setPosition((position() + step + found().length) % found().length);
     return (

@@ -15716,28 +15716,23 @@
   background: var(--k2-surface);
   white-space: nowrap;
 }
+/* a finger takes the whole height of the line and its end */
 .k2-ui .k2-search-cancel {
   display: none;
-  position: relative;
   appearance: none;
   flex: none;
-  margin: 0;
-  padding: 0;
+  align-self: stretch;
+  margin: 0 -12px 0 -10px;
+  padding: 0 12px 0 10px;
   border: 0;
   background: none;
   color: var(--k2-blue-ink);
   font: var(--k2-t-body);
   font-weight: 500;
 }
-/* a finger takes the whole height of the line and its end */
-.k2-ui .k2-search-cancel::after {
-  content: "";
-  position: absolute;
-  inset: -18px -12px -18px -10px;
-}
 .k2-ui .k2-search-cancel:focus-visible {
   outline: 2px solid var(--k2-blue-ink);
-  outline-offset: 1px;
+  outline-offset: -9px;
 }
 @media not all and (min-width: 1024px) {
   .k2-ui .k2-search-dialog {
