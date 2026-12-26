@@ -8,10 +8,11 @@ import {
   numbersOnScreen,
   openEarly,
   rowsOnScreen,
+  serverState,
   settle,
   signs,
   startNoteServer,
-} from "./note-preview.browser-server";
+} from "./note-preview.browser-fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;
@@ -75,6 +76,7 @@ for (const [width, height, mode, theme] of [
     let insideTable = 0;
     try {
       await openEarly(measured, query);
+      // settled: openEarly has waited for the fonts and the first frames, and the page's code that could move the view is still held.
       [last, insideTable] = await measured.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port): [number, number] => {
         const table = port.querySelector("table")!.getBoundingClientRect();
         return [port.scrollHeight - port.clientHeight, Math.round(table.top + table.height / 2 - port.getBoundingClientRect().top)];
@@ -170,33 +172,22 @@ for (const [width, mode] of [
   test(`the early view keeps its lines when the details arrive after it: ${width}px, ${mode}`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 3600 } });
     try {
-      await openEarly(page, `kinds&page&mode=rich&details${mode === "readonly" ? "&readonly" : ""}`);
-      const noteWidth = () => page.locator(".notebook-document-surface").evaluate((surface) => surface.getBoundingClientRect().width);
-      const beside = await noteWidth();
-      // Everything behind the note: the line and the details.
-      const split = page.locator("#main .k2-split");
-      const behind = await split.evaluateHandle((split) => [...split.children].slice(1));
-      expect(await behind.evaluate((parts) => parts.some((part) => part.matches(".k2-pane[data-detail]")))).toBe(true);
-      await behind.evaluate((parts) => parts.forEach((part) => part.remove()));
-      // The note as it is laid out for the first time without the details.
-      const layOut = async () => {
-        for (const display of ["none", ""]) {
-          await page.locator(".notebook-note-preview__scroller").evaluate((scroller, display) => {
-            if (scroller instanceof HTMLElement) scroller.style.display = display;
-          }, display);
-          await settle(page);
-        }
-      };
-      await layOut();
-      expect(await noteWidth()).toBe(beside);
+      await openEarly(page, `kinds&page&mode=rich&details&late${mode === "readonly" ? "&readonly" : ""}`);
+      const details = page.locator("#main .k2-pane[data-detail]");
+      expect(await details.count()).toBe(0);
       const alone = await rowsOnScreen(page);
-      await split.evaluate((split, parts) => split.append(...parts), behind);
+      serverState.sendRest();
+      await details.waitFor();
       await settle(page);
-      expect(await noteWidth()).toBe(beside);
       const arrived = await rowsOnScreen(page);
       expect(differences(alone, arrived)).toEqual([]);
       // The same rows laid out with the details beside them from the start.
-      await layOut();
+      for (const display of ["none", ""]) {
+        await page.locator(".notebook-note-preview__scroller").evaluate((scroller, display) => {
+          if (scroller instanceof HTMLElement) scroller.style.display = display;
+        }, display);
+        await settle(page);
+      }
       expect(differences(arrived, await rowsOnScreen(page))).toEqual([]);
     } finally {
       await page.close();
@@ -209,6 +200,7 @@ test("the early view shows a sign for every character that the editor shows one 
     const { takeOver } = await openEarly(page, "signs&page");
     const drawnSigns = () =>
       page.locator(".cm-specialChar").evaluateAll((all) => all.map((sign) => `${sign.outerHTML} ${getComputedStyle(sign).color}`));
+    // settled: openEarly has waited for the fonts and the first frames, and the page's code that could move the view is still held.
     const [before, drawn] = [await rowsOnScreen(page), await drawnSigns()];
     expect(before.at(-1)!.glyphs.join()).toContain("Am Ende.");
     await takeOver();

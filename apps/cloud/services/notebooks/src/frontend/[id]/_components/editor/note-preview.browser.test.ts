@@ -3,7 +3,15 @@ import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
 import { EARLY_VIEW_BUDGET } from "./early-view";
 import { NOTE_PREVIEW_ID } from "./note-preview";
-import { collectErrors, headingMarkdown, markdown, parityWords, serverState, settle, startNoteServer } from "./note-preview.browser-server";
+import {
+  collectErrors,
+  headingMarkdown,
+  markdown,
+  parityWords,
+  serverState,
+  settle,
+  startNoteServer,
+} from "./note-preview.browser-fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;

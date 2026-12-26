@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
-import { collectErrors, openEarly, parityMarkdown, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-server";
+import { collectErrors, openEarly, parityMarkdown, serverState, settle, snapshot, startNoteServer } from "./note-preview.browser-fixture";
 
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNoteServer>>;

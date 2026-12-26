@@ -1505,11 +1505,12 @@
 }
 
 /* The details stand behind the note in the page's HTML, so the browser often lays the note out before they arrive. Until
-   then their room (360 px with the line, at least 300 px, as NoteDetails.tsx sets it) stays free: the text keeps its lines.
-   WebKit would also keep the room of a scroll bar that a wide table or a data block showed for a moment. Below 1024 px
-   the details are a sheet over the note. */
+   then their room (360 px with the line, at least 301 px, as NoteDetails.tsx sets it) stays free beside the note's
+   column: the text keeps its lines. The column itself must keep its width: when it gets narrower, WebKit also keeps the
+   room of a scroll bar that a wide table or a data block shows for a moment. Ask for the missing details, not for the
+   last column: a browser knows the last one only when the page has arrived. Below 1024 px the details are a sheet. */
 @media (min-width: 1024px) {
-  .k2-split:not(:has(> .k2-pane[data-detail])):has(> .k2-pane > .k2-scroll > .k2-canvas > .notebook-document-surface[data-detail-open])::after {
+  div:not(:has(> section[data-detail])):has(> section > * > * > .notebook-document-surface[data-detail-open])::after {
     content: "";
     flex: 0 1 auto;
     width: 360px;

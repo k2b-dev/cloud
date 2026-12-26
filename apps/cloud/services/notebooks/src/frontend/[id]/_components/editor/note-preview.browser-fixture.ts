@@ -317,6 +317,8 @@ export const serverState = {
   routeStateDown: false,
   /** The other note of the notebook. */
   agendaMarkdown: "# Agenda\n\n",
+  /** Sends what stands behind the note in the page's HTML; with `late` the server holds it back until then. */
+  sendRest: () => {},
 };
 let origin = "";
 
@@ -539,29 +541,40 @@ export const startNoteServer = async () => {
       // editor's code is held, so a person could not press anything.
       const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
       const surface = `<div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}${wholePage ? " data-comments" : ""}${details ? " data-detail-open" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize(props)}--></solid-client>${preview}</div>`;
-      const cookie = fullWidth && {
-        "set-cookie": `settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/`,
-      };
-      if (wholePage)
-        return new Response(
-          `<!doctype html><html lang="en"><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
+      const cookie = fullWidth
+        ? `<script>document.cookie="settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/"</script>`
+        : "";
+      if (wholePage) {
+        const html = `<!doctype html><html lang="en"><head>
+        <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;gap:8px;box-sizing:border-box;height:100dvh;padding:8px}#bar{width:48px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0}@media(max-width:600px){#layout{padding:0}#bar{display:none}}</style>
-        </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`,
-          { headers: { "content-type": "text/html; charset=utf-8", ...cookie } },
-        );
+        </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`;
+        const headers = { "content-type": "text/html; charset=utf-8" };
+        if (!url.searchParams.has("late")) return new Response(html, { headers });
+        // the server would end a response that sends nothing for ten seconds
+        server.timeout(request, 0);
+        const end = html.indexOf(surface) + surface.length;
+        const encoder = new TextEncoder();
+        const parts = new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode(html.slice(0, end)));
+            serverState.sendRest = () => {
+              controller.enqueue(encoder.encode(html.slice(end)));
+              controller.close();
+            };
+          },
+        });
+        return new Response(parts, { headers });
+      }
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
-        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
+        <meta charset="utf-8">${cookie}<meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
         ${surface}
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
-          headers: {
-            "content-type": "text/html; charset=utf-8",
-            ...cookie,
-          },
+          headers: { "content-type": "text/html; charset=utf-8" },
         },
       );
     },
