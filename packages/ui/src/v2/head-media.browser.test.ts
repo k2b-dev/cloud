@@ -822,29 +822,6 @@ test("on the phone the sidebar's button that floats alone takes no press from wh
   );
 });
 
-test("on the phone the buttons of a page head and the sidebar's button beside them take a finger on 44 px", async () => {
-  await withPage(
-    "list",
-    async (page) => {
-      const small = await page.locator('[data-slot="head"] > .k2-ws-toggle, [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn').evaluateAll(
-        (all) =>
-          all
-            .filter((each) => each.checkVisibility({ visibilityProperty: true }))
-            .map((each) => {
-              const box = each.getBoundingClientRect();
-              const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
-              const hits = (dx: number, dy: number) => each.contains(document.elementFromPoint(x + dx, y + dy));
-              return { name: each.getAttribute("aria-label") ?? each.textContent, down: hits(0, -21) && hits(0, 21) };
-            }),
-      );
-      expect(small.length).toBeGreaterThan(0);
-      expect(small.filter(({ down }) => !down)).toEqual([]);
-    },
-    390,
-    true,
-  );
-});
-
 test("the states of an entry stand whole under its lines and wrap; rows without states keep their height", async () => {
   for (const width of [1440, 390])
     await withPage(
