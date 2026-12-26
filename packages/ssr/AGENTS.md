@@ -93,6 +93,11 @@ bun run --cwd packages/ssr typecheck
 - A swap restores scroll once, right after the synchronous mount. Do not add a retry loop
   for content that loads later. Nothing says when that content is complete, and the
   loop would work against the person's own scrolling.
+- Without a saved position, Back and Forward start at the top or at the hash, like any
+  other swap. Otherwise the page would keep the scroll of the page before it.
+- Back or Forward commits or reloads only while history is still on its entry. So
+  `stillCurrent()` compares the address, the entry key, and the number of moves. Without
+  the Navigation API, only the address shows a write that bypassed nav's wrapper.
 - Uninstall page swaps only to tear a page down. Entries written while they were
   installed keep manual scroll restoration, so the browser does not take over again.
 - Two wrong scroll positions are known and accepted. Without the Navigation
