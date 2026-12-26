@@ -9608,6 +9608,35 @@
   opacity: 0.5;
   cursor: default;
 }
+/* in a column's flow a tile keeps the text edge, as a field does; its width of its own would reach past it */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+/* A dialog, a form in it and a popover have no room at their sides: a control or a mark that stands there itself,
+   without a field or a line around it, takes the text edge too. */
+.k2-ui
+  :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
+  > :is(.k2-btn:not([data-flush]), .k2-split-btn, .k2-chip, .k2-stmt, .k2-presets, .k2-order, .k2-sh-search, .k2-tabs-nav, .k2-path, .k2-kbd, .k2-av, .k2-mk:not(.k2-preview), .k2-dot, .k2-icon, .k2-spark, .k2-ticks, .k2-range, .k2-progress, .k2-slider, .k2-code, .k2-codefield, .k2-dtinput, .k2-image, .k2-image-button, .k2-signature, .k2-qr-scanner) {
+  margin-inline: var(--k2-edge);
+}
+/* a code's boxes share what the column leaves between its edges */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-code {
+  max-width: calc(100% - 2 * var(--k2-edge));
+}
+/* a flush button keeps its words, not its box, on the edge */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-btn[data-flush] {
+  --k2-btn-edge: var(--k2-edge);
+  margin-inline-end: var(--k2-edge);
+}
+/* so does a part with a width of its own for its field, which without one would reach past the edge */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-codefield, .k2-image-button) {
+  width: auto;
+}
+/* a select and an icon input are as wide as their field; without one, as wide as the column between its edges */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input:is([data-k2-part="Select"], [data-k2-part="IconInput"]) {
+  width: auto;
+}
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
@@ -15575,6 +15604,26 @@
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: var(--k2-h-control);
 }
+/* Buttons that do not fit side by side stand below each other, in the order they are in: the keyboard goes down them,
+   and the main one, the last, is nearest the thumb. Each line is filled, and a label longer than a line wraps in its
+   button, so every label is read whole. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 12px;
+  max-width: 100%;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:not([data-icon-only]) {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--k2-h-control);
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 /* a dialog without buttons (`foot={null}`) ends one edge under its content, with no empty bar under it */
 .k2-ui
   .k2-dialog:not([data-stage])
@@ -15627,11 +15676,17 @@
   min-width: 0;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
-  height: 48px;
+  min-height: 48px;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
-  flex: 1 1 auto;
-  min-width: 0;
+  /* beside the others it takes the room they leave; only a button alone on its line fills that line too */
+  flex-grow: 10000;
+}
+/* Stacked buttons must not push the field in use out of a low sheet (a small phone with the keyboard open): the foot
+   leaves the head and one field their room, is never held below a foot of one row with a status, and scrolls. */
+.k2-ui .k2-dialog[data-presentation="sheet"]:not([data-stage]) > [data-slot="foot"] > .k2-bar {
+  max-height: max(148px, calc(var(--visual-viewport-height, 100dvh) - 200px));
+  overflow-y: auto;
 }
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
@@ -22610,13 +22665,13 @@
 }
 /* In a dialog the lookup stands on the dialog's text edge, as its title and its buttons: the search field's box, the
    words of the heads, rows and states, and the hint; a row's hover keeps its 8 px around the words. */
-.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-search {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup > .k2-lookup-search {
   margin-inline: var(--k2-edge);
 }
-.k2-ui .k2-dialog-body > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
   padding-inline: calc(var(--k2-edge) - 8px);
 }
-.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-hint {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup > .k2-lookup-hint {
   padding-inline: var(--k2-edge);
 }
 
@@ -23903,7 +23958,7 @@
   min-width: 0;
 }
 /* in a column's flow it keeps the text edge, as a field does */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-rowbox {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-rowbox {
   padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-rowbox-in {
@@ -24858,7 +24913,8 @@
   min-width: 0;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end > .k2-btn:last-child {
-  flex: 1 1 auto;
+  /* beside the others it takes the room they leave, as on the phone's sheet */
+  flex: 10000 1 auto;
   min-width: 0;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) .k2-dialog-title {
