@@ -101,6 +101,7 @@ export type PdfPageInfo = {
   /** Clockwise rotation that is already part of `width` and `height`. */
   rotation: 0 | 90 | 180 | 270;
 };
+/** `name` is empty when the file gives the field no name. */
 export type PdfFieldInfo = { name: string; kind: "text" | "button" | "choice" | "signature" | "other" };
 export type PdfAttachmentInfo = {
   name: string;

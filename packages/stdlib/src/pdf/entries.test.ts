@@ -436,7 +436,7 @@ describe("only the first file can have form fields", () => {
       const result = await pdf.append(list);
       return result.ok ? "ok" : `${result.error.code} ${result.error.status} ${result.error.document}`;
     };
-    for (const name of ["form", "form-odd", "signed", "signed-unlisted", "field-unlisted", "xfa-static"])
+    for (const name of ["form", "form-odd", "signed", "signed-unlisted", "field-unlisted", "fields-without-a-name", "xfa-static"])
       expect(`${name}: ${await refusal(plain, plain, files.get(name)!)}`).toBe(`${name}: FORM_NOT_FIRST 422 2`);
     // A form keeps fields whose page another program took out.
     const draft = new Draft("no page");
@@ -454,6 +454,53 @@ describe("only the first file can have form fields", () => {
       "Only one of the files can have form fields.",
     ]);
     expect(await refusal(files.get("form")!, plain, fileWith("AcroForm.Q", "2"))).toBe("ok");
+  });
+  test("a file is refused for its fields exactly when `inspect` lists one", async () => {
+    const same = async (name: string, bytes: Uint8Array) => {
+      const info = await pdf.inspect(bytes);
+      if (!info.ok || info.data.protection === "password") throw new Error(`${name}: nothing to compare`);
+      const { fields } = info.data;
+      const result = await pdf.append([plain, bytes]);
+      expect({ name, refusal: result.ok ? "ok" : result.error.code }).toEqual({
+        name,
+        refusal: fields.length > 0 ? "FORM_NOT_FIRST" : "ok",
+      });
+      return fields;
+    };
+    const counts = new Set<boolean>();
+    for (const { name, bytes } of readable()) {
+      const fields = await same(name, bytes);
+      counts.add(fields.length > 0);
+      if (name === "fields-without-a-name")
+        expect(fields.map(({ name, kind }) => `${kind}:${name}`)).toEqual(["text:", "other:", "other:"]);
+    }
+    expect(counts.size).toBe(2);
+    // Fields as damaged files have them. SELF is the field and OTHER another one that names it.
+    for (const entries of [
+      "",
+      "/Subtype /Widget",
+      "/Subtype /Widget /T ()",
+      "/Subtype /Widget /T 5",
+      "/FT /Sig /V << /Type /Sig >>",
+      "/T (a) /Kids [SELF]",
+      "/T (a) /Kids [OTHER]",
+      "/Kids [OTHER]",
+      "/T (a) /Kids [<< /T 5 >>]",
+      "/Subtype /Square /T (author)",
+    ])
+      for (const [inForm, onPage] of [
+        [true, false],
+        [false, true],
+        [true, true],
+      ]) {
+        const draft = new Draft("field");
+        const [self, other] = [draft.pdf.reserve(), draft.pdf.reserve()];
+        const fill = (text: string) => text.replaceAll("SELF", `${self} 0 R`).replaceAll("OTHER", `${other} 0 R`);
+        draft.pdf.set(self, fill(`<< /Type /Annot /Rect [20 100 140 118] ${entries} >>`));
+        draft.pdf.set(other, fill("<< /T (b) /Parent SELF /Kids [SELF] >>"));
+        draft.page({ annotations: onPage ? [`${self} 0 R`] : [] });
+        await same(`${entries} ${inForm} ${onPage}`, draft.build(inForm ? `/AcroForm << /Fields [${self} 0 R] >>` : ""));
+      }
   });
 });
 

@@ -62,6 +62,10 @@ page. The crop, the rotation and the unit of the page are already part of them.
 A `restricted` file may still allow some or all changes. The functions do not look at that
 and refuse every such file, because the result would no longer be protected.
 
+`fields` lists every field, also one that only a page shows. The `name` is empty if the file
+gives the field no name, for example after a program removed the form but left its places on
+the pages. `append` accepts a file behind another one only if this list is empty.
+
 `signatures` lists the signed fields. `inspect` does not check whether a signature is
 valid. `inspect` also does not read bookmarks, layers, page numbers and what the pages
 draw, so a damaged file can pass here and end with `DAMAGED` in another function.
@@ -130,7 +134,7 @@ else in each file, so the notices come also when the text is the same.
 - A form without a field is no reason to refuse a file. It is left out.
 - With `FORM_NOT_FIRST` another order works. With `SEVERAL_FORMS` none does. Then print all
   but one of these files to a new PDF, so that their fields become part of the pages.
-  `pdf.inspect` lists the fields of a file.
+  `pdf.inspect` lists the fields of a file, also those without a name.
 - A name of a place or an attached file never finds something in another file. Only
   scripts can still do that.
 - If two attached files have the same name, both stay. Links open the file of their own document.

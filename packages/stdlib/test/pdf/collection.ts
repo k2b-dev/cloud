@@ -672,6 +672,18 @@ const unlisted = () => {
   draft.page({ annotations: [`${field} 0 R`] });
   return draft.build();
 };
+/** Fields without a name: two places that a removed form left on page 1, and one field with two places on page 2. */
+const nameless = () => {
+  const draft = new Draft("nameless");
+  const place = (y: number, entries = "") =>
+    `${draft.pdf.add(`<< /Type /Annot /Subtype /Widget /F 4 /Rect [20 ${y} 140 ${y + 18}] /AP << /N ${draft.look("left")} 0 R >> ${entries} >>`)} 0 R`;
+  draft.page({ annotations: [place(100), place(130)] });
+  const field = draft.pdf.reserve();
+  const places = [place(100, `/Parent ${field} 0 R`), place(130, `/Parent ${field} 0 R`)];
+  draft.pdf.set(field, `<< /FT /Tx /V (left) /DA (/F1 10 Tf 0 g) /Kids [${places.join(" ")}] >>`);
+  draft.page({ annotations: places });
+  return draft.build(`/AcroForm << /Fields [${field} 0 R] /DR << /Font << /F1 ${draft.font} 0 R >> >> >>`);
+};
 /** Text comments with a font of the form, with and without a stored look, and a form with another font of that name. */
 export const comments = (): (Sample & { open?: boolean; form?: boolean })[] => {
   const one = (title: string, kind: string, { font = "", look = false } = {}) => {
@@ -1136,6 +1148,7 @@ export const readable = (): Sample[] => [
   { name: "bookmarks", bytes: bookmarks("book") },
   { name: "bookmarks-same-names", bytes: bookmarks("second book", { compressed: true }) },
   { name: "labels-start-late", bytes: lateLabels() },
+  { name: "fields-without-a-name", bytes: nameless() },
   { name: "layers", bytes: layers("layers") },
   { name: "layers-more", bytes: layers("more layers") },
   { name: "layers-without-view", bytes: layers("all layers", false) },

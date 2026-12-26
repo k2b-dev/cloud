@@ -15,17 +15,7 @@ import { altered, Copier } from "./copy";
 import { addedEntries, countsForAll, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
-import {
-  hasFields,
-  hasOpenComments,
-  listFields,
-  nameFiles,
-  writeBookmarks,
-  writeForm,
-  writeLabels,
-  writeLayers,
-  writeNames,
-} from "./parts";
+import { hasOpenComments, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
 import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
@@ -191,7 +181,8 @@ export const assemble = (opened: readonly Opened[], picks: readonly Pick[], limi
 
 /** Only the first file can have fields. Those of another file would share names, fonts and settings with them. */
 const checkForms = async (opened: readonly Opened[], pace: Pace) => {
-  const has = (document: number) => step(document, () => hasFields(opened[document]!.source, opened[document]!.pages, pace));
+  const has = (document: number) =>
+    step(document, async () => (await listFields(opened[document]!.source, opened[document]!.pages, pace)).length > 0);
   const found: number[] = [];
   for (let document = 1; document < opened.length; document++) if (await has(document)) found.push(document);
   if (found.length === 0) return;

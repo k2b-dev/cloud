@@ -84,8 +84,10 @@ const MAX_LEVELS = 1000;
 const annotationsOf = (source: Source, pages: readonly SourcePage[]) =>
   pages.flatMap((page) => source.array(page.dict.get(name("Annots"))));
 
-const NO_FIELD: Field = { name: "", kind: "other", signed: false };
-/** All fields with their full names. What lies below a field comes before it. `listed` are those that the form lists. */
+/**
+ * All fields with their full names. A field without a name has an empty one. What lies below a field comes before it.
+ * `listed` are those that the form lists.
+ */
 const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<{ nodes: Field[]; listed: PDFObject[] }> => {
   const annotations = annotationsOf(source, pages);
   const places = await levelsOf(source, annotations, pace);
@@ -107,14 +109,14 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
   const nodes: Field[] = [];
   const visited = new Set<PDFDict>();
   /** False when there is no field, or one that was found before. */
-  const walk = async (value: PDFObject, path = "", kind?: PDFName, content?: PDFObject, depth = 0): Promise<boolean> => {
+  const walk = async (value: PDFObject, path?: string, kind?: PDFName, content?: PDFObject, depth = 0): Promise<boolean> => {
     const dict = source.dict(value);
     if (!dict || visited.has(dict) || allPages(source, pages).has(value)) return false;
     if (depth > MAX_LEVELS) throw source.damaged("The form has too many levels.");
     visited.add(dict);
     if (pace.due) await pace.pause();
     const own = source.text(dict.get(T));
-    const full = own === undefined ? path : path ? `${path}.${own}` : own;
+    const full = own === undefined ? (path ?? "") : path ? `${path}.${own}` : own;
     source.spend(full.length);
     const type = source.get(dict.get(FT));
     const nextKind = type instanceof PDFName ? type : kind;
@@ -123,9 +125,9 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
     const named = kids.some((kid) => source.dict(kid)?.has(T));
     for (const kid of kids) await walk(kid, full, nextKind, nextContent, depth + 1);
     // Kids without a name are only the places where one field is shown.
-    const isField = (!named || dict.has(RECT)) && (own !== undefined || !path);
+    const isField = (!named || dict.has(RECT)) && (own !== undefined || path === undefined);
     const signed = nextKind === name("Sig") && nextContent instanceof PDFDict;
-    nodes.push(isField ? { name: full, kind: KINDS[String(nextKind)] ?? "other", signed } : NO_FIELD);
+    if (isField) nodes.push({ name: full, kind: KINDS[String(nextKind)] ?? "other", signed });
     return true;
   };
   // Some forms list a field and also a level below it. The field brings that level along.
@@ -136,15 +138,14 @@ const fieldsOf = async (source: Source, pages: readonly SourcePage[], pace: Pace
   for (const value of inForm) if ((tops.has(value) || !tops.has(levels.get(value) ?? value)) && (await walk(value))) listed.push(value);
   // Pages can show fields that the form does not list.
   for (const value of new Set(annotations.flatMap((value) => places.get(value) ?? []))) await walk(value);
+  // In damaged files, levels can lead only to each other. Readers still show their places as fields.
+  if (nodes.length === 0 && visited.size > 0) nodes.push({ name: "", kind: "other", signed: false });
   return { nodes, listed };
 };
 
+/** The only answer to what a field is. `append` refuses a file for its fields exactly when this list is not empty. */
 export const listFields = async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<Field[]> =>
-  (await fieldsOf(source, pages, pace)).nodes.filter((field) => field.name);
-
-/** True also for fields without a name and for those that only a page shows. */
-export const hasFields = async (source: Source, pages: readonly SourcePage[], pace: Pace) =>
-  (await fieldsOf(source, pages, pace)).nodes.length > 0;
+  (await fieldsOf(source, pages, pace)).nodes;
 /** Text comments and marks for blackening without a stored look. Viewers draw them with a font of the form. */
 export const hasOpenComments = async (source: Source, pages: readonly SourcePage[], pace: Pace) => {
   for (const value of annotationsOf(source, pages)) {
