@@ -14,6 +14,7 @@ import { SPACE_NOW, spaceScreenProps } from "./space-screen.fixture";
 // | subtask | still running | every way | takes both | the last words are stored | leaving-twice |
 // | title, description | still running | every way | takes it | stored; nobody can type before it ends | leaving-twice |
 // | title, description, subtask | none | back to the list | refuses it | told in a toast, and the words are still there | leaving |
+// | title, description, subtask | none, typed and taken back | back to the list | has newer words | nothing is sent | leaving |
 
 export const PANE = '[data-k2-part="Pane"][data-detail]';
 const LIST = "/app/spaces/Space1?view=list";
@@ -52,6 +53,11 @@ export const createLeavingBrowser = () => {
     detail.checklist = [{ id: "Chk001", label: "Shelf B, top row", completed: false, createdAt: at, updatedAt: at }];
     const server = { slow: 300, saves: [] as Record<string, unknown>[], refuse: 0 };
     const stored = (text: Text) => (text === "subtask" ? detail.checklist[0]!.label : detail.item[text]);
+    /** Someone else gives the text other words. The page learns of it with the next `refresh`. */
+    const change = (text: Text, words: string) => {
+      if (text === "subtask") detail.checklist = [{ ...detail.checklist[0]!, label: words }];
+      else detail.item = { ...detail.item, [text]: words };
+    };
     const path = "/api/spaces/Space1/items/Item05";
     const save = async (url: URL, request: Request) => {
       const body: Record<string, unknown> = await request.json();
@@ -111,7 +117,7 @@ export const createLeavingBrowser = () => {
       await context.close();
       served.stop();
     };
-    return { openItem, stop, server, stored, arrives };
+    return { openItem, stop, server, stored, change, arrives };
   };
   return { start: screen.start, stop: screen.stop, openSpace };
 };
@@ -122,6 +128,21 @@ export const openRow = async (tab: Page) => {
   await field(tab, "title").waitFor();
   await settled(tab);
 };
+/** The page reads the open item again, as after a live change, and shows it. */
+export const refresh = async (tab: Page) => {
+  await tab.evaluate(async () => {
+    const reads: Promise<void>[] = [];
+    const cover = (one: Promise<void>) => reads.push(one);
+    window.dispatchEvent(
+      new CustomEvent("spaces-data-invalidated", { detail: { domains: ["detail"], cursor: null, itemId: null, cover } }),
+    );
+    await Promise.allSettled(reads);
+  });
+  await settled(tab);
+};
+/** What the field of a text says now. */
+export const said = async (tab: Page, text: Text) =>
+  text === "subtask" ? field(tab, text).inputValue() : ((await field(tab, text).textContent()) ?? "").trim();
 /** Writes `words` over the text and leaves the cursor in it. */
 export const write = async (tab: Page, text: Text, words: string) => {
   await field(tab, text).click();

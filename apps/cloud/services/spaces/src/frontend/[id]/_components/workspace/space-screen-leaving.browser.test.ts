@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Page } from "playwright";
 import { MAX_ITEM_TITLE_LENGTH } from "@/contracts";
 import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { phone, wide } from "../../../../../test/v2-screen-browser";
@@ -9,6 +10,8 @@ import {
   openRow,
   PANE,
   pressLink,
+  refresh,
+  said,
   testTexts,
   type Way,
   ways,
@@ -66,6 +69,47 @@ testTexts("a changed text that the server refuses after the item was closed is t
     await stop();
   }
 });
+
+// The browser reports no change for words that were typed and taken back, so nothing but the field itself can end it.
+for (const when of ["after the person went on", "before the person takes the letter back"])
+  testTexts(`a letter typed and taken back sends nothing on leaving, when someone else changes the text ${when}`, async (text) => {
+    const { openItem, stop, server, stored, change } = await openSpace(wide);
+    const others = async (tab: Page) => {
+      change(text, "Colleague words");
+      await refresh(tab);
+    };
+    try {
+      const { tab, errors } = await openItem();
+      const sent: string[] = [];
+      tab.on("request", (request) => {
+        if (request.method() === "PATCH") sent.push(request.postData() ?? "");
+      });
+      const old = await said(tab, text);
+      await field(tab, text).click();
+      if (text === "description") await tab.locator(`${PANE} .it-desc .cm-content`).waitFor();
+      await tab.keyboard.press("ControlOrMeta+End");
+      await tab.keyboard.type("x");
+      expect(await said(tab, text)).toBe(`${old}x`);
+      if (when === "before the person takes the letter back") await others(tab);
+      await tab.keyboard.press("Backspace");
+      // While the cursor is in the text, nothing changes it under the person's hands.
+      expect(await said(tab, text)).toBe(old);
+      if (when === "after the person went on") {
+        await tab.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.blur());
+        await others(tab);
+        expect(await said(tab, text)).toBe("Colleague words");
+      }
+      await tab.evaluate(() => history.back());
+      await tab.locator(PANE).waitFor({ state: "detached" });
+      await settled(tab);
+      expect(sent).toEqual([]);
+      expect(server.saves).toEqual([]);
+      expect(stored(text)).toBe("Colleague words");
+      expect(errors).toEqual([]);
+    } finally {
+      await stop();
+    }
+  });
 
 test("a title that is too long to be saved when the item closes says so, and the words are still there", async () => {
   const { openItem, stop, server } = await openSpace(wide);

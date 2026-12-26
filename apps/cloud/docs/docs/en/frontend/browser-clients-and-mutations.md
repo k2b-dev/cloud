@@ -247,6 +247,11 @@ button take it away without a blur. Handle all of them:
 - **Keep the change as plain data** from the first key, together with
   everything the save needs. A component that is closing can no longer read its
   props.
+- **End the change when the person takes it back.** The browser fires no
+  `change` event for words that are the same again when the focus leaves. A
+  change that is still kept would later replace newer words of someone else.
+  Compare with the words the change started from, not with the ones that stand
+  there now.
 - **Never save during the clean-up of a component.** An editor that is removed
   fires `focusout` in the middle of the clean-up. A save changes signals, and
   that breaks the clean-up: the closed part then stays on the screen. Start the

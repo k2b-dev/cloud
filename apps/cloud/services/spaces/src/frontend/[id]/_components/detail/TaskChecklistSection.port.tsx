@@ -63,8 +63,9 @@ export default function TaskChecklistSection(props: Props) {
     const current = entry(words.entryId)?.label ?? words.saved;
     forget(words.entryId);
     const next = { ...words, text: words.text.trim() };
-    // Empty words are no subtask, so the saved ones come back.
-    if (!next.text || next.text === current) return;
+    // Empty words are no subtask, so the saved ones come back. Words that say what they said before the change change
+    // nothing, also when someone else gave the subtask other words meanwhile.
+    if (!next.text || next.text === next.saved || next.text === current) return;
     // The page may be gone before a tick on its way is answered, so these words do not queue behind it.
     if (leaving === "gone") return void subtasks.sendOrTell(next);
     const turn = subtasks.wait(next);
@@ -141,6 +142,15 @@ export default function TaskChecklistSection(props: Props) {
   });
 
   const forget = (id: string) => setDraft(({ [id]: _, ...rest }) => rest);
+  /** What the subtask said when the change in its field began. */
+  let startedFrom = "";
+  const change = (id: string, text: string) => {
+    if (draft()[id] === undefined) startedFrom = entry(id)?.label ?? "";
+    setDraft((current) => ({ ...current, [id]: text }));
+    // Taken back by hand: the browser reports no change when the focus leaves, so nothing else would end this one.
+    if (text === startedFrom) return typed.drop();
+    typed.hold({ spaceId: props.spaceId, itemId: props.itemId, itemTitle: props.itemTitle, entryId: id, text, saved: startedFrom });
+  };
   const add = () => {
     const label = newLabel().trim();
     if (label && !createEntry.loading()) createEntry.mutate(label);
@@ -185,24 +195,20 @@ export default function TaskChecklistSection(props: Props) {
                 onChange={(completed) => tick(id, completed)}
               />
               <Show when={props.canWrite} fallback={<span class="it-cwords">{entry(id)?.label}</span>}>
-                <span class="it-cfield">
+                <span
+                  class="it-cfield"
+                  // Words that were taken back give way to the ones that stand there by now.
+                  onFocusOut={() => {
+                    if (draft()[id] === startedFrom) forget(id);
+                  }}
+                >
                   <Input
                     variant="subtle"
                     multiline
                     rows={1}
                     label={t.checklistEntryLabel}
                     value={draft()[id] ?? entry(id)?.label ?? ""}
-                    onInput={(value) => {
-                      setDraft((current) => ({ ...current, [id]: value }));
-                      typed.hold({
-                        spaceId: props.spaceId,
-                        itemId: props.itemId,
-                        itemTitle: props.itemTitle,
-                        entryId: id,
-                        text: value,
-                        saved: entry(id)?.label ?? "",
-                      });
-                    }}
+                    onInput={(value) => change(id, value)}
                     // Enter or leaving the field saves.
                     onCommit={typed.left}
                     onKeyDown={(event) => {
