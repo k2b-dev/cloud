@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { Button as V1Button } from "../src/actions/Button";
 import { SegmentedControl as V1 } from "../src/actions/SegmentedControl";
 import { TextInput } from "../src/inputs/TextInput";
-import { Button, Canvas, Input, SegmentedControl as V2 } from "../src/v2";
+import { Bar, Button, Canvas, Input, Tools, SegmentedControl as V2 } from "../src/v2";
 
 // The segmented control of both libraries in the same states, each in its own scope, so a test can hold one against the
 // other: `[data-cell="v1-words"]` and `[data-cell="v2-words"]`.
@@ -139,6 +139,19 @@ render(
               { value: "right", label: "Right", icon: "align-right", iconOnly: true },
             ]}
           />
+        </Cell>
+        <Cell name="v2-tools">
+          <div style={{ width: "100%", overflow: "hidden" }}>
+            <Bar
+              start="Projects"
+              end={
+                <Tools label="View">
+                  <Button icon="list" label="List" variant="ghost" pressed onClick={() => {}} />
+                  <Button icon="layout-grid" label="Tiles" variant="ghost" pressed={false} onClick={() => {}} />
+                </Tools>
+              }
+            />
+          </div>
         </Cell>
         <Cell name="v2-beside">
           <Button>Save</Button>

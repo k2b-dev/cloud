@@ -482,6 +482,8 @@ for (const width of [1440, 390])
         const track = await control.getByRole("radiogroup").evaluate((group) => group.getBoundingClientRect().height);
         expect(track, name).toBe(44);
       }
+      // the choice of views in a head is drawn as the same control, with pressed buttons
+      expect(await missedByFinger(cell(page, "v2-tools").getByRole("button"))).toEqual([]);
     });
   });
 
