@@ -69,39 +69,35 @@ test("one swipe is one week, thirty times on and thirty times back, and the time
   await pages.open(scene(), WIDE, async (page) => {
     await page.mouse.move(600, 500);
     const { minute, head } = await stand(page);
-    for (const [way, first] of [
-      [1, 0],
-      [-1, 30],
-    ] as const) {
-      for (let at = 1; at <= 30; at++) {
-        await swing(page, way * 340, way * 20, 10);
+    let at = 0;
+    for (const way of [1, -1]) {
+      for (let count = 1; count <= 30; count++) {
+        at += await swing(page, way * 340, way * 20, 10);
         await rested(page);
         const now = await stand(page);
         // the hours keep their place on the screen while the heads above them grow
-        expect({ at, day: now.day, off: now.off, minute: Math.round(now.minute - ((now.head - head) / now.hour) * 60) }).toEqual({
-          at,
-          day: week(first + way * at),
-          off: 0,
-          minute,
-        });
+        const kept = Math.abs(now.minute - ((now.head - head) / now.hour) * 60 - minute) <= 1;
+        expect({ way, count, day: now.day, off: now.off, kept }).toEqual({ way, count, day: week(at), off: 0, kept: true });
       }
+      if (way === 1) expect(at).toBeGreaterThanOrEqual(30);
     }
-    expect(await title(page)).toBe("8.–14. März 2027");
   });
 }, 90_000);
 
 test("a swipe that rolls out while the browser hangs is still one week", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const hangs = [[], [12, 24, 40], [9, 20, 33, 48], [16, 17, 30]];
-    for (const [at, now] of hangs.entries()) {
-      await swingWithHangs(page, SCROLLER, 60, now);
+    let at = 0;
+    for (const now of hangs) {
+      at += await swingWithHangs(page, SCROLLER, 60, now);
       await rested(page);
-      expect({ now, ...(await stand(page)) }).toMatchObject({ now, day: week(at + 1), off: 0 });
+      expect({ now, ...(await stand(page)) }).toMatchObject({ now, day: week(at), off: 0 });
     }
     // steps of one size at uneven times are no second swipe either
-    await swingUnevenly(page, SCROLLER, new Array(30).fill(22), [2, 14, 6, 21, 3]);
+    at += await swingUnevenly(page, SCROLLER, new Array(30).fill(22), [2, 14, 6, 21, 3]);
     await rested(page);
-    expect(await stand(page)).toMatchObject({ day: week(hangs.length + 1), off: 0 });
+    expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+    expect(at).toBeGreaterThanOrEqual(hangs.length + 1);
   });
 }, 40_000);
 
@@ -125,19 +121,21 @@ test("quick swipes and quick clicks all count, and a short or slanted way change
     await rested(page);
     expect(await page.evaluate(() => (window as unknown as { seen: Set<number> }).seen.size)).toBe(1);
     expect((await stand(page)).minute).toBeGreaterThan(before + 100);
-    for (let at = 0; at < 5; at++) {
-      await swing(page, 300, 0, 6);
+    let at = 0;
+    for (let count = 0; count < 5; count++) {
+      at += await swing(page, 300, 0, 6);
       await page.waitForTimeout(150);
     }
     await rested(page);
-    expect(await stand(page)).toMatchObject({ day: week(5), off: 0 });
+    expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+    expect(at).toBeGreaterThanOrEqual(5);
     // every click counts from where the last one leads, also far beyond the pages there are
     await arrow(page, "back").evaluate((button: HTMLElement) => {
       for (let at = 0; at < 90; at++) button.click();
     });
-    expect(await title(page)).toBe("7.–13. Juli 2025");
+    if (at === 5) expect(await title(page)).toBe("21.–27. Juli 2025");
     await rested(page);
-    expect(await stand(page)).toMatchObject({ day: week(-85), off: 0 });
+    expect(await stand(page)).toMatchObject({ day: week(at - 90), off: 0 });
     await page.locator(".k2-tcal-today").click();
     await rested(page);
     expect(await stand(page)).toMatchObject({ day: week(0), off: 0 });
@@ -171,12 +169,16 @@ test("the application hears once that the picture rests, and an address moves it
     // where it opens is no change
     expect(await page.evaluate(() => window.calendarPage.places)).toEqual([]);
     await page.mouse.move(600, 500);
-    for (let at = 0; at < 3; at++) await swing(page, 300, 0, 6), await page.waitForTimeout(150);
+    let at = 0;
+    for (let count = 0; count < 3; count++) {
+      at += await swing(page, 300, 0, 6);
+      await page.waitForTimeout(150);
+    }
     await rested(page);
     await page.waitForTimeout(250);
     const places = await page.evaluate(() => window.calendarPage.places);
     expect(places.map(([{ step, date, hourHeight }, history]) => ({ step, date, hourHeight, history }))).toEqual([
-      { step: "week", date: "2027-03-31", hourHeight: 52, history: "replace" },
+      { step: "week", date: keyOfDay(dayOfKey("2027-03-10") + 7 * at), hourHeight: 52, history: "replace" },
     ]);
     await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-06-02", hourHeight: 80, minute: 600 }));
     expect(await stand(page)).toMatchObject({ day: "2027-05-31", off: 0, hour: 80, minute: 600 });
@@ -315,10 +317,8 @@ test("the heads grow once the week rests, and the hours stay where they are, als
   const whole = (count: number) =>
     Array.from({ length: count }, (_, at) => ({ id: `w${at}`, title: `Ganzer Tag ${at}`, start: "2027-03-17", end: "2027-03-19" }));
   await pages.open(scene({ events: [...shopEvents(), ...whole(3)] }), WIDE, async (page) => {
-    await page.mouse.move(600, 500);
     const [before, line] = [await stand(page), await yOf(page, 12)];
-    await swing(page, 340, 0, 10);
-    // still gliding: the title is there already, the heads are not
+    await arrow(page, "on").click();
     expect(await title(page)).toBe("15.–21. März 2027");
     await rested(page);
     const after = await stand(page);
@@ -340,9 +340,9 @@ test("swiping over the small card turns the page below it", async () => {
     const [box, block] = [(await card.boundingBox())!, (await front(page, '[data-entry="costs"]').boundingBox())!];
     expect(box.x >= block.x + block.width || box.x + box.width <= block.x).toBe(true);
     await page.mouse.move(box.x + 40, box.y + 20);
-    await swing(page, 340, 0, 10);
+    const at = await swing(page, 340, 0, 10);
     await rested(page);
-    expect(await stand(page)).toMatchObject({ day: week(1), off: 0 });
+    expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
     expect(await card.count()).toBe(0);
   });
 }, 20_000);

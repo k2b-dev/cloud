@@ -155,7 +155,7 @@ test("a block says as much as fits into it", () => {
   };
   expect(content("09:15")).toEqual({ lines: 0, narrowLines: 0, place: false, tiny: true });
   expect(content("09:45", 60)).toEqual({ lines: 1, narrowLines: 1, place: false, tiny: false });
-  expect(content("11:00")).toEqual({ lines: 4, narrowLines: 5, place: true, tiny: false });
+  expect(content("11:00")).toEqual({ lines: 3, narrowLines: 4, place: true, tiny: false });
   expect(content("11:00", 52, {})).toEqual({ lines: 5, narrowLines: 5, place: false, tiny: false });
   expect(content("11:00", 52, { lines: ["Hall 4"], busy: true }).place).toBe(false);
 });

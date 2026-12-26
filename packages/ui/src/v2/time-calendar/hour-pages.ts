@@ -44,7 +44,8 @@ export const createHourPages = (options: HourPagesOptions) => {
   const across = createGlide(clock, options.still);
   const stretching = createGlide(clock, options.still);
 
-  let base = calendar.from() - MIDDLE * days;
+  /** Nothing until the first page has its place. The first picture stands without one. */
+  let base: Day = Number.NaN;
   let width = 1;
   let height = 1;
   let hour = calendar.hourHeight();
@@ -140,6 +141,8 @@ export const createHourPages = (options: HourPagesOptions) => {
         setLeft(share === 1 ? target : fromLeft + (target - fromLeft) * share);
         if (rolls) setTop(fromTop + (topOf(minute!) - fromTop) * share);
         calendar.placeWindow();
+        // The application hears of it once the page stands, not on its way.
+        calendar.touch();
       },
       rest,
     );
