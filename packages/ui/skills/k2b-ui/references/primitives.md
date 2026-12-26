@@ -610,51 +610,6 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
 
-### TimeCalendar
-
-Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning a day, a week
-with its hours, 2, 3 or 4 weeks and the month: people zoom with two fingers,
-the slider or `+` and `-`. For a plain month use [`Calendar`](#calendar).
-It fills the height of its place. Required: `events`, `timeZone`, `now` (the
-server's clock) and `place` (`{ step, date }`).
-
-- Write `onPlaceChange(place, { history })` into the address with that
-  `history` (`push` or `replace`). A changed `place` moves the calendar.
-- `hourHeight` in that place is the height of an hour that the person chose.
-  Keep it per device, not in the address, and pass it back in `place`.
-- An event has `id`, `title`, `start` and an exclusive `end`. Give it an
-  `href`; the first of its `lines` is the place. A click shows a small card,
-  and "Open" calls `onOpen(event)` or follows `href`. `card={false}` opens at
-  once. `open` is the open event's ID.
-- `load` names the loaded, loading and failed days, and `onNeed(range,
-  signal)` asks for more. `omitted` counts what the first page left out per
-  day, and `loadDay(date, signal)` returns that whole day.
-- `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
-  rejected one takes the ring back and shows the error, `false` takes it back
-  in silence. A saved change stays until `events` shows it.
-- `onCreate({ title, kind, start, end, allDay })` turns creating on: with a
-  double click, the "+" of a day, a held finger, the menu and the keyboard.
-  Without it nothing on the screen offers it, also when you take it away
-  later; typed text then stays with a reason. A rejected promise keeps the
-  small window open with the error, `false` keeps it open in silence.
-- Resolve `onCreate` with the event you made, or `{ id }`. What the calendar
-  shows stays until `events` holds that ID. Without one it can only look for a
-  new event with the same title and time. If `events` never holds it, such as
-  behind a filter, it goes 30 seconds after the answer, once other events have
-  come.
-- `createKinds={["event", "task"]}` offers tasks in the small window for new
-  ones, and `onCreateMore(draft)` leads to your own form.
-- `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`
-  adds entries to the menu of a free day or hour.
-- `controller` gives you `create()` for your own button and `createTimes()` for
-  your own form.
-- Nothing can be pulled yet: no drawing of a new event, no moving, no
-  other length, no copy with Alt. `onMove`, `onResize` and `onCopy` do nothing
-  yet, and `dragIn` of the controller throws. Do not build your own dragging
-  over the calendar.
-- The commands follow: `onCommandsChange` does nothing yet, and
-  `openShortcuts` of the controller rejects.
-
 ### Canvas
 
 The only place for own drawing and own CSS (a map, a chart). `label`
