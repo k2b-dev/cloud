@@ -39,7 +39,7 @@ Write a dialog with as few words as it needs:
 
 ## Escape in an element of your own
 
-Escape closes only what is on top: what opened last closes first. An element of yours inside a dialog, drawer, or popover can use the key first, such as a search that empties. Listen with `on:keydown` and call `event.preventDefault()`:
+Escape closes only what is on top: what opened last closes first. This holds for up to three things above each other, such as a popover in a dialog that was opened from an unfolded row. An element of yours inside a dialog, drawer, or popover can use the key first, such as a search that empties. Listen with `on:keydown` and call `event.preventDefault()`:
 
 ```tsx
 <div

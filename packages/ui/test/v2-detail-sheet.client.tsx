@@ -1,12 +1,14 @@
 import { createSignal, For, Show } from "solid-js";
 import { render } from "solid-js/web";
-import { Bar, Button, Combobox, List, Pane, Row, Section, Text, Workspace } from "../src/v2";
+import { AnchoredPopover } from "../src/layout";
+import { Bar, Button, Combobox, Dialog, List, Pane, Row, Section, Text, Workspace } from "../src/v2";
 
 // A note's details as Notebooks shows them (cloud-dev/notebooks-details-v2, direction B): beside the note on a wide
 // screen, over it as a sheet on the phone (`Pane detail phone="sheet"`). The details are open from the start, as after
 // a reload with them in the address; their way back closes them, as a soft navigation would. `window.__k2Sheet` set
 // before it holds the variant: "bare" gives the details no head, so the way back names them; "field" gives them a field
-// that empties itself on Escape, and one with a list of suggestions.
+// that empties itself on Escape, one with a list of suggestions, and a
+// dialog with a popover in it.
 
 declare global {
   interface Window {
@@ -19,6 +21,8 @@ declare global {
 
 const bare = (window.__k2Sheet ?? "").includes("bare");
 const [place, setPlace] = createSignal("");
+const [asking, setAsking] = createSignal(false);
+const [anchor, setAnchor] = createSignal<HTMLElement>();
 const field = (window.__k2Sheet ?? "").includes("field");
 const headings = Array.from({ length: 24 }, (_, index) => `Abschnitt ${index + 1}`);
 const root = document.getElementById("root");
@@ -85,6 +89,16 @@ render(() => {
                   onChange={setPlace}
                   load={async () => ({ items: [{ value: "rampe", label: "Rampe" }] })}
                 />
+                <Button onClick={() => setAsking(true)}>Umbenennen</Button>
+                <Dialog title="Umbenennen" open={asking()} onOpenChange={setAsking} foot={<span />}>
+                  <input aria-label="Name" />
+                  <button type="button" onClick={(event) => setAnchor(event.currentTarget)}>
+                    Farbe
+                  </button>
+                  <AnchoredPopover anchor={anchor()} onClose={() => setAnchor()} label="Farbe">
+                    <input aria-label="Ton" />
+                  </AnchoredPopover>
+                </Dialog>
               </Show>
               <List>
                 <For each={headings}>{(heading) => <Row lines={[heading]} icon="hash" />}</For>

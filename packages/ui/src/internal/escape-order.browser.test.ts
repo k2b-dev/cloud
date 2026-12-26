@@ -23,8 +23,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
 });
-const withPage = async (run: (page: Page) => Promise<void>) => {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
+const withPage = async (width: number, run: (page: Page) => Promise<void>) => {
+  const context = await browser.newContext({ viewport: { width, height: 900 }, reducedMotion: "reduce" });
   try {
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
@@ -40,8 +40,8 @@ const withPage = async (run: (page: Page) => Promise<void>) => {
   }
 };
 
-const arounds: Around[] = ["window", "own window", "dialog", "popover", "row", "entry"];
-const insides: Inside[] = ["combobox", "select", "menu", "v2 menu"];
+const arounds: Around[] = ["window", "own window", "dialog", "classic dialog", "lightbox", "popover", "row", "entry"];
+const insides: Inside[] = ["combobox", "select", "menu", "v2 menu", "people", "emoji"];
 const isInside = (kind: Kind | undefined): kind is Inside => insides.some((inside) => inside === kind);
 
 const typed = (level: number) => `Typed in level ${level}`;
@@ -55,7 +55,9 @@ const read = async (page: Page) => {
       texts: [...document.querySelectorAll<HTMLElement>("[data-level]")]
         .sort((a, b) => Number(a.dataset.level) - Number(b.dataset.level))
         .map((level) => level.querySelector<HTMLInputElement>(":scope > input")?.value ?? ""),
-      list: [...document.querySelectorAll("[role=listbox], [role=menu]")].some((list) => list.checkVisibility()),
+      list: [...document.querySelectorAll("[role=listbox], [role=menu], .k2b-avatar-stack__rows, .k2b-emoji-picker-popover")].some((list) =>
+        list.checkVisibility(),
+      ),
       focus: place?.opener ? `control ${place.opener}` : place?.level ? `text ${place.level}` : (focused?.tagName ?? "nothing"),
     };
   });
@@ -88,7 +90,10 @@ const open = async (page: Page, chain: Kind[]) => {
       .focus();
     if (kind === "combobox") await page.keyboard.type("al");
     else if (kind !== "select") await page.keyboard.press("Enter");
-    if (isInside(kind)) await page.locator("[role=option]:visible, [role=menuitem]:visible").first().waitFor();
+    // after a press on its edge the focus is on the picker itself, and only the browser closes it then
+    if (kind === "emoji") await page.locator(".k2b-emoji-picker-popover").click({ position: { x: 2, y: 2 } });
+    else if (isInside(kind))
+      await page.locator("[role=option]:visible, [role=menuitem]:visible, .k2b-avatar-stack__row:visible").first().waitFor();
     else await page.getByLabel(`Text ${level + 1}`).fill(typed(level + 1));
     await settled(page);
   }
@@ -120,35 +125,59 @@ const closesOneByOne = async (page: Page, chain: Kind[]) => {
 /** Goes through all chains, so a rule that breaks several of them shows them together. */
 const closeOneByOne = async (chains: Kind[][]) => {
   const wrong: string[] = [];
-  await withPage(async (page) => {
-    for (const chain of chains) {
-      try {
-        await closesOneByOne(page, chain);
-      } catch (error) {
-        wrong.push(`${chain.join(", ")}: ${error instanceof Error ? error.message : error}`);
-      }
-    }
-  });
+  const left = [...chains];
+  // A page goes on with the next chain, because each one ends with everything closed; after a wrong one comes a new page.
+  const worker = async () => {
+    while (left.length > 0)
+      await withPage(left[0]?.[0] === "sheet" ? 390 : 1440, async (page) => {
+        for (let chain = left.shift(); chain; chain = left.shift()) {
+          try {
+            await closesOneByOne(page, chain);
+          } catch (error) {
+            wrong.push(`${chain.join(", ")}: ${error instanceof Error ? error.message : error}`);
+            return;
+          }
+        }
+      });
+  };
+  // most of the time a page waits for its next frame, so three of them share the browser
+  await Promise.all([worker(), worker(), worker()]);
   expect(wrong).toEqual([]);
 };
 
-for (const base of ["the page", "a dialog"] as const)
-  describe(`on ${base}`, () => {
-    const under: Kind[] = base === "a dialog" ? ["dialog"] : [];
-    for (const below of arounds)
-      test(
-        `what opened last from ${below === "own window" || below === "entry" ? "an" : "a"} ${below} closes first`,
-        () => closeOneByOne([...arounds, ...insides].map((above) => [...under, below, above])),
-        90_000,
-      );
+/** These stand at the end of the page, so nothing in them is inside what opened them. */
+const apart: Kind[] = ["window", "own window", "classic dialog"];
+const modal: Kind[] = ["classic dialog", "lightbox"];
+const popovers: Kind[] = ["popover", "menu", "people", "emoji"];
+/**
+ * What the browser lets stand above each other. A native popover closes as soon as a native popover or a native modal
+ * dialog opens outside of it, and nobody reaches a window behind a native modal dialog. Escape has no part in either.
+ */
+const possible = (chain: Kind[]) =>
+  chain.every((kind, index) => {
+    const before = chain.slice(0, index);
+    const popover = before.findIndex((each) => popovers.includes(each));
+    // on a phone the people open in a modal dialog of their own
+    const leaves = (each: Kind) => apart.includes(each) || (each === "people" && chain[0] === "sheet");
+    const outside = popover >= 0 && chain.slice(popover + 1, index + 1).some(leaves);
+    if (outside && (popovers.includes(kind) || modal.includes(kind))) return false;
+    return !(kind.endsWith("window") && before.some((each) => modal.includes(each)));
+  });
+const from = (under: Kind[], aboves: Kind[] = [...arounds, ...insides]) =>
+  closeOneByOne(aboves.map((above) => [...under, above]).filter(possible));
+
+describe("what opened last closes first", () => {
+  for (const below of arounds) {
+    test(`from the page: ${below}`, () => from([below]), 90_000);
+    test(`from a dialog: ${below}`, () => from(["dialog", below]), 90_000);
+  }
+  // These let everything around them wait for what they hold, so the order among the things they hold counts too.
+  for (const base of ["row", "entry", "sheet"] as const)
+    for (const below of arounds) test(`from the details of: ${base}, ${below}`, () => from([base, below]), 90_000);
+  for (const under of [[], ["dialog"]] satisfies Kind[][])
     test(
-      "a popover between two windows closes between them",
-      () =>
-        closeOneByOne([
-          [...under, "window", "popover", "window"],
-          // The browser keeps only one native popover open beside the one it opens, so a second one closes the first.
-          ...insides.filter((list) => list !== "menu").map((list): Kind[] => [...under, "popover", "window", list]),
-        ]),
+      `a popover between two windows: ${["page", ...under].join(", ")}`,
+      () => from([...under, "window", "popover"], ["window"]),
       90_000,
     );
-  });
+});

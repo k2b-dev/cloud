@@ -7,6 +7,8 @@ type OpenLayer = {
   /** A modal layer makes the page around it inert; this keeps `el` live until the returned function runs. */
   keep?: (el: HTMLElement) => () => void;
   onEscape?: (event: KeyboardEvent) => void;
+  /** A layer of this module that says no here passes Escape on to the one below. */
+  takesEscape?: () => boolean;
   /** What `standAbove` still has to give back. */
   releases?: (() => void)[];
 };
@@ -43,7 +45,7 @@ export const standAbove = (el: HTMLElement, active: () => boolean, takesEscape?:
   if (!stack?.length) return () => {};
   // The layers under another level of the same element keep it live already.
   const releases = keepLive(el, stack.slice(stack.findLastIndex((other) => other.el === el) + 1));
-  const layer: OpenLayer = { el, active, contains: (target) => el.contains(target), modal: false, releases };
+  const layer: OpenLayer = { el, active, contains: (target) => el.contains(target), modal: false, takesEscape, releases };
   if (takesEscape)
     layer.onEscape = (event) => {
       if (takesEscape()) return;
@@ -145,11 +147,12 @@ const inFrontOf = (el: Element, other?: Element): boolean =>
   !!other && !other.contains(el) && (el.contains(other) || orderOf(other) > orderOf(el));
 
 /**
- * Whether something in front of `el` still takes this Escape: a layer of v2, or a popover that the browser itself closes.
- * The browser does so once the page has heard the key and without marking it, so `el` must leave that Escape alone.
+ * Whether something in front of `el` still takes this Escape: a layer of v2, a native modal dialog such as the Lightbox,
+ * or a popover that the browser itself closes. The browser does so once the page has heard the key and without marking
+ * it, so `el` must leave that Escape alone.
  */
 export const coveredForEscape = (el: Element): boolean =>
-  [...document.querySelectorAll(":popover-open:not([popover=manual])"), ...closing().map((layer) => layer.el)].some((other) =>
+  [...document.querySelectorAll(":popover-open:not([popover=manual]), dialog:modal"), ...closing().map((layer) => layer.el)].some((other) =>
     inFrontOf(el, other),
   );
 
@@ -157,7 +160,8 @@ export const coveredForEscape = (el: Element): boolean =>
  * For something that folds or closes around other things, such as the details of a row: everything inside `el` decides
  * about an Escape first, also with Solid's `onKeyDown`, which runs at the document. The layers around `el`, such as a
  * dialog, hear the key on their own element and thus earlier. Call it from `on:keydown` on `el`: until the page has heard
- * this key, `el` is the topmost layer, so they leave it alone, and a list in front of `el` still gets it. Then ask
+ * this key, `el` is the topmost layer, so they leave it alone, and the last layer in front of `el` still gets it. Only
+ * that one: when it is a popover that the browser closes, the dialog that the popover stands in stays. Then ask
  * `escapeLeft` at the document.
  */
 export const holdEscape = (el: HTMLElement): void => {
@@ -168,10 +172,9 @@ export const holdEscape = (el: HTMLElement): void => {
     active: () => true,
     contains: (target) => el.contains(target),
     modal: false,
+    takesEscape: () => false,
     onEscape: (event) =>
-      closing()
-        .findLast((other) => inFrontOf(el, other.el))
-        ?.onEscape?.(event),
+      stack.findLast((other) => other.active() && other.takesEscape?.() !== false && inFrontOf(el, other.el))?.onEscape?.(event),
     releases: [],
   };
   stack.push(layer);

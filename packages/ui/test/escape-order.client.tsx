@@ -1,15 +1,18 @@
 import { createSignal, For, type JSX, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { Dropdown } from "../src/actions";
+import { dialogCore } from "../src/feedback";
+import { EmojiPicker } from "../src/inputs";
 import { AnchoredPopover } from "../src/layout";
 import FloatingWindow, { openFloatingWindow } from "../src/layout/FloatingWindow";
-import { Combobox, Dialog, Digest, type LookupLoad, Menu, Pane, Select, Table, Workspace } from "../src/v2";
+import { AvatarStack } from "../src/surfaces";
+import { Combobox, Dialog, Digest, Lightbox, type LookupLoad, Menu, Pane, Select, Table, Workspace } from "../src/v2";
 
 // A chain of things that open, each from inside the one before, for escape-order.browser.test.ts. Level 0 is the page.
 // Every level has a field for a text that has to stay, and one control that opens the next thing.
 
-export type Around = "window" | "own window" | "dialog" | "popover" | "row" | "entry";
-export type Inside = "combobox" | "select" | "menu" | "v2 menu";
+export type Around = "window" | "own window" | "dialog" | "classic dialog" | "lightbox" | "popover" | "row" | "entry" | "sheet";
+export type Inside = "combobox" | "select" | "menu" | "v2 menu" | "people" | "emoji";
 export type Kind = Around | Inside;
 
 const trees = ["Alder", "Birch"].map((label) => ({ value: label.toLowerCase(), label }));
@@ -29,6 +32,9 @@ const Button = (props: { level: number; children: (button: () => HTMLElement | u
     </>
   );
 };
+
+/** The detail of the page, which is a sheet on a phone. */
+const [sheet, setSheet] = createSignal<Opening & { opener: HTMLElement }>();
 
 const kinds: Record<Kind, (opening: Opening) => JSX.Element> = {
   window: ({ level, next }) => (
@@ -68,6 +74,21 @@ const kinds: Record<Kind, (opening: Opening) => JSX.Element> = {
       )}
     </Button>
   ),
+  "classic dialog": ({ level, next }) => (
+    <button type="button" onClick={() => void dialogCore.open(next, { ariaLabel: `Classic ${level}` })}>
+      Open {level}
+    </button>
+  ),
+  // It stands in the tree of what opened it, as a native dialog.
+  lightbox: ({ level, next }) => (
+    <Button level={level}>
+      {(button, close) => (
+        <Show when={button()}>
+          <Lightbox items={[{ name: "Plan", content: next }]} index={0} onIndexChange={() => {}} onClose={close} renderers={null} />
+        </Show>
+      )}
+    </Button>
+  ),
   popover: ({ level, next }) => (
     <Button level={level}>
       {(button, close) => (
@@ -76,6 +97,11 @@ const kinds: Record<Kind, (opening: Opening) => JSX.Element> = {
         </AnchoredPopover>
       )}
     </Button>
+  ),
+  sheet: (opening) => (
+    <button type="button" onClick={(event) => setSheet({ ...opening, opener: event.currentTarget })}>
+      Open {opening.level}
+    </button>
   ),
   row: ({ next }) => (
     <Table
@@ -98,6 +124,19 @@ const kinds: Record<Kind, (opening: Opening) => JSX.Element> = {
     </Dropdown.Root>
   ),
   "v2 menu": () => <Menu label="Order" items={[{ label: "Newest first", onClick: () => {} }]} />,
+  people: () => (
+    <AvatarStack
+      title="Here now"
+      label="People"
+      people={[
+        { id: "1", name: "Ada" },
+        { id: "2", name: "Ben" },
+      ]}
+    />
+  ),
+  emoji: ({ level }) => (
+    <Button level={level}>{(button, close) => <EmojiPicker.Popover anchor={button()} onClose={close} onPick={() => {}} />}</Button>
+  ),
 };
 
 const Level = (props: { chain: Kind[]; level: number }) => {
@@ -127,9 +166,29 @@ window.chain = (chain) => setChains(chain ? [chain] : []);
 render(
   () => (
     <Workspace>
-      <Pane label="Page">
-        <For each={chains()}>{(chain) => <Level chain={chain} level={0} />}</For>
-      </Pane>
+      <Pane.Split>
+        <Pane label="Page">
+          <For each={chains()}>{(chain) => <Level chain={chain} level={0} />}</For>
+        </Pane>
+        <Show when={sheet()} keyed>
+          {({ next, opener }) => (
+            <Pane
+              detail
+              phone="sheet"
+              label="Details"
+              back={{
+                label: "Page",
+                onClick: () => {
+                  setSheet();
+                  opener.focus();
+                },
+              }}
+            >
+              {next()}
+            </Pane>
+          )}
+        </Show>
+      </Pane.Split>
     </Workspace>
   ),
   document.getElementById("root")!,

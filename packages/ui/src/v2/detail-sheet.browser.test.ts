@@ -160,6 +160,35 @@ test("at 390 a list of suggestions in the sheet closes before it", async () => {
   });
 });
 
+test("at 390 a popover in a dialog from the sheet closes first, then the dialog, then the sheet", async () => {
+  await withPage(390, "field", async (page) => {
+    const press = async (name: string) => {
+      await page.getByRole("button", { name, exact: true }).focus();
+      await page.keyboard.press("Enter");
+    };
+    await press("Umbenennen");
+    await page.getByLabel("Name").fill("Rampe 2");
+    await press("Farbe");
+    await page.getByLabel("Ton").fill("Blau");
+
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.getByLabel("Ton").count()).toBe(0);
+    expect(await page.getByLabel("Name").inputValue()).toBe("Rampe 2");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Farbe");
+
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.getByLabel("Name").count()).toBe(0);
+    expect((await read(page)).open).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Umbenennen");
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
+    expect((await read(page)).closed).toBe(1);
+  });
+});
+
 test("at 390 Escape, a tap on the dimmed note and a swipe down past a quarter close the sheet by its way back", async () => {
   await withPage(390, "", async (page) => {
     await page.keyboard.press("Escape");
