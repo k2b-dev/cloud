@@ -150,7 +150,9 @@ gh run list --workflow nightly.yml --branch main --limit 1
 ```
 
 If it failed, fix the cause first. After the fix is on `main`, wait for the next
-nightly run or start one with `gh workflow run nightly.yml --ref main`.
+nightly run or start one with `gh workflow run nightly.yml --ref main`. You may start
+it right after the landing, because its load comparison waits up to 25 minutes for the
+images of the new commit.
 
 A release publishes images, packages, and the CLI. It does not update an
 installation; its operator does that, see
