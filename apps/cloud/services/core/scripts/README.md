@@ -6,3 +6,4 @@
 - `tabler-assets.ts` — builds the Tabler icon font assets; imported by the extras scripts.
 - `sync-dev-smoke.ts` — HTTP acceptance smoke for sync admin routes, run inside the dev Compose stack: `docker exec app-core bun apps/cloud/services/core/scripts/sync-dev-smoke.ts`
 - `repair-jsonb-containers.ts` — repairs JSONB container columns on a database: `bun apps/cloud/services/core/scripts/repair-jsonb-containers.ts --help`
+- `count-service-accounts.ts` — counts service accounts and API keys, and lists the keys that end when Cloud changes to one account model. It only reads. Its output names people and is only for administrators. It imports nothing from the workspace, so it also runs in the Core container of an older version: `docker compose exec -T app-core bun run - < apps/cloud/services/core/scripts/count-service-accounts.ts`. More: `bun apps/cloud/services/core/scripts/count-service-accounts.ts --help`
