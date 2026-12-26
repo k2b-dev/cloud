@@ -1439,9 +1439,10 @@ function EditorInstance(
     // A press or a selection the reader made just before the editor came (early-input.ts), and what they typed since.
     let selected = false;
     const presses = followEarlyPresses({
+      noteId: props.noteId,
       view: editorView,
       writable: () => deviceReady() && !syncEnded.ended(),
-      lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
+      lost: (why) => toast(why === "left" ? t().pressLeft : t().pressAgain, { title: t().pressAgainTitle }),
     });
     createEffect(() => {
       const view = editorView();
@@ -1451,7 +1452,7 @@ function EditorInstance(
       // After the first scroll position (above), and before the next paint.
       queueMicrotask(() => {
         if (disposed) return;
-        selected = takeEarlySelection(view) || selected;
+        selected = takeEarlySelection(view, props.noteId) || selected;
         presses.replay();
         earlyTyping?.replay(view);
       });
