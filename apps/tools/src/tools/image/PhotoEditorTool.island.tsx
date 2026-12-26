@@ -2,12 +2,12 @@ import type { PhotoEditorHandle, PhotoEditorProps, SaveHandler } from "@k2b/luma
 import { files as fileTools } from "@k2b/stdlib/browser";
 import { announce, Button, Canvas, Empty, Notice, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { askBeforeLeaving } from "../../frame/leave-page";
 import ToolScreen from "../../frame/ToolScreen";
 import { IMAGE_ACCEPT } from "../../image-intake/formats";
 import { disposeHeifDecoder, type ImageIntakeStage } from "../../image-intake/intake";
 import { imageIntakeMessages } from "../../image-intake/messages";
 import type { Site } from "../../site";
-import { askBeforeLinks } from "./ask-before-links";
 import { type LoadedPhoto, loadPhoto, PhotoLoadError } from "./load-photo";
 import { photoMessages } from "./messages";
 import { savedName, saveFile } from "./save-file";
@@ -97,9 +97,10 @@ export default function PhotoEditorTool(props: { site: Site }) {
         throw new Error(t().saveFailed);
       });
       if (outcome === "cancelled") throw new Error(t().saveCancelled);
+      return outcome === "started" ? "started" : undefined;
     };
 
-  askBeforeLinks(
+  askBeforeLeaving(
     () => photo() !== undefined,
     async () => {
       if (editor && !(await editor.mayLeave())) return false;

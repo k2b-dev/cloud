@@ -31,6 +31,21 @@ const draw = async ({ source, width, height }: PreparedImage): Promise<Blob> => 
 };
 
 /**
+ * The intake calls every picture that the browser refuses unreadable. The editor reads the size from the file, so it can
+ * tell a picture that is only too large from a broken one.
+ */
+const isTooLarge = async (file: File, signal: AbortSignal): Promise<boolean> => {
+  const { openPhoto, LumaError } = await import("@k2b/luma");
+  try {
+    (await openPhoto(file, signal)).close();
+    return false;
+  } catch (error) {
+    signal.throwIfAborted();
+    return error instanceof LumaError && error.code === "too-large";
+  }
+};
+
+/**
  * Reads a file as the picture converter does, and then as the editor will. So a file that the editor would refuse says so
  * here, and the photo that is open stays.
  */
@@ -55,6 +70,7 @@ export const loadPhoto = async (file: File, options: IntakeOptions): Promise<Loa
     }
   } catch (error) {
     if (!(error instanceof ImageIntakeError)) throw error;
-    throw new PhotoLoadError(error.reason === "decode-failed" ? "damaged" : error.reason);
+    if (error.reason !== "decode-failed") throw new PhotoLoadError(error.reason);
+    throw new PhotoLoadError((await isTooLarge(file, signal)) ? "too-large" : "damaged");
   }
 };

@@ -720,6 +720,19 @@
 .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar {
   padding-left: calc(var(--k2-edge) + var(--k2-ws-drawer, 0) * var(--k2-ws-lead));
 }
+/* On a touch screen every button of the head takes a finger on 44 px: an invisible area around it, the look stays. */
+@media (any-pointer: coarse) {
+  /* no weight of its own, so a button that is placed by another rule, such as a floating one, stays where it is */
+  :where(.k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn:not(.k2-pop *)) {
+    position: relative;
+  }
+  .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn:not(.k2-pop *)::after,
+  .k2-ui .k2-ws-main > [data-slot="head"] > .k2-btn.k2-ws-toggle::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2));
+  }
+}
 /* The workspace title and its first pane's tabs form one head. The tabs carry the line. */
 .k2-ui .k2-ws-main:has(> .k2-pane > [data-slot="head"] > .k2-bar .k2-tabs-nav, > .k2-split > .k2-pane:first-child > [data-slot="head"] > .k2-bar .k2-tabs-nav) > [data-slot="head"] > .k2-bar {
   border-bottom: 0;

@@ -47,7 +47,9 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   the promise rejects, the person reads the message of the error, keeps the edits,
   and can try again. Write that message for people and in their language.
   The `signal` ends when the editor goes away. Edits that a person makes in the
-  meantime are not marked as saved.
+  meantime are not marked as saved. Where nothing says whether the file arrived, as
+  after a download, resolve to `"started"`: the button then says that the download
+  was started, not that the file is saved, and another press hands it over again.
 - **`onClose` is called after the question.** The editor asks before a person
   loses something: unsaved edits, or a file that is still being made or that your
   `onSave` still stores. Without `onClose`, it shows no way to close.

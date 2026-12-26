@@ -60,7 +60,7 @@ export const Editor = (props: {
     root.focus({ preventScroll: true });
   });
   createEffect(on(model.saving.running, (running) => running && announce(t().saving), { defer: true }));
-  createEffect(on(model.saving.done, (done) => done && announce(t().saved), { defer: true }));
+  createEffect(on(model.saving.done, (done) => done && announce(model.saving.started() ? t().started : t().saved), { defer: true }));
 
   return (
     <ModelContext.Provider value={model}>

@@ -18,9 +18,9 @@ export const savedName = (name: string, type: string): string => {
 
 /**
  * Saves a file. Where the browser can ask for the place, it says whether the file was written or the person cancelled.
- * Elsewhere the file is handed over as a download, and no browser tells a page what became of it.
+ * Elsewhere the file is handed over as a download, which is only "started": no browser tells a page what became of it.
  */
-export const saveFile = async (blob: Blob, name: string, signal: AbortSignal): Promise<"saved" | "cancelled"> => {
+export const saveFile = async (blob: Blob, name: string, signal: AbortSignal): Promise<"saved" | "started" | "cancelled"> => {
   if (window.showSaveFilePicker) {
     let handle: FileSystemFileHandle | undefined;
     try {
@@ -47,5 +47,5 @@ export const saveFile = async (blob: Blob, name: string, signal: AbortSignal): P
   }
   signal.throwIfAborted();
   files.downloadFileFromContent(blob, name, blob.type);
-  return "saved";
+  return "started";
 };

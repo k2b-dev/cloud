@@ -2,10 +2,11 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm, truncate } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { BrowserContextOptions, Download, Page } from "playwright";
 import { jpegWithExif, photo } from "../../../../../packages/luma/test/files";
-import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, pageErrors, settled, waitInPage } from "../../../../../packages/ui/test/browser";
 import { staticFile } from "../../../scripts/static-files";
 
 // The built folder behind a plain static server, with every other origin blocked, as a person gets it.
@@ -96,6 +97,28 @@ const alive = (page: Page) =>
 
 type Chosen = { name: string; mimeType: string; buffer: Buffer };
 const jpeg: Chosen = { name: "harbour.jpg", mimeType: "image/jpeg", buffer: sideways };
+
+/** A whole and valid PNG of 600 million pixels, one bit each, which no browser here draws. */
+const hugePng = () => {
+  const chunk = (name: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(name), data]);
+    const [length, sum] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    sum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, sum]);
+  };
+  const [width, height] = [30_000, 20_000];
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([1, 0, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.alloc((width / 8 + 1) * height))),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+};
 
 /** A transparent PNG with a filled corner, or a wide one, drawn by the browser itself. */
 const drawnPng = async (page: Page, width: number, height: number) => {
@@ -211,8 +234,9 @@ test("a saved file shows what the preview shows, for a turned JPEG, a transparen
       const result = await compare(page, saved.bytes);
       expect([result.width, result.height], file.name).toEqual([width, height]);
       expect(result.difference, file.name).toBeLessThan(3);
-      await page.getByRole("button", { name: "Saved", exact: true }).waitFor();
-      expect(await page.locator(".luma-dot").count()).toBe(0);
+      // A download is only started: nothing says that the file arrived.
+      await page.getByRole("button", { name: "Download started", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Saved", exact: true }).count()).toBe(0);
     }
   });
 }, 120_000);
@@ -248,6 +272,9 @@ test("another photo asks first, and a file that cannot be opened leaves the open
     await page.getByText("huge.heic is too large to edit here.").first().waitFor();
     await shown(page, "harbour.jpg");
     await page.locator(".luma-dot").waitFor();
+    await choose(page, { name: "scan.png", mimeType: "image/png", buffer: hugePng() });
+    await page.getByText("scan.png is too large to edit here.").first().waitFor();
+    await shown(page, "harbour.jpg");
     await choose(page, second);
     await question.getByRole("button", { name: "Discard" }).click();
     await shown(page, "second.png");
@@ -294,6 +321,16 @@ test("a link, another language and leaving the page ask first", async () => {
       expect(page.url()).toBe(url);
       await page.locator(".luma-dot").waitFor();
     }
+    // Enter in the search of the site is a way out as well.
+    await page.keyboard.press(browserName === "webkit" ? "Meta+k" : "Control+k");
+    await page.getByRole("searchbox", { name: "Search tools" }).fill("colors");
+    await page.keyboard.press("Enter");
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await question.waitFor({ state: "hidden" });
+    expect(page.url()).toBe(url);
+    await page.getByRole("button", { name: "Close" }).last().click();
+    await page.getByRole("searchbox", { name: "Search tools" }).waitFor({ state: "hidden" });
+    await page.locator(".luma-dot").waitFor();
     // Closing the tab, reloading and Back are the browser's own question.
     const asked = page.waitForEvent("dialog");
     const reloaded = page.evaluate(() => void setTimeout(() => location.reload()));
@@ -322,6 +359,42 @@ test("the browser's Back asks first", async () => {
     await dialog.dismiss();
     await page.locator(".luma-dot").waitFor();
     expect(page.url()).toBe(`${origin}/de/image/`);
+  });
+}, 90_000);
+
+test("a download that the browser refuses is never called saved, and can be made again", async () => {
+  await visit({ acceptDownloads: false }, async ({ page }) => {
+    await open(page, jpeg);
+    await turn(page);
+    for (const label of ["Save", "Download started"]) {
+      const download = page.waitForEvent("download");
+      await page.getByRole("button", { name: label, exact: true }).click();
+      expect(await (await download).failure(), label).not.toBeNull();
+      await page.getByRole("button", { name: "Download started", exact: true }).waitFor();
+      expect(await page.getByRole("button", { name: "Saved", exact: true }).count()).toBe(0);
+    }
+    // An edit since then is asked about again.
+    await turn(page);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await shown(page, jpeg.name);
+  });
+}, 90_000);
+
+test("a photo whose file could not be made stays unsaved, says so, and is asked about", async () => {
+  await visit({}, async ({ page }) => {
+    await open(page, jpeg);
+    await turn(page);
+    await page.evaluate(() => {
+      HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
+    });
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await page.getByText("Not saved.", { exact: true }).waitFor();
+    await page.locator(".luma-dot").waitFor();
+    expect(await page.getByRole("button", { name: "Download started", exact: true }).count()).toBe(0);
+    await page.getByRole("button", { name: "Close", exact: true }).click();
+    await page.getByRole("button", { name: "Keep editing" }).click();
+    await shown(page, jpeg.name);
   });
 }, 90_000);
 
@@ -399,6 +472,27 @@ test("the editor fills the window below the head at every size, and nothing is c
         expect(measured.scrolls, at).toBe(false);
         expect(measured.outside, at).toEqual([]);
         expect((await measureV2Layout(page)).problems, at).toEqual([]);
+        if (touch) {
+          // Each button of the head takes a finger on 44 x 44 px, up to its edges.
+          const small = await page.evaluate(() => {
+            const head = document.querySelector('[data-k2-part="Path"]')!.closest('[data-slot="head"]')!;
+            return [...head.querySelectorAll<HTMLElement>(".k2-btn")]
+              .filter((button) => button.checkVisibility({ visibilityProperty: true }))
+              .filter((button) => {
+                const box = button.getBoundingClientRect();
+                const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+                // Half a pixel inside 44 px, because the areas of two neighbours meet at their edges.
+                return [
+                  [x - 21, y],
+                  [x + 21, y],
+                  [x, y - 21],
+                  [x, y + 21],
+                ].some(([left, top]) => document.elementFromPoint(left!, top!)?.closest(".k2-btn") !== button);
+              })
+              .map((button) => button.getAttribute("aria-label") ?? button.textContent);
+          });
+          expect(small, at).toEqual([]);
+        }
         await picture("open");
       });
 }, 240_000);

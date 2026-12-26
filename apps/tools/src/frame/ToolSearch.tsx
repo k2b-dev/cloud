@@ -4,6 +4,7 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { pageHref, type Site } from "../site";
 import { categories } from "./categories";
 import { findTools } from "./find-tools";
+import { leavePage } from "./leave-page";
 import { siteMessages } from "./messages";
 
 /** The search over all tools, open to every page. What a person types stays in this dialog and is gone when it closes. */
@@ -28,7 +29,7 @@ const SearchContent = (props: { site: Site; onClose: () => void }) => {
       results?.querySelector<HTMLElement>('[data-k2-part="Row"]')?.focus();
     }
     const first = found()[0];
-    if (event.key === "Enter" && search().trim() && first) location.assign(pageHref(props.site.locale, first.id));
+    if (event.key === "Enter" && search().trim() && first) void leavePage(pageHref(props.site.locale, first.id));
   };
   return (
     <Pane
