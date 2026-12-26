@@ -200,7 +200,9 @@ const samePlace = (a: TimeCalendarPlace, b: TimeCalendarPlace, fields: readonly 
 export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (view: ViewName) => boolean = () => true): Calendar => {
   const locale = useLocale();
   const words = createMemo(() => wordsFor(locale()));
-  const zone = createMemo(() => createZone(props.timeZone));
+  // By its name, because every new zone makes all events be read again.
+  const zoneName = createMemo(() => props.timeZone);
+  const zone = createMemo(() => createZone(zoneName()));
   /** What the application says about the picture. It changes together with the first day, so that no view is built between the two. */
   const shapeOf = () => ({
     weekStart: (props.weekStart ?? 1) as WeekStart,
@@ -657,8 +659,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
           const old = lens();
           batch(() => {
             setShape(nextShape);
-            if (lens() !== old) setFrom(refitted(old));
+            setFrom(refitted(old));
           });
+          // The same shape again: a glide goes on to its target, and what is told does not wait any longer.
           if (lens() === old) return;
           target = undefined;
           return touch();

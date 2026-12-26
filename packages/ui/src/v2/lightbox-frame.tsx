@@ -17,7 +17,7 @@ import {
 import { Dynamic } from "solid-js/web";
 import { fileViewExtension, getFileViewPreviewKind, maxPreviewBytes } from "../content/file-view-preview";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
-import { standAbove } from "../internal/open-layers";
+import { coveredForEscape, standAbove } from "../internal/open-layers";
 import { resumeVideo } from "../internal/resume-video";
 import { createDelayedLoading } from "../surfaces/Skeleton";
 import { swipeDirection } from "./behavior/swipe";
@@ -349,7 +349,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
       return;
     }
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    if (props.embedded && !expanded() && event.key === "Escape") return;
+    if (event.key === "Escape" && ((props.embedded && !expanded()) || coveredForEscape(dialog))) return;
     if (event.key !== "Escape" && field(event.target)) return;
     const handled = (() => {
       switch (event.key) {

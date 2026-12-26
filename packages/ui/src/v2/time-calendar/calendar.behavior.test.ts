@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createRoot, createSignal, mergeProps } from "solid-js";
+import { createMemo, createRoot, createSignal, mergeProps } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
@@ -236,7 +236,7 @@ test("only days that are missing are asked for, a range left behind is given up,
 });
 
 /** An application that answers after some time. `marks` says whether it also names the days it is loading in `load`. */
-const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded: TimeCalendarLoad[] = []) => {
+const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded: TimeCalendarLoad[] = [], width = 1200) => {
   let load = loaded;
   const count = { asked: 0, aborted: 0 };
   const set = (next: TimeCalendarLoad[]) => {
@@ -254,19 +254,23 @@ const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded:
     });
     if (wait < Infinity) page.clock.after(wait, () => signal.aborted || set([...others(), { from, to, state: "loaded" }]));
   };
-  const page = calendarAt({ step, date: "2027-03-17" }, { onNeed });
+  const page = calendarAt({ step, date: "2027-03-17" }, { onNeed }, width);
   // Only now, because the first asking needs a page that can answer.
   set(loaded);
   return { ...page, count };
 };
 
-test("however long an answer takes, no step gives up a request it still needs or asks for the same days twice", () => {
+test("however long an answer takes, no view gives up a request it still needs or asks for the same days twice", () => {
   const year: TimeCalendarLoad = { from: "2027-01-01", to: "2028-01-01", state: "loaded" };
-  for (const step of ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const) {
+  const wide = (["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const).map((step) => ({ step, width: 1200 }));
+  const phone = (["week", "month", "year", "list"] as const).map((step) => ({ step, width: 390 }));
+  const seen = new Set<string>();
+  for (const { step, width } of [...wide, ...phone]) {
     for (const wait of [50, 500, 5000, Infinity]) {
       for (const marks of [true, false]) {
         for (const loaded of step === "year" ? [[], [year]] : [[]]) {
-          const { calendar, clock, count } = answering(step, wait, marks, loaded);
+          const { calendar, clock, count } = answering(step, wait, marks, loaded, width);
+          seen.add(calendar.view());
           for (let time = 0; time < 50; time++) {
             // Another day in the same picture asks for nothing new.
             calendar.choose(dayOfKey("2027-03-17") + (time % 2));
@@ -275,12 +279,14 @@ test("however long an answer takes, no step gives up a request it still needs or
           // The year itself, and once it is there the one on either side.
           const beside = step === "year" && (loaded.length > 0 || wait < Infinity) ? 2 : 0;
           const asked = beside + (loaded.length > 0 ? 0 : 1);
-          expect({ step, wait, marks, loaded, ...count }).toEqual({ step, wait, marks, loaded, asked, aborted: 0 });
+          const scene = { step, width, wait, marks, loaded };
+          expect({ ...scene, ...count }).toEqual({ ...scene, asked, aborted: 0 });
           dispose();
         }
       }
     }
   }
+  expect([...seen].sort()).toEqual(["hours", "list", "phone", "weeks", "year"]);
 });
 
 test("the year someone pages to keeps its request, and only one out of reach is given up", () => {
@@ -357,6 +363,59 @@ test("copies of the events in a store, and its loaded days and place themselves,
   setStore("place", "date", "2027-05-05");
   clock.run(200);
   expect([first(), heard]).toEqual(["2027-05-03", ["shows 2027-05-03 2027-05-10"]]);
+});
+
+test("everything given again as new objects with the same contents asks for nothing, tells nothing and draws nothing", () => {
+  for (const step of ["day", "week", "3weeks", "month", "year", "list"] as const) {
+    const events = (): TimeCalendarEvent[] => [{ id: "a", title: "A", start: new Date("2027-03-10T09:00Z"), lines: ["Hall 2"] }];
+    // Some days are missing, so there are requests that could start again.
+    const load = (): TimeCalendarLoad[] => [{ from: "2027-03-08", to: "2027-03-12", state: "loaded" }];
+    const place = (): TimeCalendarPlace => ({ step, date: "2027-03-10" });
+    const page = calendarAt(place(), { events: events(), load: load() });
+    page.setNow(new Date("2027-03-10T09:24:00Z"));
+    page.clock.run(3_600_000);
+    // As a view does it: it reads its week again after every change, and only another array draws it again.
+    const [week, end] = createRoot((end) => [createMemo(() => page.calendar.index().week(dayOfKey("2027-03-10"))), end] as const);
+    const seen = () => {
+      const { calendar } = page;
+      const picture = [week(), calendar.lens(), calendar.words(), calendar.offered(), calendar.visible()];
+      return [...picture, calendar.now(), page.asked.length, page.heard.length, page.shown.length];
+    };
+    const before = seen();
+    expect(page.asked.length).toBeGreaterThan(0);
+    for (let time = 0; time < 5; time++) {
+      page.setNow(new Date("2027-03-10T09:24:00Z"));
+      page.setPlace(place());
+      page.setEvents(events());
+      page.setLoad(load());
+      page.setInputs({
+        steps: ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"],
+        timeZone: "Europe/Berlin",
+        weekStart: 1,
+        times: true,
+      });
+      page.clock.run(1000);
+    }
+    expect({ step, same: seen().map((value, at) => value === before[at]) }).toEqual({ step, same: before.map(() => true) });
+    expect(page.asked.map(({ signal }) => signal.aborted)).not.toContain(true);
+    end();
+    dispose();
+  }
+});
+
+test("the same steps, times and start of the week given again in every frame do not stop a glide or hold back what is told", () => {
+  const { calendar, clock, heard, asked, shown, setInputs, first } = calendarAt({ step: "week", date: "2027-03-17" }, { load: [] });
+  heard.length = 0;
+  calendar.turn(1);
+  for (let frame = 0; frame < 15; frame++) {
+    setInputs({ steps: ["day", "week", "month", "year"], times: true, weekStart: 1 });
+    // The view still glides past the week it comes from, which is not where the calendar stands.
+    calendar.arrive(dayOfKey("2027-03-15"));
+    expect(first()).toBe("2027-03-22");
+    clock.run(16);
+  }
+  expect([shown, heard]).toEqual([["glide 2027-03-22"], ["replace week 2027-03-24", "shows 2027-03-22 2027-03-29"]]);
+  expect(asked.length).toBe(2);
 });
 
 test("another start of the week, other steps and days without times keep the day in the picture and load what it needs", () => {
@@ -444,6 +503,13 @@ test("the list begins with the new day after midnight, tells its days and loads 
     ["shows 2027-03-11 2027-05-06"],
     "2027-05-05 2027-05-06",
   ]);
+});
+
+test("a list that came from outside goes back to the step before it as well", () => {
+  const { calendar, setPlace } = calendarAt({ step: "month", date: "2027-04-14" });
+  setPlace({ step: "3weeks", date: "2027-04-14" });
+  setPlace({ step: "list", date: "2027-04-14" });
+  expect([calendar.view(), calendar.before()]).toEqual(["list", "3weeks"]);
 });
 
 test("new data draws only the weeks that changed", () => {
