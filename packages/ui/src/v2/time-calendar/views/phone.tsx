@@ -1,5 +1,5 @@
 import type { ViewEntry, ViewProps } from "../view";
 
-const Phone = (_props: ViewProps) => <div class="k2-tcal-phone" />;
+const Phone = (_props: ViewProps) => <div />;
 
 export const phone: ViewEntry = { name: "phone", view: Phone };
