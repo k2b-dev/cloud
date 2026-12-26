@@ -124,7 +124,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
       calendar.choose(to);
       calendar.handle()?.reveal({ day: to });
     }
-    root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(to)}"]`)?.focus({ preventScroll: true });
+    dayCell(to)?.focus({ preventScroll: true });
     return true;
   };
   const down = (event: KeyboardEvent) => {
