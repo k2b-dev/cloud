@@ -1,0 +1,465 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { browserName, launchHookMs, pressAcrossRebuild } from "../../../test/browser";
+import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
+import { type CalendarPages, calendarPages, swing, swingUnevenly, swingWithHangs } from "../../../test/time-calendar-page";
+import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+import { dayOfKey, keyOfDay } from "./days";
+
+/** Day and week with their hours: how they swipe, roll and stretch. What they show is in `hours-picture`. */
+
+let pages: CalendarPages;
+beforeAll(async () => {
+  pages = await calendarPages();
+}, launchHookMs);
+afterAll(() => pages?.close());
+
+const WIDE = { width: 1126, height: 820 };
+const SCROLLER = ".k2-tcal-hours-scroll";
+const scene = (rest: CalendarScene = {}): CalendarScene => ({
+  views: "real",
+  step: "week",
+  date: "2027-03-10",
+  events: shopEvents(),
+  ...rest,
+});
+const title = (page: Page) => page.locator(".k2-tcal-heading h2").innerText();
+const front = (page: Page, rest: string) => page.locator(`[data-front] ${rest}`);
+const arrow = (page: Page, way: "back" | "on") => page.locator(".k2-tcal-arrow")[way === "on" ? "last" : "first"]();
+
+/** Where the picture stands: the first day in front, px beside its place, the height of an hour and the minute above. */
+const stand = (page: Page) =>
+  page.evaluate(() => {
+    const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
+    const net = document.querySelector<HTMLElement>(".k2-tcal-net")!;
+    const shown = document.querySelector<HTMLElement>(".k2-tcal-hour-page[data-front]")!;
+    const head = document.querySelector<HTMLElement>(".k2-tcal-hours-head")!;
+    const left = document.querySelector<HTMLElement>(".k2-tcal-times")!.getBoundingClientRect().right;
+    const hour = net.getBoundingClientRect().height / 24;
+    return {
+      day: shown.querySelector<HTMLElement>("[data-day]")!.dataset.day!,
+      off: Math.round((shown.getBoundingClientRect().left - left) * 10) / 10,
+      hour,
+      minute: Math.round((scroller.scrollTop / hour) * 60),
+      head: head.getBoundingClientRect().height,
+    };
+  });
+/** Waits until nothing moves and the calendar has heard of it. */
+const rested = (page: Page) =>
+  page.waitForFunction(async () => {
+    const at = () => {
+      const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
+      return `${scroller.scrollLeft} ${scroller.scrollTop} ${scroller.dataset.free} ${scroller.scrollHeight}`;
+    };
+    const before = at();
+    await new Promise((done) => setTimeout(done, 200));
+    return (
+      before === at() && !at().includes("free") && document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!.dataset.free === undefined
+    );
+  });
+const week = (count: number) => keyOfDay(dayOfKey("2027-03-08") + 7 * count);
+/** The px in the window of a time of the day. */
+const yOf = (page: Page, hour: number) =>
+  page.evaluate((at) => {
+    const { top, height } = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+    return top + (at * height) / 24;
+  }, hour);
+
+test("one swipe is one week, thirty times on and thirty times back, and the time above stays", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await page.mouse.move(600, 500);
+    const { minute, head } = await stand(page);
+    let at = 0;
+    for (const way of [1, -1]) {
+      for (let count = 1; count <= 30; count++) {
+        at += await swing(page, way * 340, way * 20, 10);
+        await rested(page);
+        const now = await stand(page);
+        // the hours keep their place on the screen while the heads above them grow
+        const kept = Math.abs(now.minute - ((now.head - head) / now.hour) * 60 - minute) <= 1;
+        expect({ way, count, day: now.day, off: now.off, kept }).toEqual({ way, count, day: week(at), off: 0, kept: true });
+      }
+      if (way === 1) expect(at).toBeGreaterThanOrEqual(30);
+    }
+  });
+}, 90_000);
+
+test("a swipe that rolls out while the browser hangs is still one week", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const hangs = [[], [12, 24, 40], [9, 20, 33, 48], [16, 17, 30]];
+    let at = 0;
+    for (const now of hangs) {
+      at += await swingWithHangs(page, SCROLLER, 60, now);
+      await rested(page);
+      expect({ now, ...(await stand(page)) }).toMatchObject({ now, day: week(at), off: 0 });
+    }
+    // steps of one size at uneven times are no second swipe either
+    at += await swingUnevenly(page, SCROLLER, new Array(30).fill(22), [2, 14, 6, 21, 3]);
+    await rested(page);
+    expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+    expect(at).toBeGreaterThanOrEqual(hangs.length + 1);
+  });
+}, 40_000);
+
+test("quick swipes and quick clicks all count, and a short or slanted way changes nothing", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await page.mouse.move(600, 500);
+    await swing(page, 40, 0, 6);
+    await rested(page);
+    expect(await stand(page)).toMatchObject({ day: week(0), off: 0 });
+    const before = (await stand(page)).minute;
+    // mostly down: it rolls, and the page does not shake
+    const offs = await page.evaluate(() => {
+      const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
+      const seen = new Set([scroller.scrollLeft]);
+      scroller.addEventListener("scroll", () => seen.add(scroller.scrollLeft));
+      Object.assign(window, { seen });
+      return seen.size;
+    });
+    expect(offs).toBe(1);
+    await swing(page, 40, 160, 12);
+    await rested(page);
+    expect(await page.evaluate(() => (window as unknown as { seen: Set<number> }).seen.size)).toBe(1);
+    expect((await stand(page)).minute).toBeGreaterThan(before + 100);
+    let at = 0;
+    for (let count = 0; count < 5; count++) {
+      at += await swing(page, 300, 0, 6);
+      await page.waitForTimeout(150);
+    }
+    await rested(page);
+    expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+    expect(at).toBeGreaterThanOrEqual(5);
+    // every click counts from where the last one leads, also far beyond the pages there are
+    await arrow(page, "back").evaluate((button: HTMLElement) => {
+      for (let at = 0; at < 90; at++) button.click();
+    });
+    if (at === 5) expect(await title(page)).toBe("21.–27. Juli 2025");
+    await rested(page);
+    expect(await stand(page)).toMatchObject({ day: week(at - 90), off: 0 });
+    await page.locator(".k2-tcal-today").click();
+    await rested(page);
+    expect(await stand(page)).toMatchObject({ day: week(0), off: 0 });
+  });
+}, 40_000);
+
+test("Shift and a wheel with notches turn one page a notch, in the week and on a day", async () => {
+  for (const [step, days, first] of [
+    ["week", 7, "2027-03-08"],
+    ["day", 1, "2027-03-10"],
+  ] as const) {
+    await pages.open(scene({ step }), WIDE, async (page) => {
+      await page.mouse.move(600, 500);
+      await page.keyboard.down("Shift");
+      for (let at = 1; at <= 3; at++) {
+        await page.mouse.wheel(0, 120);
+        await rested(page);
+        expect(await stand(page)).toMatchObject({ day: keyOfDay(dayOfKey(first) + at * days), off: 0 });
+      }
+      await page.mouse.wheel(0, -120);
+      await page.keyboard.up("Shift");
+      await rested(page);
+      expect(await stand(page)).toMatchObject({ day: keyOfDay(dayOfKey(first) + 2 * days), off: 0 });
+    });
+  }
+}, 30_000);
+
+test("the application hears once that the picture rests, and an address moves it without an answer", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await page.waitForTimeout(400);
+    // where it opens is no change
+    expect(await page.evaluate(() => window.calendarPage.places)).toEqual([]);
+    await page.mouse.move(600, 500);
+    let at = 0;
+    for (let count = 0; count < 3; count++) {
+      at += await swing(page, 300, 0, 6);
+      await page.waitForTimeout(150);
+    }
+    await rested(page);
+    await page.waitForTimeout(250);
+    const places = await page.evaluate(() => window.calendarPage.places);
+    expect(places.map(([{ step, date, hourHeight }, history]) => ({ step, date, hourHeight, history }))).toEqual([
+      { step: "week", date: keyOfDay(dayOfKey("2027-03-10") + 7 * at), hourHeight: 52, history: "replace" },
+    ]);
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-06-02", hourHeight: 80, minute: 600 }));
+    expect(await stand(page)).toMatchObject({ day: "2027-05-31", off: 0, hour: 80, minute: 600 });
+    await page.waitForTimeout(250);
+    expect(await page.evaluate(() => window.calendarPage.places.length)).toBe(1);
+  });
+}, 20_000);
+
+test("dragging the times stretches the hours, the time under the pointer goes along, and a double click resets", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const x = 30;
+    const start = await yOf(page, 12);
+    await page.mouse.move(x, start);
+    await page.mouse.down();
+    const away: number[] = [];
+    for (let at = 1; at <= 20; at++) {
+      await page.mouse.move(x, start + at * 7);
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      await page.evaluate(() => new Promise(requestAnimationFrame));
+      away.push(Math.abs((await yOf(page, 12)) - start - at * 7));
+    }
+    expect(Math.max(...away)).toBeLessThanOrEqual(1.6);
+    await page.mouse.up();
+    await rested(page);
+    const tall = await stand(page);
+    expect(tall.hour).toBe(118);
+    const labels = () =>
+      page
+        .locator(".k2-tcal-times > span:not([data-yields])")
+        .evaluateAll((all) => all.filter((one) => getComputedStyle(one).display !== "none").map((one) => one.textContent));
+    expect(await labels()).toContain("11:30");
+    // as flat as it gets: the whole day fits exactly
+    await page.mouse.move(x, 500);
+    await page.mouse.down();
+    await page.mouse.move(x, 440, { steps: 4 });
+    await page.mouse.move(x, -260, { steps: 12 });
+    await page.mouse.up();
+    await rested(page);
+    const room = await page.locator(SCROLLER).evaluate((element) => [element.scrollHeight - element.clientHeight, element.clientHeight]);
+    expect(room[0]).toBe(0);
+    const flat = await stand(page);
+    expect(flat.hour).toBe(Math.floor((room[1]! - flat.head) / 24));
+    expect(flat.minute).toBe(0);
+    await page.mouse.dblclick(x, await yOf(page, 12));
+    await page.waitForFunction(() => document.querySelector(".k2-tcal-net")!.getBoundingClientRect().height === 52 * 24);
+    await rested(page);
+    await page.waitForTimeout(250);
+    // the application can remember the height
+    const heights = await page.evaluate(() => window.calendarPage.places.map(([place]) => place.hourHeight));
+    expect(heights.at(-1)).toBe(52);
+    expect(heights).toContain(118);
+  });
+}, 30_000);
+
+/** Two fingers on a trackpad that go apart or together, in steps of one frame; the px that the held hour is away. */
+const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps = 12) =>
+  page.evaluate(
+    async ({ at, factor, steps }) => {
+      const net = document.querySelector(".k2-tcal-net")!;
+      const shareAt = () => {
+        const { top, height } = net.getBoundingClientRect();
+        return (at.y - top) / height;
+      };
+      const held = shareAt();
+      let away = 0;
+      for (let step = 0; step < steps; step++) {
+        document.elementFromPoint(at.x, at.y)!.dispatchEvent(
+          new WheelEvent("wheel", {
+            ctrlKey: true,
+            deltaY: (-75 * Math.log(factor)) / steps,
+            clientX: at.x,
+            clientY: at.y,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+        if (net.isConnected) away = Math.max(away, Math.abs(shareAt() - held) * net.getBoundingClientRect().height);
+      }
+      return away;
+    },
+    { at, factor, steps },
+  );
+
+test("pinching and Ctrl with the wheel keep the time under the pointer and rest on whole px", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const at = { x: 620, y: await yOf(page, 13) };
+    await page.mouse.move(at.x, at.y);
+    expect(await pinch(page, at, 1.6)).toBeLessThanOrEqual(1.6);
+    await rested(page);
+    expect((await stand(page)).hour).toBe(84);
+    expect(Math.abs((await yOf(page, 13)) - at.y)).toBeLessThanOrEqual(1.6);
+    expect(await pinch(page, at, 0.55)).toBeLessThanOrEqual(1.6);
+    await rested(page);
+    expect((await stand(page)).hour).toBe(46);
+    await page.keyboard.down("Control");
+    await page.mouse.wheel(0, -120);
+    await page.keyboard.up("Control");
+    await page.waitForTimeout(400);
+    await rested(page);
+    expect((await stand(page)).hour).toBe(55);
+    expect(Math.abs((await yOf(page, 13)) - at.y)).toBeLessThanOrEqual(2.6);
+  });
+}, 20_000);
+
+test("zooming leads from the weeks into the week and the day under the pointer, and out again", async () => {
+  const step = (page: Page) => page.locator(".k2-tcal").getAttribute("data-step");
+  await pages.open(scene({ step: "2weeks" }), WIDE, async (page) => {
+    const box = (await page.locator('.k2-tcal-week [data-day="2027-03-18"]').boundingBox())!;
+    const at = { x: box.x + 90, y: box.y + box.height / 2 };
+    await page.mouse.move(at.x, at.y);
+    await pinch(page, at, 1.8);
+    await page.waitForTimeout(300);
+    expect([await step(page), (await stand(page)).day]).toEqual(["week", "2027-03-15"]);
+    // further in: first to the tallest hours, then into the day
+    await pinch(page, at, 4);
+    await rested(page);
+    expect((await stand(page)).hour).toBe(168);
+    await pinch(page, at, 1.3);
+    await page.waitForTimeout(300);
+    expect([await step(page), (await stand(page)).day]).toEqual(["day", "2027-03-18"]);
+    await page.keyboard.press("2");
+    await rested(page);
+    expect([await step(page), (await stand(page)).day]).toEqual(["week", "2027-03-15"]);
+    await pinch(page, at, 0.16);
+    await rested(page);
+    await pinch(page, at, 0.8);
+    await page.waitForTimeout(300);
+    expect(await step(page)).toBe("2weeks");
+    expect(await page.locator('.k2-tcal-week [data-day="2027-03-18"]').count()).toBe(1);
+  });
+}, 30_000);
+
+test("the heads grow once the week rests, and the hours stay where they are, also when entries arrive", async () => {
+  const whole = (count: number) =>
+    Array.from({ length: count }, (_, at) => ({ id: `w${at}`, title: `Ganzer Tag ${at}`, start: "2027-03-17", end: "2027-03-19" }));
+  await pages.open(scene({ events: [...shopEvents(), ...whole(3)] }), WIDE, async (page) => {
+    const [before, line] = [await stand(page), await yOf(page, 12)];
+    await arrow(page, "on").click();
+    expect(await title(page)).toBe("15.–21. März 2027");
+    await rested(page);
+    const after = await stand(page);
+    expect(after.head).toBeGreaterThan(before.head);
+    expect(await yOf(page, 12)).toBe(line);
+    await page.evaluate((events) => window.calendarPage.setEvents(events), [...shopEvents(), ...whole(1)]);
+    await rested(page);
+    expect((await stand(page)).head).toBeLessThan(after.head);
+    expect(await yOf(page, 12)).toBe(line);
+  });
+}, 20_000);
+
+test("swiping over the small card turns the page below it", async () => {
+  await pages.open(scene({ opens: true }), WIDE, async (page) => {
+    await front(page, '[data-entry="costs"]').click();
+    const card = page.locator(".k2-tcal-window");
+    expect(await card.locator("h4").innerText()).toBe("Kalkulation für den Herbst");
+    // it stands beside its block
+    const [box, block] = [(await card.boundingBox())!, (await front(page, '[data-entry="costs"]').boundingBox())!];
+    expect(box.x >= block.x + block.width || box.x + box.width <= block.x).toBe(true);
+    await page.mouse.move(box.x + 40, box.y + 20);
+    const at = await swing(page, 340, 0, 10);
+    await rested(page);
+    expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+    expect(await card.count()).toBe(0);
+  });
+}, 20_000);
+
+test("a click counts when new data arrives between pressing and letting go, and in the middle of a glide", async () => {
+  const later = shopEvents().map((event) => (event.id === "costs" ? { ...event, title: "Kalkulation neu" } : event));
+  const longer = later.map((event) => (event.id === "costs" ? { ...event, end: "2027-03-10T12:00" } : event));
+  const elsewhere = later.map((event) => (event.id === "costs" ? { ...event, start: "2027-03-11T09:30", end: "2027-03-11T11:00" } : event));
+  await pages.open(scene({ opens: true }), WIDE, async (page) => {
+    const card = page.locator(".k2-tcal-window");
+    for (const events of [later, longer, elsewhere]) {
+      await pressAcrossRebuild(page, front(page, '[data-entry="costs"]'), () =>
+        page.evaluate((next) => window.calendarPage.setEvents(next), events),
+      );
+      expect(await card.locator("h4").innerText()).toBe("Kalkulation neu");
+      await page.keyboard.press("Escape");
+    }
+    // the same entry keeps its element and the focus
+    await front(page, '[data-entry="stand"]').focus();
+    await page.evaluate((next) => window.calendarPage.setEvents(next), longer);
+    expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.entry)).toBe("stand");
+    // the week it leads to is in front at once
+    await arrow(page, "on").click();
+    await front(page, ".k2-tcal-hour-page").count();
+    await page.evaluate(() => document.querySelector<HTMLElement>('.k2-tcal-hour-page[data-front] [data-entry="start-6"]')!.click());
+    expect(await card.locator("h4").innerText()).toBe("Wochenstart");
+  });
+}, 20_000);
+
+/** Counts what was drawn or changed below an element while `run` was going on. */
+const work = async (page: Page, run: () => Promise<unknown>) => {
+  await page.evaluate(() => {
+    const seen = { added: 0, changed: 0 };
+    const watch = new MutationObserver((records) => {
+      for (const { type, target, addedNodes } of records) {
+        const inEntry = target instanceof Element && target.closest("[data-entry]");
+        if (inEntry) seen.changed++;
+        if (type === "childList") for (const node of addedNodes) if (node instanceof HTMLElement && node.dataset.entry) seen.added++;
+      }
+    });
+    watch.observe(document.querySelector(".k2-tcal-hours")!, { subtree: true, childList: true, attributes: true });
+    Object.assign(window, { seen, watch });
+  });
+  await run();
+  return page.evaluate(() => (window as unknown as { seen: { added: number; changed: number } }).seen);
+};
+
+test("swiping, stretching and data that arrives again draw nothing that stands already", async () => {
+  const events = manyEvents(3000);
+  await pages.open(scene({ events }), { width: 1440, height: 900 }, async (page) => {
+    await rested(page);
+    await page.waitForTimeout(200);
+    const perWeek = await front(page, "[data-entry]").count();
+    expect(perWeek).toBeGreaterThan(20);
+    await page.mouse.move(700, 500);
+    // one new week beside the picture is drawn, and nothing in front of it changes
+    const swiped = await work(page, async () => {
+      await swing(page, 340, 0, 10);
+      await rested(page);
+      await page.waitForTimeout(100);
+    });
+    expect(swiped.added).toBeLessThanOrEqual(perWeek);
+    expect(swiped.changed).toBeLessThanOrEqual(2 * perWeek);
+    const again = await work(page, async () => {
+      await page.evaluate((next) => window.calendarPage.setEvents(next), manyEvents(3000));
+      await page.waitForTimeout(100);
+    });
+    expect(again).toEqual({ added: 0, changed: 0 });
+    // a few px of an hour move everything, but no entry is touched as long as the same words fit
+    const stretched = await work(page, async () => {
+      await page.mouse.move(30, 500);
+      await page.mouse.down();
+      await page.mouse.move(30, 506, { steps: 6 });
+      await page.waitForTimeout(50);
+    });
+    expect(stretched).toEqual({ added: 0, changed: 0 });
+    await page.mouse.up();
+  });
+}, 40_000);
+
+test.skipIf(browserName === "webkit")(
+  "a finger swipes one page, and the browser itself snaps it",
+  async () => {
+    await pages.open(scene(), { width: 1024, height: 768, touch: true }, async (page) => {
+      const cdp = await page.context().newCDPSession(page);
+      const swipe = (xDistance: number) =>
+        cdp.send("Input.synthesizeScrollGesture", { x: 500, y: 500, xDistance, gestureSourceType: "touch", speed: 1500 });
+      for (let at = 1; at <= 3; at++) {
+        await swipe(-420);
+        await rested(page);
+        expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+      }
+      await swipe(420);
+      await rested(page);
+      expect(await stand(page)).toMatchObject({ day: week(2), off: 0 });
+      await arrow(page, "on").click();
+      await rested(page);
+      expect(await stand(page)).toMatchObject({ day: week(3), off: 0 });
+    });
+  },
+  40_000,
+);
+
+test("another size keeps the week and the time, and less motion stands at once", async () => {
+  await pages.open(scene(), { ...WIDE, reducedMotion: "reduce" }, async (page) => {
+    await arrow(page, "on").click();
+    expect(await stand(page)).toMatchObject({ day: week(1), off: 0 });
+    const { minute } = await stand(page);
+    for (const size of [
+      { width: 800, height: 700 },
+      { width: 1500, height: 820 },
+    ]) {
+      await page.setViewportSize(size);
+      await rested(page);
+      const now = await stand(page);
+      expect({ ...size, day: now.day, off: now.off }).toEqual({ ...size, day: week(1), off: 0 });
+      expect(Math.abs(now.minute - minute)).toBeLessThanOrEqual(1);
+    }
+  });
+}, 20_000);

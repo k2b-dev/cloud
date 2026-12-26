@@ -1,7 +1,7 @@
 import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { addMonths, dayOfKey, startOfWeek } from "./days";
+import { addMonths, clamp, dayOfKey, startOfWeek } from "./days";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -80,6 +80,30 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     else target.click();
     return true;
   };
+  /** Keys in day and week: the arrows go by day and hour, on the hour itself or on an entry of the chosen day. */
+  const inHours = (event: KeyboardEvent, target: HTMLElement): boolean => {
+    const cursor = root.querySelector<HTMLElement>(".k2-tcal-area [data-hour]");
+    const id = target.dataset.entry;
+    if (!cursor || calendar.view() !== "hours" || (target !== cursor && id === undefined && target.dataset.more === undefined))
+      return false;
+    const way = WAY[event.key];
+    const page = event.key === "PageUp" ? -1 : event.key === "PageDown" ? 1 : 0;
+    if (way !== undefined || page) {
+      const [days, hours] = page ? [page * (calendar.step() === "day" ? 1 : 7), 0] : Math.abs(way!) === 1 ? [way!, 0] : [0, way! / 7];
+      const day = calendar.day() + days;
+      const minute = clamp(Number(cursor.dataset.hour) + hours, 0, 23) * 60;
+      calendar.handle()?.reveal({ day, ...(!page && { minute }) });
+      calendar.choose(day);
+      cursor.focus({ preventScroll: true });
+      return true;
+    }
+    if (event.key !== " ") return false;
+    const entry = id === undefined ? undefined : clicks.entryOf(id);
+    if (target === cursor) clicks.listDay(clicks.keyOf(calendar.day()));
+    else if (entry && (entry.task || entry.event.done !== undefined)) clicks.check(entry.id);
+    else target.click();
+    return true;
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -94,13 +118,14 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
-    if (inBand(event, event.target)) return done();
+    if (inBand(event, event.target) || inHours(event, event.target)) return done();
     if (event.key === "Enter" && pressEntry(event)) return;
     if (event.repeat || (event.shiftKey && event.key !== "+")) return;
     const run = everywhere(event.key.toLowerCase());
     if (!run) return;
     done();
     run();
+    clicks.refocus();
   };
   const pressEntry = (event: KeyboardEvent): boolean => {
     if (!(event.target instanceof HTMLAnchorElement) || event.target.dataset.entry === undefined) return false;

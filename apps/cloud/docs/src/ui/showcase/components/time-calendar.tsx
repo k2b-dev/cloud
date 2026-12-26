@@ -30,10 +30,10 @@ const start: TimeCalendarEvent[] = [
 const steps = ["2weeks", "3weeks", "4weeks", "month"] as const;
 
 export default showcase(TimeCalendar, {
-  lead: "Weeks and months in one picture that people zoom and roll through.",
+  lead: "Hours, weeks and months in one picture that people zoom and roll through.",
   start: { step: "month", content: "events", card: true, sunday: false },
   options: [
-    { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
+    { name: "step", values: { day: "Day", week: "Week", "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
     { name: "sunday", label: "Weeks start on Sunday" },
@@ -43,6 +43,8 @@ export default showcase(TimeCalendar, {
     "4 weeks": { step: "4weeks" },
     "3 weeks": { step: "3weeks" },
     "2 weeks": { step: "2weeks" },
+    Week: { step: "week" },
+    Day: { step: "day" },
     Empty: { content: "none" },
   },
   defaults: { card: true },

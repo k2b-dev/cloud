@@ -14,9 +14,23 @@ const closest = (target: EventTarget | null, name: string): HTMLElement | undefi
  */
 export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
   const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
-  const find = (id: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-entry="${CSS.escape(id)}"]`) ?? undefined;
+  // An entry over several weeks also stands in the pages beside the one in front.
+  const find = (id: string) => {
+    const name = `[data-entry="${CSS.escape(id)}"]`;
+    return (
+      root.querySelector<HTMLElement>(`.k2-tcal-area [data-front] ${name}`) ??
+      root.querySelector<HTMLElement>(`.k2-tcal-area ${name}`) ??
+      undefined
+    );
+  };
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
+  const focusCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"][tabindex]`) ?? undefined;
   const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
+
+  /** What was pressed went away with its picture. The focus goes on to the chosen day, so that the keys still work. */
+  const refocus = () => {
+    if (!root.contains(document.activeElement)) anyDay()?.focus({ preventScroll: true });
+  };
 
   const check = (id: string) => {
     const entry = entryOf(id);
@@ -52,7 +66,7 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   };
   const listDay = (key: string, back?: HTMLElement) => {
     calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() }, () =>
-      back?.isConnected ? back : (dayCell(key) ?? anyDay()),
+      back?.isConnected ? back : (focusCell(key) ?? anyDay()),
     );
   };
 
@@ -88,7 +102,13 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     const week = closest(target, "open-week");
     if (week) {
       const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
-      return calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+      calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+      return refocus();
+    }
+    const single = closest(target, "open-day");
+    if (single) {
+      calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
+      return refocus();
     }
     const day = closest(target, "day");
     if (day) calendar.choose(dayOfKey(day.dataset.day!));
@@ -106,10 +126,11 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   root.addEventListener("pointerover", hover);
   return {
     check,
-    listDay: (key: string) => listDay(key, dayCell(key)),
+    listDay: (key: string) => listDay(key, focusCell(key)),
     entryOf,
     find,
     anyDay,
+    refocus,
     keyOf: keyOfDay,
     dispose() {
       press.dispose();

@@ -1,0 +1,235 @@
+import { ROW_HEIGHT, ROW_PITCH } from "./cards";
+import { clamp, DAY_MINUTES, type Day } from "./days";
+import { type Entry, partOnDay } from "./entries";
+import { type Placed, placeInLanes, planRow, type RowPlan } from "./lanes";
+
+/* ---- The row for whole days ---- */
+
+/** Height of the names of the days, and the room below the lanes of the row for whole days. */
+export const NAMES_HEIGHT = 34;
+const ROW_END = 6;
+const MOST_LANES = 4;
+
+/** The heads of the days with a row for whole days of this many lanes. */
+export const topHeight = (lanes: number): number => NAMES_HEIGHT + lanes * ROW_PITCH + ROW_END;
+
+/** Whole days of some days beside each other: at most four lanes, the last of them for "+n more" where they do not do. */
+export const planWholeDays = (
+  entries: readonly Entry[],
+  start: Day,
+  days: number,
+  omitted: readonly number[],
+): RowPlan & { readonly lanes: number } => {
+  const bars = entries.filter((entry) => entry.bar);
+  const { placed } = placeInLanes(bars, start, days);
+  const used = (column: number) =>
+    placed.reduce((most, item: Placed) => (item.from <= column && item.to >= column ? Math.max(most, item.lane + 1) : most), 0);
+  const needed = omitted.map((count, column) => used(column) + (count > 0 ? 1 : 0));
+  const lanes = clamp(Math.max(...needed, ...placed.map(({ lane }) => lane + 1)), 1, MOST_LANES);
+  return { ...planRow(bars, start, lanes, days, omitted), lanes };
+};
+
+/* ---- The hours of one day ---- */
+
+/** Where something stands on a day: its minutes, and its columns among those that share them. */
+export type HourSpot = {
+  readonly from: number;
+  readonly to: number;
+  readonly column: number;
+  readonly span: number;
+  readonly columns: number;
+  /** Only the first picture, whose width nobody knows: the numbers of columns with room for which it stands here. */
+  readonly fits?: string;
+};
+
+export type HourItem = HourSpot & {
+  readonly entry: Entry;
+  /** It goes on before or after this day. */
+  readonly before: boolean;
+  readonly after: boolean;
+  /** Lines of the title, and one more or less where the block is too narrow for its place. 0 is one row for everything. */
+  readonly lines: number;
+  readonly narrowLines: number;
+  readonly place: boolean;
+  /** Not even the usual letters fit. */
+  readonly tiny: boolean;
+};
+
+export type HourMore = HourSpot & { readonly count: number };
+export type HourDay = { readonly items: readonly HourItem[]; readonly more: readonly HourMore[] };
+
+/** Below this height of an hour everything moves closer together. */
+export const isLow = (hourHeight: number): boolean => hourHeight < 30;
+/** Px between an entry and the lines around it, and its least height. The style sheet has the same two numbers. */
+const gapAt = (hourHeight: number) => (isLow(hourHeight) ? 1 : 2);
+const leastAt = (hourHeight: number) => (isLow(hourHeight) ? 13 : 16);
+
+/** How many entries have room beside each other in a day of this width. */
+export const besideIn = (column: number): number => Math.max(column >= 74 ? 2 : 1, Math.floor((column - 10) / 44));
+
+/** The rooms that a first picture tells apart; more than the last of them count as that. */
+export const FIRST_ROOMS = [1, 2, 3, 4, 5, 6] as const;
+
+type Part = {
+  readonly entry: Entry;
+  readonly from: number;
+  readonly to: number;
+  /** Its edges as it is drawn: a short one is higher than its time, and may begin earlier to end at the line of its hour. */
+  readonly top: number;
+  readonly bottom: number;
+  lane: number;
+};
+
+/** Whether two share some time, or would lie on each other as they are drawn. */
+const meet = (a: Omit<Part, "entry" | "lane">, b: Omit<Part, "entry" | "lane">): boolean =>
+  (a.from < b.to && b.from < a.to) || (a.top < b.bottom && b.top < a.bottom);
+
+/** The line of the hour in which a time lies, which a short entry must not cover. */
+const hourEnd = (minute: number) => Math.max(1, Math.ceil(minute / 60)) * 60;
+
+const contentOf = (entry: Entry, height: number): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
+  if (entry.task || height < 36) return { lines: 0, narrowLines: 0, place: false, tiny: !entry.task && height < 18 };
+  const lines = Math.floor((height - 6) / 16);
+  const place = lines >= 4 && !entry.event.busy && !!entry.event.lines?.[0];
+  return { lines: Math.max(1, lines - (place ? 2 : 1)), narrowLines: Math.max(1, lines - 1), place, tiny: false };
+};
+
+/** The edges of a block of this time as `spotStyle` draws it, in minutes of the day. */
+const edgesOf = ({ from, to }: { from: number; to: number }, hourHeight: number) => {
+  const minutes = (px: number) => (px / hourHeight) * 60;
+  const [gap, least] = [minutes(gapAt(hourHeight)), minutes(leastAt(hourHeight))];
+  const top = Math.min(from + minutes(1) + gap, hourEnd(to) - gap - least);
+  return { top, bottom: Math.max(top + least, to - gap) };
+};
+
+/** Gives those that overlap one after the other their columns, and counts what has no room in the last one. */
+const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: number): HourDay => {
+  const lanes: Part[][] = [];
+  for (const part of group) {
+    const free = lanes.findIndex((lane) => !lane.some((other) => meet(other, part)));
+    part.lane = free < 0 ? lanes.length : free;
+    if (free < 0) lanes.push([part]);
+    else lanes[free]!.push(part);
+  }
+  const crowded = lanes.length > room ? group.filter((part) => part.lane >= room - 1) : [];
+  const columns = Math.min(lanes.length, room);
+  const more = crowded.length > 0 && {
+    count: crowded.length,
+    from: Math.min(...crowded.map((part) => part.from)),
+    // A task has no length, but it is as high as its line of text.
+    to: Math.min(DAY_MINUTES, Math.max(...crowded.map((part) => (part.entry.task ? part.bottom : part.to)))),
+    column: room - 1,
+    span: 1,
+    columns,
+  };
+  const covered = more && { ...more, ...edgesOf(more, hourHeight) };
+  const items = group.flatMap((part): HourItem[] => {
+    if (more && part.lane >= more.column) return [];
+    const taken = (column: number) =>
+      (covered && column === covered.column && meet(covered, part)) || !!lanes[column]?.some((other) => meet(other, part));
+    let span = 1;
+    while (part.lane + span < columns && !taken(part.lane + span)) span++;
+    const { entry, from, to } = part;
+    const height = Math.round((to * hourHeight) / 60) - Math.round((from * hourHeight) / 60) - 1 - 2 * gapAt(hourHeight);
+    return [
+      {
+        entry,
+        from,
+        to,
+        column: part.lane,
+        span,
+        columns,
+        before: entry.from < day * DAY_MINUTES,
+        after: entry.to > (day + 1) * DAY_MINUTES,
+        ...contentOf(entry, Math.max(leastAt(hourHeight), height)),
+      },
+    ];
+  });
+  return { items, more: more ? [more] : [] };
+};
+
+/**
+ * The entries of one day beside each other. `room` is how many have room there (`besideIn`); what goes beyond that is
+ * counted in the last column, so shown and counted together are always all of them.
+ */
+export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeight: number; room: number }): HourDay => {
+  const { hourHeight, room } = form;
+  const line = (ROW_HEIGHT / hourHeight) * 60;
+  const parts = entries.flatMap((entry): Part[] => {
+    if (entry.bar || entry.first > day || entry.until < day) return [];
+    const { from, to } = partOnDay(entry, day);
+    const top = Math.min(from, DAY_MINUTES - line);
+    return [{ entry, from, to, ...(entry.task ? { top, bottom: top + line } : edgesOf({ from, to }, hourHeight)), lane: 0 }];
+  });
+  const begin = (part: Part) => Math.min(part.from, part.top);
+  parts.sort((a, b) => begin(a) - begin(b) || b.to - a.to);
+  const days: HourDay[] = [];
+  let group: Part[] = [];
+  let until = -1;
+  const close = () => {
+    if (group.length > 0) days.push(layGroup(group, room, day, hourHeight));
+    group = [];
+    until = -1;
+  };
+  for (const part of parts) {
+    if (begin(part) >= until) close();
+    group.push(part);
+    until = Math.max(until, part.to, part.bottom);
+  }
+  close();
+  return { items: days.flatMap(({ items }) => items), more: days.flatMap(({ more }) => more) };
+};
+
+/** The day for every width at once: what stands elsewhere when there is less room says for which rooms it is meant. */
+export const planFirstHours = (entries: readonly Entry[], day: Day, hourHeight: number): HourDay => {
+  const plans = FIRST_ROOMS.map((room) => planHours(entries, day, { hourHeight, room }));
+  const merge = <Spot extends HourSpot>(lists: readonly (readonly Spot[])[], name: (spot: Spot) => string): Spot[] => {
+    const found = new Map<string, { spot: Spot; rooms: number[] }>();
+    lists.forEach((list, at) => {
+      for (const spot of list) {
+        const key = [name(spot), spot.column, spot.span, spot.columns].join(" ");
+        const known = found.get(key);
+        if (known) known.rooms.push(FIRST_ROOMS[at]!);
+        else found.set(key, { spot, rooms: [FIRST_ROOMS[at]!] });
+      }
+    });
+    return [...found.values()].map(({ spot, rooms }) => (rooms.length === FIRST_ROOMS.length ? spot : { ...spot, fits: rooms.join(" ") }));
+  };
+  return {
+    items: merge(
+      plans.map(({ items }) => items),
+      ({ entry }) => entry.id,
+    ),
+    more: merge(
+      plans.map(({ more }) => more),
+      ({ count, from, to }) => `${count} ${from} ${to}`,
+    ),
+  };
+};
+
+const SPOT = ["from", "to", "column", "span", "columns", "fits"] as const;
+const ITEM = [...SPOT, "entry", "before", "after", "lines", "narrowLines", "place", "tiny"] as const;
+/** Whether two items look alike, so that nothing is drawn again. */
+export const sameHourItem = (a: HourItem, b: HourItem): boolean => ITEM.every((field) => a[field] === b[field]);
+export const sameHourMore = (a: HourMore, b: HourMore): boolean => a.count === b.count && SPOT.every((field) => a[field] === b[field]);
+
+/**
+ * The place of an item in its day, in shares of the day's height and width, so that the browser moves all of them when
+ * the hours stretch and nobody has to touch a single one. Whole px come from the browser, which paints on whole ones.
+ */
+export const spotStyle = ({ from, to, column, span, columns }: HourSpot, task: boolean): Record<string, string> => {
+  const share = (minute: number) => `${(minute / DAY_MINUTES) * 100}%`;
+  const width = `(100% - 6px) * ${span / columns}`;
+  const across = {
+    left: `calc(3px + (100% - 6px) * ${column / columns})`,
+    width: column + span < columns ? `calc(${width} - 2px)` : `calc(${width})`,
+  };
+  if (task) return { ...across, top: `min(${share(from)}, 100% - ${ROW_HEIGHT}px)`, height: `${ROW_HEIGHT}px` };
+  // One that is too short for its least height ends at the line of its hour instead of covering it.
+  return {
+    ...across,
+    "--tcal-wide": across.width,
+    top: `min(${share(from)} + 1px + var(--tcal-gap), ${share(hourEnd(to))} - var(--tcal-gap) - var(--tcal-least))`,
+    height: `max(var(--tcal-least), ${share(to - from)} - 1px - 2 * var(--tcal-gap))`,
+  };
+};

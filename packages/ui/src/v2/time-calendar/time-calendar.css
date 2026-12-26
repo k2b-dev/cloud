@@ -902,6 +902,452 @@
   height: clamp(0px, calc((var(--row) - var(--placed) + 1px) * 9999), 16px);
 }
 
+/* ---- Day and week with their hours: heads and times stick to the edges of the one scroller that holds all pages ---- */
+.k2-ui .k2-tcal-hours {
+  flex: 1;
+  min-height: 0;
+  --tcal-page: calc(var(--tcal-days) * var(--tcal-column));
+  --tcal-gap: 2px;
+  --tcal-least: 16px;
+  --tcal-now: #d5372d;
+}
+.k2-ui .k2-tcal-hours[data-scale="low"] {
+  --tcal-gap: 1px;
+  --tcal-least: 13px;
+}
+.k2-ui .k2-tcal-hours-scroll {
+  position: relative;
+  box-sizing: border-box;
+  height: 100%;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scroll-padding-left: var(--tcal-left);
+  scrollbar-width: none;
+}
+.k2-ui .k2-tcal-hours-scroll::-webkit-scrollbar {
+  display: none;
+}
+.k2-ui .k2-tcal-hours-pages {
+  position: relative;
+  width: calc(var(--tcal-left) + 61 * var(--tcal-page));
+}
+.k2-ui .k2-tcal-hours-head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+}
+.k2-ui .k2-tcal-corner {
+  position: sticky;
+  z-index: 6;
+  left: 0;
+  box-sizing: border-box;
+  width: var(--tcal-left);
+  padding: 38px 8px 0 0;
+  border-bottom: 1px solid var(--k2-line);
+  background: linear-gradient(var(--k2-line) 0 0) 0 34px / 100% 1px no-repeat var(--k2-surface);
+  font-size: 11px;
+  text-align: right;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-heads {
+  position: absolute;
+  top: 0;
+  width: var(--tcal-page);
+  background: var(--k2-surface);
+}
+.k2-ui :is(.k2-tcal-names, .k2-tcal-whole-days, .k2-tcal-hour-page) {
+  display: grid;
+  grid-template-columns: repeat(var(--tcal-days), var(--tcal-column));
+}
+.k2-ui .k2-tcal-names {
+  height: 34px;
+}
+.k2-ui .k2-tcal-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  margin: 4px 0 0 4px;
+  padding: 0 7px;
+  border-radius: 7px;
+}
+.k2-ui .k2-tcal-name > span:first-child {
+  font-size: 12px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-name > .k2-tcal-number {
+  font-size: 15px;
+  font-weight: 600;
+}
+.k2-ui [data-weekend] > .k2-tcal-name > .k2-tcal-number {
+  color: var(--k2-subtle);
+}
+.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
+  margin-left: 5px;
+  color: #fff;
+}
+.k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--k2-blue);
+  transform: translate(-50%, -50%);
+}
+.k2-ui .k2-tcal-whole-days {
+  box-sizing: border-box;
+  border: solid var(--k2-line);
+  border-width: 1px 0;
+}
+.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day) {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--k2-line);
+}
+.k2-ui :is(.k2-tcal-whole-day, .k2-tcal-hour-day):first-child {
+  border-left-color: transparent;
+}
+.k2-ui .k2-tcal-net {
+  position: relative;
+  isolation: isolate;
+}
+.k2-ui .k2-tcal-times {
+  position: sticky;
+  z-index: 5;
+  left: 0;
+  width: var(--tcal-left);
+  height: 100%;
+  background: var(--k2-surface);
+  font-size: 11px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--k2-subtle);
+  cursor: ns-resize;
+  touch-action: none;
+}
+.k2-ui .k2-tcal-times > span {
+  position: absolute;
+  right: 8px;
+  transform: translateY(-8px);
+  transition: opacity 0.12s;
+}
+.k2-ui .k2-tcal-hours:not([data-scale="halves"]) :is(.k2-tcal-times, .k2-tcal-lines) > [data-half],
+.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-times > [data-odd] {
+  display: none;
+}
+.k2-ui .k2-tcal-times > span[data-yields] {
+  opacity: 0;
+}
+.k2-ui .k2-tcal-times > b {
+  position: absolute;
+  right: 3px;
+  height: 16px;
+  margin-top: -7px;
+  padding: 0 5px;
+  border-radius: 8px;
+  background: var(--tcal-now);
+  font-weight: 600;
+  color: #fff;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.k2-ui .k2-tcal-times > b[data-shown] {
+  opacity: 1;
+}
+.k2-ui .k2-tcal-hours[data-lifting],
+.k2-ui .k2-tcal-hours[data-lifting] * {
+  cursor: ns-resize;
+}
+.k2-ui .k2-tcal-lines > i {
+  position: absolute;
+  left: var(--tcal-left);
+  right: 0;
+  height: 1px;
+  background: var(--k2-line);
+}
+.k2-ui .k2-tcal-lines > i[data-half] {
+  opacity: 0.55;
+}
+.k2-ui :is(.k2-tcal-page-snaps > div, .k2-tcal-hour-page) {
+  position: absolute;
+  top: 0;
+  width: var(--tcal-page);
+  height: 100%;
+}
+.k2-ui .k2-tcal-page-snaps > div {
+  height: 1px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+}
+/* A finger: the browser itself rolls and snaps the pages. */
+@media (pointer: coarse) {
+  .k2-ui .k2-tcal-hours-scroll {
+    overflow-x: auto;
+    scroll-snap-type: x mandatory;
+  }
+  .k2-ui .k2-tcal-hours-scroll[data-free] {
+    scroll-snap-type: none;
+  }
+}
+.k2-ui .k2-tcal-cursor-row {
+  display: contents;
+}
+.k2-ui .k2-tcal-cursor {
+  position: absolute;
+  z-index: 3;
+  width: var(--tcal-column);
+  height: calc(100% / 24);
+  border-radius: 6px;
+  outline: 0;
+  pointer-events: none;
+}
+.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-cursor:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.k2-ui .k2-tcal-clock-change {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-clock-change[data-kind="missing"] {
+  background: repeating-linear-gradient(135deg, var(--k2-surface) 0 5px, var(--k2-secondary) 5px 6px);
+}
+.k2-ui .k2-tcal-clock-change > span {
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--k2-surface);
+  line-height: 18px;
+}
+.k2-ui .k2-tcal-now {
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px solid var(--tcal-now);
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-now::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--tcal-now);
+}
+.k2-ui .k2-tcal-hour-day:first-child > .k2-tcal-now::before {
+  left: 0;
+}
+.k2-ui .k2-tcal-now-week {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: color-mix(in srgb, var(--tcal-now) 38%, var(--k2-surface));
+  pointer-events: none;
+}
+.k2-ui .k2-tcal-hours :is(.k2-tcal-entry, .k2-tcal-check) {
+  touch-action: pan-x pan-y;
+}
+/* A block: title, time and place below each other, or in one row where it is low. Only what fits shows. */
+.k2-ui .k2-tcal-entry[data-look="block"] {
+  container: k2-tcal-block / inline-size;
+  display: block;
+  overflow: hidden;
+  padding: 4px clamp(3px, calc((var(--tcal-wide) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px);
+  border-radius: 6px;
+  background: var(--tcal-fill);
+  line-height: 16px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-before] {
+  border-radius: 0 0 6px 6px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-after] {
+  border-radius: 6px 6px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"][data-before][data-after] {
+  border-radius: 0;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--tcal-lines);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title:is([data-lines="0"], [data-lines="1"]) {
+  display: block;
+  white-space: nowrap;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-time, .k2-tcal-place) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
+  float: right;
+  height: 16px;
+}
+.k2-ui .k2-tcal-entry[data-look="block"] > :is(.k2-tcal-ring, .k2-icon) {
+  float: left;
+  margin: 2px 6px 0 0;
+}
+.k2-ui .k2-tcal-entry[data-flat] {
+  display: flex;
+  padding-top: 0;
+}
+.k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
+  overflow: visible;
+}
+.k2-ui .k2-tcal-entry[data-flat] > :is(.k2-tcal-ring, .k2-icon) {
+  margin: 0;
+}
+.k2-ui .k2-tcal-entry[data-tiny] {
+  font-size: 11px;
+}
+.k2-ui .k2-tcal-short {
+  display: none;
+}
+@container k2-tcal-block (width < 98px) {
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs,
+  .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
+    display: none;
+  }
+}
+@container k2-tcal-block (width < 78px) {
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-place,
+  .k2-ui .k2-tcal-long {
+    display: none;
+  }
+  .k2-ui .k2-tcal-short {
+    display: inline;
+  }
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-title {
+    -webkit-line-clamp: var(--tcal-narrow-lines);
+  }
+}
+.k2-ui .k2-tcal-hour-more {
+  position: absolute;
+  z-index: 2;
+  overflow: hidden;
+  padding: 0 2px;
+  border-radius: 6px;
+  background: var(--k2-secondary);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  text-align: center;
+  color: var(--k2-muted);
+}
+/* A task takes no time: a fine line exactly at its hour, with its ring and title below. */
+.k2-ui .k2-tcal-entry[data-look="due"] {
+  container: k2-tcal-block / inline-size;
+  padding: 0 4px;
+  border-top: 1px solid var(--tcal-dot);
+  border-radius: 0 0 5px 5px;
+  background: var(--k2-surface);
+  line-height: 18px;
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-overdue] {
+  border-top-color: var(--k2-bad);
+}
+.k2-ui .k2-tcal-entry[data-look="due"][data-done] > .k2-tcal-title {
+  color: var(--k2-subtle);
+}
+@container k2-tcal-block (width < 98px) {
+  .k2-ui .k2-tcal-entry[data-look="due"] > .k2-tcal-signs {
+    display: none;
+  }
+}
+.k2-ui .k2-tcal-entry[data-look="block"]:is(:focus-visible, [data-open]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-entry[data-look="due"]:is(:focus-visible, [data-open]) {
+  background: var(--k2-secondary);
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry[data-look="block"]:hover {
+    background: var(--tcal-hover);
+  }
+  .k2-ui button.k2-tcal-name:hover,
+  .k2-ui .k2-tcal-entry[data-look="due"]:hover {
+    background: var(--k2-secondary);
+  }
+  .k2-ui .k2-tcal-hour-more:hover {
+    background: var(--k2-secondary-hover);
+  }
+}
+
+/* The first picture of the hours: the same whole px as later, and pushed up instead of scrolled to where they open. */
+.k2-ui .k2-tcal-hours[data-first] {
+  container: k2-tcal-hours / size;
+  --tcal-column: round(down, calc((100cqw - 80px) / var(--tcal-days)), 1px);
+  --tcal-left: calc(100cqw - var(--tcal-days) * var(--tcal-column));
+}
+.k2-ui .k2-tcal-hours[data-first] > .k2-tcal-hours-scroll {
+  overflow: hidden;
+  --tcal-room: calc(100cqh - var(--tcal-head));
+  --tcal-hour: clamp(max(16px, round(down, calc(var(--tcal-room) / 24), 1px)), var(--tcal-wanted), 168px);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-hours-head {
+  height: var(--tcal-head);
+}
+.k2-ui .k2-tcal-hours[data-first] .k2-tcal-net {
+  height: calc(24 * var(--tcal-hour));
+  transform: translateY(calc(-1 * round(clamp(0px, var(--tcal-opens), 24 * var(--tcal-hour) - var(--tcal-room)), 1px)));
+}
+/* A day with more beside each other than there is room for is drawn for every room, and the width chooses. */
+.k2-ui .k2-tcal-hours[data-first][data-days="1"] [data-fits]:not([data-fits~="6"]) {
+  display: none;
+}
+@container k2-tcal-hours (width < 598px) {
+  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="1"]) {
+    display: none;
+  }
+}
+@container k2-tcal-hours (598px <= width < 1074px) {
+  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="2"]) {
+    display: none;
+  }
+}
+@container k2-tcal-hours (1074px <= width < 1382px) {
+  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="3"]) {
+    display: none;
+  }
+}
+@container k2-tcal-hours (1382px <= width < 1690px) {
+  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="4"]) {
+    display: none;
+  }
+}
+@container k2-tcal-hours (1690px <= width < 1998px) {
+  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="5"]) {
+    display: none;
+  }
+}
+@container k2-tcal-hours (width >= 1998px) {
+  .k2-ui .k2-tcal-hours[data-first][data-days="7"] [data-fits]:not([data-fits~="6"]) {
+    display: none;
+  }
+}
+
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */
 .k2-ui .k2-tcal-window {
   position: fixed;
@@ -1009,7 +1455,8 @@
   .k2-ui .k2-tcal-window {
     animation: none;
   }
-  .k2-ui .k2-tcal-day {
+  .k2-ui .k2-tcal-day,
+  .k2-ui .k2-tcal-times > * {
     transition: none;
   }
 }
