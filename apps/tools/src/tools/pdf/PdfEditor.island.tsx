@@ -59,7 +59,7 @@ type Opened = Source & { bytes: Uint8Array<ArrayBuffer> };
 type Refused = { id: string; name: string; text: () => string };
 type Saving =
   | { phase: "making"; done: number; total: number }
-  | { phase: "ready"; bytes: Uint8Array<ArrayBuffer>; notices: ComposeNotice[]; files: readonly string[] }
+  | { phase: "ready"; bytes: Uint8Array<ArrayBuffer>; notices: ComposeNotice[]; files: readonly string[]; of: Layout }
   | { phase: "failed"; text: string };
 
 export default function PdfEditor(props: { site: Site }) {
@@ -185,6 +185,9 @@ export default function PdfEditor(props: { site: Site }) {
     queue.push(...list);
     void pump();
   };
+  const refuseDropped = (list: File[]) => {
+    for (const file of list) refuse(`f${++nextId}`, file.name, () => t().notPdf({ file: file.name }));
+  };
   const cancelReading = () => {
     queue.length = 0;
     intake.abort();
@@ -253,7 +256,8 @@ export default function PdfEditor(props: { site: Site }) {
     closeSave();
     const abort = new AbortController();
     making = abort;
-    const plan = planOf(layout());
+    const of = layout();
+    const plan = planOf(of);
     const chosenFiles = plan.files.map((id) => source(id)!);
     const first = chosenFiles[0]!;
     setName(suggestedName(first.name, chosenFiles.length > 1 ? t().suffixCombined : t().suffixEdited));
@@ -267,24 +271,33 @@ export default function PdfEditor(props: { site: Site }) {
       if (done.type !== "composed" || abort.signal.aborted) return;
       const result = done.result;
       if (result.ok)
-        return setSaving({ phase: "ready", bytes: result.bytes, notices: result.notices, files: chosenFiles.map((file) => file.name) });
+        return setSaving({
+          phase: "ready",
+          bytes: result.bytes,
+          notices: result.notices,
+          files: chosenFiles.map((file) => file.name),
+          of,
+        });
       const file = result.error.file === undefined ? t().newPdf : chosenFiles[result.error.file]!.name;
       setSaving({ phase: "failed", text: errorTexts[language()][result.error.code](file) });
     } catch {
       if (!abort.signal.aborted) setSaving({ phase: "failed", text: t().workerFailed });
     }
   };
+  /** The arrangement that the person has in a downloaded file. A step back can lead to it again. */
+  let saved: Layout | undefined;
   const download = () => {
     const current = saving();
     if (current?.phase !== "ready" || !validName(name())) return;
     fileTools.downloadFileFromContent(new Blob([current.bytes], { type: "application/pdf" }), name().trim(), "application/pdf");
+    saved = current.of;
     closeSave();
     toast(t().downloaded, { status: "ok" });
   };
 
   // A changed arrangement exists only in this tab. Once the person said to leave, nothing asks a second time.
   let leaving = false;
-  const unsaved = () => !leaving && history().before.length > 1;
+  const unsaved = () => !leaving && history().before.length > 1 && history().now !== saved;
   askBeforeLeaving(unsaved, async () => {
     leaving = await Dialog.confirm({ title: t().leaveTitle, description: t().leaveText, confirm: t().leave });
     return leaving;
@@ -381,7 +394,7 @@ export default function PdfEditor(props: { site: Site }) {
         </Show>
       }
     >
-      <FileDropTarget label={t().dropHint} accept="application/pdf,.pdf" onFiles={addFiles} />
+      <FileDropTarget label={t().dropHint} accept="application/pdf,.pdf" onFiles={addFiles} onReject={refuseDropped} />
       <Pane
         label={t().gridLabel}
         scrollKey="tools-pdf"

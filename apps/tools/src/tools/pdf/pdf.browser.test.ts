@@ -215,6 +215,47 @@ test("a changed arrangement is asked about before the page is left through a lin
   });
 }, 90_000);
 
+test("what was downloaded is not called lost, until the pages change again", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add(await letters());
+    await save(page);
+    await download(page);
+    await page.getByText("PDF downloaded").waitFor();
+    const warns = () =>
+      page.evaluate(() => {
+        const event = new Event("beforeunload", { cancelable: true });
+        return !dispatchEvent(event);
+      });
+    expect(await warns()).toBe(false);
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("r");
+    expect(await warns()).toBe(true);
+    // a step back leads to the saved pages again
+    await page.getByRole("button", { name: "Undo" }).click();
+    expect(await warns()).toBe(false);
+    await page.getByRole("link", { name: "Speed test" }).first().click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/pdf/"));
+  });
+}, 90_000);
+
+test("a dropped file that is not a PDF is named, and the PDFs beside it are added", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add([["a.pdf", await fixtures.words(["A1"])]]);
+    await drawn(page, 1);
+    const pdf = Buffer.from(await fixtures.words(["B1"])).toString("base64");
+    await page.evaluate((pdf) => {
+      const data = new DataTransfer();
+      data.items.add(new File(["x"], "photo.jpg", { type: "image/jpeg" }));
+      data.items.add(new File([Uint8Array.from(atob(pdf), (char) => char.charCodeAt(0))], "b.pdf", { type: "application/pdf" }));
+      data.items.add(new File(["x"], "letter.docx"));
+      document.dispatchEvent(new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }));
+    }, pdf);
+    await page.getByText("photo.jpg is not a PDF file.").waitFor();
+    await page.getByText("letter.docx is not a PDF file.").waitFor();
+    await tile(page, "Page 2: page 1 of b.pdf").waitFor();
+  });
+}, 90_000);
+
 test("a finger drags a page after a short rest and only chooses it with a tap", async () => {
   await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, add }) => {
     await add(await letters());
