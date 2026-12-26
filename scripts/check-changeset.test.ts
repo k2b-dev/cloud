@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { z } from "zod";
 import { checkChangesets, entryFindings, requirement } from "./check-changeset";
 import { bumped, entry, releaseRepository } from "./fixtures/release-repository";
 import { parseEntry, writeRelease } from "./release";
@@ -274,6 +275,32 @@ describe("the release pull request", () => {
     expect(found[0]).toStartWith(`@k2b/ui is 9.0.0, but the entries on the base branch give ${version}.`);
     expect(found).toContain("packages/ui/src/index.ts does not belong into a release. Versions change only through scripts/release.ts.");
   });
+});
+
+test("the check job says which branch a change goes to, and has the history for every branch but main", () => {
+  const { jobs } = z
+    .object({
+      jobs: z.object({
+        check: z.object({
+          steps: z.array(
+            z.object({
+              uses: z.string().optional(),
+              with: z.record(z.string(), z.unknown()).optional(),
+              env: z.record(z.string(), z.string()).optional(),
+              run: z.string().optional(),
+            }),
+          ),
+        }),
+      }),
+    })
+    .parse(Bun.YAML.parse(readFileSync(join(workspaceRoot, ".github/workflows/ci.yml"), "utf8")));
+  const step = jobs.check.steps.find(({ run }) => run?.includes("scripts/check-changeset.ts"));
+  expect(step?.run).toEndWith(' --target "$TARGET"');
+  expect(step?.env?.TARGET).toBe("${{ github.base_ref || github.event.merge_group.base_ref }}");
+  const main =
+    "github.base_ref == 'main' || github.event.merge_group.base_ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'";
+  const checkout = jobs.check.steps.find(({ uses }) => uses?.startsWith("actions/checkout@"));
+  expect(checkout?.with?.["fetch-depth"]).toBe(`\${{ (${main}) && '2' || '0' }}`);
 });
 
 describe("a pull request to a line", () => {
