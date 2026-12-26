@@ -123,7 +123,7 @@ for (const [mode, works] of [
         const error = "The editor could not load.";
         const notice = dom.root.querySelector('.notebook-note-preview__content > [role="alert"]');
         expect(notice?.textContent).toContain(error);
-        expect(notice?.nextElementSibling?.textContent).toBe(text);
+        expect(notice?.nextElementSibling?.querySelector(".notebook-note-preview__line")?.textContent).toBe(text);
         expect(notice?.querySelector("i,svg")).toBeNull();
         // Without the editor nothing offers to write: neither the bar's Bearbeiten nor the asleep tools.
         const pill = dom.root.querySelector(".nb-pill-page")!;

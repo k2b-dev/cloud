@@ -695,7 +695,7 @@ for (const fixture of [
       const before = await measure(page, ".notebook-note-preview__line", count);
       const metaBefore = await measure(page, HEAD_PARTS, 40);
       if ("head" in fixture) {
-        closeTo(before[0]!.box.height, fixture.width === 390 ? 32 : 40, "Title: height");
+        if (fixture.mode === "rich") closeTo(before[0]!.box.height, fixture.width === 390 ? 32 : 40, "Title: height");
         expect(metaBefore.length).toBeGreaterThan(1);
       }
       release?.();

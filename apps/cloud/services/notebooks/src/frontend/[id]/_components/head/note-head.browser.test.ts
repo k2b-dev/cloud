@@ -103,6 +103,8 @@ const open = async (width: number, page: NotePage, options: { script?: boolean; 
 };
 const part = (tab: Page, name: string) => tab.locator(`.nb-head [data-nb-part="${name}"]`);
 const panel = (tab: Page) => tab.locator(".nb-panel[data-part]");
+/** A phone's bar has the tools for writing while the caret stands in the text; nobody writes yet. */
+const stopWriting = (tab: Page) => tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 const lineCount = async (tab: Page) => (await part(tab, "tasks").innerText()).trim();
 
 for (const width of [1440, 880, 390])
@@ -133,7 +135,11 @@ for (const width of [1440, 880, 390])
       ]);
       // from three headings on; a page of up to 880 px has them in the bar at the bottom instead
       expect(await tab.locator(".nb-contents").isVisible()).toBe(width > 880);
-      expect(await tab.locator(".nb-bar-contents button").first().isVisible()).toBe(width <= 880);
+      await stopWriting(tab);
+      await tab
+        .locator(".nb-bar-contents button")
+        .first()
+        .waitFor({ state: width <= 880 ? "visible" : "hidden" });
       expect(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
@@ -315,6 +321,7 @@ for (const width of [880, 390])
   test(`${width}: the bar at the bottom opens the contents and leads to a heading`, async () => {
     const { tab, close } = await open(width, plan);
     try {
+      await stopWriting(tab);
       await tab.locator(".nb-bar-contents button").first().click();
       await tab.locator(".nb-panel-contents button", { hasText: "Rule 5" }).click();
       await tab.waitForFunction(() => {
@@ -322,7 +329,7 @@ for (const width of [880, 390])
         const line = [...document.querySelectorAll(".cm-line")].find((row) => row.textContent?.includes("Rule 5"))?.getBoundingClientRect();
         return line !== undefined && line.top >= port.top && line.top < port.top + 80;
       });
-      expect(await tab.locator(".nb-panel-contents").count()).toBe(0);
+      await tab.locator(".nb-panel-contents").waitFor({ state: "detached" });
       expect(await tab.locator(".nb-strokes").isVisible()).toBe(false);
     } finally {
       await close();

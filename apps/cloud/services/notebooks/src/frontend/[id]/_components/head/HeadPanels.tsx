@@ -340,7 +340,8 @@ export function HeadPanels(props: Props) {
     };
     surface.addEventListener("click", onClick, true);
     onCleanup(() => surface.removeEventListener("click", onClick, true));
-    onCleanup(takeHeadPresses((selector) => surface.querySelector<HTMLElement>(selector)?.click()));
+    // Pressed once this component stands: until then a new state would not reach the popover before the press does.
+    onCleanup(takeHeadPresses((selector) => queueMicrotask(() => surface.querySelector<HTMLElement>(selector)?.click())));
     // The text is drawn anew around an open panel, such as when the editor takes over: the new button takes it.
     const redrawn = new MutationObserver(() => {
       const now = button();

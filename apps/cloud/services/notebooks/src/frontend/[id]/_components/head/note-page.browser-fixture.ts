@@ -128,7 +128,8 @@ export const startNotePage = async () => {
         notebookName: ctx.notebook.name,
         noteLockedAt: null,
         historyIncomplete: false,
-        appUrl: "http://127.0.0.1",
+        // the page's own address
+        appUrl: "",
         userId: "me",
         displayName: "Mira Solberg",
         initialRichMode: mode,

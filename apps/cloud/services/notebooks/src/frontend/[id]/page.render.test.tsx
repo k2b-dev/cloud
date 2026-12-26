@@ -192,6 +192,16 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
 });
 
 /** `sidebarCollapsed`: the app's workspace cookie as Cloud's layout writes it, with the notebooks app registered. */
+/** What stands under the title, read from the note's text as the server does. */
+const mockNoteHead = () =>
+  spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, anchors }) => {
+    const text = note.contentMd ?? "";
+    const lines = extractHeadingLines(text);
+    const places = new Map(anchors?.map(({ id, line }) => [line, id]));
+    const head = noteHeadOf(text, { noteAuthors, updatedAt: note.updatedAt });
+    return { ...head, tocItems: head.tocItems.map((item, index) => ({ ...item, anchor: places.get(lines[index]!.line) })) };
+  });
+
 const renderBookPage = async (
   preferences: Record<string, unknown> = {},
   { markdown, ...layout }: { sidebarCollapsed?: boolean; markdown?: string } = {},
@@ -230,15 +240,7 @@ const renderBookPage = async (
       { ...page("note01", "Anhang"), children: [] },
     ]),
   );
-  spies.push(
-    spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, anchors }) => {
-      const text = note.contentMd ?? "";
-      const lines = extractHeadingLines(text);
-      const places = new Map(anchors?.map(({ id, line }) => [line, id]));
-      const head = noteHeadOf(text, { noteAuthors, updatedAt: note.updatedAt });
-      return { ...head, tocItems: head.tocItems.map((item, index) => ({ ...item, anchor: places.get(lines[index]!.line) })) };
-    }),
-  );
+  spies.push(mockNoteHead());
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(home));
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue(home));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([{ tag: "garden", count: 2 }]));
@@ -783,7 +785,7 @@ test("source preview escapes HTML as readable text instead of creating elements"
   const html = await renderEditorPage({ richMode: "source", markdown });
   const rows = await select(html, "#notebook-note-preview .notebook-note-preview__line");
   expect(rows.map((row) => row.text)).toEqual(["&lt;script&gt;alert(1)&lt;/script&gt;", "&lt;img src=x onerror=alert(1)&gt;"]);
-  expect(await select(html, ".notebook-note-preview__rows script, .notebook-note-preview__rows img")).toEqual([]);
+  expect(await select(html, ".notebook-note-preview__line script, .notebook-note-preview__line img")).toEqual([]);
 });
 
 test("write mode opens with the saved Markdown in the preview, as the editor opens with it", async () => {
@@ -876,6 +878,7 @@ const renderLinkedNotebook = async (
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
+  spies.push(mockNoteHead());
   spies.push(...mockNoteTree([{ ...note, children: [] }]));
   spies.push(spyOn(notebooksService.note, "getByShortId").mockResolvedValue(note));
   spies.push(spyOn(noteStore, "getWithContentByShortId").mockResolvedValue({ ...note, yjsSnapshot: null, yjsRestoreRevision: "0" }));

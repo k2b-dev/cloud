@@ -62,7 +62,10 @@ export function BookHead(props: Props) {
       if (!page) return;
       const headings = head.headings();
       if (page.scrollTop > 0 && page.scrollTop + page.clientHeight >= page.scrollHeight - 2) {
-        setCurrent(headings.at(-1)?.id ?? null);
+        // The last sections may be too short to reach the top: the reader is in the one the address names, else in the last.
+        const named = headings.find(({ anchor }) => anchor !== undefined && `#${encodeURIComponent(anchor)}` === window.location.hash);
+        const top = named && place(named.id)?.element?.getBoundingClientRect().top;
+        setCurrent((top !== undefined && top >= page.getBoundingClientRect().top ? named : headings.at(-1))?.id ?? null);
         return;
       }
       const reached = page.getBoundingClientRect().top + HEADING_REACHED;

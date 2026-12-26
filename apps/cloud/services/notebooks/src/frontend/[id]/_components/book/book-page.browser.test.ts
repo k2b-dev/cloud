@@ -204,6 +204,7 @@ const SAMPLES: Record<string, Sample> = {
       },
     ),
     noteTitle: "Fest",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=belongs",
   },
   // a notebook without notes
   empty: {
@@ -569,8 +570,9 @@ for (const width of [1440, 390]) {
       expect((await measureV2Layout(page, { root: '[data-k2-part="Pane"]' })).problems).toEqual([]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       // a table stands where the editor draws its grid, with the room of its handles: on the desktop its first words stand
-      // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"); on the phone the row
-      // handles take 30 px of which the page margin gives 16, and the lines reach the edge
+      // on the text edge, its lines reach 12 px past them and end 32 px before the edge ("+ column"), and a wider table goes
+      // on to the note's own edge; on the phone the row handles take 30 px of which the page margin gives 20, and the lines
+      // reach the edge
       const table = await page.evaluate(() => {
         const round = (value: number) => Math.round(value * 10) / 10 + 0;
         const prose = document.querySelector("#notebook-book-content > p")!.getBoundingClientRect();
@@ -580,14 +582,22 @@ for (const width of [1440, 390]) {
         return {
           lines: [round(row.getBoundingClientRect().left - prose.left), round(prose.right - row.getBoundingClientRect().right)],
           box: round(prose.right - wrap.getBoundingClientRect().right),
+          room: round(
+            document.querySelector(".notebook-book-main")!.getBoundingClientRect().left +
+              document.querySelector(".notebook-book-main")!.clientWidth -
+              wrap.getBoundingClientRect().right,
+          ),
           words: round(first.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(first).paddingLeft) - prose.left),
         };
       });
-      if (width === 1440) expect(table).toEqual({ lines: [-12, 32], box: 0, words: 0 });
-      else {
+      if (width === 1440) {
+        expect(table).toMatchObject({ lines: [-12, 32], words: 0 });
+        expect(table.box).toBeLessThan(-200);
+        expect(table.room).toBe(48);
+      } else {
         // words that need more room than the phone has, as with the wider letters of WebKit, scroll inside the table's box
         expect(table.lines[1]).toBeLessThanOrEqual(0);
-        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 14, box: 0, words: 26 });
+        expect({ ...table, lines: table.lines[0] }).toEqual({ lines: 10, box: 0, room: 20, words: 22 });
       }
       // short and long notes keep one reading width
       expect(await page.locator(main).evaluate((port) => getComputedStyle(port).scrollbarGutter)).toBe("stable");
@@ -795,7 +805,7 @@ for (const width of [1440, 390])
           [...(entry.querySelector(":scope > p:first-child") ?? entry).childNodes].find(
             (node) => node.nodeType === 3 && node.textContent!.trim(),
           )!;
-        const boxAt = (index: number) => article.querySelectorAll<HTMLElement>("li")[index]!;
+        const boxAt = (index: number) => article.querySelectorAll<HTMLElement>(":scope > :not(.nb-head) li")[index]!;
         return {
           boxes,
           tones: new Set(grounds).size,
@@ -804,7 +814,7 @@ for (const width of [1440, 390])
           headings: ["h1", "h2", "h3", "h4", "h5", "h6"].map(size),
           task: [boxAt(0).querySelector("input")!.getBoundingClientRect().left - edge, getComputedStyle(boxAt(0)).listStyleType],
           // each entry's own words: struck and quiet by its own state, never by the entry above it
-          states: [...article.querySelectorAll<HTMLElement>("li")]
+          states: [...article.querySelectorAll<HTMLElement>(":scope > :not(.nb-head) li")]
             .filter((entry) => entry.querySelector(":scope > input, :scope > p:first-child > input"))
             .map((entry) => {
               const list = entry.parentElement!;
@@ -1119,7 +1129,7 @@ test.skipIf(browserName === "webkit")(
       });
       await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
       expect(Math.abs((await offset(line)) - held)).toBeLessThanOrEqual(1);
-      const control = page.locator("#notebook-book-content button");
+      const control = page.getByRole("button", { name: "Außer Sicht" });
       await page.evaluate((port) => {
         const scroller = document.querySelector<HTMLElement>(port)!;
         const article = document.getElementById("notebook-book-content")!;

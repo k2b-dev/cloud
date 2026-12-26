@@ -1098,6 +1098,7 @@ function EditorInstance(
   const [headingLines, setHeadingLines] = createSignal(extractHeadingLines(baseText));
   let panelFrame: number | undefined;
   let lastActiveHeading: string | null | undefined;
+  let askedHeading: string | undefined;
   let presencePending = false;
   let forcePresence = false;
   let lastPresence: string | undefined;
@@ -1109,9 +1110,15 @@ function EditorInstance(
       const height = Math.max(0, scrollPort.getBoundingClientRect().top + HEADING_REACHED - view.documentTop);
       const block = view.lineBlockAtHeight(height);
       const line = view.state.doc.lineAt(block.from).number;
-      // The last section may be too short to reach the top: at the note's end the reader is in it.
+      // The last sections may be too short to reach the top: at the note's end the reader is in the last one, or in the
+      // one asked for while it is in view.
       const atEnd = scrollPort.scrollTop > 0 && scrollPort.scrollTop + scrollPort.clientHeight >= scrollPort.scrollHeight - 2;
-      const id = (atEnd ? headingLines().at(-1) : headingAtLine(headingLines(), line))?.id ?? null;
+      const asked = atEnd ? headingLines().find((heading) => heading.id === askedHeading) : undefined;
+      const askedInView =
+        asked !== undefined &&
+        asked.line <= view.state.doc.lines &&
+        view.documentTop + view.lineBlockAt(view.state.doc.line(asked.line).from).top >= scrollPort.getBoundingClientRect().top;
+      const id = (askedInView ? asked : atEnd ? headingLines().at(-1) : headingAtLine(headingLines(), line))?.id ?? null;
       if (id !== lastActiveHeading) {
         lastActiveHeading = id;
         window.dispatchEvent(new CustomEvent<ActiveHeadingEventDetail>(ACTIVE_HEADING_EVENT, { detail: { id } }));
@@ -1329,7 +1336,9 @@ function EditorInstance(
     const target = extractHeadingLines(view.state.doc.toString()).find((heading) => heading.id === detail.id);
     if (!target || target.line > view.state.doc.lines) return;
     const lineFrom = view.state.doc.line(target.line).from;
+    askedHeading = target.id;
     view.dispatch({ selection: { anchor: lineFrom }, effects: EditorView.scrollIntoView(lineFrom, { y: "start", yMargin: 20 }) });
+    schedulePanelLocations();
     // The caret stands at the heading, so writing goes on there; a finger's press opens no keyboard.
     if (!props.readOnly && !window.matchMedia("(pointer: coarse)").matches) view.focus();
   };

@@ -155,10 +155,15 @@
   transform: rotate(-90deg);
 }
 .nb-contents ul {
-  padding-left: 4px;
   border-left: 1px solid var(--k2-line);
 }
-.nb-contents li {
+/* in Book the contents stand inside the page's text, whose lists and links have their own look */
+.nb-head .nb-contents ul {
+  margin: 0;
+  padding-left: 4px;
+  list-style: none;
+}
+.nb-head .nb-contents .nb-contents-head + ul > li {
   margin: 0;
   color: inherit;
 }
