@@ -10,6 +10,17 @@ import { railPreferences } from "@k2b/cloud/services/rail-preferences";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
+import {
+  faded,
+  inviting,
+  mode,
+  pinGame,
+  playing,
+  quiet,
+  said,
+  step,
+  waiting,
+} from "../../../../../../packages/cloud/src/maintenance-game/browser.test-fixture";
 import { buildIslands } from "../../../../../../packages/ssr/src/build";
 import { launchBrowser, launchHookMs, pageErrors } from "../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../packages/ui/test/plex-preloads";
@@ -135,6 +146,7 @@ const open = async (path: string, view: View = desk, options: { lang?: "de" | "e
     colorScheme: dark ? "dark" : "light",
     reducedMotion: calm ? "reduce" : "no-preference",
   });
+  await context.addInitScript(pinGame, { at: Date.parse("2026-11-16T13:58:00+01:00"), known: 7 });
   const page = await context.newPage();
   const asked: string[] = [];
   const plex = plexPreloads(`${origin}/public/fonts/`);
@@ -144,7 +156,8 @@ const open = async (path: string, view: View = desk, options: { lang?: "de" | "e
     if (at === path) return route.fulfill({ contentType: "text/html; charset=utf-8", body: html });
     if (at.includes("/_ssr/")) {
       const file = join(root, "_ssr", basename(at));
-      return existsSync(file) ? route.fulfill({ path: file, contentType: "text/javascript" }) : route.fulfill({ status: 404 });
+      // The shell's own islands are not built here: an empty module leaves their markup as the server sent it.
+      return route.fulfill({ contentType: "text/javascript", ...(existsSync(file) ? { path: file } : { body: "" }) });
     }
     if (at.startsWith("/branding/"))
       return route.fulfill({
@@ -158,36 +171,182 @@ const open = async (path: string, view: View = desk, options: { lang?: "de" | "e
   });
   const errors = pageErrors(page);
   await page.goto(`${origin}${path}`);
+  // The page's head asks for one frame to load the rest of its fonts; after it, only the game asks for frames.
+  await step(page, 1);
   await page.evaluate(() => document.fonts.ready);
   return { page, asked, errors, close: () => context.close() };
 };
-const mode = (page: Page) => page.evaluate(() => document.querySelector<HTMLElement>(".lauf")?.dataset.mode ?? "gone");
 const shot = async (page: Page, name: string) => {
   if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
 };
 
+/** The island has run: it measured where the title stands. */
+const alive = (page: Page) => page.locator('[data-k2-part="ErrorScreen"][style*="--lauf-title"]').waitFor();
 describe("the mini game on the error pages", () => {
   for (const [name, view] of [
     ["1440", desk],
     ["390", phone],
+    ["844x390", { width: 844, height: 390, touch: true }],
   ] as const)
     for (const path of ["/gone", "/visitor", "/broken"])
       test(`${path} at ${name} px: offers the game, plays it, and offers it again`, async () => {
         const { page, errors, close } = await open(path, view);
         try {
+          await alive(page);
+          // The robot never stands on the page's words or its ways out.
+          const robot = (await page.locator(".lauf-robot").boundingBox())!;
+          const ways = (await page.locator(".k2-es-actions").boundingBox())!;
+          expect(robot.y).toBeGreaterThanOrEqual(ways.y + ways.height);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
           await shot(page, `${path.slice(1)}-${name}-offer`);
-          await page.waitForFunction(() => document.querySelector<HTMLElement>(".k2-errorscreen")?.style.length);
-          await page.locator(".lauf-start").click();
-          await page.waitForFunction(() => document.querySelector<HTMLElement>(".lauf")?.dataset.mode === "run");
-          await page.waitForTimeout(2600);
+          if (view.touch) await page.locator(".lauf-start").tap();
+          else await page.keyboard.press(" ");
+          await playing(page);
+          await step(page, 150);
+          await faded(page);
+          // The title stays, small and between the score and the buttons; the ways out are away for the round.
+          const title = await page.locator("h1").evaluate((heading) => {
+            const words = document.createRange();
+            words.selectNodeContents(heading);
+            const { x, y, width, height } = words.getBoundingClientRect();
+            return { x, y, width, height };
+          });
+          const host = (await page.locator(".lauf").boundingBox())!;
+          expect(title.y).toBeGreaterThanOrEqual(host.y);
+          expect(title.y + title.height).toBeLessThan(host.y + 100);
+          expect(title.x).toBeGreaterThanOrEqual(0);
+          expect(title.x + title.width).toBeLessThanOrEqual(view.width);
+          expect(await page.locator(".k2-es-actions .k2-btn").first().isVisible()).toBe(false);
           await shot(page, `${path.slice(1)}-${name}-run`);
           await page.keyboard.press("Escape");
-          await page.waitForFunction(() => !document.querySelector(".lauf"));
-          expect(await mode(page)).toBe("gone");
-          expect(await page.locator(".lauf-einladung").isVisible()).toBe(true);
+          await step(page, 60);
+          expect(await mode(page)).toBe("closed");
+          expect(await inviting(page)).toBe(true);
+          await page.locator(".k2-es-actions .k2-btn").first().click({ trial: true });
           expect(errors).toEqual([]);
         } finally {
           await close();
         }
       });
+
+  test("the game's code loads only with a start, and ten rounds leave nothing running", async () => {
+    const { page, asked, errors, close } = await open("/gone");
+    try {
+      await alive(page);
+      const game = () =>
+        asked.filter((path) => {
+          const file = join(root, "_ssr", basename(path));
+          return path.includes("/_ssr/") && existsSync(file) && readFileSync(file, "utf8").includes("lauf-hilfe");
+        });
+      expect(game()).toEqual([]);
+      const before = await waiting(page);
+      expect(before).toMatchObject({ frames: 0, sounds: 0 });
+      for (let round = 0; round < 10; round++) {
+        await page.keyboard.press(" ");
+        await playing(page);
+        await step(page, 20);
+        await page.keyboard.press("Escape");
+        await step(page, 60);
+        expect(await mode(page)).toBe("closed");
+      }
+      expect(game()).toHaveLength(1);
+      await quiet(page, before);
+      expect(await page.evaluate(() => document.adoptedStyleSheets.length)).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("keys belong to the page while a field, a link or a button has the focus", async () => {
+    const { page, errors, close } = await open("/gone");
+    try {
+      await alive(page);
+      const home = page.locator(".k2-es-actions a").first();
+      await home.focus();
+      await page.keyboard.press(" ");
+      expect(await inviting(page)).toBe(true);
+      // Space on the search button is that button's click, and typing in a field is typing.
+      const search = page.locator(".k2-es-actions button").first();
+      await search.evaluate((button) => button.addEventListener("click", () => button.setAttribute("data-pressed", ""), { once: true }));
+      await search.focus();
+      await page.keyboard.press(" ");
+      expect(await search.getAttribute("data-pressed")).toBe("");
+      await page.evaluate(() => {
+        const field = document.createElement("input");
+        field.id = "typed";
+        document.body.append(field);
+        field.focus();
+      });
+      await page.keyboard.type("a b");
+      expect(await page.locator("#typed").inputValue()).toBe("a b");
+      expect(await mode(page)).toBe("closed");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a round writes no history, so Back still leaves the page", async () => {
+    const { page, errors, close } = await open("/gone");
+    try {
+      await alive(page);
+      const length = await page.evaluate(() => history.length);
+      await page.keyboard.press(" ");
+      await playing(page);
+      await step(page, 60);
+      expect(await page.evaluate(() => history.length)).toBe(length);
+      await page.goBack();
+      expect(page.url()).toBe("about:blank");
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("reduced motion: nothing moves before a start, and the page is back at once after it", async () => {
+    const { page, errors, close } = await open("/gone", desk, { calm: true });
+    try {
+      await alive(page);
+      expect(await waiting(page)).toMatchObject({ frames: 0 });
+      await page.keyboard.press(" ");
+      await playing(page);
+      await step(page, 30);
+      await page.keyboard.press("Escape");
+      expect(await mode(page)).toBe("closed");
+      expect(await inviting(page)).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("English pages offer and announce it in English", async () => {
+    const { page, errors, close } = await open("/gone", desk, { lang: "en" });
+    try {
+      await alive(page);
+      await page.getByRole("button", { name: "Start mini game" }).click();
+      await playing(page);
+      expect(await said(page)).toContain("Space jumps");
+      expect(await page.getByRole("button", { name: "Leave game" }).isVisible()).toBe(true);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
+  test("code that cannot load is said, and the offer stays", async () => {
+    const { page, close } = await open("/gone");
+    try {
+      await alive(page);
+      await page.route("**/_ssr/**", (route) => route.abort());
+      await page.keyboard.press(" ");
+      await page.locator(".lauf-meldung").getByText("Das Mini-Spiel konnte nicht geladen werden.").waitFor();
+      expect(await inviting(page)).toBe(true);
+      expect(await page.locator(".lauf-start").getAttribute("aria-busy")).toBeNull();
+      expect(await page.locator(".k2-es-actions a").first().isVisible()).toBe(true);
+    } finally {
+      await close();
+    }
+  });
 });

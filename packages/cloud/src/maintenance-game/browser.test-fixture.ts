@@ -57,7 +57,8 @@ export const pinGame = ({ at, known, hold }: { at: number; known: number; hold?:
       sounds.push(this);
     }
   };
-  if (known) localStorage.setItem("k2b-wartespiel-spuren-stand", JSON.stringify({ known }));
+  // An empty page, such as the one before this in the history, has no storage.
+  if (known && location.origin !== "null") localStorage.setItem("k2b-wartespiel-spuren-stand", JSON.stringify({ known }));
   Reflect.set(window, "__stepFrames", (count: number) => {
     for (let i = 0; i < count; i++) {
       time += 1000 / 60;

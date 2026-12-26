@@ -11,7 +11,7 @@ export type PageErrorScreenProps = {
   /** The address that failed, so "Erneut versuchen" loads it again without a script. */
   retryHref: string;
   labels: { retry: string; search: string; home: string };
-  /** The waiting game's invitation, where a generic page offers it. */
+  /** The mini game's invitation, where a generic page offers it. */
   game?: JSX.Element;
   /** In the Empfang column of a page outside the shell: compact, with no search (it needs the shell). */
   compact?: boolean;

@@ -9,7 +9,7 @@ const ROBOT = `<svg class="lauf-robot" viewBox="-50 -146 100 146" aria-hidden="t
 
 /** Needs `color-scheme` on the page, like every Cloud page has. */
 export const INVITATION_CSS = `
-.lauf-einladung { --r1:light-dark(#5c5c68,#707895);--r2:light-dark(#2c2c32,#3a4056);--r3:light-dark(#141418,#1c202f);--r4:light-dark(#27272c,#646a80);--r5:light-dark(#27272c,#3a4057);--r6:light-dark(#62626e,#7f849d);--r7:light-dark(#2c2c32,#1f2230);--r8:light-dark(#8c8c9a,#8a91af);--r9:light-dark(#5c5c67,#71768c); position: absolute; left: 50%; bottom: 24px; z-index: 1; display: flex; flex-direction: column; align-items: center; transform: translateX(-50%); cursor: pointer; }
+.lauf-einladung { --r1:light-dark(#5c5c68,#707895);--r2:light-dark(#2c2c32,#3a4056);--r3:light-dark(#141418,#1c202f);--r4:light-dark(#27272c,#646a80);--r5:light-dark(#27272c,#3a4057);--r6:light-dark(#62626e,#7f849d);--r7:light-dark(#2c2c32,#1f2230);--r8:light-dark(#8c8c9a,#8a91af);--r9:light-dark(#5c5c67,#71768c); position: absolute; left: 0; right: 0; bottom: 24px; z-index: 1; display: flex; flex-direction: column; align-items: center; width: fit-content; margin: 0 auto; cursor: pointer; }
 .lauf-einladung[hidden] { display: none; }
 .lauf-robot { display: block; width: 50px; height: 73px; overflow: visible; }
 .lauf-start { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 20px; border: 0; border-radius: 8px; background: light-dark(#fff, #171c24); box-shadow: inset 0 0 0 1px light-dark(rgb(27 30 36 / 0.16), rgb(244 244 246 / 0.16)); color: light-dark(#1b1e24, #f4f4f6); font: inherit; font-size: 16px; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer; }

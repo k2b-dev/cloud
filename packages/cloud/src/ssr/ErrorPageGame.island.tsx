@@ -25,6 +25,8 @@ export default function ErrorPageGame(props: { t: MaintenanceGameTexts }) {
     // A round moves the title up to the edge, so the page's styles need to know where it stands.
     const place = new ResizeObserver(() => screen.style.setProperty("--lauf-title", `${below(title, host)}px`));
     place.observe(host);
+    // In a round a long title stands on one line, which moves the words around it.
+    place.observe(title);
     const offer = offerMaintenanceGame({
       invitation,
       host,

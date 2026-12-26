@@ -21023,7 +21023,7 @@
 
 /* ── ErrorScreen: a page that could not open (approved direction A "Zeichen", 26.11.) ───────────────────────────────── */
 /* The code as a large hairline numeral, alone (no sign on it), then title, sentence and the ways out, in the middle of
-   the pane; the foot (the waiting game's invitation) stands at the bottom. Its place is the game's stage too. */
+   the pane; the foot (such as an invitation) stands at the bottom. */
 .k2-ui .k2-errorscreen {
   position: relative;
   min-height: 100%;
@@ -21074,20 +21074,10 @@
   justify-content: center;
   margin-top: 32px;
 }
-/* the words stand above a layer that plays in the screen; on its stage the code steps aside, the words move to the
-   top, the foot gives way, and the layer has the room below the ways out */
+/* the words stand above a layer that an application puts into the screen */
 .k2-ui :is(.k2-es-stack, .k2-es-foot) {
   position: relative;
   z-index: 1;
-}
-.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-code {
-  display: none;
-}
-.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-stack {
-  margin: 0;
-}
-.k2-ui .k2-errorscreen[data-k2-stage] .k2-es-foot {
-  visibility: hidden;
 }
 /* the invitation: a symbol and quiet words, no frame; the words fit the device (keys or a tap), both in the markup */
 .k2-ui .k2-es-invite {
