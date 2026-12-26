@@ -663,13 +663,27 @@
   flex-shrink: 0;
 }
 
+/* Buttons that do not fit side by side stand below each other in their order, the main one last. The row is as wide
+ * as its buttons, so they grow only once they wrap; a label longer than a line wraps in its button. */
 .k2b-ui .k2b-dialog__actions {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   justify-content: flex-end;
+  width: fit-content;
+  max-width: 100%;
+  margin-left: auto;
   gap: 0.75rem;
   padding: 0;
   background: transparent;
+}
+
+.k2b-ui .k2b-dialog__actions > .k2b-button {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
 }
 
 /* ----------------------------------------------------------- prompt form */

@@ -30,7 +30,10 @@ export type DialogProps = {
   open: boolean;
   /** Called with `false` when Escape, the close button, a press outside or a swipe closes the dialog. */
   onOpenChange: (open: boolean) => void;
-  /** The buttons at the foot, the main one last. */
+  /**
+   * The buttons at the foot, the main one last. Buttons that do not fit side by side stand below each other in this
+   * order, and a label longer than a line wraps, so write each in full.
+   */
   foot: JSX.Element;
   /** Fields, a notice, text: the content scrolls when it is higher than the dialog. */
   children: JSX.Element;
