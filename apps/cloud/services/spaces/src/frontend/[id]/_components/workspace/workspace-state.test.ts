@@ -70,6 +70,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
   let listedFilters: Array<Record<string, unknown>> = [];
   let listedCalendarRanges: Array<{ from: string; to: string }> = [];
   let readOverdue: Array<{ spaceId?: string; type?: string }> = [];
+  let readCompleted: Array<boolean | undefined> = [];
 
   const space = {
     id: SPACE_ID,
@@ -258,8 +259,9 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
         history: async () => ({ entries: [], nextCursor: null }),
         dependencies: { list: async () => [], listBlocks: async () => [] },
         calendar: {
-          list: async (params: { from: string; to: string }) => {
+          list: async (params: { from: string; to: string; includeCompleted?: boolean }) => {
             listedCalendarRanges.push({ from: params.from, to: params.to });
+            readCompleted.push(params.includeCompleted);
             return [];
           },
           // The month's and the week's overdue line: one read with the calendar's filter.
@@ -321,6 +323,7 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
     listedFilters = [];
     listedCalendarRanges = [];
     readOverdue = [];
+    readCompleted = [];
   });
 
   describe("Spaces workspace SSR state", () => {
@@ -359,6 +362,12 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       // The cookie is the person's own input: a view or calendar view it does not know opens the default.
       ["", { view: "gallery", calendarView: "decade" }, "list", "month"],
       ["?view=calendar", { view: "list", calendarView: "decade" }, "calendar", "month"],
+      // The page's calendar draws no weeks between a week and a month and no list, so those open the month.
+      ["?view=calendar&cv=2weeks", { view: "list", calendarView: "week" }, "calendar", "month"],
+      ["?view=calendar&cv=3weeks", { view: "list", calendarView: "week" }, "calendar", "month"],
+      ["?view=calendar&cv=4weeks", { view: "list", calendarView: "week" }, "calendar", "month"],
+      ["?view=calendar&cv=list", { view: "list", calendarView: "week" }, "calendar", "month"],
+      ["", { view: "calendar", calendarView: "3weeks" }, "calendar", "month"],
     ] as const)("%s with %o remembered opens %s (calendar at %s)", async (query, settings, currentView, calendarView) => {
       const state = await loadSpacesWorkspaceState({
         request: testRequest(USER_ID),
@@ -615,6 +624,43 @@ if (process.env.SPACES_WORKSPACE_STATE_CHILD !== "1") {
       // The month loads five weeks before the week of its 1st and eleven after it, with the night after the last day.
       expect(listedCalendarRanges).toEqual([{ from: "2026-08-23T22:00:00.000Z", to: "2026-12-14T05:00:00.000Z" }]);
       expect(listedFilters).toEqual([]);
+    });
+
+    // Friday, December 25, 2026: the weeks open at Monday the 21st and cross New Year, the list looks ahead only.
+    const weeksRange = { from: "2026-11-15T23:00:00.000Z", to: "2027-03-07T23:00:00.000Z" };
+    test.each([
+      ["2weeks", weeksRange, "2027-03-08T05:00:00.000Z"],
+      ["3weeks", weeksRange, "2027-03-08T05:00:00.000Z"],
+      ["4weeks", weeksRange, "2027-03-08T05:00:00.000Z"],
+      ["list", { from: "2026-12-24T23:00:00.000Z", to: "2027-02-18T23:00:00.000Z" }, "2027-02-19T05:00:00.000Z"],
+    ] as const)("the API answers %s with its own days, what is overdue and what was done", async (view, range, itemsTo) => {
+      const request = {
+        authority: null,
+        user: { id: USER_ID, roles: ["user" as const] },
+        spaceId: SPACE_ID,
+        spaceShortId: SPACE_SHORT_ID,
+        href: `/app/spaces/${SPACE_SHORT_ID}?view=calendar&cv=${view}&cd=2026-12-25`,
+        dateConfig: { timeZone: "Europe/Berlin", locale: "de" },
+      };
+      const snapshot = await loadSpacesViewSnapshot({ ...request, request: testRequest(USER_ID) });
+      expect(snapshot).toMatchObject({
+        kind: "calendar",
+        view,
+        date: "2026-12-24T23:00:00.000Z",
+        range,
+        tray: null,
+        overdue: { total: 2 },
+      });
+      // The night after the last day belongs to it, as in the month.
+      expect(listedCalendarRanges).toEqual([{ from: range.from, to: itemsTo }]);
+      expect(readCompleted).toEqual([true]);
+      expect(listedFilters).toEqual([]);
+
+      // A block the reader scrolls to brings the days it was asked for and nothing around them.
+      const block = { from: range.to, to: "2027-05-02T22:00:00.000Z" };
+      const later = await loadSpacesViewSnapshot({ ...request, request: testRequest(USER_ID), calendarRange: block, includeTray: false });
+      expect(later).toMatchObject({ kind: "calendar", view, range: block });
+      expect(later).not.toHaveProperty("overdue");
     });
 
     test("loads the tray with the day view and with no other view", async () => {
