@@ -217,11 +217,13 @@ helps.
 
 They refuse a file when, for example:
 
+- A table or an object does not stand where the file says.
 - A table names an older part or a size that cannot be right.
-- An object stands in the file, but no table lists it.
-- A number, a word or a reference does not end where it should.
+- An object stands in the file, but no table lists it, or only with another generation number.
+- A number, a word, a reference, an object or a stream does not end where it should.
 - The number of pages, a page box or the order of the bookmarks is wrong.
-- The content of a page is missing.
+- A page or its content is missing, or the page tree contains itself.
+- A list of names, attached files or page numbers has no entries, or a key without a value.
 
 Not all damage can be found. If a changed character gives another valid file, such as `80`
 instead of `30` in a color, the functions copy what the file says now. They also do not

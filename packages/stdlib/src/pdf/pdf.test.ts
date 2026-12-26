@@ -21,6 +21,7 @@ import {
   protectedFiles,
   readable,
   repeating,
+  revisedHybrid,
   withAction,
   withValue,
 } from "../../test/pdf/collection";
@@ -116,7 +117,7 @@ describe("damaged and protected files", () => {
   for (const { name, bytes } of damaged())
     test(name, async () => {
       const before = bytes.slice();
-      const code = ["xfa-dynamic", "unknown-packing", "certificate"].includes(name) ? "UNSUPPORTED" : "DAMAGED";
+      const code = ["xfa-dynamic", "unknown-packing", "unknown-prediction", "certificate"].includes(name) ? "UNSUPPORTED" : "DAMAGED";
       const info = await pdf.inspect(bytes);
       const order = info.ok && info.data.protection === "none" ? info.data.pages.map((page) => page.number) : undefined;
       const errors = (await Promise.all(all(bytes, order ?? (name.startsWith("older") ? [2, 1] : undefined)))).map(refused);
@@ -854,18 +855,19 @@ test("reads bytes in front of the header and a Node buffer", async () => {
 
 describe("the newest state of a file counts", () => {
   test("a table for old programs comes before the hidden table that its trailer names", async () => {
-    const bytes = file("hybrid-revised");
-    for (const result of [
-      await pdf.rotatePages(bytes, { degrees: 180 }),
-      await pdf.reorderPages(bytes, [1, 2]),
-      await pdf.append([bytes, file("plain")]),
-    ]) {
-      const [page] = (await readPdfjs(data(result).bytes)).pages;
-      expect(page).toMatchObject({ text: "Amount 900 new", width: 500, height: 600 });
-      // The note was deleted, although the hidden table still has it.
-      expect(page!.annotations.map(({ target }) => target)).toEqual(["https://example.com/new"]);
+    // A deleted object stays deleted, also if the page still names it and the hidden table still has it.
+    for (const bytes of [file("hybrid-revised"), revisedHybrid(true)]) {
+      for (const result of [
+        await pdf.rotatePages(bytes, { degrees: 180 }),
+        await pdf.reorderPages(bytes, [1, 2]),
+        await pdf.append([bytes, file("plain")]),
+      ]) {
+        const [page] = (await readPdfjs(data(result).bytes)).pages;
+        expect(page).toMatchObject({ text: "Amount 900 new", width: 500, height: 600 });
+        expect(page!.annotations.map(({ target }) => target)).toEqual(["https://example.com/new"]);
+      }
+      expect(data(await pdf.inspect(bytes))).toMatchObject({ pages: [{ width: 500, height: 600 }, {}] });
     }
-    expect(data(await pdf.inspect(bytes))).toMatchObject({ pages: [{ width: 500, height: 600 }, {}] });
   });
 });
 

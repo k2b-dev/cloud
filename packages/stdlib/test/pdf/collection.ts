@@ -428,9 +428,10 @@ const revised = () => {
 };
 /**
  * A file with a table for old programs and a hidden one for new programs, changed later. The new trailer names the old hidden
- * table again, as Microsoft Word files get it, so that one still has the old page, link and note.
+ * table again, as Microsoft Word files get it, so that one still has the old page, link and note. `left`: the page still
+ * names the note, although it was deleted. Poppler then searches the whole file for it, so this is no file for the collection.
  */
-const revisedHybrid = () => {
+export const revisedHybrid = (left = false) => {
   const draft = new Draft("hybrid");
   const { pdf } = draft;
   const [link, note] = [
@@ -446,7 +447,7 @@ const revisedHybrid = () => {
   const changes = new Map([
     [
       page,
-      `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 500 600] /Resources << /Font << /F1 ${draft.font} 0 R >> >> /Contents ${size} 0 R /Annots [${link} 0 R ${note} 0 R] >>`,
+      `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 500 600] /Resources << /Font << /F1 ${draft.font} 0 R >> >> /Contents ${size} 0 R /Annots [${link} 0 R${left ? ` ${note} 0 R` : ""}] >>`,
     ],
     [link, "<< /Type /Annot /Subtype /Link /Border [0 0 1] /Rect [20 300 140 315] /A << /S /URI /URI (https://example.com/new) >> >>"],
     [note, undefined],
@@ -1224,6 +1225,7 @@ export const damaged = (): Sample[] => {
     { name: "hole-in-the-middle", bytes: file.map((byte, i) => (i > 900 && i < 1500 ? 0 : byte)) },
     { name: "wrong-length", bytes: edit(file, (text) => text.replace(/\/Length (\d+)/, (_, length) => `/Length ${Number(length) - 9}`)) },
     { name: "unknown-packing", bytes: edit(compressed, (text) => text.replace(/(\/Type \/ObjStm.*?)\/FlateDecode/, "$1/BrotliDecode")) },
+    { name: "unknown-prediction", bytes: edit(compressed, (text) => text.replace("/Predictor 12", "/Predictor 2 ")) },
     { name: "missing-page", bytes: edit(file, (text) => text.replace(/\n6 0 obj/, "\n6 0 xxx")) },
     { name: "no-catalog", bytes: edit(file, (text) => text.replace("/Type /Catalog", "/Type /Cutalog")) },
     { name: "no-pages", bytes: edit(file, (text) => text.replace("/Kids [", "/Sids [")) },

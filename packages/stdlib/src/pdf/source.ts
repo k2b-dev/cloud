@@ -798,6 +798,7 @@ export class Source {
         };
         const predictor = setting("Predictor", 1);
         if (predictor === 1) continue;
+        if (predictor === 2) throw new Refusal("UNSUPPORTED", "The file is packed in an unknown way.");
         if (predictor < 10 || setting("Colors", 1) !== 1 || setting("BitsPerComponent", 8) !== 8)
           throw damaged("Unknown filter in the file.");
         data = unfilter(data, setting("Columns", 1));
