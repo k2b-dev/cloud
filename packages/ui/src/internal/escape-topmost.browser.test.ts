@@ -200,12 +200,12 @@ for (const stack of stacks)
             const grip = inPart.locator('[data-sortable-handle="Alder"]');
             const order = () => inPart.locator("[data-row]").allTextContents();
             await grip.focus();
-            await settled(page);
             if (by === "keyboard") {
               await page.keyboard.press("Space");
               await inPart.locator("[data-sortable-dragging]").waitFor();
               await page.keyboard.press("ArrowDown");
             } else {
+              await settled(page);
               const box = await grip.boundingBox();
               if (!box) throw new Error("the grip shows nothing to press");
               await page.mouse.move(box.x + 5, box.y + 5);

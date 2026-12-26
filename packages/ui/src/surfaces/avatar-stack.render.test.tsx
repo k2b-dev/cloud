@@ -43,7 +43,7 @@ describe("AvatarStack", () => {
     const html = renderToString(() =>
       createComponent(AvatarStack, { people, title: "Here now", label: "Here now", hint: "Click a person to jump to them." }),
     );
-    expect(html).toMatch(/popover="auto" role="dialog" aria-labelledby="[^"]+-title" class="k2b-avatar-stack__popover"/);
+    expect(html).toMatch(/popover="auto" tabindex="-1" role="dialog" aria-labelledby="[^"]+-title" class="k2b-avatar-stack__popover"/);
     const list = html.slice(html.indexOf("k2b-avatar-stack__popover"));
     expect(list).toMatch(/<h3 id="[^"]+">Here now<\/h3><span class="k2b-count-chip">6<\/span>/);
     expect(list.indexOf("Tom Krüger")).toBeLessThan(list.indexOf("Anna Becker"));

@@ -4,7 +4,7 @@ import { Portal, render } from "solid-js/web";
 import { Button, IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
-import { openLayers, popoverInFront, standAbove } from "../internal/open-layers";
+import { closedByBrowser, openLayers, popoverInFront, standAbove } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { inheritUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
@@ -323,7 +323,7 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
     const escape = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.key !== "Escape" || isComposingKey(event) || state() === "minimized") return;
       if (!(event.target instanceof Node && frame?.contains(event.target))) return;
-      if (host && popoverInFront(host, true)) return;
+      if (host && popoverInFront(host, closedByBrowser)) return;
       event.preventDefault();
       if (state() === "maximized" && !mobile()) changeState("normal");
       else close();

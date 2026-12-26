@@ -2405,9 +2405,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const closeOnEscape = (event: KeyboardEvent, phone = false) => {
     const open = openKey();
     if (event.key !== "Escape" || open === undefined || event.defaultPrevented || !(event.target instanceof Element)) return;
-    const inDetail = event.target.closest(".k2-row-detail") !== null;
+    const detail = event.target.closest(".k2-row-detail");
     const chevron = event.target.closest("tr, .k2-row")?.querySelector<HTMLElement>(".k2-row-expand[aria-expanded='true']");
-    if ((!inDetail && !chevron) || event.target.closest(".k2-row-detail")?.querySelector(":popover-open")) return;
+    if ((!detail && !chevron) || detail?.querySelector(":popover-open")) return;
     event.preventDefault();
     setOpenKey(undefined);
     focusStayingRow(open, phone);

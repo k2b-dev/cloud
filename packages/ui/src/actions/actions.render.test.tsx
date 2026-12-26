@@ -1271,7 +1271,7 @@ describe("workspace head navigation", () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html.match(/<a /g)).toHaveLength(5);
     expect(html).not.toContain('role="tab');
-    expect(html).not.toContain("tabindex=");
+    expect(html).not.toMatch(/<a [^>]*tabindex=/);
     expect(renderToString(() => createComponent(ViewTabs, { label: "Views", items, current: "unknown" }))).not.toMatch(
       /<a[^>]*aria-current=/,
     );
