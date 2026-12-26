@@ -450,7 +450,7 @@ const Cards = (props: { cards: FirstCards }) => {
       }}
     >
       <For each={props.cards.items}>
-        {(item) => <EntryLink entry={item.entry} look={item.form} lines={item.lines} place={item.place} days={1} />}
+        {(item) => <EntryLink entry={item.entry} look={item.form} lines={item.lines} place={item.place} days={1} first />}
       </For>
     </div>
   );

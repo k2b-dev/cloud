@@ -70,18 +70,17 @@ const rested = async (page: Page) => {
 /** What someone sees in the band: numbers, entries and "+n more", with their places. */
 const picture = () => {
   const band = document.querySelector(".k2-tcal-band")!.getBoundingClientRect();
-  return [...document.querySelectorAll<HTMLElement>(".k2-tcal-weekdays > span, .k2-tcal-number, .k2-tcal-entry, .k2-tcal-more")].flatMap(
-    (element) => {
-      const box = element.getBoundingClientRect();
-      if (element.closest(".k2-tcal-cards")?.clientHeight === 0) return [];
-      const inBand = !element.closest(".k2-tcal-band") || (box.bottom > band.top + 1 && box.top < band.bottom - 1);
-      if (box.width < 1 || box.height < 1 || !inBand) return [];
-      // What the style sheet leaves out has no height.
-      const parts = [...element.children].filter((part) => part.getBoundingClientRect().height >= 1) as HTMLElement[];
-      const words = element.dataset.entry ? parts.map((part) => part.innerText).join(" ") : element.innerText;
-      return [`${words.replace(/\s+/g, " ").trim()} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
-    },
-  );
+  const seen = ".k2-tcal-head :is(h2, button, .k2-tcal-slider), .k2-tcal-weekdays > span, .k2-tcal-number, .k2-tcal-entry, .k2-tcal-more";
+  return [...document.querySelectorAll<HTMLElement>(seen)].flatMap((element) => {
+    const box = element.getBoundingClientRect();
+    if (element.closest(".k2-tcal-cards")?.clientHeight === 0) return [];
+    const inBand = !element.closest(".k2-tcal-band") || (box.bottom > band.top + 1 && box.top < band.bottom - 1);
+    if (box.width < 1 || box.height < 1 || !inBand) return [];
+    // What the style sheet leaves out has no height.
+    const parts = [...element.children].filter((part) => part.getBoundingClientRect().height >= 1) as HTMLElement[];
+    const words = element.dataset.entry ? parts.map((part) => part.innerText).join(" ") : element.innerText;
+    return [`${words.replace(/\s+/g, " ").trim()} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
+  });
 };
 /** For every day in the picture: the entries it shows and those it counts. */
 const counted = () =>
@@ -139,28 +138,59 @@ test("the first picture of the server stands where the browser goes on, at every
   const scenes = [
     { step: "month", width: 1440, height: 900 },
     { step: "month", width: 760, height: 560 },
+    // On both sides of every width at which the head or the rows change, because nothing may move or go away.
+    { step: "month", width: 390, height: 844 },
+    { step: "month", width: 559, height: 820 },
+    { step: "month", width: 560, height: 820 },
+    { step: "month", width: 700, height: 820 },
+    { step: "month", width: 719, height: 820 },
+    { step: "month", width: 720, height: 820 },
+    { step: "month", width: 800, height: 820, touch: true },
     { step: "4weeks", width: 1126, height: 820 },
+    { step: "3weeks", width: 1126, height: 820 },
     { step: "3weeks", width: 1440, height: 900 },
     { step: "2weeks", width: 1126, height: 700 },
     { step: "2weeks", width: 1000, height: 640 },
   ] as const;
-  for (const { step, width, height } of scenes) {
+  // The words of a cut title are the same for the page, so what can be read is compared as an image.
+  const image = async (page: Page) => `data:image/png;base64,${(await page.locator(".k2-tcal-area").screenshot()).toString("base64")}`;
+  /** The pixels someone could tell apart. The edges of round dots are a little lighter or darker once the band can roll. */
+  const unlike = (page: Page, images: string[]) =>
+    page.evaluate(async (images) => {
+      const [one, other] = await Promise.all(
+        images.map(async (source) => {
+          const picture = new Image();
+          picture.src = source;
+          await picture.decode();
+          const context = new OffscreenCanvas(picture.width, picture.height).getContext("2d")!;
+          context.drawImage(picture, 0, 0);
+          return context.getImageData(0, 0, picture.width, picture.height).data;
+        }),
+      );
+      return one!.filter((light, at) => Math.abs(light - other![at]!) > 24).length;
+    }, images);
+  for (const { step, width, height, ...rest } of scenes) {
     let server: string[] = [];
+    let drawn = "";
     await pages.open(
       scene({ step, locale: width === 1440 ? "en" : "de" }),
-      { width, height },
+      { width, height, ...rest },
       async (page) => {
         expect({ step, width, seen: await page.evaluate(picture) }).toEqual({ step, width, seen: server });
         expect(server.length).toBeGreaterThan(30);
+        // Chromium smooths the letters in another way on a touch screen, once the band can roll.
+        if (!("touch" in rest))
+          expect({ step, width, unlike: await unlike(page, [drawn, await image(page)]) }).toEqual({ step, width, unlike: 0 });
       },
       {
         early: async (page) => {
           server = await page.evaluate(picture);
+          drawn = await image(page);
         },
       },
     );
   }
-}, 40_000);
+}, 60_000);
 
 test("what a day shows and what it counts are always all of it, for the server and at every height", async () => {
   for (const [seed, step, height] of [
