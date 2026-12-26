@@ -167,7 +167,9 @@ export const entriesOf = (source: Source): Map<string, PDFObject> => {
 
 /** Both files say the same, and it is right for both, so nothing is lost or new. */
 export const sameValue = (entry: string, a: PDFObject | undefined, b: PDFObject | undefined) => {
-  if (!ENTRIES.get(entry)?.general || (a instanceof PDFDict && a.has(name("PrintPageRange")))) return false;
+  if (!ENTRIES.get(entry)?.general) return false;
+  // These settings can name pages for the print dialog.
+  if (entry === "ViewerPreferences" && a instanceof PDFDict && a.has(name("PrintPageRange"))) return false;
   return String(a) === String(b) && !/ R\b/.test(String(a));
 };
 
