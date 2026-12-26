@@ -1,6 +1,7 @@
 import type { Page, Route } from "playwright";
 import type { CalendarItem } from "@/contracts";
 import type { Api, createScreenBrowser, View } from "../../../../../test/v2-screen-browser";
+import { parseCalendarFilter } from "../calendar/filter";
 import { spaceOpener } from "./space-screen.browser-open";
 import { type SpaceFixtureState, spaceScreenProps } from "./space-screen.fixture";
 import { SPACES_DATA_INVALIDATED_EVENT } from "./workspace-events";
@@ -52,7 +53,7 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
         kind: "calendar",
         view: props.calendarView,
         date: props.calendarDate,
-        filter: props.calendarFilter,
+        filter: parseCalendarFilter(address),
         range: { from, to },
         items: items.filter((item) => touches(item, from, to) && control.keeps(item, address)),
         tray: control.tray,
