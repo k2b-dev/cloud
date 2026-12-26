@@ -23,14 +23,22 @@ const withName = (key: string, apart: boolean): Uint8Array => {
   const dict = (entries: string) => (apart ? `${pdf.add(`<< ${entries} >>`)} 0 R` : `<< ${entries} >>`);
   /** `own`: keys that have a fixed meaning in this list, so nobody can choose them. */
   const list = (value: string, own: readonly string[] = [], entries = "") =>
-    dict(`${entries} /${own.includes(key) ? "Z".repeat(key.length) : key} ${value} /Beside ${value}`);
+    dict(`/${own.includes(key) ? "Z".repeat(key.length) : key} ${value} /Beside ${value} ${entries}`);
   const files = (text: string) => `/AF [${draft.file(`${text}.txt`, text)} 0 R]`;
   const stream = (entries: string, content = "") => `${pdf.stream(entries, content)} 0 R`;
   const add = (entries: string) => `${pdf.add(`<< ${entries} >>`)} 0 R`;
 
+  /** Data in which a program chooses all keys, also on the levels below. One of them leads to an attached file. */
+  const data = (text: string, own = "", fixed: readonly string[] = []) =>
+    list(
+      "(mark)",
+      ["Below", "Items", ...fixed],
+      `${own} /Below << /${key} << /S /Mark >> /Beside << /S /Mark >> >> /Items [<< /${key} ${draft.file(`data ${text}.txt`, text)} 0 R /Beside (mark) >>]`,
+    );
+
   const picture = (text: string) =>
     stream(
-      `/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /StructParent 1 ${files(text)}`,
+      `/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8 /StructParent 1 /PTEX.InfoDict ${list("(mark)")} ${files(text)}`,
       "x",
     );
   const drawing = (text: string) =>
@@ -60,11 +68,11 @@ const withName = (key: string, apart: boolean): Uint8Array => {
         `/Pattern ${list(stream(`/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << >> ${files(`pattern ${text}`)}`))}`,
         `/ExtGState ${list(add(`/Type /ExtGState /CA 0.5 /HT ${halftones}`))}`,
         `/Shading ${list(add(`/ShadingType 2 /ColorSpace /DeviceGray /Coords [0 0 9 9] /Function ${tint}`))}`,
-        `/Properties ${list(add(`/Note (${text}) ${files(`note ${text}`)}`))}`,
+        `/Properties ${list(data(text, `/Note (${text}) ${files(`note ${text}`)}`, ["Note", "AF"]))}`,
         `/ColorSpace ${list(color)}`,
       ].join(" "),
     );
-  const data = list("<< /LastModified (D:20261226) /Private (mark) >>");
+  const stored = (text: string) => list(`<< /LastModified (D:20261226) /Private ${data(text)} >>`);
 
   const [one, two, note, pin] = [pdf.reserve(), pdf.reserve(), pdf.reserve(), pdf.reserve()];
   const states = ["N", "R", "D"].map((kind) => `/${kind} ${list(drawing(`state ${kind}`))}`).join(" ");
@@ -77,7 +85,7 @@ const withName = (key: string, apart: boolean): Uint8Array => {
   const content = stream("", `/${key} Do /${key} sh BT /${key} 9 Tf (a) Tj ET`);
   pdf.set(
     one,
-    `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 99 99] /Contents ${content} /Resources ${resources("own")} /PieceInfo ${data} /Annots [${note} 0 R ${pin} 0 R] >>`,
+    `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 99 99] /Contents ${content} /Resources ${resources("own")} /PieceInfo ${stored("page")} /Annots [${note} 0 R ${pin} 0 R] >>`,
   );
   // This page takes its lists from the level above.
   pdf.set(two, `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 99 99] /Contents ${content} >>`);
@@ -85,20 +93,30 @@ const withName = (key: string, apart: boolean): Uint8Array => {
 
   const part = pdf.reserve();
   const parts = pdf.add(`<< /Type /DPartRoot /DPartRootNode ${part} 0 R >>`);
-  pdf.set(part, `<< /Type /DPart /Parent ${parts} 0 R /Start ${one} 0 R /End ${two} 0 R /DPM ${list("(mark)")} >>`);
-  const tags = add(
-    `/Type /StructTreeRoot /RoleMap ${list("/P")} /ClassMap ${list("<< /O /Layout /SpaceAfter 9 >>")} /Namespaces [<< /Type /Namespace /NS (mark) /RoleMapNS ${list("/P")} >>]`,
+  pdf.set(
+    part,
+    `<< /Type /DPart /Parent ${parts} 0 R /Start ${one} 0 R /End ${two} 0 R /DPM ${data("mailing", `/Deep ${add(`/${key} (mark) /Beside (mark)`)}`, ["Deep"])} >>`,
   );
+  const tags = pdf.reserve();
+  pdf.set(
+    tags,
+    `<< /Type /StructTreeRoot /RoleMap ${list("/P")} /ClassMap ${list("<< /O /Layout /SpaceAfter 9 >>")} /K << /Type /StructElem /S /Sect /P ${tags} 0 R /A ${data("tag", "/O /Mark", ["O"])} >> /Namespaces [<< /Type /Namespace /NS (mark) /RoleMapNS ${list("/P")} >>] >>`,
+  );
+  const article = pdf.reserve();
+  const bead = pdf.reserve();
+  pdf.set(article, `<< /Type /Thread /F ${bead} 0 R /I ${list("(mark)")} >>`);
+  pdf.set(bead, `<< /Type /Bead /T ${article} 0 R /N ${bead} 0 R /V ${bead} 0 R /P ${one} 0 R /R [0 0 9 9] >>`);
   const intent = `<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (mark) /SpectralData ${list(stream("", "colors"))} >>`;
   const catalog = [
     `/Dests ${list(`[${two} 0 R /Fit]`)}`,
     `/AcroForm << /Fields [] /DR ${resources("form")} >>`,
-    `/StructTreeRoot ${tags}`,
+    `/StructTreeRoot ${tags} 0 R`,
     `/DPartRoot ${parts} 0 R`,
-    `/PieceInfo ${data}`,
+    `/PieceInfo ${stored("document")}`,
     `/Extensions ${list("<< /BaseVersion /1.7 /ExtensionLevel 1 >>")}`,
-    `/Collection << /Type /Collection /Schema ${list("<< /Subtype /S /N (mark) >>", ["Type"], "/Type /CollectionSchema")} >>`,
+    `/Collection << /Type /Collection /Schema ${list("<< /Subtype /S /N (mark) >>", ["Type"], "/Type /CollectionSchema")} /Navigator << /InitialFields ${list("<< /Subtype /S /N (mark) >>", ["Type"], "/Type /CollectionSchema")} >> >>`,
     `/OutputIntents [${intent}]`,
+    `/Threads [${article} 0 R]`,
   ];
   const info = pdf.add(`<< /${key} (mark) /Beside (mark) >>`);
   return draft.build(catalog.join(" "), { trailer: `/Info ${info} 0 R` }, `/Resources ${resources("level")}`);
@@ -110,7 +128,7 @@ const plain = (() => {
 })();
 
 /** What every function says about the file and makes of it, in each place that it can have. */
-const results = async (file: Uint8Array) => {
+const results = async (file: Uint8Array, order = [2, 1]) => {
   const text = (result: PdfResult<PdfFile>) => {
     if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
     // The number of the file is made from its bytes.
@@ -126,7 +144,7 @@ const results = async (file: Uint8Array) => {
     first: text(await pdf.append([file, plain])),
     second: text(await pdf.append([plain, file])),
     twice: text(await pdf.append([file, file])),
-    moved: text(await pdf.reorderPages(file, [2, 1])),
+    moved: text(await pdf.reorderPages(file, order)),
     turned: text(await pdf.rotatePages(file, { degrees: 90 })),
   };
 };
@@ -156,12 +174,15 @@ describe("a name that somebody chose never means what the same key means elsewhe
       const own = (page: number, ...names: string[]) => names.map((name) => ({ name: `${name}.txt`, page }));
       const names = (list: readonly { name: string; page?: number }[]) => list.map(({ name, page }) => `${page} ${name}`).sort();
       const pages = [
-        ...own(1, "own", "pattern own", "note own", "glyph", "state N", "state R", "state D", "pin"),
-        ...own(2, "level", "pattern level", "note level", "glyph"),
+        ...own(1, "own", "pattern own", "note own", "data own", "data page", "glyph", "state N", "state R", "state D", "pin"),
+        ...own(2, "level", "pattern level", "note level", "data level", "glyph"),
       ];
       expect(names(info.attachments.filter(({ page }) => page !== undefined))).toEqual(names(pages));
       for (const { notices } of [first, second, moved, turned]) expect(notices.map(({ code }) => code)).not.toContain("links_removed");
-      for (const { notices } of [first, moved, turned]) expect(notices.map(({ code }) => code)).not.toContain("attachments_removed");
+      const lost = ({ notices }: typeof first) => notices.filter(({ code }) => code === "attachments_removed");
+      expect([first, turned].flatMap(lost)).toEqual([]);
+      // The data of a mailing goes when pages move, with the file in it.
+      expect(lost(moved)).toEqual([{ code: "attachments_removed", document: 0, files: ["data mailing.txt"] }]);
       expect(turned.notices).toEqual([]);
       for (const { written } of [first, second, moved, turned]) expect(written.match(/\/qqqq /g)!.length).toBeGreaterThan(20);
     });
@@ -176,6 +197,19 @@ describe("a name that somebody chose never means what the same key means elsewhe
         expect(compare(found)).toEqual(compare(expected));
       });
   }
+});
+
+test("a file that private data describes stays a file", async () => {
+  for (const kind of ["/Type /Filespec", ""])
+    for (const place of ["/PieceInfo << /Mark << /Private FILE >> >>", "/PieceInfo << /Mark << /Private << /Mine [FILE] >> >> >>"]) {
+      const draft = new Draft("private");
+      const stream = draft.pdf.stream("/Type /EmbeddedFile", "private");
+      draft.page({ entries: place.replace("FILE", `<< ${kind} /F (private.txt) /EF << /F ${stream} 0 R >> >>`) });
+      const file = draft.build();
+      const { info, second, turned } = await results(file, [1]);
+      expect(info).toMatchObject({ attachments: [{ name: "private.txt", page: 1 }] });
+      for (const { notices } of [second, turned]) expect(notices).toEqual([]);
+    }
 });
 
 test("a page that stands in a list of fonts is still damage, whatever names the list has", async () => {

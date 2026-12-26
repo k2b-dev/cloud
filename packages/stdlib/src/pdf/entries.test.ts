@@ -283,6 +283,17 @@ describe("a link or a button acts on its own file", () => {
     expect(await targets(back.bytes)).toEqual(["page.html", ...full]);
     for (const { bytes } of [result, back]) expect((await read(bytes, "URI")).value).toBeUndefined();
   });
+  test("a damaged link that has a name for its address keeps the start too", async () => {
+    const file = linking("name", ["/S /URI /URI /page.html"], { catalog: "/URI << /Base (https://example.com/docs/) >>" });
+    for (const files of [
+      [file, plain],
+      [plain, file],
+    ]) {
+      const result = await append(...files);
+      expect(result.notices).toEqual([]);
+      expect(await targets(result.bytes)).toEqual(["https://example.com/page.html"]);
+    }
+  });
   test("letters outside ASCII, and a start that is no address", async () => {
     const utf8 = Buffer.from("größe.html").toString("latin1");
     expect(await targets((await append(links([utf8], "https://example.com/"), plain)).bytes)).toEqual([

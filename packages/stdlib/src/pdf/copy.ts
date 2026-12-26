@@ -343,7 +343,7 @@ export class Copier {
     if (!this.shared || (kind !== URI && !toFile)) return source;
     const start = this.source.dict(this.source.catalog.get(URI))?.get(name("Base"));
     if (!start) return source;
-    const link = toFile ? this.fileOf(source.get(F)) : this.source.address(source.get(URI));
+    const link = toFile ? this.fileOf(source.get(F)) : this.addressOf(source.get(URI));
     // Viewers open an address such as "www.example.com" without the start.
     if (!link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
     const base = this.source.address(start) ?? "";
@@ -352,6 +352,11 @@ export class Copier {
       return altered(this.source, source, [[URI, PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, base).href))]]);
     this.lostEntries.add("URI");
     return source;
+  }
+  /** The address of a link. Damaged files can have a name there. pdf.js then takes it with its slash. */
+  private addressOf(value: PDFObject | undefined): string | undefined {
+    const found = this.source.get(value);
+    return found instanceof PDFName ? `/${this.source.nameOf(found)}` : this.source.address(found);
   }
   /** The name of a file outside the document. */
   private fileOf(value: PDFObject | undefined): string | undefined {
