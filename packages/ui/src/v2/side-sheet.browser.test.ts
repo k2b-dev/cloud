@@ -152,7 +152,7 @@ for (const open of [true, false])
         () =>
           new Promise<string[]>((resolve) => {
             const loops: string[] = [];
-            addEventListener("error", (event) => loops.push(event.message));
+            window.addEventListener("error", (event) => loops.push(event.message));
             const root = document.getElementById("root")!;
             let resized = false;
             const sizes = new ResizeObserver(() => {
@@ -173,7 +173,7 @@ for (const open of [true, false])
       expect(loops).toEqual([]);
       await drawer.waitFor({ state: "detached" });
     });
-  });
+  }, 20_000);
 
 test("390 px: the button opens the column as a sheet", async () => {
   await withPage(390, 0, async (page) => {

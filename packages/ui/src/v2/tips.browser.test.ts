@@ -315,7 +315,7 @@ for (const [what, watched] of [
         ([what, watched]) =>
           new Promise<{ button: boolean; tip: boolean; loops: string[] }>((resolve) => {
             const loops: string[] = [];
-            addEventListener("error", (event) => loops.push(event.message));
+            window.addEventListener("error", (event) => loops.push(event.message));
             const isThere = (selector: string) => !!document.querySelector(selector)?.getClientRects().length;
             const element = document.querySelector<HTMLElement>(watched)!;
             let resized = false;
