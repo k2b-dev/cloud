@@ -991,6 +991,11 @@
 .luma-paints {
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
+/* The sign for "None" stands in the same column as the dots. */
+.luma-paints .k2-tile-button-visual {
+  justify-content: center;
+  width: 20px;
+}
 .k2-ui .luma-choices .k2-tile-button {
   min-height: 44px;
   align-items: center;

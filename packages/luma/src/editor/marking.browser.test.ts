@@ -727,10 +727,11 @@ describe(`marks in the photo editor (${browserName})`, () => {
     [[0.2, 0.3], "Hallo", "Extra bold"],
   ];
   const some = everywhere.slice(0, 2);
-  const inEveryFont = ["Serif", "Monospace", "Handwriting", "Felt-tip pen", "Headline"].flatMap((font): Written[] => [
+  const otherFonts = ["Serif", "Monospace", "Handwriting", "Felt-tip pen", "Headline"];
+  const written = (font: string): Written[] => [
     [[0.2, 0.3], "Größe äöü ß €", "Extra bold", font],
     [[0.94, 0.98], "Größe äöü ß €", "Bold", font],
-  ]);
+  ];
   test.each([
     ["1440 px", "as it is", everywhere],
     ["390 px", "as it is", everywhere],
@@ -738,8 +739,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     ["1440 px", "straightened", some],
     ["390 px", "cut to 1:1", some],
     ["1440 px", "enlarged", some],
-    ["1440 px", "in every font", inEveryFont],
-    ["390 px", "in every font", inEveryFont],
+    ...otherFonts.flatMap((font) => ["1440 px", "390 px"].map((width) => [width, `in the font ${font}`, written(font)])),
   ] as [string, string, Written[]][])("text stays exactly where a person wrote it: %s, %s", async (width, state, written) => {
     const { page, errors } = await open(width === "390 px" ? phone : {});
     await page.keyboard.press("1");
