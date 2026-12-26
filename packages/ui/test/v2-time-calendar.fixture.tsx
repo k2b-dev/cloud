@@ -123,7 +123,6 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     places: [],
     ranges: [],
     needs: [],
-    clock,
     opened: [],
     days: [],
     checks: [],
