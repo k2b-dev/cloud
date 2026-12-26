@@ -379,11 +379,13 @@ describe("Notebook on the shared text editor", () => {
           return backgroundColor === highlight ? "Highlight" : backgroundColor;
         }, selector);
       await cell(page, 1, 0).click();
+      await settled(page);
       expect(await color(".k2b-ste-cell:focus")).toBe("Highlight");
       expect(await color(".cm-line")).toBe("rgba(0, 0, 0, 0)");
       await page.keyboard.press("Shift+F10");
       await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
       await page.locator(".k2b-ste-table-source .cm-focused").waitFor();
+      await settled(page);
       expect(await color(".k2b-ste-table-source .cm-line")).toBe("Highlight");
       // Such a rule makes the browser style the whole note again whenever the focus leaves the text.
       const wide = await page.evaluate(() =>

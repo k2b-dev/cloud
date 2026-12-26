@@ -132,7 +132,7 @@ test("a click shows the caret in the cell first, and the toolbar gets the menu o
   const { page, errors } = await open();
   try {
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
-    const menu = '.notebooks-editor-toolbar [aria-label="Edit table"]';
+    const menu = '.notebooks-editor-toolbar button[aria-label="Edit table"]';
     const first = await page.evaluateHandle((menu) => {
       let withMenu: boolean | undefined;
       const shown = window.editorTimes.until("pointerdown", () => {
