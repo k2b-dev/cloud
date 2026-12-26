@@ -190,6 +190,29 @@ describe("createHeartbeat", () => {
     await waitUntil(() => removals === 1);
   });
 
+  test("a startup policy repeats the first registration, and stop removes it", async () => {
+    let attempts = 0;
+    let removals = 0;
+    const heartbeat = createHeartbeat("test", entry, {
+      registry: withoutTouch({
+        upsert: async () => {
+          attempts += 1;
+          if (attempts === 1) throw new Error("registry unavailable");
+          return upsertResult();
+        },
+        delete: async () => {
+          removals += 1;
+          return true;
+        },
+      }),
+      startup: (register) => register().catch(register),
+    });
+    await heartbeat.start();
+    expect(attempts).toBe(2);
+    await heartbeat.stop();
+    expect(removals).toBe(1);
+  });
+
   test("reports lease risk once while retries continue", async () => {
     let attempts = 0;
     let unavailable = true;

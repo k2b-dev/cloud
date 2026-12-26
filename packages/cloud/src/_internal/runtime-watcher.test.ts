@@ -58,11 +58,14 @@ test("Core's release follows registry refreshes and is cleared on stop", async (
   expect(registeredCoreRelease()).toBeUndefined();
 });
 
-test("initial registry failure rejects initialization and stops its supervised task", async () => {
+test("initial registry failure rejects initialization, and the next call starts over", async () => {
   const failure = new Error("NATS unavailable during initial snapshot");
   const watch = spyOn(registry, "watchRuntimeRegistry").mockRejectedValue(failure);
   try {
     await expect(ensureRuntimeWatcher()).rejects.toBe(failure);
+    await expect(ensureRuntimeWatcher()).rejects.toBe(failure);
+    // One attempt each: the caller decides about the next one, not the supervisor.
+    expect(watch).toHaveBeenCalledTimes(2);
   } finally {
     await stopRuntimeWatcher();
     watch.mockRestore();
