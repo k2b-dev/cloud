@@ -3,7 +3,7 @@
 import { syntaxTree } from "@codemirror/language";
 import type { EditorSelection, EditorState, Extension, Range } from "@codemirror/state";
 import { StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, type WidgetType } from "@codemirror/view";
 import {
   changedMarkdownBlocks,
   intersectsMarkdownSpans,
@@ -18,12 +18,13 @@ import {
   refreshesMarkdownDecorations,
   revealedSelection,
 } from "./_lib/cursor-zone-field";
+import { HtmlWidget } from "./_lib/html-widget";
 
 /** The hidden prefix and the first visible letter share one caret position.
  * An empty span alone reports the line's body font, even in a large heading. */
-class HeadingPrefix extends WidgetType {
-  override toDOM(view: EditorView) {
-    return view.dom.ownerDocument.createElement("span");
+class HeadingPrefix extends HtmlWidget {
+  override html() {
+    return "<span></span>";
   }
   override coordsAt(dom: HTMLElement) {
     const line = dom.closest(".cm-line");
@@ -43,18 +44,17 @@ class HeadingPrefix extends WidgetType {
 }
 const headingPrefix = Decoration.replace({ widget: new HeadingPrefix() });
 
-class HorizontalRuleWidget extends WidgetType {
-  override toDOM(view: EditorView) {
-    const hr = document.createElement("div");
-    hr.className = "cm-hr-widget";
-    hr.setAttribute("contenteditable", "false");
+class HorizontalRuleWidget extends HtmlWidget {
+  override html() {
+    return '<div class="cm-hr-widget" contenteditable="false"></div>';
+  }
+  protected override connect(hr: HTMLElement, view: EditorView) {
     hr.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
       view.dispatch({ selection: { anchor: view.posAtDOM(hr) }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
       view.focus();
     };
-    return hr;
   }
   override eq(other: WidgetType) {
     return other instanceof HorizontalRuleWidget;

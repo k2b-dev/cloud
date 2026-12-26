@@ -61,6 +61,8 @@ export type TableHost = {
     complete?: string;
   };
   actionLabel?: (action: "rowMenu" | "columnMenu" | "addRow" | "addColumn" | "emptyCell") => string;
+  /** The editor is read-only only until its document has opened: a grid keeps the look of an editable one until then. */
+  settling?: () => boolean;
   /** Respect a host's personal Tab-for-focus preference inside cells too. */
   tabMovesFocus?: () => boolean;
   /** Capture durable anchors synchronously, then send the action to the owning server. */
@@ -716,14 +718,16 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
 };
 
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
-  wrap.dataset.readonly = on ? "0" : "1";
+  // While the document opens, the grid keeps the look and the room of one that can be edited.
+  const looksEditable = on || view.state.facet(tableHost)?.settling?.() === true;
+  wrap.dataset.readonly = looksEditable ? "0" : "1";
   const source = sources.get(wrap);
   if (source && source.editor.state.readOnly !== (!on || source.pending))
     source.editor.dispatch({ effects: source.readOnly.reconfigure(EditorState.readOnly.of(!on || source.pending)) });
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
     const structure = view.state.facet(tableHost)?.structure;
     button.disabled = !on || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
-    button.hidden = !on;
+    button.hidden = !looksEditable;
   });
   wrap.querySelector("table")?.setAttribute("aria-readonly", String(!on));
   wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
@@ -766,98 +770,96 @@ const focusCell = (el: HTMLElement, offset: number) => {
   placeCaret(el, offset);
 };
 
-const buildGrid = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
-  const table = document.createElement("table");
+type GridText = Pick<TableHost, "cellLabel" | "actionLabel">;
+
+/**
+ * A grid's table and its add buttons. `page` draws the cells of a page without a browser: they have their content and
+ * the same box, and none of what only editing needs.
+ */
+const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: number, column: number) => string): string => {
   const grid = cells(t);
-  wrap.dataset.header = String(hasHeader(t));
-  grid.forEach((row, r) => {
-    if (r < firstRow(t)) return;
-    const tr = document.createElement("tr");
-    tr.dataset.r = String(r);
-    row.forEach((raw, c) => {
-      const td = document.createElement(r === 0 ? "th" : "td");
-      td.style.textAlign = t.align[c] ?? "left";
+  const label = (action: Parameters<NonNullable<TableHost["actionLabel"]>>[0], fallback: string) =>
+    escapeHtml(text?.actionLabel?.(action) ?? fallback);
+  // Grips sit in the gutters outside the grid and stay out of the Tab order; Shift+F10 is the key path.
+  // Full icon names: icon subsets keep only the names that appear in the bundle.
+  const grip = (kind: "rowMenu" | "columnMenu", c: number) =>
+    page
+      ? ""
+      : `<button type="button" tabindex="-1" class="k2b-ste-grip k2b-ste-${kind}" data-c="${c}" aria-label="${label(kind, kind === "rowMenu" ? "Row menu" : "Column menu")}" aria-haspopup="menu"><i class="ti ${kind === "rowMenu" ? "ti-grip-vertical" : "ti-grip-horizontal"}" aria-hidden="true"></i></button>`;
+  const rows = grid.map((row, r) => {
+    if (r < firstRow(t)) return "";
+    const tag = r === 0 ? "th" : "td";
+    const drawn = row.map((raw, c) => {
       // A cell beyond the header's columns: email renderers drop it, so it is marked for review.
-      if (c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c) td.dataset.extra = "1";
-      const cell = document.createElement("div");
-      cell.className = "k2b-ste-cell";
-      cell.dataset.r = String(r);
-      cell.dataset.c = String(c);
-      cell.dataset.raw = raw;
-      cell.contentEditable = "plaintext-only";
-      if (cell.contentEditable !== "plaintext-only") cell.contentEditable = "true";
-      cell.spellcheck = true;
-      cell.tabIndex = -1;
-      cell.setAttribute("role", "textbox");
+      const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c ? ' data-extra="1"' : "";
+      const placeholder = r === 1 && c === 0 && !raw ? ` data-placeholder="${label("emptyCell", "Type or paste cells")}"` : "";
+      const name = text?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`;
+      // Exactly one grid entry point; internal movement uses the cell keys.
+      const entry = r === firstRow(t) && c === 0 ? 0 : -1;
       // The cell menu has no button; screen readers announce its key.
-      cell.setAttribute("aria-keyshortcuts", "Shift+F10");
-      cell.setAttribute(
-        "aria-label",
-        view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`,
-      );
-      if (r === 1 && c === 0 && !raw)
-        cell.dataset.placeholder = view.state.facet(tableHost)?.actionLabel?.("emptyCell") ?? "Type or paste cells";
-      renderCell(view, cell, raw, t, r, c);
-      wire(view, cell, wrap);
-      td.setAttribute("role", r === 0 ? "columnheader" : "gridcell");
-      td.append(cell);
-      // Grips sit in the gutters outside the grid and stay out of the Tab order; Shift+F10 is the key path.
-      const grip = (kind: "rowMenu" | "columnMenu") => {
-        const button = document.createElement("button");
-        button.type = "button";
-        button.tabIndex = -1;
-        button.className = `k2b-ste-grip k2b-ste-${kind}`;
-        button.dataset.c = String(c);
-        button.setAttribute(
-          "aria-label",
-          view.state.facet(tableHost)?.actionLabel?.(kind) ?? (kind === "rowMenu" ? "Row menu" : "Column menu"),
-        );
-        button.setAttribute("aria-haspopup", "menu");
-        // Full icon names: icon subsets keep only the names that appear in the bundle.
-        button.innerHTML = `<i class="ti ${kind === "rowMenu" ? "ti-grip-vertical" : "ti-grip-horizontal"}" aria-hidden="true"></i>`;
-        button.onmousedown = (event) => event.preventDefault();
-        button.onclick = () => {
-          cell.focus({ preventScroll: true });
-          wrap.dispatchEvent(
-            new CustomEvent("k2b-ste-cell-menu", {
-              bubbles: true,
-              detail: { cell, anchor: button, scope: kind === "rowMenu" ? "row" : "column" },
-            }),
-          );
-        };
-        td.append(button);
-      };
-      if (c === 0) grip("rowMenu");
-      if (r === firstRow(t)) grip("columnMenu");
-      tr.append(td);
+      const editing = page
+        ? ""
+        : ` data-r="${r}" data-c="${c}" data-raw="${escapeHtml(raw)}" spellcheck="true" tabindex="${entry}" role="textbox" aria-keyshortcuts="Shift+F10" aria-label="${escapeHtml(name)}"`;
+      const role = page ? "" : ` role="${r === 0 ? "columnheader" : "gridcell"}"`;
+      return `<${tag} style="text-align: ${t.align[c] ?? "left"}"${extra}${role}><div class="k2b-ste-cell"${editing}${placeholder}>${page?.(raw, r, c) ?? ""}</div>${c === 0 ? grip("rowMenu", c) : ""}${r === firstRow(t) ? grip("columnMenu", c) : ""}</${tag}>`;
     });
-    tr.setAttribute("role", "row");
-    table.append(tr);
+    return page ? `<tr>${drawn.join("")}</tr>` : `<tr data-r="${r}" role="row">${drawn.join("")}</tr>`;
   });
-  table.setAttribute("role", "grid");
-  // Exactly one grid entry point; internal movement uses the cell keys.
-  const first = table.querySelector<HTMLElement>(".k2b-ste-cell");
-  if (first) first.tabIndex = 0;
-  const footer = document.createElement("div");
-  footer.className = "k2b-ste-table-add";
+  const plus = '<i class="ti ti-plus" aria-hidden="true"></i>';
+  const row = label("addRow", "Row");
+  // The parser of a page puts rows into a table body of its own.
+  return `<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table><div class="k2b-ste-table-add"${page ? " inert" : ""}><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn" aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
+};
+
+/**
+ * The grid as a page without a browser shows it, for `tablesIn` of the same text. `editable` keeps the room of the add
+ * buttons in a text the person may write in; they work once the editor has taken over.
+ */
+export const tableGridHtml = (
+  t: T.Table,
+  options: { editable: boolean; locale: string; cellHtml: (raw: string, table: T.Table, row: number, column: number) => string },
+): string => {
+  const text = textEditorMessages.resolve([options.locale]).t;
+  const html = gridHtml(
+    t,
+    { cellLabel: (row, column, name) => text.cellLabel({ row, column, name }), actionLabel: (action) => text[action] },
+    (raw, row, column) => options.cellHtml(raw, t, row, column),
+  );
+  return `<div class="k2b-ste-table" data-header="${hasHeader(t)}" data-readonly="${options.editable ? 0 : 1}">${html}</div>`;
+};
+
+const buildGrid = (view: EditorView, t: T.Table, wrap: HTMLElement) => {
+  const template = document.createElement("template");
+  template.innerHTML = gridHtml(t, view.state.facet(tableHost));
+  const fragment = document.importNode(template.content, true);
+  wrap.dataset.header = String(hasHeader(t));
+  fragment.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
+    cell.contentEditable = "plaintext-only";
+    if (cell.contentEditable !== "plaintext-only") cell.contentEditable = "true";
+    renderCell(view, cell, cell.dataset.raw ?? "", t, Number(cell.dataset.r), Number(cell.dataset.c));
+    wire(view, cell, wrap);
+    cell.parentElement!.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip").forEach((button) => {
+      button.onmousedown = (event) => event.preventDefault();
+      button.onclick = () => {
+        cell.focus({ preventScroll: true });
+        wrap.dispatchEvent(
+          new CustomEvent("k2b-ste-cell-menu", {
+            bubbles: true,
+            detail: { cell, anchor: button, scope: button.classList.contains("k2b-ste-rowMenu") ? "row" : "column" },
+          }),
+        );
+      };
+    });
+  });
   for (const action of ["addRow", "addColumn"] as const) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = `k2b-ste-${action}`;
-    const label = view.state.facet(tableHost)?.actionLabel?.(action) ?? (action === "addRow" ? "Row" : "Column");
-    button.innerHTML = '<i class="ti ti-plus" aria-hidden="true"></i>';
-    if (action === "addRow") button.append(label);
-    button.setAttribute("aria-label", action === "addRow" ? `+ ${label}` : label);
+    const button = fragment.querySelector<HTMLButtonElement>(`.k2b-ste-table-add .k2b-ste-${action}`)!;
     button.onmousedown = (event) => event.preventDefault();
     button.onclick = () => {
       const current = currentTable(view, wrap);
       if (current)
         runTableAction(view, current.from, T.rowCount(current) - 1, current.columns - 1, action === "addRow" ? "rowBelow" : "colRight");
     };
-    footer.append(button);
   }
-  const fragment = document.createDocumentFragment();
-  fragment.append(table, footer);
   return fragment;
 };
 

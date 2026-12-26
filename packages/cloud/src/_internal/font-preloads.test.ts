@@ -7,12 +7,14 @@ import { FONT_PRELOAD_LINKS, fontPreloadLinks } from "./font-preloads";
 const presetPath = fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css"));
 const preset = readFileSync(presetPath, "utf8");
 
+const hrefsOf = (body: string) =>
+  [...fontPreloadLinks(body).matchAll(/<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin>/g)].map(
+    (match) => match[1]!,
+  );
 const BOLD = "<p>Ask in <strong>the workshop</strong> first</p>";
 
 test("preloads the Latin Onest faces the preset declares for regular, medium, semibold and bold text", () => {
-  const hrefs = [...fontPreloadLinks(BOLD).matchAll(/<link rel="preload" href="([^"]+)" as="font" type="font\/woff2" crossorigin>/g)].map(
-    (match) => match[1]!,
-  );
+  const hrefs = hrefsOf(BOLD);
   expect(hrefs).toHaveLength(4);
   const faces = hrefs.map((href) => {
     const file = href.replace("/public/fonts/", "");
@@ -36,4 +38,11 @@ test("asks for the bold face only where the server's text is bold", () => {
     expect(fontPreloadLinks(body), body).toContain("onest-latin-700-normal-");
   for (const body of ["", "<p>Plain</p>", "<body><button>Save</button><thead></thead><br></body>", "&lt;strong&gt;"])
     expect(fontPreloadLinks(body), body).toBe(FONT_PRELOAD_LINKS);
+});
+
+test("asks for the mono face only where the server's text holds code", () => {
+  for (const body of ["<p>Run <code>cld</code></p>", '<code class="cm-md-code">x</code>', "<pre>\n</pre>"])
+    expect(hrefsOf(body), body).toEqual([...hrefsOf(""), expect.stringMatching(/\/geist-mono-latin-400-normal-[0-9a-f]+\.woff2$/)]);
+  // The frame of every page holds the keys of the search.
+  for (const body of ["&lt;code&gt; <codec></codec>", "<kbd>K</kbd>"]) expect(fontPreloadLinks(body), body).toBe(FONT_PRELOAD_LINKS);
 });
