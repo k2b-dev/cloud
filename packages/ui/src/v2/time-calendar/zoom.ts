@@ -125,9 +125,12 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
     g.done = true;
     g.opening = true;
     g.cancelEnd();
+    // The next frame can begin before the browser has painted the new view, the one after it cannot.
     g.cancelEnd = clock.frame(() => {
-      g.opening = false;
-      waitForEnd(g);
+      g.cancelEnd = clock.frame(() => {
+        g.opening = false;
+        waitForEnd(g);
+      });
     });
   };
 
