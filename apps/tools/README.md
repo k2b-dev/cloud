@@ -103,7 +103,8 @@ pages forbid requests to other servers in their content security policy
 A browser that cannot read a HEIC photo itself gets a decoder, `libheif-js`, on the
 pages of the photo editor and the picture converter. It loads only when somebody opens such a file and runs
 in a worker from a `blob:` address. Only the page of a tool with `wasmWorker` in its
-`tool.tsx` allows that and WebAssembly. A decoder that the site delivers is named in
+`tool.tsx` allows that and WebAssembly. The photo editor needs it for HEIC and for its own
+worker, which reads a large photo again for a sharp crop or zoom. A decoder that the site delivers is named in
 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md), which the site publishes as
 `licenses.txt`. `src/image-intake/` reads picture files for any tool.
 

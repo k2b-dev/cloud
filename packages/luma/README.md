@@ -43,6 +43,10 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   as a phone held sideways, they stand beside it from 560 pixels on. The place
   needs the styles of `@k2b/ui/v2.css` and its class `k2-ui`. A Cloud application
   has both.
+- **Allow its worker.** A page with a Content Security Policy of its own has to allow
+  `worker-src blob:`. A worker reads the photo again for a sharp crop or zoom. Where the
+  policy forbids it, the browser reports a violation and the page reads the photo itself,
+  so it stands still for a moment, noticeably in Safari.
 - **`onSave` stores the file.** The editor waits for the promise and says so. If
   the promise rejects, the person reads the message of the error, keeps the edits,
   and can try again. Write that message for people and in their language.

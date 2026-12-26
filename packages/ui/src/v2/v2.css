@@ -723,7 +723,7 @@
 /* On a touch screen every button of the head takes a finger on 44 px: an invisible area around it, the look stays. */
 @media (any-pointer: coarse) {
   /* no weight of its own, so a button that is placed by another rule, such as a floating one, stays where it is */
-  :where(.k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn:not(.k2-pop *)) {
+  .k2-ui :where(.k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn:not(.k2-pop *)) {
     position: relative;
   }
   .k2-ui .k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn:not(.k2-pop *)::after,

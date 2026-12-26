@@ -217,6 +217,18 @@ test("the editor and the HEIC decoder load only when a photo is opened", async (
   });
 }, 90_000);
 
+test("a close look at a large photo reads it again in a worker, as the policy of the page allows", async () => {
+  await visit({}, async ({ page }) => {
+    // More pixels than the preview holds, so that showing every pixel needs the photo once more.
+    await open(page, { name: "wide.png", mimeType: "image/png", buffer: await drawnPng(page, 4000, 3000) });
+    const started = page.waitForEvent("worker");
+    await editor(page).focus();
+    await page.keyboard.press("Shift+0");
+    expect((await started).url()).toStartWith("blob:");
+    await page.locator(".luma-detail").waitFor();
+  });
+}, 90_000);
+
 test("a saved file shows what the preview shows, for a turned JPEG, a transparent PNG, a HEIC photo and SVG", async () => {
   await visit({}, async ({ page }) => {
     const cases = [
