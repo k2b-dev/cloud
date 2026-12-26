@@ -153,6 +153,9 @@ export type Calendar = CalendarWindows & {
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
+  /** The entry that someone holds right now: it stands back while it moves, and gives way to its preview while its length changes. */
+  setCarried: (entry: { id: string; as: "move" | "size" } | undefined) => void;
+  readonly carried: (id: string) => "move" | "size" | undefined;
   /** Whether this is the entry that the page has open (`open`). */
   readonly isOpen: (id: string) => boolean;
 
@@ -295,6 +298,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   const [handle, setHandle] = createSignal<ViewHandle>();
   const [entrance, setEntrance] = createSignal<{ inwards: -1 | 0 | 1; at?: Point }>({ inwards: 0 });
   const [listEnd, setListEnd] = createSignal<Day>();
+  const [carried, setCarried] = createSignal<{ id: string; as: "move" | "size" }>();
+  const isCarried = createSelector(() => carried()?.id);
   const [keeps, setKeeps] = createSignal(0);
   /** The first day the calendar glides to by itself. What passes by on the way there is not where it stands. */
   let target: Day | undefined;
@@ -544,6 +549,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     cover: () => () => {},
     changed,
     setChanged,
+    setCarried,
+    carried: (id) => (isCarried(id) ? carried()?.as : undefined),
     isOpen: createSelector(() => props.open),
     ...createWindows(),
     draws,

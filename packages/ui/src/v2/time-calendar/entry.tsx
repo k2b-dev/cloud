@@ -11,6 +11,12 @@ export const hasRing = ({ event, task }: Entry): boolean => (task || event.done 
 export const canCheck = (calendar: Calendar, entry: Entry): boolean =>
   hasRing(entry) && calendar.props.onCheck !== undefined && entry.event.can?.check !== false;
 
+/** Whether this reader may move an entry or change its length. A task has none. */
+export const canMove = ({ props }: Calendar, { event }: Entry): boolean =>
+  props.onMove !== undefined && !event.busy && event.can?.move !== false;
+export const canResize = ({ props }: Calendar, { event, task }: Entry): boolean =>
+  props.onResize !== undefined && !task && !event.busy && event.can?.resize !== false;
+
 /** A task whose time has come. One for a whole day has until that day is over. */
 export const isOverdue = (calendar: Calendar, entry: Entry): boolean =>
   entry.task && !entry.event.done && (entry.allDay ? entry.to <= calendar.today() * DAY_MINUTES : entry.from <= calendar.now());
@@ -73,6 +79,9 @@ export const EntryLink = (props: EntryLinkProps) => {
   const title = () => props.entry.title || calendar.words().messages.untitled;
   const day = () => `${calendar.words().shortDate(props.entry.last)}`;
   const tab = () => (props.tab ? 0 : -1);
+  const movable = createMemo(() => canMove(calendar, props.entry));
+  // The list of a day has rows of one length, so nothing is pulled there.
+  const grips = createMemo(() => props.style !== undefined && (props.look === "bar" || block()) && canResize(calendar, props.entry));
   return (
     <>
       <a
@@ -89,6 +98,8 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-done={event().done ? "" : undefined}
         data-overdue={overdue() ? "" : undefined}
         data-open={calendar.isOpen(props.entry.id) ? "" : undefined}
+        data-carried={calendar.carried(props.entry.id)}
+        data-movable={movable() ? "" : undefined}
         href={href()}
         role={href() === undefined ? "button" : undefined}
         aria-label={entryName(calendar, props.entry)}
@@ -134,6 +145,12 @@ export const EntryLink = (props: EntryLinkProps) => {
         </Show>
         <Show when={props.look === "bar" && props.after}>
           <span class="k2-tcal-until">{calendar.words().messages.until({ day: day() })}</span>
+        </Show>
+        <Show when={grips() && !props.before}>
+          <i class="k2-tcal-grip" data-grip="start" />
+        </Show>
+        <Show when={grips() && !props.after}>
+          <i class="k2-tcal-grip" data-grip="end" />
         </Show>
       </a>
       <Show when={canCheck(calendar, props.entry)}>

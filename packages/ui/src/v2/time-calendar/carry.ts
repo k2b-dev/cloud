@@ -1,0 +1,372 @@
+import type { Calendar } from "./calendar";
+import { clamp, DAY_MINUTES, dayOfKey } from "./days";
+import { editMessages } from "./edit-messages";
+import { type Entry, STEP_MINUTES, spanDays } from "./entries";
+import { canMove, canResize } from "./entry";
+import { GLIDE, isStill } from "./glide";
+import { blockOf, element, type Marks } from "./marks";
+import type { Carried, Pressed } from "./press";
+import type { Saving } from "./saving";
+import { type Aim, type Hold, offsetIn, sameTimes, type Times, targetOf } from "./target";
+import { eventTone, toneStyle } from "./tones";
+import type { TimeCalendarIncoming } from "./types";
+import type { Point } from "./zoom";
+
+/** Px between what the pointer holds and the edges around it. */
+const EDGE = 4;
+/** How far above a finger its picture stands, and below the edge of it for a mouse. */
+const ABOVE_FINGER = 62;
+const BELOW_MOUSE = 16;
+
+/** The views where something can be picked up and put down. */
+const CARRIES = new Set(["weeks", "hours", "phone"]);
+
+type Box = { left: number; top: number; right: number; bottom: number };
+
+/** Something small that hangs at the pointer, above everything on the page. */
+const float = (root: HTMLElement, made: HTMLElement): HTMLElement => {
+  made.classList.add("k2-tcal-float");
+  made.setAttribute("popover", "manual");
+  made.setAttribute("aria-hidden", "true");
+  root.append(made);
+  made.showPopover();
+  return made;
+};
+
+export type CarryOptions = {
+  root: HTMLElement;
+  area: HTMLElement;
+  calendar: Calendar;
+  marks: Marks;
+  saving: Saving;
+  entryOf: (id: string) => Entry | undefined;
+  find: (id: string) => HTMLElement | undefined;
+  /** Something new was drawn from one time to another, and the pointer let go. */
+  drawn: (times: Times) => void;
+  /** Ends what the pointer holds, because it is no longer there. */
+  stop: () => void;
+};
+
+/**
+ * Moving, pulling and drawing with the pointer, the same in every view: the view says what lies below a point and rolls at
+ * its edges, `target.ts` works out where it lands, and `press.ts` decides when a press becomes one of these. All of it
+ * goes straight to the elements, because it changes in every frame.
+ */
+export const createCarry = (options: CarryOptions) => {
+  const { root, area, calendar, marks, saving } = options;
+  const words = () => calendar.words();
+  const inHours = () => calendar.view() === "hours";
+
+  /** The day under a point, and its minute as well while something counts in minutes. */
+  const aimAt = (at: Point, exact = false): Aim | undefined => {
+    const spot = calendar.handle()?.spotAt(at, exact);
+    return spot && { day: spot.day, ...minuteAt(at, spot.day) };
+  };
+  /** Also above and below the hours in the picture, where they go on. */
+  const minuteAt = (at: Point, day: number): { minute: number } | undefined => {
+    const rect = inHours() ? calendar.handle()?.rectOf({ day, from: 0, to: DAY_MINUTES }) : undefined;
+    return rect?.height ? { minute: clamp(((at.y - rect.top) / rect.height) * DAY_MINUTES, 0, DAY_MINUTES) } : undefined;
+  };
+
+  /** What hangs at the pointer says where it would land. */
+  const said = (times: Times, by: "days" | "minutes", task: boolean): string => {
+    const { from, to, allDay } = times;
+    if (by === "minutes") return task ? words().time(from) : words().times(from, to);
+    const { first, last } = spanDays({ ...times, task }, calendar.zone());
+    return allDay ? words().span(first, last, { year: false }) : `${words().date(first, { year: false })}, ${words().time(from)}`;
+  };
+
+  /** Holds something from now on until it is dropped or cancelled. */
+  const carry = (
+    held: {
+      hold: Hold;
+      entry?: Entry;
+      /** Something from outside, which has no entry. */
+      item?: TimeCalendarIncoming;
+      /** The element it was taken by, and where in it. */
+      from?: { rect: DOMRect; row: number };
+      start: Point;
+      drop: (times: Times, keys: { alt: boolean }) => void;
+    },
+    finger: boolean,
+  ): Carried => {
+    let { hold } = held;
+    let entry = held.entry;
+    const known = entry !== undefined && calendar.index().get(entry.id) !== undefined;
+    const moving = hold.kind === "move" || hold.kind === "incoming";
+    const byMinutes = hold.kind !== "incoming" && hold.by === "minutes";
+    const title = entry ? entry.title || words().messages.untitled : (held.item?.title ?? words().messages.newEvent);
+    const release = calendar.keep();
+    const stop = new AbortController();
+    let alt = false;
+    let target: Times | undefined;
+    let ghost: HTMLElement | undefined;
+    let ghostText: HTMLElement | undefined;
+    let ghostSize = { width: 0, height: 0 };
+    let ghostAt = { left: 0, top: 0 };
+    let note: HTMLElement | undefined;
+    let saidLast = "";
+
+    root.dataset.carrying = moving ? "move" : hold.kind === "new" ? "new" : byMinutes ? "height" : "width";
+    getSelection()?.removeAllRanges();
+    calendar.closeWindow();
+    const showOld = () => {
+      if (entry) calendar.setCarried(moving && alt ? undefined : { id: entry.id, as: moving ? "move" : "size" });
+    };
+    showOld();
+    const altChanged = (event: KeyboardEvent) => {
+      if (event.key !== "Alt" || !entry || hold.kind !== "move" || !calendar.props.onCopy) return;
+      // The browser would take the focus to its menu.
+      event.preventDefault();
+      alt = event.type === "keydown";
+      showOld();
+    };
+    window.addEventListener("keydown", altChanged, { signal: stop.signal });
+    window.addEventListener("keyup", altChanged, { signal: stop.signal });
+
+    /** In the hours an entry keeps its height; everywhere else a small card says what it is. */
+    const makeGhost = () => {
+      const event = entry?.event ?? { ...(held.item?.color !== undefined && { color: held.item.color }) };
+      const rect = held.from?.rect;
+      let made: HTMLElement;
+      if (byMinutes && rect && entry && !entry.task) {
+        const column = calendar.columns().column;
+        made = blockOf({ entry, title }, rect.height, { long: "", short: "" });
+        made.style.setProperty("--tcal-wide", px(Math.min(column - 7, 280)));
+        made.style.width = px(Math.min(column - 7, 280));
+        made.style.height = px(rect.height);
+        ghostText = made.querySelector<HTMLElement>(".k2-tcal-time")!;
+      } else {
+        made = element("div", "k2-tcal-tone");
+        made.dataset.card = "";
+        ghostText = element("span", "");
+        made.append(element("b", "", title), ghostText);
+      }
+      for (const [name, value] of Object.entries(toneStyle(eventTone(event)))) made.style.setProperty(name, value);
+      made.classList.add("k2-tcal-ghost");
+      float(root, made);
+      return made;
+    };
+    const bounds = (): Box =>
+      held.item ? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight } : root.getBoundingClientRect();
+
+    const showGhost = (at: Point) => {
+      ghost ??= makeGhost();
+      const t = editMessages(words().locale);
+      const copying = alt && entry !== undefined;
+      let text = target
+        ? said(
+            target,
+            byMinutes || (hold.kind === "incoming" && !target.allDay) ? "minutes" : "days",
+            hold.kind === "incoming" ? hold.task : (entry?.task ?? false),
+          )
+        : t.notHere;
+      if (!target && held.item) text = "";
+      if (copying && target) text = t.copyTo({ target: text });
+      if (text !== saidLast) {
+        saidLast = text;
+        ghostText!.textContent = text;
+        ghostSize = { width: ghost.offsetWidth, height: ghost.offsetHeight };
+      }
+      const box = bounds();
+      const rect = held.from?.rect;
+      const block = ghost.dataset.look === "block";
+      const across = rect ? held.start.x - rect.left : 12;
+      const x = at.x - Math.min(across, block ? ghostSize.width - 13 : 46);
+      const y = at.y - (block && rect ? held.start.y - rect.top : finger ? ABOVE_FINGER : BELOW_MOUSE);
+      // Of a tall one its beginning is what has to stay in the picture.
+      const high = block ? Math.min(ghostSize.height, 42) : ghostSize.height;
+      ghostAt = {
+        left: Math.round(clamp(x, box.left + EDGE, Math.max(box.left + EDGE, box.right - ghostSize.width - EDGE))),
+        top: Math.round(clamp(y, box.top + EDGE, Math.max(box.top + EDGE, box.bottom - high - EDGE))),
+      };
+      ghost.style.transform = `translate(${ghostAt.left}px, ${ghostAt.top}px)`;
+    };
+    /** How many days it covers while its length changes in days. */
+    const showNote = (at: Point) => {
+      if (!target) return;
+      const { first, until } = spanDays({ ...target, task: false }, calendar.zone());
+      const count = until - first + 1;
+      if (!note && hold.kind === "new" && count < 2) return;
+      note ??= float(root, element("div", "k2-tcal-note"));
+      const text = words().messages.days({ count });
+      if (note.textContent !== text) {
+        note.textContent = text;
+        ghostSize = { width: note.offsetWidth, height: note.offsetHeight };
+      }
+      const box = bounds();
+      const left = clamp(at.x + 12, box.left + EDGE, box.right - ghostSize.width - EDGE);
+      const top = clamp(at.y + (finger ? -52 : 16), box.top + EDGE, box.bottom - 28);
+      note.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
+    };
+
+    const targetAt = (at: Point): Times | undefined => {
+      const inside = area.getBoundingClientRect();
+      const outside = at.x < inside.left || at.x > inside.right || at.y < inside.top || at.y > inside.bottom;
+      if (held.item && outside) return undefined;
+      // Below the month of a phone stands the list of the day, where nothing can be put down.
+      const spot = calendar.handle()?.spotAt(at, calendar.view() === "phone");
+      if (!spot) return undefined;
+      const minute = hold.kind === "incoming" ? spot.minute : byMinutes ? minuteAt(at, spot.day)?.minute : undefined;
+      return targetOf(hold, { day: spot.day, ...(minute !== undefined && { minute }) }, calendar.zone());
+    };
+
+    const end = () => {
+      stop.abort();
+      release();
+      marks.clear();
+      note?.remove();
+      delete root.dataset.carrying;
+    };
+    const putBack = () => {
+      const gone = ghost;
+      const rect = held.from?.rect;
+      const finish = () => {
+        gone?.remove();
+        calendar.setCarried(undefined);
+      };
+      if (!gone || !rect || isStill()) return finish();
+      // Where it stood may have rolled on meanwhile.
+      const to = (entry && options.find(entry.id)?.getBoundingClientRect()) ?? rect;
+      const glide = gone.animate(
+        [
+          { transform: `translate(${ghostAt.left}px, ${ghostAt.top}px)` },
+          { transform: `translate(${to.left}px, ${to.top}px)`, opacity: 0.4 },
+        ],
+        { duration: GLIDE.back, easing: "ease-out" },
+      );
+      glide.onfinish = glide.oncancel = finish;
+      flying = () => glide.finish();
+    };
+
+    return {
+      move(at, { time, ms }) {
+        if (entry && known) {
+          const now = calendar.index().get(entry.id);
+          if (!now) return options.stop();
+          if (now !== entry && "entry" in hold) {
+            entry = now;
+            hold = { ...hold, entry: now };
+          }
+        }
+        roll(at, byMinutes, moving, { time, ms });
+        target = targetAt(at);
+        if (target) {
+          marks.show({
+            times: target,
+            title,
+            ...(entry ? { entry } : held.item && { entry: incomingEntry(held.item) }),
+            as: moving || (hold.kind === "new" && !byMinutes) ? "target" : "drawn",
+            ...(held.from && { top: held.from.row }),
+          });
+        } else marks.clear();
+        if (moving) showGhost(at);
+        else if (!byMinutes) showNote(at);
+      },
+      drop(at, keys) {
+        target = targetAt(at);
+        const goal = target;
+        end();
+        if (!goal || (entry && hold.kind !== "new" && sameTimes(entry, goal) && !(keys.alt && calendar.props.onCopy))) {
+          if (goal) {
+            ghost?.remove();
+            return calendar.setCarried(undefined);
+          }
+          return putBack();
+        }
+        ghost?.remove();
+        // The new place and the end of the old one are one picture.
+        calendar.setCarried(undefined);
+        held.drop(goal, keys);
+      },
+      cancel() {
+        end();
+        putBack();
+      },
+    };
+  };
+  let flying = () => {};
+
+  /** Rolls the picture on while something is held at its edge. */
+  const roll = (at: Point, byMinutes: boolean, moving: boolean, frame: { time: number; ms: number }) => {
+    const handle = calendar.handle();
+    if (!handle) return;
+    let point = at;
+    if (inHours()) {
+      const box = area.getBoundingClientRect();
+      const middle = { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2 };
+      // What counts in days has no hour to roll to, and a length in minutes stays in its day.
+      if (!byMinutes) point = { x: at.x, y: middle.y };
+      else if (!moving) point = { x: middle.x, y: at.y };
+    }
+    handle.rollAt(point, frame);
+  };
+
+  /** What a press on an entry, a grip or free time could become. */
+  const pressed = (event: PointerEvent): Pressed["lift"] => {
+    if (!(event.target instanceof Element) || !CARRIES.has(calendar.view())) return undefined;
+    const at = { x: event.clientX, y: event.clientY };
+    const link = event.target.closest<HTMLElement>("[data-entry]");
+    if (link) return pressedEntry(link, event.target.closest<HTMLElement>("[data-grip]")?.dataset.grip, at);
+    if (!calendar.props.onCreate || !area.contains(event.target) || event.target.closest("button, a, .k2-tcal-times, .k2-tcal-corner"))
+      return undefined;
+    const spot = calendar.handle()?.spotAt(at, true);
+    if (!spot) return undefined;
+    const hold: Hold =
+      spot.minute === undefined
+        ? { kind: "new", by: "days", day: spot.day }
+        : { kind: "new", by: "minutes", from: spot.day * DAY_MINUTES + Math.floor(spot.minute / STEP_MINUTES) * STEP_MINUTES };
+    return (start, { finger }) => carry({ hold, start, drop: options.drawn }, finger);
+  };
+  const pressedEntry = (link: HTMLElement, grip: string | undefined, at: Point): Pressed["lift"] => {
+    const id = link.dataset.entry!;
+    const first = options.entryOf(id);
+    if (!first || !(grip ? canResize(calendar, first) : canMove(calendar, first))) return undefined;
+    const listed = calendar.window();
+    const inList = listed?.kind === "day" && link.closest(".k2-tcal-window") !== null;
+    const by = inHours() && !first.bar && !first.allDay && !inList ? "minutes" : "days";
+    const rect = link.getBoundingClientRect();
+    const aim = inList ? { day: listed.day } : aimAt(at);
+    if (!aim) return undefined;
+    // Its row, so that a bar that gets longer keeps its lane.
+    const cell = link.closest<HTMLElement>("[data-day]");
+    const day = cell && calendar.handle()?.rectOf({ day: dayOfKey(cell.dataset.day!) });
+    const row = day ? rect.top - day.top : 0;
+    return (start, { finger }) => {
+      flying();
+      const entry = options.entryOf(id) ?? first;
+      const hold: Hold =
+        grip === "start" || grip === "end" ? { kind: grip, by, entry } : { kind: "move", by, entry, offset: offsetIn(entry, by, aim) };
+      return carry(
+        {
+          hold,
+          entry,
+          from: { rect, row },
+          start,
+          drop: (times, { alt }) => {
+            const kind = grip ? "size" : alt && calendar.props.onCopy ? "copy" : "move";
+            void saving.change(options.entryOf(id) ?? entry, times, kind);
+          },
+        },
+        finger,
+      );
+    };
+  };
+
+  return {
+    pressed,
+    /** Something pressed outside of the calendar that is dragged into it. */
+    incoming:
+      (item: TimeCalendarIncoming, drop: (times: Times) => void): NonNullable<Pressed["lift"]> =>
+      (start, { finger }) =>
+        carry({ hold: { kind: "incoming", minutes: item.minutes, task: item.kind === "task" }, item, start, drop }, finger),
+  };
+};
+export type Carry = ReturnType<typeof createCarry>;
+
+const px = (value: number) => `${Math.round(value)}px`;
+const incomingEntry = ({ title, kind, color }: TimeCalendarIncoming): Pick<Entry, "event" | "title" | "task"> => ({
+  title,
+  task: kind === "task",
+  event: { id: "", title, start: "", kind, ...(color !== undefined && { color }) },
+});
