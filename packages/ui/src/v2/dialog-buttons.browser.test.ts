@@ -137,6 +137,7 @@ test("in a low sheet, stacked buttons leave a field its room, and the main one i
           expect(room).toBeGreaterThanOrEqual(0);
           const main = page.locator('.k2-dialog [data-slot="foot"] .k2-btn').last();
           await main.focus();
+          await settled(page);
           const box = (await main.boundingBox())!;
           expect(box.y).toBeGreaterThanOrEqual(0);
           expect(box.y + box.height).toBeLessThanOrEqual(height + 0.5);
