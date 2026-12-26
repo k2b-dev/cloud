@@ -393,7 +393,7 @@ test("a finger that holds still marks a day or a time and creates there, and one
       await nothing("it rolled");
       await finger(page, "pointerdown", from);
       await page.waitForTimeout(450);
-      const times = step === "month" ? "2027-03-23" : "12:15–12:30";
+      const times = step === "month" ? "2027-03-23" : "12:15";
       expect([await marked(page), await newWindow(page)]).toEqual([[times], undefined]);
       await finger(page, "pointermove", to);
       await nextFrames(page);

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { launchHookMs, settled } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
   type At,
@@ -126,6 +126,8 @@ test("every way to create counts for what lay there when it was pressed, also wh
     await pages.open(scene({ step }), WIDE, async (page) => {
       const { x, y } = await freePlace(page, step);
       await page.mouse.click(x, y, { button: "right" });
+      await page.getByRole("menuitem").first().waitFor();
+      await settled(page);
       const box = (await page.getByRole("menuitem").first().boundingBox())!;
       await page.mouse.move(box.x + 20, box.y + box.height / 2);
       // a menu takes no press in its first moment, so that the click that opened it chooses nothing
@@ -166,11 +168,13 @@ test("while a new event is being saved nothing makes it a second time, and what 
     await open(page, "month", "Regale");
     await page.keyboard.press("Enter");
     const locked = await page
-      .locator(".k2-tcal-window :is(button, input)")
+      .locator(".k2-tcal-window :is(button:not([role='radio']), input)")
       .evaluateAll((all) =>
         all.map((one) => (one as HTMLButtonElement).disabled || (one as HTMLInputElement).readOnly || one.ariaBusy === "true"),
       );
     expect(locked).not.toContain(false);
+    await page.getByRole("radio", { name: "Aufgabe" }).click({ force: true });
+    expect(await page.getByRole("radio", { name: "Termin" }).getAttribute("aria-checked")).toBe("true");
     await pageCreates(page);
     await nextFrames(page);
     // refused: the text comes first, and the page can ask again
@@ -220,7 +224,9 @@ test("a second event while the first one is still being saved: both stand once, 
     await nextFrames(page);
     expect(await counts()).toEqual([1, 1, 1]);
     // someone writes the next one meanwhile
-    await open(page, "week", "Halb");
+    const free = await atTime(page, "2027-03-12", 19.2);
+    await page.mouse.dblclick(free.x, free.y);
+    await page.keyboard.type("Halb");
     await refuse(page, 1, "Der Raum ist belegt.");
     await answer(page, 0);
     await nextFrames(page);
@@ -263,6 +269,7 @@ test("while the page hides the calendar nothing typed gets lost, and an answer t
         document.getElementById("root")!.style.display = display;
       }, display);
     await open(page, "week", "Umbau");
+    await atRest(page);
     const [before] = await boxes(page, ".k2-tcal-window");
     await show("none");
     await nextFrames(page);
@@ -283,6 +290,26 @@ test("while the page hides the calendar nothing typed gets lost, and an answer t
     expect(await page.locator('.k2-tcal-area [data-entry="added 1"]').count()).toBe(1);
   });
 }, 30_000);
+
+test("a press that the page hides the calendar under creates nothing once it shows again", async () => {
+  await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
+    const at = await freePlace(page, "month");
+    await finger(page, "pointerdown", at);
+    await page.waitForTimeout(450);
+    expect(await marked(page)).toEqual([DAY.month]);
+    await page.evaluate(() => {
+      document.getElementById("root")!.style.display = "none";
+    });
+    await nextFrames(page);
+    await finger(page, "pointerup", at);
+    await page.waitForTimeout(100);
+    await page.evaluate(() => {
+      document.getElementById("root")!.style.display = "";
+    });
+    await atRest(page);
+    expect([await newWindow(page), await leftovers(page)]).toEqual([undefined, []]);
+  });
+}, 20_000);
 
 test("a calendar that left the page takes its window along, and a refusal that comes later still says so", async () => {
   await pages.open(scene(), WIDE, async (page) => {

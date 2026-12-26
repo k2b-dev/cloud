@@ -59,7 +59,8 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       drop() {
         // Once the browser is done with letting go: it would close a window that opens before that.
         cancelOpen = calendar.clock.after(0, () => {
-          creating.open(times);
+          // The page can hide the calendar while the finger holds. A window that nobody sees would wait there.
+          if (!calendar.isHidden()) creating.open(times);
           if (!creating.draft()) marks.clear();
         });
       },
