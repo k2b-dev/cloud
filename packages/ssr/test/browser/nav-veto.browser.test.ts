@@ -32,6 +32,14 @@ const arrive = (page: string, position: number) => {
   History.prototype.replaceState.call(history, state, "", `/app/${page}`);
   window.dispatchEvent(new PopStateEvent("popstate", { state }));
 };
+/** What a host hears before a reload, with the number of reloads until then. */
+const fallbacks = (reload: { mock: { calls: unknown[][] } }) => {
+  const heard: unknown[] = [];
+  const listener = (event: Event) => heard.push({ ...(event as CustomEvent).detail, reloads: reload.mock.calls.length });
+  window.addEventListener("ssr:nav-fallback", listener);
+  disposers.push(() => window.removeEventListener("ssr:nav-fallback", listener));
+  return heard;
+};
 beforeEach(() => {
   history.replaceState({ [markerKey]: { page: "A", position: 2 } }, "", "/app/A");
   document.body.innerHTML = '<div data-nav-shell="veto" data-nav-scope="/app"><nav></nav><main data-nav-root><h1>A</h1></main></div>';
@@ -226,6 +234,7 @@ test.each(["none", "island push"])("a failed absolute rollback reloads (%s durin
     void event.restored.then(restored);
   });
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  const reported = fallbacks(reload);
   departing(navigation, "B");
   navigation.currentEntry = { key: "B", index: 1 };
   arrive("B", 1);
@@ -236,6 +245,7 @@ test.each(["none", "island push"])("a failed absolute rollback reloads (%s durin
   await Promise.resolve();
   await Promise.resolve();
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(reported).toEqual([{ reason: "history", url: location.href, reloads: 0 }]);
   expect(restored).not.toHaveBeenCalled();
 });
 
@@ -296,12 +306,14 @@ test.each(["other", "A"])("without Navigation API rollback uses history.go and r
   disposers.push(installPageSwap());
   const go = spyOn(history, "go").mockImplementation(() => {});
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  const reported = fallbacks(reload);
   const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
   register(check);
   arrive("B", 1);
   expect(go).toHaveBeenCalledWith(1);
   arrive(page, 0);
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(reported).toEqual([{ reason: "history", url: location.href, reloads: 0 }]);
   expect(check).toHaveBeenCalledTimes(1);
 });
 
@@ -471,6 +483,7 @@ test.each(["push", "replace", "same-URL replace"])(
       else history.replaceState(null, "", "/app/B?changed");
     });
     const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+    const reported = fallbacks(reload);
     const error = spyOn(console, "error").mockImplementation(() => {});
     const helper = mock(() => {});
     disposers.push(listenPopState(helper));
@@ -479,6 +492,7 @@ test.each(["push", "replace", "same-URL replace"])(
     arrive("B", 1);
     await Promise.resolve();
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(reported).toEqual([{ reason: "history", url: location.href, reloads: 0 }]);
     expect(error.mock.calls[0]?.[0]).toContain("A leave check wrote history");
     expect(traverseTo).not.toHaveBeenCalled();
     expect(restored).not.toHaveBeenCalled();

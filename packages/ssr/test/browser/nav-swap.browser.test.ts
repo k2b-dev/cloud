@@ -2553,6 +2553,9 @@ test("a cleanup that moves history during a traversal commit loads where it went
   install();
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
   const requests = deferredFetch(true);
+  const reported: unknown[] = [];
+  const report = (event: Event) => reported.push({ ...(event as CustomEvent).detail, reloads: reload.mock.calls.length });
+  window.addEventListener("ssr:nav-fallback", report);
   const dispose = () => navigate("/app/new?moved", { viewTransition: false });
   window.addEventListener("ssr:island-dispose", dispose, { once: true });
   try {
@@ -2563,8 +2566,10 @@ test("a cleanup that moves history during a traversal commit loads where it went
     await Promise.resolve();
     expect(window.location.search).toBe("?moved");
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(reported).toEqual([{ reason: "history", url: window.location.href, reloads: 0 }]);
     expect(document.title).toBe("old");
   } finally {
+    window.removeEventListener("ssr:nav-fallback", report);
     window.removeEventListener("ssr:island-dispose", dispose);
   }
 });
