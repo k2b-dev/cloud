@@ -309,7 +309,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   /** Reads days the calendar asks for, those in view first. A source that fails is named above the calendar. */
   const need = async (range: TimeCalendarRange, signal: AbortSignal): Promise<void> => {
     const until = AbortSignal.any([signal, controller.signal]);
-    const parts = readsFor(range, visible()).map((days): TimeCalendarLoad => ({ ...days, state: "loading" }));
+    const parts = readsFor(range, visible(), loaded()).map((days): TimeCalendarLoad => ({ ...days, state: "loading" }));
     // Another try takes the place of the ones that failed there.
     setAsked((current) => [
       ...current.filter(({ from, to, state }) => state !== "failed" || from >= range.to || to <= range.from),

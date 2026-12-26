@@ -43,6 +43,18 @@ export const clippedDays = (ranges: readonly TimeCalendarRange[], held: TimeCale
     return part.from < part.to ? [part] : [];
   });
 
+/** The days of `range` that are not in `loaded`, which are in order and do not touch. */
+export const missingDays = (range: TimeCalendarRange, loaded: readonly TimeCalendarRange[]): TimeCalendarRange[] => {
+  const missing: TimeCalendarRange[] = [];
+  let from = range.from;
+  for (const part of clippedDays(loaded, range)) {
+    if (from < part.from) missing.push({ from, to: part.from });
+    from = part.to;
+  }
+  if (from < range.to) missing.push({ from, to: range.to });
+  return missing;
+};
+
 type Read = { items: CalendarItem[]; days: TimeCalendarRange };
 
 /**

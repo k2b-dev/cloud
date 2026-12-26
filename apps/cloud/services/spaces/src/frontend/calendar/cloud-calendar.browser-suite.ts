@@ -85,6 +85,8 @@ const CHOOSER = `${HEAD} button[aria-haspopup="menu"]:not([hidden], [hidden] *)`
 
 /** The small card of an entry. */
 const CARD = '.k2-tcal-window[data-kind="card"]';
+/** What of the calendar moves: the days in the picture and those beside it that stand ready. */
+const AREA = ".k2-tcal-area";
 /** The step the calendar shows. */
 const STEP = '.k2-tcal-step[aria-checked="true"]';
 
@@ -282,10 +284,14 @@ const readAround = async (page: Page) => {
 /** An entry of the picture, not of the days beside it that stand ready. */
 const onScreen = async (page: Page, name: RegExp) => {
   await settled(page);
-  const matches = page.locator("[data-entry]").filter({ hasText: name });
+  const matches = page.locator(`${AREA} [data-entry]`).filter({ hasText: name });
+  const area = await page.locator(AREA).boundingBox();
+  if (!area) throw new Error("No calendar on screen");
   for (let index = 0; index < (await matches.count()); index++) {
     const rect = await matches.nth(index).boundingBox();
-    if (rect && rect.x >= 280 && rect.x + rect.width <= desktop.width && rect.y >= 0 && rect.y < desktop.height) return matches.nth(index);
+    const middle = rect && { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+    if (middle && middle.x > area.x && middle.x < area.x + area.width && middle.y > area.y && middle.y < area.y + area.height)
+      return matches.nth(index);
   }
   throw new Error(`No ${name} on screen`);
 };
@@ -296,7 +302,7 @@ const openEntry = async (page: Page, name: RegExp) => {
     .locator(CARD)
     .getByRole("button", { name: /^(Open|Öffnen)$/ })
     .click();
-  const dialog = page.locator("dialog[open]");
+  const dialog = page.getByRole("dialog", { name });
   await dialog.waitFor();
   return dialog;
 };
@@ -443,11 +449,18 @@ describe("calendar of all Spaces and apps", () => {
       });
       const picture = async () => {
         await settled(page);
-        return page.locator("[data-entry]").evaluateAll((entries) =>
-          entries.flatMap((entry) => {
-            const { x, y, width, height } = entry.getBoundingClientRect();
-            return width && height ? [[entry.getAttribute("aria-label"), ...[x, y, width, height].map(Math.round)]] : [];
-          }),
+        // The browser adds the days beside the picture, which stand ready outside of it.
+        return page.locator(`${AREA} [data-entry]`).evaluateAll((entries) =>
+          entries
+            .flatMap((entry) => {
+              const { x, y, width, height } = entry.getBoundingClientRect();
+              const area = entry.closest(".k2-tcal-area")!.getBoundingClientRect();
+              const inside = x + width > area.x && x < area.x + area.width && y + height > area.y && y < area.y + area.height;
+              return width && height && inside
+                ? [[entry.getAttribute("aria-label"), ...[x, y, width, height].map(Math.round)].join(" ")]
+                : [];
+            })
+            .sort(),
         );
       };
       try {
@@ -619,7 +632,8 @@ describe("calendar of all Spaces and apps", () => {
       // The days in the picture were not read again, only those around them, and the status row stayed what the server rendered.
       await readAround(page);
       const around = requests.slice(before);
-      expect(around.filter((url) => dayOf(url, "from") < "2026-11-02" && dayOf(url, "to") > "2026-10-26")).toEqual([]);
+      const read = around.map((url) => ({ from: dayOf(url, "from"), to: dayOf(url, "to") }));
+      expect(read.filter(({ from, to }) => from < "2026-11-02" && to > "2026-10-26")).toEqual([]);
       expect(await page.locator(STATUS).textContent()).toBe((await page.locator("html").getAttribute("data-server-status")) ?? "");
       expect(errors).toEqual([]);
     } finally {
@@ -708,7 +722,7 @@ describe("calendar of all Spaces and apps", () => {
       expect(await link.getAttribute("href")).toMatch(/^\/app\/spaces\/Werks1\?item=/);
       // Another zone says both times.
       await page.keyboard.press("Escape");
-      await page.locator("dialog[open]").waitFor({ state: "detached" });
+      await page.getByRole("dialog").waitFor({ state: "hidden" });
       expect(await (await openEntry(page, /Call with the Chicago partner/)).textContent()).toContain("in Chicago");
     } finally {
       await close();

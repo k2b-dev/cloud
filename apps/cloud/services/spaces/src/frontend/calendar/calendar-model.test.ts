@@ -175,6 +175,11 @@ describe("ranges", () => {
       { from: "2026-12-07", to: "2026-12-14" },
     ]);
     expect(readsFor({ from: "2027-01-01", to: "2027-01-04" }, visible)).toEqual([{ from: "2027-01-01", to: "2027-01-04" }]);
+    // The calendar asks for the days on both sides of a loaded picture in one span; those in the middle are not read again.
+    expect(readsFor({ from: "2026-10-12", to: "2026-11-16" }, visible, [{ from: "2026-10-26", to: "2026-11-02" }])).toEqual([
+      { from: "2026-10-12", to: "2026-10-26" },
+      { from: "2026-11-02", to: "2026-11-16" },
+    ]);
   });
 
   test("the month across the clock change becomes two requests the route accepts", () => {

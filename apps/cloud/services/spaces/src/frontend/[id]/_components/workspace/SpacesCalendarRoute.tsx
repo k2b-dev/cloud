@@ -10,6 +10,7 @@ import {
   TimeCalendar,
   type TimeCalendarController,
   type TimeCalendarPlace,
+  type TimeCalendarProps,
   type TimeCalendarRange,
   type TimeCalendarTimes,
   useToast,
@@ -74,6 +75,8 @@ type Props = {
   onCreateReady?: (choose: (choice: CreateMenuChoice) => void) => void;
   controller?: (controller: TimeCalendarController) => void;
 };
+
+const CREATE_KINDS = ["event", "task"] as const;
 
 /**
  * The calendar of one Space. The calendar moves by itself and asks for the days it needs; the page keeps them
@@ -291,6 +294,18 @@ export default function SpacesCalendarRoute(props: Props) {
     ];
   };
 
+  /** What someone who may only read does not get. */
+  const changing: Partial<TimeCalendarProps> = props.canWrite
+    ? {
+        onCreate: create.draft,
+        onCreateMore: create.more,
+        onMove: async (event, next) => writes.change(itemOf(event), next),
+        onResize: async (event, next) => writes.change(itemOf(event), next),
+        onCopy: async (event, next) => writes.copy(itemOf(event), next),
+        onCheck: async (event, done) => writes.check(itemOf(event), done),
+        freeMenu: create.menu,
+      }
+    : {};
   const setCommands = createCalendarCommands();
 
   /* ---- The line above the calendar ---- */
@@ -381,15 +396,9 @@ export default function SpacesCalendarRoute(props: Props) {
                 const item = itemsById().get(event.id);
                 if (item) openItem(item);
               }}
-              onCreate={props.canWrite ? create.draft : undefined}
-              createKinds={["event", "task"]}
-              onCreateMore={create.more}
-              onMove={props.canWrite ? async (event, next) => writes.change(itemOf(event), next) : undefined}
-              onResize={props.canWrite ? async (event, next) => writes.change(itemOf(event), next) : undefined}
-              onCopy={props.canWrite ? async (event, next) => writes.copy(itemOf(event), next) : undefined}
-              onCheck={props.canWrite ? async (event, done) => writes.check(itemOf(event), done) : undefined}
+              createKinds={CREATE_KINDS}
               eventMenu={eventMenu}
-              freeMenu={props.canWrite ? create.menu : undefined}
+              {...changing}
               onCommandsChange={setCommands}
               controller={(next) => {
                 setController(next);

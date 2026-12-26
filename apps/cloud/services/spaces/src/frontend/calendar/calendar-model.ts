@@ -2,6 +2,7 @@ import type { CalendarDescriptor, CalendarItem } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarRange } from "@k2b/ui/v2";
 import { CALENDAR_STEP_WEEKS, instantOfDay, isWeeksCalendarView } from "../[id]/_components/calendar/range";
+import { missingDays } from "../[id]/_components/workspace/calendar-days";
 import type { calendarViewMessages } from "./messages";
 
 type Messages = ReturnType<typeof calendarViewMessages.resolve>["t"];
@@ -197,15 +198,20 @@ export const viewWindow = (
 /** The most days one of the browser's reads asks for; the reader sees each part as it arrives. */
 const READ_DAYS = 35;
 /** Splits days the calendar asks for into reads, the ones in view first. */
-export const readsFor = (range: TimeCalendarRange, visible: TimeCalendarRange): TimeCalendarRange[] => {
+export const readsFor = (
+  range: TimeCalendarRange,
+  visible: TimeCalendarRange,
+  loaded: readonly TimeCalendarRange[] = [],
+): TimeCalendarRange[] => {
   const parts: TimeCalendarRange[] = [];
-  for (let from = range.from; from < range.to; ) {
-    // A part that begins with the picture holds all of a month but its last week.
-    const end = from < visible.from && visible.from < shiftDateKey(from, READ_DAYS) ? visible.from : shiftDateKey(from, READ_DAYS);
-    const to = end < range.to ? end : range.to;
-    parts.push({ from, to });
-    from = to;
-  }
+  for (const missing of missingDays(range, loaded))
+    for (let from = missing.from; from < missing.to; ) {
+      // A part that begins with the picture holds all of a month but its last week.
+      const end = from < visible.from && visible.from < shiftDateKey(from, READ_DAYS) ? visible.from : shiftDateKey(from, READ_DAYS);
+      const to = end < missing.to ? end : missing.to;
+      parts.push({ from, to });
+      from = to;
+    }
   const seen = (part: TimeCalendarRange) => part.from < visible.to && part.to > visible.from;
   return [...parts.filter(seen), ...parts.filter((part) => !seen(part))];
 };

@@ -127,7 +127,10 @@ export const createCalendarWrites = (params: {
     return true;
   };
 
-  /** A new item with the entry's fields at `next`; of an event in a series the copy is one event, without the series. */
+  /**
+   * A new item with the entry's fields, at `next` where the calendar dropped it, which then says so itself. Of an event in
+   * a series the copy is one event, without the series.
+   */
   const copy = async (item: CalendarItem, next?: TimeCalendarTimes) => {
     const { itemId } = openedItem(item);
     const source = await readItem(itemId, t.entryCopyFailed);
@@ -139,8 +142,8 @@ export const createCalendarWrites = (params: {
         ? { startsAt: item.startsAt, endsAt: item.endsAt, allDay: item.allDay }
         : {};
     await createSpaceItem(spaceId, { ...dataOf(source), ...times, requestKey: crypto.randomUUID() }, t.entryCopyFailed);
-    params.toast(t.entryCopied({ item: item.title }), { status: "ok" });
-    void params.refresh();
+    if (!next) params.toast(t.entryCopied({ item: item.title }), { status: "ok" });
+    await params.refresh();
   };
 
   /**
