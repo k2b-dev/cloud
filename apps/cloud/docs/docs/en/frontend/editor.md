@@ -498,13 +498,18 @@ changes. It has no user interface and runs in the browser and on the server.
 `moveTableFormulas(table, step)` takes a parsed table from
 `@k2b/ui/text-editor/model` and one `TableStep`: an insertion, a removal, a
 move or a sorting of rows or columns. It returns the edits in the text before
-the step. `renameTableColumn(table, column, previousTitle)` returns the edits
-after a column has got another title.
+the step. `renameTableColumn(table, column, { title, start, shown })` returns
+the edits after one person has changed the title of a column: `title` is what it
+was before, `start` the table at that moment, and `shown` every title since.
 
 An editor with formulas passes the `formulas` of
 `createNotebookTablePresentation` to its table host, next to `renderCell`. The
-grid then calls them for its own actions. Without `formulas`, as in Mail, the
-text of the other cells stays as it is. A server that plans table actions for a
+grid then calls them for its own actions, and formulas take over a new title
+when the person who changed it leaves the cell. Pass `groupUndo` too when the
+undo steps are in Yjs: it opens an undo step and returns the function that
+closes it, so one undo takes back the title and the formulas. For a plain
+`UndoManager` that is `groupUndoSteps(undoManager)` from `@k2b/editor/collab`.
+Without `formulas`, as in Mail, the text of the other cells stays as it is. A server that plans table actions for a
 shared document passes the same function, see
 [formulas in shared tables](/en/docs/data/shared-text-table-actions#keep-formulas-on-their-cells).
 

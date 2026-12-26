@@ -1654,6 +1654,7 @@ function EditorInstance(
               undo: () => runHistory("undo"),
               redo: () => runHistory("redo"),
               boundary: () => undoManager?.stopCapturing(),
+              groupUndo: () => provider?.groupUndo() ?? (() => {}),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
               renderCell: taggedCells(props.notebookId, tablePresentation.renderCell),

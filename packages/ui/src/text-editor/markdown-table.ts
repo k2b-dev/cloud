@@ -408,6 +408,11 @@ export type TableStep =
   /** The new row of each row, the header included. */
   | { kind: "sort"; places: readonly number[] };
 
+/**
+ * Edits formulas after one person changed the title of a column, in a table that has the new title. `title` is what it
+ * was before their first change, `start` the table at that moment, and `shown` every title it has had since.
+ */
+export type RenameFormulas = (table: Table, column: number, edit: { title: string; start: Table; shown: ReadonlySet<string> }) => Change[];
 /** Edits formulas so that they keep naming the same cells through a step; in the coordinates before it. */
 export type MoveFormulas = (table: Table, step: TableStep) => Change[];
 

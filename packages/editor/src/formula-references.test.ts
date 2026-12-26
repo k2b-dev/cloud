@@ -195,9 +195,11 @@ describe("what a formula says after a step", () => {
   });
 
   test("a new title reaches the formulas that name the old one", () => {
-    const rename = (from: string, to: string, source: string) => {
+    const rename = (from: string, to: string, source: string, shown = [to]) => {
       const text = lines(["Item", to, "Other"], ["a", "1", source]);
-      return T.displayCell(table(T.applyChanges(text, renameTableColumn(table(text), 1, from))).lines[2]!.cells[2]!.text);
+      const start = table(lines(["Item", from, "Other"], ["a", "1", source.includes("Gone") ? source : ""]));
+      const changes = renameTableColumn(table(text), 1, { title: from, start, shown: new Set(shown) });
+      return T.displayCell(table(T.applyChanges(text, changes)).lines[2]!.cells[2]!.text);
     };
     expect(rename("Price", "Cost", "=SUM(Price) + price * 2")).toBe("=SUM(Cost) + Cost * 2");
     expect(rename("Price", "Net | price", "=SUM(Price)")).toBe("=SUM(`Net | price`)");
@@ -206,6 +208,11 @@ describe("what a formula says after a step", () => {
     expect(rename("Price", "Item", "=SUM(Price)")).toBe("=SUM(B:B)");
     expect(rename("Price", "Cost", '=Other & "Price"')).toBe('=Other & "Price"');
     expect(rename("Price", "A", "=SUM(A:A) + SUM(A)")).toBe("=SUM(A:A) + SUM(A:A)");
+    // Somebody else left the title while it was half typed.
+    expect(rename("Price", "Cost", "=SUM(Co) + Price", ["C", "Co", "Cost"])).toBe("=SUM(Cost) + Cost");
+    // A name that was already unknown before stays an error, and another column keeps its name.
+    expect(rename("Price", "Gone too", "=SUM(Gone)", ["Gone", "Gone too"])).toBe("=SUM(Gone)");
+    expect(rename("Price", "Others", "=SUM(Other)", ["Other", "Others"])).toBe("=SUM(Other)");
   });
 
   test("an edit touches only the characters that change", () => {

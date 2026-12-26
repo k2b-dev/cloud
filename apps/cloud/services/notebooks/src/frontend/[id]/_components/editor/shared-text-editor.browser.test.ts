@@ -658,6 +658,88 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
+  const titleDoc = "| Item | Price | Count | Sum |\n| --- | --- | --- | --- |\n| Oak | 3 | 4 | =Price*Count |";
+
+  test("one undo after a pause takes back a title and its formulas, and moving a header keeps formulas on their column", async () => {
+    const { page, close } = await open({ doc: titleDoc });
+    try {
+      const renamed = "| Item | Cost | Count | Sum |\n| --- | --- | --- | --- |\n| Oak | 3 | 4 | =Cost*Count |";
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Cost");
+      // Longer than the pause that starts a new step while typing.
+      await page.waitForTimeout(900);
+      await cell(page, 1, 0).click();
+      await waitForText(page, renamed);
+      await page.keyboard.press("ControlOrMeta+z");
+      await page.waitForFunction((value) => window.noteHarness.text() === value, titleDoc);
+
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("Alt+ArrowRight");
+      await waitForText(page, "| Item | Count | Price | Sum |");
+      await cell(page, 1, 0).click();
+      await page.evaluate(() => window.noteHarness.settle());
+      expect(await text(page)).toContain("| Oak | 4 | 3 | =Price*Count |");
+      await page.evaluate(() => window.noteHarness.undo());
+      await page.waitForFunction((value) => window.noteHarness.text() === value, titleDoc);
+
+      // At once after typing: the server gets the title before it moves the column.
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Cost");
+      await page.keyboard.press("Alt+ArrowRight");
+      await waitForText(page, "| Item | Count | Cost | Sum |");
+      await cell(page, 1, 0).click();
+      await page.evaluate(() => window.noteHarness.settle());
+      expect(await text(page)).toContain("| Oak | 4 | 3 | =Cost*Count |");
+      expect(await cell(page, 1, 3).textContent()).toContain("12");
+      await page.evaluate(() => window.noteHarness.undo());
+      expect(await text(page)).toBe(renamed);
+      // The move wrote the cells anew, so as after typing in any moved cell the next undo is refused as a whole.
+      expect(
+        await page.evaluate(() =>
+          window.noteHarness.undo().then(
+            () => "undone",
+            () => "refused",
+          ),
+        ),
+      ).toBe("refused");
+      expect(await text(page)).toBe(renamed);
+    } finally {
+      await close();
+    }
+  });
+
+  test("a title follows its column while another person changes the table, and only the person who changed it renames", async () => {
+    const { page, close } = await open({ doc: titleDoc });
+    try {
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Co");
+      await page.evaluate(() => window.noteHarness.peerTable("colLeft", 0));
+      await waitForText(page, "| Item | Co | Count | Sum |");
+      await page.keyboard.type("st");
+      await page.keyboard.press("Tab");
+      await waitForText(page, "| Oak | 3 | 4 | =Cost*Count |");
+      await playwrightExpect(cell(page, 1, 4)).toContainText("12");
+      await page.evaluate(() => window.noteHarness.undo());
+      expect(await text(page)).toBe(
+        "|   | Item | Price | Count | Sum |\n| --- | --- | --- | --- | --- |\n|   | Oak | 3 | 4 | =Price*Count |",
+      );
+
+      // Only looking at the title while the other person types in it changes no formula.
+      await cell(page, 0, 2).click();
+      await page.evaluate(() => window.noteHarness.peerReplace("| Price |", "| Net |"));
+      await playwrightExpect(cell(page, 0, 2)).toHaveText("Net");
+      await cell(page, 1, 1).click();
+      await page.evaluate(() => window.noteHarness.settle());
+      expect(await text(page)).toContain("| Net | Count | Sum |");
+      expect(await text(page)).toContain("=Price*Count");
+    } finally {
+      await close();
+    }
+  });
+
   test("a renamed column keeps its formulas, and a new function completes in the cell", async () => {
     const { page, close } = await open();
     try {

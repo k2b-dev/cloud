@@ -174,7 +174,7 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
 
 /** A value on its way through a formula. `cell` says that a text is what a
  *  table cell holds, so its number is read as its column writes numbers. */
-type Value = { kind: "ok"; value: EvalValue; cell?: { row: number; col: number }; reading?: Resolved };
+type Value = { kind: "ok"; value: EvalValue; cell?: { row: number; col: number }; reading?: Resolved; instant?: number | null };
 type Evaluated = Value | EvalError;
 
 /** The public result carries no position. */
@@ -291,6 +291,14 @@ const toDateTime = (v: EvalValue): number | null => {
   return local.getTime();
 };
 
+/** The instant of a value. Of a cell that many formulas read only "no date" is kept: an instant follows the time zone. */
+const instantOf = (v: Value): number | null => {
+  if (v.instant !== undefined) return v.instant;
+  const instant = toDateTime(v.value);
+  if (instant === null) v.instant = null;
+  return instant;
+};
+
 /**
  * Equality for `==`, `!=`, COUNTIF, and SUMIF: dates by instant; numbers,
  * also `5 €` against 5, by value; everything else, such as `1.2.3` or
@@ -299,8 +307,8 @@ const toDateTime = (v: EvalValue): number | null => {
 const isEqual = (l: Value, r: Value, ctx: EvalContext): boolean | EvalError => {
   const sameText = toString(l.value) === toString(r.value);
   if (sameText) return true;
-  const ld = toDateTime(l.value);
-  const rd = toDateTime(r.value);
+  const ld = instantOf(l);
+  const rd = instantOf(r);
   if (ld !== null && rd !== null) return ld === rd;
   if (ld !== null || rd !== null) return false;
   const ln = resolve(l, ctx);
@@ -879,23 +887,27 @@ const summand = (sums: List, index: number, state: EvalState): number | EvalErro
 /** `">=100"` or `"<>paid"`: a condition of SUMIFS and COUNTIFS that compares instead of looking for the text. */
 const CONDITION = /^(>=|<=|<>|>|<|=)\s*(\S[^]*)$/;
 
-const meets = (cell: Value, wanted: Value, ctx: EvalContext): boolean | EvalError => {
-  // An empty cell is no value: only the condition "" finds it, and "<>" finds every other cell.
-  if (toString(cell.value).trim() === "") return toString(wanted.value) === "";
-  if (wanted.value === "<>") return true;
+/** Takes the condition apart once, before it meets the cells of a column. */
+const conditionOf = (wanted: Value, ctx: EvalContext): ((cell: Value) => boolean | EvalError) => {
   const compared = typeof wanted.value === "string" ? CONDITION.exec(wanted.value) : null;
-  if (!compared) return isEqual(cell, wanted, ctx);
-  const op = compared[1]!;
-  const limit: Value = { kind: "ok", value: compared[2]! };
-  if (op === "=" || op === "<>") {
-    const equal = isEqual(cell, limit, ctx);
-    return typeof equal === "boolean" ? equal === (op === "=") : equal;
-  }
-  const pair = orderedPair(cell, limit, ctx);
-  if (pair === null) return false;
-  if (!Array.isArray(pair)) return pair;
-  const [a, b] = pair;
-  return op === ">" ? a > b : op === ">=" ? a >= b : op === "<" ? a < b : a <= b;
+  const op = compared?.[1];
+  const limit: Value = compared ? { kind: "ok", value: compared[2]! } : { ...wanted };
+  limit.instant = instantOf(limit);
+  const filled = (cell: Value): boolean | EvalError => {
+    if (wanted.value === "<>") return true;
+    if (op === undefined || op === "=" || op === "<>") {
+      const equal = isEqual(cell, limit, ctx);
+      return typeof equal === "boolean" ? equal === (op !== "<>") : equal;
+    }
+    const pair = orderedPair(cell, limit, ctx);
+    if (pair === null) return false;
+    if (!Array.isArray(pair)) return pair;
+    const [a, b] = pair;
+    return op === ">" ? a > b : op === ">=" ? a >= b : op === "<" ? a < b : a <= b;
+  };
+  // An empty cell is no value: only the condition "" finds it, and "<>" finds every other cell.
+  const findsEmpty = toString(wanted.value) === "";
+  return (cell) => (toString(cell.value).trim() === "" ? findsEmpty : filled(cell));
 };
 
 /** Which rows meet every pair of column and condition. */
@@ -908,11 +920,12 @@ const matchingRows = (name: string, args: AST[], sums: List | undefined, state: 
     if (cells.size !== rows.length) return sizeMismatch(name);
     const wanted = state.evaluate(args[pair + 1]!);
     if (wanted.kind === "error") return wanted;
+    const meets = conditionOf(wanted, state.ctx);
     for (let index = 0; index < cells.size; index++) {
       if (!rows[index]) continue;
       const cell = cells.at(index);
       if (cell?.kind === "error" && isShown(cell, cells)) return cell;
-      const met = cell?.kind === "ok" && meets(cell, wanted, state.ctx);
+      const met = cell?.kind === "ok" && meets(cell);
       if (typeof met !== "boolean") return met;
       rows[index] = met;
     }
@@ -1554,8 +1567,8 @@ const FUNCTION_NAMES = Object.keys(FUNCTIONS);
  * each other, even though `==` tells their texts apart.
  */
 const orderedPair = (l: Value, r: Value, ctx: EvalContext): [number, number] | null | EvalError => {
-  const ld = toDateTime(l.value);
-  const rd = toDateTime(r.value);
+  const ld = instantOf(l);
+  const rd = instantOf(r);
   if (ld !== null || rd !== null) return ld !== null && rd !== null ? [ld, rd] : null;
   return numberPair(l, r, ctx);
 };

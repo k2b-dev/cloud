@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { evaluateFormula, evaluateTableCell, isTotalRow, MAX_RANGE_CELLS, MAX_RESULT_LENGTH } from "./formula";
 import { MAX_FORMULA_DEPTH, MAX_FORMULA_LENGTH } from "./formula-syntax";
 import { formatFormulaError } from "./markdown/pretty-table";
@@ -144,6 +144,34 @@ describe("new functions", () => {
     expect(value("=ROUNDUP(0.0001)")).toBe(1);
     expect(value("=ROUNDUP(1234, -2)")).toBe(1300);
     expect(value("=ROUNDDOWN(1234, -2)")).toBe(1200);
+  });
+
+  test("a condition is read once, however many cells it meets", () => {
+    const reads = (source: string, count: number) => {
+      const table = { headers: ["Item", "Price"], rows: Array.from({ length: count }, (_, row) => [`Item ${row}`, String(row)]) };
+      const exec = spyOn(RegExp.prototype, "exec");
+      try {
+        const result = value(source, 0, 0, table);
+        return { result, reads: exec.mock.calls.filter(([text]) => String(text).includes("7.25")).length };
+      } finally {
+        exec.mockRestore();
+      }
+    };
+    for (const [condition, found] of [
+      ['">7.25"', 992],
+      ['"<=7.25"', 8],
+      ['"=7.25"', 0],
+      ['"<>7.25"', 1000],
+      ["7.25", 0],
+    ] as const)
+      for (const source of [
+        `=COUNTIFS(Price, ${condition})`,
+        `=IF(SUMIFS(Price, Price, ${condition}) >= 0, COUNTIFS(Price, ${condition}), 0)`,
+      ]) {
+        const long = reads(source, 1000);
+        expect(long).toEqual({ result: found, reads: reads(source, 10).reads });
+      }
+    expect(reads('=COUNTIFS(Price, ">7.25")', 1000).reads).toBeGreaterThan(0);
   });
 
   test("SUMIFS and COUNTIFS combine conditions", () => {

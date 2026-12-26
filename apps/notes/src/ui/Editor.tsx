@@ -1,7 +1,7 @@
 import { type Extension, Prec } from "@codemirror/state";
 import { tooltips } from "@codemirror/view";
 import { BubbleMenu, createEditor, Editor, type EditorAction, markdownActions, SlashMenu } from "@k2b/editor";
-import { collab } from "@k2b/editor/collab";
+import { collab, groupUndoSteps } from "@k2b/editor/collab";
 import type { MarkdownUrlOptions } from "@k2b/editor/markdown";
 import { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
 import { files as browserFiles } from "@k2b/stdlib/browser";
@@ -174,6 +174,7 @@ export function NoteEditor(props: {
           undo: () => undoManager.undo() !== null,
           redo: () => undoManager.redo() !== null,
           boundary: () => undoManager.stopCapturing(),
+          groupUndo: () => groupUndoSteps(undoManager),
           renderCell: tablePresentation.renderCell,
           formulas: tablePresentation.formulas,
         }}

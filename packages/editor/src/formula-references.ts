@@ -187,8 +187,32 @@ export const moveTableFormulas: T.MoveFormulas = (table, step) => {
   return tableEdits(table, before, shapeAfter(before, grid, step), step);
 };
 
-/** Edits in a table whose column has got another title: formulas that named the old one name the new one. */
-export const renameTableColumn = (table: T.Table, column: number, previousTitle: string): T.Change[] => {
+/** The names in the formulas of a table, in lower case, that no column answers to. */
+const unknownNames = (table: T.Table): Set<string> => {
+  const titles = titleColumns(titlesIn(table.lines[0]?.cells, T.width(table)));
+  return new Set(
+    gridOf(table)
+      .flat()
+      .flatMap((cell) => {
+        const text = T.displayCell(cell.text);
+        const parsed = isFormula(text) ? parseFormula(text) : null;
+        return parsed?.kind === "formula" ? parsed.references : [];
+      })
+      .flatMap((node) => (node.kind === "col" && !meaningOf(node, titles, T.width(table)) ? [node.name.toLowerCase()] : [])),
+  );
+};
+
+/** Edits in a table after a person changed the title of a column: formulas that named the old one name the new one. */
+export const renameTableColumn: T.RenameFormulas = (table, column, { title, start, shown }) => {
   const after = { headers: titlesIn(table.lines[0]?.cells, T.width(table)), rows: T.rowCount(table) };
-  return tableEdits(table, { ...after, headers: after.headers.map((title, at) => (at === column ? previousTitle : title)) }, after, null);
+  const from = (previous: string) =>
+    tableEdits(table, { ...after, headers: after.headers.map((now, at) => (at === column ? previous : now)) }, after, null);
+  const edits = from(title);
+  // Somebody else who left the title earlier gave the formulas what it was then. A name that was unknown before is none.
+  const unknown = unknownNames(table);
+  const before = unknownNames(start);
+  for (const other of new Set([...shown].map((name) => name.toLowerCase())))
+    if (other !== title.toLowerCase() && unknown.has(other) && !before.has(other))
+      edits.push(...from(other).filter((edit) => !edits.some((known) => known.from === edit.from)));
+  return edits.sort((a, b) => a.from - b.from);
 };

@@ -99,6 +99,7 @@ const mount = async (markdown: string, preview?: Preview, more: Answer[] = [], p
       hasUnsentChanges: () => false,
       restoreRevision: () => opts.initialRestoreRevision ?? null,
       canStructure: () => false,
+      groupUndo: () => () => {},
       canUndo: () => !!opts.undoManager?.undoStack.length,
       canRedo: () => !!opts.undoManager?.redoStack.length,
       undo: async () => {

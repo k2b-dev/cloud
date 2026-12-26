@@ -429,6 +429,28 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     redoDepth: () => redo.length,
     undo: () => move("undo"),
     redo: () => move("redo"),
+    /**
+     * Opens an undo step; the returned function closes it as one, also when a pause or another person's change came in
+     * between. A table action in between keeps the steps apart.
+     */
+    groupUndo() {
+      history.stopCapturing();
+      const before = undo.at(-1);
+      return () => {
+        const start = before ? undo.indexOf(before) + 1 : 0;
+        const frames = undo.slice(start).filter((frame) => frame.kind === "text");
+        const first = frames[0];
+        if (disposed || pending || (before && start === 0) || !first || frames.length < 2 || start + frames.length !== undo.length) return;
+        first.item.insertions = Y.mergeDeleteSets(frames.map((frame) => frame.item.insertions));
+        first.item.deletions = Y.mergeDeleteSets(frames.map((frame) => frame.item.deletions));
+        first.liveInsertions = Y.mergeDeleteSets(frames.map((frame) => frame.liveInsertions));
+        first.boundaries = frames.flatMap((frame) => frame.boundaries);
+        undo.length = start + 1;
+        history.undoStack.length -= frames.length - 1;
+        history.stopCapturing();
+        notify();
+      };
+    },
     setInverseHandler(handler: (request: SharedTextInverseRequest) => Promise<void>) {
       inverse = handler;
     },
