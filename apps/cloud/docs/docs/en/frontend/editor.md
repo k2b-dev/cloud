@@ -5,7 +5,7 @@ section: Frontend
 order: 885
 description: Place an editor, a toolbar, a bubble menu, and a slash menu on one shared editor state with @k2b/editor.
 tags: [editor, markdown, toolbar, slash-menu]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Write with the editor package
@@ -223,7 +223,9 @@ default and grows with the text without an internal scrollbar, even with
 `maxRows`. A thin outline appears on focus. Formatting shortcuts work
 without a toolbar. Escape blurs the field. To save on leaving, handle
 `onBlur`. The switch from the temporary textarea to the editor does not
-count as leaving. In either compact layout, a failed editor load offers
+count as leaving. `onBlur` also runs when the field is removed while it has
+the focus, and it does not run when the page goes. See
+[Save a text when the person leaves it](/en/docs/frontend/browser-clients-and-mutations#save-a-text-when-the-person-leaves-it). In either compact layout, a failed editor load offers
 a retry below the field.
 
 ### Custom actions

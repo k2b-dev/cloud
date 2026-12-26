@@ -401,4 +401,74 @@ describe(`redactions (${browserName})`, () => {
     expect(codes).toEqual(["invalid-state", "invalid-state", "invalid-state", "invalid-state"]);
     await page.close();
   });
+
+  test("text is level and readable however the photo is turned, mirrored and straightened, and its frame fits", async () => {
+    const { page } = await openPage(browser, { sheet: png(800, 600, () => [255, 255, 255, 255]) });
+    const text: Mark = { id: 1, tool: "text", color: "#000000", width: 60, text: "Lift", points: [{ x: 0.5, y: 0.5 }] };
+    const state: EditState = { ...plain, marks: [text] };
+    const states: EditState[] = [
+      state,
+      ...([90, 180, 270] as const).map((rotation) => ({ ...state, rotation })),
+      { ...state, flipX: true },
+      { ...state, flipY: true },
+      { ...state, rotation: 90, flipX: true, straighten: 12 },
+    ];
+    const results = await page.evaluate(
+      async ([states, text]) => {
+        const { open, draw, layerFrame, outputSize, pictureMatrix, resizeLayer, toPicture } = window.luma;
+        const photo = await open("sheet");
+        const seen = states.map((state) => {
+          const picture = draw(photo, state);
+          const frame = layerFrame(state, text, photo);
+          const matrix = pictureMatrix(photo, state, outputSize(photo, state));
+          const middle = toPicture(matrix, frame.middle);
+          const scale = Math.hypot(matrix.a, matrix.b);
+          const [width, height] = [frame.width * scale, frame.height * scale];
+          // The dark pixels as rows of the frame, and those outside of it.
+          const inside = new Array<number>(24).fill(0);
+          let outside = 0;
+          for (let at = 0; at < picture.data.length; at += 4) {
+            const ink = 255 - picture.data[at]!;
+            const x = ((at / 4) % picture.width) - middle.x + width / 2;
+            const y = Math.floor(at / 4 / picture.width) - middle.y + height / 2;
+            if (x < -1 || y < -1 || x > width + 1 || y > height + 1) outside += ink;
+            else {
+              const cell =
+                Math.min(3, Math.max(0, Math.floor((y / height) * 4))) * 6 + Math.min(5, Math.max(0, Math.floor((x / width) * 6)));
+              inside[cell]! += ink / (width * height);
+            }
+          }
+          return { inside, outside, angle: frame.angle };
+        });
+        const { width, height } = layerFrame(states[0]!, text, photo);
+        const larger = resizeLayer(states[0]!, text, photo, { x: 1, y: 1 }, { x: width, y: height });
+        return { seen, larger };
+      },
+      [states, text] as const,
+    );
+    const [level] = results.seen;
+    expect(Math.max(...level!.inside)).toBeGreaterThan(3);
+    for (const { inside, outside, angle } of results.seen) {
+      expect(outside).toBe(0);
+      expect(angle).toBe(0);
+      for (const [cell, ink] of inside.entries()) expect(Math.abs(ink - level!.inside[cell]!)).toBeLessThan(1.5);
+    }
+    expect(results.larger.width).toBeCloseTo(120, 6);
+    expect(results.larger.points[0]!.x).toBeCloseTo(0.5, 6);
+    await page.close();
+  });
+
+  test("a text that is much longer than the picture is still drawn in the preview", async () => {
+    const { page } = await openPage(browser, { sheet: png(800, 600, () => [255, 255, 255, 255]) });
+    const text: Mark = { id: 1, tool: "text", color: "#000000", width: 60, text: "Lift ".repeat(2000), points: [{ x: 0, y: 0.5 }] };
+    const ink = await page.evaluate(
+      async (state) => {
+        const { data } = window.luma.draw(await window.luma.open("sheet"), state, { maxEdge: 400 });
+        return data.reduce((sum, value) => sum + 255 - value, 0);
+      },
+      { ...plain, marks: [text] },
+    );
+    expect(ink).toBeGreaterThan(100_000);
+    await page.close();
+  });
 });

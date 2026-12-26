@@ -187,16 +187,58 @@ Put the question in `title`, and name the action on the button: “Delete invoic
 
 Use it for one search across the whole app. To filter the list on the current page, use a [`FilterBar`](/en/ui/v2/filter-sort-group) or a search field in the head.
 
-The dialog is only the frame. You supply the search field, the results and a visible close button. Keep the field mounted while results load, and show a failed search where the results stand.
+The dialog is only the frame. Put a [`SearchHead`](/en/ui/v2/dialogs-and-overlays/search-head) at its top and the results in a [`List`](/en/ui/v2/lists-and-tables/list) with `results` below it. Keep the head mounted while results load, and show a failed search where the results stand.
 
 #### Details
 
 - **Focus.** It starts in the first text field and returns to the opener when the dialog closes.
-- **Closing.** Escape and a press outside close it. On a phone it fills the screen, so nobody can press outside: the close button is the way out.
+- **Closing.** Escape and a press outside close it. On a phone it fills the screen, so nobody can press outside: “Cancel” in the head is the way out.
 - **A step inside.** If a result opens a preview in the dialog, handle Escape there and call `event.preventDefault()`. The first Escape then returns to the results, the next one closes the dialog.
 - **Name.** The dialog has no title of its own. `label` is what screen readers say.
 
 <Props of="SearchDialog" />
+
+### SearchHead
+
+Use it as the head of a `SearchDialog`. In the head of a page or a pane, use an [`Input`](/en/ui/v2/forms-and-input/input) with `type="search"` instead.
+
+The focus stays in the field while the arrow keys move a mark through the results. Your code keeps the words and the marked result:
+
+```tsx
+const [query, setQuery] = createSignal("");
+const [position, setPosition] = createSignal(0);
+const marked = () => found()[position()];
+
+<Pane
+  head={
+    <SearchHead
+      label="Search invoices"
+      value={query()}
+      onInput={(words) => {
+        setPosition(0);
+        setQuery(words);
+      }}
+      onKeyDown={onKeyDown}
+      results={{ controls: "invoices", expanded: found().length > 0, active: marked() && `invoices-${marked()!.id}` }}
+      onCancel={() => setOpen(false)}
+    />
+  }
+>
+  <List label="Invoices" results={{ id: "invoices", marked: marked()?.id }}>
+    <For each={found()}>{(invoice) => <Row value={invoice.id} lines={[invoice.name]} href={invoice.href} />}</For>
+  </List>
+</Pane>
+```
+
+#### Details
+
+- **Keys.** In `onKeyDown`, move the mark with ↑ and ↓, open the marked result with Enter, and call `event.preventDefault()` for each of them. Return early when `isComposingKey(event)` from `@k2b/stdlib/browser` is true: the person is still composing a character.
+- **Marked result.** Mark the first result again after every change of the words. The list scrolls the marked one into view.
+- **Screen readers.** They hear the marked result only when `results.active` is the id of its row. A `List` with `results` names each row `<id>-<value>`.
+- **Closing.** Escape closes the dialog. Below 1024 px a button “Cancel” stands in place of “Esc” and calls `onCancel`.
+- **Before and after the field.** `start` holds what narrows the search, `end` a sign that it runs. Keep the room of that sign while it is hidden, so the field does not change its width.
+
+<Props of="SearchHead" />
 
 ### Toast
 
