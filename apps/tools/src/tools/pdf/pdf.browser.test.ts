@@ -121,6 +121,27 @@ const download = async (page: Page) => {
   return { name: file.suggestedFilename(), bytes: await Bun.file(path).bytes() };
 };
 
+/** A finger needs 44 px: across and down there are two points 42 px apart around the middle that hit the button. */
+const fingerSized = async (page: Page, where: string) => {
+  const small = await page.locator("button:visible, a.k2-btn:visible").evaluateAll((all) =>
+    all.flatMap((each) => {
+      // behind a dialog nothing can be hit
+      const dialog = document.querySelector('dialog[open], [role="dialog"]:not([hidden])');
+      if (dialog && !dialog.contains(each)) return [];
+      each.scrollIntoView({ block: "center" });
+      const box = each.getBoundingClientRect();
+      const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+      const hits = (dx: number, dy: number) => each.contains(document.elementFromPoint(x + dx, y + dy));
+      // the area need not be centred: beside the edge of the screen it reaches further the other way
+      const reaches = (dx: number, dy: number) =>
+        [15, 18, 21, 24, 27].some((back) => hits(-back * dx, -back * dy) && hits((42 - back) * dx, (42 - back) * dy));
+      const missed = [!reaches(1, 0) && "across", !reaches(0, 1) && "down"].filter(Boolean);
+      return missed.length === 0 ? [] : [`${each.getAttribute("aria-label") ?? each.textContent}: ${missed}; ${box.width}x${box.height}`];
+    }),
+  );
+  expect(small, where).toEqual([]);
+};
+
 const letters = async (): Promise<[string, Uint8Array][]> => [
   ["a.pdf", await fixtures.words(["A1", "A2", "A3"])],
   ["b.pdf", await fixtures.words(["B1", "B2"], [[842, 595]])],
@@ -412,10 +433,17 @@ test("nothing is cut off and the grid starts and ends where the other parts do",
         expect(new Set(edges.left).size, `${where} ${edges.left}`).toBe(1);
         if (width === 390) {
           expect(new Set(edges.right).size, `${where} ${edges.right}`).toBe(1);
-          for (const button of await page.locator("button:visible").all()) {
-            const box = (await button.boundingBox())!;
-            expect(Math.min(box.width, box.height), `${where} ${await button.textContent()}`).toBeGreaterThanOrEqual(32);
-          }
+          await fingerSized(page, where);
+          await tiles(page).nth(1).focus();
+          await page.keyboard.press("Escape");
+          // the same for what comes with a refused file and in the save dialog
+          await add([["form.pdf", await fixtures.form("first")]]);
+          await page.getByRole("button", { name: "Put it first" }).first().waitFor();
+          await settled(page);
+          await fingerSized(page, `${where} form file`);
+          await save(page);
+          await settled(page);
+          await fingerSized(page, `${where} save dialog`);
         }
         expect(edges.cut, where).toBe(0);
       });

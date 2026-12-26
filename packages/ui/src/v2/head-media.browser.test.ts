@@ -780,6 +780,71 @@ test("the settings page keeps the same draft when the account switches move betw
   );
 });
 
+test("on the phone the sidebar's button that floats alone takes no press from what stands beside and under it", async () => {
+  await withPage(
+    "settings",
+    async (page) => {
+      const found = await page.evaluate(() => {
+        const toggle = document.querySelector<HTMLElement>(".k2-ws-toggle")!;
+        const taken: string[] = [];
+        const parts = [...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, label")];
+        for (const part of parts) {
+          // a switch's box stands for its hidden input
+          const shown = part.matches("input") ? part.parentElement! : part;
+          if (part === toggle || !shown.checkVisibility({ visibilityProperty: true })) continue;
+          shown.scrollIntoView({ block: "start" });
+          const box = shown.getBoundingClientRect();
+          const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+          const own = toggle.getBoundingClientRect();
+          // what lies under the button itself is covered, as before
+          if (x >= own.left && x <= own.right && y >= own.top && y <= own.bottom) continue;
+          if (toggle.contains(document.elementFromPoint(x, y))) taken.push(shown.outerHTML.slice(0, 120));
+        }
+        window.scrollTo(0, 0);
+        for (const scroller of document.querySelectorAll(".k2-scroll")) scroller.scrollTop = 0;
+        const own = toggle.getBoundingClientRect();
+        const [x, y] = [own.left + own.width / 2, own.top + own.height / 2];
+        const beyond = [
+          [own.left - 2, y],
+          [own.right + 2, y],
+          [x, own.top - 2],
+          [x, own.bottom + 2],
+        ].filter(([left, top]) => toggle.contains(document.elementFromPoint(left!, top!))).length;
+        return { alone: toggle.parentElement!.hasAttribute("data-toggle-only"), checked: parts.length, taken, beyond };
+      });
+      expect(found.alone).toBe(true);
+      expect(found.checked).toBeGreaterThan(3);
+      expect(found.taken).toEqual([]);
+      expect(found.beyond).toBe(0);
+    },
+    390,
+    true,
+  );
+});
+
+test("on the phone the buttons of a page head and the sidebar's button beside them take a finger on 44 px", async () => {
+  await withPage(
+    "list",
+    async (page) => {
+      const small = await page.locator('[data-slot="head"] > .k2-ws-toggle, [data-slot="head"] > .k2-bar > .k2-bar-end .k2-btn').evaluateAll(
+        (all) =>
+          all
+            .filter((each) => each.checkVisibility({ visibilityProperty: true }))
+            .map((each) => {
+              const box = each.getBoundingClientRect();
+              const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+              const hits = (dx: number, dy: number) => each.contains(document.elementFromPoint(x + dx, y + dy));
+              return { name: each.getAttribute("aria-label") ?? each.textContent, down: hits(0, -21) && hits(0, 21) };
+            }),
+      );
+      expect(small.length).toBeGreaterThan(0);
+      expect(small.filter(({ down }) => !down)).toEqual([]);
+    },
+    390,
+    true,
+  );
+});
+
 test("the states of an entry stand whole under its lines and wrap; rows without states keep their height", async () => {
   for (const width of [1440, 390])
     await withPage(
