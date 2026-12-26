@@ -1,7 +1,7 @@
 import { decimal } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui/v2";
 import { batch, createEffect, createMemo, createSignal } from "solid-js";
-import { outputSize } from "../geometry";
+import { fitEdge, outputSize } from "../geometry";
 import type { Photo } from "../photo";
 import type { SaveFormat } from "../save";
 import type { Session } from "./session";
@@ -15,60 +15,103 @@ export type OutputSettings = {
   maxEdge?: number;
 };
 
+/** What the person limits. Without a limit, the file has every pixel that the crop leaves. */
+export type SizeChoice = "original" | "edge" | "width" | "height" | "both";
+export type SizeField = "edge" | "width" | "height";
+const fieldsOf: Record<SizeChoice, readonly SizeField[]> = {
+  original: [],
+  edge: ["edge"],
+  width: ["width"],
+  height: ["height"],
+  both: ["width", "height"],
+};
 const usualQuality = 0.9;
 
 /**
- * Format, quality and size of the file. What stands in the field for the long edge counts at once and not only when the
- * person leaves the field: WebKit leaves it without a word when a panel closes or a button is pressed. A text that is no
- * size of this picture stays there, is named, and `ready` holds back the save. Whether it is one depends on the crop, so
- * the size in use always comes from the text that stands there and never from a copy of it.
+ * Format, quality and size of the file. What stands in a field for the size counts at once and not only when the person
+ * leaves the field: WebKit leaves it without a word when the area changes or a button is pressed. A text that is no size of
+ * this picture stays there, is named, and `ready` holds back the save. Whether it is one depends on the crop, so the size
+ * in use always comes from the text that stands there and never from a copy of it.
  */
-export const createOutput = (photo: Photo, session: Session, own: SaveFormat) => {
+export const createOutput = (
+  photo: Photo,
+  session: Session,
+  own: SaveFormat,
+  /** Whether the person sees the settings of this photo. */
+  isShown: () => boolean,
+) => {
   const locale = useLocale();
-  const [chosen, setChosen] = createSignal<OutputSettings>({ quality: usualQuality });
-  const change = (next: Partial<OutputSettings>) => setChosen((chosen) => ({ ...chosen, ...next }));
-  const [shown, show] = createSignal(false);
+  const [chosen, setChosen] = createSignal<Omit<OutputSettings, "maxEdge">>({ quality: usualQuality });
+  const change = (next: Partial<Omit<OutputSettings, "maxEdge">>) => setChosen((chosen) => ({ ...chosen, ...next }));
+  const [choice, setChoice] = createSignal<SizeChoice>("original");
+  const fields = () => fieldsOf[choice()];
+  /** The limits that the person is done with. A field that is not shown has none. */
+  const [limits, setLimits] = createSignal<Partial<Record<SizeField, number>>>({});
+  /** The text of a field while the person writes, and as long as it is no size of the picture. */
+  const [typed, setTyped] = createSignal<Partial<Record<SizeField, string>>>({});
+  /** The field that still has to be shown and take the focus, because a save found the mistake in it. */
+  const [pointedAt, pointAt] = createSignal<SizeField>();
 
-  const longest = () => {
-    const { width, height } = outputSize(photo, session.state());
-    return Math.max(width, height);
-  };
+  const measured = (size: { width: number; height: number }) => ({ ...size, edge: Math.max(size.width, size.height) });
+  const full = createMemo(() => measured(outputSize(photo, session.state())));
 
-  /** The text of the field while the person writes, and as long as it is no size of the picture. */
-  const [typed, setTyped] = createSignal<string>();
   /** The size that a text means in the language of the editor, or nothing for a text that is no size of this picture. */
-  const read = (text: string): number | undefined => {
+  const read = (field: SizeField, text: string): number | undefined => {
     try {
-      const edge = decimal.toSafeScaled(decimal.parse(text, { locale: locale() }), { scale: 0 });
-      return edge >= 1 && edge <= longest() ? edge : undefined;
+      const length = decimal.toSafeScaled(decimal.parse(text, { locale: locale() }), { scale: 0 });
+      return length >= 1 && length <= full()[field] ? length : undefined;
     } catch {
       return undefined;
     }
   };
-  const isWrong = () => {
-    const text = typed()?.trim();
-    return Boolean(text) && read(text!) === undefined;
+  const isFieldWrong = (field: SizeField) => {
+    const text = typed()[field]?.trim();
+    return Boolean(text) && read(field, text!) === undefined;
   };
-  /** The settings in use. An empty field means every pixel, and a wrong one changes nothing. */
-  const settings = createMemo((): OutputSettings => {
-    const text = typed()?.trim();
-    return text === undefined || isWrong() ? chosen() : { ...chosen(), maxEdge: text ? read(text) : undefined };
-  });
+  const wrongField = () => fields().find(isFieldWrong);
+  const isWrong = () => wrongField() !== undefined;
+  /** The limit in use. An empty field sets none, and a wrong one changes nothing. */
+  const limit = (field: SizeField) => {
+    const text = typed()[field]?.trim();
+    if (text === undefined || isFieldWrong(field)) return limits()[field];
+    return text ? read(field, text) : undefined;
+  };
+  const settings = createMemo(
+    (): OutputSettings => ({
+      ...chosen(),
+      maxEdge: fields().some((field) => limit(field) !== undefined)
+        ? fitEdge(full(), { edge: limit("edge"), width: limit("width"), height: limit("height") })
+        : undefined,
+    }),
+  );
   const result = () => outputSize(photo, session.state(), settings().maxEdge);
-  const usedEdge = () => Math.max(result().width, result().height);
-  const isFull = () => !isWrong() && usedEdge() === longest();
-  /** The person is done with the field. A size then stands there as it is used. */
-  const finish = () => {
-    if (typed() === undefined || isWrong()) return;
+  const isFull = () => result().width === full().width && result().height === full().height;
+  /** The person is done with a field. A size then stands there as it is used. */
+  const finish = (field: SizeField) => {
+    if (typed()[field] === undefined || isFieldWrong(field)) return;
     batch(() => {
-      setChosen(settings());
-      setTyped(undefined);
+      setLimits((limits) => ({ ...limits, [field]: limit(field) }));
+      setTyped((typed) => ({ ...typed, [field]: undefined }));
     });
   };
-  // A size that was too large fits after the crop became wider, also while the panel is closed.
+  // A size that was too large fits after the crop became wider, also while the field is not shown.
   createEffect(() => {
-    if (!shown()) finish();
+    if (!isShown()) for (const field of fields()) finish(field);
   });
+
+  const limitTo = (next: SizeChoice, lengths: Partial<Record<SizeField, number>>) =>
+    batch(() => {
+      setTyped({});
+      setLimits(lengths);
+      setChoice(next);
+    });
+  /** Goes on with the size that the file has now, so another choice alone changes nothing except back to every pixel. */
+  const choose = (next: SizeChoice) => {
+    const used = measured(result());
+    // Inside both, a length that did not limit the picture before does not begin to.
+    const now = (field: SizeField) => (next === "both" ? (limit(field) ?? limit("edge") ?? Infinity) : used[field]);
+    limitTo(next, Object.fromEntries(fieldsOf[next].filter((field) => now(field) < full()[field]).map((field) => [field, now(field)])));
+  };
 
   return {
     settings,
@@ -78,30 +121,32 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
     format: () => settings().format ?? own,
     /** Size of the file that is saved now. */
     result,
-    /** Says which file is saved now. Two settings with the same file, such as "As original" and "JPEG", are the same. */
+    /** Says which file is saved now. Two settings with the same file, such as "Original (JPEG)" and "JPEG", are the same. */
     file: () => JSON.stringify([settings().format ?? own, settings().quality, result()]),
-    longest,
-    edge: {
-      text: () => typed() ?? String(usedEdge()),
-      type: (text: string) => void setTyped(text),
+    size: {
+      choice,
+      choose,
+      /** Chooses the long edge with this length. */
+      limitEdge: (edge: number) => limitTo("edge", { edge }),
+      fields,
+      text: (field: SizeField) => typed()[field] ?? String(Math.min(limit(field) ?? Infinity, full()[field])),
+      type: (field: SizeField, text: string) => void setTyped((typed) => ({ ...typed, [field]: text })),
       finish,
+      isFieldWrong,
       isWrong,
-      /** Whether the field stands as it does without a person. */
-      isFull,
-      reset: () =>
-        batch(() => {
-          setTyped(undefined);
-          change({ maxEdge: undefined });
-        }),
+      /** The largest number that a field takes. */
+      longest: (field: SizeField) => full()[field],
+      pointedAt,
+      /** The field has the focus now. */
+      reached: () => void pointAt(undefined),
     },
-    shown,
-    show,
     /** Whether the person chose nothing: the format of the photo, the usual quality, and every pixel. */
-    isUsual: () => settings().quality === usualQuality && (settings().format ?? own) === own && isFull(),
+    isUsual: () => settings().quality === usualQuality && (settings().format ?? own) === own && !isWrong() && isFull(),
     /** Whether the settings can be used as they stand. If not, it shows where the mistake is. */
     ready: () => {
-      if (!isWrong()) return true;
-      show(true);
+      const wrong = wrongField();
+      if (!wrong) return true;
+      pointAt(wrong);
       return false;
     },
   };

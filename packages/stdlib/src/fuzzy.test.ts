@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { closest, distance, filter, fuzzy, match, segments } from "./fuzzy";
+import { closest, distance, filter, fuzzy, fuzzySearch, match, segments } from "./fuzzy";
 
 // =====================================================================
 // match — basic correctness
@@ -633,5 +633,75 @@ describe("match — non-ASCII case folding", () => {
     // The c+32 trick only worked for A-Z; "É" → "é" requires toLowerCase.
     const r = match("é", "École");
     expect(r).not.toBeNull();
+  });
+});
+
+// =====================================================================
+// search — words over a name and a text
+// =====================================================================
+
+describe("fuzzySearch", () => {
+  const tools = [
+    { name: "Photo", text: "Crop, compass and export" },
+    { name: "Color", text: "HEX, RGB and HSL" },
+    { name: "Password", text: "Random or memorable credentials" },
+    { name: "QR Code", text: "Links and WiFi access" },
+    { name: "Übersetzung", text: "Wörter und Sätze" },
+  ];
+  const find = (query: string) =>
+    fuzzySearch(query, tools, { name: (tool) => tool.name, text: (tool) => tool.text }).map((tool) => tool.name);
+
+  it("returns every item in order for an empty query, as a new array", () => {
+    expect(find("  ")).toEqual(tools.map((tool) => tool.name));
+    expect(fuzzySearch("", tools, { name: (tool) => tool.name, text: (tool) => tool.text })).not.toBe(tools);
+  });
+
+  it("puts a word in the name before a word in the text only, and keeps the order within a group", () => {
+    expect(find("pass")).toEqual(["Password", "Photo"]);
+    expect(find("co")).toEqual(["Color", "QR Code", "Photo"]);
+  });
+
+  it("asks for every word, in any order and case, in the name or the text", () => {
+    expect(find("WIFI qr")).toEqual(["QR Code"]);
+    expect(find("wifi password")).toEqual([]);
+  });
+
+  it("takes one mistake from 4 letters on: left out, added, replaced or two swapped", () => {
+    for (const query of ["colr", "collor", "colur", "cloor", "olor", "ocde", "wfii"]) expect(find(query), query).toHaveLength(1);
+  });
+
+  it("takes no mistake up to 3 letters and two from 8 letters on", () => {
+    expect(find("hxe")).toEqual([]);
+    expect(find("pasword")).toEqual(["Password"]);
+    expect(find("paswrod")).toEqual([]);
+    expect(find("credentails")).toEqual(["Password"]);
+    expect(find("credntails")).toEqual(["Password"]);
+  });
+
+  it("takes a mistake in a name of short words as a whole", () => {
+    expect(find("rq code")).toEqual(["QR Code"]);
+    expect(find("qr  cdoe")).toEqual(["QR Code"]);
+    expect(find("qrc ode")).toEqual(["QR Code"]);
+  });
+
+  it("finds nothing for letters that are merely scattered over a text", () => {
+    for (const query of ["asas", "xyzxyz", "pswd", "crdl"]) expect(find(query), query).toEqual([]);
+  });
+
+  it("prefers what fits as typed, and keeps a name that is one mistake away beside it", () => {
+    expect(find("compass")).toEqual(["Photo"]);
+    const near = [{ name: "Cooler" }, { name: "Color" }, { name: "Colon" }];
+    expect(fuzzySearch("color", near, { name: (item) => item.name, text: () => "" }).map((item) => item.name)).toEqual(["Color", "Colon"]);
+  });
+
+  it("allows no mistake against a word of up to three letters, which stands in most texts", () => {
+    for (const word of ["hand", "land", "andy", "adn", "undo", "hund", "heex"]) expect(find(word), word).toEqual([]);
+    expect(find("and")).toEqual(["Photo", "Color", "Password", "QR Code"]);
+  });
+
+  it("reads letters beyond ASCII and takes no pattern from the query", () => {
+    expect(find("übersetzugn")).toEqual(["Übersetzung"]);
+    expect(find("wörtr")).toEqual(["Übersetzung"]);
+    expect(find(".*")).toEqual([]);
   });
 });

@@ -307,7 +307,7 @@ describe("global search v2 (mockup port)", () => {
           expect(layout.top).toBeGreaterThanOrEqual(0);
           // no line between input and filters; the first line is under the filters
           const lines = await port(page).evaluate((root) => {
-            const q = root.querySelector(".gs-q")!;
+            const q = root.querySelector('[data-k2-part="SearchHead"]')!;
             const filters = root.querySelector(".gs-fl")!;
             return [getComputedStyle(q).borderBottomWidth, getComputedStyle(filters).borderBottomWidth];
           });
@@ -736,7 +736,7 @@ describe("global search v2 (mockup port)", () => {
       await page.getByRole("menuitem", { name: "Mahnung erstellen" }).waitFor();
       await page.keyboard.press("Escape");
       await page.getByRole("menuitem", { name: "Mahnung erstellen" }).waitFor({ state: "hidden" });
-      await page.locator(".gs-q input").focus();
+      await page.locator('[data-k2-part="SearchHead"] input').focus();
       // Mod+Enter asks Grids for its review and shows Cloud's approval; a second Mod+Enter does not approve it
       actionCalls.length = 0;
       const before = previews.filter((id) => id === "record1").length;

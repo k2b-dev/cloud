@@ -11,6 +11,7 @@ import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
+  drawnCloudCalendarRoute,
   drawnSource,
   itemInView,
   itemKey,
@@ -39,7 +40,7 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = calendarViewMessages.resolve([locale]);
   const user = expectUserBackedActor(c);
   const dateConfig = getDateConfig(c);
-  const route = parseCloudCalendarRoute(new URL(c.req.url), dateConfig);
+  const route = drawnCloudCalendarRoute(parseCloudCalendarRoute(new URL(c.req.url), dateConfig));
   const range = viewWindow(route.view, route.date, dateConfig);
   const sidebarPromise = loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig });
 
