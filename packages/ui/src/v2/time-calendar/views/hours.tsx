@@ -260,6 +260,17 @@ const Hours = (props: ViewProps) => {
       root.querySelector<HTMLElement>("[data-hour]")?.focus({ preventScroll: true });
     };
     net.addEventListener("click", onClick);
+    // While someone drags, Safari scrolls sideways by itself, and another week would stand there. It does not once the press
+    // is taken from it. It then sets no focus either, so that happens here.
+    const onPress = (event: MouseEvent) => {
+      if (event.button !== 0 || !(event.target instanceof Element) || event.target.closest("[data-entry]")) return;
+      event.preventDefault();
+      window.focus();
+      const pressed = event.target.closest<HTMLElement>("button, [tabindex]");
+      if (pressed) pressed.focus({ preventScroll: true });
+      else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    };
+    root.addEventListener("mousedown", onPress);
 
     const edge = createEdgeSteps(PAGE_PACE);
     props.ready({
