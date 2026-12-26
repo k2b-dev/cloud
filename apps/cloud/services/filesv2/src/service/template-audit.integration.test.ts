@@ -358,7 +358,7 @@ suite("Template administration security audit", () => {
     const accountId = crypto.randomUUID();
     const handle = "code-0000000001";
     await sql`INSERT INTO auth.service_accounts(id,name,kind,title,handle,status,created_at)
-      VALUES(${accountId}::uuid,'Code template recipient','code','Template recipient',${handle},'active',${stamp}::timestamptz)`;
+      VALUES(${accountId}::uuid,'code:demo.item:template-recipient','code','Template recipient',${handle},'active',${stamp}::timestamptz)`;
     try {
       const grant = await service.grant(call, templateId, { type: "service_account", serviceAccountId: accountId });
       expect(grant).toMatchObject({ permission: "read", serviceAccountKind: "code", serviceAccountHandle: handle });

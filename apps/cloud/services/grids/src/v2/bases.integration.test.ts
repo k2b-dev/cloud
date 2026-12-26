@@ -1876,7 +1876,7 @@ describe("Grids v2 base directory", () => {
     created.push(base.data.id);
     expect(await listV2BaseManagers({ id: base.data.id, limit: 50 }, new AbortController().signal)).toEqual([anna.user.id]);
     const code = testUuid();
-    await sql`INSERT INTO auth.service_accounts (id, name, kind, title) VALUES (${code}::uuid, 'code-probe', 'code', 'Geheime Basis')`;
+    await sql`INSERT INTO auth.service_accounts (id, name, kind, title) VALUES (${code}::uuid, ${`code:grids.base:${code}`}, 'code', 'Geheime Basis')`;
     const named = await people([`service_account:${code}`]);
     expect(named.get(`service_account:${code}`)).toMatchObject({ kind: "code" });
     expect(named.get(`service_account:${code}`)!.name).not.toContain("Geheime Basis");

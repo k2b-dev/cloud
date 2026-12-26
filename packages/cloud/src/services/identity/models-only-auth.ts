@@ -22,12 +22,6 @@ export const authenticateModelsOnlyCredential = async (
   if (serviceAccount.kind === "standalone" || serviceAccount.kind === "agent") {
     return { subject: { type: "service_account", serviceAccountId: serviceAccount.id }, credentialId: credential.id };
   }
-  if (
-    serviceAccount.kind !== "user_delegated" ||
-    !delegatedUser ||
-    serviceAccount.delegatedUserId !== delegatedUser.id ||
-    isAccountExpired(delegatedUser.accountExpires)
-  )
-    return null;
+  if (serviceAccount.access !== "owner" || !delegatedUser || isAccountExpired(delegatedUser.accountExpires)) return null;
   return { subject: { type: "user", userId: delegatedUser.id }, credentialId: credential.id };
 };

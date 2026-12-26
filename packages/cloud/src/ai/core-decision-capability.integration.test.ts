@@ -28,7 +28,7 @@ databaseSuite()("core.ai.decide query and caller accounting", () => {
     database = await useMigratedDatabase("core_ai_decide");
     await migrateCloudAi();
     await sql`INSERT INTO auth.users(id,uid,provider,profile) VALUES(${personId}::uuid,'decision-person','local','user')`;
-    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${serviceId}::uuid,'decision-code','code')`;
+    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${serviceId}::uuid,'code:demo.item:decision','code')`;
     server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -113,7 +113,7 @@ databaseSuite()("core.ai.decide query and caller accounting", () => {
               kind: "service_account",
               serviceAccount: {
                 id: serviceId,
-                name: "decision-code",
+                name: "code:demo.item:decision",
                 kind: "code",
                 status: "active",
                 delegatedUserId: null,

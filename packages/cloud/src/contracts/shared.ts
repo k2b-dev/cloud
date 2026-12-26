@@ -412,6 +412,28 @@ export type PermissionLevel = z.infer<typeof PermissionLevelSchema>;
 export const ServiceAccountStatusSchema = z.enum(["active", "disabled"]);
 export type ServiceAccountStatus = z.infer<typeof ServiceAccountStatusSchema>;
 
+/**
+ * A thing in Cloud by type and id, like `CloudResourceRef`. For an account that its app has not taken over yet, the type
+ * is only `<appId>.<resourceType>` and the id the stored `resourceId`, so neither follows the rules for public names.
+ */
+const ServiceAccountThingSchema = z.object({ type: z.string(), id: z.string() });
+
+/** Who a service account belongs to. An app itself is the resource `{ type: "cloud.app", id: appId }`. */
+export const ServiceAccountOwnerSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("person"), userId: z.uuid() }),
+  z.object({ kind: z.literal("resource"), ref: ServiceAccountThingSchema }),
+  z.object({ kind: z.literal("organization") }),
+]);
+export type ServiceAccountOwner = z.infer<typeof ServiceAccountOwnerSchema>;
+
+/** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
+export const ServiceAccountAccessSchema = z.enum(["own", "owner"]);
+export type ServiceAccountAccess = z.infer<typeof ServiceAccountAccessSchema>;
+
+/** The app that looks after an account, and the thing the account exists for. */
+export const ServiceAccountManagerSchema = z.object({ appId: z.string(), for: ServiceAccountThingSchema.nullable() });
+export type ServiceAccountManager = z.infer<typeof ServiceAccountManagerSchema>;
+
 export const ServiceAccountSchema = z.object({
   id: z.uuid(),
   name: z.string(),
@@ -423,6 +445,11 @@ export const ServiceAccountSchema = z.object({
   resourceId: z.string().nullable(),
   createdBy: z.uuid().nullable(),
   createdAt: z.string(),
+  // Cloud always fills these three. They are optional for code that builds an account itself, as before they existed.
+  owner: ServiceAccountOwnerSchema.optional(),
+  access: ServiceAccountAccessSchema.optional(),
+  /** `null` for an account created by hand. */
+  managedBy: ServiceAccountManagerSchema.nullable().optional(),
 });
 export type ServiceAccount = z.infer<typeof ServiceAccountSchema>;
 

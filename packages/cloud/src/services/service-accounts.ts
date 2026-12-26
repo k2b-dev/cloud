@@ -1,4 +1,5 @@
 import { err, fail, ok, type Result } from "@k2b/stdlib";
+import type { ServiceAccountAccess, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
 import { sql } from "../runtime/clients";
 
@@ -39,9 +40,55 @@ export type ServiceAccount = {
   resourceId: string | null;
   createdBy: string | null;
   createdAt: string;
+} & Partial<ServiceAccountFacts>;
+
+/**
+ * Who owns an account, whose rights it uses, and which app looks after it. Every account that Cloud reads has all three;
+ * `ServiceAccount` leaves them optional for code that builds an account itself.
+ */
+export type ServiceAccountFacts = {
+  owner: ServiceAccountOwner;
+  /** `own`: only what was shared with this account. `owner`: all current rights of the person who owns it. */
+  access: ServiceAccountAccess;
+  /** `null` for an account created by hand. */
+  managedBy: ServiceAccountManager | null;
 };
 
-type DbServiceAccount = {
+export type ServiceAccountFactsRow = {
+  owner_user_id: string | null;
+  owner_type: string | null;
+  owner_id: string | null;
+  access: ServiceAccountAccess;
+  managed_by: string | null;
+  managed_for_type: string | null;
+  managed_for_id: string | null;
+};
+
+/** The columns behind {@link ServiceAccountFacts}, for a query that calls `auth.service_accounts` `sa`. */
+export const serviceAccountFactsSql = () =>
+  sql`sa.owner_user_id, sa.owner_type, sa.owner_id, sa.access, sa.managed_by, sa.managed_for_type, sa.managed_for_id`;
+
+export const serviceAccountFacts = (row: ServiceAccountFactsRow): ServiceAccountFacts => ({
+  owner:
+    row.owner_user_id !== null
+      ? { kind: "person", userId: row.owner_user_id }
+      : row.owner_type !== null && row.owner_id !== null
+        ? { kind: "resource", ref: { type: row.owner_type, id: row.owner_id } }
+        : { kind: "organization" },
+  access: row.access,
+  managedBy:
+    row.managed_by === null
+      ? null
+      : {
+          appId: row.managed_by,
+          for: row.managed_for_type !== null && row.managed_for_id !== null ? { type: row.managed_for_type, id: row.managed_for_id } : null,
+        },
+});
+
+/** Joins as `u` the person whose current rights the account `sa` uses. An account with access of its own has none. */
+export const serviceAccountPersonJoin = () => sql`LEFT JOIN auth.users u ON sa.access = 'owner' AND u.id = sa.owner_user_id`;
+
+type DbServiceAccount = ServiceAccountFactsRow & {
   id: string;
   name: string;
   kind: ServiceAccountKind;
@@ -54,6 +101,11 @@ type DbServiceAccount = {
   created_at: Date;
 };
 
+/** What {@link mapServiceAccount} reads, for a query that calls `auth.service_accounts` `sa`. */
+const accountSql = () =>
+  sql`sa.id, sa.name, sa.kind, sa.status, sa.delegated_user_id, sa.app_id, sa.resource_type, sa.resource_id, sa.created_by, sa.created_at,
+    ${serviceAccountFactsSql()}`;
+
 const mapServiceAccount = (row: DbServiceAccount): ServiceAccount => ({
   id: row.id,
   name: row.name,
@@ -65,28 +117,30 @@ const mapServiceAccount = (row: DbServiceAccount): ServiceAccount => ({
   resourceId: row.resource_id,
   createdBy: row.created_by,
   createdAt: row.created_at.toISOString(),
+  ...serviceAccountFacts(row),
 });
 
 const trimRequired = (value: string): string => value.trim();
 
 const isForeignKeyViolation = (error: unknown): boolean => (error as { code?: string } | null)?.code === "23503";
-const RESOURCE_BOUND_UNIQUE_CONSTRAINT = "uniq_service_accounts_resource_bound";
+const MANAGED_UNIQUE_CONSTRAINT = "uniq_service_accounts_managed";
 const STANDALONE_NAME_UNIQUE_CONSTRAINT = "uniq_service_accounts_standalone_name";
 const MAX_NAME_LENGTH = 120;
 
+/** The oldest account at a resource. For an app that is the account it looks after. */
 export const getByResource = async (params: {
   appId: string;
   resourceType: string;
   resourceId: string;
 }): Promise<ServiceAccount | null> => {
   const [row] = await sql<DbServiceAccount[]>`
-    SELECT id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
-    FROM auth.service_accounts
+    SELECT ${accountSql()}
+    FROM auth.service_accounts sa
     WHERE kind = 'resource_bound'
       AND app_id = ${params.appId}
       AND resource_type = ${params.resourceType}
       AND resource_id = ${params.resourceId}
-    ORDER BY created_at ASC
+    ORDER BY sa.managed_by IS NULL, sa.created_at ASC, sa.id ASC
     LIMIT 1
   `;
   return row ? mapServiceAccount(row) : null;
@@ -94,9 +148,20 @@ export const getByResource = async (params: {
 
 export const get = async (params: { id: string }): Promise<ServiceAccount | null> => {
   const [row] = await sql<DbServiceAccount[]>`
-    SELECT id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
-    FROM auth.service_accounts
+    SELECT ${accountSql()}
+    FROM auth.service_accounts sa
     WHERE id = ${params.id}::uuid
+  `;
+  return row ? mapServiceAccount(row) : null;
+};
+
+/** The account behind a person's own API keys. */
+export const getUserDelegated = async (params: { userId: string }): Promise<ServiceAccount | null> => {
+  const [row] = await sql<DbServiceAccount[]>`
+    SELECT ${accountSql()}
+    FROM auth.service_accounts sa
+    WHERE sa.kind = 'user_delegated' AND sa.delegated_user_id = ${params.userId}::uuid
+    LIMIT 1
   `;
   return row ? mapServiceAccount(row) : null;
 };
@@ -111,9 +176,9 @@ export const createUserDelegated = async (params: {
 
   try {
     const [row] = await sql<DbServiceAccount[]>`
-      INSERT INTO auth.service_accounts (name, kind, delegated_user_id, created_by)
-      VALUES (${name}, 'user_delegated', ${params.delegatedUserId}::uuid, ${params.createdBy ?? null}::uuid)
-      RETURNING id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
+      INSERT INTO auth.service_accounts AS sa (name, kind, delegated_user_id, owner_user_id, access, created_by)
+      VALUES (${name}, 'user_delegated', ${params.delegatedUserId}::uuid, ${params.delegatedUserId}::uuid, 'owner', ${params.createdBy ?? null}::uuid)
+      RETURNING ${accountSql()}
     `;
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
   } catch (error) {
@@ -122,13 +187,10 @@ export const createUserDelegated = async (params: {
   }
 };
 
-export const createResourceBound = async (params: {
-  name: string;
-  appId: string;
-  resourceType: string;
-  resourceId: string;
-  createdBy?: string | null;
-}): Promise<Result<ServiceAccount>> => {
+type ResourceBoundInput = { name: string; appId: string; resourceType: string; resourceId: string; createdBy?: string | null };
+
+/** `null`: the app already has the account that it looks after. */
+const insertResourceBound = async (params: ResourceBoundInput, byHand: boolean): Promise<Result<ServiceAccount> | null> => {
   const name = trimRequired(params.name);
   const appId = trimRequired(params.appId);
   const resourceType = trimRequired(params.resourceType);
@@ -136,19 +198,33 @@ export const createResourceBound = async (params: {
   if (!name) return fail(err.badInput("Service account name is required"));
   if (!appId || !resourceType || !resourceId) return fail(err.badInput("Resource binding is required"));
 
+  // An app itself is `cloud.app/<appId>` and looks after one account. Every other account is one created by hand.
+  const type = `${appId}.${resourceType}`;
+  const atApp = resourceType === "cloud.app" || type === "cloud.app";
+  const owner = atApp ? { type: "cloud.app", id: appId } : { type, id: resourceId };
+  const managedBy = !byHand && resourceType === "cloud.app" && resourceId === appId ? appId : null;
+
   try {
     const [row] = await sql<DbServiceAccount[]>`
-      INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id, created_by)
-      VALUES (${name}, 'resource_bound', ${appId}, ${resourceType}, ${resourceId}, ${params.createdBy ?? null}::uuid)
-      RETURNING id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
+      INSERT INTO auth.service_accounts AS sa
+        (name, kind, app_id, resource_type, resource_id, owner_type, owner_id, access, managed_by, created_by)
+      VALUES (${name}, 'resource_bound', ${appId}, ${resourceType}, ${resourceId}, ${owner.type},
+        ${owner.id}, 'own', ${managedBy}, ${params.createdBy ?? null}::uuid)
+      RETURNING ${accountSql()}
     `;
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
   } catch (error) {
     if (isForeignKeyViolation(error)) return fail(err.notFound("Creator"));
-    if (isUniqueViolation(error, RESOURCE_BOUND_UNIQUE_CONSTRAINT)) return fail(err.conflict("Resource service account already exists"));
+    if (isUniqueViolation(error, MANAGED_UNIQUE_CONSTRAINT)) return null;
     throw error;
   }
 };
+
+/** Always adds an account. The first one at an app is the one that the app looks after. */
+export const createResourceBound = async (params: ResourceBoundInput): Promise<Result<ServiceAccount>> =>
+  (await insertResourceBound(params, false)) ??
+  (await insertResourceBound(params, true)) ??
+  fail(err.internal("Failed to create service account"));
 
 export const createStandalone = async (params: {
   name: string;
@@ -163,9 +239,9 @@ export const createStandalone = async (params: {
 
   try {
     const [row] = await sql<DbServiceAccount[]>`
-      INSERT INTO auth.service_accounts (name, kind, created_by)
-      VALUES (${name}, ${params.kind}, ${params.createdBy ?? null}::uuid)
-      RETURNING id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at
+      INSERT INTO auth.service_accounts AS sa (name, kind, access, created_by)
+      VALUES (${name}, ${params.kind}, 'own', ${params.createdBy ?? null}::uuid)
+      RETURNING ${accountSql()}
     `;
     return row ? ok(mapServiceAccount(row)) : fail(err.internal("Failed to create service account"));
   } catch (error) {
@@ -190,9 +266,9 @@ export const listStandalone = async (params: {
   const status = params.status ?? null;
   const search = params.search?.trim() || null;
   const rows = await sql<(DbServiceAccount & { total: number })[]>`
-    SELECT id, name, kind, status, delegated_user_id, app_id, resource_type, resource_id, created_by, created_at,
+    SELECT ${accountSql()},
       COUNT(*) OVER()::int AS total
-    FROM auth.service_accounts
+    FROM auth.service_accounts sa
     WHERE kind IN ('standalone', 'agent')
       AND (${kind}::text IS NULL OR kind = ${kind})
       AND (${status}::text IS NULL OR status = ${status})
@@ -205,18 +281,12 @@ export const listStandalone = async (params: {
   return { items: rows.map(mapServiceAccount), page, perPage, total, hasNext: page * perPage < total };
 };
 
-export const getOrCreateResourceBound = async (params: {
-  name: string;
-  appId: string;
-  resourceType: string;
-  resourceId: string;
-  createdBy?: string | null;
-}): Promise<Result<ServiceAccount>> => {
+export const getOrCreateResourceBound = async (params: ResourceBoundInput): Promise<Result<ServiceAccount>> => {
   const existing = await getByResource(params);
   if (existing) return ok(existing);
 
-  const created = await createResourceBound(params);
-  if (created.ok || created.error.code !== "CONFLICT") return created;
+  const created = await insertResourceBound(params, false);
+  if (created) return created;
 
   const raced = await getByResource(params);
   return raced ? ok(raced) : fail(err.internal("Failed to load resource service account"));

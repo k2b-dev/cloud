@@ -6,21 +6,30 @@ import { isAccountExpired } from "./account-model";
 import { hasReservedEmergencyUid } from "./accounts/identity";
 import { IDENTITY_JWKS_MAX_AGE_SECONDS } from "./identity/constants";
 import { getIdentityRuntimeConfig } from "./identity/runtime-config";
-import { type ServiceAccount, serviceAccountMayHoldCredentials } from "./service-accounts";
+import {
+  type ServiceAccount,
+  type ServiceAccountFacts,
+  type ServiceAccountFactsRow,
+  serviceAccountFacts,
+  serviceAccountFactsSql,
+  serviceAccountMayHoldCredentials,
+  serviceAccountPersonJoin,
+} from "./service-accounts";
 import { buildProjectedUser, userProjectionJoin, userProjectionSql } from "./session/user";
 
-type ServiceAccountActorRow = Record<string, unknown> & {
-  service_account_id: string;
-  service_account_name: string;
-  service_account_kind: ServiceAccount["kind"];
-  service_account_status: ServiceAccount["status"];
-  delegated_user_id: string | null;
-  app_id: string | null;
-  resource_type: string | null;
-  resource_id: string | null;
-  service_account_created_by: string | null;
-  service_account_created_at: Date | string;
-};
+type ServiceAccountActorRow = Record<string, unknown> &
+  ServiceAccountFactsRow & {
+    service_account_id: string;
+    service_account_name: string;
+    service_account_kind: ServiceAccount["kind"];
+    service_account_status: ServiceAccount["status"];
+    delegated_user_id: string | null;
+    app_id: string | null;
+    resource_type: string | null;
+    resource_id: string | null;
+    service_account_created_by: string | null;
+    service_account_created_at: Date | string;
+  };
 
 type RemoteSetState = { key: JWTVerifyGetKey; lastForcedRefreshAt: number };
 const remoteSets = new Map<string, RemoteSetState>();
@@ -75,7 +84,7 @@ const uuidClaim = (payload: JWTPayload, key: string): string | null => {
   return value && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : null;
 };
 
-const mapServiceAccount = (row: ServiceAccountActorRow): ServiceAccount => ({
+const mapServiceAccount = (row: ServiceAccountActorRow): ServiceAccount & ServiceAccountFacts => ({
   id: row.service_account_id,
   name: row.service_account_name,
   kind: row.service_account_kind,
@@ -86,6 +95,7 @@ const mapServiceAccount = (row: ServiceAccountActorRow): ServiceAccount => ({
   resourceId: row.resource_id,
   createdBy: row.service_account_created_by,
   createdAt: new Date(row.service_account_created_at).toISOString(),
+  ...serviceAccountFacts(row),
 });
 
 /** A user access token is current only while its `auth_epoch` claim equals the account's live epoch. */
@@ -122,10 +132,11 @@ export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof 
         sa.resource_id,
         sa.created_by AS service_account_created_by,
         sa.created_at AS service_account_created_at,
+        ${serviceAccountFactsSql()},
         ${userProjectionSql()}
       FROM oauth.clients c
       JOIN auth.service_accounts sa ON sa.id = ${serviceAccountId}::uuid AND sa.status = 'active'
-      LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
+      ${serviceAccountPersonJoin()}
       ${userProjectionJoin()}
       WHERE c.client_id = ${clientId}
     `;
@@ -133,9 +144,9 @@ export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof 
     if (!row) return null;
     const serviceAccount = mapServiceAccount(row);
     if (!serviceAccountMayHoldCredentials(serviceAccount.kind)) return null;
-    const delegatedUser = serviceAccount.delegatedUserId ? buildProjectedUser(row) : null;
+    const delegatedUser = serviceAccount.access === "owner" ? buildProjectedUser(row) : null;
     if (delegatedUser && hasReservedEmergencyUid(delegatedUser)) return null;
-    if (serviceAccount.kind === "user_delegated" && !delegatedUser) return null;
+    if (serviceAccount.access === "owner" && !delegatedUser) return null;
     if (delegatedUser && isAccountExpired(delegatedUser.accountExpires)) return null;
     if (delegatedUser && !(await isAccountAllowed(delegatedUser, query))) return null;
     return { kind: "service_account", payload, serviceAccount, oauthClientId: clientId, delegatedUser, scopes };

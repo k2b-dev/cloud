@@ -1,0 +1,181 @@
+import { sql } from "@k2b/cloud";
+import { replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
+
+/**
+ * What the columns from before (`kind`, `name`, `delegated_user_id` and the binding) say about an account, in the terms
+ * of owner and access. `row` is the prefix of the columns. The backfill, the trigger and the constraint use this one
+ * definition, so they cannot disagree.
+ *
+ * An account at `cloud.app` belongs to the app in `app_id`, also when `resource_id` names another one: sign-in asks
+ * only `app_id` whose requests such an account may make. The same goes for the type `app` of an app with the id
+ * `cloud`, which would otherwise read as an app of its own.
+ *
+ * An account of Code has no columns for its owner. Its technical name `code:<type>:<id>` or `code:app:<app>` names it,
+ * and `code.guard_account` ties that name to the Code.
+ */
+const factsOf = (row: "" | "NEW." | "a.") => {
+  const app = `'cloud.app' IN (${row}resource_type, ${row}app_id || '.' || ${row}resource_type)`;
+  const appCode = `${row}name LIKE 'code:app:_%'`;
+  return {
+    ownerUserId: `CASE WHEN ${row}kind = 'user_delegated' THEN ${row}delegated_user_id END`,
+    ownerType: `CASE ${row}kind
+      WHEN 'resource_bound' THEN CASE WHEN ${app} THEN 'cloud.app' ELSE ${row}app_id || '.' || ${row}resource_type END
+      WHEN 'code' THEN CASE WHEN ${appCode} THEN 'cloud.app' ELSE substring(${row}name FROM '^code:([^:]*[.][^:]*):.+$') END
+    END`,
+    ownerId: `CASE ${row}kind
+      WHEN 'resource_bound' THEN CASE WHEN ${app} THEN ${row}app_id ELSE ${row}resource_id END
+      WHEN 'code' THEN CASE WHEN ${appCode} THEN substr(${row}name, 10) ELSE substring(${row}name FROM '^code:[^:]*[.][^:]*:(.+)$') END
+    END`,
+    access: `CASE WHEN ${row}kind = 'user_delegated' THEN 'owner' ELSE 'own' END`,
+    /** Only an account like this can be the one that an app keeps for itself. */
+    isAppAccount: `(${row}kind = 'resource_bound' AND ${row}resource_type = 'cloud.app' AND ${row}resource_id = ${row}app_id)`,
+  };
+};
+
+const COLUMN_COMMENTS = {
+  owner_user_id: "The person who owns the account. Without a person and without an object the organization owns it.",
+  owner_type:
+    "Type of the object that owns the account. For an object of an app it is only the old names put together, <app_id>.<resource_type>, such as contacts.contact_book. The public type and id come when the app takes the account over. An app itself is cloud.app.",
+  owner_id: "Id of the object that owns the account; until the app takes the account over, the old resource_id.",
+  access: "own: only what was shared with this account. owner: all current rights of the person who owns it.",
+  managed_by:
+    "Id of the app that looks after the account, empty for one created by hand. An account of Code gets it together with its Code.",
+  managed_for_type: "Type of the thing that a managed account exists for, such as core.code.",
+  managed_for_id: "Id of the thing that a managed account exists for.",
+};
+
+const FACT_COLUMNS = Object.keys(COLUMN_COMMENTS);
+const BEFORE_COLUMNS = ["kind", "name", "delegated_user_id", "app_id", "resource_type", "resource_id"];
+
+const addFacts = async (tx: SQL) => {
+  await tx`ALTER TABLE auth.service_accounts
+    ADD COLUMN owner_user_id UUID, ADD COLUMN owner_type TEXT, ADD COLUMN owner_id TEXT, ADD COLUMN access TEXT,
+    ADD COLUMN managed_by TEXT, ADD COLUMN managed_for_type TEXT, ADD COLUMN managed_for_id TEXT`.simple();
+  for (const [column, comment] of Object.entries(COLUMN_COMMENTS))
+    await tx.unsafe(`COMMENT ON COLUMN auth.service_accounts.${column} IS '${comment}'`).simple();
+
+  // The rights of nobody change here, so the backfill must not wake every live connection once per account.
+  const [announces] = await tx`SELECT 1 FROM pg_trigger
+    WHERE tgrelid = 'auth.service_accounts'::regclass AND tgname = 'room_access_changed'`;
+  if (announces) await tx`ALTER TABLE auth.service_accounts DISABLE TRIGGER room_access_changed`.simple();
+  const [codes] = await tx<{ exists: boolean }[]>`SELECT to_regclass('code.codes') IS NOT NULL AS exists`;
+  const account = factsOf("a.");
+  // An account whose Code is gone stays without a manager: nobody looks after it.
+  const code = codes?.exists ? `(SELECT c.id FROM code.codes c WHERE c.service_account_id = a.id AND a.kind = 'code')` : "NULL::text";
+  await tx
+    .unsafe(`WITH app_accounts AS (
+        SELECT DISTINCT ON (a.app_id) a.id FROM auth.service_accounts a WHERE ${account.isAppAccount}
+        ORDER BY a.app_id, a.created_at, a.id
+      ), facts AS (
+        SELECT a.id, ${account.ownerUserId} AS owner_user_id, ${account.ownerType} AS owner_type, ${account.ownerId} AS owner_id,
+          ${account.access} AS access, ${code} AS code_id,
+          CASE WHEN a.id IN (SELECT id FROM app_accounts) THEN a.app_id END AS managing_app
+        FROM auth.service_accounts a
+      )
+      UPDATE auth.service_accounts account SET owner_user_id = facts.owner_user_id, owner_type = facts.owner_type,
+        owner_id = facts.owner_id, access = facts.access,
+        managed_by = CASE WHEN facts.code_id IS NOT NULL THEN 'core' ELSE facts.managing_app END,
+        managed_for_type = CASE WHEN facts.code_id IS NOT NULL THEN 'core.code' END,
+        managed_for_id = facts.code_id
+      FROM facts WHERE facts.id = account.id`)
+    .simple();
+  if (announces) await tx`ALTER TABLE auth.service_accounts ENABLE TRIGGER room_access_changed`.simple();
+
+  const row = factsOf("");
+  await tx
+    .unsafe(`ALTER TABLE auth.service_accounts
+      ALTER COLUMN access SET NOT NULL,
+      ADD CONSTRAINT service_accounts_owner_check CHECK (
+        (owner_type IS NULL) = (owner_id IS NULL) AND num_nonnulls(owner_user_id, owner_type) <= 1
+      ),
+      ADD CONSTRAINT service_accounts_access_check CHECK (access = 'own' OR (access = 'owner' AND owner_user_id IS NOT NULL)),
+      ADD CONSTRAINT service_accounts_managed_check CHECK (
+        (managed_for_type IS NULL) = (managed_for_id IS NULL) AND (managed_by IS NOT NULL OR managed_for_type IS NULL)
+      ),
+      ADD CONSTRAINT service_accounts_facts_check CHECK (
+        owner_user_id IS NOT DISTINCT FROM ${row.ownerUserId}
+        AND owner_type IS NOT DISTINCT FROM ${row.ownerType}
+        AND owner_id IS NOT DISTINCT FROM ${row.ownerId}
+        AND access IS NOT DISTINCT FROM ${row.access}
+        AND (managed_by IS NULL OR COALESCE(
+          (${row.isAppAccount} AND managed_by = app_id AND managed_for_type IS NULL)
+          OR (kind = 'code' AND managed_by = 'core' AND managed_for_type = 'core.code'), false))
+      )`)
+    .simple();
+  // A disabled account counts too: otherwise an app could walk around the block of an administrator with a second one.
+  await tx`CREATE UNIQUE INDEX uniq_service_accounts_managed ON auth.service_accounts
+    (owner_user_id, owner_type, owner_id, managed_by, managed_for_type, managed_for_id) NULLS NOT DISTINCT
+    WHERE managed_by IS NOT NULL`.simple();
+  await tx`CREATE INDEX idx_service_accounts_owner_user ON auth.service_accounts(owner_user_id)
+    WHERE owner_user_id IS NOT NULL`.simple();
+  // Very old installations still have this index. It would refuse a second account at the same object.
+  await tx`DROP INDEX IF EXISTS auth.uniq_service_accounts_resource_bound`.simple();
+  // Last, because it also stops writes to the people until the transaction ends.
+  await tx`ALTER TABLE auth.service_accounts ADD CONSTRAINT service_accounts_owner_user_id_fkey
+    FOREIGN KEY (owner_user_id) REFERENCES auth.users(id) ON DELETE CASCADE`.simple();
+};
+
+/**
+ * Who owns a service account, whose rights it uses, and which app looks after it, beside the older `kind` and its
+ * columns. Both descriptions stay until every app has moved, and rights hang on both. So the database refuses a row
+ * in which they differ, and a writer that knows only the older columns gets the facts from the trigger.
+ *
+ * Everything happens in one transaction: a stop halfway leaves the table as it was. A later start finds the columns and
+ * changes no row.
+ */
+export const migrate = async (db: SQL = sql): Promise<void> => {
+  await withTableLock(db, ["auth.service_accounts", "auth.users"], async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.service_accounts.facts', 0))`;
+    const [installed] = await tx`SELECT 1 FROM pg_attribute
+      WHERE attrelid = 'auth.service_accounts'::regclass AND attname = 'access' AND NOT attisdropped`;
+    if (!installed) await addFacts(tx);
+
+    const row = factsOf("NEW.");
+    const list = (prefix: string, columns: string[]) => `(${columns.map((column) => `${prefix}.${column}`).join(", ")})`;
+    await tx
+      .unsafe(`CREATE OR REPLACE FUNCTION auth.fill_service_account_facts() RETURNS trigger AS $$
+      DECLARE from_before boolean;
+      BEGIN
+        IF ${row.isAppAccount} THEN
+          -- Two starts of an app at the same time: the second one sees the account of the first.
+          PERFORM pg_advisory_xact_lock(hashtextextended('auth.service_accounts.app:' || NEW.app_id, 0));
+        END IF;
+        -- A writer that names one of the facts names all of them; the constraints then compare.
+        IF TG_OP = 'INSERT' THEN
+          from_before := num_nonnulls${list("NEW", FACT_COLUMNS)} = 0;
+        ELSE
+          IF OLD.managed_for_type = 'core.code' AND (NEW.kind, NEW.name, NEW.managed_by, NEW.managed_for_type, NEW.managed_for_id)
+            IS DISTINCT FROM (OLD.kind, OLD.name, OLD.managed_by, OLD.managed_for_type, OLD.managed_for_id) THEN
+            RAISE EXCEPTION 'The account of a Code keeps its kind, its name and its Code' USING ERRCODE = '23514';
+          END IF;
+          from_before := ${list("NEW", BEFORE_COLUMNS)} IS DISTINCT FROM ${list("OLD", BEFORE_COLUMNS)}
+            AND ${list("NEW", FACT_COLUMNS)} IS NOT DISTINCT FROM ${list("OLD", FACT_COLUMNS)};
+        END IF;
+        IF from_before THEN
+          NEW.owner_user_id := ${row.ownerUserId};
+          NEW.owner_type := ${row.ownerType};
+          NEW.owner_id := ${row.ownerId};
+          NEW.access := ${row.access};
+          NEW.managed_by := CASE WHEN ${row.isAppAccount} AND NOT EXISTS (
+            SELECT 1 FROM auth.service_accounts other
+            WHERE other.id <> NEW.id AND other.owner_type = 'cloud.app' AND other.owner_id = NEW.app_id AND other.managed_by = NEW.app_id
+          ) THEN NEW.app_id END;
+        END IF;
+        -- Rows from before may lack the owner in their name; a new one is refused instead of guessed.
+        IF NEW.kind = 'code' AND NEW.owner_type IS NULL
+          AND (TG_OP = 'INSERT' OR (NEW.kind, NEW.name) IS DISTINCT FROM (OLD.kind, OLD.name)) THEN
+          RAISE EXCEPTION 'The name of a Code account must be code:<type>:<id> or code:app:<app>' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+      END $$ LANGUAGE plpgsql`)
+      .simple();
+    // Named to run after the older triggers of the table, so their refusals keep their own words.
+    await replaceTrigger(
+      tx,
+      "auth.service_accounts",
+      "service_account_facts",
+      `CREATE TRIGGER service_account_facts BEFORE INSERT OR UPDATE OF ${[...BEFORE_COLUMNS, ...FACT_COLUMNS].join(", ")} ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION auth.fill_service_account_facts()`,
+    );
+  });
+};

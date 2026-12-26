@@ -26,6 +26,9 @@ const authenticated: AuthenticatedServiceAccountCredential = {
     kind: "user_delegated",
     status: "active",
     delegatedUserId: user.id,
+    owner: { kind: "person", userId: user.id },
+    access: "owner",
+    managedBy: null,
     appId: null,
     resourceId: null,
     resourceType: null,
@@ -131,7 +134,7 @@ describe("models-only credential boundary", () => {
   test("rejects ai:inference regardless of the service account kind", async () => {
     const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue({
       ...authenticated,
-      serviceAccount: { ...authenticated.serviceAccount, kind: "resource_bound", delegatedUserId: null },
+      serviceAccount: { ...authenticated.serviceAccount, kind: "resource_bound", delegatedUserId: null, access: "own" },
       delegatedUser: null,
     });
     try {
@@ -159,7 +162,7 @@ describe("models-only credential boundary", () => {
       const machine = {
         ...authenticated,
         delegatedUser: null,
-        serviceAccount: { ...authenticated.serviceAccount, kind, delegatedUserId: null },
+        serviceAccount: { ...authenticated.serviceAccount, kind, delegatedUserId: null, access: "own" as const },
       };
       const lookup = spyOn(serviceAccountCredentials, "authenticateApiToken").mockResolvedValue(machine);
       try {
@@ -187,7 +190,7 @@ describe("models-only credential boundary", () => {
         { ...authenticated, credential: { ...authenticated.credential, status: "revoked" as const } },
         { ...authenticated, credential: { ...authenticated.credential, serviceAccountId: user.id } },
         { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, status: "disabled" as const } },
-        { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, kind: "resource_bound" as const } },
+        { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, access: "own" as const } },
         { ...authenticated, credential: { ...authenticated.credential, scopes: [AI_INFERENCE_SCOPE, "files:read"] } },
         { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, delegatedUserId: "another-user" } },
         { ...authenticated, delegatedUser: null },
