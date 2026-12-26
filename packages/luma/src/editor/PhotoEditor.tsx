@@ -1,94 +1,122 @@
 import { Button, Failed, Text } from "@k2b/ui/v2";
-import { createSignal, Match, onMount, Show, Switch } from "solid-js";
+import { createMemo, onCleanup, onMount, Show } from "solid-js";
 import { Editor } from "./Editor";
 import { openingText } from "./errors";
-import { createLeave } from "./leave";
 import { useMessages } from "./messages";
-import type { EditorModel } from "./model";
-import { createOpening } from "./opening";
-import type { SaveHandler } from "./saving";
+import { NotSaved } from "./NotSaved";
+import { createPictures, type EditorPhoto, type SavePhoto } from "./pictures";
+import { Strip } from "./Strip";
+import { createStripRoom } from "./stripRoom";
 
 /** What the caller can ask an open editor. */
 export type PhotoEditorHandle = {
   /**
-   * Whether the editor may go away now. With unsaved edits, or while a picture is saved, it asks the person, and resolves
-   * to false if they stay. Call it before you close the place around the editor.
+   * Whether the editor may go away now. With unsaved edits in any photo, or while one is saved, it asks the person, and
+   * resolves to false if they stay. Call it before you close the place around the editor.
    */
   mayLeave: () => Promise<boolean>;
 };
 export type PhotoEditorProps = {
-  /** The photo to edit. Another one replaces it, after a question if something would be lost. */
-  source: Blob;
-  /** Name of the photo, to be shown. */
-  name?: string;
   /**
-   * The media type of the chosen file, where `source` is a picture that the caller made from it, such as a decoded HEIC
-   * photo. The editor then offers and names formats as it does for the file itself.
+   * The photos to edit, at least one. The first one is open. With more than one, a strip shows all of them. The list may
+   * change: before a photo leaves it, the editor asks if something would be lost.
    */
-  originalType?: string;
+  photos: readonly EditorPhoto[];
   /**
-   * Stores the finished picture. The editor waits for the promise. If it rejects, the editor shows the message of the
-   * error to the person, keeps the edits and offers another try. The signal ends when the editor goes away.
+   * Stores a finished picture. `photo` says which one it is, which need not be the one that is open by then. The editor
+   * waits for the promise. If it rejects, the editor shows the message of the error to the person, keeps the edits and
+   * offers another try. The signal ends when the editor or the photo goes away.
    */
-  onSave: SaveHandler;
+  onSave: SavePhoto;
   /** Shows a way to close, and is called when the person takes it and agreed to what would be lost. */
   onClose?: () => void;
-  /** The person kept the edits of this photo instead of opening the new `source`. Set `source` back to it. */
-  onSourceKept?: (source: Blob) => void;
+  /** Shows a way to add photos. Put the ones that the person chooses into `photos`. */
+  onAdd?: () => void;
+  /** The person kept the edits of a photo that is no longer in `photos`. Set `photos` back to these. */
+  onPhotosKept?: (photos: readonly EditorPhoto[]) => void;
   ref?: (handle: PhotoEditorHandle) => void;
 };
 
-/** Opens one photo, lets a person crop and adjust it, and hands the result to the caller. It fills the place it stands in. */
+/** Lets a person crop and adjust photos, and hands each result to the caller. It fills the place it stands in. */
 export const PhotoEditor = (props: PhotoEditorProps) => {
   const t = useMessages();
-  const [model, setModel] = createSignal<EditorModel>();
-  const mayLeave = createLeave(model, t);
-  const { shown, retry } = createOpening(
-    () => props.source,
-    () => props.originalType,
-    mayLeave,
-    (source) => props.onSourceKept?.(source),
+  const pictures = createPictures(
+    {
+      photos: () => props.photos,
+      onSave: (...saved) => props.onSave(...saved),
+      onKept: (photos) => props.onPhotosKept?.(photos),
+    },
+    t,
   );
+  const room = createStripRoom();
+  const { shown, mayLeave } = pictures;
   const close = async () => {
     if (await mayLeave()) props.onClose?.();
   };
-  onMount(() => props.ref?.({ mayLeave }));
+  let section!: HTMLElement;
+  onMount(() => {
+    props.ref?.({ mayLeave });
+    // Without a picture nobody measures the bar, so the strip takes the whole width once the place has another one.
+    const watch = new ResizeObserver(() => {
+      if (!shown().edits && section.clientWidth !== room.taken().width) room.measure({ left: 0, right: 0, width: 0 });
+    });
+    watch.observe(section);
+    onCleanup(() => watch.disconnect());
+  });
+  const several = () => pictures.sources().length > 1 || props.onAdd !== undefined;
+  /** Without a picture in sight, the strip is the way to another one, wherever it has room. Before the first one, nobody needs it. */
+  const wasOpened = createMemo<boolean>((before) => before || (shown().source !== undefined && !shown().opening), false);
+  const hasStrip = () => several() && wasOpened() && (room.beside() || !shown().edits);
+  const name = () => {
+    const { source } = shown();
+    return source && props.photos.find((photo) => photo.source === source)?.name;
+  };
+
   return (
-    <section class="luma" aria-label={props.name ? t().editorOf({ name: props.name }) : t().editor}>
-      <Switch
-        fallback={
-          <div class="luma-opening" role="status">
-            <Text>{t().opening}</Text>
-          </div>
-        }
-      >
-        <Match when={shown().opened} keyed>
-          {(opened) => (
-            <Editor
-              {...opened}
-              name={props.name}
-              onSave={props.onSave}
-              close={props.onClose ? () => void close() : undefined}
-              onModel={setModel}
-            />
-          )}
-        </Match>
-        <Match when={shown().failure}>
-          {(failure) => (
-            <div class="luma-opening">
-              {/* Its own box, because the message would take the whole height and push the way out to the bottom. */}
-              <div>
-                <Failed text={openingText(t(), failure())} onRetry={() => void retry()} />
-              </div>
-              <Show when={props.onClose}>
-                <Button variant="ghost" onClick={() => void close()}>
-                  {t().close}
-                </Button>
-              </Show>
+    <section ref={section} class="luma" aria-label={name() ? t().editorOf({ name: name()! }) : t().editor}>
+      <Show keyed when={shown().edits}>
+        {(edits) => (
+          <Editor
+            edits={edits}
+            pictures={pictures}
+            room={room}
+            name={name()}
+            waits={shown().opening ?? false}
+            several={several()}
+            onAdd={props.onAdd}
+            close={props.onClose ? () => void close() : undefined}
+          />
+        )}
+      </Show>
+      <Show when={shown().opening}>
+        <div class="luma-opening" data-over={shown().edits ? "" : undefined} role="status">
+          <Text>{t().opening}</Text>
+        </div>
+      </Show>
+      <Show when={shown().failure}>
+        {(failure) => (
+          <div class="luma-opening">
+            <NotSaved pictures={pictures} />
+            {/* Its own box, because the message would take the whole height and push the way out to the bottom. */}
+            <div>
+              <Failed text={openingText(t(), failure())} onRetry={() => void pictures.retry()} />
             </div>
-          )}
-        </Match>
-      </Switch>
+            <Show when={props.onClose}>
+              <Button variant="ghost" onClick={() => void close()}>
+                {t().close}
+              </Button>
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={hasStrip()}>
+        <div
+          class="k2b-overlay-surface luma-strip-beside"
+          style={room.beside() ? { "--luma-left": `${room.taken().left}px`, "--luma-right": `${room.taken().right}px` } : undefined}
+        >
+          <Strip pictures={pictures} onAdd={props.onAdd} />
+        </div>
+      </Show>
     </section>
   );
 };

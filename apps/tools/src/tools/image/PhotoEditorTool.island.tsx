@@ -1,4 +1,4 @@
-import type { PhotoEditorHandle, PhotoEditorProps, SaveHandler } from "@k2b/luma/editor";
+import type { PhotoEditorHandle, PhotoEditorProps, SavePhoto } from "@k2b/luma/editor";
 import { files as fileTools } from "@k2b/stdlib/browser";
 import { announce, Button, Canvas, Empty, Notice, Pane, useLocale, useToast } from "@k2b/ui/v2";
 import { type Component, createSignal, onCleanup, onMount, Show } from "solid-js";
@@ -89,16 +89,14 @@ export default function PhotoEditorTool(props: { site: Site }) {
     }
   };
 
-  const save =
-    (name: string): SaveHandler =>
-    async ({ blob }, { signal }) => {
-      const outcome = await saveFile(blob, savedName(name, blob.type), signal).catch((error: unknown) => {
-        if (!signal.aborted) reportError(error);
-        throw new Error(t().saveFailed);
-      });
-      if (outcome === "cancelled") throw new Error(t().saveCancelled);
-      return outcome === "started" ? "started" : undefined;
-    };
+  const save: SavePhoto = async ({ blob }, { photo, signal }) => {
+    const outcome = await saveFile(blob, savedName(photo.name ?? "", blob.type), signal).catch((error: unknown) => {
+      if (!signal.aborted) reportError(error);
+      throw new Error(t().saveFailed);
+    });
+    if (outcome === "cancelled") throw new Error(t().saveCancelled);
+    return outcome === "started" ? "started" : undefined;
+  };
 
   askBeforeLeaving(
     () => photo() !== undefined,
@@ -177,10 +175,8 @@ export default function PhotoEditorTool(props: { site: Site }) {
               </Show>
               <Canvas label={t().title} height="fill">
                 <open.Editor
-                  source={open.source}
-                  name={open.name}
-                  originalType={open.originalType}
-                  onSave={save(open.name)}
+                  photos={[{ source: open.source, name: open.name, originalType: open.originalType }]}
+                  onSave={save}
                   onClose={close}
                   ref={(handle) => {
                     editor = handle;
