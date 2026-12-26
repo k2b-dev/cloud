@@ -97,6 +97,8 @@ const open = async (width: number, page: NotePage, options: { script?: boolean; 
     colorScheme: "light",
   });
   const tab = await context.newPage();
+  // shorter than a test's own limit, so a step that hangs is named
+  tab.setDefaultTimeout(20_000);
   const errors = pageErrors(tab);
   await tab.addInitScript(pinPageClock, Date.parse(NOW));
   let release = () => {};
