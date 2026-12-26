@@ -1499,6 +1499,49 @@ for (const width of [1900, 1440, 1280, 1100, 390] as const)
     expect(found.slice(0, 20)).toEqual([]);
   }, 180_000);
 
+// The details stand behind the note in the HTML, so the browser often lays the note out before they arrive.
+for (const [width, mode] of [
+  [1440, "write"],
+  [1440, "readonly"],
+  [1100, "write"],
+  [1100, "readonly"],
+] as const)
+  test(`the early view keeps its lines when the details arrive after it: ${width}px, ${mode}`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 3600 } });
+    try {
+      await openEarly(page, `kinds&page&mode=rich&details${mode === "readonly" ? "&readonly" : ""}`);
+      const noteWidth = () => page.locator(".notebook-document-surface").evaluate((surface) => surface.getBoundingClientRect().width);
+      const beside = await noteWidth();
+      // Everything behind the note: the line and the details.
+      const split = page.locator("#main .k2-split");
+      const behind = await split.evaluateHandle((split) => [...split.children].slice(1));
+      expect(await behind.evaluate((parts) => parts.some((part) => part.matches(".k2-pane[data-detail]")))).toBe(true);
+      await behind.evaluate((parts) => parts.forEach((part) => part.remove()));
+      // The note as it is laid out for the first time without the details.
+      const layOut = async () => {
+        for (const display of ["none", ""]) {
+          await page.locator(".notebook-note-preview__scroller").evaluate((scroller, display) => {
+            if (scroller instanceof HTMLElement) scroller.style.display = display;
+          }, display);
+          await settle(page);
+        }
+      };
+      await layOut();
+      expect(await noteWidth()).toBe(beside);
+      const alone = await rowsOnScreen(page);
+      await split.evaluate((split, parts) => split.append(...parts), behind);
+      await settle(page);
+      expect(await noteWidth()).toBe(beside);
+      const arrived = await rowsOnScreen(page);
+      expect(differences(alone, arrived)).toEqual([]);
+      // The same rows laid out with the details beside them from the start.
+      await layOut();
+      expect(differences(arrived, await rowsOnScreen(page))).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
 test("the early view shows a sign for every character that the editor shows one for", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 3600 } });
   try {

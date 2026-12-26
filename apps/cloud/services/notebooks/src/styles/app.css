@@ -1504,6 +1504,19 @@
   }
 }
 
+/* The details stand behind the note in the page's HTML, so the browser often lays the note out before they arrive. Until
+   then their room (360 px with the line, at least 300 px, as NoteDetails.tsx sets it) stays free: the text keeps its lines.
+   WebKit would also keep the room of a scroll bar that a wide table or a data block showed for a moment. Below 1024 px
+   the details are a sheet over the note. */
+@media (min-width: 1024px) {
+  .k2-split:not(:has(> .k2-pane[data-detail])):has(> .k2-pane > .k2-scroll > .k2-canvas > .notebook-document-surface[data-detail-open])::after {
+    content: "";
+    flex: 0 1 auto;
+    width: 360px;
+    min-width: 301px;
+  }
+}
+
 /* Where comments stand depends only on the width of the note's surface, never
    on how many there are (F2): beside the centered column from 90 rem, beside
    the column moved to the left from 69.5 rem, otherwise as dots beside the
