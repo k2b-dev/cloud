@@ -1,4 +1,4 @@
-import { TimeCalendar, type TimeCalendarEvent, type TimeCalendarTimes } from "@k2b/ui/v2";
+import { TimeCalendar, type TimeCalendarEvent } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -34,7 +34,7 @@ export default showcase(TimeCalendar, {
     { name: "step", values: { day: "Day", week: "Week", "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
-    { name: "write", label: "May change events" },
+    { name: "write", label: "May create events" },
     { name: "sunday", label: "Weeks start on Sunday" },
   ],
   variants: {
@@ -55,9 +55,6 @@ export default showcase(TimeCalendar, {
     const [open, setOpen] = createSignal<string>();
     const check = async (id: string, done: boolean) => {
       setEvents(events().map((event) => (event.id === id ? { ...event, done } : event)));
-    };
-    const place = async (id: string, times: TimeCalendarTimes) => {
-      setEvents(events().map((event) => (event.id === id ? { ...event, ...times } : event)));
     };
     let added = 0;
     const add = async (event: Omit<TimeCalendarEvent, "id">) => {
@@ -91,9 +88,6 @@ export default showcase(TimeCalendar, {
         open={open()}
         onOpen={(event) => setOpen(event.id)}
         onCheck={(event, done) => check(event.id, done)}
-        onMove={p.write ? (event, times) => place(event.id, times) : undefined}
-        onResize={p.write ? (event, times) => place(event.id, times) : undefined}
-        onCopy={p.write ? (event, times) => add({ ...event, ...times }) : undefined}
         onCreate={p.write ? add : undefined}
         createKinds={["event", "task"]}
         eventMenu={

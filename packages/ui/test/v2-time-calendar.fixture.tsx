@@ -60,8 +60,8 @@ export type CalendarScene = {
 
 /** A change that the page heard of, with its times on the clock of UTC. */
 export type SceneChange = {
-  what: "create" | "move" | "copy" | "resize";
-  /** The id of the entry, or the title of a new one. */
+  what: "create";
+  /** The title of the new one. */
   name: string;
   start: string;
   end: string;
@@ -85,7 +85,7 @@ export type CalendarPage = {
   days: { date: string; aborted: () => boolean; answer: (events: TimeCalendarEvent[]) => void; refuse: () => void }[];
   checks: { id: string; done: boolean; answer: (value?: unknown) => void; refuse: (message: string) => void }[];
   changes: SceneChange[];
-  /** What was sent on to the page's own form, dropped from outside, or chosen in a menu. */
+  /** What was sent on to the page's own form, or chosen in a menu. */
   heard: string[];
   controller?: TimeCalendarController;
   /** The state behind the picture, as the parts of the calendar see it. */
@@ -162,18 +162,11 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
       page.changes.push({ what, name, ...plain(times), kind, answer: done, refuse: (message) => reject(new Error(message)) });
       if (scene.edits === "apply") done();
     });
-  const placed = (id: string, times: TimeCalendarTimes) => () =>
-    setEvents((all) =>
-      all.map((event) => (event.id === id ? { ...event, start: times.start, end: times.end, allDay: times.allDay } : event)),
-    );
   let added = 0;
   const add = (event: Omit<TimeCalendarEvent, "id">) => () => setEvents((all) => [...all, { ...event, id: `added ${++added}` }]);
   const edits: Partial<TimeCalendarProps> = scene.edits
     ? {
         onCreate: ({ title, kind, ...times }) => heard("create", title, times, add({ title, kind, ...times }), kind),
-        onMove: (event, times) => heard("move", event.id, times, placed(event.id, times)),
-        onResize: (event, times) => heard("resize", event.id, times, placed(event.id, times)),
-        onCopy: (event, times) => heard("copy", event.id, times, add({ ...event, ...times })),
       }
     : {};
   const need = ({ from, to }: TimeCalendarRange, signal: AbortSignal) => {

@@ -40,7 +40,7 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
     plus.remove();
   };
   const show = () => {
-    const free = canCreate(calendar) && !calendar.kept() && !calendar.window() && !creating.draft() && !root.dataset.carrying;
+    const free = canCreate(calendar) && !calendar.kept() && !calendar.window() && !creating.draft();
     if (!pointer || !free) return hide();
     const spot = spotBelow(pointer);
     const handle = calendar.handle();

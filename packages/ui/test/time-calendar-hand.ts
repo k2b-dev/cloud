@@ -68,7 +68,7 @@ export const atRest = (page: Page) =>
     const seen = () => {
       const { calendar } = window.calendarPage;
       const things = document.querySelectorAll<HTMLElement>(
-        ".k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-heads[data-front], .k2-tcal-net, .k2-tcal-week, .k2-tcal-window, .k2-tcal-mark, .k2-tcal-ghost",
+        ".k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-heads[data-front], .k2-tcal-net, .k2-tcal-week, .k2-tcal-window, .k2-tcal-mark",
       );
       const places = [...things].map((thing) => {
         const { left, top, width, height } = thing.getBoundingClientRect();
@@ -92,11 +92,11 @@ export const soon = async <T>(read: () => Promise<T>, expected: T): Promise<T> =
   }
 };
 
-/** The first day of the hours and how far their pages went sideways, which nothing but a turned page may change. */
-export const pageOfHours = (page: Page) =>
+/** The first day of the picture and how far it scrolled in either direction, which a press alone may not change. */
+export const pageOfPicture = (page: Page) =>
   page.evaluate(() => {
-    const { left } = document.querySelector(".k2-tcal-heads[data-front]")!.getBoundingClientRect();
-    return { from: window.calendarPage.calendar!.from(), left, scrolled: document.querySelector(".k2-tcal-hours-scroll")!.scrollLeft };
+    const { scrollLeft, scrollTop } = document.querySelector(".k2-tcal-hours-scroll, .k2-tcal-band")!;
+    return { from: window.calendarPage.calendar!.from(), scrollLeft, scrollTop };
   });
 /** Lets the time of a scene with `manual` run. */
 export const runClock = (page: Page, ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
@@ -108,14 +108,11 @@ export const changes = (page: Page): Promise<string[]> =>
       [what, name, start.slice(0, 16), end.slice(0, 16), ...(allDay ? ["all day"] : [])].join(" "),
     ),
   );
-/** Everything that belongs to a movement and must be gone after it. */
+/** Everything that marks something new and must be gone after it. */
 export const leftovers = (page: Page): Promise<string[]> =>
   page.evaluate(() => {
     const root = document.querySelector<HTMLElement>(".k2-tcal")!;
-    const left = [...root.querySelectorAll(".k2-tcal-mark, .k2-tcal-ghost, .k2-tcal-note, [data-drawn], [data-carried]")].map(
-      (element) => element.className + (element.hasAttribute("data-carried") ? ` ${element.getAttribute("data-carried")}` : ""),
-    );
-    if (root.dataset.carrying) left.push(`carrying ${root.dataset.carrying}`);
+    const left = [...root.querySelectorAll(".k2-tcal-mark, [data-drawn]")].map((element) => element.className);
     if (window.calendarPage.calendar!.kept()) left.push("kept");
     return left;
   });

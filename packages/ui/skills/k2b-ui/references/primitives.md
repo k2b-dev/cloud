@@ -632,26 +632,25 @@ server's clock) and `place` (`{ step, date }`).
 - `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
   rejected one takes the ring back and shows the error, `false` takes it back
   in silence. A saved change stays until `events` shows it.
-- Each callback turns one thing on, and without it nothing on the screen
-  offers it: `onMove(event, times)` and `onResize(event, times)` for dragging
-  an event and its ends, `onCopy(event, times)` for a copy with Alt, and
-  `onCreate({ title, kind, start, end, allDay })` for new ones. Return a
-  promise as for `onCheck`, and pass the changed `events`. `can` on an event
-  takes single rights away.
-- Resolve `onCreate` and `onCopy` with the event you made, or `{ id }`. What
-  the calendar shows stays until `events` holds that ID. Without one it can
-  only look for a new event with the same title and time. If `events`
-  never holds it, such as behind a filter, it goes 30 seconds after the
-  answer, once other events have come.
+- `onCreate({ title, kind, start, end, allDay })` turns creating on: with a
+  double click, the "+" of a day, the menu and the keyboard. Without it
+  nothing on the screen offers it. A rejected promise keeps the small window
+  open with the error, `false` keeps it open in silence.
+- Resolve `onCreate` with the event you made, or `{ id }`. What the calendar
+  shows stays until `events` holds that ID. Without one it can only look for a
+  new event with the same title and time. If `events` never holds it, such as
+  behind a filter, it goes 30 seconds after the answer, once other events have
+  come.
 - `createKinds={["event", "task"]}` offers tasks in the small window for new
   ones, and `onCreateMore(draft)` leads to your own form.
 - `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`
   adds entries to the menu of a free day or hour.
-- `controller` gives you `create()` for your own button, `createTimes()` for
-  your own form, and `dragIn(pointerEvent, item, onDrop)` for things that are
-  dragged in from beside the calendar.
-- Undo comes with the calendar, except for events with `repeats` and copies.
-  Do not build a second one.
+- `controller` gives you `create()` for your own button and `createTimes()` for
+  your own form.
+- Nothing can be held and pulled yet: no drawing of a new event, no moving, no
+  other length, no copy with Alt. `onMove`, `onResize` and `onCopy` do nothing
+  yet, and `dragIn` of the controller throws. Do not build your own dragging
+  over the calendar.
 - The commands follow: `onCommandsChange` does nothing yet, and
   `openShortcuts` of the controller rejects.
 

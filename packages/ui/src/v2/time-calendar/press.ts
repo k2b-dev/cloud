@@ -12,11 +12,8 @@ export type Carried = {
 
 /** What a press could become. Ask for nothing (`undefined`) where only the browser's own click counts. */
 export type Pressed = {
-  /**
-   * The pointer went far enough, or a finger held long enough. `alt` says whether that key is held at this moment. Leave it
-   * out where nothing can be carried.
-   */
-  lift?: (at: Point, how: { finger: boolean; alt: boolean }) => Carried | undefined;
+  /** The pointer went far enough, or a finger held long enough. Leave it out where nothing can be carried. */
+  lift?: (at: Point, how: { finger: boolean }) => Carried | undefined;
   /**
    * The element under the pointer, with what its click does. Between pressing and letting go new data can draw it again,
    * or the picture rolls on and something else lies there. The browser then sends its click to neither of them, or to
@@ -32,8 +29,6 @@ const FINGER_WOBBLE = 9;
 export type Press = {
   /** Something is carried right now. */
   carrying: () => boolean;
-  /** Follows a press that something else noticed, as if it had been found below the pointer. */
-  take: (event: PointerEvent, pressed: Pressed) => void;
   cancel: () => void;
   dispose: () => void;
 };
@@ -57,7 +52,6 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   let state: State | undefined;
   let swallow = false;
-  let taken: PointerEvent | undefined;
   /** Stops waiting for the click that the browser owes for the last press. */
   let owed: (() => void) | undefined;
   const settle = () => {
@@ -84,9 +78,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       current.carried?.move(current.at, { time, ms });
     });
   };
-  const lift = (current: State, take: NonNullable<Pressed["lift"]>, alt: boolean) => {
+  const lift = (current: State, take: NonNullable<Pressed["lift"]>) => {
     current.stop();
-    const carried = take(current.start, { finger: current.finger, alt });
+    const carried = take(current.start, { finger: current.finger });
     swallow = true;
     if (!carried) {
       state = undefined;
@@ -104,16 +98,12 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
 
   const down = (event: PointerEvent) => {
-    if (event === taken) return;
-    follow(event, () => begin(event));
-  };
-  const follow = (event: PointerEvent, find: () => Pressed | undefined) => {
     cancel();
     settle();
     swallow = false;
     // Ctrl and a click is the menu on a Mac and a new tab elsewhere
     if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
-    const pressed = find();
+    const pressed = begin(event);
     if (!pressed) return;
     const at = { x: event.clientX, y: event.clientY };
     const finger = event.pointerType === "touch";
@@ -124,7 +114,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       current.stop = clock.after(FINGER_HOLD, () => {
         if (state !== current) return;
         navigator.vibrate?.(8);
-        lift(current, take, event.altKey);
+        lift(current, take);
       });
     }
   };
@@ -137,19 +127,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const way = Math.hypot(state.at.x - state.start.x, state.at.y - state.start.y);
     if (state.finger) {
       if (way > FINGER_WOBBLE) finish();
-    } else if (way >= MOUSE_WAY && state.pressed.lift) lift(state, state.pressed.lift, event.altKey);
-  };
-  /**
-   * While someone drags, Safari scrolls by itself towards the pointer, and another week would stand there. It does not once
-   * the press is taken from it. The browser then sets no focus either, so that happens here.
-   */
-  const grabbed = (event: MouseEvent) => {
-    if (!state?.pressed.lift || event.defaultPrevented || !(event.target instanceof Element)) return;
-    event.preventDefault();
-    window.focus();
-    const held = event.target.closest<HTMLElement>("a[href], button, [tabindex]");
-    if (held) held.focus({ preventScroll: true });
-    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    } else if (way >= MOUSE_WAY && state.pressed.lift) lift(state, state.pressed.lift);
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
@@ -198,7 +176,6 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
 
   root.addEventListener("pointerdown", down);
-  root.addEventListener("mousedown", grabbed);
   root.addEventListener("pointermove", move);
   root.addEventListener("pointerup", up);
   root.addEventListener("pointercancel", lost);
@@ -209,16 +186,11 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   window.addEventListener("keydown", escape, true);
   return {
     carrying: () => state?.carried !== undefined,
-    take(event, pressed) {
-      taken = event;
-      follow(event, () => pressed);
-    },
     cancel,
     dispose() {
       cancel();
       settle();
       root.removeEventListener("pointerdown", down);
-      root.removeEventListener("mousedown", grabbed);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerup", up);
       root.removeEventListener("pointercancel", lost);
