@@ -31,7 +31,8 @@ function CutLabelHint(props: { button: () => HTMLButtonElement; label: () => HTM
     const label = props.label();
     const read = () => {
       const cut = [label, ...label.querySelectorAll<HTMLElement>("*")].some(
-        (part) => part.clientWidth > 0 && part.scrollWidth > part.clientWidth + 1,
+        // a label of 1 px is there for assistive technology only, beside a symbol that brings its own hint
+        (part) => part.clientWidth > 1 && part.scrollWidth > part.clientWidth + 1,
       );
       setWords(cut ? (label.textContent?.trim() ?? "") : "");
     };

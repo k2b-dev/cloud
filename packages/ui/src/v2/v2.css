@@ -9847,6 +9847,10 @@
   justify-self: stretch;
   justify-content: stretch;
 }
+/* the shared rest stands beside the words; five short values still keep them whole on a phone */
+.k2-ui .k2-seg[data-wide] > .k2-seg-item:not([data-icon-only]) {
+  padding-inline: 8px;
+}
 /* The ring fills the gap around the value exactly, so no scroll container cuts it. */
 .k2-ui :is(.k2-seg-item, .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]):focus-visible {
   z-index: 1;

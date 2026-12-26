@@ -2743,6 +2743,11 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     color var(--k2-seg-change);
 }
 
+/* equal shares: the padding is only the least room beside a label */
+.k2b-ui .k2b-segmented-control[data-stretch] > .k2b-segmented-control__option {
+  padding-inline: 0.5rem;
+}
+
 .k2b-ui .k2b-segmented-control__option > i {
   flex: none;
   font-size: 1rem;

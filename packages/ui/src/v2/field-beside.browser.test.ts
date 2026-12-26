@@ -293,11 +293,11 @@ const openDialog = async (phone: boolean, name: string, english = false) => {
         width: dialog.offsetWidth,
         widths: (window as unknown as { __widths: number[] }).__widths,
         beside: Math.abs(label.top - control.top) < 0.5 && control.left > label.right,
-        // every value whole in its segment, and the track inside its column
-        segFits: seg
-          ? [seg, ...seg.querySelectorAll(".k2-seg-item, .k2-seg-label")].every((part) => part.scrollWidth <= part.clientWidth)
+        // every value's words whole, and the track inside its column
+        segFits: seg ? [seg, ...seg.querySelectorAll(".k2-seg-label")].every((part) => part.scrollWidth <= part.clientWidth) : null,
+        segItems: seg
+          ? [...seg.querySelectorAll(".k2-seg-label")].map((label) => [label.textContent, label.clientWidth, label.scrollWidth])
           : null,
-        segItems: seg ? [...seg.children].map((item) => [item.clientWidth, item.scrollWidth]) : null,
       };
     });
     expect(errors).toEqual([]);

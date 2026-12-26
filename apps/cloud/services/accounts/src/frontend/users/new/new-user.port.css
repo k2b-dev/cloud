@@ -183,7 +183,7 @@
 .nu-seg:has(input:disabled) {
   opacity: 0.5;
 }
-.nu-seg:has(input:disabled) label {
+.nu-seg label:has(input:disabled) {
   cursor: default;
 }
 @media (prefers-reduced-motion: reduce) {

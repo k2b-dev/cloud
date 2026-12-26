@@ -83,6 +83,8 @@ test("CSS check lets a ported screen's *.port.css read the v2 tokens, and still 
   expect(await check("--k2b-surface-muted", "", {}, "", ".ov { color: var(--k2-txet); }")).toEqual([
     "--k2-txet is referenced but has no CSS or documented runtime owner",
   ]);
+  // the segmented control's tokens lie with the v1 styles, one file for both libraries
+  expect(await check("--k2b-surface-muted", "", {}, "", ".ov { background: var(--k2-seg-track); }")).toEqual([]);
   // app.css is no port: its reader learns where the port's CSS goes
   expect(await check("--k2-surface")).toEqual([
     "--k2-surface is a @k2b/ui v2 token; only Cloud's shared stylesheets and a ported screen's *.port.css read it, an app uses the v2 primitives",
