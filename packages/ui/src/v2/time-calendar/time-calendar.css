@@ -1453,6 +1453,9 @@
   border-radius: 7px;
   font-size: 13px;
 }
+.k2-ui .k2-tcal-list .k2-tcal-entry:not([data-bar]) {
+  padding-left: 12px;
+}
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-title {
   flex: 0 1 auto;
   font-weight: 500;
