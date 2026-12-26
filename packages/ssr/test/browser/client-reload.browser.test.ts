@@ -83,7 +83,7 @@ describe("SSR dev reload client", () => {
 
     const fetchMock = mock((_input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
       fetchCalls += 1;
-      if (fetchCalls === 1) return Promise.resolve(new Response(null, { status: 503 }));
+      if (fetchCalls <= 5) return Promise.resolve(new Response(null, { status: 503 }));
 
       pendingSignal = init?.signal ?? undefined;
       return new Promise((_resolve, reject) => {
@@ -163,18 +163,17 @@ describe("SSR dev reload client", () => {
       setVisibility("visible");
       await flushPromises();
       expect(FakeEventSource.instances).toHaveLength(2);
-      jest.advanceTimersByTime(299);
-      expect(fetchMock).not.toHaveBeenCalled();
-      jest.advanceTimersByTime(1);
-      await flushPromises();
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-
-      jest.advanceTimersByTime(599);
-      expect(fetchMock).toHaveBeenCalledTimes(1);
-      jest.advanceTimersByTime(1);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // The wait between two polls doubles, but never passes 2 seconds, so a server that is back is soon noticed.
+      for (const [polls, wait] of [300, 600, 1_200, 2_000, 2_000, 2_000].entries()) {
+        jest.advanceTimersByTime(wait - 1);
+        expect(fetchMock).toHaveBeenCalledTimes(polls);
+        jest.advanceTimersByTime(1);
+        expect(fetchMock).toHaveBeenCalledTimes(polls + 1);
+        await flushPromises();
+      }
+      // The last poll has no answer yet, so no other one starts.
       jest.advanceTimersByTime(10_000);
-      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(fetchMock).toHaveBeenCalledTimes(6);
 
       setVisibility("hidden");
       expect(pendingSignal?.aborted).toBe(true);
