@@ -88,10 +88,9 @@ const plan: NotePage = {
   },
 };
 
-/** Waits until the server has these words; a failure shows the text it has. */
+/** Waits until the server has these words. */
 const arrives = async (words: string) => {
-  for (let waited = 0; waited < 10_000 && !site.text().includes(words); waited += 20) await Bun.sleep(20);
-  expect(site.text()).toContain(words);
+  while (!site.text().includes(words)) await Bun.sleep(20);
 };
 
 /** `settled` for a page that still loads: WebKit resolves `document.fonts.ready` only once the page has loaded. */
@@ -248,16 +247,22 @@ test("a press before the editor has loaded opens the panel, and a task checked b
   const later = new Promise<void>((done) => {
     answer = done;
   });
-  await tab.route("**/notes/note01/document", async (route) => {
-    await later;
-    await route.continue();
-  });
+  let asked = false;
+  await tab.route(
+    (url) => url.pathname.endsWith("/notes/note01/document"),
+    async (route) => {
+      asked = true;
+      await later;
+      await route.continue();
+    },
+  );
   try {
     await part(tab, "tasks").waitFor();
     await part(tab, "tasks").click();
     release();
     await panel(tab).getByRole("checkbox", { name: "Ask the harbour office" }).click();
     await tab.waitForFunction(() => document.querySelector('.nb-head [data-nb-part="tasks"]')?.textContent?.includes("2 of 3"));
+    while (!asked) await Bun.sleep(20);
     expect(site.text()).toBe(text);
     // the page was read before somebody else added a task above
     site.write((content) => content.insert(content.toString().indexOf("- [ ] Ask the harbour office"), "- [ ] Print the map\n"));

@@ -4,6 +4,7 @@ import { createDomTestHarness } from "../../../../../../../../../packages/ui/tes
 import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, TASK_TOGGLE_EVENT, type TaskToggleEventDetail } from "./head-events";
 
 const dom = createDomTestHarness();
+const { toast } = await import("@k2b/ui");
 const { extractOutline, extractTasks } = await import("../../../../lib/note-insights");
 const { createNoteHead } = await import("./head-store");
 const { noteHeadOf } = await import("./note-head.fixture");
@@ -93,6 +94,8 @@ test("a press the text has no place for any more says so, and the box shows the 
     ["- [ ] Tents\n- [ ] Tents", true],
     ["- [ ] Tents", false],
   ] as const) {
+    // the same words again would only renew the toast that is still open
+    toast.dismissAll();
     const before = told();
     const note = openNote("- [ ] Tents");
     await Promise.resolve();
