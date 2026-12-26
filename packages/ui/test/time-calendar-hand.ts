@@ -59,6 +59,39 @@ export const drag = async (page: Page, from: At, to: At, steps = 6) => {
 export const nextFrames = (page: Page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(undefined)))));
 
+/**
+ * Waits until the picture and what lies on it have not moved for a while, however long a busy machine takes to roll, zoom or
+ * open something. The band waits up to 700 ms before it straightens itself, so it is still for a little longer than that.
+ */
+export const atRest = (page: Page) =>
+  page.evaluate(async () => {
+    const seen = () => {
+      const { calendar } = window.calendarPage;
+      const things = document.querySelectorAll<HTMLElement>(
+        ".k2-tcal-band, .k2-tcal-hours-scroll, .k2-tcal-heads[data-front], .k2-tcal-net, .k2-tcal-week, .k2-tcal-window, .k2-tcal-mark, .k2-tcal-ghost",
+      );
+      const places = [...things].map((thing) => {
+        const { left, top, width, height } = thing.getBoundingClientRect();
+        return [left, top, width, height, thing.scrollLeft, thing.scrollTop];
+      });
+      return JSON.stringify([calendar!.step(), calendar!.from(), window.innerWidth, places]);
+    };
+    let last = "";
+    for (let [since, frames] = [performance.now(), 0]; performance.now() - since < 750 || frames < 10; frames++) {
+      const now = seen();
+      if (now !== last) [last, since, frames] = [now, performance.now(), 0];
+      await new Promise(requestAnimationFrame);
+    }
+  });
+/** Reads again and again until it is what a test expects, and gives the last answer after 5 s, for the test to compare. */
+export const soon = async <T>(read: () => Promise<T>, expected: T): Promise<T> => {
+  for (const end = Date.now() + 5000; ; ) {
+    const now = await read();
+    if (Bun.deepEquals(now, expected) || Date.now() > end) return now;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+};
+
 /** The changes the page heard of: what, which one, from when and to when. */
 export const changes = (page: Page): Promise<string[]> =>
   page.evaluate(() =>

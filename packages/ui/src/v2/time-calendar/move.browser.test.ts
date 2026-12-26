@@ -2,7 +2,20 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents, signEvents } from "../../../test/time-calendar-events";
-import { atTime, boxes, changes, drag, inDay, inside, leftovers, nextFrames, pieces, pull, toast } from "../../../test/time-calendar-hand";
+import {
+  atTime,
+  boxes,
+  changes,
+  drag,
+  inDay,
+  inside,
+  leftovers,
+  nextFrames,
+  pieces,
+  pull,
+  soon,
+  toast,
+} from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 
@@ -118,8 +131,7 @@ test("Escape and a lost pointer put it back, and letting go afterwards does noth
     const from = await inside(page, "tour");
     await pull(page, from, await inDay(page, "2027-03-18"));
     await page.keyboard.press("Escape");
-    await page.waitForTimeout(250);
-    expect(await leftovers(page)).toEqual([]);
+    expect(await soon(() => leftovers(page), [])).toEqual([]);
     await page.mouse.up();
     expect(await changes(page)).toEqual([]);
     expect(await toast(page).count()).toBe(0);
@@ -127,8 +139,7 @@ test("Escape and a lost pointer put it back, and letting go afterwards does noth
     await page.evaluate(() =>
       document.querySelector(".k2-tcal")!.dispatchEvent(new PointerEvent("pointercancel", { pointerId: 1, bubbles: true })),
     );
-    await page.waitForTimeout(250);
-    expect(await leftovers(page)).toEqual([]);
+    expect(await soon(() => leftovers(page), [])).toEqual([]);
     await page.mouse.up();
     expect(await changes(page)).toEqual([]);
     // the next click counts again
