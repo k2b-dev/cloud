@@ -1,0 +1,450 @@
+import { expect, test } from "bun:test";
+import { manualClock } from "../../../test/manual-clock";
+import { createEdgeSteps, edgeOf, edgeScroll, WEEK_PACE } from "./edge";
+import { createGlide } from "./glide";
+import { bandSteps } from "./measures";
+import { SCALE, type ScaleStep } from "./steps";
+import { beginsStroke, createSwipe, freshStroke } from "./swipe";
+import { createWheel, type WheelStep } from "./wheel";
+import { createZoom, placeOfWeeks, restingStep, type Stretch } from "./zoom";
+
+/** Numbers in a fixed order that look random: the same on every run. */
+const seeded = (seed: number) => () => {
+  seed = (seed * 1_103_515_245 + 12_345) % 2_147_483_648;
+  return seed / 2_147_483_648;
+};
+
+/** Pages of 1,000 px with a glide, as the hours of a week have them. */
+const pages = (still = false) => {
+  const clock = manualClock();
+  const glide = createGlide(clock, () => still);
+  let position = 30_000;
+  let page = 30;
+  const turns: number[] = [];
+  const swipe = createSwipe(clock, {
+    size: () => 1000,
+    position: () => position,
+    move: (to) => {
+      position = to;
+    },
+    page: () => page,
+    take: glide.stop,
+    turnTo(to) {
+      turns.push(to - page);
+      page = to;
+      const from = position;
+      glide.run(200, (share) => {
+        position = from + (to * 1000 - from) * share;
+      });
+    },
+  });
+  return { clock, swipe, turns, at: () => position / 1000, page: () => page };
+};
+
+/** The steps of one swipe on a trackpad: it speeds up, then rolls out for a long time. */
+const swing = (peak = 42) => {
+  const steps = [2, 6, 14, 28, peak];
+  for (let step = peak * 0.945; step > 0.6; step *= 0.945) steps.push(step);
+  return steps;
+};
+/** Plays steps every 8 ms. `join` says how many of them the browser hands over as one. */
+const play = (target: ReturnType<typeof pages>, steps: readonly number[], join: () => number = () => 1, across = 0) => {
+  for (let index = 0; index < steps.length; ) {
+    const count = Math.min(join(), steps.length - index);
+    target.clock.run(8 * count);
+    const sum = steps.slice(index, index + count).reduce((all, step) => all + step, 0);
+    target.swipe.step(sum, across * count, target.clock.now());
+    index += count;
+  }
+};
+
+type Step = { time: number; way: number };
+/** Eight steps that grow, then a long way of rolling out, one every 8 ms, in whole px as a browser reports them. */
+const trackpad = (peak: number, begin = 0): Step[] =>
+  Array.from({ length: 78 }, (_, at) => ({
+    time: begin + at * 8,
+    way: Math.round(at < 8 ? (peak * (at + 1)) / 8 : peak * 0.945 ** (at - 8)),
+  })).filter(({ way }) => way);
+const between = (random: () => number, from: number, to: number) => from + random() * (to - from);
+/** The browser hangs now and then: everything that comes meanwhile becomes one step. */
+const joined = (random: () => number, steps: readonly Step[], hang: number): Step[] => {
+  const out: Step[] = [];
+  let free = 0;
+  for (const step of steps) {
+    const last = out.at(-1);
+    if (last && step.time < free) out[out.length - 1] = { time: step.time, way: last.way + step.way };
+    else {
+      out.push(step);
+      free = random() < 0.3 ? step.time + between(random, 0, hang) : step.time;
+    }
+  }
+  return out;
+};
+/** A busy machine: the steps keep their size and come at uneven times. */
+const uneven = (random: () => number, ways: readonly number[], gap: number): Step[] => {
+  let time = 0;
+  return ways.map((way) => {
+    time += random() < 0.3 ? between(random, 8, gap) : between(random, 8, 18);
+    return { time, way };
+  });
+};
+/** Swipes out of 3,000 that count as another number of movements than `wanted`, in percent. */
+const miscounted = (wanted: number, make: () => Step[]): number => {
+  let wrong = 0;
+  for (let round = 0; round < 3000; round++) {
+    const stroke = freshStroke();
+    if (make().filter(({ way, time }) => beginsStroke(stroke, way, time)).length !== wanted) wrong++;
+  }
+  return (wrong / 3000) * 100;
+};
+
+test("a swipe never counts twice, whether the browser joins its steps or hands them over at uneven times", () => {
+  const random = seeded(20_270_310);
+  const wrong: string[] = [];
+  const never = (what: string, make: () => Step[]) => miscounted(1, make) > 0 && wrong.push(what);
+  for (const peak of [20, 40, 90]) {
+    for (const hang of [0, 30, 60, 100]) never(`peak ${peak}, hangs up to ${hang} ms`, () => joined(random, trackpad(peak), hang));
+  }
+  const short = Array.from({ length: 12 }, (_, at) => Math.round((400 * Math.sin((Math.PI * (at + 0.6)) / 12.2) * 1.57) / 12));
+  const long = Array.from({ length: 45 }, (_, at) => Math.round(at < 5 ? 14 * (at + 1) : 70 * 0.9 ** (at - 4))).filter(Boolean);
+  for (const gap of [20, 40, 70, 100]) {
+    never(`a short one, gaps up to ${gap} ms`, () => uneven(random, short, gap));
+    never(`a long one, gaps up to ${gap} ms`, () => uneven(random, long, gap));
+  }
+  expect(wrong).toEqual([]);
+});
+
+test("a second swipe in the middle of rolling out counts, and is lost only when the browser hangs right then", () => {
+  const random = seeded(20_270_310);
+  const twice = (after: number, hang: number) =>
+    miscounted(2, () => joined(random, [...trackpad(40).filter(({ time }) => time < after), ...trackpad(40, after)], hang));
+  expect([twice(200, 0), twice(250, 0)]).toEqual([0, 0]);
+  expect(twice(250, 30)).toBeLessThanOrEqual(1);
+  expect(twice(250, 60)).toBeLessThanOrEqual(5);
+  expect(twice(350, 60)).toBeLessThanOrEqual(0.5);
+  expect(twice(350, 100)).toBeLessThanOrEqual(2);
+});
+
+test("one swipe turns one page however the browser joins its steps, and a second one a second page", () => {
+  const random = seeded(11);
+  for (let round = 0; round < 1500; round++) {
+    const target = pages();
+    target.clock.run(1000);
+    const often = random();
+    const join = () => (random() < often ? 2 + Math.floor(random() * 11) : 1);
+    play(target, swing(20 + random() * 80), join);
+    expect({ round, page: target.page() }).toEqual({ round, page: 31 });
+    target.clock.run(250);
+    play(target, swing(20 + random() * 80), join);
+    target.clock.run(400);
+    expect({ round, page: target.page(), at: target.at() }).toEqual({ round, page: 32, at: 32 });
+  }
+});
+
+test("five quick swings are five pages, taken over in the middle of the glide, and back again", () => {
+  const target = pages();
+  target.clock.run(1000);
+  for (let index = 0; index < 5; index++) play(target, swing().slice(0, 30));
+  expect(target.page()).toBe(35);
+  for (let index = 0; index < 5; index++)
+    play(
+      target,
+      swing()
+        .slice(0, 30)
+        .map((step) => -step),
+    );
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([30, 30]);
+});
+
+test("a short way goes back to its place, and a slow pull turns once it is let go", () => {
+  const target = pages();
+  target.clock.run(1000);
+  play(
+    target,
+    Array.from({ length: 10 }, () => 6),
+  );
+  expect(target.at()).toBeCloseTo(30.06, 5);
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([30, 30]);
+  play(
+    target,
+    Array.from({ length: 14 }, () => 6),
+  );
+  expect(target.page()).toBe(30);
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([31, 31]);
+});
+
+test("a moment of hesitation loses no swipe, and neither does one that begins right after a page turned", () => {
+  const steps = (count: number) => Array.from({ length: count }, () => 12);
+  const target = pages();
+  target.clock.run(1000);
+  // Shorter than the pause between two movements, but long enough to let go of a page that has hardly moved.
+  play(target, steps(4));
+  target.clock.run(112);
+  play(target, steps(8));
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([31, 31]);
+  play(target, steps(7));
+  target.clock.run(136);
+  expect([target.page(), target.at() < 31.55]).toEqual([32, true]);
+  play(target, steps(7));
+  target.clock.run(400);
+  expect([target.page(), target.at()]).toEqual([33, 33]);
+});
+
+test("the first 4 px decide: a slanted scroll never moves the page, and a clear turn needs no pause", () => {
+  const target = pages();
+  target.clock.run(1000);
+  for (let index = 0; index < 20; index++) {
+    target.clock.run(8);
+    expect(target.swipe.step(5, 9, target.clock.now())).toBe(false);
+  }
+  expect(target.at()).toBe(30);
+  target.clock.run(8);
+  expect(target.swipe.step(20, 1, target.clock.now())).toBe(true);
+  expect(target.at()).toBeCloseTo(30.02, 5);
+});
+
+test("a glide ends at once when asked, stays where it is when taken, and never begins with reduced motion", () => {
+  const clock = manualClock();
+  let still = false;
+  const glide = createGlide(clock, () => still);
+  const drawn: number[] = [];
+  let done = 0;
+  const run = () =>
+    glide.run(
+      200,
+      (share) => drawn.push(share),
+      () => done++,
+    );
+  run();
+  clock.run(100);
+  expect(drawn.at(-1)).toBeGreaterThan(0.8);
+  glide.finish();
+  expect([drawn.at(-1), done, glide.running()]).toEqual([1, 1, false]);
+  run();
+  clock.run(50);
+  const before = drawn.length;
+  glide.stop();
+  clock.run(500);
+  expect([drawn.length, done]).toEqual([before, 1]);
+  still = true;
+  run();
+  expect([drawn.at(-1), done]).toEqual([1, 2]);
+});
+
+const wheel = (use: Parameters<typeof createWheel>[0]["use"]) => {
+  const calls: string[] = [];
+  let locked = false;
+  const listen = createWheel({
+    use,
+    zoom: { by: (factor, _at, whole) => calls.push(`zoom ${factor.toFixed(2)}${whole ? " whole" : ""}`), end: () => {} },
+    turn: (by, what) => calls.push(`${what} ${by}`),
+    height: () => 800,
+    locked: () => locked,
+  });
+  let time = 1000;
+  const send = (after: number, step: Partial<WheelStep>, covered = false) => {
+    time += after;
+    let prevented = false;
+    const event = {
+      deltaX: 0,
+      deltaY: 0,
+      deltaMode: 0,
+      ctrlKey: false,
+      shiftKey: false,
+      clientX: 0,
+      clientY: 0,
+      ...step,
+      timeStamp: time,
+      preventDefault: () => {
+        prevented = true;
+      },
+    };
+    listen(event, covered);
+    return prevented;
+  };
+  return { calls, send, lock: () => (locked = true) };
+};
+
+test("a notch of a wheel turns a page or a tall week, and a trackpad stays a trackpad for the whole movement", () => {
+  const steps: string[] = [];
+  const swipe = { step: (along: number, across: number) => steps.push(`${along},${across}`) > 0, drop: () => {}, holding: () => false };
+  const hours = wheel(() => ({ pages: { axis: "x", swipe } }));
+  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true })).toBe(true);
+  hours.send(50, { deltaY: 100, wheelDeltaY: -120, shiftKey: true });
+  hours.send(70, { deltaX: -3, deltaMode: 1 });
+  expect(hours.calls).toEqual(["page 1", "page -1"]);
+  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120 })).toBe(false);
+  // 40 px of a trackpad report -120 too, and in the middle of a movement nothing is decided again
+  hours.send(200, { deltaX: 40, wheelDeltaX: -120 });
+  hours.send(8, { deltaX: 100, wheelDeltaX: -120 });
+  expect([steps, hours.calls.length]).toEqual([["40,0", "100,0"], 2]);
+  let tall = false;
+  const band = wheel(() => ({ tallRows: () => tall }));
+  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 })).toBe(false);
+  tall = true;
+  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 })).toBe(true);
+  expect(band.calls).toEqual(["row 1"]);
+});
+
+test("a pinch never reaches the page, and typed text keeps the zoom and the pages of a year where they are", () => {
+  const { calls, send, lock } = wheel(() => ({ tallRows: () => true }));
+  expect(send(200, { deltaY: -7.5, ctrlKey: true })).toBe(true);
+  send(10, { deltaY: 100, wheelDeltaY: -120, ctrlKey: true });
+  expect(calls).toEqual(["zoom 1.11", "zoom 0.83 whole"]);
+  lock();
+  expect(send(10, { deltaY: -7.5, ctrlKey: true })).toBe(true);
+  expect(calls.length).toBe(2);
+  const steps: number[] = [];
+  const swipe = { step: (along: number) => steps.push(along) > 0, drop: () => {}, holding: () => false };
+  const year = wheel(() => ({ pages: { axis: "y", swipe } }));
+  year.send(200, { deltaY: 40 });
+  year.lock();
+  expect([year.send(200, { deltaY: 40 }), steps]).toEqual([true, [40]]);
+  // The hours take the window with the text along, so their pages still turn.
+  const hours = wheel(() => ({ pages: { axis: "x", swipe } }));
+  hours.lock();
+  hours.send(200, { deltaX: 30 });
+  expect(steps).toEqual([40, 30]);
+});
+
+test("over a small window on the picture, swiping and zooming go to the picture and nothing scrolls", () => {
+  const steps: number[] = [];
+  const swipe = { step: (along: number) => steps.push(along) > 1, drop: () => {}, holding: () => false };
+  const hours = wheel(() => ({ pages: { axis: "x", swipe } }));
+  expect(hours.send(200, { deltaX: 30 }, true)).toBe(true);
+  expect(hours.send(200, { deltaY: 100, wheelDeltaY: -120, shiftKey: true }, true)).toBe(true);
+  expect(hours.send(200, { deltaY: -7.5, ctrlKey: true }, true)).toBe(true);
+  expect([steps, hours.calls]).toEqual([[30], ["page 1", "zoom 1.11"]]);
+  const band = wheel(() => ({ tallRows: () => true }));
+  expect(band.send(200, { deltaY: 100, wheelDeltaY: -120 }, true)).toBe(true);
+  const year = wheel(() => ({ pages: { axis: "y", swipe } }));
+  expect(year.send(200, { deltaY: 40 }, true)).toBe(true);
+  expect([steps, band.calls]).toEqual([[30], []]);
+});
+
+/** A calendar of 700 px whose views only remember their size. */
+const zoomed = (start: ScaleStep) => {
+  const clock = manualClock();
+  let step = start;
+  const room = 700;
+  const band = bandSteps(SCALE, room, true);
+  const viewOf = (at: ScaleStep) => (at === "year" ? "year" : at === "day" || at === "week" ? "hours" : "weeks");
+  const sizeOf = (at: ScaleStep) =>
+    viewOf(at) === "weeks" ? room / band.find((other) => other.step === at)!.weeks : at === "year" ? 1 : 52;
+  let size = sizeOf(start);
+  const opened: string[] = [];
+  const stretch: Stretch = {
+    hold: () => {},
+    size: () => size,
+    limits: () =>
+      viewOf(step) === "weeks"
+        ? { least: room / band.at(-1)!.weeks, most: room / band[0]!.weeks }
+        : step === "year"
+          ? { least: 1, most: 1 }
+          : { least: 27, most: 168 },
+    to: (next) => {
+      size = viewOf(step) === "hours" ? Math.max(27, Math.min(168, next)) : next;
+    },
+    rest: (next) => {
+      if (next) step = next;
+      if (viewOf(step) !== "hours") size = sizeOf(step);
+      return undefined;
+    },
+  };
+  const zoom = createZoom(clock, {
+    picture: () => ({ view: viewOf(step), id: viewOf(step) === "hours" ? step : viewOf(step), stretch }),
+    step: () => step,
+    offered: () => SCALE,
+    band: () => ({ steps: band, room }),
+    rest: stretch.rest,
+    open: (next) => {
+      opened.push(next);
+      step = next;
+      size = sizeOf(next);
+    },
+  });
+  const pinch = (factor: number, frames = 20) => {
+    for (let index = 0; index < frames; index++) {
+      zoom.by(factor ** (1 / frames), { x: 0, y: 0 });
+      clock.run(16);
+    }
+  };
+  return { clock, zoom, pinch, opened, step: () => step, size: () => size };
+};
+
+test("a small pull goes one step on and never falls back, and a larger one to the closest step", () => {
+  const small = zoomed("4weeks");
+  small.pinch(1.1);
+  small.clock.run(200);
+  expect(small.step()).toBe("3weeks");
+  const none = zoomed("4weeks");
+  none.pinch(1.04);
+  none.clock.run(200);
+  expect(none.step()).toBe("4weeks");
+  const large = zoomed("month");
+  large.pinch(2.9);
+  large.clock.run(200);
+  expect(large.step()).toBe("2weeks");
+});
+
+test("one gesture changes the view at most once, however far it goes on", () => {
+  const inwards = zoomed("month");
+  inwards.pinch(60, 60);
+  inwards.clock.run(500);
+  expect(inwards.opened).toEqual(["week"]);
+  const outwards = zoomed("week");
+  outwards.pinch(1 / 60, 60);
+  outwards.clock.run(500);
+  expect(outwards.opened).toEqual(["2weeks"]);
+  outwards.pinch(1 / 60, 60);
+  outwards.clock.run(500);
+  expect(outwards.opened).toEqual(["2weeks", "year"]);
+});
+
+test("at the limit of the hours a pull past it on letting go opens the next step", () => {
+  const { zoom, clock, opened, pinch, size } = zoomed("week");
+  pinch(3);
+  clock.run(300);
+  expect([size() > 150, opened]).toEqual([true, []]);
+  pinch(1.1);
+  clock.run(300);
+  pinch(1.2);
+  clock.run(300);
+  expect(opened).toEqual(["day"]);
+  zoom.end();
+});
+
+test("each notch is one step in the band and a fifth in the hours", () => {
+  const band = zoomed("month");
+  for (const _ of [1, 2]) band.zoom.by(1.2, { x: 0, y: 0 }, true);
+  expect(band.step()).toBe("3weeks");
+  band.clock.run(400);
+  expect(band.step()).toBe("3weeks");
+  const hours = zoomed("week");
+  hours.zoom.by(1.2, { x: 0, y: 0 }, true);
+  hours.clock.run(400);
+  expect([hours.step(), Math.round(hours.size() * 10)]).toEqual(["week", 624]);
+});
+
+test("the slider's face follows the number of weeks and only leans past the ends", () => {
+  const band = bandSteps(SCALE, 700, true);
+  expect([2, 3, 4, 6].map((weeks) => placeOfWeeks(weeks, band))).toEqual([2, 3, 4, 5]);
+  expect(placeOfWeeks(Math.sqrt(6), band)).toBeCloseTo(2.5, 6);
+  expect([placeOfWeeks(60, band), placeOfWeeks(0.1, band)]).toEqual([5.45, 1.55]);
+  const now = { room: 700, rowHeight: 175, factor: 1, step: "4weeks" } as const;
+  expect(restingStep(band, SCALE, now)).toBe("4weeks");
+});
+
+test("near an edge the picture goes on after a moment, then faster, and starts over when the pointer turns", () => {
+  const edge = createEdgeSteps(WEEK_PACE);
+  const times: number[] = [];
+  for (let time = 0; time < 2400; time += 10) if (edge.due(1, time)) times.push(time);
+  expect(times.slice(0, 7)).toEqual([440, 830, 1220, 1610, 1830, 2050, 2270]);
+  expect([edge.due(-1, 2400), edge.due(-1, 2800), edge.due(-1, 2840), edge.due(0, 2850)]).toEqual([false, false, true, false]);
+  expect([edgeOf(10, 0, 500, 26), edgeOf(250, 0, 500, 26), edgeOf(490, 0, 500, 26)]).toEqual([-1, 0, 1]);
+  expect([edgeScroll(250, 0, 500, 16), edgeScroll(490, 0, 500, 16) > 0, edgeScroll(-300, 0, 500, 400)]).toEqual([0, true, -32]);
+});

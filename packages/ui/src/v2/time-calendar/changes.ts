@@ -1,0 +1,54 @@
+import { createEffect, on, untrack } from "solid-js";
+import { useToast } from "../toast";
+import type { Calendar } from "./calendar";
+import { entryMessages } from "./entry-messages";
+import type { TimeCalendarAnswer, TimeCalendarEvent } from "./types";
+
+/** Shows a change at once and keeps it until the application has answered. */
+export type SaveChange = (next: TimeCalendarEvent, save: () => TimeCalendarAnswer) => Promise<"saved" | "back" | "failed">;
+
+/**
+ * Changes that are on their way. A refused one goes back and says why; one that stands stays until the application's own
+ * events arrive. A newer change of the same event takes the place of an older one, whose answer then means nothing.
+ */
+export const createChanges = (calendar: Calendar): SaveChange => {
+  const show = useToast();
+  const latest = new Map<string, { saved: boolean }>();
+  const drop = (id: string) => {
+    latest.delete(id);
+    const rest = new Map(untrack(calendar.changed));
+    rest.delete(id);
+    calendar.setChanged(rest);
+  };
+  createEffect(
+    on(
+      () => calendar.props.events,
+      () => {
+        for (const [id, { saved }] of [...latest]) if (saved) drop(id);
+      },
+      { defer: true },
+    ),
+  );
+  return async (next, save) => {
+    const mine = { saved: false };
+    const given = untrack(() => calendar.props.events);
+    latest.set(next.id, mine);
+    calendar.setChanged(new Map(untrack(calendar.changed)).set(next.id, next));
+    try {
+      const answer = await save();
+      const current = latest.get(next.id) === mine;
+      if (answer === false) {
+        if (current) drop(next.id);
+        return "back";
+      }
+      mine.saved = true;
+      // The application's events came before its answer.
+      if (current && calendar.props.events !== given) drop(next.id);
+      return "saved";
+    } catch (error) {
+      if (latest.get(next.id) === mine) drop(next.id);
+      show((error instanceof Error && error.message) || entryMessages(calendar.words().locale).notSaved, { status: "bad" });
+      return "failed";
+    }
+  };
+};
