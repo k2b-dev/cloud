@@ -1,5 +1,5 @@
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbovePopover } from "../../internal/open-layers";
+import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { useCalendar } from "./calendar";
 import { clamp, type Day, keyOfDay } from "./days";
@@ -66,7 +66,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   let root!: HTMLDivElement;
   onMount(() => {
     root.showPopover();
-    standAbovePopover(root);
+    onCleanup(standAbove(root, () => root.matches(":popover-open")));
     const place = () => {
       const anchor = props.shown.anchor();
       if (!anchor) return calendar.closeWindow();

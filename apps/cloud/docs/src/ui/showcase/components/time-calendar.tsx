@@ -62,7 +62,10 @@ export default showcase(TimeCalendar, {
         timeZone="Europe/Berlin"
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}
-        place={{ step: steps.find((step) => step === p.step) ?? "month", date: "2026-12-17" }}
+        place={{
+          step: p.step === "2weeks" ? "2weeks" : p.step === "3weeks" ? "3weeks" : p.step === "4weeks" ? "4weeks" : "month",
+          date: "2026-12-17",
+        }}
         card={p.card}
         open={open()}
         onOpen={(event) => setOpen(event.id)}

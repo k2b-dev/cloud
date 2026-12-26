@@ -1,13 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import {
-  PERSON_COLORS,
-  PERSON_COLORS_DARK,
-  personColor,
-  personColorDark,
-  personMarkColor,
-  personMarkColorOf,
-  personTint,
-} from "./person-color";
+import { PERSON_COLORS_DARK, personColorDark, personMarkColor, personMarkColorOf } from "../v2/mark-color";
+import { PERSON_COLORS, personColor, personTint } from "./person-color";
 
 // OKLCH hue of an sRGB hex color (Björn Ottosson's OKLab), in degrees.
 const hue = (hex: string): number => {

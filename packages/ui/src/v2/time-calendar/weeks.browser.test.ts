@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type axeCore from "axe-core";
 import type { Page } from "playwright";
-import { browserName, launchHookMs, pressAcrossRebuild } from "../../../test/browser";
+import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -50,8 +50,8 @@ const top = (page: Page) =>
     return { week: inside[0]!.row.dataset.week, off: Math.round((inside[0]!.box.top - top) * 64) / 64, weeks: inside.length };
   });
 /** Waits until the band stands on a whole week, nothing glides any more, and the application has heard of it. */
-const rested = (page: Page) =>
-  page.evaluate(async () => {
+const rested = async (page: Page) => {
+  await page.evaluate(async () => {
     const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
     const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
     for (let tries = 0; tries < 20; tries++) {
@@ -59,10 +59,13 @@ const rested = (page: Page) =>
       await new Promise((done) => setTimeout(done, 400));
       const row = Number.parseFloat(band.style.gridAutoRows);
       const off = band.scrollTop - Math.round(band.scrollTop / row) * row;
-      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && document.getAnimations().length === 0) return;
+      const moving = document.getAnimations().some((animation) => animation.timeline === document.timeline);
+      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && !moving) return;
     }
     throw new Error(`the band never rested: ${at()}`);
   });
+  await settled(page);
+};
 
 /** What someone sees in the band: numbers, entries and "+n more", with their places. */
 const picture = () => {
@@ -190,15 +193,32 @@ test("the band rolls with the wheel, rests on whole weeks and tells the applicat
   await pages.open(scene(), WIDE, async (page) => {
     expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
     expect(await title(page)).toBe("März 2027");
-    await day(page, "2027-03-17").hover();
+    await hoverInPlace(day(page, "2027-03-17"));
+    await page.evaluate(() => {
+      const seen = { last: 0, pauses: 0 };
+      document.querySelector(".k2-tcal-band")!.addEventListener("scroll", ({ timeStamp }) => {
+        if (seen.last && timeStamp - seen.last > 100) seen.pauses++;
+        seen.last = timeStamp;
+      });
+      Object.assign(window, { seen });
+    });
     await swing(page, 0, 620, 20);
     await rested(page);
     const after = await top(page);
     expect(after.off).toBe(0);
     expect(dayOfKey(after.week!)).toBeGreaterThan(dayOfKey("2027-03-15"));
-    expect(await title(page)).toBe("April 2027");
+    // A browser may roll further than the wheel says, so the month follows from the week: the one with most of the days.
+    const months = Array.from({ length: 42 }, (_, at) => keyOfDay(dayOfKey(after.week!) + at).slice(0, 7));
+    const count = (month: string) => months.filter((other) => other === month).length;
+    const most = months.reduce((best, month) => (count(month) > count(best) ? month : best));
+    const name = new Intl.DateTimeFormat("de", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${most}-15`));
+    expect(await title(page)).toBe(name);
     const places = await page.evaluate(() => window.calendarPage.places);
-    expect(places).toEqual([[{ step: "month", date: "2027-03-10", from: after.week! }, "replace"]]);
+    expect(places.at(-1)).toEqual([{ step: "month", date: "2027-03-10", from: after.week! }, "replace"]);
+    // Once, unless the machine paused in the middle: then nobody can tell that from someone who stopped there.
+    const pauses = await page.evaluate(() => (window as unknown as { seen: { pauses: number } }).seen.pauses);
+    expect(places.length).toBeLessThanOrEqual(1 + pauses);
+    expect(places.every(([, history]) => history === "replace")).toBe(true);
   });
 }, 20_000);
 
@@ -256,7 +276,9 @@ test("zooming keeps the day below the pointer and rests on a step, with fingers,
     const box = (await day(page, "2027-03-17").boundingBox())!;
     const at = { x: box.x + box.width / 2, y: box.y + box.height * 0.7 };
     await page.mouse.move(at.x, at.y);
+    await settled(page);
     await pinch(page, at, 1.45);
+    // settled: the day has to stay under the fingers while the rows still glide
     expect(await under(page, at)).toBe("2027-03-17");
     await rested(page);
     expect(await step(page)).toBe("4weeks");
@@ -339,13 +361,17 @@ test("rolling and data that arrives again draw nothing that stands already", asy
     await rested(page);
     await page.waitForTimeout(200);
     const next = page.locator(".k2-tcal-arrow").last();
+    const start = dayOfKey((await top(page)).week!);
     const rolled = await work(page, async () => {
-      await day(page, "2027-03-17").hover();
+      await hoverInPlace(day(page, "2027-03-17"));
       await swing(page, 0, 240, 12);
       await rested(page);
     });
     expect(rolled.changed).toBe(0);
-    expect(rolled.added).toBeLessThanOrEqual(4);
+    // Each week that came into the picture, and two more in stock.
+    const passed = (dayOfKey((await top(page)).week!) - start) / 7;
+    expect(passed).toBeGreaterThan(0);
+    expect(rolled.added).toBeLessThanOrEqual(passed + 2);
     const again = await work(page, async () => {
       await page.evaluate((events) => window.calendarPage.setEvents(events), manyEvents(600));
       await page.waitForTimeout(100);
@@ -391,7 +417,7 @@ test("a click shows the small card: title, time, place and Open, and only Open o
     await entry(page, "count").click();
     expect(await card.locator("h4").innerText()).toBe("Zählung im Lager");
     // rolling, another page and another step close it
-    await day(page, "2027-03-24").hover();
+    await hoverInPlace(day(page, "2027-03-24"));
     await swing(page, 0, 260, 10);
     expect(await card.count()).toBe(0);
     await rested(page);
@@ -586,9 +612,11 @@ test("the keyboard goes from day to day, over the edge, and into the entries of 
     expect(await press("End")).toBe("2027-03-21");
     for (let at = 0; at < 4; at++) await press("ArrowDown");
     expect(await focused(page)).toBe("2027-04-18");
+    await settled(page);
     expect((await top(page)).week).toBe("2027-03-08");
     for (let at = 0; at < 7; at++) await press("ArrowUp");
     expect(await focused(page)).toBe("2027-02-28");
+    await settled(page);
     expect((await top(page)).week).toBe("2027-02-22");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-31" }));
     await day(page, "2027-03-31").focus();
@@ -655,8 +683,10 @@ test.skipIf(browserName === "webkit")(
 test("less motion: a page and a step are there at once", async () => {
   await pages.open(scene(), { ...WIDE, reducedMotion: "reduce" }, async (page) => {
     await page.locator(".k2-tcal-arrow").last().click();
+    // settled: without motion the page stands with the click
     expect(await top(page)).toEqual({ week: "2027-03-29", off: 0, weeks: 6 });
     await page.locator('.k2-tcal-step[data-step="3weeks"]').click();
+    // settled: and so does the step
     expect(await top(page)).toMatchObject({ off: 0, weeks: 3 });
   });
 }, 20_000);
@@ -803,6 +833,8 @@ test("the band, the small card and the list of a day pass axe, light and dark", 
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true, opens: true }), WIDE, async (page) => {
     await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
+      // A window that still fades in has pale words.
+      await settled(page);
       const found = await page.evaluate(async () => {
         const result = await window.axe!.run(document.querySelector("#root")!, {
           elementRef: true,
