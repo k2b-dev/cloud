@@ -241,7 +241,7 @@ for (const width of [1440, 390])
   }, 60_000);
 
 test("a press before the editor has loaded opens the panel, and a task checked before the text can be written reaches it", async () => {
-  const { tab, errors, release, close } = await open(1440, plan, { held: true });
+  const { tab, errors, release, ready, close } = await open(1440, plan, { held: true });
   // the text the editor writes in comes later than its code
   let answer = () => {};
   const later = new Promise<void>((done) => {
@@ -269,6 +269,10 @@ test("a press before the editor has loaded opens the panel, and a task checked b
     answer();
     await tab.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="tasks"]')?.textContent?.includes("2 of 4"));
     await arrives("- [ ] Print the map\n- [x] Ask the harbour office");
+    // and it is still there for the next look at the note
+    await tab.reload();
+    await ready();
+    expect(await lineCount(tab)).toBe("2 of 4 done");
     expect(errors).toEqual([]);
   } finally {
     release();
