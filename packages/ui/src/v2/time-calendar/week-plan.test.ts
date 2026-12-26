@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { type Day, dayOfKey, keyOfDay } from "./days";
 import { type Entry, readEntry } from "./entries";
 import { guessWidth } from "./text-width";
-import { anyForm, cardsForm, MOST_ROWS, planWeek, rowsForm, type WeekDay } from "./week-plan";
+import { anyForm, cardsForm, MOST_ROWS, planWeek, rowsForm, type WeekDay, type WeekItem } from "./week-plan";
 import { createZone } from "./zone";
 
 const berlin = createZone("Europe/Berlin");
@@ -74,11 +74,43 @@ test("every height shows or counts each entry of a day, and nothing lies on some
 test("the first picture is, for every number of rows, the one that the browser draws for it", () => {
   for (let seed = 1; seed <= 12; seed++) {
     const entries = week(seed, 4 + 3 * seed);
-    const first = planWeek(entries, START, anyForm, guessWidth, OMITTED).days;
+    const first = planWeek(entries, START, anyForm(false), guessWidth, OMITTED).days;
     for (let rows = 1; rows <= MOST_ROWS; rows++) {
       const later = seen(planWeek(entries, START, rowsForm(rows), guessWidth, OMITTED).days);
       const early = seen(first, rows).map(({ shown, more }) => ({ shown, more: more.map(({ count, top }) => ({ count, top })) }));
       expect({ seed, rows, days: early }).toEqual({ seed, rows, days: later });
+    }
+  }
+});
+
+/** Whether a task stands among cards, where the browser finds its place by itself. */
+const among = (items: readonly WeekItem[], { entry, form }: WeekItem) =>
+  form === "line" && !entry.bar && items.some((item) => item.form === "card");
+
+test("the first picture of a week of cards has the cards or the rows that the browser draws for its height", () => {
+  for (let seed = 1; seed <= 12; seed++) {
+    const entries = week(seed, 2 + 2 * seed);
+    const first = planWeek(entries, START, anyForm(true), guessWidth, OMITTED).days;
+    for (let height = 120; height <= 560; height += 7) {
+      const rows = Math.floor((height - 30) / 22);
+      const low = (below: number | undefined) => below === undefined || height < below;
+      const early = first.map(({ items, more, cards }, column) => ({
+        column,
+        // a bar or a row that has room, and the cards from the height on from which they fit
+        shown: [
+          ...items.filter((item) => rows >= item.rows! && low(item.below)).map((item) => `${item.entry.id} ${item.top}`),
+          ...(cards && height >= cards.fits ? cards.items.map((item) => `${item.entry.id} ${item.form === "line" ? "task" : "card"}`) : []),
+        ].sort(),
+        more: more
+          .filter(({ rows: [least, most] = [0, 0], below }) => rows >= least && rows <= most && low(below))
+          .map(({ count }) => count),
+      }));
+      const later = planWeek(entries, START, cardsForm(height, 150), guessWidth, OMITTED).days.map(({ items, more }, column) => ({
+        column,
+        shown: items.map((item) => `${item.entry.id} ${item.form === "card" ? "card" : among(items, item) ? "task" : item.top}`).sort(),
+        more: more.map(({ count }) => count),
+      }));
+      expect({ seed, height, days: early }).toEqual({ seed, height, days: later });
     }
   }
 });

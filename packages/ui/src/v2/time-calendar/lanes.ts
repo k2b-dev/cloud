@@ -31,6 +31,17 @@ export const placeInLanes = (entries: readonly Entry[], start: Day, days = 7): {
   return { placed, lanes: taken.length };
 };
 
+/** The lanes do not depend on the height, so a week that is stretched keeps them as long as its entries stay the same. */
+const known = new WeakMap<readonly Entry[], { start: Day; days: number; lanes: ReturnType<typeof placeInLanes> }>();
+const lanesOf = (entries: readonly Entry[], start: Day, days: number) => {
+  let own = known.get(entries);
+  if (own?.start !== start || own.days !== days) {
+    own = { start, days, lanes: placeInLanes(entries, start, days) };
+    known.set(entries, own);
+  }
+  return own.lanes;
+};
+
 export type RowPlan = {
   readonly shown: readonly Placed[];
   /** Entries per column that do not fit, for "+n more". Shown and hidden together are always all. */
@@ -45,7 +56,7 @@ export type RowPlan = {
  * column that the calendar has not received yet.
  */
 export const planRow = (entries: readonly Entry[], start: Day, rows: number, days = 7, omitted?: readonly number[]): RowPlan => {
-  const { placed } = placeInLanes(entries, start, days);
+  const { placed } = lanesOf(entries, start, days);
   const crowded = Array.from({ length: days }, (_, column) => (omitted?.[column] ?? 0) > 0);
   const hidden = crowded.map((_, column) => omitted?.[column] ?? 0);
   const away = new Set<Placed>();

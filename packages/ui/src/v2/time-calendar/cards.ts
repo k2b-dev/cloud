@@ -41,6 +41,9 @@ export const titleLines = (title: string, width: number, measure: (text: string)
   return used > width ? 2 : 1;
 };
 
+/** Px that the lock or an icon takes beside the title of a card. */
+export const besideTitle = ({ event }: Entry): number => (event.busy || event.icon ? 18 : 0);
+
 type Form = { height: number; lines: 0 | 1 | 2; place: boolean };
 
 /**
@@ -73,7 +76,7 @@ export const planCards = (
   const flat: Form = { height: ROW_HEIGHT, lines: 0, place: false };
   const forms: ((entry: Entry) => Form)[] = [
     (entry) => {
-      const [lines, place] = [titleLines(entry.title, width, measure), !!entry.event.lines?.[0]];
+      const [lines, place] = [titleLines(entry.title, width - besideTitle(entry), measure), !!entry.event.lines?.[0]];
       return { height: 7 + 16 * (lines + 1 + (place ? 1 : 0)), lines, place };
     },
     (entry) => ({ height: 7 + 16 * (entry.event.lines?.[0] ? 3 : 2), lines: 1, place: !!entry.event.lines?.[0] }),
@@ -83,9 +86,10 @@ export const planCards = (
     const top = ROWS_TOP + day.lanes * ROW_PITCH;
     const free = room - day.lanes * ROW_PITCH;
     // entries that are still missing would push the cards away when they arrive, so such a day is flat from the start
-    const form = day.omitted
-      ? -1
-      : forms.findIndex((shape) => day.timed.reduce((sum, entry) => sum + (entry.task ? flat : shape(entry)).height + 3, -3) <= free);
+    const fits = (shape: (entry: Entry) => Form) =>
+      day.timed.reduce((sum, entry) => sum + (entry.task ? flat : shape(entry)).height + 3, -3) <= free;
+    // The least form first: on a full day no title has to be measured then.
+    const form = day.omitted || !fits(forms.at(-1)!) ? -1 : forms.findIndex(fits);
     const all = form >= 0 || (day.timed.length * ROW_PITCH - 2 <= free && !day.omitted);
     const count = all ? day.timed.length : Math.min(day.timed.length, Math.floor((free + 2) / ROW_PITCH) - 1);
     let y = top;

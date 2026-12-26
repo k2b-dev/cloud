@@ -6,7 +6,7 @@ export type TextWidth = {
 };
 
 /** Roughly the width of 12 px text, for the server, which has no font. */
-export const guessWidth = (text: string): number => text.length * 6.4;
+export const guessWidth = (text: string): number => text.length * 6;
 
 export const createTextWidth = (element: HTMLElement, font: string): TextWidth => {
   const context = document.createElement("canvas").getContext("2d");

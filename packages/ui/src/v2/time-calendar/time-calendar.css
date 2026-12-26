@@ -421,6 +421,7 @@
   grid-template-columns: 100%;
   align-content: start;
   overflow: hidden auto;
+  overflow-anchor: none;
   overscroll-behavior: contain;
   scroll-snap-type: y mandatory;
   scrollbar-width: none;
@@ -487,6 +488,8 @@
 .k2-ui .k2-tcal-number {
   position: relative;
   z-index: 0;
+  display: inline-block;
+  white-space: nowrap;
   font-weight: 500;
 }
 .k2-ui .k2-tcal-day[data-weekend] > .k2-tcal-number,
@@ -665,7 +668,7 @@
   border: 1.5px solid var(--tcal-dot);
   border-radius: 50%;
 }
-.k2-ui .k2-tcal-entry[data-look="card"] > .k2-tcal-ring {
+.k2-ui .k2-tcal-entry[data-look="card"] > :is(.k2-tcal-ring, .k2-icon) {
   float: left;
   margin: 2px 6px 0 0;
 }
@@ -728,7 +731,8 @@
   white-space: nowrap;
   color: var(--k2-muted);
 }
-.k2-ui .k2-tcal-more > span:last-child {
+/* Both have a short form for narrow days. */
+.k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span + span {
   display: none;
 }
 @media (hover: hover) and (pointer: fine) {
@@ -770,17 +774,17 @@
 .k2-ui .k2-tcal-entry:is([data-days="4"], [data-days="5"], [data-days="6"], [data-days="7"]) > .k2-tcal-until {
   display: block;
 }
-/* Days narrower than 112 px have no room for a time and signs, and below 96 px not for "more" either. */
+/* Days narrower than 112 px have no room for a time and signs, and below 96 px not for "more" or the long name of a month. */
 @container k2-tcal (width < 840px) {
   .k2-ui .k2-tcal-day .k2-tcal-entry[data-look="line"] > :is(.k2-tcal-time, .k2-tcal-signs) {
     display: none;
   }
 }
 @container k2-tcal (width < 728px) {
-  .k2-ui .k2-tcal-more > span:first-child {
+  .k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span {
     display: none;
   }
-  .k2-ui .k2-tcal-more > span:last-child {
+  .k2-ui :is(.k2-tcal-more, .k2-tcal-number) > span + span {
     display: inline;
   }
 }
@@ -830,41 +834,47 @@
   grid-auto-rows: var(--row);
   overflow: hidden;
 }
-/* What needs more rows than there are has no height, and of "+n more" only the one for this many rows has one. */
+/* What needs more rows than there are has no height, nor what gives way to cards. Of "+n more" one per day has a height. */
 .k2-ui .k2-tcal-weeks[data-first] .k2-tcal-entry[style*="--rows"] {
-  height: clamp(0px, calc((var(--row) - 29px - 22px * var(--rows)) * 9999), 20px) !important;
+  height: min(
+    clamp(0px, calc((var(--row) - 29px - 22px * var(--rows)) * 9999), 20px),
+    clamp(0px, calc((var(--below, 9999px) - var(--row)) * 9999), 20px)
+  ) !important;
   overflow: hidden;
 }
 .k2-ui .k2-tcal-weeks[data-first] .k2-tcal-more[style*="--rows"] {
   height: min(
     clamp(0px, calc((var(--row) - 29px - 22px * var(--rows)) * 9999), 20px),
-    clamp(0px, calc((52px + 22px * var(--most) - var(--row)) * 9999), 20px)
+    clamp(0px, calc((52px + 22px * var(--most) - var(--row)) * 9999), 20px),
+    clamp(0px, calc((var(--below, 9999px) - var(--row)) * 9999), 20px)
   );
   overflow: hidden;
 }
-/* Cards: the browser breaks their titles, so it also puts them below each other. */
-.k2-ui .k2-tcal-weeks[data-first] .k2-tcal-day[data-flow] {
-  padding-top: calc(27px + 22px * var(--lanes));
-}
-.k2-ui .k2-tcal-weeks[data-first] .k2-tcal-day[data-flow] > .k2-tcal-number {
+.k2-ui .k2-tcal-cards {
   position: absolute;
-  left: 10px;
-  top: 4px;
+  z-index: 2;
+  left: 3px;
+  right: 3px;
+  max-height: clamp(0px, calc((var(--row) - var(--fits) + 1px) * 9999), 9999px);
+  overflow: hidden;
 }
-.k2-ui .k2-tcal-weeks[data-first] .k2-tcal-day[data-flow] > .k2-tcal-entry:is([data-look="card"], [data-look="line"]):not([data-all-day]) {
+.k2-ui .k2-tcal-cards > .k2-tcal-entry {
   position: relative;
-  top: 0 !important;
-  left: -7px !important;
-  width: calc(100% + 4px) !important;
   margin-bottom: 3px;
 }
-.k2-ui .k2-tcal-weeks[data-first] .k2-tcal-entry[data-look="card"] {
-  height: auto !important;
+.k2-ui .k2-tcal-cards > .k2-tcal-entry[data-look="card"] {
+  height: auto;
 }
-.k2-ui .k2-tcal-weeks[data-first] .k2-tcal-day[data-flow] .k2-tcal-title {
+.k2-ui .k2-tcal-cards > .k2-tcal-check {
+  display: none;
+}
+.k2-ui .k2-tcal-cards .k2-tcal-title {
   max-height: clamp(16px, calc((var(--row) - var(--wrapped) + 1px) * 9999), 32px);
 }
-.k2-ui .k2-tcal-weeks[data-first] .k2-tcal-day[data-flow] .k2-tcal-place {
+.k2-ui .k2-tcal-cards .k2-tcal-entry[data-look="line"] .k2-tcal-title {
+  max-height: none;
+}
+.k2-ui .k2-tcal-cards .k2-tcal-place {
   height: clamp(0px, calc((var(--row) - var(--placed) + 1px) * 9999), 16px);
 }
 

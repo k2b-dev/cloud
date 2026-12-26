@@ -9,7 +9,17 @@ import { bandSize, focusMonth, showsCards, topWeekFor, WEEKDAYS_HEIGHT } from ".
 import { isStill } from "../TimeCalendar";
 import { createTextWidth, guessWidth, type TextWidth } from "../text-width";
 import type { ViewEntry, ViewProps } from "../view";
-import { anyForm, cardsForm, planWeek, rowsForm, sameItem, type WeekForm, type WeekItem, type WeekMore } from "../week-plan";
+import {
+  anyForm,
+  cardsForm,
+  type FirstCards,
+  planWeek,
+  rowsForm,
+  sameItem,
+  type WeekForm,
+  type WeekItem,
+  type WeekMore,
+} from "../week-plan";
 
 /** A week that stands in the band, and how it is drawn right now. */
 type Week = { readonly start: Day; readonly form: Accessor<WeekForm>; readonly setForm: (form: WeekForm) => void };
@@ -37,10 +47,7 @@ const Weeks = (props: ViewProps) => {
     return { start, form, setForm };
   };
   // Before the size is known only the weeks of the picture are drawn, and the style sheet gives them their height.
-  const firstForm = () => {
-    const { rowHeight } = calendar.band();
-    return showsCards(rowHeight, calendar.bandRoom()) ? cardsForm(rowHeight, calendar.columns().column, true) : anyForm;
-  };
+  const firstForm = () => anyForm(showsCards(calendar.band().rowHeight, calendar.bandRoom()));
   const [weeks, setWeeks] = createSignal<readonly Week[]>(
     calendar.measured() ? [] : Array.from({ length: calendar.weeks() }, (_, row) => createWeek(calendar.from() + 7 * row, firstForm())),
   );
@@ -333,11 +340,13 @@ const WeekRow = (props: RowProps) => {
       <For each={COLUMNS}>
         {(column) => {
           const day = days[column]!;
-          const items = createMemo(() => new Map(plan().days[column]!.items.map((item) => [item.entry.id, item])));
+          const items = createMemo(
+            () => new Map(plan().days[column]!.items.map((item) => [item.low ? `${item.entry.id} low` : item.entry.id, item])),
+          );
           const ids = createMemo(() => [...items().keys()], undefined, {
             equals: (a, b) => a.length === b.length && a.every((id, at) => id === b[at]),
           });
-          const flow = () => plan().days[column]!.flow;
+          const cards = () => plan().days[column]!.cards;
           const today = () => day === calendar.today();
           return (
             <div
@@ -348,19 +357,18 @@ const WeekRow = (props: RowProps) => {
               data-weekend={weekdayOf(day) % 6 === 0 ? "" : undefined}
               data-outside={outside(day)}
               data-today={today() ? "" : undefined}
-              data-flow={flow() ? "" : undefined}
               aria-label={
                 calendar.words().date(day, { weekday: "long" }) + (today() ? `, ${calendar.words().messages.today.toLowerCase()}` : "")
               }
               aria-current={today() ? "date" : undefined}
               aria-selected={calendar.day() === day ? "true" : undefined}
               tabindex={tab() === day ? 0 : -1}
-              style={
-                flow() ? { "--lanes": flow()!.lanes, "--wrapped": `${flow()!.wrapped}px`, "--placed": `${flow()!.placed}px` } : undefined
-              }
             >
               <span class="k2-tcal-number">
-                {partsOfDay(day)[2] === 1 ? calendar.words().date(day, { year: false, weekday: false }) : partsOfDay(day)[2]}
+                <Show when={partsOfDay(day)[2] === 1} fallback={partsOfDay(day)[2]}>
+                  <span>{calendar.words().date(day, { year: false, weekday: false })}</span>
+                  <span>{calendar.words().shortDate(day)}</span>
+                </Show>
               </span>
               <For each={ids()}>
                 {(id) => {
@@ -375,10 +383,34 @@ const WeekRow = (props: RowProps) => {
                   );
                 }}
               </For>
+              <Show when={cards()}>{(first) => <Cards cards={first()} />}</Show>
               <For each={plan().days[column]!.more}>{(more) => <More more={more} day={day} tab={tab() === day} />}</For>
             </div>
           );
         }}
+      </For>
+    </div>
+  );
+};
+
+const px = (value: number | undefined) => (value === undefined ? undefined : `${value}px`);
+
+/** The cards of a day in the first picture. The browser breaks their titles, so it also puts them below each other. */
+const Cards = (props: { cards: FirstCards }) => {
+  // A second line for each title that is wider than its card, which has 22 px beside its title.
+  const wrapped = () => props.cards.titles.map((width) => `clamp(0px, (${width + 22}px - var(--tcal-column)) * 9999, 16px)`).join(" + ");
+  return (
+    <div
+      class="k2-tcal-cards"
+      style={{
+        top: `${props.cards.top - 1}px`,
+        "--fits": `${props.cards.fits}px`,
+        "--placed": `${props.cards.placed}px`,
+        "--wrapped": `calc(${props.cards.placed}px + ${wrapped()})`,
+      }}
+    >
+      <For each={props.cards.items}>
+        {(item) => <EntryLink entry={item.entry} look={item.form} lines={item.lines} place={item.place} days={1} />}
       </For>
     </div>
   );
@@ -404,6 +436,7 @@ const WeekEntry = (props: { item: WeekItem; tab: boolean }) => (
       height: `${props.item.height}px`,
       width: `calc(${props.item.days} * (100% + 1px) - ${leftOf(props.item) + 1 + (props.item.after ? 0 : RIGHT)}px)`,
       "--rows": props.item.rows,
+      "--below": px(props.item.below),
     }}
   />
 );
@@ -418,7 +451,12 @@ const More = (props: { more: WeekMore; day: Day; tab: boolean }) => {
       data-more={keyOfDay(props.day)}
       aria-label={t().moreOn({ count: props.more.count, day: calendar.words().date(props.day, { weekday: "long", year: false }) })}
       tabindex={props.tab ? 0 : -1}
-      style={{ top: `${props.more.top - 1}px`, "--rows": props.more.rows?.[0], "--most": props.more.rows?.[1] }}
+      style={{
+        top: `${props.more.top - 1}px`,
+        "--rows": props.more.rows?.[0],
+        "--most": props.more.rows?.[1],
+        "--below": px(props.more.below),
+      }}
     >
       <span>{t().more({ count: props.more.count })}</span>
       <span aria-hidden="true">+{props.more.count}</span>
