@@ -16,7 +16,7 @@ import { addedEntries, countsForAll, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import { hasOpenComments, listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
-import { isText, name, Pace, Refusal, Source, type SourcePage } from "./source";
+import { isText, name, Pace, partsOf, Refusal, Source, type SourcePage } from "./source";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -148,6 +148,11 @@ const OWN_CODES = new Map([
   ["AcroForm.XFA", "xfa_removed"],
 ] as const);
 const DPARTS = name("DPartRoot");
+/** What a page of an appended file loses, with the entry of the catalog that lists it. */
+const PAGE_PARTS = new Map([
+  [name("B"), "Threads"],
+  [name("DPart"), "DPartRoot"],
+]);
 const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"]);
 
 const readText = (source: Source, value: PDFObject | undefined) => {
@@ -297,13 +302,15 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         .entries(strict ? page.dict : undefined)
         .flatMap(([key]) => (PAGE_ENTRIES.has(source.nameOf(key)) ? [] : [key]));
       for (const key of unknown) copier.lostEntries.add(`Page.${source.nameOf(key)}`);
+      // The catalog does not always list what only the pages of the file name.
+      for (const [key, entry] of appended ? PAGE_PARTS : [])
+        if (partsOf(source.get(page.dict.get(key))).length > 0) copier.lostEntries.add(entry);
       const dict = copier.dictionary(
         page.dict,
         new Set([
           ...unknown,
           ...["Parent", "Annots"].map(name),
-          ...(appended ? [name("B")] : []),
-          ...(appended || moved ? [name("DPart")] : []),
+          ...(appended ? PAGE_PARTS.keys() : moved ? [name("DPart")] : []),
           ...(appended && byTags ? [name("Tabs")] : []),
         ]),
       );

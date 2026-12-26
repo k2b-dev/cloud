@@ -731,3 +731,155 @@ describe("positions of pages", () => {
     expect((await append(plain, bytes)).notices).toEqual([{ code: "document_entry_removed", document: 1, entry: "ViewerPreferences" }]);
   });
 });
+
+/** PDF 2.0 lets a view name a tag in place of a page. The tags of an appended file are not in the result. */
+describe("a target that names a tag", () => {
+  /** Page 1 has a link for each target, and the catalog a bookmark for each. The tags name page 2, or no page at all. */
+  const tagged = (targets: readonly string[], places: readonly string[] = []) => {
+    const draft = new Draft("tagged");
+    const { pdf: raw } = draft;
+    const [one, two, root, own, above, untyped, empty] = Array.from({ length: 7 }, () => raw.reserve()) as [
+      number,
+      ...[number, number, number, number, number, number],
+    ];
+    raw.set(root, `<< /Type /StructTreeRoot /K [${above} 0 R ${untyped} 0 R ${empty} 0 R] >>`);
+    raw.set(above, `<< /Type /StructElem /S /Sect /P ${root} 0 R /K [${own} 0 R] >>`);
+    raw.set(own, `<< /Type /StructElem /S /P /P ${above} 0 R /Pg ${two} 0 R /K 0 >>`);
+    raw.set(untyped, `<< /S /P /P ${root} 0 R /Pg ${two} 0 R /K 1 >>`);
+    raw.set(empty, `<< /Type /StructElem /S /P /P ${root} 0 R >>`);
+    const parts: Record<string, number> = { OWN: own, ABOVE: above, UNTYPED: untyped, EMPTY: empty, PAGE: two };
+    const fill = (text: string) => text.replace(/OWN|ABOVE|UNTYPED|EMPTY|PAGE/g, (part) => `${parts[part]} 0 R`);
+    draft.page({ annotations: targets.map((target) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${fill(target)} >>`) }, one);
+    draft.page({}, two);
+    const [outlines, ...items] = [raw.reserve(), ...targets.map(() => raw.reserve())] as [number, ...number[]];
+    for (const [index, item] of items.entries()) {
+      const chain = `${index > 0 ? `/Prev ${items[index - 1]} 0 R` : ""} ${index + 1 < items.length ? `/Next ${items[index + 1]} 0 R` : ""}`;
+      raw.set(item, `<< /Title (chapter ${index}) /Parent ${outlines} 0 R ${fill(targets[index]!)} ${chain} >>`);
+    }
+    raw.set(outlines, `<< /First ${items[0]} 0 R /Last ${items.at(-1)} 0 R /Count ${items.length} >>`);
+    const names = places.map((place, index) => `(place ${index}) ${fill(place)}`).join(" ");
+    return draft.build(`/StructTreeRoot ${root} 0 R /Outlines ${outlines} 0 R /Names << /Dests << /Names [${names}] >> >>`, {
+      version: "2.0",
+    });
+  };
+  /** The targets of the links, bookmarks and named places. `page 3` stands for the third page. */
+  const goals = async (bytes: Uint8Array, from: number) => {
+    const document = await PDFDocument.load(bytes, { updateMetadata: false });
+    const { context, catalog } = document;
+    const pages = document.getPages().map((page) => String(page.ref));
+    const show = (value: PDFObject | undefined): string => {
+      const found = context.lookup(value);
+      const tag = value instanceof PDFRef && found instanceof PDFDict && !pages.includes(String(value));
+      if (tag) return "tag";
+      if (found instanceof PDFArray) return `[${found.asArray().map(show).join(" ")}]`;
+      if (found instanceof PDFDict && !(value instanceof PDFRef))
+        return `<<${found
+          .entries()
+          .map(([key, item]) => `${key} ${show(item)}`)
+          .join(" ")}>>`;
+      return pages.includes(String(value)) ? `page ${pages.indexOf(String(value)) + 1}` : String(value);
+    };
+    const target = (dict: PDFDict) =>
+      show(dict.get(PDFName.of("Dest")) ?? dict.lookupMaybe(PDFName.of("A"), PDFDict)?.get(PDFName.of("D")));
+    const annotations = document.getPage(from).node.lookupMaybe(PDFName.of("Annots"), PDFArray);
+    const links = (annotations?.asArray() ?? []).map((link) => target(context.lookup(link, PDFDict)));
+    const bookmarks: string[] = [];
+    const outlines = catalog.lookupMaybe(PDFName.of("Outlines"), PDFDict);
+    for (let item = outlines?.lookupMaybe(PDFName.of("First"), PDFDict); item; item = item.lookupMaybe(PDFName.of("Next"), PDFDict))
+      bookmarks.push(target(item));
+    const names = catalog.lookupMaybe(PDFName.of("Names"), PDFDict)?.lookupMaybe(PDFName.of("Dests"), PDFDict);
+    const places =
+      names
+        ?.lookupMaybe(PDFName.of("Names"), PDFArray)
+        ?.asArray()
+        .filter((_, index) => index % 2 === 1) ?? [];
+    return { links, bookmarks, places: places.map(show) };
+  };
+  const tags: PdfNotice = { code: "tags_removed", document: 1 };
+
+  test("leads to the page of the tag in an appended file", async () => {
+    const targets = [
+      "/Dest [OWN /Fit]",
+      "/A << /S /GoTo /D [OWN /XYZ 5 6 0] >>",
+      "/Dest [ABOVE /Fit]",
+      "/Dest [UNTYPED /Fit]",
+      "/Dest (place 0)",
+      "/A << /S /GoTo /D (place 1) >>",
+      "/Dest (place 2)",
+    ];
+    const places = ["[OWN /Fit]", "<< /D [ABOVE /Fit] >>", "<< /SD [OWN /Fit] >>", "<< /D [PAGE /Fit] /SD [OWN /Fit] >>"];
+    const bytes = tagged(targets, places);
+    const { bytes: result, notices } = await append(plain, bytes);
+    expect(notices).toEqual([tags]);
+    const fit = "[page 3 /Fit]";
+    const all = [fit, "[page 3 /XYZ 5 6 0]", fit, fit, fit, fit, fit];
+    const dict = `<</D ${fit}>>`;
+    expect(await goals(result, 1)).toEqual({ links: all, bookmarks: all, places: [fit, dict, dict, dict] });
+  });
+  test("goes with a notice when the tag has no page", async () => {
+    const targets = ["/Dest [EMPTY /Fit]", "/A << /S /GoTo /D [EMPTY /Fit] >>", "/Dest (place 0)", "/Dest (place 1)", "/Dest [PAGE /Fit]"];
+    const { bytes, notices } = await append(plain, tagged(targets, ["[EMPTY /Fit]", "<< /SD [EMPTY /Fit] >>"]));
+    expect(notices).toEqual([
+      { code: "bookmarks_removed", document: 1, count: 4 },
+      { code: "destinations_removed", document: 1, count: 2 },
+      { code: "links_removed", document: 1, count: 4 },
+      tags,
+    ]);
+    const { bookmarks, places } = await goals(bytes, 1);
+    expect({ bookmarks, places }).toEqual({ bookmarks: ["[page 3 /Fit]"], places: [] });
+  });
+  test("stays in the first file, whose tags stay as well", async () => {
+    const bytes = tagged(
+      ["/Dest [OWN /Fit]", "/A << /S /GoTo /D [EMPTY /Fit] >>", "/Dest (place 0)"],
+      ["[OWN /Fit]", "<< /D [PAGE /Fit] /SD [OWN /Fit] >>", "<< /SD [OWN /Fit] >>"],
+    );
+    const turned = await pdf.rotatePages(bytes, { degrees: 90 });
+    const moved = await pdf.reorderPages(bytes, [2, 1]);
+    if (!turned.ok || !moved.ok) throw new Error("The file was refused.");
+    for (const [result, from, page] of [
+      [(await append(bytes, plain)).bytes, 0, 2],
+      [turned.data.bytes, 0, 2],
+      [moved.data.bytes, 1, 1],
+    ] as const) {
+      const all = ["[tag /Fit]", "[tag /Fit]", "(place 0)"];
+      const places = ["[tag /Fit]", `<</D [page ${page} /Fit] /SD [tag /Fit]>>`, "<</SD [tag /Fit]>>"];
+      expect(await goals(result, from)).toEqual({ links: all, bookmarks: all, places });
+    }
+  });
+});
+
+describe("parts of a document that only its pages name", () => {
+  const gone = (entry: string): PdfNotice => ({ code: "document_entry_removed", document: 1, entry });
+  /** Two pages with an article and a mailing. `listed`: the catalog names them as well. */
+  const make = (listed: boolean) => {
+    const draft = new Draft("parts");
+    const { pdf: raw } = draft;
+    const [page, bead, thread, letter, mailing] = Array.from({ length: 5 }, () => raw.reserve()) as [
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
+    raw.set(thread, `<< /Type /Thread /F ${bead} 0 R /I << /Title (Article) >> >>`);
+    raw.set(bead, `<< /Type /Bead /T ${thread} 0 R /N ${bead} 0 R /V ${bead} 0 R /P ${page} 0 R /R [0 0 9 9] >>`);
+    raw.set(letter, `<< /Type /DPart /Parent ${mailing} 0 R /Start ${page} 0 R /DPM << /Name (Recipient) >> >>`);
+    raw.set(mailing, `<< /Type /DPartRoot /DPartRootNode ${letter} 0 R >>`);
+    draft.page({ entries: `/B [${bead} 0 R] /DPart ${letter} 0 R` }, page);
+    draft.page({ entries: `/B [${bead} 0 R]` });
+    return draft.build(listed ? `/Threads [${thread} 0 R] /DPartRoot ${mailing} 0 R` : "");
+  };
+  test("go with one notice for each, whatever the catalog of the appended file says", async () => {
+    for (const listed of [true, false]) {
+      const { bytes, notices } = await append(plain, make(listed));
+      expect({ listed, notices }).toEqual({ listed, notices: [gone("Threads"), gone("DPartRoot")] });
+      expect((await read(bytes)).all).not.toMatch(/Article|Recipient|\/B |\/DPart/);
+      expect((await append(make(listed), plain)).notices).toEqual([]);
+    }
+  });
+  test("an empty list is no loss", async () => {
+    const draft = new Draft("empty");
+    draft.page({ entries: "/B []" });
+    expect((await append(plain, draft.build())).notices).toEqual([]);
+  });
+});

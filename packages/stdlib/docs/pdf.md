@@ -163,6 +163,10 @@ example because another program took pages out. It then leads nowhere. `append` 
 target, because the number could now mean a page of another file. The notices are the same as
 for a page that is gone: `links_removed`, `bookmarks_removed` and `destinations_removed`.
 
+Since PDF 2.0, a link, a bookmark or a named place can also name a tag for screen readers in
+place of a page. The tags of an appended file are not in the result, so such a target then leads
+to the page of the tag. If the tag names no page, the target is removed with the same notices.
+
 ### What is not copied
 
 A result has one catalog and one list of pages, both new. Some objects refer to the old ones.

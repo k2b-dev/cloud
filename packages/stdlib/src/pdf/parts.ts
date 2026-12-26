@@ -216,13 +216,8 @@ const readBookmarks = async (copier: Copier, root: PDFDict | undefined, pace: Pa
       if (pace.due) await pace.pause();
       const kids = await read(dict);
       const [place, action] = [dict.get(DEST), dict.get(A)];
-      const jump = source.dict(action);
-      const goal = place ?? (jump && source.get(jump.get(name("S"))) === name("GoTo") ? jump.get(D) : undefined);
       const page = place || action ? undefined : pageOfTag(source, dict.get(name("SE")), tagPages);
-      const target = goal ? pageOf(source, copier.all, goal) : page;
-      // Without a page, the target or the action may still name something that is gone.
-      const nowhere = () => (place ? !copier.place(place) : action !== undefined && copier.isLost(action));
-      const lost = target ? copier.lacksPage(target) : nowhere();
+      const lost = page ? copier.lacksPage(page) : place ? !copier.place(place) : action !== undefined && copier.isLost(action);
       // A title that stood only for bookmarks below it.
       const empty = !place && !action && !page && kids.length === 0 && source.dict(dict.get(FIRST)) !== undefined;
       if (lost || empty) count++;

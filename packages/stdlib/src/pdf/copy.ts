@@ -12,7 +12,7 @@ import {
   type PDFString,
 } from "@cantoo/pdf-lib";
 import { ACTIONS } from "./entries";
-import { type Files, streamsOf } from "./files";
+import { type Files, pageOfTag, streamsOf } from "./files";
 import type { FramePart } from "./frame";
 import { FRAME } from "./roles";
 import { ByName, isText, type Key, name, type Pace, perSource, type Source, type SourcePage } from "./source";
@@ -86,7 +86,8 @@ const resolve = (source: Source, value: PDFObject) => {
     const [own, other] = found instanceof PDFName ? [old, texts] : [texts, old];
     found = source.get(own.get(found) ?? other.get(found));
   }
-  if (found instanceof PDFDict) found = source.get(found.get(D));
+  // Without a page, such a dictionary can still name a tag.
+  if (found instanceof PDFDict) found = source.get(found.get(D) ?? found.get(SD));
   return { found, named };
 };
 /** What a view names as its page. A number counts the pages of its own file, and undefined says that it has no such page. */
@@ -141,6 +142,7 @@ export class Copier {
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
   private readonly losses = new Map<PDFDict, Loss>();
+  private readonly tagPages = new Map<PDFDict, PDFRef | undefined>();
 
   constructor(
     readonly source: Source,
@@ -321,23 +323,35 @@ export class Copier {
     return target instanceof PDFDict && (this.isFrame(target) || this.dropsFile(target));
   }
 
+  /** A view can name a tag in place of a page. The tags of an appended file are not in the result, so the page of the tag counts. */
+  private withoutTag(first: PDFObject): PDFObject | undefined {
+    const tag = this.appended && !this.anyPage.has(first) ? this.source.dict(first) : undefined;
+    if (!tag || !this.source.roles.has(tag, "tag", "tags")) return first;
+    const page = pageOfTag(this.source, first, this.tagPages);
+    return page && this.kept.has(page) ? page : undefined;
+  }
   /** The target of a link as the result needs it, or undefined when the result or the file itself does not have its page. */
   place(value: PDFObject): PDFObject | undefined {
     const { found, named } = resolve(this.source, value);
     // A name that this file does not know must not find the place of the same name in another file.
     if (!(found instanceof PDFArray) || found.size() === 0) return named && this.shared ? PDFNull : value;
-    const page = firstOf(this.source, this.all, found.get(0));
+    const first = firstOf(this.source, this.all, found.get(0));
     // A number behind the last page leads nowhere. In the result it could count on to a page of another file.
-    if (!page) return this.shared ? undefined : value;
-    if (page instanceof PDFRef && this.lacksPage(page)) return undefined;
-    if (page === found.get(0) && !(named && this.appended)) return value;
+    if (!first) return this.shared ? undefined : value;
+    const page = this.withoutTag(first);
+    if (!page || this.lacksPage(page)) return undefined;
+    // Some places stand in a dictionary, which can say more than the view.
+    const holder = named ? undefined : this.source.dict(value);
+    if (page === found.get(0) && !(this.appended && (named || holder?.has(SD)))) return value;
     if (named && !this.appended) return value;
     const direct = PDFArray.withContext(this.out);
     // The page, the kind of view and up to four numbers.
     for (let index = 0; index < Math.min(6, found.size()); index++) direct.push(index === 0 ? page : found.get(index));
-    // Some places stand in a dictionary, which can say more than the view.
-    const holder = named ? undefined : this.source.dict(value);
-    return holder ? altered(this.source, holder, [[D, direct]]) : direct;
+    if (!holder) return direct;
+    return altered(this.source, holder, [
+      [D, direct],
+      [SD, this.appended ? undefined : holder.get(SD)],
+    ]);
   }
   /** The address that a relative link opens. The result has no start for such links, because files differ in it. */
   private withBase(source: PDFDict): PDFDict {
