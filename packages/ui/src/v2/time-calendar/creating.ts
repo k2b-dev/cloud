@@ -82,7 +82,12 @@ export const createCreating = (
   };
   /** The times for the application. A task is due when it begins. */
   const timesFor = (times: Times, what: NewKind): TimeCalendarTimes => {
-    const found = timesOf(times, untrack(calendar.zone));
+    const zone = untrack(calendar.zone);
+    const found = timesOf(times, zone);
+    // The night has an hour twice when the clock goes back. What begins in it takes the later one if it only then lasts as
+    // long as the clock says.
+    const start = found.end.getTime() - (times.to - times.from) * 60_000;
+    if (!times.allDay && start > found.start.getTime() && zone.wallOf(start) === times.from) found.start = new Date(start);
     return what === "task" ? { ...found, end: found.start } : found;
   };
   const current = (): TimeCalendarDraft | undefined => {
