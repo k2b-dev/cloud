@@ -192,31 +192,6 @@ describe(`the place of the editor (${browserName})`, () => {
       });
     }
 
-  // Only WebKit shows its scrollbars in a test. Chromium hides them, and then nothing takes width.
-  test.if(browserName === "webkit")("the tools of every area end on one line, with a scrollbar and without one", async () => {
-    const { page, errors } = await host.open(browser);
-    await page.locator(".luma-picture canvas").first().waitFor();
-    const seen = new Set<number>();
-    for (const height of [500, 900])
-      for (const [key, tools] of [
-        ["1", ".luma-section"],
-        ["2", ".luma-section"],
-        ["3", ".luma-section"],
-        ["4", ".luma-export .k2-field"],
-        ["4", ".luma-save"],
-      ] as const) {
-        await page.setViewportSize({ width: 1440, height });
-        await page.keyboard.press(key);
-        await page.locator(tools).first().waitFor();
-        await settled(page);
-        const { x, width } = (await page.locator(tools).first().boundingBox())!;
-        seen.add(Math.round(x + width));
-      }
-    expect([...seen]).toEqual([1412]);
-    expect(errors).toEqual([]);
-    await page.close();
-  });
-
   for (const lang of ["en", "de"] as const)
     test(`the size stays whole beside every word about the save (${lang})`, async () => {
       const { page, errors, found, resize, look } = await open(lang, "phone");

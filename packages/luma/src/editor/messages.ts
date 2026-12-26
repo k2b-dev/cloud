@@ -152,7 +152,7 @@ const messages = i18n.define({
 
       export: "Export",
       format: "Format",
-      sameFormat: "As original",
+      sameFormat: "Original",
       otherFormat: ({ format }: { format: string }) => `This browser cannot save ${format}.`,
       quality: "Quality",
       lossless: "A PNG keeps every pixel, so it has no quality to choose.",
@@ -326,7 +326,7 @@ const messages = i18n.define({
 
       export: "Export",
       format: "Format",
-      sameFormat: "Wie Original",
+      sameFormat: "Original",
       otherFormat: ({ format }) => `Dieser Browser kann ${format} nicht speichern.`,
       quality: "Qualität",
       lossless: "Ein PNG behält jeden Pixel, deshalb gibt es keine Qualität zu wählen.",

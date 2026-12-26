@@ -82,7 +82,7 @@ export const createOutput = (
     format: () => settings().format ?? own,
     /** Size of the file that is saved now. */
     result,
-    /** Says which file is saved now. Two settings with the same file, such as "As original" and "JPEG", are the same. */
+    /** Says which file is saved now. Two settings with the same file, such as "Original (JPEG)" and "JPEG", are the same. */
     file: () => JSON.stringify([settings().format ?? own, settings().quality, result()]),
     longest,
     edge: {

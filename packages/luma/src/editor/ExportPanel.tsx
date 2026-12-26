@@ -20,10 +20,18 @@ const Settings = () => {
     "image/webp": t().formatWebp,
   });
   let field: HTMLInputElement | undefined;
+  /** The focus brings only the field into sight. What is wrong stands under it, where a small place ends. */
+  const revealError = () => {
+    const settings = field?.closest(".luma-export");
+    const end = field?.closest(".k2-field")?.getBoundingClientRect().bottom;
+    if (settings && end) settings.scrollTop += Math.max(0, end + 4 - settings.getBoundingClientRect().bottom);
+  };
   createEffect(() => {
-    if (!edge.pointedAt()) return;
-    field?.focus();
-    edge.reached();
+    if (edge.pointedAt()) {
+      field?.focus();
+      edge.reached();
+    }
+    if (edge.isWrong()) revealError();
   });
   const choose = (value: string) => change({ format: saveFormats.find((format) => format === value) });
   return (

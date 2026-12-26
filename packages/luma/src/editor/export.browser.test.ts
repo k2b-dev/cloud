@@ -166,6 +166,155 @@ describe(`the area "Export" (${browserName})`, () => {
       );
   });
 
+  test("a save with a wrong long edge shows what is wrong, also in a small place and beside the note about hidden marks", async () => {
+    const places = [
+      [390, 844],
+      [360, 700],
+      [375, 548],
+      [390, 500],
+      [360, 460],
+      [568, 320],
+    ] as const;
+    await Promise.all(
+      [false, true].map(async (hides) => {
+        const { page, errors } = await open({ file: "photo" }, phone);
+        if (hides) {
+          await page.keyboard.press("3");
+          await page.keyboard.press("a");
+          await page.keyboard.press("Enter");
+          await button(page, "Hide Arrow").click();
+        }
+        const problem = page.getByText("Enter a whole number from 1 to 1,600.");
+        /** Whether nothing cuts off the words and nothing lies over them. */
+        const isRead = async () => {
+          await problem.waitFor();
+          await settled(page);
+          return problem.evaluate((element) => {
+            const words = document.createRange();
+            words.selectNodeContents(element);
+            const { left, top, bottom } = words.getBoundingClientRect();
+            const view = element.closest(".luma-export")!.getBoundingClientRect();
+            const isOnTop = [top + 1, bottom - 1].every((y) => element.contains(document.elementFromPoint(left + 4, y)));
+            return isOnTop && top >= view.top && bottom <= view.bottom;
+          });
+        };
+        for (const [width, height] of places) {
+          await page.setViewportSize({ width, height });
+          await page.keyboard.press("4");
+          await page.getByRole("textbox").fill("99999");
+          expect([width, height, hides, "typed", await isRead()]).toEqual([width, height, hides, "typed", true]);
+          // The person looks at the format again, and then saves.
+          await page.locator(".luma-export").evaluate((settings) => settings.scrollTo({ top: 0 }));
+          await button(page, "Save").tap();
+          expect([width, height, hides, "tap", await isRead()]).toEqual([width, height, hides, "tap", true]);
+          await button(page, "Crop").tap();
+          await page.keyboard.press("Control+s");
+          await isIn(page, "Export");
+          expect([width, height, hides, "Ctrl+S", await isRead()]).toEqual([width, height, hides, "Ctrl+S", true]);
+          await page.getByRole("textbox").fill("");
+        }
+        expect(await files(page)).toBe(0);
+        expect(errors).toEqual([]);
+        await page.close();
+      }),
+    );
+  });
+
+  test("all bars over the photo are equally high", async () => {
+    for (const [query, options, height] of [
+      [{ file: "photo" }, {}, 44],
+      [{ file: "photo", place: "700x500" }, {}, 44],
+      [{ file: "photo" }, { ...phone, viewport: { width: 1024, height: 700 } }, 52],
+    ] as const) {
+      const { page, errors } = await open(query, options);
+      const bars = [".luma-facts", ".luma-close", ".luma-view"].map(async (bar) => (await box(page, bar)).height);
+      expect(await Promise.all(bars)).toEqual([height, height, height]);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("everything in the tools begins and ends 16 px before their edges, with a scrollbar and without one", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("3");
+    for (let mark = 0; mark < 8; mark++) {
+      await page.keyboard.press("p");
+      await page.keyboard.press("Enter");
+    }
+    const parts = [
+      ["1", ".luma-shapes, .luma-turns, .luma-ruler, .luma-section"],
+      ["2", ".luma-section, .luma-section .k2-field"],
+      ["3", ".luma-mark-tools, .luma-mark-colors, .luma-mark-sizes, .luma-layers-head"],
+      ["4", ".luma-export .k2-field, .luma-export .k2-input, .luma-save > *, .luma-foot"],
+    ] as const;
+    const wrong: string[] = [];
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 1440, height: 500 },
+      { width: 700, height: 500 },
+      { width: 390, height: 500 },
+    ])
+      for (const [key, selector] of parts) {
+        await page.setViewportSize(size);
+        await page.keyboard.press(key);
+        await settled(page);
+        const found = await page.evaluate((selector) => {
+          const pane = document.querySelector(".luma-pane")!.getBoundingClientRect();
+          const isNarrow = document.querySelector(".luma-editor[data-narrow]") !== null;
+          // Under the photo, the names stand in the middle, two settings share a row, and some rows scroll sideways.
+          const inside = (element: Element) => {
+            const { paddingLeft, paddingRight } = getComputedStyle(element);
+            const { left, right } = element.getBoundingClientRect();
+            return [left + Number.parseFloat(paddingLeft) - pane.left, pane.right - right + Number.parseFloat(paddingRight)];
+          };
+          const edges = [
+            ...document.querySelectorAll(isNarrow ? ".luma-tools > :is(.luma-section, .luma-turns), .luma-foot" : selector),
+          ].map((element) => ({
+            name: element.className,
+            edges: element.matches(".k2-input, .luma-save > *")
+              ? [element.getBoundingClientRect().left - pane.left, pane.right - element.getBoundingClientRect().right]
+              : inside(element),
+          }));
+          const tabs = [...document.querySelectorAll(".luma-tabs .k2-tabs > .k2-tab")].map((tab) => tab.getBoundingClientRect());
+          if (!isNarrow) edges.push({ name: "tabs", edges: [tabs[0]!.left - pane.left, pane.right - tabs.at(-1)!.right] });
+          // The last button of a row has its edge there as well.
+          for (const row of isNarrow ? [] : document.querySelectorAll(".luma-layers-list .k2-row")) {
+            const { left } = row.querySelector(".k2-row-lead")!.getBoundingClientRect();
+            const { right } = row.querySelector(".k2-row-end > .k2-btn:last-child")!.getBoundingClientRect();
+            edges.push({ name: "row", edges: [left - pane.left, pane.right - right] });
+          }
+          return edges.filter(({ edges }) => edges.some((edge) => Math.abs(edge - 16) > 0.6)).map(({ name, edges }) => `${name}: ${edges}`);
+        }, selector);
+        wrong.push(...found.map((fault) => `${size.width} × ${size.height}, ${key}, ${fault}`));
+      }
+    expect(wrong).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("on a phone the format takes one line, so it is as high as the other fields", async () => {
+    for (const lang of ["en", "de"])
+      for (const width of [320, 360, 390]) {
+        const { page, errors } = await open({ file: "photo" }, { ...phone, lang, viewport: { width, height: 844 } });
+        await page.keyboard.press("4");
+        const format = page.locator(".luma-export .k2-input").first();
+        for (const name of ["JPEG", "WebP", "PNG"]) {
+          // The longest name is that of a WebP photo. Only the letters count here, so the test needs no such photo.
+          await format.locator(".k2-input-value").evaluate((value, name) => {
+            const words = document.createTreeWalker(value, NodeFilter.SHOW_TEXT);
+            while (words.nextNode()) words.currentNode.nodeValue = words.currentNode.nodeValue!.replace(/JPEG|WebP|PNG/, name);
+          }, name);
+          await settled(page);
+          expect(await format.innerText()).toContain(`Original (${name})`);
+          const fields = await page.locator(".luma-export .k2-input").all();
+          const heights = await Promise.all(fields.map(async (field) => (await field.boundingBox())!.height));
+          expect([lang, width, name, ...heights]).toEqual([lang, width, name, 44, 44]);
+        }
+        expect(errors).toEqual([]);
+        await page.close();
+      }
+  });
+
   test("the Tab key goes from the photo to Close, the view and the tools", async () => {
     const { page, errors } = await open();
     await page.keyboard.press("4");

@@ -13,7 +13,8 @@
 }
 .luma-editor {
   --luma-gap: 12px;
-  --luma-pane: min(300px, 50%);
+  /* The four names have room also in a wide font. In a small place, the bar with the zoom needs 400 px beside the tools. */
+  --luma-pane: max(min(300px, 53%), min(316px, 100% - 400px));
   /* The dark line around what is white on the photo. A photo is light or dark in both themes, so the line stays the same. */
   --luma-line: rgb(9 9 11 / 0.45);
   position: absolute;
@@ -408,7 +409,8 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: var(--k2-h-control);
+  /* As high as the bars with buttons, which have 4 px around them. */
+  min-height: calc(var(--k2-h-control) + 8px);
   box-sizing: border-box;
   overflow: hidden;
   max-width: calc(100% - var(--luma-pane) - var(--luma-gap));
@@ -505,7 +507,7 @@
 
 .luma-problems {
   position: absolute;
-  top: calc(var(--luma-gap) + 48px);
+  top: calc(2 * var(--luma-gap) + var(--k2-h-control) + 8px);
   left: var(--luma-gap);
   right: calc(var(--luma-pane) + 2 * var(--luma-gap));
   display: grid;
@@ -562,12 +564,14 @@
   width: var(--luma-pane);
   box-sizing: border-box;
   overflow: hidden;
+  /* Everything in it ends 16 px before its edges, also beside a scrollbar. For that, 100cqw is its width inside. */
+  container: luma-pane / inline-size;
 }
 .luma-tabs {
   display: flex;
   flex: none;
   height: 44px;
-  padding: 0 8px;
+  padding: 0 16px;
   border-bottom: var(--k2-hairline);
 }
 /* The four names stand side by side also in German and in a wide font, so they share the whole width of the tools. A short
@@ -579,9 +583,9 @@
   --k2-tabs-gap: 3px;
   justify-content: space-between;
 }
-/* On a phone held sideways, the tools have only half of the width. */
-@container luma-editor (width < 600px) and (height < 480px) {
-  .luma .luma-tabs .k2-tab {
+/* Beside a photo in a small place, the tools are less wide. */
+@container luma-editor (width < 716px) {
+  .luma .luma-editor:not([data-narrow]) .luma-tabs .k2-tab {
     font: var(--k2-t-meta);
     font-weight: 500;
   }
@@ -591,14 +595,19 @@
   min-width: 44px;
 }
 .luma-tools {
+  /* From the end of the tools to the end of a row that reaches past them */
   --luma-end: 16px;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  padding: 0 var(--luma-end) 0 16px;
+  overflow: hidden auto;
+  padding: 0 0 0 16px;
 }
-/* With a mouse, the scrollbar is 8 px wide. It lies in the space at the end, so the tools are as wide with it as without.
-   `scroll` keeps that space also while nothing scrolls, where WebKit ignores `scrollbar-gutter` and nobody sees a bar. */
+/* The scrollbar lies in the space at the end. Not every browser gives it room, so 100% can be the whole width or less. */
+.luma-tools > * {
+  margin-inline-end: calc(100% - 100cqw + 32px);
+}
+/* With a mouse, the scrollbar is 8 px wide. `scroll` keeps its room also while nothing scrolls, where WebKit ignores
+   `scrollbar-gutter` and nobody sees a bar. */
 @media (pointer: fine) {
   .luma-tools {
     --luma-end: 8px;
@@ -612,14 +621,18 @@
   overflow: hidden;
   padding: 0;
 }
+.luma-tools[data-area="export"] > * {
+  margin-inline-end: 0;
+}
 .luma-export {
   display: grid;
   flex: 1;
+  grid-template-columns: calc(100cqw - 32px);
   align-content: start;
   gap: 8px;
   min-height: 0;
   overflow: hidden auto;
-  padding: 12px var(--luma-end) 12px 16px;
+  padding: 12px 0 12px 16px;
 }
 @media (pointer: fine) {
   .luma-export {
@@ -709,6 +722,10 @@
   padding: 0 16px 4px;
   overflow-x: auto;
   scroll-padding-inline: 16px;
+}
+/* On a phone, the row is no part of a section. */
+.luma-tools > .luma-looks {
+  margin-inline-end: 0;
 }
 /* The scrollbar shows only to a person who is on the row. Its room stays, so nothing moves. A finger has the bar of its system. */
 @media (pointer: fine) {
@@ -885,6 +902,14 @@
 .luma .luma-editor .luma-layers-list .k2-list {
   --k2-edge: 16px;
 }
+/* The list has a scrollbar of its own, and the buttons at the end keep their place beside it. */
+.luma .luma-editor .luma-layers-list .k2-row {
+  padding-inline-end: calc(100% - 100cqw + 16px);
+}
+/* The last button ends there with its whole area, or a part of it would lie under the scrollbar. */
+.luma .luma-editor .luma-layers-list .k2-row-end > .k2-btn[data-variant="ghost"][data-icon-only]:last-child {
+  margin-inline-end: 0;
+}
 .luma-layers-list > :is(.luma-hint, .luma-head) {
   margin-inline: 16px;
 }
@@ -920,8 +945,10 @@
   }
   .luma-facts {
     max-width: none;
+    min-height: var(--k2-h-control);
   }
   .luma-problems {
+    top: calc(var(--luma-gap) + var(--k2-h-control) + 4px);
     right: var(--luma-gap);
   }
   .luma-problems > * {
@@ -949,6 +976,7 @@
   .luma-tabs {
     order: 1;
     justify-content: center;
+    padding-inline: 8px;
     padding-bottom: env(safe-area-inset-bottom);
     border: 0;
   }
@@ -967,8 +995,10 @@
   .luma-tools[data-area="export"] {
     padding: 8px 0 0;
   }
+  /* The longest format takes one line. */
   .luma-export {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    --luma-format: max(176px, (100cqw - 48px) / 2);
+    grid-template-columns: var(--luma-format) calc(100cqw - 48px - var(--luma-format));
     gap: 8px 16px;
     padding-block: 0 8px;
   }
@@ -1002,7 +1032,7 @@
   .luma-settings {
     display: flex;
     gap: 8px;
-    margin: 0 calc(-1 * var(--luma-end)) 8px -16px;
+    margin: 0 0 8px -16px;
     padding: 0 16px 4px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -1019,7 +1049,7 @@
   .luma-mark-look {
     display: flex;
     gap: 16px;
-    margin: 0 calc(-1 * var(--luma-end)) 0 -16px;
+    margin: 0 0 0 -16px;
     padding: 0 16px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -1053,6 +1083,9 @@
 @container luma-editor (width < 350px) {
   .luma .luma-editor[data-narrow] .luma-tabs .k2-tabs {
     --k2-tabs-gap: 8px;
+  }
+  .luma .luma-editor[data-narrow] .luma-export {
+    grid-template-columns: calc(100cqw - 32px);
   }
 }
 
