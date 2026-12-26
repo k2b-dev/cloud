@@ -1,6 +1,7 @@
 import { createEffect, on, untrack } from "solid-js";
 import { useToast } from "../toast";
 import type { Calendar } from "./calendar";
+import { sameValue } from "./entries";
 import { entryMessages } from "./entry-messages";
 import type { TimeCalendarAnswer, TimeCalendarEvent } from "./types";
 
@@ -10,6 +11,8 @@ export type SaveChange = (
   save: () => TimeCalendarAnswer,
   failed?: (message: string | undefined) => void,
 ) => Promise<"saved" | "back" | "failed">;
+
+const find = (events: readonly TimeCalendarEvent[], id: string) => events.find((event) => event.id === id);
 
 /**
  * Changes that are on their way. A refused one goes back and says why; one that stands stays until the application's own
@@ -36,6 +39,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
   return async (next, save, failed) => {
     const mine = { saved: false };
     const given = untrack(() => calendar.props.events);
+    const before = find(given, next.id);
     latest.set(next.id, mine);
     calendar.setChanged(new Map(untrack(calendar.changed)).set(next.id, next));
     try {
@@ -46,8 +50,9 @@ export const createChanges = (calendar: Calendar): SaveChange => {
         return "back";
       }
       mine.saved = true;
-      // The application's events came before its answer.
-      if (current && calendar.props.events !== given) drop(next.id);
+      // The application's events came before its answer. Those that only bring what someone else did do not count.
+      const { events } = calendar.props;
+      if (current && events !== given && !(before && sameValue(find(events, next.id), before))) drop(next.id);
       return "saved";
     } catch (error) {
       if (latest.get(next.id) === mine) drop(next.id);
