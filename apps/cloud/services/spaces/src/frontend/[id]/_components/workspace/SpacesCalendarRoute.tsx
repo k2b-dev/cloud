@@ -113,6 +113,7 @@ export default function SpacesCalendarRoute(props: Props) {
     dateConfig: props.dateConfig,
     initial: { items: props.initialState.items, days: opened, omitted: picture?.omittedByDay },
     load: (range, signal) => read(navigation.loaded()?.source ?? props.baseUrl, place().date, range, signal),
+    visible,
   });
   /** What the days held when the last refresh began. */
   let began = 0;

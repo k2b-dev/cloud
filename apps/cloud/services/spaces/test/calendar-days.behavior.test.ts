@@ -52,7 +52,8 @@ describe("the days of a Space's calendar", () => {
   let dispose = () => {};
   afterEach(() => dispose());
   type Request = { range: CalendarRange; signal: AbortSignal; resolve: (items: CalendarItem[]) => void; reject: (error: Error) => void };
-  const daysWith = (items: CalendarItem[], omitted?: Record<string, number>) => {
+  const october = { from: "2026-10-05", to: "2026-10-12" };
+  const daysWith = (items: CalendarItem[], omitted?: Record<string, number>, visible = () => october) => {
     const requests: Request[] = [];
     let days!: CalendarDays;
     createRoot((end) => {
@@ -61,6 +62,7 @@ describe("the days of a Space's calendar", () => {
         dateConfig: UTC,
         initial: { items, days: { from: "2026-10-01", to: "2026-11-01" }, omitted },
         load: (range, signal) => new Promise((resolve, reject) => requests.push({ range, signal, resolve, reject })),
+        visible,
       });
     });
     const titles = () =>
@@ -166,7 +168,7 @@ describe("the days of a Space's calendar", () => {
   });
 
   test("lets go of days far from the ones in view", async () => {
-    const { days, requests, titles } = daysWith([item("Old", "2026-10-05")]);
+    const { days, requests, titles } = daysWith([item("Old", "2026-10-05")], undefined, () => ({ from: "2029-01-01", to: "2029-01-08" }));
     void days.need({ from: "2029-01-01", to: "2029-02-01" }, new AbortController().signal);
     requests[0]!.resolve([item("New", "2029-01-05")]);
     await settle();
@@ -181,7 +183,12 @@ describe("the days of a Space's calendar", () => {
     expect(refreshedDays({ from: "2027-01-01", to: "2029-01-01" })).toEqual({ from: "2027-01-01", to: "2028-01-02" });
   });
 
-  test("a list over more than a year keeps its first days while it reads on", () => {
+  test("a list over more than a year keeps its first days while it reads on", async () => {
+    const { days, requests, titles } = daysWith([item("Old", "2026-10-05")], undefined, () => ({ from: "2026-10-05", to: "2029-02-01" }));
+    void days.need({ from: "2029-01-01", to: "2029-02-01" }, new AbortController().signal);
+    requests[0]!.resolve([item("New", "2029-01-05")]);
+    await settle();
+    expect(titles()).toEqual(["New", "Old"]);
     const read = { from: "2028-01-01", to: "2028-02-26" };
     expect(heldDays(read, { from: "2026-10-05", to: "2028-02-26" }, 366)).toEqual({ from: "2025-10-04", to: "2029-02-26" });
     expect(heldDays(read, { from: "2028-01-01", to: "2028-01-08" }, 366)).toEqual({ from: "2026-12-31", to: "2029-02-26" });

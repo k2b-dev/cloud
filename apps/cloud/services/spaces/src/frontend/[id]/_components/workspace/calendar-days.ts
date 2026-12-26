@@ -77,6 +77,8 @@ export const createCalendarDays = (params: {
   dateConfig?: DateContext;
   initial: Read & { omitted?: Record<string, number> };
   load: (range: CalendarRange, signal: AbortSignal) => Promise<CalendarItem[]>;
+  /** The days in view, which are never let go. */
+  visible: () => TimeCalendarRange;
 }) => {
   const [items, setItems] = createSignal(params.initial.items);
   const [loaded, setLoaded] = createSignal<readonly TimeCalendarRange[]>([params.initial.days]);
@@ -101,9 +103,9 @@ export const createCalendarDays = (params: {
     setItems((current) => mergeCalendarItems({ ...range, items: current }, { ...range, items: read.items }, params.dateConfig).items);
     complete(read.days);
   };
-  /** Lets go of days far from the ones just read, and of the entries only they had. */
-  const letGo = (near: TimeCalendarRange) => {
-    const held = { from: addDaysToKey(near.from, -HELD_DAYS), to: addDaysToKey(near.to, HELD_DAYS) };
+  /** Lets go of days far from the ones just read and the ones in view, and of the entries only they had. */
+  const letGo = (read: TimeCalendarRange) => {
+    const held = heldDays(read, untrack(params.visible), HELD_DAYS);
     const kept = untrack(loaded).filter(({ from, to }) => from < held.to && to > held.from);
     if (kept.length === untrack(loaded).length) return;
     setLoaded(kept);
