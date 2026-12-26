@@ -438,6 +438,15 @@ test("week and day pass axe, light and dark, with the small card and the list of
     await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       await settle(page);
+      // a card that still fades in has pale words
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((animation) => animation.timeline === document.timeline)
+            .map((animation) => animation.finished.catch(() => {})),
+        ),
+      );
       const found = await page.evaluate(async () => {
         const result = await window.axe!.run(document.querySelector("#root")!, {
           elementRef: true,
