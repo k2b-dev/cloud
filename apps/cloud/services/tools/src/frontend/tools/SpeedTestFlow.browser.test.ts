@@ -84,12 +84,12 @@ const expectResultHierarchy = async (page: Page) => {
 /** Measured windows end where they were measured: lines that go forward, no zero, the ramp-up before them and thinner. */
 const expectCleanHistory = async (page: Page) => {
   const result = await course(page).evaluate((chart) => {
+    // the points a curve runs through: where it starts, and where each of its parts ends
     const points = (selector: string) =>
-      [...chart.querySelectorAll<SVGPolylineElement>(selector)].flatMap((line) =>
-        (line.getAttribute("points") ?? "")
-          .trim()
-          .split(/\s+/)
-          .map((pair) => pair.split(",").map(Number) as [number, number]),
+      [...chart.querySelectorAll<SVGPathElement>(selector)].flatMap((line) =>
+        (line.getAttribute("d") ?? "")
+          .split(/(?=C)/)
+          .map((part) => part.slice(1).trim().split(" ").slice(-2).map(Number) as [number, number]),
       );
     const stroke = (selector: string) => parseFloat(getComputedStyle(chart.querySelector(selector)!).strokeWidth);
     return {
@@ -108,6 +108,8 @@ const expectCleanHistory = async (page: Page) => {
   }
   expect(result.ramp.length).toBeGreaterThan(0);
   expect(Math.min(...result.download.map(([x]) => x))).toBeGreaterThan(Math.min(...result.ramp.map(([x]) => x)));
+  // the ramp-up joins the measured part without a gap: the measured line starts where the ramp-up ends
+  expect(result.ramp).toContainEqual(result.download[0]!);
   // the ramp-up is no part of the result: strictly thinner than the measured lines
   expect(result.rampStroke).toBeLessThan(result.measured);
 };
@@ -180,24 +182,27 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       });
       expect(colours.ramp).toBe(colours.neutral);
       expect(colours.download).not.toBe(colours.neutral);
+      // the arc takes the app's colour from its token, as the shell sets it
+      const arc = await page.evaluate(() => {
+        document.getElementById("app")!.style.setProperty("--k2-app", "#c2410c");
+        return getComputedStyle(document.querySelector(".spd-gauge .spd-arc")!).stroke;
+      });
+      expect(arc).toBe("rgb(194, 65, 12)");
       await page.clock.runFor(14_000);
       await settled(page);
       expect(await lead(page)).toMatch(/^Fertig nach/);
       expect(await geometry(page)).toEqual(initial);
       await expectResultHierarchy(page);
       await expectCleanHistory(page);
-      // the arc and the download line take the app's colour from its token (as the shell sets it), the upload stays dashed
+      // no result stays in the gauge: it is back at zero and says that the test is done
+      expect(await page.locator(".spd-gauge .spd-arc").count()).toBe(0);
+      expect(await page.locator(".spd-gauge text").allTextContents()).toEqual(["0", "Fertig"]);
+      // the download line takes the app's colour too, the upload stays dashed
       const appColours = await page.evaluate(() => {
-        document.getElementById("app")!.style.setProperty("--k2-app", "#c2410c");
         const stroke = (selector: string) => getComputedStyle(document.querySelector(selector)!);
-        return {
-          arc: stroke(".spd-gauge .spd-arc").stroke,
-          download: stroke(".spd-down").stroke,
-          upload: stroke(".spd-up").strokeDasharray,
-        };
+        return { download: stroke(".spd-down").stroke, upload: stroke(".spd-up").strokeDasharray };
       });
-      expect({ arc: appColours.arc, download: appColours.download, dashed: appColours.upload !== "none" }).toEqual({
-        arc: "rgb(194, 65, 12)",
+      expect({ download: appColours.download, dashed: appColours.upload !== "none" }).toEqual({
         download: "rgb(194, 65, 12)",
         dashed: true,
       });
@@ -262,7 +267,7 @@ test("on a phone the time left and the stop stand whole beside the longest phase
         };
       }, stop);
       expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
-      // the gauge shows the live value of the phase, or names the phase until its first value: never "no measurement"
+      // the gauge stays at zero and names the phase until its first value
       const gauge = await page.locator(".spd-gauge").evaluate((element) => ({
         value: element.querySelector(".spd-value")?.textContent,
         label: element.querySelector(".spd-unit")?.textContent,
@@ -270,7 +275,7 @@ test("on a phone the time left and the stop stand whole beside the longest phase
       expect({
         lang,
         label: gauge.label === phase || gauge.label === "Upload · Mbit/s",
-        value: gauge.label !== phase || gauge.value === "—",
+        value: /\d/.test(gauge.value ?? ""),
       }).toEqual({
         lang,
         label: true,
@@ -401,6 +406,7 @@ test("the check of the result keeps the countdown and the regions; the terminal 
     expect(await lead(page)).toContain("Ergebnis wird geprüft");
     expect(await lead(page)).toMatch(/noch ca\. [1-9]\d* s/);
     expect(await geometry(page)).toEqual(initial);
+    await page.evaluate(() => (Reflect.get(globalThis, "answerCheck") as () => void)());
     await page.clock.runFor(2_000);
     await settled(page);
     expect(await lead(page)).toMatch(/^Fertig nach/);

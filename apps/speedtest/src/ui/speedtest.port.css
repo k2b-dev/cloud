@@ -225,6 +225,9 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.spd-fig {
+  display: inline-block;
+}
 .spd-figs dd small {
   font-size: 12px;
   font-weight: 400;
@@ -285,9 +288,10 @@
   stroke-width: 1;
   vector-effect: non-scaling-stroke;
 }
-.spd-course polyline {
+.spd-course path {
   fill: none;
   stroke-width: 2;
+  stroke-linecap: round;
   vector-effect: non-scaling-stroke;
 }
 .spd-down {

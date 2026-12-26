@@ -2,14 +2,19 @@ import { useLocale } from "@k2b/ui";
 import { batch, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { createBrowserTransport } from "../browser";
 import { DEFAULT_SERVER, type Mode, PLANS, type Progress, type Result, runSpeedtest, SpeedtestError } from "../engine";
-import { formatSpeedTestReading } from "./format";
+import { formatRunningReading, formatSpeedTestReading } from "./format";
 import { speedTestMessages } from "./messages";
 
 export type SpeedtestPhase = "idle" | "ping" | "download" | "upload" | "verify" | "done" | "cancelled" | "error";
 type State = SpeedtestPhase;
-type Sample = { x: number; y: number; phase?: "download" | "upload" };
+/** A calm value of the course: seconds since the start, Mbit/s, and whether it belongs to the ramp-up. */
+type Sample = { x: number; y: number; ramp: boolean };
 export type CliVariant = "cloud" | "bun" | "node";
 export type SpeedtestProps = { server?: string; enabled?: boolean; initialCliVariant?: CliVariant };
+/** The shortest time between two changes of the shown ping. */
+const PING_MS = 500;
+/** Three significant figures and their point. */
+const PING_CHARS = 4;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 export function speedtestSnippet(variant: CliVariant, server: string, mode: Mode) {
   if (variant === "cloud") return `cld tools speedtest --server ${shellQuote(server)} --mode ${mode}`;
@@ -25,17 +30,16 @@ export function createSpeedtest(props: SpeedtestProps) {
   const t = () => speedTestMessages.resolve([locale()]).t;
   const server = () => props.server ?? DEFAULT_SERVER;
   const [mode, setMode] = createSignal<Mode>("quick");
-  const [gaugeMax, setGaugeMax] = createSignal(100);
   const [state, setState] = createSignal<State>("idle");
   const [online, setOnline] = createSignal(true);
   const [progress, setProgress] = createSignal<Progress>();
+  /** The ping the page shows: while it is measured, the median so far, changed at most twice a second. */
+  const [ping, setPing] = createSignal<number | null>(null);
+  let pingAt = 0;
   const [download, setDownload] = createSignal<number | null>(null);
   const [upload, setUpload] = createSignal<number | null>(null);
   const [downloadHistory, setDownloadHistory] = createSignal<Sample[]>([]);
   const [uploadHistory, setUploadHistory] = createSignal<Sample[]>([]);
-  // Warmup windows of both transfer phases; the chart breaks the line between phases at their time gap.
-  const [ramp, setRamp] = createSignal<Sample[]>([]);
-  const [phaseStarts, setPhaseStarts] = createSignal<{ phase: "download" | "upload"; x: number }[]>([]);
   const [completed, setCompleted] = createSignal<string[]>([]);
   const [result, setResult] = createSignal<Result>();
   const [error, setError] = createSignal<unknown>();
@@ -111,26 +115,34 @@ export function createSpeedtest(props: SpeedtestProps) {
                   : mode() === "quick"
                     ? t().quickDescription
                     : t().accurateDescription;
-  /** The hero reading: the phase being measured, else the completed download. Tiles carry every other figure. */
-  const reading = () =>
-    state() === "ping" ? (progress()?.ping_ms ?? null) : state() === "upload" || state() === "verify" ? upload() : download();
-  const readingLabel = () =>
-    reading() === null
-      ? running()
-        ? phaseLabel()
-        : t().pending
-      : state() === "ping"
-        ? `${t().ping} · ms`
-        : state() === "upload" || state() === "verify"
-          ? "Upload · Mbit/s"
-          : "Download · Mbit/s";
+  /**
+   * The hero reading: the speed of the phase being measured. Every phase starts at zero, the ping stays there, and a
+   * finished test returns to it; the results stand in the tiles. A stopped or failed test leaves no figure.
+   */
+  const gauge = (): { speed: number | null; label: string } => {
+    if (state() === "done") return { speed: 0, label: t().phaseDone };
+    if (!running()) return { speed: null, label: t().pending };
+    if (state() === "download" && download() !== null) return { speed: download(), label: "Download · Mbit/s" };
+    if (state() === "upload" && upload() !== null) return { speed: upload(), label: "Upload · Mbit/s" };
+    return { speed: 0, label: phaseLabel() };
+  };
+  const speed = () => gauge().speed;
+  /** A speed in the one form it keeps while the test runs; the final form once nothing moves anymore. */
+  const figure = (value: number | null) =>
+    value !== null && running() ? formatRunningReading(value, locale()) : formatSpeedTestReading(value, locale());
+  const reading = () => figure(speed());
+  const readingLabel = () => gauge().label;
   // Throughput starts at zero; the top is the next round step above every plotted window, so the axis never cuts data.
   const chartCeiling = createMemo(() => {
-    const top = Math.max(0, ...[...downloadHistory(), ...uploadHistory(), ...ramp()].map((sample) => sample.y));
+    const top = Math.max(0, ...[...downloadHistory(), ...uploadHistory()].map((sample) => sample.y));
     if (top <= 0) return 100;
     const magnitude = 10 ** Math.floor(Math.log10(top));
     return [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].map((step) => step * magnitude).find((limit) => limit >= top * 1.05) ?? magnitude * 10;
   });
+  const pingText = () => {
+    const text = formatSpeedTestReading(ping(), locale());
+    return state() === "ping" ? text.padStart(PING_CHARS) : text;
+  };
   const snippet = createMemo(() => speedtestSnippet(cliVariant(), server(), mode()));
   const finalJson = () => JSON.stringify(result() ?? null, null, 2);
   const terminal = createMemo(() => {
@@ -139,25 +151,22 @@ export function createSpeedtest(props: SpeedtestProps) {
     return [
       snippet(),
       `${t().server}: ${server()}`,
-      `${t().ping}: ${formatSpeedTestReading(p?.ping_ms ?? null, locale())} ms · ${t().jitter}: ${formatSpeedTestReading(p?.jitter_ms ?? null, locale())} ms`,
-      `Download: ${formatSpeedTestReading(download(), locale())} Mbit/s`,
-      `Upload:   ${formatSpeedTestReading(upload(), locale())} Mbit/s`,
+      `${t().ping}: ${pingText()} ms · ${t().jitter}: ${formatSpeedTestReading(done("ping") ? (p?.jitter_ms ?? null) : null, locale())} ms`,
+      `Download: ${figure(download())} Mbit/s`,
+      `Upload:   ${figure(upload())} Mbit/s`,
       `${t().loaded}: ${formatSpeedTestReading(p?.loaded_latency_ms ?? null, locale())} ms`,
       status(),
     ].join("\n");
   });
   const clearIncomplete = () => {
+    if (!completed().includes("ping")) setPing(null);
     if (!completed().includes("download")) {
       setDownload(null);
       setDownloadHistory([]);
-      setRamp((items) => items.filter((sample) => sample.phase !== "download"));
-      setPhaseStarts([]);
     }
     if (!completed().includes("upload")) {
       setUpload(null);
       setUploadHistory([]);
-      setRamp((items) => items.filter((sample) => sample.phase !== "upload"));
-      setPhaseStarts((items) => items.filter((item) => item.phase !== "upload"));
     }
   };
   const stop = () => {
@@ -177,23 +186,21 @@ export function createSpeedtest(props: SpeedtestProps) {
         phaseStart = event.elapsed_ms;
       }
       if (event.phase_complete) setCompleted((items) => [...items, event.phase]);
-      const value = event.phase === "ping" ? (event.ping_ms ?? 0) : event.mbps;
-      if (value > gaugeMax()) {
-        const magnitude = 10 ** Math.floor(Math.log10(value));
-        setGaugeMax([1, 2.5, 5, 10].map((step) => magnitude * step).find((limit) => limit >= value) ?? magnitude * 10);
+      if (event.phase === "ping" && (event.phase_complete || ping() === null || event.elapsed_ms - pingAt >= PING_MS)) {
+        setPing(event.ping_ms);
+        pingAt = event.elapsed_ms;
       }
-      if (event.phase === "ping" || event.phase === "verify") return;
+      if (event.phase === "ping" || event.phase === "verify" || event.display_mbps === null) return;
       const phase = event.phase;
+      (phase === "download" ? setDownload : setUpload)(event.display_mbps);
+      // The completing event carries the result, not a point of the course; plotting it would end the line in a cliff.
+      if (event.phase_complete) return;
       // A delayed browser callback may arrive just beyond the deadline. Keep samples inside the fixed time axis.
       const x = Math.min(event.elapsed_ms, totalCap()) / 1_000;
-      if (!phaseStarts().some((item) => item.phase === phase)) setPhaseStarts((items) => [...items, { phase, x }]);
-      if (event.bytes === 0) return;
-      (phase === "download" ? setDownload : setUpload)(event.mbps);
-      // The completing event carries the phase aggregate, not a window rate; plotting it would end the line in a cliff.
-      if (event.phase_complete) return;
       // The engine counts a window only when it starts at or after warmup, so a window ending at warmup is still ramp-up.
-      if (event.elapsed_ms - phaseStart <= PLANS[mode()].warmup) setRamp((items) => [...items, { x, y: event.mbps, phase }]);
-      else (phase === "download" ? setDownloadHistory : setUploadHistory)((items) => [...items, { x, y: event.mbps }]);
+      const sample = { x, y: event.display_mbps, ramp: event.elapsed_ms - phaseStart <= PLANS[mode()].warmup };
+      // two delayed windows can both land on the end of the axis
+      (phase === "download" ? setDownloadHistory : setUploadHistory)((items) => [...items.filter((item) => item.x < x), sample]);
     });
   };
   const run = async () => {
@@ -202,17 +209,15 @@ export function createSpeedtest(props: SpeedtestProps) {
     const current = controller;
     batch(() => {
       setCopyFailed(false);
-      setGaugeMax(100);
       setError(undefined);
       setRetryAt(0);
       setResult(undefined);
       setProgress(undefined);
+      setPing(null);
       setDownload(null);
       setUpload(null);
       setDownloadHistory([]);
       setUploadHistory([]);
-      setRamp([]);
-      setPhaseStarts([]);
       setCompleted([]);
       setState("ping");
     });
@@ -293,15 +298,13 @@ export function createSpeedtest(props: SpeedtestProps) {
     server,
     mode,
     setMode,
-    gaugeMax,
     state,
     progress,
+    ping,
     download,
     upload,
     downloadHistory,
     uploadHistory,
-    ramp,
-    phaseStarts,
     result,
     cliVariant,
     setCliVariant,
@@ -319,6 +322,7 @@ export function createSpeedtest(props: SpeedtestProps) {
     remaining,
     phaseLabel,
     status,
+    speed,
     reading,
     readingLabel,
     chartCeiling,

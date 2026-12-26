@@ -119,6 +119,12 @@ Choose **Quick · 14 s** to use less data or **Accurate · 29 s** for a variable
 connection. Choose **Start test**. A steady rate can finish early. **Stop**
 cancels the run. After completion, **Copy result** copies JSON.
 
+While a test runs, the gauge and the chart show the speed averaged over about a
+second. An upload that your browser sends in large blocks therefore reads as one
+steady speed. The result is measured on its own and can differ a little. Each
+phase starts at zero. When the test is done, the gauge goes back to zero, and
+the results stay above the chart.
+
 Compare **Ping** with **Loaded latency** to see how much transfers affect
 response time. Jitter shows how much ping varies. If the test fails, check
 your connection and choose **Run again**. If the server sets a retry delay,
