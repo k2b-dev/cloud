@@ -1,7 +1,8 @@
 /* MOCKUP PORT: the global search dialog, ported nearly 1:1 from the approved mockup cloud-dev/v2-global-search v9
-   (index.html: `.q .scope .fl .chip .body .list .gh .mk .row .sk .more .err .empty .pv .pvh .pvb .pskel .ft`).
+   (index.html: `.scope .fl .chip .body .list .gh .mk .row .sk .more .err .empty .pv .pvh .pvb .pskel .ft`).
    Values map to the v2 tokens where one exists; the rest keep the mockup's number. The frame (size, radius, shadow,
-   the phone's full screen) is @k2b/ui's `SearchDialog`, the seam its `Seam`, the footer its `Button` and `Menu`.
+   the phone's full screen) is @k2b/ui's `SearchDialog`, the head its `SearchHead`, the seam its `Seam`,
+   the footer its `Button` and `Menu`.
    Scope: `[data-port="global-search"]`; it names no @k2b/ui class. One change from the mockup: the footer has no
    status of the apps that answered. */
 
@@ -17,7 +18,7 @@
   -webkit-font-smoothing: antialiased;
 }
 /* the port's own buttons only: the preview's blocks and the action bar keep their own */
-:where([data-port="global-search"] :is(.gs-q, .gs-fl, .gs-list, .gs-pvh)) button {
+:where([data-port="global-search"] :is(.gs-scope, .gs-fl, .gs-list, .gs-pvh)) button {
   font: inherit;
   color: inherit;
   background: none;
@@ -46,18 +47,9 @@
   padding: 0 1px;
 }
 
-/* ── head: input and filters on one surface, the line only under the filters ── */
-[data-port="global-search"] .gs-q {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: var(--k2-h-head);
-  padding: 0 var(--k2-edge);
+/* ── head: what narrows the search, before the field of `SearchHead`; the line stands only under the filters ── */
+[data-port="global-search"] .gs-head {
   min-width: 0;
-}
-[data-port="global-search"] .gs-q-icon {
-  font-size: 19px;
-  color: var(--k2-subtle);
 }
 [data-port="global-search"] .gs-scope {
   display: inline-flex;
@@ -73,6 +65,7 @@
   flex: none;
   white-space: nowrap;
   max-width: 40%;
+  cursor: default;
 }
 [data-port="global-search"] .gs-scope.is-unknown {
   background: var(--k2-bad-tint);
@@ -101,19 +94,6 @@
 [data-port="global-search"] .gs-scope button:hover {
   background: color-mix(in srgb, var(--k2-blue) 20%, var(--k2-surface));
 }
-[data-port="global-search"] .gs-input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: 0;
-  outline: 0;
-  background: none;
-  font: 400 16px/1 var(--k2-font);
-  color: var(--k2-text);
-}
-[data-port="global-search"] .gs-input::placeholder {
-  color: var(--k2-n400);
-}
 [data-port="global-search"] .gs-spin {
   width: 16px;
   height: 16px;
@@ -136,13 +116,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-[data-port="global-search"] .gs-cancel {
-  display: none;
-  color: var(--k2-blue-ink);
-  /* the body role: the mockup's 15 px is no v2 type role */
-  font: var(--k2-t-body);
-  font-weight: 500;
 }
 
 [data-port="global-search"] .gs-fl {
@@ -206,7 +179,7 @@
   border-color: transparent;
   background: var(--k2-n100);
 }
-[data-port="global-search"] :is(.gs-chip, .gs-row, .gs-more, .gs-btn, .gs-back, .gs-cancel, .gs-link, .gs-scope button):focus-visible {
+[data-port="global-search"] :is(.gs-chip, .gs-row, .gs-more, .gs-btn, .gs-back, .gs-link, .gs-scope button):focus-visible {
   outline: 2px solid var(--k2-blue-ink);
   outline-offset: 1px;
 }
@@ -589,16 +562,6 @@
   [data-port="global-search"] {
     grid-template-rows: auto auto minmax(0, 1fr);
   }
-  [data-port="global-search"] .gs-q {
-    height: 56px;
-    padding: 0 12px 0 14px;
-  }
-  [data-port="global-search"] .gs-esc {
-    display: none;
-  }
-  [data-port="global-search"] .gs-cancel {
-    display: inline;
-  }
   [data-port="global-search"] .gs-fl {
     padding: 0 14px;
   }
@@ -608,7 +571,7 @@
   [data-port="global-search"] :is(.gs-pv, .gs-ft) {
     display: none;
   }
-  [data-port="global-search"].is-step2 :is(.gs-list, .gs-q, .gs-fl) {
+  [data-port="global-search"].is-step2 :is(.gs-list, .gs-head, .gs-fl) {
     display: none;
   }
   [data-port="global-search"].is-step2 .gs-pv {
