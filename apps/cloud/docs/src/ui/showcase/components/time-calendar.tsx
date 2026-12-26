@@ -63,7 +63,18 @@ export default showcase(TimeCalendar, {
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}
         place={{
-          step: p.step === "2weeks" ? "2weeks" : p.step === "3weeks" ? "3weeks" : p.step === "4weeks" ? "4weeks" : "month",
+          step:
+            p.step === "day"
+              ? "day"
+              : p.step === "week"
+                ? "week"
+                : p.step === "2weeks"
+                  ? "2weeks"
+                  : p.step === "3weeks"
+                    ? "3weeks"
+                    : p.step === "4weeks"
+                      ? "4weeks"
+                      : "month",
           date: "2026-12-17",
         }}
         card={p.card}

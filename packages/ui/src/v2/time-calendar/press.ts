@@ -15,9 +15,9 @@ export type Pressed = {
   /** The pointer went far enough, or a finger held long enough. Leave it out where nothing can be carried. */
   lift?: (at: Point, how: { finger: boolean }) => Carried | undefined;
   /**
-   * The element under the pointer, with what its click does. New data can draw it again between pressing and letting go,
-   * or the picture still rolls and takes it away from the pointer. The browser sends it no click then, and this runs
-   * instead: what lay under the pointer when it was pressed counts.
+   * The element under the pointer, with what its click does. Between pressing and letting go new data can draw it again,
+   * or the picture rolls on and something else lies there. The browser then sends its click to neither of them, or to
+   * what is around both, and this runs instead: what lay under the pointer when it was pressed counts, and only once.
    */
   on?: { element: Element; click: () => void };
 };
@@ -129,16 +129,14 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
-    const { carried, pressed, start } = finish()!;
-    if (carried) return carried.drop({ x: event.clientX, y: event.clientY }, { alt: event.altKey });
-    if (!pressed.on) return;
-    const { element } = pressed.on;
-    const still = Math.hypot(event.clientX - start.x, event.clientY - start.y) < MOUSE_WAY;
-    const under = document.elementFromPoint(event.clientX, event.clientY);
-    if (!element.isConnected || (still && !element.contains(under))) {
-      swallow = true;
-      pressed.on.click();
-    }
+    const { carried, pressed, start, finger } = finish()!;
+    const at = { x: event.clientX, y: event.clientY };
+    if (carried) return carried.drop(at, { alt: event.altKey });
+    if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
+    // Asked of the document, because a finger's events keep the element where it was set down.
+    if (pressed.on.element.contains(document.elementFromPoint(at.x, at.y))) return;
+    swallow = true;
+    pressed.on.click();
   };
   const lost = (event: PointerEvent) => {
     if (state && event.pointerId === state.id) cancel();
