@@ -273,6 +273,30 @@ test("a failed absolute rollback keeps the entry of a newer swap that committed 
   expect(check).toHaveBeenCalledTimes(1);
 });
 
+test("a failed absolute rollback reloads when history left the entry of the newer swap", async () => {
+  const { navigation, finished, committed } = navigationFixture();
+  const stop = register((event) => event.preventDefault());
+  const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  const reported = fallbacks(reload);
+  departing(navigation, "B");
+  navigation.currentEntry = { key: "B", index: 1 };
+  arrive("B", 1);
+  stop();
+  const page =
+    '<!doctype html><html><head><title>C</title></head><body><div data-nav-shell="veto" data-nav-scope="/app"><nav></nav><main data-nav-root><h1>C</h1></main></div></body></html>';
+  spyOn(globalThis, "fetch").mockResolvedValue(new Response(page, { headers: { "content-type": "text/html" } }));
+  await swapPage("/app/C");
+  expect(root().querySelector("h1")?.textContent).toBe("C");
+  // History ends on B's entry, while the column shows C: only a reload brings both together again.
+  History.prototype.replaceState.call(history, { [markerKey]: { page: "B", position: 1 } }, "", "/app/B");
+  committed.reject(new Error("interrupted"));
+  finished.reject(new Error("interrupted"));
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(reload).toHaveBeenCalledTimes(1);
+  expect(reported).toEqual([{ reason: "history", url: "https://example.test/app/B", reloads: 0 }]);
+});
+
 test("a rollback that arrives after a newer replace swap committed is an ordinary traversal", async () => {
   const { navigation } = navigationFixture();
   const check = mock((event: BeforeLeaveEvent) => event.preventDefault());

@@ -744,7 +744,8 @@ dialog. While rollback is pending, all further popstates are absorbed without
 more checks. Nav uses an absolute
 `navigation.traverseTo()` target when the departure key is available, otherwise
 `history.go()` using marker positions.
-A failed rollback reloads, unless a newer swap committed meanwhile.
+A failed rollback reloads, unless a newer swap committed meanwhile and history
+stands on its entry.
 With relative rollback, a rapid second traversal can force a reload.
 If the traversal delta is unknown or zero, nav cannot roll back and asks no
 checks.
