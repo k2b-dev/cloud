@@ -76,8 +76,9 @@ editor says so beside "Save".
 A drag on the picture draws. A click selects the topmost mark there, and the frame
 around it moves and resizes it. With "Text", every click writes: in the text that is
 there, or in a new one. A text stands exactly where a person sees it while they write.
-At an edge it moves back as it grows, so that it stays in the picture as long as it is
-narrower than the picture. In an enlarged photo, the view follows the words. Beside the
+At an edge it moves back as it grows, by more words or by a larger size, and when the
+photo is turned or mirrored. So it stays in the picture as long as it is narrower than the
+picture. Only a person who moves it or cuts the picture brings it over the edge. In an enlarged photo, the view follows the words. Beside the
 picture, a drag still moves the photo.
 Color and size are those of the next mark and of the selected one. A drag, a text,
 or a series of arrow keys is one step to undo. Selecting is no step.

@@ -160,11 +160,10 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       const mark = fresh([point]);
       if (mark.tool === "text") writeNew(mark);
     },
-    /** What stands in the field. The text moves back from the edge of the picture as it grows, and stays there. */
+    /** What stands in the field. */
     type: (text: string) => {
       const mark = writing();
-      if (mark)
-        session.follow((state) => (text.trim() ? putLayer(state, fitText(state, { ...mark, text }, photo)) : removeLayer(state, mark.id)));
+      if (mark) session.follow((state) => (text.trim() ? putLayer(state, { ...mark, text }) : removeLayer(state, mark.id)));
     },
     finish,
     /** As `finish`, by a key or a press on the photo: the arrow keys then move the text. */
