@@ -66,7 +66,10 @@ export type PdfNotice = { document: number } & (
   | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
   | /** Screen readers still follow the order before the pages moved. */ { code: "reading_order_unchanged" }
   | /** Title, author and other data about an appended file. */ { code: "metadata_removed" }
-  | /** Another setting of the document, named as in the PDF standard, for example `Names.JavaScript`. */ {
+  | /**
+   * Another setting of the document, named as in the PDF standard, for example `Names.JavaScript`. An entry of a page that
+   * the standard does not know has `Page.` in front of its name.
+   */ {
       code: "document_entry_removed";
       entry: string;
     }

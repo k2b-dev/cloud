@@ -90,7 +90,7 @@ An empty list means that nothing in the table below happened.
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry of a page that the standard does not know is named like `Page.Example`. |
 | `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
@@ -118,7 +118,7 @@ can bring them. This table says what happens to each part:
 | A list of files that viewers show in place of the pages (`Collection`) | From the first file. People first see this list and not the other pages. | `document_entry_shared` |
 | A statement about what the document does not have (`Legal`) | From the first file. Nobody checked whether it is true for the other files. | `document_entry_shared` |
 | Which uses, such as viewing or design, switch layers on and off (`OCProperties.D.Intent`) | From the first file with layers. Layers of the other files may show or hide something else. | `document_entry_shared` |
-| Second description of the form (XFA), rights of a signed file (`Perms`), and settings that the PDF standard does not know | Gone, also from the first file | `xfa_removed` or `document_entry_removed` |
+| Second description of the form (XFA), rights of a signed file (`Perms`), and settings and entries of pages that the PDF standard does not know | Gone, also from the first file | `xfa_removed` or `document_entry_removed` |
 
 `document_entry_shared` names the file that the setting comes from. If another file has a
 setting of this kind as well, that one is gone and `document_entry_removed` says so.
@@ -141,6 +141,14 @@ Links, bookmarks, named places, page labels and the page at which the document o
 their page. A PDF can also say which pages the print dialog selects at first
 (`PrintPageRange`). `reorderPages` removes this setting when a page moves, and reports
 `document_entry_removed` with `ViewerPreferences.PrintPageRange`.
+
+A PDF for a mass mailing (PDF/VT) says for each recipient at which page the letter starts and
+ends. When a page moves, a page of another recipient could stand in between. So `reorderPages`
+then removes these parts, also if they would still fit, and reports `document_entry_removed` with
+`DPartRoot`.
+
+A setting or an entry of a page that the PDF standard does not know could name pages by their
+old number. When a page moves, it is removed and reported as `document_entry_removed`.
 
 ### What is not copied
 
@@ -166,7 +174,7 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a list or a text far more often than a real document does |
+| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a list, a dictionary or a text far more often than a real document does |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
 | `SEVERAL_FORMS` | 422 | More than one file has form fields, and only one can. `document` is the second of them. |
@@ -277,7 +285,8 @@ functions must give the same bytes as in Bun.
 One test makes long lists of eight kinds in two sizes. Another one puts long rows of zeros,
 digits, spaces and open brackets into different places of a file. The time may only grow
 with the size, and an `AbortSignal` must stop the work in between. Small files that use one
-long text in thousands of places must end with `TOO_LARGE`. A list in the test names
+long text in thousands of places must end with `TOO_LARGE`. For long lists and dictionaries that
+many links, files, pages or fields share, a test counts how many parts the functions look at. A list in the test names
 every regular expression that repeats something, so a new one needs a test of its time.
 
 Files with text comments that have no stored look are appended to files with and without a

@@ -1,5 +1,5 @@
 import { PDFArray, type PDFContext, PDFDict, type PDFName, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
-import { eachPart, name, type Pace, Refusal, type Source, type SourcePage } from "./source";
+import { eachPart, name, type Pace, partsOf, Refusal, type Source, type SourcePage } from "./source";
 
 /**
  * The frame of a document: catalog, page tree, bookmarks, lists of names and other parts that describe all pages. The
@@ -24,11 +24,14 @@ const MAILING = new Set([name("DPart"), name("DPartRoot")]);
 const ARTICLES = new Set([name("Thread"), name("Bead")]);
 const TAG = name("StructElem");
 
-/** `appended`: of a file behind the first one, tags, articles, data of a mailing and all lists of names stay out. */
+/**
+ * `appended`: of a file behind the first one, tags, articles and all lists of names stay out. `unmailed`: the parts of a
+ * mailing stay out. That is so for such a file, and when pages move.
+ */
 export const frameOf = async (
   source: Source,
   pages: readonly SourcePage[],
-  appended: boolean,
+  { appended, unmailed }: { appended: boolean; unmailed: boolean },
   pace: Pace,
 ): Promise<Map<PDFRef, FramePart>> => {
   const frame = new Map<PDFRef, FramePart>();
@@ -46,7 +49,7 @@ export const frameOf = async (
   for (const [ref, kind] of source.frame) {
     const part = KINDS.get(kind);
     if (part) add(ref, part, true);
-    else if (appended && MAILING.has(kind)) add(ref, "DPartRoot");
+    else if (unmailed && MAILING.has(kind)) add(ref, "DPartRoot");
     else if (appended && ARTICLES.has(kind)) add(ref, "Threads");
     else if (appended && kind === TAG) add(ref, "StructTreeRoot");
     if (pace.due) await pace.pause();
@@ -63,7 +66,7 @@ export const frameOf = async (
       if (!found || seen.has(found)) continue;
       seen.add(found);
       add(value, part, false, own.length > 0 ? own : undefined);
-      if (found instanceof PDFArray) for (const item of found.asArray()) open.push(item);
+      for (const item of source.array(found)) open.push(item);
       if (found instanceof PDFDict) for (const key of keys) open.push(found.get(key));
       if (pace.due) await pace.pause();
     }
@@ -75,20 +78,25 @@ export const frameOf = async (
   await follow("Outlines", [entry(catalog.get(name("Outlines")), "First")], ["First", "Next"], ["Title"]);
   const names = source.peekValue(catalog.get(name("Names")));
   if (names instanceof PDFDict)
-    for (const [key, value] of names.entries())
-      if ((appended || NAMED.has(key)) && source.peekValue(value) instanceof PDFDict)
-        await follow("Names", [value], ["Kids"], ["Kids", "Names"]);
+    await follow(
+      "Names",
+      source
+        .entries(names)
+        .flatMap(([key, value]) => ((appended || NAMED.has(key)) && source.peekValue(value) instanceof PDFDict ? [value] : [])),
+      ["Kids"],
+      ["Kids", "Names"],
+    );
   await follow("PageLabels", [catalog.get(name("PageLabels"))], ["Kids"], ["Kids", "Nums"]);
-  if (appended) {
-    const tags = catalog.get(name("StructTreeRoot"));
-    await follow("StructTreeRoot", [entry(tags, "ParentTree"), entry(tags, "IDTree")], ["Kids"], ["Kids", "Nums", "Names"]);
-    const mailing = catalog.get(name("DPartRoot"));
+  if (unmailed)
     await follow(
       "DPartRoot",
-      [mailing, ...pages.map((page) => page.dict.get(name("DPart")))],
+      [catalog.get(name("DPartRoot")), ...pages.map((page) => page.dict.get(name("DPart")))],
       ["DPartRootNode", "DParts"],
       ["DPartRootNode", "DParts", "Start", "DPM"],
     );
+  if (appended) {
+    const tags = catalog.get(name("StructTreeRoot"));
+    await follow("StructTreeRoot", [entry(tags, "ParentTree"), entry(tags, "IDTree")], ["Kids"], ["Kids", "Nums", "Names"]);
     await follow("Threads", [catalog.get(name("Threads"))], ["F", "N"], ["F", "R"]);
     await follow("SpiderInfo", [catalog.get(name("SpiderInfo"))], ["C"]);
     await follow("OCProperties", [entry(catalog.get(name("OCProperties")), "D")], []);
@@ -136,11 +144,14 @@ export const checkFrame = async (
 /** False when the finished result has the content of an attached file that no description in it names. */
 export const hasOnlyShownFiles = (out: PDFContext, dicts: ReadonlySet<PDFDict>): boolean => {
   const shown = new Set<PDFObject>();
+  /** Many descriptions can share one long list, so nothing is gone through again unless it is nearer than before. */
+  const depths = new Map<PDFObject, number>();
   const add = (value: PDFObject | undefined, depth = 0) => {
-    if (value) shown.add(value);
+    if (!value || (depths.get(value) ?? 4) <= depth) return;
+    depths.set(value, depth);
+    shown.add(value);
     const found = value instanceof PDFRef ? out.lookup(value) : value;
-    const inside = found instanceof PDFDict ? found.values() : found instanceof PDFArray ? found.asArray() : [];
-    if (depth < 3) for (const item of inside) add(item, depth + 1);
+    if (depth < 3) for (const item of partsOf(found)) add(item, depth + 1);
   };
   for (const dict of dicts) if (dict.has(name("EF"))) for (const key of ["EF", "RF"]) add(dict.get(name(key)));
   return out
