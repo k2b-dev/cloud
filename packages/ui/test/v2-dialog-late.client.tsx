@@ -3,19 +3,19 @@ import { render } from "solid-js/web";
 import { Button, Dialog, Field, Input, Pane, Text, Workspace } from "../src/v2";
 
 // A dialog whose content and status come late (`__k2Set`): `fields` rows stand for what has loaded (one is the
-// placeholder), `picture` for a preview whose size is only known once it has loaded. `__k2Start` names the first state
+// placeholder), `picture` for a preview whose size is only known once it has loaded. `__k2LateStart` names the first state
 // and the labels of the foot; a label that starts with "!" is a red button, the last one is the main action.
 
 type State = { fields?: number; status?: string | null; picture?: boolean };
 
 declare global {
   interface Window {
-    __k2Start: State & { foot?: string[] };
+    __k2LateStart: State & { foot?: string[] };
     __k2Set?: (next: State) => void;
   }
 }
 
-const start = window.__k2Start;
+const start = window.__k2LateStart;
 const [fields, setFields] = createSignal(start.fields ?? 1);
 const [status, setStatus] = createSignal(start.status ?? null);
 const [picture, setPicture] = createSignal(false);

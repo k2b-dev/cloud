@@ -25,7 +25,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-type State = Window["__k2Start"];
+type State = Window["__k2LateStart"];
 
 const withPage = async (width: number, start: State, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 } });
@@ -35,7 +35,7 @@ const withPage = async (width: number, start: State, run: (page: Page) => Promis
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate((state) => {
-      window.__k2Start = state;
+      window.__k2LateStart = state;
     }, start);
     await page.addScriptTag({ content: client });
     await page.getByRole("dialog").waitFor({ state: "visible" });
@@ -98,12 +98,14 @@ for (const width of [1440, 390])
       await set(page, { fields: 5, status: "Entwurf" });
       const input = page.locator(".k2-dialog-body input").nth(1);
       await input.focus();
+      await settled(page);
       const box = () => input.boundingBox();
       const before = await box();
       await set(page, { status: long });
       expect(await box()).toEqual(before);
       await page.keyboard.press("End");
       await page.keyboard.type("!");
+      await settled(page);
       expect(await input.inputValue()).toBe("Wert!");
       expect(await box()).toEqual(before);
       await set(page, { status: "Entwurf" });
