@@ -5,7 +5,7 @@ section: Contributing
 order: 1308
 description: Run isolated integration suites with explicit test infrastructure and bounded fixtures.
 tags: [contributing, testing, ci]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Integration testing
@@ -425,6 +425,12 @@ The cleanup selects streams only by their `sync.namespace` metadata and never
 touches a namespace that does not start with `test-`, such as `dev`. Do not
 give an installation that uses the test broker a `test-` namespace.
 
+Before a test updates, purges, or deletes a stream, it takes the name of the
+stream from `resources()` of its own Sync instance, or compares
+`sync.namespace` as well as `sync.id`. The `sync.id` is the same in every test
+process, so a search for it alone can find the stream of a suite that runs at
+the same time.
+
 A preload that keeps a Sync instance running until its own `afterAll`, like
 Mail's, uses a separate `test-` namespace and deletes it after draining: the
 fixture's cleanup runs first, while that instance is still live.
@@ -496,7 +502,9 @@ count such cache fills separately (or leave them out of the pin) and prove in
 their own test that a cold cache adds only those reads. Pin the
 number you measured, and name the issue when it is above the target. For a batch,
 also assert that every item was processed: a run that stops early needs few
-statements too. A fix lowers the number in the same pull request. Current budgets:
+statements too. Reads that run at the same time arrive in any order, so compare
+them as a sorted list that keeps duplicates. A fix lowers the number in the
+same pull request. Current budgets:
 `packages/cloud/src/server/middleware/request-budget.integration.test.ts`
 (2 per signed-in request) and
 `apps/cloud/services/notebooks/src/ws-edit-budget.integration.test.ts` (8 per edit, target 0).
