@@ -10996,6 +10996,12 @@
   border-radius: inherit;
   background: var(--k2-blue);
 }
+/* on both sides of 0 the fill runs from 0 to the thumb, either way. Core writes the fill from the start as inline
+   style, with the thumb's percent in `--slider-indicator-size`, which these two rules replace */
+.k2-ui .k2-slider[data-from-zero] .k2-slider-fill {
+  inset-inline-start: min(var(--k2-slider-zero), var(--slider-indicator-size)) !important;
+  width: max(var(--k2-slider-zero) - var(--slider-indicator-size), var(--slider-indicator-size) - var(--k2-slider-zero)) !important;
+}
 .k2-ui .k2-slider-thumb {
   width: 16px;
   height: 16px;
@@ -13054,7 +13060,8 @@
    and no line of its own: the tint is its edge (Valentin 08.12.). */
 .k2-ui .k2-notice {
   display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
+  /* the words' column has a name: with a sign it is the second one, without the first */
+  grid-template-columns: 16px [words-start] minmax(0, 1fr) [words-end] auto;
   gap: 0 8px;
   align-items: center;
   min-height: var(--k2-h-row2);
@@ -13081,7 +13088,7 @@
 }
 .k2-ui .k2-notice-title {
   font-weight: 600;
-  grid-column: 2;
+  grid-column: words;
 }
 .k2-ui .k2-notice-title > .k2-notice-meta {
   font: var(--k2-t-meta);
@@ -13092,10 +13099,10 @@
 .k2-ui .k2-notice-text {
   font: var(--k2-t-row);
   color: var(--k2-text-2);
-  grid-column: 2;
+  grid-column: words;
 }
 .k2-ui .k2-notice[data-title] .k2-notice-text {
-  grid-column: 2 / -1;
+  grid-column: words-start / -1;
 }
 /* When the sentence itself is a text button, it wraps beside the notice's end actions. */
 .k2-ui .k2-notice-text > .k2-btn[data-variant="text"]:only-child {
@@ -13134,7 +13141,7 @@
   margin-top: 2px;
 }
 .k2-ui .k2-notice > .k2-notice-deeds {
-  grid-column: 2 / -1;
+  grid-column: words-start / -1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -13165,10 +13172,6 @@
   white-space: normal;
   text-align: start;
 }
-/* a notice without a sign: its deeds stand on a line of their own across it, from its inner edge */
-.k2-ui .k2-notice[data-bare] > .k2-notice-deeds {
-  grid-column: 1 / -1;
-}
 /* on a phone two to a line, in two columns as wide as their deeds: the second stands one gap beside the first, as on
    a wide screen, and two long names share the line, each as much as it needs */
 @media not all and (min-width: 1024px) {
@@ -13178,6 +13181,66 @@
     justify-items: start;
     /* a deed of two lines makes its line taller; the deed beside it keeps its own height */
     align-items: start;
+  }
+}
+/* On a touch screen every button of a notice takes a finger in 44 px around it and keeps its own size. Two lines of
+   deeds then stand 16 px apart, so their areas meet half way and never overlap. A link in the words stays above any
+   area. */
+@media (any-pointer: coarse) {
+  .k2-ui :is(.k2-notice-end, .k2-notice-deeds) > .k2-btn,
+  .k2-ui .k2-notice-text > .k2-btn:only-child {
+    position: relative;
+  }
+  .k2-ui :is(.k2-notice-end, .k2-notice-deeds) > .k2-btn::after,
+  .k2-ui .k2-notice-text > .k2-btn:only-child::after {
+    content: "";
+    position: absolute;
+    inset: min(0px, calc((100% - 44px) / 2)) 0;
+  }
+  .k2-ui .k2-notice > .k2-notice-deeds {
+    row-gap: 16px;
+  }
+  .k2-ui .k2-notice-text a[href] {
+    position: relative;
+    z-index: 1;
+  }
+  /* A sentence that is itself a button is 20 px high and reaches 12 px above and below. Under a title it keeps 4 px of
+     room, so its area stays in the message; with deeds under it, 12 px below, so the two areas meet half way. */
+  .k2-ui .k2-notice[data-title] > .k2-notice-text:has(> .k2-btn:where([data-variant="text"]):only-child) {
+    padding-block: 4px;
+  }
+  .k2-ui .k2-notice[data-deeds] > .k2-notice-text:has(> .k2-btn:only-child) {
+    padding-block: 4px 12px;
+  }
+}
+/* On a wide screen a title's words stand below the deeds at the end and run under them. A sentence that is a button
+   stays on that line and wraps before their column, so it is never under their areas. On a phone the deeds stand under
+   it. */
+@media (min-width: 64rem) {
+  @media (any-pointer: coarse) {
+    .k2-ui .k2-notice[data-title]:has(> .k2-notice-end) > .k2-notice-text:has(> .k2-btn:only-child) {
+      grid-area: 3 / words;
+    }
+  }
+}
+/* A deed beside the words can stand 4 px under the band's top edge (beside a title or a wrapped sentence), and nearer
+   the taller it is: its area reaches up to that edge only and takes the rest of its 44 px below, so it never leaves its
+   message, where a pane's top would cut it. */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-notice > .k2-notice-end > .k2-btn::after {
+    inset-block: min(0px, 50% - 18px) min(0px, 50% - 26px);
+  }
+}
+/* On a phone the deeds stand under the words, with room above them: the area stands around its button's middle. Only a
+   notice without sign and title keeps them beside the words. */
+@media not all and (min-width: 1024px) {
+  @media (any-pointer: coarse) {
+    .k2-ui .k2-notice:not([data-bare]:not([data-title])) > .k2-notice-end > .k2-btn::after {
+      inset-block: min(0px, calc((100% - 44px) / 2));
+    }
+    .k2-ui .k2-notice:not([data-bare]:not([data-title])):has(> .k2-notice-end) > .k2-notice-text:has(> .k2-btn:only-child) {
+      padding-block: 4px 12px;
+    }
   }
 }
 .k2-ui .k2-notice-deeds > .k2-btn:not([data-variant]) {
@@ -13274,13 +13337,7 @@
 }
 /* a notice without a sign (`icon={false}`): its words start at its inner edge, its deeds stay at the end */
 .k2-ui .k2-notice[data-bare] {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-.k2-ui .k2-notice[data-bare] > :is(.k2-notice-title, .k2-notice-text) {
-  grid-column: 1;
-}
-.k2-ui .k2-notice[data-bare][data-title] > .k2-notice-text {
-  grid-column: 1 / -1;
+  grid-template-columns: [words-start] minmax(0, 1fr) [words-end] auto;
 }
 .k2-ui .k2-notice[data-bare] > .k2-notice-end {
   grid-column: 2;
@@ -20657,7 +20714,7 @@
     );
   }
   .k2-ui .k2-notice {
-    grid-template-columns: 16px minmax(0, 1fr);
+    grid-template-columns: 16px [words-start] minmax(0, 1fr) [words-end];
   }
   .k2-ui .k2-notice > .k2-notice-end {
     grid-column: 2;
@@ -24722,7 +24779,7 @@
   row-gap: 4px;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-notice:is([data-tone="warn"], [data-tone="bad"]):not([data-bare]) {
-  grid-template-columns: 24px minmax(0, 1fr) auto;
+  grid-template-columns: 24px [words-start] minmax(0, 1fr) [words-end] auto;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-notice:is([data-tone="warn"], [data-tone="bad"]) > .k2-icon {
   font-size: 24px;

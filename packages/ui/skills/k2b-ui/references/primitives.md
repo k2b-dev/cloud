@@ -1777,7 +1777,9 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
-  `disabled`. The number reads at the end. With `resetValue`, a double-click
+  `disabled`. The number reads at the end. The track is filled from its
+  start to the thumb. Where 0 lies between `min` and `max`, it is filled
+  from 0 to the thumb instead, to either side, and 0 shows no fill. With `resetValue`, a double-click
   on the track or thumb restores that value. Pass the current item's
   setting so the reset follows the item as people switch between them.
 - `QrScanner` requests camera access on mount. Mount it after the person
@@ -2281,7 +2283,11 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   deeds centre on the first text line, even when the message wraps. A
   phone deed under the text leaves the sign at that first line; a short
   band stays vertically centred. With a title, adjacent deeds align with
-  its first line; phone deeds below the text keep their place.
+  its first line; phone deeds below the text keep their place. On a touch
+  screen its `actions`, `primary` and `deeds`, and a button that is the only
+  element among its words, take taps in an area at least 44 px high around
+  them, without growing. To make room, two lines of `deeds` stand 16 px
+  apart, and a sentence that is a button stands further from what is under it.
 
 ### Digest
 
