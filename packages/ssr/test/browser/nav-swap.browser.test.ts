@@ -1924,15 +1924,24 @@ test.each(["{", "null", "{}", '[null, [12, {}], ["bad", {}], ["bad-window", {"wi
 );
 
 test.each(["getItem", "setItem"] as const)("unavailable storage (%s) does not break navigation", async (method) => {
-  spyOn(window.sessionStorage, method).mockImplementation(() => {
+  const storage = window.sessionStorage;
+  const original = storage[method];
+  const blocked = mock(() => {
     throw new DOMException("Storage unavailable", "SecurityError");
   });
-  install();
-  window.dispatchEvent(new Event("pagehide"));
-  expect(window.history.state[markerKey].scroll).toEqual({ window: { x: 0, y: 0 }, regions: [] });
-  spyOn(globalThis, "fetch").mockResolvedValue(response());
-  await swapPage("/app/new");
-  expect(document.title).toBe("new");
+  // spyOn() has no effect here: Happy DOM's storage ignores the assignment of a method.
+  Object.defineProperty(storage, method, { configurable: true, value: blocked });
+  try {
+    install();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(blocked).toHaveBeenCalled();
+    expect(window.history.state[markerKey].scroll).toEqual({ window: { x: 0, y: 0 }, regions: [] });
+    spyOn(globalThis, "fetch").mockResolvedValue(response());
+    await swapPage("/app/new");
+    expect(document.title).toBe("new");
+  } finally {
+    Object.defineProperty(storage, method, { configurable: true, value: original });
+  }
 });
 
 test("the scroll map keeps the 50 most recently remembered entries, including after loading", () => {

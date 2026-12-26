@@ -159,6 +159,10 @@ describe("SSR dev reload client", () => {
 
       FakeEventSource.instances[1]!.emitError();
       expect(FakeEventSource.instances[1]!.closed).toBe(true);
+      // A wake-up while it waits opens no second connection beside the poll.
+      setVisibility("visible");
+      await flushPromises();
+      expect(FakeEventSource.instances).toHaveLength(2);
       jest.advanceTimersByTime(299);
       expect(fetchMock).not.toHaveBeenCalled();
       jest.advanceTimersByTime(1);
