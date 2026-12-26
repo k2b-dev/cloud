@@ -223,55 +223,104 @@
   align-items: center;
 }
 
-/* ── the three values of a row side by side, the chosen one raised; "Nie" in its colour (mock `.choice`) ── */
+/* ── the values of a row side by side, one chosen, as a compact segmented control ── It stays a fieldset of native
+   radios, named by its row, and reads the look from the tokens of @k2b/ui. A changed row says what stood before. */
 .cpo-choice {
   display: inline-flex;
-  background: var(--k2-n100);
-  border-radius: var(--k2-r-control);
-  padding: 2px;
-  gap: 2px;
+  box-sizing: border-box;
+  height: 32px;
+  gap: var(--k2-seg-gap);
+  padding: var(--k2-seg-gap);
   flex: none;
   border: 0;
+  border-radius: var(--k2-seg-radius);
   margin: 0;
-  min-width: 0;
+  min-inline-size: 0;
+  background: var(--k2-seg-track);
 }
 .cpo-choice label {
   position: relative;
-  height: 28px;
-  padding: 0 11px;
   display: inline-flex;
   align-items: center;
-  border-radius: 6px;
-  color: var(--k2-n600);
+  padding: 0 12px;
+  border-radius: var(--k2-seg-value-radius);
+  font-size: 13px;
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
   white-space: nowrap;
-  font-weight: 500;
   cursor: pointer;
+  transition:
+    background-color var(--k2-seg-change),
+    box-shadow var(--k2-seg-change),
+    color var(--k2-seg-change);
 }
+/* the radio lies over its value and takes the press; on touch the track is 44 px high and the radio reaches its edge */
 .cpo-choice input {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
   margin: 0;
   cursor: inherit;
 }
+@media (any-pointer: coarse) {
+  .cpo-choice {
+    height: 44px;
+  }
+  .cpo-choice label {
+    min-width: 44px;
+    justify-content: center;
+  }
+  .cpo-choice input {
+    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
+    width: calc(100% + var(--k2-seg-gap));
+    height: 44px;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .cpo-choice label:not(:has(input:is(:checked, :disabled))):hover {
+    background: var(--k2-seg-hover);
+    color: var(--k2-seg-chosen-ink);
+  }
+}
+.cpo-choice label:not(:has(input:is(:checked, :disabled))):active {
+  background: var(--k2-seg-press);
+  color: var(--k2-seg-chosen-ink);
+}
 .cpo-choice label:has(input:checked) {
-  background: var(--k2-surface);
-  color: var(--k2-n950);
-  box-shadow: 0 0 0 1px var(--k2-line);
-}
-.cpo-choice label[data-never]:has(input:checked) {
-  color: var(--k2-bad);
-}
-.cpo-choice label[data-changed]:has(input:checked) {
-  box-shadow: 0 0 0 1.5px var(--k2-blue);
+  background: var(--k2-seg-chosen);
+  color: var(--k2-seg-chosen-ink);
+  box-shadow: var(--k2-seg-shadow);
 }
 .cpo-choice label:has(input:focus-visible) {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: 1px;
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+}
+.cpo-choice:disabled {
+  opacity: 0.5;
 }
 .cpo-choice:disabled label {
-  opacity: 0.6;
   cursor: default;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cpo-choice label {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .cpo-choice {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .cpo-choice label:has(input:checked) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .cpo-choice label:has(input:focus-visible) {
+    outline-color: CanvasText;
+  }
 }
 
 /* ── reading and changing: folded under one line that says how they stand (mock "Lesen und Ändern") ── */

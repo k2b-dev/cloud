@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { loadavg } from "node:os";
 import { join, resolve } from "node:path";
+import { IMAGE_WAIT_MS, mainBuild, waitForImage } from "./gateway-load-images";
 import { compare, PHASES, type Phase, type Round, type Sample, summarize } from "./gateway-load-metrics";
 import { productPackage, releaseUnits } from "./workspace";
 
@@ -15,6 +16,10 @@ export const PROFILE = {
   requestsPerPhase: { single: 80, dual: 80, swap: 1_400 },
 } as const;
 export const COMPARISON_TIMEOUT_MS = 25 * 60_000;
+// The release images exist already: five pulls of at most one minute each, and their backoffs.
+const RELEASE_PULL_BUDGET_MS = 6 * 60_000;
+// Waiting for images has a time of its own and takes none from the comparison.
+export const TEST_TIMEOUT_MS = IMAGE_WAIT_MS + RELEASE_PULL_BUDGET_MS + COMPARISON_TIMEOUT_MS;
 // Leave three minutes for the at-most twelve containers and two networks owned by this comparison.
 const CLEANUP_BUDGET_MS = 3 * 60_000;
 const MAX_PENDING = Math.ceil(PROFILE.deadlineMs / PROFILE.intervalMs);
@@ -53,10 +58,8 @@ export const runComparison = async () => {
   const networks = new Set<string>();
   const children = new Set<ReturnType<typeof Bun.spawn>>();
   const controller = new AbortController();
-  const deadline = setTimeout(
-    () => controller.abort(new Error("Load comparison exceeded its run budget")),
-    COMPARISON_TIMEOUT_MS - CLEANUP_BUDGET_MS,
-  );
+  // Starts once the images are there.
+  let deadline: ReturnType<typeof setTimeout> | undefined;
   const report: {
     profile: typeof PROFILE;
     tags: typeof tags;
@@ -95,7 +98,7 @@ export const runComparison = async () => {
       children.delete(child);
     }
   };
-  const pullImage = async (image: string) => {
+  const pullReleaseImage = async (image: string) => {
     // Same five attempts and backoff as pull-images.sh; every attempt has its own one-minute bound.
     for (let attempt = 1; attempt <= 5; attempt++) {
       try {
@@ -109,6 +112,17 @@ export const runComparison = async () => {
       }
     }
   };
+  // Only the images of this commit may still be on their way. No other tag ever stands in for them.
+  const pullCandidateImage = (image: string, until: number) =>
+    waitForImage(image, {
+      pull: () => docker(["pull", image], 60_000),
+      build: () => mainBuild(process.env.GITHUB_SHA ?? "", process.env.GH_TOKEN),
+      deadline: until,
+      now: Date.now,
+      sleep: Bun.sleep,
+      log: console.log,
+      signal: controller.signal,
+    });
   const start = async (name: string, network: string, args: string[]) => {
     check(loadavg()[0]! < 32, "Load reached 32; no additional container started");
     containers.add(name); // Also own containers whose start partially fails.
@@ -309,13 +323,19 @@ export const runComparison = async () => {
   let failure: unknown;
   try {
     // Pull immutable tags once and retain the resolved image identities before starting either stack.
-    for (const label of ["release", "candidate"] as const)
+    // This commit comes first: on a release commit, the same run of "Main" publishes the release tags.
+    const imagesDue = Date.now() + IMAGE_WAIT_MS;
+    for (const label of ["candidate", "release"] as const)
       for (const app of ["core", "gateway"]) {
         const image = `ghcr.io/k2b-dev/cloud-${app}:${tags[label]}`;
-        await pullImage(image);
+        await (label === "candidate" ? pullCandidateImage(image, imagesDue) : pullReleaseImage(image));
         // `join` needs strings and fails on Docker versions whose template data are untyped lists; `json` takes both.
         report.images[`${label}.${app}`] = await docker(["image", "inspect", "--format", "{{.Id}} {{json .RepoDigests}}", image]);
       }
+    deadline = setTimeout(
+      () => controller.abort(new Error("Load comparison exceeded its run budget")),
+      COMPARISON_TIMEOUT_MS - CLEANUP_BUDGET_MS,
+    );
     await save();
     const release = await boot("release");
     const candidate = await boot("candidate");

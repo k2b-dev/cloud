@@ -2035,11 +2035,13 @@ For mutation outcomes follow [Changes](data.md#changes).
   list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
   stop, arrows move, the form sends the value.
   A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
-- `SegmentedControl`: two to five short values side by side in one frame,
-  one chosen (a format, a unit): `options: { value, label, icon? }[]`,
+- `SegmentedControl`: two to five short values side by side on one grey
+  track, the chosen one raised in white, the only control with a shadow
+  (a format, a unit): `options: { value, label, icon? }[]`,
   `value`, `onChange`, `name`, `label`, `disabled`. A value, never a way
-  between views (`Tabs`). One Tab stop, arrows move and choose; the chosen
-  one fills, nothing moves. As wide as its values; a `Field` names it.
+  between views (`Tabs`). One Tab stop, arrows move and choose; nothing
+  moves. Words too long for their place end with "…" and a tip. As wide as
+  its values; a `Field` names it.
   With `href` on every option each value is a link to its own address,
   the chosen one current (no script; reload keeps it); `wide` fills the
   whole width, each value as wide as its words and the rest shared in equal
@@ -2969,6 +2971,9 @@ The workspace supplies its own detail motif. Leave quiet lines to the shared con
   `keys` names). A page
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (a visitor page): at its start, smaller, the ways out at full width.
+  An overlay that plays over the screen finds the parts at `[data-slot="screen-words"]`
+  (with `screen-code`, `screen-title`, `screen-text` and `screen-actions`) and
+  `[data-slot="screen-foot"]`.
 - Use `Done` immediately after the last task. Only screen readers hear
   its `label`. For a visible completion sentence use
   `Empty` with `<Illustration name="done" />`.

@@ -928,6 +928,73 @@ export const pressAcrossRebuild = async (page: Page, target: Locator, rebuild: (
 export const touchTargetMin = 44 - 0.01;
 
 /**
+ * The controls that give a finger less than 44 × 44 px, each with how far a press from its middle still lands on it.
+ * It asks the page what lies under the point, so it sees what a box or a computed style does not: a press area that a
+ * container with hidden overflow cuts off, or a neighbour that covers it (#6911).
+ */
+export const missedByFinger = (controls: Locator): Promise<string[]> =>
+  controls.evaluateAll((elements) => {
+    if (!elements.length) throw new Error("missedByFinger: no control to measure");
+    // half of 44 px, less the half pixel at the edge, which no engine promises to either side
+    const enough = 21.5;
+    return elements.flatMap((element) => {
+      // the window cuts too, but a person scrolls on
+      element.scrollIntoView({ block: "center", inline: "center" });
+      const { left, top, width, height } = element.getBoundingClientRect();
+      const reach = (dx: number, dy: number) => {
+        let px = 0;
+        while (
+          px < enough &&
+          element.contains(document.elementFromPoint(left + width / 2 + dx * (px + 0.5), top + height / 2 + dy * (px + 0.5)))
+        )
+          px += 0.5;
+        return px;
+      };
+      const found = { up: reach(0, -1), down: reach(0, 1), left: reach(-1, 0), right: reach(1, 0) };
+      if (Object.values(found).every((px) => px >= enough)) return [];
+      const name = element.getAttribute("aria-label") ?? element.textContent?.trim();
+      return [
+        `${name}: ${Object.entries(found)
+          .map(([side, px]) => `${side} ${px}`)
+          .join(", ")}`,
+      ];
+    });
+  });
+
+/**
+ * What is not the quiet look of a segmented control (#6911) in it or in a copy of it: the chosen value raised in white
+ * with a 6 px corner, the others without a fill, on a grey track with an 8 px corner. `values` are the painted values.
+ * It reads what the page computes, so it sees a rule of the place around the control that wins over the control's own,
+ * also one that only counts on a narrow screen or for a finger. Call it on a settled page, without a pointer on a value.
+ */
+export const offLook = (values: Locator, theme: "light" | "dark" = "light"): Promise<string[]> =>
+  values.evaluateAll((elements, theme) => {
+    const chosen = elements.map((element) =>
+      element.matches('[aria-checked="true"], [aria-current="true"], [aria-pressed="true"], [data-chosen], :has(> input:checked)'),
+    );
+    if (!chosen.includes(true)) throw new Error(`offLook: no chosen value among ${elements.length}`);
+    const [track, raised, ink, quiet] =
+      theme === "light"
+        ? ["rgb(236, 238, 241)", "rgb(255, 255, 255)", "rgb(27, 30, 36)", "rgb(98, 102, 111)"]
+        : ["rgb(32, 36, 42)", "rgb(62, 68, 78)", "rgb(250, 250, 250)", "rgb(161, 164, 173)"];
+    const paint = (element: Element) => {
+      const css = getComputedStyle(element);
+      return `${css.backgroundColor}, corner ${css.borderTopLeftRadius}, ${css.boxShadow === "none" ? "flat" : "raised"}, edge ${css.borderTopWidth}`;
+    };
+    const off = (name: string, found: string, expected: string) => (found === expected ? [] : [`${name}: ${found}; expected ${expected}`]);
+    return elements.flatMap((element, index) => {
+      const name = element.getAttribute("aria-label") ?? element.textContent?.trim() ?? "";
+      const value = `${paint(element)}, words ${getComputedStyle(element).color}`;
+      return [
+        ...(index === 0 ? off("track", paint(element.parentElement!), `${track}, corner 8px, flat, edge 0px`) : []),
+        ...(chosen[index]
+          ? off(`${name}, chosen`, value, `${raised}, corner 6px, raised, edge 0px, words ${ink}`)
+          : off(name, value, `rgba(0, 0, 0, 0), corner 6px, flat, edge 0px, words ${quiet}`)),
+      ];
+    });
+  }, theme);
+
+/**
  * Moves the pointer onto `position` inside `target` without scrolling, after checking that the target is the
  * element there, as `hover()` does. Use it where a test compares boxes in viewport coordinates around a hover:
  * `Locator.hover()` retries a failed actionability check with its own `scrollIntoView` (`block: "end"`, then

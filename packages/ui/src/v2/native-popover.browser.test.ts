@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 
-const css = `${readFileSync(resolve(import.meta.dir, "v2.css"), "utf8")}\nhtml, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }`;
+const css = `${shippedV2Sheet(resolve(import.meta.dir, "../.."))}\nhtml, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }`;
 let browser: Browser;
 let bundle: string;
 beforeAll(async () => {
