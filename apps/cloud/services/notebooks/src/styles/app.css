@@ -190,6 +190,17 @@
 .notebook-note-preview__rows {
   display: contents;
 }
+/* Rows below a common screen (`early-view.ts`): while the page starts, its parts read positions many times, and each time
+   the browser would lay out every row of the note. A group far from the screen waits instead. Its height is a guess until
+   it comes near, which moves nothing above it. What stands beside the text, such as a fold arrow or a table's handles,
+   needs the free room inside the group, because a group cuts off what hangs out of it. */
+.notebook-note-preview__later {
+  --later-room: min(40px, 1rem + max(0px, (100cqi - 46rem) / 2));
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 64rem;
+  margin-inline: calc(-1 * var(--later-room));
+  padding-inline: var(--later-room);
+}
 /* CodeMirror's base theme for the empty images it sets beside a widget, which give the line its height. */
 .notebook-note-preview__content .cm-widgetBuffer {
   display: inline;
@@ -242,6 +253,9 @@
 @container k2b-app-area (min-width: 64rem) {
   .notebook-document-surface[data-full-width] {
     --notebook-measure: 100%;
+  }
+  .notebook-document-surface[data-full-width] .notebook-note-preview__later {
+    --later-room: 1rem;
   }
 }
 /* The navigation button in the editor's and the graph's toolbar: those pages

@@ -1132,7 +1132,9 @@ const rowsOnScreen = (page: Page): Promise<Seen[]> =>
     const round = (value: number) => Math.round(value * 4) / 4;
     const rows: Seen[] = [];
     let line = 1;
-    for (const row of root.children) {
+    // The early view keeps its later rows in groups.
+    const all = [...root.children].flatMap((row) => (row.matches(".notebook-note-preview__later") ? [...row.children] : [row]));
+    for (const row of all) {
       const box = row.getBoundingClientRect();
       const block = !row.matches(".cm-line, .notebook-note-preview__line");
       if (box.height > 0 && box.bottom > port.top && box.top < port.bottom && !row.matches(".cm-gap")) {
@@ -1279,7 +1281,9 @@ const recordFrames = (page: Page) =>
       const early = document.querySelector("#notebook-note-preview .notebook-note-preview__rows");
       const root = early ?? document.querySelector(".cm-content");
       const port = root?.closest(".k2b-scroll-area")?.getBoundingClientRect();
-      const rows = [...(root?.children ?? [])].flatMap((row) => {
+      const later = ".notebook-note-preview__later";
+      const all = [...(root?.children ?? [])].flatMap((row) => (row.matches(later) ? [...row.children] : [row]));
+      const rows = all.flatMap((row) => {
         const box = row.getBoundingClientRect();
         if (!port || box.height === 0 || box.bottom <= port.top || box.top >= port.bottom || row.matches(".cm-gap")) return [];
         const grid = row.querySelector("table")?.getBoundingClientRect();

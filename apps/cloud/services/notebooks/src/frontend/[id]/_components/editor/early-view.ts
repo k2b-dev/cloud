@@ -30,6 +30,8 @@ import { titleLineExtension } from "./title-line";
 export const EARLY_VIEW_BUDGET = { lines: Math.ceil((2160 + 1000) / 19.6), characters: 16 * 1024 };
 /** A block that begins inside the budget may end up to here. */
 const LONGEST_CHARACTERS = 2 * EARLY_VIEW_BUDGET.characters;
+/** So many rows fill a common screen. The later ones stand in groups of as many, which cost nothing until they come near the screen. */
+const GROUP_ROWS = 40;
 /** Wide tables and long answers of a query take far more HTML than text. */
 const LONGEST_HTML = 192 * 1024;
 
@@ -160,9 +162,13 @@ export const drawEarlyView = (input: Input): EarlyView => {
     else parts.push(html);
   };
   let size = 0;
+  let rows = 0;
   for (const row of read ? renderStaticRows(state, part.length, "notebook-note-preview__line") : []) {
     size += row.html.length;
     if (size > LONGEST_HTML) break;
+    // Markdown's rows stay cells of one grid.
+    if (rich && rows > 0 && rows % GROUP_ROWS === 0) add(`${rows > GROUP_ROWS ? "</div>" : ""}<div class="notebook-note-preview__later">`);
+    rows++;
     if (!rich) add(`<div class="notebook-note-preview__number" aria-hidden="true">${row.line}</div>`);
     const index = blocks?.blocks.findIndex((block) => block.line === row.line && block.html !== "" && row.html.includes(block.html)) ?? -1;
     if (index < 0) add(row.html);
@@ -174,5 +180,6 @@ export const drawEarlyView = (input: Input): EarlyView => {
       add(row.html.slice(at + html.length));
     }
   }
+  if (rich && rows > GROUP_ROWS) add("</div>");
   return { parts, lastNumber: "9".repeat(String(text.split("\n").length).length) };
 };
