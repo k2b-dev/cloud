@@ -395,8 +395,8 @@ export function slotComponent<P extends Primitive>(
  * The side an open popup stands on, for core to keep. Core turns a popup to its preferred side again as soon as there is
  * room, so a menu above its button jumped below it when the page moved by a few pixels under it: away from the pointer
  * about to press an entry, and onto whatever stood there (#6799). A popup finds its side until it has come to rest, also
- * when it opens in a sheet that still slides in, and then leaves it only when it no longer fits there. A getter, because
- * core reads the side on every check.
+ * when it opens in a sheet that still slides in, or until the pointer is on it, and then leaves it only when it no longer
+ * fits there. A getter, because core reads the side on every check.
  */
 const STILL_FRAMES = 3;
 const standingSide = () => {
@@ -415,17 +415,23 @@ const standingSide = () => {
     };
     finding = requestAnimationFrame(look);
   };
+  const found = () => {
+    cancelAnimationFrame(finding);
+    finding = 0;
+  };
   return {
     bind: (opened: HTMLElement) => {
       element = opened;
       find();
+      // the person is about to press what is under the pointer; a finger enters as it touches
+      opened.addEventListener("pointerenter", found);
       // opened again before it was gone, perhaps at another place (a second right-click)
       const reopened = new MutationObserver(() => opened.hasAttribute("data-closed") || find());
       reopened.observe(opened, { attributeFilter: ["data-closed"] });
       onCleanup(() => {
         reopened.disconnect();
-        cancelAnimationFrame(finding);
-        if (element === opened) element = undefined;
+        found();
+        element = undefined;
       });
     },
     side: (asked: unknown) => (finding === 0 && element?.getAttribute("data-side")) || asked,

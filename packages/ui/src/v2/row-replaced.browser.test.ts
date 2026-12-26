@@ -202,6 +202,22 @@ for (const [place, widths] of [
         });
       }, 15_000);
 
+for (const place of ["page", "stays"] as const)
+  test(`a refresh of the row takes no new field for the one a person types in (${place})`, async () => {
+    await withPage(1440, place, async (page) => {
+      const field = rowOf(page, "combobox").getByRole("combobox");
+      // also when they chose from its list before
+      await choose.combobox(page, { round: 0, keys: true });
+      await settled(page);
+      expect(await focus(page)).toBe("combobox: control");
+      await field.pressSequentially("x");
+      await page.evaluate(() => window.__again?.("combobox"));
+      await settled(page);
+      await page.keyboard.type("y");
+      expect(await field.inputValue()).not.toContain("y");
+    });
+  });
+
 for (const kind of ["words", "select"] as const)
   test(`${kind}: open above its button, it stays there when the page moves a little, and the press arrives`, async () => {
     await withPage(1440, "page", async (page) => {
@@ -240,6 +256,32 @@ for (const kind of ["words", "select"] as const)
       expect(await popup.getAttribute("data-side")).toBe("bottom");
     });
   });
+
+test("a menu under the pointer stays on its side also when the page moves while it opens", async () => {
+  await withPage(1440, "page", async (page) => {
+    const trigger = rowOf(page, "menu").getByRole("button");
+    const popup = page.locator(".k2-menu:visible");
+    await trigger.click();
+    await settled(page);
+    const tall = (await popup.boundingBox())!.height;
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "detached" });
+    const at = (await trigger.boundingBox())!;
+    const lower = Math.round(900 - tall - at.y - at.height - 4);
+    await page.evaluate((px) => window.__lower?.(px), lower);
+    await settled(page);
+    const below = (await trigger.boundingBox())!;
+    // the pointer rests where the menu comes, above the button; the menu opens by the keyboard and the page moves at once
+    await page.mouse.move(below.x + below.width / 2, below.y - 40);
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await popup.waitFor();
+    await page.mouse.move(below.x + below.width / 2 - 4, below.y - 44);
+    await page.evaluate((px) => window.__lower?.(px), lower - 16);
+    await settled(page);
+    expect(await popup.getAttribute("data-side")).toBe("top");
+  });
+});
 
 test("a menu that no longer fits on its side goes to the other one", async () => {
   await withPage(1440, "page", async (page) => {

@@ -50,6 +50,8 @@ declare global {
     __below?: number;
     /** Moves the list down the page: the button of a menu that is open moves with it. */
     __lower?: (px: number) => void;
+    /** Draws the row of an entry again without a choice, as a refresh does. */
+    __again?: (kind: Kind) => void;
   }
 }
 
@@ -88,6 +90,7 @@ export function Demo() {
   };
   const [down, setDown] = createSignal(0);
   window.__lower = setDown;
+  window.__again = change;
   /** The app takes the choice in, when `window.__when` says so. */
   const choose = (kind: Kind, patch: Partial<Entry>) => {
     const take = () => change(kind, patch);
