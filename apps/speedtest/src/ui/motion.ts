@@ -42,6 +42,8 @@ export function createMotion(target: () => MotionTarget) {
   let last = 0;
   let written = 0;
   let reduced: MediaQueryList | undefined;
+  /** Asked anew each time: WebKit does not always bring a kept list up to date. `true` before the page is there. */
+  const still = () => !reduced || matchMedia(reduced.media).matches;
 
   const stand = () => {
     cancelAnimationFrame(frame);
@@ -78,7 +80,7 @@ export function createMotion(target: () => MotionTarget) {
     frame = requestAnimationFrame(step);
   };
   const follow = () => {
-    if (!goal.glide || reduced?.matches !== false || document.hidden) return stand();
+    if (!goal.glide || still() || document.hidden) return stand();
     // a number glides only from a number: the first speed of a test stands at once, its arc grows
     if (goal.speed === null || at.speed === null) {
       at.speed = goal.speed;

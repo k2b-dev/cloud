@@ -203,6 +203,9 @@ A phase with no bytes measured after warmup fails instead of reporting zero
 as a completed result. Final server verification reserves at least 250 ms
 inside the same total deadline and can use time saved by earlier phases.
 Its countdown remains visible in the browser and CLI.
+The speed shown while a phase runs, in the browser and in both terminal commands,
+is averaged over about one second. It is for display only and does not change the
+result.
 `loaded_latency_ms` is the median of pings during download and upload, or null
 when none completed. Byte totals include warmup traffic.
 

@@ -527,12 +527,15 @@ test("with reduced motion the values stand at once, also when the setting change
     await page.getByRole("button", { name: "Test starten", exact: true }).click();
     await page.clock.runFor(3_000);
     await page.emulateMedia({ reducedMotion: "reduce" });
+    // the engine tells the page a few frames later
+    await page.clock.runFor(250);
     const before = (await frames(page)).length;
     await page.clock.runFor(2_000);
-    const seen = (await frames(page)).slice(before + 1);
+    const seen = (await frames(page)).slice(before);
     // without gliding the arc stands still between two readings and moves at most once per window of 250 ms
     const moves = seen.slice(1).filter((frame, index) => frame.x !== seen[index]!.x).length;
-    expect(moves).toBeLessThanOrEqual(8);
+    expect(moves).toBeGreaterThan(0);
+    expect(moves).toBeLessThanOrEqual(9);
   } finally {
     await page.close();
   }
