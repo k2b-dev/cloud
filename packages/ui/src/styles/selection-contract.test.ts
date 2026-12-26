@@ -96,6 +96,7 @@ describe("selection hooks", () => {
         ...raised,
         '.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"])',
         '.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]',
+        '.k2b-ui .k2b-balance-flow__views button[aria-pressed="true"]',
       ].sort(),
     );
   });

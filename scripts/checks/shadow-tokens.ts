@@ -22,7 +22,8 @@ const v1Tokens = /^--k2b-(?:shadow-[\w-]+|overlay-lift)$/;
 /** v2 (`@k2b/ui/v2.css`) owns its one shadow of things that float, `--k2-float` and `--k2-float-large`. */
 const tokenFiles = new Map<string, RegExp>([
   ["packages/ui/src/styles/index.css", v1Tokens],
-  ["packages/ui/src/base/base.css", v1Tokens],
+  // the classless sheet mirrors those tokens, and the one of the segmented control for its chart that draws one
+  ["packages/ui/src/base/base.css", new RegExp(`${v1Tokens.source}|^--k2-seg-shadow$`)],
   ["packages/ui/src/v2/v2.css", /^--k2-float(?:-large)?$/],
   // the chosen value of a segmented control: the one control that casts a shadow (UI-30), by exactly this name
   ["packages/ui/src/styles/segmented-tokens.css", /^--k2-seg-shadow$/],
