@@ -237,7 +237,17 @@ test("the picture rolls on at its edges, and what is held keeps its length", asy
     const [box] = await boxes(page, ".k2-tcal-ghost");
     expect(box!.bottom <= WIDE.height && box!.right <= WIDE.width).toBe(true);
     await page.mouse.move(from.x, band!.top + 300);
-    await page.waitForTimeout(500);
+    // it comes to rest at the very week that it was rolling to
+    await page.waitForFunction(
+      (top) => {
+        const first = [...document.querySelectorAll<HTMLElement>(".k2-tcal-band [data-day]")].find(
+          (day) => Math.abs(day.getBoundingClientRect().top - top) < 1.5,
+        );
+        return first && Date.parse(first.dataset.day!) / 864e5 === window.calendarPage.calendar!.from();
+      },
+      band!.top,
+      { timeout: 5000 },
+    );
     const rest = await page.locator(".k2-tcal-band").evaluate((band) => {
       const row = Number.parseFloat(band.style.gridAutoRows);
       return Math.abs(band.scrollTop - Math.round(band.scrollTop / row) * row);
