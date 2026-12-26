@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
@@ -179,3 +180,30 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
       { target, ways, gaps },
     ),
   );
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+
+/** What axe finds on the page, in the light and in the dark theme. */
+export const axeFindings = async (page: Page): Promise<string[]> => {
+  await page.addScriptTag({ content: axeSource });
+  const found: string[] = [];
+  for (const theme of ["light", "dark"]) {
+    const here = await page.evaluate(async (name) => {
+      document.body.setAttribute("data-theme", name);
+      document.body.style.background = "var(--k2-surface)";
+      // Some parts fade to their new color, and axe would measure one in between.
+      await Promise.all(document.getAnimations().map(({ finished }) => finished));
+      const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document.querySelector("#root")!, {
+        // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
+        rules: { "label-content-name-mismatch": { enabled: false } },
+        resultTypes: ["violations"],
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      });
+      return violations.flatMap(({ id, nodes }) =>
+        nodes.map(({ html, failureSummary }) => `${name} ${id}: ${html.slice(0, 160)} ${failureSummary}`),
+      );
+    }, theme);
+    found.push(...here);
+  }
+  return found;
+};

@@ -18,6 +18,11 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
   const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
 
+  /** What was pressed went away with its picture. The focus goes on to the chosen day, so that the keys still work. */
+  const refocus = () => {
+    if (!root.contains(document.activeElement)) anyDay()?.focus({ preventScroll: true });
+  };
+
   const check = (id: string) => {
     const entry = entryOf(id);
     const onCheck = calendar.props.onCheck;
@@ -88,7 +93,8 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     const week = closest(target, "open-week");
     if (week) {
       const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
-      return calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+      calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+      return refocus();
     }
     const day = closest(target, "day");
     if (day) calendar.choose(dayOfKey(day.dataset.day!));
@@ -110,6 +116,7 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     entryOf,
     find,
     anyDay,
+    refocus,
     keyOf: keyOfDay,
     dispose() {
       press.dispose();

@@ -15,6 +15,8 @@
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  /* Fingers scroll here, but two of them never zoom the page. */
+  touch-action: pan-x pan-y;
 }
 .k2-ui .k2-tcal :where(button) {
   margin: 0;
@@ -894,6 +896,213 @@
 }
 .k2-ui .k2-tcal-cards .k2-tcal-place {
   height: clamp(0px, calc((var(--row) - var(--placed) + 1px) * 9999), 16px);
+}
+
+/* ---- The phone: a small month with dots, and the chosen day below it ---- */
+.k2-ui .k2-tcal-phone {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  --tcal-column: round(down, calc((100cqw - 16px) / 7), 1px);
+  --tcal-columns: repeat(7, var(--tcal-column));
+}
+.k2-ui .k2-tcal-small {
+  flex: none;
+}
+.k2-ui .k2-tcal-phone :is(.k2-tcal-weekdays, .k2-tcal-week) {
+  padding-left: round(calc((100cqw - 7 * var(--tcal-column)) / 2), 1px);
+}
+.k2-ui .k2-tcal-phone .k2-tcal-weekdays {
+  height: 26px;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-weekdays > span {
+  padding: 0;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-phone :is(.k2-tcal-week, .k2-tcal-snaps > div) {
+  border-top-color: transparent;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day {
+  padding: 4px 0 0;
+  border: 0;
+  background: none;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-number {
+  font-size: 15px;
+  line-height: 24px;
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day:is([data-today], [aria-selected="true"]) > .k2-tcal-number::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  left: 50%;
+  top: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day[aria-selected="true"]:not([data-today]) > .k2-tcal-number {
+  font-weight: 600;
+  color: var(--k2-blue-ink);
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day[aria-selected="true"]:not([data-today]) > .k2-tcal-number::before {
+  background: color-mix(in srgb, var(--k2-blue) 15%, var(--k2-surface));
+}
+.k2-ui .k2-tcal-phone .k2-tcal-day[aria-selected="true"][data-today] > .k2-tcal-number::before {
+  outline: 1.5px solid color-mix(in srgb, var(--k2-blue) 45%, var(--k2-surface));
+  outline-offset: 2px;
+}
+.k2-ui .k2-tcal-dots {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 4px;
+  height: 5px;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+.k2-ui .k2-tcal-dots > .k2-tcal-dot {
+  width: 5px;
+  height: 5px;
+}
+.k2-ui .k2-tcal-chosen {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  margin-top: 6px;
+  border-top: 1px solid var(--k2-line);
+}
+.k2-ui .k2-tcal-chosen > h3 {
+  flex: none;
+  margin: 0;
+  padding: 16px 16px 12px;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
+}
+.k2-ui .k2-tcal-chosen-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 2px 16px 20px;
+}
+.k2-ui .k2-tcal-chosen-list > p {
+  margin: 0;
+  padding: 14px 0;
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-chosen-list > p > button {
+  color: var(--k2-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.k2-ui .k2-tcal-rest {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 9px;
+  color: var(--k2-muted);
+}
+/* An entry of a list, as high as its title needs */
+.k2-ui .k2-tcal-row {
+  position: relative;
+  margin-bottom: 4px;
+}
+.k2-ui .k2-tcal-entry[data-look="row"] {
+  position: relative;
+  align-items: baseline;
+  gap: 10px;
+  height: auto;
+  min-height: 44px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  font-size: 14px;
+  line-height: 22px;
+  white-space: normal;
+  color: var(--k2-text);
+}
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-title {
+  flex: 1;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-time {
+  min-width: 78px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-entry[data-look="row"] > :is(.k2-tcal-dot, .k2-tcal-ring, .k2-tcal-signs) {
+  align-self: center;
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar] {
+  background: var(--tcal-fill);
+  color: var(--tcal-ink);
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar] > .k2-tcal-title {
+  font-weight: 500;
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar] > .k2-tcal-time {
+  min-width: 0;
+  color: inherit;
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-done]:not([data-bar]) > .k2-tcal-title {
+  color: var(--k2-subtle);
+}
+.k2-ui .k2-tcal-entry[data-look="row"]:is(:focus-visible, [data-open]) {
+  background: var(--k2-secondary);
+}
+.k2-ui .k2-tcal-entry[data-look="row"][data-bar]:is(:focus-visible, [data-open]) {
+  background: var(--tcal-hover);
+}
+.k2-ui .k2-tcal-row > .k2-tcal-check {
+  inset: 0 auto 0 0;
+  width: 44px;
+  height: auto;
+}
+.k2-ui .k2-tcal-row > .k2-tcal-check::after {
+  display: none;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal-entry[data-look="row"]:hover {
+    background: var(--k2-secondary);
+  }
+  .k2-ui .k2-tcal-entry[data-look="row"][data-bar]:hover {
+    background: var(--tcal-hover);
+  }
+  .k2-ui .k2-tcal-rest:hover {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
+}
+/* The first picture of a phone, whose height nobody knows yet: the same rows as later. */
+.k2-ui .k2-tcal-phone[data-first] {
+  container: k2-tcal-phone / size;
+}
+.k2-ui .k2-tcal-phone[data-first] > * {
+  --row: 46px;
+}
+@container k2-tcal-phone (height <= 496px) {
+  .k2-ui .k2-tcal-phone[data-first] > * {
+    --row: 40px;
+  }
+}
+.k2-ui .k2-tcal-phone[data-first] .k2-tcal-band {
+  height: calc(6 * var(--row));
+  grid-auto-rows: var(--row);
+  overflow: hidden;
+}
+.k2-ui .k2-tcal-phone[data-first][data-weeks="1"] .k2-tcal-band {
+  height: var(--row);
 }
 
 /* ---- A small window on the picture: the card of an entry, and the list of a day ---- */

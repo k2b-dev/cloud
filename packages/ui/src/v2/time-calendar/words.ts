@@ -135,3 +135,15 @@ export const wordsFor = (locale: string): Words => {
   }
   return words;
 };
+
+/**
+ * When an entry is, for a row below its day: the days of a bar that has several, both times, or only the end for one that
+ * began the day before.
+ */
+export const dayWhen = (words: Words, entry: Entry, day: Day): string | undefined => {
+  const { first, last, from, clockEnd, allDay, task } = entry;
+  if (entry.bar) return last > first ? words.span(first, last, { year: false }) : undefined;
+  if (allDay) return undefined;
+  if (first < day && clockEnd !== undefined) return words.messages.until({ day: words.time(clockEnd) });
+  return task || clockEnd === undefined ? words.time(from) : words.times(from, clockEnd);
+};

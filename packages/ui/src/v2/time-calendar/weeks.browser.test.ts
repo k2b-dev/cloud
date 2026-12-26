@@ -25,6 +25,8 @@ afterAll(() => pages?.close());
 const WIDE = { width: 1126, height: 820 };
 const scene = (rest: CalendarScene = {}): CalendarScene => ({
   views: "real",
+  // only what the band draws itself
+  steps: ["2weeks", "3weeks", "4weeks", "month"],
   step: "month",
   date: "2027-03-10",
   events: shopEvents(),
@@ -767,7 +769,6 @@ test("nothing sticks out of its days or lies on something else, at every width a
       [900, "4weeks"],
       [700, "3weeks"],
       [560, "2weeks"],
-      [390, "month"],
     ] as const) {
       await page.setViewportSize({ width, height: 820 });
       await page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2027-03-10" }), name);
@@ -825,6 +826,8 @@ test("the band, the small card and the list of a day pass axe, light and dark", 
       await page.evaluate((name) => {
         document.body.setAttribute("data-theme", name);
         document.body.style.background = "var(--k2-surface)";
+        // The days fade to their new color, and axe would measure one in between.
+        return Promise.all(document.getAnimations().map(({ finished }) => finished)).then(() => {});
       }, theme);
       await check(theme);
       await entry(page, "costs").click();
