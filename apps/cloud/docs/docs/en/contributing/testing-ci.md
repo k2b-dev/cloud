@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Continuous integration checks
@@ -268,7 +268,9 @@ scripts in the package become the suites `<package> <name>` in place of its `tes
 script, and together they must run the same files. Cloud runs `src/ssr`,
 `src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts, and the shell's
 files of `src/ssr` as `ssr-shell`; its `rest` part excludes these files,
-and browser behavior tests keep their separate suite. A WebKit suite is one test
+and browser behavior tests keep their separate suite. Spaces splits the
+folder of its Space page by file name: `workspace-item` runs the
+`space-screen-*` files, and `workspace` runs every other file there. A WebKit suite is one test
 file, so split the file. Each new file imports `packages/ui/test/browser` itself,
 because the runner finds WebKit files by that import. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.
@@ -326,6 +328,8 @@ the runner guard to 660.45 seconds against its 660-second target.
 last changed it names the runs they come from. The shard counts follow from that
 table and the files in the checkout, with a 15% reserve:
 `bun scripts/affected-workspaces.ts --all` prints the matrix of the full set.
+A new suite or part may carry a weight estimated from an
+earlier run until the next refresh measures it.
 These are planning estimates, not new CI wall times or a guarantee for files of
 any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;
