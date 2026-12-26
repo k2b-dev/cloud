@@ -2695,8 +2695,8 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
    screen, where every option takes 44 px, and is 44 px high in a touch app
    (layout-parity.css). It is as wide as its options, and each option as wide as
    its label and padding (#4165); where the place is narrower, the widest labels
-   give way first and end with "…". `stretch` fills the place and gives every
-   option the same share. */
+   give way first and end with "…". `stretch` fills the place: every option gets
+   the width of its label first, and the options share the rest equally. */
 .k2b-ui .k2b-segmented-control {
   @apply inline-grid max-w-full items-stretch;
   grid-auto-flow: column;
@@ -2719,7 +2719,6 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
 }
 
 .k2b-ui .k2b-segmented-control[data-stretch] {
-  grid-auto-columns: minmax(0, 1fr);
   justify-content: stretch;
   width: 100%;
 }
@@ -2743,7 +2742,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
     color var(--k2-seg-change);
 }
 
-/* equal shares: the padding is only the least room beside a label */
+/* the shared rest stands beside the labels: the padding is only their least room */
 .k2b-ui .k2b-segmented-control[data-stretch] > .k2b-segmented-control__option {
   padding-inline: 0.5rem;
 }

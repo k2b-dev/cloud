@@ -1054,10 +1054,10 @@ describe("@k2b/ui action geometry parity", () => {
     const control = rule(".k2b-ui .k2b-segmented-control");
     const option = rule(".k2b-ui .k2b-segmented-control__option");
 
-    // as wide as its options (#4165); `stretch` fills the place with equal shares
+    // as wide as its options (#4165); `stretch` fills the place, and the options share the room beside their labels
     expect(control).toContain("@apply inline-grid max-w-full items-stretch;");
     expect(rule(".k2b-ui .k2b-segmented-control[data-stretch]")).toContain("width: 100%");
-    expect(rule(".k2b-ui .k2b-segmented-control[data-stretch]")).toContain("grid-auto-columns: minmax(0, 1fr)");
+    expect(rule(".k2b-ui .k2b-segmented-control[data-stretch]")).toContain("justify-content: stretch");
     // in a narrower place the widest labels give way first, so a short one stays whole
     expect(control).toContain("grid-auto-columns: minmax(0, auto)");
     expect(control).toContain("items-stretch");

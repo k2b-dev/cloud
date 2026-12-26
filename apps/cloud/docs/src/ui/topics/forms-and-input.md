@@ -755,7 +755,7 @@ In a toolbar without a `Field`, name it with `label` and set `compact`.
 
 - **Keyboard.** It is one stop for the Tab key. The arrow keys move and choose at once, so `onChange` must not start anything slow or final.
 - **Icons.** With `iconOnly`, the `label` of an option remains its name and its tooltip.
-- **Long words.** An option too long for its place ends with "…", and its tooltip shows it in full. Prefer short words: a phone shows no tooltip.
+- **Long words.** An option too long for its place ends with "…", and its tooltip shows it in full. Prefer short words: a phone shows no tooltip. If a value is still cut at 390 px, in any language, use [Select](/en/ui/v2/forms-and-input/select).
 - **Height.** It is as high as the button and the field beside it: 36 px, with `compact` 32 px, and 44 px on the phone. In a bar it keeps the height of the bar. Every option takes a finger on at least 44 × 44 px.
 - **In the address.** When the choice decides what the page shows, give every option an `href`. The options then are links, and reload and back keep the choice. Set `value` from the address. This works only if all options have one.
 

@@ -19,7 +19,7 @@ export type SegmentedControlProps<T extends string = string> = {
   ariaLabel?: string;
   label?: string;
   size?: "sm" | "md";
-  /** Fill the available width and give every option the same share. Without it the control is as wide as its options. */
+  /** Fill the available width: every option gets the width of its label, and the rest is shared equally. Without it the control is as wide as its options. */
   stretch?: boolean;
   class?: string;
 };

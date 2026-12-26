@@ -6,10 +6,10 @@ import {
   type DictationEvent,
   type DictationSource,
   dictationBarShown,
-  SegmentedControl,
 } from "@k2b/ui";
 import { createSignal, Show } from "solid-js";
 import { DemoCard } from "../DemoCard";
+import { PreviewChoice } from "../showcase/Preview";
 
 type Outcome = "speak" | "blocked" | "interrupted" | "quota" | "busy" | "elsewhere" | "countdown";
 
@@ -104,11 +104,10 @@ export function DictationDemo() {
   dictation={{ source: createLiveDictationSource({ app: "my-app" }) }}
 />`}
     >
-      <SegmentedControl
-        size="sm"
-        ariaLabel="Next start"
-        value={outcome}
-        onValueChange={setOutcome}
+      <PreviewChoice<Outcome>
+        label="State"
+        value={outcome()}
+        onChange={setOutcome}
         options={[
           { value: "speak", label: "Speak" },
           { value: "countdown", label: "Last minute" },

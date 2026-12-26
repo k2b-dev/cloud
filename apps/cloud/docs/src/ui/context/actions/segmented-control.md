@@ -4,9 +4,11 @@
 
 ## Use SegmentedControl
 
-Use it for a view or mode switch where every option can remain visible. The control is as wide as its options, and each option is as wide as its label and icon with the normal padding, so a long label is never squeezed against its edge. Set `stretch` where the control should fill its available width, such as a switch across a phone sheet; every option then gets the same share, so use it only where the labels fit that share.
+Use it for a view or mode switch where every option can remain visible. The control is as wide as its options, and each option is as wide as its label and icon with the normal padding, so a long label is never squeezed against its edge. Set `stretch` where the control should fill its available width, such as a switch across a phone sheet; every option then gets the width of its label first, and the options share the rest equally.
 
 Use `Select` when the list is long, labels need more space, or the control represents an ordinary form field.
+
+Every value has to be readable on a phone, in every language: a value too long for its place ends with "…", and a phone shows no tooltip. Five values of one or two words are usually too wide at 390 px; use `Select` for them.
 
 ## Import
 
