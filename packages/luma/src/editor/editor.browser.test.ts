@@ -73,6 +73,7 @@ describe(`the photo editor (${browserName})`, () => {
     expect(declarations.length).toBeGreaterThan(300);
     // Only several photos show the strip, which has variables of its own.
     const { page, errors } = await open({ file: "photo,logo" });
+    await page.locator(".luma-tile").first().waitFor();
     // A value with a variable is only checked when the browser uses it, so every variable gets the value it has on the page.
     const values: Record<string, string> = {};
     const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
