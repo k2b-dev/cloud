@@ -6,6 +6,8 @@ import { apart, nearest, type Place, placesFor, quartersAt, wrongDots } from "..
 import { concat, latin1, RawPdf } from "../../test/pdf/raw-pdf";
 import { drawPdfjs, type ReadPdf, readPdfjs } from "../../test/pdf/readers";
 import { type PdfError, type PdfPageInfo, type PdfResult, pdf } from ".";
+import { openEnd } from "./content";
+import { Pace } from "./source";
 
 // pdf.js draws each page before and after, and all dots are compared. scripts/pdf-collection.ts does the same with
 // Poppler and with public files.
@@ -143,6 +145,26 @@ describe("whatever the content of the page leaves behind", () => {
     "a picture in the content": `q 40 0 0 40 20 20 cm BI /W 4 /H 4 /BPC 8 /CS /G ID  Q EI\x80q Q\x00\x01EI\xff EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
     "a picture packed twice in the content": `q 40 0 0 40 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /G /Filter [ /ASCIIHexDecode /AHx ] ID 3030\n EI Q 4646 383046463E> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
     "a packed picture in the content": `q 40 0 0 40 20 20 cm BI /W 2 /H 2 /BPC 8 /CS /G /F [/AHx] ID 00FF\n80FF> EI Q 0.5 0 0 0.5 0 0 cm ${box}`,
+    ...Object.fromEntries(
+      Object.entries({
+        "a text": "EI\nQ\nBT\n(\xc4) Tj ET",
+        "a text on the same line": "EI\nQ BT/F1 9 Tf(\xc4)Tj ET",
+        "a text as the first value": "EI (\xc4\xd6 \\) (EI) x) pop Q",
+        "a comment": "EI Q % \xc4\xd6\n",
+        "a comment at once": "EI %\xc4\xd6\nQ",
+        "a name": "EI /\xc4\xd6 MP Q",
+        "a word that nobody knows": "EI \xc4\xd6 Q",
+      }).flatMap(([name, rest]) => [
+        [
+          `a picture in the content, then ${name} with other letters`,
+          `/F1 20 Tf q 40 0 0 40 20 120 cm BI /W 2 /H 2 /BPC 8 /CS /G ID abcd\n${rest} 0.5 0 0 0.5 0 0 cm ${box}`,
+        ],
+        [
+          `a packed picture in the content, then ${name} with other letters`,
+          `/F1 20 Tf q 40 0 0 40 20 120 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID 00FF80FF> ${rest} 0.5 0 0 0.5 0 0 cm ${box}`,
+        ],
+      ]),
+    ),
     "several parts": ["q 0.5 0 0 0.5 0 0 cm", box, "Q q 2 0 0 2 0 0 cm", box],
     "several parts with a restore too many": ["0.5 0 0 0.5 0 0 cm Q", `${box} q`, "Q Q"],
     "no parts": [],
@@ -166,6 +188,20 @@ describe("whatever the content of the page leaves behind", () => {
         document: 0,
       });
   });
+  test("the end of a picture is the first one that content can follow", async () => {
+    const start = "q BI /W 2 /H 2 /BPC 8 /CS /G ID ";
+    for (const [content, states] of [
+      // The next picture has an end as well. What stands between them counts.
+      [`${start}abcd EI (\xc4) Tj q q ${start}abcd EI Q`, 3],
+      [`${start}abcd EI % \xc4\nQ ${start}abcd EI Q`, 0],
+      // These bytes of a picture look like an end.
+      [`${start}a EI \x80 q EI \0\0\0 q EI 7 q\xff EI Q`, 0],
+      [`${start}abcd EI`, 1],
+      // Only a part of what follows is read, and it can end inside a word.
+      ...[124, 125, 126, 127, 128].map((spaces) => [`${start}abcd EI${" ".repeat(spaces)}SCN q ${start}abcd EI Q`, 2] as const),
+    ] as const)
+      expect({ content, ...(await openEnd(latin1(content), new Pace())) }).toMatchObject({ content, states, cleaned: false });
+  });
   test("a list that names one long part many times", async () => {
     for (const deflate of [false, true]) {
       const draft = new RawPdf();
@@ -181,8 +217,27 @@ describe("whatever the content of the page leaves behind", () => {
     }
   });
   test("a long row of one letter: the time grows with its length, and the work can be cancelled", async () => {
-    for (const start of ["", "BI /F", "BI /F /A85 ID "])
-      for (const letters of [" ", "0", "(", "[", "<", "<<", "/", "/F ", "q ", "Q ", "BT ", "BI ID ", "E", "EI ", "%", "a"]) {
+    for (const start of ["", "BI /F", "BI ID ", "BI /F /A85 ID "])
+      for (const letters of [
+        " ",
+        "0",
+        "(",
+        "[",
+        "<",
+        "<<",
+        "/",
+        "/F ",
+        "q ",
+        "Q ",
+        "BT ",
+        "BI ID ",
+        "E",
+        "EI ",
+        "EI (",
+        "EI [[[[[[[[ x ",
+        "%",
+        "a",
+      ]) {
         const run = async (count: number, signal?: AbortSignal) => {
           const result = await pdf.placePicture(onePage(start + letters.repeat(count / letters.length)), png(), [PLACE], { signal });
           return result.ok ? "ok" : result.error.code;

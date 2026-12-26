@@ -27,22 +27,71 @@ const GREATER = code(">");
 /** Filters that turn the bytes of a picture into letters. */
 const TEXT_FILTERS = new Set(["A85", "ASCII85Decode", "AHx", "ASCIIHexDecode"]);
 
-/** Finds the end of a picture inside the content. Its bytes can be anything, also `EI` or `Q`. */
-const endOfPicture = (bytes: Uint8Array, start: number, filter: string): number => {
-  let at = start;
-  // Letters of packed text can look like the end mark, but such a text has an end mark of its own.
-  if (TEXT_FILTERS.has(filter)) at = bytes.indexOf(GREATER, at);
-  while (at >= 0) {
-    at = bytes.indexOf(code("E"), at);
-    if (at < 0) return -1;
-    if (bytes[at + 1] === code("I") && (at + 2 === bytes.length || KINDS[bytes[at + 2]!] === SPACE)) {
-      // Behind the end mark stands readable text again.
-      const next = bytes.subarray(at + 3, at + 18);
-      if (next.every((byte) => (byte >= 32 && byte < 127) || KINDS[byte] === SPACE)) return at + 2;
-    }
+/** Words that stand for values. */
+const VALUES = new Set(["true", "false", "null"]);
+/** Everything that content can do, except `ID` and `EI`, which stand only inside a picture. */
+const OPERATORS = new Set(
+  `b B b* B* BDC BI BMC BT BX c cm CS cs d d0 d1 Do DP EMC ET EX f F f* G g gs h i j J K k l m M MP n q Q re RG rg ri s S SC sc SCN
+  scn sh T* Tc Td TD Tf Tj TJ TL Tm Tr Ts Tw Tz v w W W* y ' "`.split(/\s/),
+);
+/** How far to read behind a possible end of a picture. More bytes would cost time and tell little. */
+const AHEAD = 128;
+
+/** The position behind a text that starts at `at`, or -1 when it is still open at `end`. */
+const endOfText = (bytes: Uint8Array, at: number, end: number): number => {
+  let depth = 0;
+  do {
+    if (bytes[at] === code("\\")) at++;
+    else if (bytes[at] === OPEN) depth++;
+    else if (bytes[at] === CLOSE) depth--;
     at++;
+  } while (depth > 0 && at < end);
+  return depth > 0 ? -1 : at;
+};
+
+/** Whether content can go on at `at`: the first word that is no value must be an operator. Texts can hold any byte. */
+const goesOn = (bytes: Uint8Array, at: number): boolean => {
+  const end = Math.min(bytes.length, at + AHEAD);
+  while (at < end) {
+    const byte = bytes[at]!;
+    const kind = KINDS[byte]!;
+    if (byte === OPEN) {
+      at = endOfText(bytes, at, end);
+      if (at < 0) return true;
+    } else if (byte === code("%")) {
+      while (at < end && bytes[at] !== 10 && bytes[at] !== 13) at++;
+    } else if (byte === code("/")) {
+      at++;
+      while (at < end && KINDS[bytes[at]!]! >= NUMERIC) at++;
+    } else if (kind === LETTER) {
+      const start = at;
+      while (at < end && KINDS[bytes[at]!]! >= NUMERIC) at++;
+      // The rest of the word is behind the part that is read.
+      if (at === end && end < bytes.length) return true;
+      const word = String.fromCharCode(...bytes.subarray(start, at));
+      if (!VALUES.has(word)) return OPERATORS.has(word);
+    } else if (byte === 0 && bytes[at + 1] === 0) {
+      // Dark dots of a picture, not spaces.
+      return false;
+    } else at++;
   }
-  return -1;
+  return true;
+};
+
+/** Finds the end of a picture inside the content. Its bytes can be anything, also `EI` or `Q`. */
+const endOfPicture = async (bytes: Uint8Array, start: number, filter: string, pace: Pace): Promise<number> => {
+  // Letters of packed text can look like the end mark, but such a text has an end mark of its own.
+  let at = TEXT_FILTERS.has(filter) ? bytes.indexOf(GREATER, start) : start;
+  if (at < 0) return -1;
+  let first = -1;
+  for (at = bytes.indexOf(code("E"), at); at >= 0; at = bytes.indexOf(code("E"), at + 1)) {
+    if (bytes[at + 1] !== code("I") || (at + 2 < bytes.length && KINDS[bytes[at + 2]!] !== SPACE)) continue;
+    if (goesOn(bytes, at + 2)) return at + 2;
+    if (first < 0) first = at + 2;
+    if (pace.due) await pace.pause();
+  }
+  // Readers go on behind an unknown word as well.
+  return first;
 };
 
 /**
@@ -75,14 +124,8 @@ export const openEnd = async (bytes: Uint8Array, pace: Pace): Promise<OpenEnd | 
         picture.last = last;
       }
     } else if (byte === OPEN) {
-      let depth = 0;
-      do {
-        if (bytes[at] === code("\\")) at++;
-        else if (bytes[at] === OPEN) depth++;
-        else if (bytes[at] === CLOSE) depth--;
-        at++;
-      } while (depth > 0 && at < length);
-      if (depth > 0) return undefined;
+      at = endOfText(bytes, at, length);
+      if (at < 0) return undefined;
     } else if (byte === LESS && bytes[at + 1] !== LESS) {
       at = bytes.indexOf(GREATER, at) + 1;
       if (at === 0) return undefined;
@@ -110,7 +153,7 @@ export const openEnd = async (bytes: Uint8Array, pace: Pace): Promise<OpenEnd | 
       else if (word === "EMC") end.marks = Math.max(0, end.marks - 1);
       else if (word === "BI") picture = { last: "", filter: "" };
       else if (word === "ID" && picture) {
-        at = endOfPicture(bytes, at + 1, picture.filter);
+        at = await endOfPicture(bytes, at + 1, picture.filter, pace);
         if (at < 0) return undefined;
         picture = undefined;
       }
