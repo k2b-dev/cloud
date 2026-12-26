@@ -32,6 +32,9 @@ const budgets = [
   // 2,457,104 B (2,455,144 B before it, +1,960 B in the shared surfaces); three more KiB, 1,520 B headroom.
   // Measured 2026-12-26 on the test VM after `List` marks the results of a search field (#6905): 2,460,749 B (2,458,620 B
   // before it with 4 B headroom left, +2,129 B in the shared rows); three more KiB, 947 B headroom.
+  // Measured 2026-12-26 on the test VM after the error pages stopped importing `@k2b/ui/v2` in the browser (#6941):
+  // 2,461,092 B (2,460,749 B before it, +343 B: the bundler joins two shared chunks that only that page kept apart; no module came
+  // in); the limit stays, 604 B headroom.
   // Measured 2026-12-26 on the test VM after table formulas know cell addresses and 15 more functions (#6946): 2,475,730 B
   // (2,460,749 B before it, +14,981 B: one parser for names and addresses, and the functions). Chat Markdown evaluates
   // formulas on its first frame; the code that moves addresses stays out. Fifteen more KiB, 1,326 B headroom.
