@@ -1280,7 +1280,7 @@ const recordFrames = (page: Page) =>
         if (!port || box.height === 0 || box.bottom <= port.top || box.top >= port.bottom || row.matches(".cm-gap")) return [];
         const grid = row.querySelector("table")?.getBoundingClientRect();
         const places = [box.top, box.left, box.width, box.height, grid?.left ?? 0, grid?.width ?? 0].map(Math.round);
-        return [`${places.join(" ")} ${row.textContent!.trim().slice(0, 40)}`];
+        return [`${places.join(" ")} ${row.textContent!.replace(/\s+/g, " ").trim().slice(0, 40)}`];
       });
       const seen = rows.join("\n");
       if (seen !== frames.at(-1)) frames.push(seen);
@@ -1313,21 +1313,18 @@ for (const [note, width, height, mode] of [
       if (mode === "write") await page.locator('.cm-content[contenteditable="true"]').waitFor();
       await settle(page);
       const frames = await recorded.jsonValue();
-      const near = (one: string, other: string) => {
-        const [here, there] = [one.split("\n"), other.split("\n")];
-        return (
-          here.length === there.length &&
-          here.every((row, index) => {
-            const [a, b] = [row.split(" "), there[index]!.split(" ")];
-            return (
-              a.slice(6).join(" ") === b.slice(6).join(" ") &&
-              a.slice(0, 6).every((at, side) => Math.abs(Number(at) - Number(b[side])) <= 1)
-            );
-          })
-        );
-      };
-      expect(frames[0]!.split("\n").length).toBeGreaterThan(3);
-      expect(frames.filter((frame) => !near(frame, frames[0]!))).toEqual([]);
+      const first = frames[0]!.split("\n");
+      expect(first.length).toBeGreaterThan(3);
+      const moved = frames.flatMap((frame, index) => {
+        const rows = frame.split("\n");
+        if (rows.length !== first.length) return [`frame ${index}: ${rows.length} rows instead of ${first.length}`];
+        return rows.flatMap((row, at) => {
+          const [seen, wanted] = [row.split(" "), first[at]!.split(" ")];
+          const far = seen.slice(0, 6).some((place, side) => Math.abs(Number(place) - Number(wanted[side])) > 1);
+          return far || seen.slice(6).join(" ") !== wanted.slice(6).join(" ") ? [`frame ${index}: "${row}" instead of "${first[at]}"`] : [];
+        });
+      });
+      expect(moved).toEqual([]);
     } finally {
       await page.close();
     }
