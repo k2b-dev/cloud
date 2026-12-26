@@ -50,7 +50,7 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
   box-shadow:
-    0 0 0 1px var(--k2-hairline),
+    0 0 0 1px var(--k2-line),
     var(--k2-float);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
@@ -72,7 +72,8 @@
 .luma-stage {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* Not "hidden": there the browser scrolls to a field outside, and the photo and its marks would no longer fit together. */
+  overflow: clip;
   outline: none;
   cursor: grab;
   touch-action: none;
@@ -307,6 +308,99 @@
   right: 20px;
   bottom: 20px;
   border-width: 0 4px 4px 0;
+}
+
+/* Marks on the photo, in pixels of the screen */
+.luma-marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: crosshair;
+}
+.luma-marks[data-tool="text"] {
+  cursor: text;
+}
+.luma-mark-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  /* A blue line between two white ones is seen on every photo. */
+  outline: 1.5px solid var(--k2-blue);
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 0.7),
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.7);
+}
+.luma-mark-frame:has(> :focus-visible) {
+  outline-width: 3px;
+}
+.luma-mark-frame > .luma-crop-move:focus-visible {
+  outline: none;
+}
+.luma-mark-corner {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  /* Most of a handle stands outside the frame, so that a small mark can still be moved. */
+  transform: translate(-50%, -50%) translate(calc(var(--x) * 14px), calc(var(--y) * 14px));
+  cursor: nesw-resize;
+  touch-action: none;
+}
+.luma-mark-corner[data-falling] {
+  cursor: nwse-resize;
+}
+.luma-mark-corner::before {
+  content: "";
+  position: absolute;
+  top: calc(16px - var(--y) * 14px);
+  left: calc(16px - var(--x) * 14px);
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--k2-blue);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7);
+}
+.luma-text {
+  position: absolute;
+  box-sizing: border-box;
+  height: 1.2em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  /* Small text is a larger field that is made smaller. Its edge keeps its width. */
+  transform-origin: 0 0;
+  transform: scale(var(--shrink));
+  outline: calc(2px / var(--shrink)) solid var(--k2-blue);
+  outline-offset: calc(4px / var(--shrink));
+  box-shadow: 0 0 0 calc(4px / var(--shrink)) rgb(255 255 255 / 0.35);
+  background: rgb(255 255 255 / 0.35);
+  font-family: sans-serif;
+  line-height: 1.2;
+  /* Letters as wide as in the picture, not moved to whole pixels. */
+  text-rendering: geometricPrecision;
+}
+.luma-text-sample {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.luma-text-sample .luma-text {
+  position: static;
+  width: 2em;
+  transform: none;
+}
+.luma-text-sample i {
+  display: inline-block;
+}
+.luma-text::placeholder {
+  color: inherit;
+  opacity: 0.6;
 }
 
 /* What is open, at the top */
@@ -589,7 +683,20 @@
   flex: none;
   height: 44px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--k2-hairline);
+  border-bottom: var(--k2-hairline);
+}
+/* The three names stand side by side also in German, and a short one is as wide as a finger. */
+.luma .luma-tabs .k2-tabs {
+  --k2-tabs-gap: 16px;
+}
+@container luma-editor (width < 600px) {
+  .luma-tabs {
+    padding: 0 8px;
+  }
+}
+.luma .luma-tabs .k2-tab {
+  justify-content: center;
+  min-width: 44px;
 }
 .luma-tools {
   --luma-end: 16px;
@@ -611,7 +718,7 @@
   flex: none;
   gap: 8px;
   padding: 8px 16px 12px;
-  border-top: 1px solid var(--k2-hairline);
+  border-top: var(--k2-hairline);
 }
 .luma-foot .luma-save > * {
   width: 100%;
@@ -631,6 +738,7 @@
   align-items: center;
   justify-content: space-between;
 }
+.luma-head h3,
 .luma-section h3 {
   margin: 0;
   font: var(--k2-t-meta);
@@ -771,6 +879,113 @@
   background: var(--k2-blue);
 }
 
+/* The tools for marks, and the list of them, which takes the rest of the height and scrolls by itself */
+.luma-tools[data-area="mark"] {
+  display: flex;
+  flex-direction: column;
+}
+.luma-tools[data-area="mark"] > * {
+  flex: none;
+}
+.luma-mark-tools,
+.luma-mark-colors,
+.luma-mark-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.luma-mark-colors {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.luma-mark-sizes {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.luma .luma-editor :is(.luma-mark-tools, .luma-mark-colors, .luma-mark-sizes) > * {
+  aspect-ratio: auto;
+  height: var(--k2-h-control);
+}
+.luma .luma-editor:not([data-narrow]) .luma-mark-tools > * {
+  height: 52px;
+}
+.luma-mark-tool {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font: var(--k2-t-meta);
+}
+.luma-mark-tool .k2-icon {
+  font-size: 20px;
+}
+.luma-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--k2-line-control);
+}
+.luma-mark-dot {
+  border-radius: 50%;
+  background: currentcolor;
+}
+.luma .luma-tools[data-area="mark"] > .luma-layers {
+  display: flex;
+  flex: 1 0 172px;
+  flex-direction: column;
+  padding-top: 8px;
+}
+.luma-layers-head {
+  flex: none;
+  flex-wrap: wrap;
+  min-height: var(--k2-h-control);
+}
+.luma-layers-head h3 {
+  margin-inline-end: auto;
+}
+.luma-layers-list {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-inline: -16px calc(-1 * var(--luma-end));
+  overflow: hidden auto;
+}
+/* `@k2b/ui/v2` gives the second button of a row 40 px for a finger. */
+.luma-editor[data-narrow] .luma-layers-list {
+  --k2-h-control-small: 44px;
+}
+@media (any-pointer: coarse) {
+  .luma-layers-list {
+    --k2-h-control-small: 44px;
+  }
+}
+/* Buttons for a finger are higher than the name beside them. The button that covers the whole row keeps its size. */
+.luma .luma-editor .luma-layers-list .k2-row > :not(.k2-row-open) {
+  align-self: center;
+}
+/* The rows reach from one edge of the tools to the other, as in every column. */
+.luma .luma-editor .luma-layers-list .k2-list {
+  --k2-edge: 16px;
+}
+.luma-layers-list > :is(.luma-hint, .luma-head) {
+  margin-inline: 16px;
+}
+.luma-grip {
+  /* Above the button that covers the whole row. */
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: var(--k2-h-control);
+  color: var(--k2-subtle);
+  cursor: grab;
+  touch-action: none;
+}
+.luma-hidden {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-text);
+  font: var(--k2-t-meta);
+}
+
 /* A narrow place: the tools stand under the photo, and the photo keeps the rest. */
 .luma-editor[data-narrow] {
   --luma-gap: 8px;
@@ -853,6 +1068,33 @@
     display: flex;
     flex: none;
     width: auto;
+  }
+  .luma-mark-tools {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .luma-mark-look {
+    display: flex;
+    gap: 16px;
+    margin: 0 calc(-1 * var(--luma-end)) 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .luma-tools[data-area="mark"] .luma-section {
+    padding-bottom: 6px;
+  }
+  .luma-mark-look > * {
+    flex: none;
+  }
+  .luma-mark-colors,
+  .luma-mark-sizes {
+    grid-template-columns: none;
+    grid-auto-columns: 44px;
+    grid-auto-flow: column;
+  }
+  .luma-tools[data-area="mark"] > .luma-layers {
+    flex-basis: 76px;
+    padding-top: 0;
   }
   .luma-look {
     width: 72px;

@@ -1,0 +1,999 @@
+import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
+import type { Browser, Page } from "playwright";
+import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import { buildEditorPage, type EditorPage } from "../../test/editor-page";
+import { png } from "../../test/files";
+
+setDefaultTimeout(60_000);
+let browser: Browser;
+let host: EditorPage;
+beforeAll(async () => {
+  [browser, host] = await Promise.all([launchBrowser(), buildEditorPage()]);
+}, launchHookMs);
+afterAll(() => browser?.close());
+
+/** An empty sheet, so that every pixel that is not white belongs to a mark. */
+const sheet = png(800, 600, () => [255, 255, 255, 255]);
+const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true };
+const open = async (options: Parameters<EditorPage["open"]>[2] = {}, query: Record<string, string> = {}) => {
+  const opened = await host.open(browser, { file: "sheet", ...query }, { ...options, files: { sheet } });
+  await opened.page.locator(".luma-picture canvas").first().waitFor();
+  await opened.page.keyboard.press("3");
+  await opened.page.locator(".luma-marks").waitFor();
+  await settled(opened.page);
+  return opened;
+};
+type Place = readonly [x: number, y: number];
+const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
+const frame = (page: Page) => page.getByRole("button", { name: /^Selected: / });
+const choose = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).check({ force: true });
+/** The rows of the list from the top. */
+const rows = (page: Page) => page.locator(".luma-layers .k2-row-title").allInnerTexts();
+const row = (page: Page, name: string) => page.locator(".luma-layers").getByRole("button", { name, exact: true });
+/** A place of the picture on the page, from shares of the picture. */
+const on = async (page: Page, [x, y]: Place) => {
+  await settled(page);
+  const box = (await page.locator(".luma-marks").boundingBox())!;
+  return [box.x + x * box.width, box.y + y * box.height] as const;
+};
+const drag = async (page: Page, ...places: Place[]) => {
+  const [first, ...rest] = await Promise.all(places.map((place) => on(page, place)));
+  await page.mouse.move(...first!);
+  await page.mouse.down();
+  for (const place of rest) await page.mouse.move(...place, { steps: 4 });
+  await page.mouse.up();
+};
+const click = async (page: Page, place: Place) => page.mouse.click(...(await on(page, place)));
+
+/** What the preview or the last saved file has at some places, and the box of everything that is not white, in hundredths. */
+const look = async (page: Page, from: "preview" | "file" = "preview", places: Place[] = []) => {
+  await settled(page);
+  return page.evaluate(
+    async ([from, places]) => {
+      const source =
+        from === "preview"
+          ? document.querySelector<HTMLCanvasElement>(".luma-picture canvas")!
+          : await createImageBitmap(window.host.saved.at(-1)!.blob);
+      const canvas = document.createElement("canvas");
+      const width = 400;
+      const height = Math.round((400 * source.height) / source.width);
+      Object.assign(canvas, { width, height });
+      const context = canvas.getContext("2d")!;
+      context.imageSmoothingQuality = "high";
+      context.drawImage(source, 0, 0, width, height);
+      const { data } = context.getImageData(0, 0, width, height);
+      const box = { left: width, top: height, right: 0, bottom: 0 };
+      for (let pixel = 0; pixel < width * height; pixel++) {
+        if (Math.min(...data.subarray(pixel * 4, pixel * 4 + 3)) > 200) continue;
+        const [x, y] = [pixel % width, Math.floor(pixel / width)];
+        box.left = Math.min(box.left, x);
+        box.right = Math.max(box.right, x + 1);
+        box.top = Math.min(box.top, y);
+        box.bottom = Math.max(box.bottom, y + 1);
+      }
+      const names = { red: [220, 38, 38], blue: [37, 99, 235], green: [22, 163, 74], black: [9, 9, 11], white: [255, 255, 255] };
+      const colorAt = ([x, y]: Place) => {
+        const at = (Math.floor(y * height) * width + Math.floor(x * width)) * 4;
+        const apart = (color: number[]) => color.reduce((sum, value, channel) => sum + Math.abs(value - data[at + channel]!), 0);
+        return Object.entries(names).sort(([, a], [, b]) => apart(a) - apart(b))[0]![0];
+      };
+      return {
+        ink:
+          box.right > 0
+            ? [box.left / width, box.top / height, box.right / width, box.bottom / height].map((share) => Math.round(share * 100))
+            : undefined,
+        colors: places.map(colorAt),
+      };
+    },
+    [from, places] as const,
+  );
+};
+/** The picture follows with a later frame, so a test asks until it is there. */
+const shows = async (page: Page, wanted: number[] | undefined, by = 1) => {
+  let found: number[] | undefined;
+  for (let turn = 0; turn < 40; turn++) {
+    found = (await look(page)).ink;
+    if (found?.length === wanted?.length && (found ?? []).every((share, side) => Math.abs(share - wanted![side]!) <= by)) return;
+    await Bun.sleep(50);
+  }
+  expect(found).toEqual(wanted);
+};
+const shownColors = async (page: Page, places: Place[], wanted: string[]) => {
+  let found: string[] = [];
+  for (let turn = 0; turn < 40; turn++) {
+    found = (await look(page, "preview", places)).colors;
+    if (found.join() === wanted.join()) return;
+    await Bun.sleep(50);
+  }
+  expect(found).toEqual(wanted);
+};
+const save = async (page: Page) => {
+  const before = await page.evaluate(() => window.host.saved.length);
+  await button(page, "Save").click();
+  await page.waitForFunction((before) => window.host.saved.length > before, before);
+};
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute("aria-label"));
+
+describe(`marks in the photo editor (${browserName})`, () => {
+  test("each tool draws what the pointer does, as one step that can be undone", async () => {
+    const { page, errors } = await open();
+    const gestures: [name: string, key: string, places: Place[], ink: number[]][] = [
+      [
+        "Pen",
+        "p",
+        [
+          [0.2, 0.2],
+          [0.4, 0.6],
+          [0.6, 0.3],
+        ],
+        [20, 20, 60, 60],
+      ],
+      [
+        "Marker",
+        "m",
+        [
+          [0.2, 0.5],
+          [0.7, 0.5],
+        ],
+        [19, 49, 71, 51],
+      ],
+      [
+        "Arrow",
+        "a",
+        [
+          [0.2, 0.7],
+          [0.7, 0.3],
+        ],
+        [20, 30, 70, 70],
+      ],
+      [
+        "Rectangle",
+        "r",
+        [
+          [0.3, 0.3],
+          [0.6, 0.7],
+        ],
+        [30, 30, 60, 70],
+      ],
+      [
+        "Ellipse",
+        "e",
+        [
+          [0.3, 0.3],
+          [0.6, 0.7],
+        ],
+        [30, 30, 60, 70],
+      ],
+    ];
+    await page.getByText("No marks yet").waitFor();
+    for (const [name, key, places, ink] of gestures) {
+      await page.keyboard.press(key);
+      expect([name, await page.getByRole("radio", { name, exact: true }).isChecked()]).toEqual([name, true]);
+      await drag(page, ...places);
+      await shows(page, ink, 2);
+      expect(await rows(page)).toEqual([name]);
+      await button(page, "Undo").click();
+      await shows(page, undefined);
+      expect(await rows(page)).toEqual([]);
+      expect(await button(page, "Undo").isDisabled()).toBe(true);
+      await button(page, "Redo").click();
+      await shows(page, ink, 2);
+      await button(page, "Undo").click();
+    }
+    // A click draws nothing, and Escape or a second pointer takes a drawing back.
+    await click(page, [0.5, 0.5]);
+    await page.mouse.down();
+    await page.mouse.move(...(await on(page, [0.8, 0.8])));
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await shows(page, undefined);
+    expect(await button(page, "Undo").isDisabled()).toBe(true);
+    expect(await page.evaluate(() => window.host.closed)).toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("color and size are those of the next mark and of the selected one, and selecting is no step", async () => {
+    const { page, errors } = await open();
+    await choose(page, "Blue");
+    await page.keyboard.press("r");
+    await drag(page, [0.2, 0.2], [0.8, 0.5]);
+    await shownColors(
+      page,
+      [
+        [0.5, 0.2],
+        [0.5, 0.35],
+      ],
+      ["blue", "white"],
+    );
+    await click(page, [0.5, 0.2]);
+    expect(await frame(page).getAttribute("aria-label")).toBe("Selected: Rectangle");
+    await choose(page, "Green");
+    await shownColors(page, [[0.5, 0.2]], ["green"]);
+    const edge: Place[] = [[0.5, 0.208]];
+    await shownColors(page, edge, ["white"]);
+    await choose(page, "Extra bold");
+    await shownColors(page, edge, ["green"]);
+    // The brackets change the size as well.
+    await page.keyboard.press("[");
+    expect(await page.getByRole("radio", { name: "Bold", exact: true }).isChecked()).toBe(true);
+    // Without a selection, they belong to the next mark.
+    await page.keyboard.press("Escape");
+    expect(await frame(page).count()).toBe(0);
+    expect(await page.getByRole("radio", { name: "Green", exact: true }).isChecked()).toBe(true);
+    await choose(page, "Red");
+    await drag(page, [0.2, 0.7], [0.8, 0.9]);
+    await shownColors(
+      page,
+      [
+        [0.5, 0.2],
+        [0.5, 0.7],
+      ],
+      ["green", "red"],
+    );
+    expect(await rows(page)).toEqual(["Rectangle 2", "Rectangle 1"]);
+    // Two marks, one color and two sizes are five steps.
+    for (let step = 0; step < 5; step++) await button(page, "Undo").click();
+    expect(await button(page, "Undo").isDisabled()).toBe(true);
+    await shows(page, undefined);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the pointer moves and resizes the selected mark, each as one step", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await drag(page, [0.2, 0.2], [0.4, 0.4]);
+    await click(page, [0.2, 0.3]);
+    // Inside of its frame, a drag moves it, although the middle of the rectangle is empty.
+    await drag(page, [0.3, 0.3], [0.5, 0.5]);
+    await shows(page, [40, 40, 60, 60]);
+    const corner = async (index: number) => {
+      await settled(page);
+      const box = (await page.locator(".luma-mark-corner").nth(index).boundingBox())!;
+      return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    };
+    const pull = async (index: number, dx: number, dy: number, release = true) => {
+      const { x, y } = await corner(index);
+      const { width, height } = (await page.locator(".luma-marks").boundingBox())!;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx * width, y + dy * height, { steps: 4 });
+      if (release) await page.mouse.up();
+    };
+    await pull(2, 0.2, 0.1);
+    await shows(page, [40, 40, 80, 70]);
+    await pull(0, -0.1, 0.1);
+    await shows(page, [30, 50, 80, 70]);
+    // Shift keeps the shape: 50 to 20 stays 25 to 10.
+    await page.keyboard.down("Shift");
+    await pull(2, -0.25, -0.1);
+    await page.keyboard.up("Shift");
+    await shows(page, [30, 50, 55, 60]);
+    await pull(2, 0.3, 0.3, false);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await shows(page, [30, 50, 55, 60]);
+    for (const ink of [
+      [30, 50, 80, 70],
+      [40, 40, 80, 70],
+      [40, 40, 60, 60],
+      [20, 20, 40, 40],
+    ]) {
+      await button(page, "Undo").click();
+      await shows(page, ink);
+    }
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the top row is drawn on top, and buttons, keys and the grip change the order", async () => {
+    const { page, errors } = await open();
+    await choose(page, "Extra bold");
+    // Three lines that cross at one place.
+    for (const [color, from, to] of [
+      ["Red", [0.2, 0.5], [0.8, 0.5]],
+      ["Green", [0.5, 0.2], [0.5, 0.8]],
+      ["Blue", [0.2, 0.2], [0.8, 0.8]],
+    ] as [string, Place, Place][]) {
+      await choose(page, color);
+      await page.keyboard.press("p");
+      await drag(page, from, to);
+    }
+    const crossing: Place[] = [[0.5, 0.5]];
+    expect(await rows(page)).toEqual(["Pen 3", "Pen 2", "Pen 1"]);
+    await shownColors(page, crossing, ["blue"]);
+    await row(page, "Pen 1").click();
+    expect(await focused(page)).toBe("Selected: Pen 1");
+    await button(page, "Move up").click();
+    expect(await rows(page)).toEqual(["Pen 3", "Pen 1", "Pen 2"]);
+    // Also from the frame on the photo.
+    await frame(page).focus();
+    await page.keyboard.press("Alt+ArrowUp");
+    expect(await rows(page)).toEqual(["Pen 1", "Pen 3", "Pen 2"]);
+    await shownColors(page, crossing, ["red"]);
+    expect(await button(page, "Move up").isDisabled()).toBe(true);
+    // In the list, the keys walk the rows, and with Alt they take the row along.
+    await row(page, "Pen 1").focus();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Alt+ArrowUp");
+    await page.keyboard.press("Alt+ArrowUp");
+    expect(await rows(page)).toEqual(["Pen 2", "Pen 1", "Pen 3"]);
+    await shownColors(page, crossing, ["green"]);
+    await save(page);
+    expect((await look(page, "file", crossing)).colors).toEqual(["green"]);
+    const grips = page.locator(".luma-grip");
+    const [first, last] = [(await grips.first().boundingBox())!, (await grips.last().boundingBox())!];
+    await page.mouse.move(first.x + 10, first.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(last.x + 10, last.y + 10, { steps: 5 });
+    await page.mouse.up();
+    expect(await rows(page)).toEqual(["Pen 1", "Pen 3", "Pen 2"]);
+    await shownColors(page, crossing, ["red"]);
+    await button(page, "Undo").click();
+    expect(await rows(page)).toEqual(["Pen 2", "Pen 1", "Pen 3"]);
+    // Deleting goes on with the next row. Numbers count in the order of drawing, without a gap.
+    await row(page, "Pen 2").focus();
+    await page.keyboard.press("Delete");
+    expect(await rows(page)).toEqual(["Pen 1", "Pen 2"]);
+    expect(await page.evaluate(() => document.activeElement?.closest(".k2-row")?.querySelector(".k2-row-title")?.textContent)).toBe(
+      "Pen 1",
+    );
+    await button(page, "Remove all").click();
+    expect(await rows(page)).toEqual([]);
+    await shows(page, undefined);
+    await button(page, "Undo").click();
+    expect(await rows(page)).toEqual(["Pen 1", "Pen 2"]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a hidden mark is not saved, and the editor says so before saving", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await drag(page, [0.1, 0.1], [0.3, 0.3]);
+    await drag(page, [0.6, 0.6], [0.9, 0.9]);
+    const notice = page.getByText("Hidden marks are not saved.");
+    expect(await notice.count()).toBe(0);
+    await button(page, "Hide Rectangle 1").click();
+    await shows(page, [60, 60, 90, 90]);
+    // It stands beside the way to save in every area.
+    for (const key of ["1", "2", "3"]) {
+      await page.keyboard.press(key);
+      await notice.waitFor();
+    }
+    await save(page);
+    expect((await look(page, "file")).ink).toEqual((await look(page)).ink);
+    // Nobody can click on it, but the list still selects it.
+    await click(page, [0.1, 0.2]);
+    expect(await frame(page).count()).toBe(0);
+    await row(page, "Rectangle 1").click();
+    expect(await frame(page).count()).toBe(0);
+    await button(page, "Show Rectangle 1").click();
+    expect(await frame(page).count()).toBe(1);
+    expect(await notice.count()).toBe(0);
+    await shows(page, [10, 10, 90, 90]);
+    await button(page, "Undo").click();
+    await shows(page, [60, 60, 90, 90]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the keyboard alone places, moves, resizes and deletes a mark", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    expect(await focused(page)).toBe("Selected: Rectangle");
+    const start = (await look(page)).ink!;
+    // In the middle of what the person sees.
+    expect(Math.abs(start[0]! + start[2]! - 100)).toBeLessThanOrEqual(1);
+    expect(Math.abs(start[1]! + start[3]! - 100)).toBeLessThanOrEqual(1);
+    for (let press = 0; press < 5; press++) await page.keyboard.press("ArrowRight");
+    await settled(page);
+    const step = (5 * 8 * 100) / (await page.locator(".luma-marks").boundingBox())!.width;
+    const moved = [start[0]! + step, start[1]!, start[2]! + step, start[3]!];
+    await shows(page, moved, 1.1);
+    // All the keys of a series are one step, and after a rest a new one begins.
+    await Bun.sleep(900);
+    for (let press = 0; press < 5; press++) await page.keyboard.press("Shift+ArrowRight");
+    await shows(page, [moved[0]!, moved[1]!, moved[2]! + step, moved[3]!], 1.1);
+    await page.keyboard.press("Control+z");
+    await shows(page, moved, 1.1);
+    await page.keyboard.press("Control+z");
+    await shows(page, start);
+    // Another edit does not become a part of the series.
+    await page.keyboard.press("ArrowDown");
+    await choose(page, "Blue");
+    await page.keyboard.press("Control+z");
+    expect(await page.getByRole("radio", { name: "Red", exact: true }).isChecked()).toBe(true);
+    await page.keyboard.press("Control+z");
+    await shows(page, start);
+    await frame(page).focus();
+    await page.keyboard.press("Delete");
+    await shows(page, undefined);
+    // The keyboard goes on: the photo has the focus, and a tool places its mark with Enter as well.
+    await page.keyboard.press("e");
+    await page.keyboard.press("Enter");
+    expect(await rows(page)).toEqual(["Ellipse"]);
+    await page.keyboard.press("Escape");
+    expect(await frame(page).count()).toBe(0);
+    await page.getByRole("radio", { name: "Ellipse", exact: true }).focus();
+    await page.keyboard.press("ArrowLeft");
+    await page.keyboard.press("Enter");
+    expect(await rows(page)).toEqual(["Rectangle", "Ellipse"]);
+    expect(await page.evaluate(() => window.host.closed)).toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("text is written on the photo, can be changed, and shares undo with everything else", async () => {
+    const { page, errors } = await open();
+    const field = page.getByRole("textbox", { name: "Text on the picture" });
+    await page.keyboard.press("t");
+    await click(page, [0.3, 0.4]);
+    // A space and the keys of the editor write here.
+    await page.keyboard.type("To go: r1");
+    await field.dispatchEvent("keydown", { key: "Enter", isComposing: true });
+    expect(await field.count()).toBe(1);
+    await page.keyboard.press("Enter");
+    expect(await rows(page)).toEqual(["“To go: r1”"]);
+    expect(await focused(page)).toBe("Selected: “To go: r1”");
+    const { ink } = await look(page);
+    expect(Math.abs(ink![0]! - 30)).toBeLessThanOrEqual(1);
+    // Escape takes back what was typed since the field opened, and neither the selection nor the editor closes.
+    await page.keyboard.press("Enter");
+    await field.fill("Nothing");
+    await page.keyboard.press("Escape");
+    expect(await rows(page)).toEqual(["“To go: r1”"]);
+    // A click on selected text opens the field, a click beside it keeps the words.
+    await click(page, [0.32, 0.43]);
+    await field.fill("Gate");
+    await click(page, [0.8, 0.8]);
+    expect(await field.inputValue()).toBe("");
+    expect(await rows(page)).toEqual(["“Gate”"]);
+    await page.keyboard.press("Escape");
+    expect(await field.count()).toBe(0);
+    await click(page, [0.32, 0.43]);
+    await page.keyboard.press("Enter");
+    // The arrow keys make it larger, always in its proportions.
+    const text = async () => {
+      await settled(page);
+      const { width, height } = (await frame(page).boundingBox())!;
+      return { width: width - 12, height: height - 12 };
+    };
+    const before = await text();
+    for (let press = 0; press < 6; press++) await page.keyboard.press("Shift+ArrowDown");
+    const larger = await text();
+    expect(larger.height).toBeGreaterThan(before.height * 1.2);
+    expect(larger.width / larger.height / (before.width / before.height)).toBeCloseTo(1, 1);
+    // Without words, there is no text.
+    await page.keyboard.press("Enter");
+    await field.fill(" ");
+    await page.keyboard.press("Enter");
+    expect(await rows(page)).toEqual([]);
+    for (const name of ["“Gate”", "“Gate”", "“To go: r1”"]) {
+      await page.keyboard.press("Control+z");
+      expect(await rows(page)).toEqual([name]);
+    }
+    await page.keyboard.press("Control+z");
+    expect(await rows(page)).toEqual([]);
+    expect(await button(page, "Undo").isDisabled()).toBe(true);
+    // What stands in the field is saved, also while the field is still open.
+    await click(page, [0.3, 0.4]);
+    await page.keyboard.type("Now");
+    await page.keyboard.press("Control+s");
+    await page.waitForFunction(() => window.host.saved.length === 1);
+    expect((await look(page, "file")).ink![0]).toBeGreaterThan(28);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("with the tool for text, whatever a person types after a click or a tap is text", async () => {
+    // Every letter of these words is a key of the editor.
+    const words = ["Map", "Era", "Oat", "Tap", "Rat"];
+    for (const isPhone of [false, true]) {
+      const { page, errors } = await open(isPhone ? phone : {});
+      const press = async (place: Place) => {
+        const [x, y] = await on(page, place);
+        await (isPhone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+      };
+      await choose(page, "Text");
+      await press([0.1, 0.1]);
+      await page.keyboard.type(words[0]!);
+      // After a text that Enter finished, and after one whose field is still open.
+      await page.keyboard.press("Enter");
+      await press([0.1, 0.3]);
+      await page.keyboard.type(words[1]!);
+      if (!isPhone) {
+        // A press that Escape takes back leaves the open text alone.
+        await page.mouse.move(...(await on(page, [0.1, 0.5])));
+        await page.mouse.down();
+        await page.keyboard.press("Escape");
+        await page.mouse.up();
+        expect(await rows(page)).toEqual(["“Era”", "“Map”"]);
+      }
+      await press([0.1, 0.5]);
+      await page.keyboard.type(words[2]!);
+      expect(await rows(page)).toEqual(["“Oat”", "“Era”", "“Map”"]);
+      // At the end of a finished text, the click goes on writing there.
+      await press([0.16, 0.33]);
+      await page.keyboard.type("s");
+      expect(await rows(page)).toEqual(["“Oat”", "“Eras”", "“Map”"]);
+      await page.keyboard.press("Enter");
+      await choose(page, "Rectangle");
+      await drag(page, [0.5, 0.5], [0.9, 0.9]);
+      await choose(page, "Text");
+      // Also when a drawing is selected and the click is inside its frame.
+      await row(page, "Rectangle").click();
+      await press([0.7, 0.7]);
+      await page.keyboard.type(words[3]!);
+      expect(await rows(page)).toEqual(["“Tap”", "Rectangle", "“Oat”", "“Eras”", "“Map”"]);
+      // With the keyboard, the letter of the tool and Enter begin the next text.
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("t");
+      await page.keyboard.press("Enter");
+      await page.keyboard.type(words[4]!);
+      await page.keyboard.press("Enter");
+      expect((await rows(page))[0]).toBe("“Rat”");
+      expect(await page.getByRole("radio", { name: "Text", exact: true }).isChecked()).toBe(true);
+      // A drag still moves a text, also while another one is written.
+      await press([0.1, 0.7]);
+      await drag(page, [0.12, 0.13], [0.42, 0.13]);
+      expect(await frame(page).getAttribute("aria-label")).toBe("Selected: “Map”");
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("a person sees what they write, also at an edge, after the photo was moved away, and when it is longer than the photo", async () => {
+    const places: [options: typeof phone | object, query: Record<string, string>][] = [
+      [{}, {}],
+      [phone, {}],
+      [{}, { place: "700x500" }],
+    ];
+    for (const [options, query] of places) {
+      const { page, errors } = await open(options, query);
+      const field = page.getByRole("textbox", { name: "Text on the picture" });
+      /** Whether nothing covers the field, whether the end of its words is in sight, and whether the browser moved the stage. */
+      const seen = async () => {
+        await settled(page);
+        return field.evaluate((element) => {
+          const input = element as HTMLInputElement;
+          const { left, top, right, bottom } = input.getBoundingClientRect();
+          const isFree = [left + 2, right - 2].every((x) => [top + 2, bottom - 2].every((y) => document.elementFromPoint(x, y) === input));
+          const isAtEnd = input.scrollWidth - input.clientWidth - input.scrollLeft < 3;
+          return { isFree, isAtEnd, scrolled: document.querySelector(".luma-stage")!.scrollLeft };
+        });
+      };
+      const good = { isFree: true, isAtEnd: true, scrolled: 0 };
+      await page.keyboard.press("t");
+      for (const isMoved of [false, true]) {
+        await click(page, [0.94, 0.97]);
+        for (const words of ["Look", " at this one over here", " and at all the others that stand behind it".repeat(3)]) {
+          if (isMoved) {
+            const [x, y] = await on(page, [0.5, 0.5]);
+            await page.evaluate(
+              ([x, y]) => {
+                const wheel = new WheelEvent("wheel", { deltaX: -900, deltaY: 7, clientX: x, clientY: y, bubbles: true, cancelable: true });
+                document.elementFromPoint(x!, y!)!.dispatchEvent(wheel);
+              },
+              [x, y],
+            );
+            expect((await seen()).isFree).toBe(false);
+          }
+          await page.keyboard.insertText(words);
+          expect([query, isMoved, words, await seen()]).toEqual([query, isMoved, words, good]);
+        }
+        await page.keyboard.press("Enter");
+        await page.keyboard.press("Delete");
+        await page.keyboard.press("Shift+Digit1");
+      }
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  /** The box around the dark letters on the screen, in pixels of the page, and where the picture ends. */
+  const letters = async (page: Page) => {
+    await settled(page);
+    const { x, y, width, height } = (await page.locator(".luma-marks").boundingBox())!;
+    const { width: right, height: bottom } = page.viewportSize()!;
+    const clip = { x: Math.max(0, x), y: Math.max(0, y), width: 0, height: 0 };
+    clip.width = Math.min(right, x + width) - clip.x;
+    clip.height = Math.min(bottom, y + height) - clip.y;
+    // Only the photo and the letters: without the bars, the frame, and the edge of the field.
+    const style = `.luma-editor > :not(.luma-stage), .luma-mark-frame { opacity: 0 !important; }
+      .luma-text { background: none !important; outline: 0 !important; box-shadow: none !important; }`;
+    const shot = (await page.screenshot({ clip, style, scale: "css" })).toString("base64");
+    const box = await page.evaluate(async (shot) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const box = { left: image.width, top: image.height, right: 0, bottom: 0 };
+      for (let pixel = 0; pixel < data.length / 4; pixel++) {
+        if (data[pixel * 4]! > 140) continue;
+        const [x, y] = [pixel % image.width, Math.floor(pixel / image.width)];
+        box.left = Math.min(box.left, x);
+        box.right = Math.max(box.right, x + 1);
+        box.top = Math.min(box.top, y);
+        box.bottom = Math.max(box.bottom, y + 1);
+      }
+      return box;
+    }, shot);
+    return {
+      box: { left: clip.x + box.left, top: clip.y + box.top, right: clip.x + box.right, bottom: clip.y + box.bottom },
+      picture: { left: x, top: y, right: x + width, bottom: y + height },
+    };
+  };
+  /** The picture follows with a later frame, so this asks until the letters stand at the place. */
+  const standsAt = async (page: Page, wanted: Awaited<ReturnType<typeof letters>>["box"], name: string) => {
+    const apart = (box: typeof wanted) =>
+      Math.max(...(["left", "top", "right", "bottom"] as const).map((side) => Math.abs(box[side] - wanted[side])));
+    let { box } = await letters(page);
+    for (let turn = 0; turn < 20 && apart(box) > 1.5; turn++) {
+      await Bun.sleep(50);
+      ({ box } = await letters(page));
+    }
+    if (apart(box) > 1.5) expect({ name, ...box }).toEqual({ name, ...wanted });
+  };
+
+  const long = "Ein langer Satz über den See und die Berge";
+  /** What a person did before they write: the photo is turned, cut or enlarged. */
+  const before: Record<string, (page: Page) => Promise<void>> = {
+    "as it is": async () => {},
+    "turned and mirrored": async (page) => {
+      await page.keyboard.press("r");
+      await button(page, "Mirror").click();
+    },
+    straightened: async (page) => {
+      await page.getByRole("slider", { name: "Straighten" }).press("Shift+ArrowRight");
+    },
+    "cut to 1:1": async (page) => {
+      await page.getByRole("radio", { name: "1:1" }).check({ force: true });
+    },
+    enlarged: async (page) => {
+      await page.keyboard.press("3");
+      await page.keyboard.press("Shift+Digit0");
+      await page.keyboard.press("+");
+    },
+  };
+  type Written = [place: Place, words: string, size: string];
+  const everywhere: Written[] = [
+    [[0.5, 0.7], long, "Medium"],
+    [[0.94, 0.5], "Hallo See", "Medium"],
+    [[0.3, 0.98], "Hallo See", "Medium"],
+    [[0.2, 0.3], "Hallo", "Extra bold"],
+  ];
+  const some = everywhere.slice(0, 2);
+  test.each([
+    ["1440 px", "as it is", everywhere],
+    ["390 px", "as it is", everywhere],
+    ["1440 px", "turned and mirrored", some],
+    ["1440 px", "straightened", some],
+    ["390 px", "cut to 1:1", some],
+    ["1440 px", "enlarged", some],
+  ] as [string, string, Written[]][])("text stays exactly where a person wrote it: %s, %s", async (width, state, written) => {
+    const { page, errors } = await open(width === "390 px" ? phone : {});
+    await page.keyboard.press("1");
+    await before[state]!(page);
+    await page.keyboard.press("3");
+    await choose(page, "Black");
+    for (const [place, words, size] of written) {
+      const name = `${words} at ${place}`;
+      await page.keyboard.press("t");
+      await choose(page, size);
+      await settled(page);
+      // Of an enlarged photo, only the middle is seen, so the place is one of the part in sight.
+      const free = state === "enlarged" ? { x: 40, y: 80, width: 1040, height: 740 } : (await page.locator(".luma-marks").boundingBox())!;
+      await page.mouse.click(free.x + place[0] * free.width, free.y + place[1] * free.height);
+      await page.keyboard.insertText(words);
+      const { box, picture } = await letters(page);
+      expect(box.right).toBeGreaterThan(box.left);
+      expect([name, box.left >= picture.left, box.right <= picture.right, box.bottom <= picture.bottom]).toEqual([name, true, true, true]);
+      await page.keyboard.press("Enter");
+      await standsAt(page, box, `${name}, finished`);
+      // Opened again, and closed again.
+      await page.keyboard.press("Enter");
+      await page.getByRole("textbox", { name: "Text on the picture" }).waitFor();
+      await standsAt(page, box, `${name}, opened again`);
+      await page.keyboard.press("Enter");
+      await standsAt(page, box, `${name}, finished again`);
+      await page.keyboard.press("Control+z");
+      expect(await rows(page)).toEqual([]);
+      await page.keyboard.press("Control+Shift+Z");
+      await standsAt(page, box, `${name}, after redo`);
+      // The saved file has it at the same place of the picture.
+      await save(page);
+      const [left, top, right, bottom] = (await look(page, "file")).ink!;
+      const share = (at: number, from: number, to: number) => ((at - from) / (to - from)) * 100;
+      const wanted = [
+        share(box.left, picture.left, picture.right),
+        share(box.top, picture.top, picture.bottom),
+        share(box.right, picture.left, picture.right),
+        share(box.bottom, picture.top, picture.bottom),
+      ];
+      for (const [side, found] of [left, top, right, bottom].entries())
+        expect([name, side, Math.abs(found! - wanted[side]!) <= 1.2]).toEqual([name, side, true]);
+      await row(page, `“${words}”`).click();
+      await page.keyboard.press("Delete");
+      expect(await rows(page)).toEqual([]);
+    }
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("text has its real size while it is written, and no phone zooms into the field", async () => {
+    for (const options of [phone, {}]) {
+      const { page, errors } = await open(options);
+      const field = page.getByRole("textbox", { name: "Text on the picture" });
+      for (const size of ["Fine", "Extra bold"]) {
+        await page.keyboard.press("t");
+        await choose(page, size);
+        await click(page, [0.1, 0.4]);
+        await page.keyboard.type("Exit");
+        await settled(page);
+        const { width } = (await page.locator(".luma-marks").boundingBox())!;
+        const { height } = (await field.boundingBox())!;
+        // Six times the line, in thousandths of the long edge, and a line of writing is 1.2 times as high.
+        const real = (width * 1.2 * 6 * (size === "Fine" ? 3 : 18)) / 1000;
+        expect(Math.abs(height - real)).toBeLessThan(0.5);
+        expect(await field.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
+        await field.fill("");
+        await page.keyboard.press("Enter");
+      }
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("in a dialog, Escape takes back the text and the selection before it closes anything", async () => {
+    const { page, errors } = await open({}, { place: "dialog" });
+    const editor = page.locator(".luma-editor");
+    const question = page.getByRole("alertdialog");
+    const field = page.getByRole("textbox", { name: "Text on the picture" });
+    await page.keyboard.press("r");
+    await drag(page, [0.2, 0.2], [0.6, 0.6]);
+    await page.keyboard.press("t");
+    await click(page, [0.3, 0.8]);
+    await page.keyboard.type("Hello");
+    await page.keyboard.press("Escape");
+    expect(await rows(page)).toEqual(["Rectangle"]);
+    expect([await field.count(), await question.count()]).toEqual([0, 0]);
+    // What is open in the editor closes first, and the mark stays selected.
+    await row(page, "Rectangle").click();
+    for (const name of ["Output", "Keyboard shortcuts"]) {
+      const panel = page.getByRole("dialog", { name, exact: true });
+      await button(page, name).click();
+      await panel.waitFor();
+      await page.keyboard.press("Escape");
+      await panel.waitFor({ state: "hidden" });
+      expect(await frame(page).count()).toBe(1);
+    }
+    await page.keyboard.press("Escape");
+    expect([await frame(page).count(), await question.count()]).toEqual([0, 0]);
+    // The next one means the dialog, and it asks because of the rectangle.
+    await page.keyboard.press("Escape");
+    await question.waitFor();
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    await save(page);
+    await row(page, "Rectangle").click();
+    // A key that is held clears the selection and does not go on to the dialog.
+    await page.keyboard.down("Escape");
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
+    await settled(page);
+    expect([await frame(page).count(), await question.count(), await editor.count()]).toEqual([0, 0, 1]);
+    await page.keyboard.press("Escape");
+    await editor.waitFor({ state: "detached" });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("the line between before and after moves in every area that has it, and draws nothing", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+O");
+    const grip = page.getByRole("slider", { name: "Line between before and after" });
+    const middle = async () => {
+      await settled(page);
+      const { x, y, width, height } = (await grip.boundingBox())!;
+      return { x: x + width / 2, y: y + height / 2 };
+    };
+    // The rectangle is selected at first, so its frame lies around the grip as well.
+    for (const key of ["", "2", "3"]) {
+      if (key) await page.keyboard.press(key);
+      for (const way of [128, -128]) {
+        const { x, y } = await middle();
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x + way, y, { steps: 4 });
+        await page.mouse.up();
+        expect([key, Math.round((await middle()).x - x)]).toEqual([key, way]);
+      }
+    }
+    expect(await rows(page)).toEqual(["Rectangle"]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("marks stay on their place of the photo through crop, turns and zoom, and the file looks like the preview", async () => {
+    const { page, errors } = await open();
+    await page.keyboard.press("r");
+    await drag(page, [0.4, 0.4], [0.6, 0.6]);
+    await page.keyboard.press("1");
+    await page.keyboard.press("r");
+    await button(page, "Mirror").click();
+    await page.getByRole("radio", { name: "1:1" }).check({ force: true });
+    await page.keyboard.press("2");
+    await page.getByRole("radio", { name: "Mono", exact: true }).check({ force: true });
+    await page.keyboard.press("3");
+    // 600 × 800 pixels, of which the crop shows 600 × 600: the rectangle is 120 × 160 pixels in the middle.
+    await shows(page, [40, 37, 60, 63], 2);
+    // Zoomed in, a mark lands where the pointer is.
+    await page.keyboard.press("Shift+Digit0");
+    await page.keyboard.press("a");
+    await drag(page, [0.3, 0.2], [0.7, 0.2]);
+    await shows(page, [30, 18, 70, 63], 2);
+    await click(page, [0.5, 0.2]);
+    await settled(page);
+    const held = (await frame(page).boundingBox())!;
+    const [left, top] = await on(page, [0.3, 0.2]);
+    expect(Math.abs(held.x - left)).toBeLessThan(14);
+    expect(Math.abs(held.y + held.height / 2 - top)).toBeLessThan(3);
+    // Text is upright on a photo that is turned and mirrored.
+    await page.keyboard.press("t");
+    await click(page, [0.2, 0.75]);
+    await page.keyboard.type("Way out");
+    await settled(page);
+    const written = (await page.getByRole("textbox").boundingBox())!;
+    await page.keyboard.press("Enter");
+    await settled(page);
+    const wide = (await frame(page).boundingBox())!;
+    expect(Math.abs(wide.x + 6 - written.x)).toBeLessThan(3);
+    expect(wide.width).toBeGreaterThan(wide.height * 1.5);
+    await save(page);
+    const [preview, file] = [await look(page), await look(page, "file")];
+    for (const [side, share] of preview.ink!.entries()) expect(Math.abs(share - file.ink![side]!)).toBeLessThanOrEqual(1);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("beside the picture a drag still moves the photo, and comparing shows it without marks", async () => {
+    const { page, errors } = await open();
+    await drag(page, [0.2, 0.7], [0.7, 0.3]);
+    await settled(page);
+    const before = (await page.locator(".luma-marks").boundingBox())!;
+    await page.mouse.move(before.x + before.width / 2, before.y - 20);
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width / 2 + 60, before.y - 20, { steps: 3 });
+    await page.mouse.up();
+    await settled(page);
+    expect(Math.round((await page.locator(".luma-marks").boundingBox())!.x - before.x)).toBe(60);
+    expect(await rows(page)).toEqual(["Arrow"]);
+    await page.keyboard.down("o");
+    await page.locator(".luma-before canvas").first().waitFor();
+    await settled(page);
+    const colors = await page.evaluate(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>(".luma-before canvas")!;
+      const { data } = canvas.getContext("2d")!.getImageData(0, 0, canvas.width, canvas.height);
+      return new Set(new Uint32Array(data.buffer)).size;
+    });
+    expect(colors).toBe(1);
+    await page.keyboard.up("o");
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("every row can be reached in a low place, before and after the caller refused a file", async () => {
+    const { page, errors } = await open({ viewport: { width: 1000, height: 600 } });
+    for (let mark = 0; mark < 10; mark++) await drag(page, [0.05 + mark * 0.09, 0.2], [0.1 + mark * 0.09, 0.8]);
+    const hiddenRows = async () => {
+      await settled(page);
+      return page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".luma-layers .k2-row")].flatMap((row) => {
+          row.scrollIntoView({ block: "nearest" });
+          const { left, top, width, height } = row.getBoundingClientRect();
+          return [0.1, 0.9].every((share) => row.contains(document.elementFromPoint(left + width * 0.3, top + height * share)))
+            ? []
+            : [row.textContent];
+        }),
+      );
+    };
+    expect((await rows(page)).length).toBe(10);
+    expect(await hiddenRows()).toEqual([]);
+    await page.evaluate(() => {
+      window.host.answer = "refuse";
+    });
+    await button(page, "Save").click();
+    await button(page, "Try again").waitFor();
+    expect(await hiddenRows()).toEqual([]);
+    expect((await rows(page)).length).toBe(10);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("on a phone a finger draws, selects, moves and reaches every row", async () => {
+    const { page, errors } = await open(phone);
+    const touch = async (type: "down" | "move" | "up", place: Place, pointerId = 1) => {
+      const [clientX, clientY] = await on(page, place);
+      await page.evaluate(
+        ([type, clientX, clientY, pointerId]) => {
+          const target = (type === "down" ? document.elementFromPoint(clientX, clientY) : window.held?.get(pointerId)) ?? document.body;
+          window.held ??= new Map();
+          if (type === "down") window.held.set(pointerId, target);
+          target.setPointerCapture = () => {};
+          target.dispatchEvent(
+            new PointerEvent(`pointer${type}`, {
+              bubbles: true,
+              cancelable: true,
+              pointerType: "touch",
+              pointerId,
+              isPrimary: pointerId === 1,
+              clientX,
+              clientY,
+            }),
+          );
+        },
+        [type, clientX, clientY, pointerId] as const,
+      );
+    };
+    const swipe = async (from: Place, to: Place) => {
+      await touch("down", from);
+      await touch("move", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+      await touch("move", to);
+      await touch("up", to);
+    };
+    const tap = async (place: Place) => {
+      await touch("down", place);
+      await touch("up", place);
+    };
+    const place = await page.locator(".luma-marks").boundingBox();
+    await choose(page, "Rectangle");
+    for (let index = 0; index < 5; index++) await swipe([0.05 + index * 0.15, 0.1], [0.15 + index * 0.15, 0.3]);
+    await swipe([0.2, 0.5], [0.6, 0.9]);
+    expect((await rows(page)).length).toBe(6);
+    await shows(page, [5, 10, 75, 90], 2);
+    // A second finger means the photo and takes the drawing back.
+    await touch("down", [0.2, 0.4]);
+    await touch("move", [0.5, 0.45]);
+    await touch("down", [0.8, 0.8], 2);
+    await touch("up", [0.8, 0.8], 2);
+    await touch("up", [0.5, 0.45]);
+    expect((await rows(page)).length).toBe(6);
+    // A tap near a line is enough, and its row comes into sight.
+    const list = page.locator(".luma-layers-list");
+    expect(await list.evaluate((element) => element.scrollTop)).toBe(0);
+    await tap([0.05, 0.2]);
+    expect(await frame(page).getAttribute("aria-label")).toBe("Selected: Rectangle 1");
+    expect(await list.evaluate((element) => element.scrollTop)).toBeGreaterThan(100);
+    await tap([0.5, 0.97]);
+    await tap([0.2, 0.7]);
+    await swipe([0.4, 0.7], [0.5, 0.7]);
+    await shows(page, [5, 10, 75, 90], 2);
+    await shownColors(
+      page,
+      [
+        [0.3, 0.7],
+        [0.7, 0.7],
+      ],
+      ["red", "red"],
+    );
+    // The handles are as large as a finger, and the photo has not moved.
+    for (const corner of await page.locator(".luma-mark-corner").all())
+      expect((await corner.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+    expect(await page.locator(".luma-marks").boundingBox()).toEqual(place);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+});
+
+declare global {
+  interface Window {
+    /** What each finger of the test pressed. */
+    held?: Map<number, Element>;
+  }
+}

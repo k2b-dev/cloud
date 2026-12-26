@@ -1,4 +1,4 @@
-import { Field, Input, Popover, Select, Slider, Text } from "@k2b/ui/v2";
+import { Field, Icon, Input, Popover, Select, Slider, Text } from "@k2b/ui/v2";
 import { createResource, Show } from "solid-js";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
 import { useMessages } from "./messages";
@@ -61,14 +61,20 @@ const Settings = () => {
 /** Format, quality and size of the file, behind one button. The size stands at the top, beside the name. */
 export const Output = () => {
   const t = useMessages();
-  const { output } = useModel();
+  const { output, session } = useModel();
+  const hidden = () => session.state().marks.some((mark) => mark.hidden);
   const summary = () =>
     [formatName(output.format()), ...(output.format() === "image/png" ? [] : [`${Math.round(output.settings().quality * 100)} %`])].join(
       " · ",
     );
   return (
     <div class="luma-output-row">
-      <span class="luma-hint">{summary()}</span>
+      <Show when={hidden()} fallback={<span class="luma-hint">{summary()}</span>}>
+        <span class="luma-hidden">
+          <Icon name="eye-off" />
+          {t().notInFile}
+        </span>
+      </Show>
       <Popover
         variant="ghost"
         icon="adjustments-horizontal"
