@@ -1,42 +1,82 @@
-/* cloud-dev/grids-v2-neu v19, parts 1–3: the kind of a table's view as one segment of three icon buttons (neu.css
-   `.kindsw`), ported 1:1. Kept mockup numbers: 28 px high, 32 px per kind, symbol 15 px. Only tokens are read; no v2
-   class is named.
+/* cloud-dev/grids-v2-neu v19, parts 1–3: the kind of a table's view as one segmented control of three symbols. Only
+   tokens are read; no v2 class is named. It is drawn here, not with `SegmentedControl`, because a kind the table cannot
+   show is a value of its own that cannot be chosen; its look is that of a compact one, from the same `--k2-seg-*`.
    Scope: `.gw-*`, inside a Canvas of a view's head (`frontend/v2/views/KindSwitch.tsx`). */
 
 .gw-kinds {
   display: inline-flex;
-  height: 28px;
-  border: 1px solid var(--k2-line-control);
-  border-radius: 8px;
-  overflow: hidden;
+  box-sizing: border-box;
+  height: 32px;
+  gap: var(--k2-seg-gap);
+  padding: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
   vertical-align: middle;
 }
 .gw-kind {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 32px;
-  color: var(--k2-n500);
-  font-size: 15px;
+  width: 36px;
+  border-radius: var(--k2-seg-value-radius);
+  color: var(--k2-seg-ink);
+  font-size: 16px;
   text-decoration: none;
+  transition:
+    background-color var(--k2-seg-change),
+    box-shadow var(--k2-seg-change),
+    color var(--k2-seg-change);
 }
-.gw-kind + .gw-kind {
-  border-left: 1px solid var(--k2-line-control);
+@media (any-pointer: coarse) {
+  .gw-kind {
+    width: 44px;
+  }
+  .gw-kind::after {
+    content: "";
+    position: absolute;
+    inset: calc((100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+  }
 }
-a.gw-kind:hover {
-  color: var(--k2-text);
-  background: var(--k2-n50);
+@media (hover: hover) and (pointer: fine) {
+  a.gw-kind:not([aria-current]):hover {
+    background: var(--k2-seg-hover);
+    color: var(--k2-seg-chosen-ink);
+  }
 }
-/* the open view's kind, in the tint of the app */
+a.gw-kind:not([aria-current]):active {
+  background: var(--k2-seg-press);
+  color: var(--k2-seg-chosen-ink);
+}
 .gw-kind[aria-current] {
-  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 11%, var(--k2-surface));
-  color: var(--k2-app-text);
+  background: var(--k2-seg-chosen);
+  color: var(--k2-seg-chosen-ink);
+  box-shadow: var(--k2-seg-shadow);
 }
 .gw-kind[aria-disabled] {
-  color: var(--k2-n300);
+  opacity: 0.45;
 }
 .gw-kind:focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+}
+@media (prefers-reduced-motion: reduce) {
+  .gw-kind {
+    transition: none;
+  }
+}
+@media (forced-colors: active) {
+  .gw-kinds {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .gw-kind[aria-current] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .gw-kind:focus-visible {
+    outline-color: CanvasText;
+  }
 }
 .gw-sr {
   position: absolute;

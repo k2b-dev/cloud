@@ -29,15 +29,17 @@ const navFill = [
 // The stacked object chip below 64rem (#1441) is the same selected navigation fill.
 const stackedChip =
   '.k2b-ui .k2b-app-workspace__sidebar[data-mobile="stacked"] > .k2b-app-workspace__sidebar-desktop :is( .k2b-app-workspace__sidebar-body > .k2b-app-workspace__sidebar-item, .k2b-app-workspace__sidebar-section-content > .k2b-app-workspace__sidebar-item ):is(.is-active, [aria-current], :has(> [aria-current]))';
-// Segments and a menu's segment row take the selected edge and fill in the app ink, like an active filter chip;
-// tabs and view tabs take the fill only. No navigation fill.
-const edgeSelected = ['.k2b-ui .k2b-segmented-control__option:is([data-selected="true"], [aria-checked="true"])'];
+// A segment and a menu's row of choices are raised on their track, the same in every app; tabs and view tabs take a light
+// fill in the app ink. No navigation fill.
+const raised = [
+  '.k2b-ui .k2b-segmented-control__option[aria-checked="true"]',
+  '.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item[data-selected="true"]',
+];
 const fillSelected = [
   '.k2b-ui .k2b-tabs__list button[aria-selected="true"]',
   '.k2b-ui .k2b-tabs[data-variant="pill"] .k2b-tabs__item:has([aria-selected="true"])',
   '.k2b-ui .k2b-view-tabs__tab[aria-current="page"]',
 ];
-const selectedEdge = "color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-share), var(--k2b-surface))";
 const selectedFill = "color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface))";
 const navInk = [
   `${sidebar}.is-active`,
@@ -73,20 +75,29 @@ describe("selection hooks", () => {
     expect(declarations(`${sidebar}.is-active`).get("font-weight")).toEqual(["600"]);
   });
 
-  test("segments take the selected edge and fill in the host ink, tabs and view tabs the fill only", () => {
-    for (const selector of [...edgeSelected, ...fillSelected]) {
+  test("a chosen segment is raised from the shared tokens, tabs and view tabs take a fill in the host ink", () => {
+    for (const selector of [...raised, ...fillSelected]) {
       const selected = declarations(selector);
-      expect(selected.get("--k2b-edge-color"), selector).toEqual(edgeSelected.includes(selector) ? [selectedEdge] : undefined);
-      expect(selected.get("box-shadow"), selector).toBeUndefined();
-      expect(selected.get("background"), selector).toEqual([selectedFill]);
+      const isRaised = raised.includes(selector);
+      expect(selected.get("--k2b-edge-color"), selector).toBeUndefined();
+      expect(selected.get("box-shadow"), selector).toEqual(isRaised ? ["var(--k2-seg-shadow)"] : undefined);
+      expect(selected.get("background"), selector).toEqual([isRaised ? "var(--k2-seg-chosen)" : selectedFill]);
+      if (isRaised) expect(selected.get("color"), selector).toEqual(["var(--k2-seg-chosen-ink)"]);
       expect(
         [...selected.keys()].filter((property) => /^(?:font(?:-weight)?|padding(?:-.+)?|border(?:-.+)?)$/.test(property)),
         selector,
       ).toEqual([]);
     }
-    const row = declarations('.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item[data-selected="true"]');
-    expect(row.get("background")).toEqual([selectedFill]);
-    expect(row.get("box-shadow")).toEqual([`inset 0 0 0 var(--k2b-edge-width) ${selectedEdge}`]);
+    // Only these chosen values read the one shadow of a control, in either sheet.
+    const v2 = parseCssRules("v2.css", readFileSync(resolve(import.meta.dir, "../v2/v2.css"), "utf8"));
+    const readers = [...rules, ...v2].filter((rule) => rule.body.includes("var(--k2-seg-shadow)")).map((rule) => rule.selector);
+    expect(readers.sort()).toEqual(
+      [
+        ...raised,
+        '.k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"])',
+        '.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]',
+      ].sort(),
+    );
   });
 
   test("content selection changes paint without weight, padding, or border width", () => {

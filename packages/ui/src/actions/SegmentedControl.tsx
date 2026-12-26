@@ -1,4 +1,5 @@
-import { createMemo, For, type JSX } from "solid-js";
+import { createMemo, createSignal, For, type JSX, onCleanup, onMount, Show } from "solid-js";
+import { Tooltip } from "../feedback/Tooltip";
 import { useUiMessages } from "../intl/messages";
 
 export type SegmentOption<T extends string = string> = {
@@ -22,6 +23,33 @@ export type SegmentedControlProps<T extends string = string> = {
   stretch?: boolean;
   class?: string;
 };
+
+/** The hint with an option's words in full, there only while their place cuts them. */
+function CutLabelHint(props: { button: () => HTMLButtonElement; label: () => HTMLElement }): JSX.Element {
+  const [words, setWords] = createSignal("");
+  onMount(() => {
+    const label = props.label();
+    const read = () => {
+      const cut = [label, ...label.querySelectorAll<HTMLElement>("*")].some(
+        (part) => part.clientWidth > 0 && part.scrollWidth > part.clientWidth + 1,
+      );
+      setWords(cut ? (label.textContent?.trim() ?? "") : "");
+    };
+    const size = new ResizeObserver(read);
+    size.observe(label);
+    const text = new MutationObserver(read);
+    text.observe(label, { characterData: true, childList: true, subtree: true });
+    onCleanup(() => {
+      size.disconnect();
+      text.disconnect();
+    });
+  });
+  return (
+    <Show when={words()}>
+      <Tooltip content={words()} target={props.button} focusTarget={props.button} />
+    </Show>
+  );
+}
 
 /** Controlled radio group with automatic selection during arrow-key navigation. */
 export function SegmentedControl<T extends string = string>(props: SegmentedControlProps<T>): JSX.Element {
@@ -70,37 +98,45 @@ export function SegmentedControl<T extends string = string>(props: SegmentedCont
       aria-disabled={props.disabled ? "true" : undefined}
     >
       <For each={props.options}>
-        {(option, index) => (
-          <button
-            ref={(element) => {
-              buttons[index()] = element;
-            }}
-            type="button"
-            role="radio"
-            class="k2b-segmented-control__option"
-            title={option.title}
-            aria-checked={currentValue() === option.value}
-            data-selected={currentValue() === option.value ? "true" : undefined}
-            disabled={props.disabled || option.disabled}
-            tabIndex={tabIndex(index(), option.value)}
-            onClick={() => emit(option.value)}
-            onKeyDown={(event) => {
-              if (event.key === "ArrowRight" || event.key === "ArrowDown") {
-                event.preventDefault();
-                selectRelative(index(), 1);
-              } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
-                event.preventDefault();
-                selectRelative(index(), -1);
-              } else if (event.key === "Home" || event.key === "End") {
-                event.preventDefault();
-                edge(event.key === "End");
-              }
-            }}
-          >
-            {option.icon && <i class={option.icon} aria-hidden="true" />}
-            <span>{option.label}</span>
-          </button>
-        )}
+        {(option, index) => {
+          let button!: HTMLButtonElement;
+          let label!: HTMLSpanElement;
+          return (
+            <>
+              <button
+                ref={(element) => {
+                  button = element;
+                  buttons[index()] = element;
+                }}
+                type="button"
+                role="radio"
+                class="k2b-segmented-control__option"
+                title={option.title}
+                aria-checked={currentValue() === option.value}
+                data-selected={currentValue() === option.value ? "true" : undefined}
+                disabled={props.disabled || option.disabled}
+                tabIndex={tabIndex(index(), option.value)}
+                onClick={() => emit(option.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight" || event.key === "ArrowDown") {
+                    event.preventDefault();
+                    selectRelative(index(), 1);
+                  } else if (event.key === "ArrowLeft" || event.key === "ArrowUp") {
+                    event.preventDefault();
+                    selectRelative(index(), -1);
+                  } else if (event.key === "Home" || event.key === "End") {
+                    event.preventDefault();
+                    edge(event.key === "End");
+                  }
+                }}
+              >
+                {option.icon && <i class={option.icon} aria-hidden="true" />}
+                <span ref={label}>{option.label}</span>
+              </button>
+              <CutLabelHint button={() => button} label={() => label} />
+            </>
+          );
+        }}
       </For>
     </div>
   );

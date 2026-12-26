@@ -287,7 +287,7 @@ derives readable text with at least 4.5:1 contrast (WCAG AA) and soft selection
 fills for light and dark mode. Any six-digit hex accent is accepted. A light
 accent such as yellow is darkened only as far as needed.
 The accent colors the app ink, selected navigation and content rows, selected
-tabs, view tabs and segments, active filter chips, and the app's icon tiles.
+tabs and view tabs, active filter chips, and the app's icon tiles.
 The app's icon in the app bar takes the accent too, unless the app declares an
 `iconColor`. It lies on the open app's gradient, so Cloud darkens it in light
 mode and lightens it in dark mode only until it keeps 3:1 against every part of

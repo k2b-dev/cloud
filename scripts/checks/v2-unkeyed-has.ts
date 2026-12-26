@@ -1,5 +1,5 @@
 /**
- * The shipped v2.css (v2.css with every relation also through an island wrapper, then chart.css: V2_SHEET_SOURCES)
+ * The shipped v2.css (v2.css with every relation also through an island wrapper, then segmented-tokens.css and chart.css: V2_SHEET_SOURCES)
  * adds no `:has()` argument that WebKit cannot key, in a rule or an `@scope` prelude.
  * WebKit asks such an argument again for every element any page inserts or removes, and the anchors it reaches restyle;
  * these arguments cost half of the sheet's style time when a page inserts nodes (#4860, #5652). Name a class, id,

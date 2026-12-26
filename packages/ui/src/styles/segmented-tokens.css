@@ -1,0 +1,45 @@
+/* The one look of a segmented control: a quiet grey track without an edge, and the chosen value raised on it.
+ *
+ * These values are written once. The file is plain CSS and ships twice, inside the v1 sheet (`styles.css`, imported by
+ * entry.css) and with `v2.css` (V2_SHEET_SOURCES), so `SegmentedControl` of either library, and every place that draws
+ * the same control by hand, reads the same tokens. It only sets `--k2-seg-*`. Heights and the text size come from the
+ * scale of the library around the control, so it stays as high as the button and the field beside it. */
+
+:is(.k2b-ui, .k2-ui) {
+  --k2-seg-track: #eceef1;
+  --k2-seg-radius: 8px;
+  /* between the track's edge and a value, and between two values */
+  --k2-seg-gap: 2px;
+  /* concentric with the track */
+  --k2-seg-value-radius: calc(var(--k2-seg-radius) - var(--k2-seg-gap));
+  --k2-seg-weight: 500;
+  --k2-seg-ink: #62666f;
+  --k2-seg-hover: rgb(27 30 36 / 0.035);
+  --k2-seg-press: rgb(27 30 36 / 0.07);
+  --k2-seg-chosen: #ffffff;
+  --k2-seg-chosen-ink: #1b1e24;
+  /* the one shadow a control casts (convention UI-30) */
+  --k2-seg-shadow: 0 0 0 0.5px rgb(27 30 36 / 0.08), 0 1px 2px rgb(27 30 36 / 0.14);
+  --k2-seg-focus: #2563eb;
+  --k2-seg-change: 150ms ease-out;
+}
+
+/* Dark keeps the order: the chosen value is lighter than the track, and its text is the brightest. The ways into dark
+   are those of the two sheets; paper is light. */
+@media screen {
+  .dark .k2b-ui:not(.k2-ui),
+  .k2b-ui.k2b-dark,
+  .k2b-ui[data-theme="dark"],
+  .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui),
+  .k2-ui.dark,
+  .k2-ui[data-theme="dark"] {
+    --k2-seg-track: #20242a;
+    --k2-seg-ink: #a1a4ad;
+    --k2-seg-hover: rgb(255 255 255 / 0.05);
+    --k2-seg-press: rgb(255 255 255 / 0.1);
+    --k2-seg-chosen: #3e444e;
+    --k2-seg-chosen-ink: #fafafa;
+    --k2-seg-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.4);
+    --k2-seg-focus: #60a5fa;
+  }
+}

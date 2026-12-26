@@ -670,11 +670,9 @@ describe("@k2b/ui complete action migrations", () => {
       /role="group" aria-label="Sort"><div class="k2b-dropdown__label">Sort<\/div>(?:<!--[^>]*-->)*<div class="k2b-dropdown__row">/,
     );
     expect(html.match(/<div class="k2b-dropdown__row">(.*?)<\/div><\/div>/s)?.[1]?.match(/role="menuitemradio"/g)).toHaveLength(2);
-    expect(rule(".k2b-ui .k2b-dropdown__row")).toContain("background: var(--k2b-tray)");
+    expect(rule(".k2b-ui .k2b-dropdown__row")).toContain("background: var(--k2-seg-track)");
     expect(rule(".k2b-ui .k2b-dropdown__row > .k2b-dropdown__item > i")).toContain("display: none");
-    expect(rule('.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item[data-selected="true"]')).toContain(
-      "background: color-mix(in srgb, var(--k2b-app-workspace-active) var(--k2b-edge-selected-fill), var(--k2b-surface))",
-    );
+    expect(rule('.k2b-ui .k2b-dropdown__row > .k2b-dropdown__item[data-selected="true"]')).toContain("background: var(--k2-seg-chosen)");
 
     // A row of choices is no set of actions: without a label its group stays unnamed instead of "Actions".
     const unlabeled = renderToString(() =>
@@ -1057,22 +1055,23 @@ describe("@k2b/ui action geometry parity", () => {
     const option = rule(".k2b-ui .k2b-segmented-control__option");
 
     // as wide as its options (#4165); `stretch` fills the place with equal shares
-    expect(control).toContain("@apply inline-flex max-w-full items-stretch;");
+    expect(control).toContain("@apply inline-grid max-w-full items-stretch;");
     expect(rule(".k2b-ui .k2b-segmented-control[data-stretch]")).toContain("width: 100%");
-    expect(rule(".k2b-ui .k2b-segmented-control[data-stretch] > .k2b-segmented-control__option")).toContain("flex: 1 1 0%");
+    expect(rule(".k2b-ui .k2b-segmented-control[data-stretch]")).toContain("grid-auto-columns: minmax(0, 1fr)");
+    // in a narrower place the widest labels give way first, so a short one stays whole
+    expect(control).toContain("grid-auto-columns: minmax(0, auto)");
     expect(control).toContain("items-stretch");
-    expect(control).toContain("background: var(--k2b-tray)");
-    // A 3 px track around 30 px options: as tall as a field.
-    expect(control).toContain("padding: 3px");
-    expect(control).toContain("gap: 2px");
-    expect(option).toContain("flex: 0 1 auto");
-    expect(option).toContain("min-height: 1.875rem");
-    expect(option).toContain("padding: 0.25rem 0.75rem");
-    expect(option).toMatch(
-      /box-shadow:\s*inset 0 0 0 var\(--k2b-edge-width\) var\(--k2b-edge-color\),\s*0 0 0 var\(--k2b-edge-ring-width\) var\(--k2b-edge-ring\)/,
-    );
-    // Selection never adds weight.
-    expect(option).not.toContain("font-weight");
+    expect(control).toContain("background: var(--k2-seg-track)");
+    // As tall as a field, with the same 2 px around the options and between them.
+    expect(control).toContain("height: 2.25rem");
+    expect(control).toContain("padding: var(--k2-seg-gap)");
+    expect(control).toContain("gap: var(--k2-seg-gap)");
+    expect(option).toContain("padding: 0 0.75rem");
+    // Every option has the weight of the chosen one, so choosing never adds weight, padding or an edge.
+    expect(option).toContain("font-weight: var(--k2-seg-weight)");
+    const chosen = rule('.k2b-ui .k2b-segmented-control__option[aria-checked="true"]');
+    expect(chosen).toContain("box-shadow: var(--k2-seg-shadow)");
+    expect(chosen).not.toMatch(/font|padding|border|width/);
     expect(actionsCss).toMatch(/\.k2b-segmented-control__option:not\([^)]*\):hover/);
   });
 

@@ -370,33 +370,89 @@
   opacity: .38;
 }
 
-.cloud-home .legend {
+/* The segmented control of @k2b/ui, drawn here because its buttons work before any script of the library: the layers of
+   the drawing and the choices in the screens below. Its look comes from the library's own tokens. */
+.cloud-home :is(.legend,.switch) {
   display: inline-flex;
-  gap: 3px;
-  padding: 4px;
-  background: var(--soft);
-  border: 1px solid var(--line);
-  border-radius: 11px;
+  box-sizing: border-box;
+  height: 36px;
+  max-width: 100%;
+  gap: var(--k2-seg-gap);
+  padding: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
 }
 
-.cloud-home .legend button {
-  font-size: 14px;
-  font-weight: 500;
-  gap: 7px;
-  height: 36px;
-  border-radius: 8px;
+.cloud-home :is(.legend,.switch) button {
+  position: relative;
+  gap: 6px;
   padding: 0 12px;
-  color: var(--muted);
+  border-radius: var(--k2-seg-value-radius);
+  color: var(--k2-seg-ink);
+  font-size: 13px;
+  font-weight: var(--k2-seg-weight);
+  white-space: nowrap;
+  transition: color var(--k2-seg-change),background-color var(--k2-seg-change),box-shadow var(--k2-seg-change);
+}
+
+.cloud-home :is(.legend,.switch) button:hover {
+  background: var(--k2-seg-hover);
+  color: var(--k2-seg-chosen-ink);
+}
+
+.cloud-home :is(.legend,.switch) button:active {
+  background: var(--k2-seg-press);
+}
+
+.cloud-home :is(.legend,.switch) button[aria-pressed=true] {
+  background: var(--k2-seg-chosen);
+  box-shadow: var(--k2-seg-shadow);
+  color: var(--k2-seg-chosen-ink);
+}
+
+.cloud-home :is(.legend,.switch) button:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+  outline-offset: 0;
 }
 
 .cloud-home .legend .ti {
-  font-size: 17px;
+  font-size: 16px;
 }
 
-.cloud-home .legend button[aria-pressed=true] {
-  background: var(--paper);
-  box-shadow: 0 0 0 1px var(--line);
-  color: var(--blue);
+@media (any-pointer:coarse) {
+  .cloud-home :is(.legend,.switch) button {
+    min-width: 44px;
+  }
+
+  .cloud-home :is(.legend,.switch) button::after {
+    content: "";
+    position: absolute;
+    inset: min(-1 * var(--k2-seg-gap),(100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .cloud-home :is(.legend,.switch) button {
+    transition: none;
+  }
+}
+
+@media (forced-colors:active) {
+  .cloud-home :is(.legend,.switch) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+
+  .cloud-home :is(.legend,.switch) button[aria-pressed=true] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .cloud-home :is(.legend,.switch) button:focus-visible {
+    outline-color: CanvasText;
+  }
 }
 
 .cloud-home #caption {
@@ -498,12 +554,11 @@
 
   .cloud-home .legend {
     width: min(380px,100%);
-    justify-content: space-around;
+    height: 44px;
   }
 
   .cloud-home .legend button {
     gap: 5px;
-    font-size: 13px;
     padding: 0 6px;
     flex: auto;
   }
@@ -803,34 +858,6 @@
   font-weight: 600;
   gap: 8px;
   margin-bottom: 20px;
-}
-
-.cloud-home .switch {
-  display: inline-flex;
-  padding: 3px;
-  border-radius: 9px;
-  background: var(--soft);
-  border: 1px solid var(--line);
-  gap: 2px;
-}
-
-.cloud-home .switch button {
-  font-weight: 500;
-  font-size: 13px;
-  line-height: 1.4;
-  padding: 6px 10px;
-  border-radius: 6px;
-  color: var(--muted);
-}
-
-.cloud-home .switch button[aria-pressed=true] {
-  background: var(--paper);
-  box-shadow: 0 1px 3px #102e5620,0 0 0 1px var(--line);
-  color: var(--blue);
-}
-
-.cloud-home .switch button:hover {
-  color: var(--blue);
 }
 
 .cloud-home .diagnose,
@@ -1232,8 +1259,7 @@
   }
 
   .cloud-home .switch button {
-    padding: 6px;
-    font-size: 11px;
+    padding-inline: 6px;
   }
 
   .cloud-home .chartHead {
@@ -1555,10 +1581,6 @@
   align-items: start;
 }
 
-.cloud-home .admin .switch {
-  background: var(--k2-n100);
-}
-
 .cloud-home #consoleView .windowHead small {
   margin-left: auto;
 }
@@ -1708,11 +1730,6 @@
   .cloud-home .legend button {
     gap: 4px;
     padding-inline: 5px;
-    font-size: 13px;
-  }
-
-  .cloud-home .legend .ti {
-    font-size: 15px;
   }
 
   .cloud-home .intro .btn {

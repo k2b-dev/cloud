@@ -119,8 +119,8 @@ An app accent must not recolor every primary button. A red app must not make
 normal navigation look destructive. Status color must not identify an app.
 
 A selected navigation row or a row for an opened or picked object or place
-uses the app's selection fill and ink. A selected tab, view tab, or segment
-and an active filter chip mark where the person is or what they picked in the
+uses the app's selection fill and ink. A selected tab or view tab and an
+active filter chip mark where the person is or what they picked in the
 same app ink, drawn as a selected edge with a light fill. Controls keep platform blue: buttons,
 inputs, checkboxes, radios, switches, and focus rings, plus select and
 keyboard-active options, pressed toolbar buttons, and checked cards. Link text
@@ -204,9 +204,10 @@ contrast on Cloud's theme and selection surfaces. `--ui-app-selected` and
 `--ui-app-selected-nav` provide the app's selection fills on the main surface
 and the sidebar. Cloud maps these fills to `--k2b-row-selected` and
 `--k2b-app-workspace-selected`, with `--k2b-app-workspace-active` for
-navigation ink. Tabs, view tabs, segmented controls, and active filter chips
-mix their selected edge and fill from that ink; other controls and options
-retain their platform colors.
+navigation ink. Tabs, view tabs, and active filter chips mix their selected
+edge and fill from that ink; other controls and options retain their platform
+colors. A segmented control looks the same in every app: its chosen value is
+white, or lighter than the track in dark mode, and never tinted.
 
 When app-owned CSS is necessary, use the semantic theme variables already
 provided by the host. The host's `--ui-focus` is a complete `box-shadow`: use
@@ -307,7 +308,8 @@ On Safari, diagrams need Safari 17.4 or later.
   overlaying drawer or sheet casts the side or sheet shadow, and menus,
   dialogs, and toasts float with the float shadow. Lists, grids, rows,
   columns, panels, and controls are flat, and the inside of an island is flat
-  too. Shared components choose their layer themselves; app code never adds a
+  too. Only the chosen value of a segmented control lies raised on its track.
+  Shared components choose their layer themselves; app code never adds a
   shadow of its own (UI-30, `bun scripts/check.ts shadow-tokens`).
 - Set a box off by its tint, a dot, or a symbol, never by a coloured stripe
   of 2 px or more at its start. A quote keeps its thin neutral rule of

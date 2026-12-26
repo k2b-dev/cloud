@@ -11,7 +11,6 @@
   --mail-inset:12px;
   --mail-note-paper:#fffde9;
   --mail-note-ink:#776516;
-  --mail-note-control:#f6f2cf;
   --mail-sender-paper:#fff4ec;
   --mail-sender-line:#f5decb;
   --mail-sender-icon:#b8500b;
@@ -27,7 +26,6 @@
   :is(.dark,[data-theme="dark"]) .mail-rp.thread[data-port] {
     --mail-note-paper:#302e20;
     --mail-note-ink:#ebd985;
-    --mail-note-control:#48442c;
     --mail-sender-paper:#38291f;
     --mail-sender-line:#5e4530;
     --mail-sender-icon:#ffae73;
@@ -214,11 +212,6 @@
   --mail-note-action:var(--k2-blue-ink);
   --mail-note-label:var(--k2-muted);
 }
-.mail-rp.thread [data-mode="note"] .mail-method [role="radiogroup"] {
-  background:color-mix(in srgb,var(--mail-note-label) 9%,transparent)
-}
-.mail-rp.thread [data-mode="note"]:not([data-summary]) .mail-method [role="radiogroup"] {background:var(--mail-note-control)}
-.mail-rp.thread .mail-reply-box-frame[data-mode="note"] .mail-method [role="radiogroup"] [role="radio"][aria-checked="true"] {color:var(--mail-note-label)}
 .mail-rp.thread .mail-reply-box-note-foot button[data-variant="primary"]:not(:hover,:active,:focus-visible) {
   color:var(--mail-note-action);
   background:color-mix(in srgb,var(--mail-note-action) 8%,var(--k2-surface));
@@ -227,17 +220,30 @@
 .mail-rp.thread .mail-reply-modes {padding:0 38px 0 0;align-items:center;justify-content:space-between;border:0;gap:4px}
 .mail-rp.thread:not([data-chat]) .mail-reply-modes {min-height:32px;padding-bottom:2px}
 .mail-rp.thread .mail-method {display:flex;max-width:100%}
-.mail-chat-method {display:flex;align-items:center;gap:1px;border-radius:9px;padding:2px;height:32px;background:color-mix(in srgb,var(--k2-app-text) 7%,var(--k2-app-tint))}
-.mail-rp.thread .mail-chat-method > button {height:28px;min-height:0;padding-inline:9px;font-size:13px;font-weight:450;gap:6px;border-radius:7px;white-space:nowrap;color:var(--k2-muted)}
-.mail-rp.thread .mail-chat-method > button:first-child {min-width:0;padding-inline:8px;gap:4px;color:var(--k2-app-text);background:var(--k2-surface);box-shadow:0 0 0 1px var(--k2-line-control);font-weight:550}
+/* Drawn as a compact segmented control, from its tokens: the first segment opens a menu, so these are buttons, no radios. */
+.mail-chat-method {display:flex;gap:var(--k2-seg-gap);box-sizing:border-box;border-radius:var(--k2-seg-radius);padding:var(--k2-seg-gap);height:32px;background:var(--k2-seg-track)}
+.mail-rp.thread .mail-chat-method > button {height:28px;min-height:0;padding-inline:12px;font-size:13px;font-weight:var(--k2-seg-weight);gap:6px;border:0;border-radius:var(--k2-seg-value-radius);white-space:nowrap;color:var(--k2-seg-ink);transition:background-color var(--k2-seg-change),box-shadow var(--k2-seg-change),color var(--k2-seg-change)}
+@media (hover:hover) and (pointer:fine) {
+  .mail-rp.thread .mail-chat-method > button:not(:first-child):hover {background:var(--k2-seg-hover);color:var(--k2-seg-chosen-ink)}
+}
+.mail-rp.thread .mail-chat-method > button:not(:first-child):active {background:var(--k2-seg-press);color:var(--k2-seg-chosen-ink)}
+.mail-rp.thread .mail-chat-method > button:first-child {min-width:0;gap:4px;color:var(--k2-seg-chosen-ink);background:var(--k2-seg-chosen);box-shadow:var(--k2-seg-shadow)}
+.mail-rp.thread .mail-chat-method > button:focus-visible {z-index:1;outline:2px solid var(--k2-seg-focus);outline-offset:0}
+@media (prefers-reduced-motion:reduce) {
+  .mail-rp.thread .mail-chat-method > button {transition:none}
+}
+@media (forced-colors:active) {
+  .mail-chat-method {outline:1px solid ButtonText;outline-offset:-1px}
+  .mail-rp.thread .mail-chat-method > button:first-child {forced-color-adjust:none;background:Highlight;color:HighlightText}
+}
 .mail-write .mail-addresses .mail-copy {grid-template-columns:max-content minmax(0,1fr) auto}
 .mail-write .mail-addresses .mail-copy button {max-height:34px}
 .mail-write .mail-addresses .mail-inline-draft-subject input:not(:focus) {text-overflow:ellipsis}
 @container conversation (max-width:740px) {
-  .mail-rp.thread .mail-chat-method > button:not(:first-child) {width:32px}
+  .mail-rp.thread .mail-chat-method > button:not(:first-child) {width:36px;padding-inline:0}
 }
 @container conversation (max-width:510px) {
-  .mail-rp.thread .mail-chat-method > button:first-child {min-width:0;width:auto;padding-inline:6px;gap:3px;font-size:12px}
+  .mail-rp.thread .mail-chat-method > button:first-child {min-width:0;width:auto;padding-inline:8px;gap:3px}
   .mail-rp.thread .mail-chat-method > button:first-child > :last-child {width:12px;font-size:12px;margin:0}
 }
 .mail-rp.thread .reply .mail-reply-box-note[data-mail-reply-box] {min-height:0;padding:10px 0 0;background:transparent;box-shadow:none}
@@ -328,7 +334,7 @@
  .mail-rp.thread .mail-start > button:first-child {padding-inline:10px;font-size:13px}
  .mail-rp.thread .bh,.mail-rp.thread .bh b {gap:6px}
  .mail-rp.thread .bh .bm {font-size:11px}
- .mail-rp.thread .mail-method [role="radio"] {padding-inline:6px;font-size:12px}
+ .mail-rp.thread .mail-method [role="radio"]:not([data-icon-only]) {padding-inline:8px}
  .mail-write .mail-address small {display:none}
  .mail-write .mail-target {font-size:12px;gap:4px;padding-inline:0}
 }

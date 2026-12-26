@@ -313,12 +313,11 @@ describe("selection colors in the browser", () => {
             await page.mouse.move(1400, 1100);
             await settled(page);
 
-            // Tabs, views, segments, and active filters share the selected edge and fill, mixed from the host ink.
+            // Tabs, views, and active filters share the selected edge and fill, mixed from the host ink.
             const edgeSelected = (await paint(page.locator("#probe-edgeSelected"))).background;
             for (const selector of [
               '.k2b-tabs__list button[aria-selected="true"]',
               '.k2b-view-tabs__tab[aria-current="page"]',
-              '.k2b-segmented-control__option[data-selected="true"]',
               '.k2b-filter-chip[data-active="true"][aria-haspopup]',
               '.k2b-filter-chip[data-active="true"][aria-pressed="true"]',
             ]) {
@@ -328,6 +327,15 @@ describe("selection colors in the browser", () => {
               if (colors) expect(actual.ink, `${selector}: host ink`).toEqual(rgb(colors.ink));
               expect(contrast(actual.ink, actual.background), `${selector}: selected text contrast`).toBeGreaterThanOrEqual(4.5);
             }
+
+            // A segmented control looks the same in every app: no host colour on its chosen option, its track or its words.
+            const chosen = await paint(page.locator('#controls .k2b-segmented-control__option[aria-checked="true"]'));
+            const other = await paint(page.locator('#controls .k2b-segmented-control__option[aria-checked="false"]').first());
+            const segments = theme === "dark" ? ["#3e444e", "#fafafa", "#a1a4ad"] : ["#ffffff", "#1b1e24", "#62666f"];
+            expect([chosen.background, chosen.ink, other.ink], "segments: own colours").toEqual(segments.map(rgb));
+            expect(contrast(chosen.ink, chosen.background), "segments: chosen text contrast").toBeGreaterThanOrEqual(4.5);
+            const track = (await paint(page.locator("#controls .k2b-segmented-control"))).background;
+            expect(contrast(other.ink, track), "segments: quiet text contrast").toBeGreaterThanOrEqual(4.5);
 
             const independent = (actual: Rgb, label: string) => {
               if (colors)

@@ -184,8 +184,8 @@ await buildTablerPreset(dist);
 // The classless page stylesheet ships as written: it targets current engines and stays readable.
 await copyFile(resolve(root, "src/base/base.css"), resolve(dist, "base.css"));
 // v2 (provisional) ships as plain CSS in its own namespace, loaded beside the v1 sheet, with one addition: every
-// relation also holds through an island wrapper, except to an inner part of a primitive. The chart's own stylesheet
-// follows it (styles.css has it too). Its sources: V2_SHEET_SOURCES in v2-island-css.ts.
+// relation also holds through an island wrapper, except to an inner part of a primitive. The look of a segmented control
+// and the chart's own stylesheet follow it (styles.css has them too). Its sources: V2_SHEET_SOURCES in v2-island-css.ts.
 const v2 = shippedV2Sheet(root);
 await writeFile(resolve(dist, "v2.css"), v2);
 

@@ -35,7 +35,7 @@ export type SegmentedControlProps = {
   name?: string;
   /** A name when the control stands without a Field. */
   label?: string;
-  /** The value cannot be changed now: every value dimmed, the chosen one still shown. */
+  /** The value cannot be changed now: the whole control dimmed, the chosen value still shown. */
   disabled?: boolean;
   /**
    * The values fill the whole width, each as wide as its words and the rest shared in equal parts, such as the kind of
@@ -44,11 +44,18 @@ export type SegmentedControlProps = {
   wide?: boolean;
 };
 
+/** A value shows its words, or only its symbol; the tip stays silent while the words stand there in full. */
+const words = (option: SegmentOption) =>
+  option.iconOnly && option.icon
+    ? { "aria-label": option.label, "data-icon-only": "", "data-k2-tip": tipText() }
+    : { "data-k2-tip": tipText(option.label) };
+
 /**
  * A few values side by side on one grey track, one of which is chosen: a choice of a value (a format, a unit, a size,
  * the kind of account), never a way between views, which is `Tabs`. One Tab stop on the chosen value; the arrows move
- * and choose, as in any radio group (the behaviour layer on the ui-sdk core). The chosen value is lifted on the surface
- * with a control's edge; every value keeps its weight and width, so choosing moves nothing.
+ * and choose, as in any radio group (the behaviour layer on the ui-sdk core). The chosen value is raised in white on the
+ * track; every value keeps its weight and width, so choosing moves nothing. A word too long for its place ends with "…",
+ * and its tip says it in full.
  *
  * When every value has an `href`, each is a link to its own address, the chosen one marked as current: the choice
  * works without a script and stays in the address, so reload and back keep it.
@@ -65,6 +72,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
         data-k2-part="SegmentedControl"
         data-compact={props.compact ? "" : undefined}
         data-wide={props.wide ? "" : undefined}
+        data-disabled={props.disabled ? "" : undefined}
         aria-label={field?.label ? undefined : props.label}
         aria-labelledby={field?.label}
       >
@@ -74,15 +82,16 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
               component={linkOr(props.disabled ? undefined : option.href, "a")}
               class="k2-seg-item"
               onNavigate={props.disabled ? undefined : option.onNavigate}
-              aria-label={option.iconOnly && option.icon ? option.label : undefined}
-              data-k2-tip={option.iconOnly && option.icon ? tipText() : undefined}
+              {...words(option)}
               href={props.disabled ? undefined : option.href}
               role={props.disabled ? "link" : undefined}
               aria-current={option.value === props.value ? "true" : undefined}
               aria-disabled={props.disabled ? "true" : undefined}
             >
               <Show when={option.icon}>{(icon) => <Icon name={icon()} />}</Show>
-              {option.iconOnly && option.icon ? undefined : option.label}
+              <Show when={!(option.iconOnly && option.icon)}>
+                <span class="k2-seg-label">{option.label}</span>
+              </Show>
             </Dynamic>
           )}
         </For>
@@ -103,6 +112,7 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
       data-k2-part="SegmentedControl"
       data-compact={props.compact ? "" : undefined}
       data-wide={props.wide ? "" : undefined}
+      data-disabled={props.disabled ? "" : undefined}
       aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}
@@ -110,14 +120,11 @@ export const SegmentedControl = (incoming: SegmentedControlProps) => {
       <For each={props.options}>
         {(option) => (
           <>
-            <segmented.Item
-              class="k2-seg-item"
-              value={option.value}
-              aria-label={option.iconOnly && option.icon ? option.label : undefined}
-              data-k2-tip={option.iconOnly && option.icon ? tipText() : undefined}
-            >
+            <segmented.Item class="k2-seg-item" value={option.value} {...words(option)}>
               <Show when={option.icon}>{(icon) => <Icon name={icon()} />}</Show>
-              {option.iconOnly && option.icon ? undefined : option.label}
+              <Show when={!(option.iconOnly && option.icon)}>
+                <span class="k2-seg-label">{option.label}</span>
+              </Show>
             </segmented.Item>
             <segmented.Input value={option.value} />
           </>

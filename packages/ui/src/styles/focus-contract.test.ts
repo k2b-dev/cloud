@@ -113,6 +113,7 @@ describe("@k2b/ui focus and color contract", () => {
 
     expect(shippedStyleFiles(stylesDir)).toEqual([
       "index.css",
+      "segmented-tokens.css",
       "primary-scope.css",
       "feedback-parity.css",
       "layout-parity.css",

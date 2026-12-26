@@ -9224,25 +9224,26 @@
   gap: 2px;
   vertical-align: top;
 }
-/* A named choice of views in a head uses the same track as a segmented control. Give each
-   icon its own hit area so an adjacent button cannot intercept a tap near the edge. */
+/* A named choice of views in a head is drawn as a segmented control, from the same tokens (`.k2-seg` below): its
+   buttons are pressed or not, no radios, so it is no SegmentedControl. */
 .k2-ui .k2-bar-end > .k2-tools[aria-label]:has(> .k2-btn[aria-pressed][data-icon-only]) {
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n100);
-  padding: 3px;
+  gap: var(--k2-seg-gap);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
+  padding: var(--k2-seg-gap);
 }
 .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
-  width: 30px;
-  height: 30px;
-  border-radius: 6px;
+  width: 40px;
+  height: calc(var(--k2-h-control) - 2 * var(--k2-seg-gap));
+  border: 0;
+  border-radius: var(--k2-seg-value-radius);
 }
 @media (any-pointer: coarse) {
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
-    width: 42px;
-    height: 38px;
+    width: 44px;
   }
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]::after {
-    inset: -4px -2px;
+    inset: calc((100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
   }
 }
 .k2-ui .k2-check,
@@ -9725,110 +9726,154 @@
 .k2-ui :is(.k2-choice[data-disabled], :disabled .k2-choice) {
   opacity: 0.5;
 }
-/* A few values side by side, one chosen (SegmentedControl): a grey track of a control's height, the values in it
-   quiet, the chosen one lifted on the surface with a control's edge. Every value keeps its weight, so choosing moves
-   nothing; directly in a column the track stands on the text edge, as a flow part does. */
+/* A few values side by side, one chosen (SegmentedControl): a quiet grey track without an edge, as high as the button
+   and the field beside it, the values in it quiet, the chosen one raised in white. Its colours, corners and gaps are
+   the `--k2-seg-*` tokens (src/styles/segmented-tokens.css), which the SegmentedControl of v1 reads too. Every value
+   keeps its weight, so choosing moves nothing; directly in a column the track stands on the text edge, as a flow part
+   does. */
 .k2-ui .k2-seg {
-  display: inline-flex;
+  display: inline-grid;
+  /* where the place is narrower than the values, the widest give way first, so a short word stays whole */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, auto);
+  justify-content: start;
   /* as wide as its values, in a column and in a field's grid */
   align-self: flex-start;
   justify-self: start;
-  gap: 2px;
+  gap: var(--k2-seg-gap);
   box-sizing: border-box;
   height: var(--k2-h-control);
-  padding: 3px;
+  padding: var(--k2-seg-gap);
   max-width: 100%;
   min-width: 0;
-  border-radius: var(--k2-r-control);
-  background: var(--k2-n100);
+  border-radius: var(--k2-seg-radius);
+  background: var(--k2-seg-track);
 }
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-seg {
   margin-inline: var(--k2-edge);
 }
 .k2-ui .k2-seg-item {
+  position: relative;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
   min-width: 0;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--k2-seg-value-radius);
   background: transparent;
   font: var(--k2-t-row);
-  font-weight: 500;
-  color: var(--k2-subtle);
+  font-weight: var(--k2-seg-weight);
+  color: var(--k2-seg-ink);
   white-space: nowrap;
   cursor: pointer;
 }
-/* A compact track keeps the label and icon sizes. Touch adds space vertically
-   only, so each value still owns just its own width. */
+.k2-ui .k2-seg-item,
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
+  transition:
+    background-color var(--k2-seg-change),
+    box-shadow var(--k2-seg-change),
+    color var(--k2-seg-change);
+}
+@media (prefers-reduced-motion: reduce) {
+  .k2-ui .k2-seg-item,
+  .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only] {
+    transition: none;
+  }
+}
+/* a word too long for its place ends with "…"; its tip says it in full */
+.k2-ui .k2-seg-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* A compact track is lower and keeps the size of its words and symbols. */
 .k2-ui .k2-seg[data-compact] {
   height: 32px;
-  padding: 2px;
-  gap: 1px;
-  border-radius: 9px;
 }
-.k2-ui .k2-seg[data-compact] > .k2-seg-item {
-  padding-inline: 9px;
-  border-radius: 7px;
+.k2-ui .k2-seg-item[data-icon-only] {
+  width: 40px;
+  padding: 0;
 }
+.k2-ui .k2-seg[data-compact] > .k2-seg-item[data-icon-only] {
+  width: 36px;
+}
+/* A finger gets 44 px on every value, also where the track is lower; the areas meet in the middle of the gap. */
 @media (any-pointer: coarse) {
-  .k2-ui .k2-seg[data-compact] > .k2-seg-item {
-    position: relative;
+  .k2-ui .k2-seg > .k2-seg-item {
+    min-width: 44px;
   }
-  .k2-ui .k2-seg[data-compact] > .k2-seg-item::after {
+  .k2-ui .k2-seg-item::after {
     content: "";
     position: absolute;
-    inset: calc((100% - 44px) / 2) 0;
+    inset: min(-1 * var(--k2-seg-gap), (100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
   }
 }
 .k2-ui .k2-seg-item > .k2-icon {
+  flex: none;
   font-size: 16px;
 }
 @media (hover: hover) and (pointer: fine) {
-  .k2-ui .k2-seg-item:where(:not([aria-disabled="true"])):hover {
-    color: var(--k2-text-2);
+  .k2-ui .k2-seg-item:where(:not([aria-disabled="true"], [aria-checked="true"], [aria-current="true"])):hover,
+  .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="false"][data-icon-only]:hover {
+    background: var(--k2-seg-hover);
+    color: var(--k2-seg-chosen-ink);
   }
 }
+.k2-ui .k2-seg-item:where(:not([aria-disabled="true"], [aria-checked="true"], [aria-current="true"])):active,
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="false"][data-icon-only]:active {
+  background: var(--k2-seg-press);
+  color: var(--k2-seg-chosen-ink);
+}
 .k2-ui .k2-seg-item:is([aria-checked="true"], [aria-current="true"]),
-.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]:not(:focus-visible) {
-  background: var(--k2-surface);
-  color: var(--k2-text);
-  box-shadow: 0 0 0 1px var(--k2-line-control);
+.k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only] {
+  background: var(--k2-seg-chosen);
+  color: var(--k2-seg-chosen-ink);
+  box-shadow: var(--k2-seg-shadow);
 }
 .k2-ui .k2-canvas[data-app-accent] {
   --k2-button-primary: var(--k2-app-text);
-}
-.k2-ui .k2-canvas[data-app-accent] .k2-seg[data-compact] {
-  background: color-mix(in srgb, var(--k2-app-text) 7%, transparent);
-}
-.k2-ui .k2-canvas[data-app-accent] .k2-seg[data-compact] > .k2-seg-item:is([aria-checked="true"], [aria-current="true"]) {
-  color: var(--k2-app-text);
 }
 /* a value with an address of its own is a link: no underline, the words as a button's */
 .k2-ui .k2-seg-item[href] {
   text-decoration: none;
 }
-/* `wide`: the values share the whole width in equal parts, each centred */
+/* `wide`: the values fill the whole width, each as wide as its words and the rest shared in equal parts, so a long value
+   keeps its words whole beside short ones */
 .k2-ui .k2-seg[data-wide] {
-  display: flex;
+  display: grid;
   align-self: stretch;
   justify-self: stretch;
+  justify-content: stretch;
 }
-/* the values fill the track: each as wide as its words, and the rest shared in equal parts, so a long value keeps its
-   words whole beside short ones */
-.k2-ui .k2-seg[data-wide] > .k2-seg-item {
-  flex: 1 1 auto;
-  justify-content: center;
+/* The ring fills the gap around the value exactly, so no scroll container cuts it. */
+.k2-ui :is(.k2-seg-item, .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]):focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--k2-seg-focus);
+  outline-offset: 0;
 }
-.k2-ui .k2-seg-item:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 3px var(--k2-blue-ring);
-}
-/* values that cannot be changed now: dimmed like a disabled button, the chosen one still shown */
-.k2-ui .k2-seg-item[aria-disabled="true"] {
+/* values that cannot be changed now: the whole control dimmed, the chosen one still shown */
+.k2-ui :is(.k2-seg[data-disabled], :disabled .k2-seg) {
   opacity: 0.5;
+}
+.k2-ui :is(.k2-seg[data-disabled], :disabled .k2-seg) > .k2-seg-item {
   cursor: default;
+}
+/* Forced colours drop fills and shadows: the track gets a line, the chosen value the system's selection. */
+@media (forced-colors: active) {
+  .k2-ui :is(.k2-seg, .k2-bar-end > .k2-tools[aria-label]:has(> .k2-btn[aria-pressed][data-icon-only])) {
+    outline: 1px solid ButtonText;
+    outline-offset: -1px;
+  }
+  .k2-ui :is(.k2-seg-item:is([aria-checked="true"], [aria-current="true"]), .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed="true"][data-icon-only]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .k2-ui :is(.k2-seg-item, .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]):focus-visible {
+    outline-color: CanvasText;
+  }
 }
 .k2-ui .k2-input > input,
 .k2-ui .k2-input > textarea {
@@ -11142,18 +11187,24 @@
   font: var(--k2-t-row);
 }
 .k2-ui .k2-seg.k2-icons-groups {
+  grid-auto-columns: max-content;
   width: 100%;
   height: auto;
   overflow-x: auto;
   overscroll-behavior-x: contain;
   padding-inline-end: 20px;
-  scroll-padding-inline: 3px 20px;
+  scroll-padding-inline: var(--k2-seg-gap) 20px;
   mask-image: linear-gradient(to right, #000 calc(100% - 16px), transparent);
   flex: none;
 }
 .k2-ui .k2-icons-groups .k2-seg-item {
-  flex: none;
-  min-height: 30px;
+  min-height: 32px;
+}
+/* the strip scrolls, so it cuts an area that stands out of it: on touch the values themselves are higher */
+@media (any-pointer: coarse) {
+  .k2-ui .k2-icons-groups .k2-seg-item {
+    min-height: 40px;
+  }
 }
 .k2-ui .k2-icons-grid {
   height: min(320px, 44dvh);
@@ -23605,8 +23656,9 @@
    only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
 @media not all and (min-width: 1024px) {
-  /* A lazy field's reserved space uses the same height as the field it replaces. */
-  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
+  /* A lazy field's reserved space uses the same height as the field it replaces, and a segmented control stands as high
+     as the field beside it. In a bar it keeps the bar's height, as the buttons there do. */
+  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space, .k2-seg:not(.k2-bar *)) {
     --k2-h-control: 44px;
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
@@ -24377,12 +24429,8 @@
   min-height: 48px;
   min-width: 48px;
 }
-.k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) {
-  height: 54px;
-}
 .k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) > .k2-seg-item {
   min-width: 48px;
-  justify-content: center;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-tile-media > .k2-mk > .k2-mk-kind {
   border-radius: var(--k2-r-round);
