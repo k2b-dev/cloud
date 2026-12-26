@@ -1475,8 +1475,8 @@ const openHeld = async (page: Page, query: string, saved?: string) => {
   return { ...(await openEarly(page, query)), read };
 };
 /** The point before a letter of a text, in the early view or in the editor. */
-const pointAt = (page: Page, before: string, after: string) =>
-  page.evaluate(
+const pointAt = async (page: Page, before: string, after: string) => {
+  const point = await page.waitForFunction(
     ([before, after]) => {
       const root = document.querySelector("#notebook-note-preview .notebook-note-preview__rows") ?? document.querySelector(".cm-content")!;
       const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1489,10 +1489,12 @@ const pointAt = (page: Page, before: string, after: string) =>
         const box = range.getBoundingClientRect();
         return { x: box.left + 1, y: box.top + box.height / 2 };
       }
-      throw new Error(`No text "${before}${after}"`);
+      return null;
     },
     [before, after],
   );
+  return (await point.jsonValue())!;
+};
 const clickBefore = async (page: Page, before: string, after: string) => {
   const { x, y } = await pointAt(page, before, after);
   await page.mouse.click(x, y);
@@ -1941,6 +1943,7 @@ for (const [width, height] of [
       const { takeOver, read } = await openHeld(page, "long&parity");
       await clickBefore(page, "Zeile 5: Wir ", "sammeln");
       await page.keyboard.type("x");
+      await page.locator(FIELD).waitFor({ state: "attached" });
       await page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port) => {
         port.scrollTop = 1500;
       });
