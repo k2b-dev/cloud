@@ -3,14 +3,28 @@ import { cloudIdMessages, useCloudIdCopy } from "@k2b/cloud/browser/cloud-id";
 import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
 import { listenPopState } from "@k2b/ssr/nav";
 import type { DateContext } from "@k2b/stdlib";
-import { type CalendarController, useLocale } from "@k2b/ui";
-import { type Action, Avatar, Bar, Canvas, Menu, type MenuEntry, menuKeys, Pane, Tabs, useToast, Workspace } from "@k2b/ui/v2";
+import { useLocale } from "@k2b/ui";
+import {
+  type Action,
+  Avatar,
+  Bar,
+  Canvas,
+  Menu,
+  type MenuEntry,
+  menuKeys,
+  Pane,
+  Tabs,
+  type TimeCalendarController,
+  useToast,
+  Workspace,
+} from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import type { SpaceAssignableUser } from "@/contracts";
 import { spaceCommandMessages } from "../../../../commands";
 import SpacesNav, { useSpacesNav } from "../../../_components/spaces-nav";
 import { createSpaceCommands } from "../../../space-commands";
 import { useSpaceMessages } from "../../messages";
+import { readCalendarPlace } from "../calendar/place";
 import ItemDetailPane from "../detail/ItemDetailPane";
 import { useItemDetailRoute } from "../detail/item-detail-route";
 import { boardFilter, defaultFilter, parseFilterFromUrl } from "../filter/types";
@@ -179,7 +193,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
 
   const ical = createIcalCopy({ icalToken: state.space.icalToken });
   const shortcuts = createKanbanShortcuts({ canWrite: state.canWrite });
-  const [calendarController, setCalendarController] = createSignal<CalendarController>();
+  const [calendarController, setCalendarController] = createSignal<TimeCalendarController>();
   createEffect(() => {
     if (view() !== "calendar") {
       setCalendarChoose(undefined);
@@ -444,7 +458,7 @@ export default function SpaceScreen(props: SpaceScreenProps) {
           <Show when={view() === "calendar"}>
             <SpacesCalendarRoute
               onCreateReady={(choose) => setCalendarChoose(() => choose)}
-              controller={setCalendarController}
+              controller={(controller) => setCalendarController(() => controller)}
               space={state.space}
               baseUrl={route().itemLinkBaseUrl}
               columns={state.space.columns}
@@ -460,6 +474,12 @@ export default function SpaceScreen(props: SpaceScreenProps) {
                 tray: shown().calendarTray,
                 overdue: shown().calendarOverdue,
               }}
+              place={readCalendarPlace(
+                new URL(`http://spaces.local/?${shown().query}`),
+                { step: shown().calendarView, hourHeight: state.calendarHourHeight },
+                props.dateConfig,
+              )}
+              now={state.snapshotAt ?? shown().calendarDate}
               selectedItemId={selectedCalendarEventId(shown())}
               dateConfig={props.dateConfig}
               canWrite={state.canWrite}

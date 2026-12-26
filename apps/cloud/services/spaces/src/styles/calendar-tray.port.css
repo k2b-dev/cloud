@@ -1,18 +1,5 @@
-/* MOCKUP-PORT STANDARD: cloud-dev/spaces-v2-mockup v7, section 6 calendar.
-   Quick create and the day task tray have no frame in v7: the v2 form/actions recipes own controls;
-   the existing calendar owns placement and the fixed-height tray. Un-tokened numbers preserve that geometry:
-   44px tray, 28px chips, 6px chip gap, 8/10/12px port spacing, flexible template slot.
-   Task names stay whole: entries take their content width and the tray scrolls as one strip.
-   Month selections take a local start and end. Day and week selections keep the chosen slot. */
-.sp-cal-engine { display: grid; min-height: 0; flex: 1; }
-.sp-qc { display: flex; min-width: 0; flex-direction: column; gap: 8px; font: var(--k2-t-body); color: var(--k2-text); }
-.sp-qc-times { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.sp-qc-kind { display: flex; min-width: 0; }
-.sp-qc-when, .sp-qc-from { margin: 0; color: var(--k2-text-2); font: var(--k2-t-meta); }
-.sp-qc-from { min-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sp-qc-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.sp-qc-template { display: flex; flex: 1 1 0; min-width: 0; margin-right: auto; }
-.sp-qc-template-name { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The tasks below a day in the calendar of a Space, ready to be planned into it. The strip keeps its height, and task
+   names stay whole: entries take the width of their content and the strip scrolls. */
 .sp-tray { display: flex; height: 44px; flex-shrink: 0; align-items: center; color: var(--k2-text-2); font: var(--k2-t-meta); }
 /* The row ends in a fade over its last 1.5 rem, which at the end of the scroll covers only the strip's padding: a cut task
    or hint fades out instead of stopping at the edge (as .spaces-pwa-space__filters). */
@@ -45,7 +32,7 @@
 .sp-tray-free { min-width: 0; flex: 1; }
 .sp-tray-hint { margin-left: 12px; flex-shrink: 0; color: var(--k2-subtle); }
 .sp-tray-touch-hint { display: none; }
-.sp-qc-context, .sp-tray-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.sp-tray-sr { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .sp-tray-link:hover, .sp-tray-more:hover { color: var(--k2-app-text); }
 .sp-tray:focus-visible, .sp-tray-link:focus-visible, .sp-tray-plan:focus-visible, .sp-tray-more:focus-visible { outline: 2px solid var(--k2-blue); outline-offset: -2px; }
 @media (pointer: coarse) { .sp-tray-plan::after { position: absolute; inset: -8px -8px -8px -4px; content: ""; } .sp-tray-mouse-hint { display: none; } .sp-tray-touch-hint { display: inline; } }

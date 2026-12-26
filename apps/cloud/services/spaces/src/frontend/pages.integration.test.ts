@@ -26,7 +26,7 @@ import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
 import {
-  itemInView,
+  itemInRange,
   itemKey,
   nextTodayItem,
   parseCloudCalendarRoute,
@@ -463,15 +463,16 @@ const measure = async (fixture: Fixture, admin: string) => {
       }
       if (target.name === "calendar" || target.name === "calendar month") {
         const route = parseCloudCalendarRoute(new URL(target.path, origin), DATE_CONTEXT);
-        const range = viewWindow(route.view, route.date, DATE_CONTEXT);
+        const today = dates.formatDateKey(new Date(NOW), DATE_CONTEXT);
+        const range = viewWindow(route, today, DATE_CONTEXT);
         const expected = [...new Map(sourceItems.map((item) => [itemKey(item), item])).values()].filter((item) =>
-          itemInView(item, range, route.view, DATE_CONTEXT),
+          itemInRange(item, range, DATE_CONTEXT),
         );
         // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week. The
         // month carries of a crowded day what its cell draws and counts the rest for "+N" (#6092); the week carries all.
         // the entry the status row names stays in the picture, so the row says the same before and after the read
-        const next = nextTodayItem(expected, NOW, dates.formatDateKey(new Date(NOW), DATE_CONTEXT), DATE_CONTEXT);
-        const picture = planCloudFirstPicture(expected, route.view, route.date, range, DATE_CONTEXT, next ? [next.item] : []);
+        const next = nextTodayItem(expected, NOW, today, DATE_CONTEXT);
+        const picture = planCloudFirstPicture(expected, route, range, DATE_CONTEXT, next ? [next.item] : []);
         expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(
           expect.objectContaining({
             snapshot: picture.items.map(snapshotItem),

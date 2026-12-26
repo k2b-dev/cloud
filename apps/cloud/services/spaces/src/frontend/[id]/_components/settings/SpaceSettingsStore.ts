@@ -19,6 +19,8 @@ export type AllSpacesSettings = {
   pinnedSpaceIds: string[];
   /** The Spaces opened last, newest first: they lead the sidebar's unpinned Spaces. */
   recentSpaceIds: string[];
+  /** How tall the calendar draws an hour on this device, in px. */
+  calendarHourHeight?: number;
   spaces: Record<string, SpaceUserSettings>;
 };
 
@@ -73,6 +75,10 @@ const withDefaults = (stored: Partial<SpaceUserSettings> | undefined): SpaceUser
   return Array.isArray(foldedColumns) ? { ...known, foldedColumns: normalizeFoldedColumns(foldedColumns) } : known;
 };
 
+/** The cookie is user-controlled input; the calendar keeps the height within its own limits. */
+const normalizeHourHeight = (value: unknown) =>
+  typeof value === "number" && value > 0 && value < 1000 ? Math.round(value * 100) / 100 : undefined;
+
 /** Migrate old flat Record format to new wrapper format */
 const migrateSettings = (raw: unknown): AllSpacesSettings => {
   if (!raw || typeof raw !== "object") return DEFAULT_ALL;
@@ -85,6 +91,7 @@ const migrateSettings = (raw: unknown): AllSpacesSettings => {
       ...parsed,
       pinnedSpaceIds: normalizePinnedSpaceIds(parsed.pinnedSpaceIds),
       recentSpaceIds: normalizeSpaceIds(parsed.recentSpaceIds, MAX_RECENT_SPACES),
+      calendarHourHeight: normalizeHourHeight(parsed.calendarHourHeight),
     };
   }
   // Old format: flat Record<string, SpaceUserSettings> — migrate
@@ -147,6 +154,10 @@ export const setPinnedSpaceIds = (ids: string[]) => {
   writeAllSettings({ ...readAllSettings(), pinnedSpaceIds: normalizePinnedSpaceIds(ids) });
 };
 
+/** Remembers how tall the calendar draws an hour, for every Space on this device. */
+export const rememberCalendarHourHeight = (height: number) =>
+  writeAllSettings({ ...readAllSettings(), calendarHourHeight: normalizeHourHeight(height) });
+
 /** Parse raw cookie into AllSpacesSettings (server-side helper) */
 const parseCookie = (cookieHeader: string | undefined): AllSpacesSettings => {
   if (!cookieHeader) return DEFAULT_ALL;
@@ -172,3 +183,6 @@ export const parseLastSpaceId = (cookieHeader: string | undefined): string | nul
 export const parsePinnedSpaceIds = (cookieHeader: string | undefined): string[] => parseCookie(cookieHeader).pinnedSpaceIds;
 
 export const parseRecentSpaceIds = (cookieHeader: string | undefined): string[] => parseCookie(cookieHeader).recentSpaceIds;
+
+export const parseCalendarHourHeight = (cookieHeader: string | undefined): number | undefined =>
+  parseCookie(cookieHeader).calendarHourHeight;

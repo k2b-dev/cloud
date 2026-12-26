@@ -5,19 +5,18 @@ import { dates } from "@k2b/stdlib";
 import { ssr } from "../../config";
 import { loadCalendarEvents, loadCalendarSources } from "../../service/calendar-view";
 import { loadSpacesSidebar } from "../../service/overview";
+import { parseCalendarHourHeight } from "../[id]/_components/settings/SpaceSettingsStore";
 import { spaceMessages } from "../[id]/messages";
 import CloudCalendar from "./CloudCalendar.island";
 import {
   type CalendarSourceRead,
   type CalendarSourceView,
   defaultSelection,
-  drawnCloudCalendarRoute,
   drawnSource,
-  itemInView,
+  itemInRange,
   itemKey,
   nextTodayItem,
   parseCloudCalendarRoute,
-  readWindow,
   requestBatches,
   requestRanges,
   SEVERITY,
@@ -40,8 +39,9 @@ export default ssr<AuthContext>(async (c) => {
   const { t } = calendarViewMessages.resolve([locale]);
   const user = expectUserBackedActor(c);
   const dateConfig = getDateConfig(c);
-  const route = drawnCloudCalendarRoute(parseCloudCalendarRoute(new URL(c.req.url), dateConfig));
-  const range = viewWindow(route.view, route.date, dateConfig);
+  const route = parseCloudCalendarRoute(new URL(c.req.url), dateConfig);
+  const today = dates.formatDateKey(dates.today(dateConfig), dateConfig);
+  const range = viewWindow(route, today, dateConfig);
   const sidebarPromise = loadSpacesSidebar({ userId: user.id, cookieHeader: c.req.header("Cookie"), dateConfig });
 
   let sources: CalendarSourceView[] | null = null;
@@ -63,7 +63,7 @@ export default ssr<AuthContext>(async (c) => {
       const current = byApp.get(read.appId);
       if (!current || SEVERITY[read.state] > SEVERITY[current.state]) byApp.set(read.appId, read);
     };
-    for (const part of requestRanges(readWindow(range, route.view, dateConfig), dateConfig))
+    for (const part of requestRanges(range, dateConfig))
       for (const batch of requestBatches(calendars.map((entry) => `${entry.appId}:${entry.calendarId}`))) {
         const chosen = batch.flatMap((key) => splitCalendarKey(key) ?? []);
         try {
@@ -80,18 +80,17 @@ export default ssr<AuthContext>(async (c) => {
           for (const entry of chosen) worse({ appId: entry.appId, state: "pending", error: null });
         }
       }
-    items = [...byKey.values()].filter((item) => itemInView(item, range, route.view, dateConfig));
+    items = [...byKey.values()].filter((item) => itemInRange(item, range, dateConfig));
     reads = [...byApp.values()];
   }
   const sidebar = await sidebarPromise;
-  const today = dates.formatDateKey(dates.today(dateConfig), dateConfig);
   const now = new Date(started).toISOString();
   // A crowded month day carries what its cell draws and counts the rest for "+N"; the browser reads those days again
   // (#6092). The entry the status row names stays, so the row says the same before and after, and so do the entries of
   // an app the server did not read in full.
   const next = nextTodayItem(items, now, today, dateConfig);
   const keep = [...unplannedItems(items, reads), ...(next ? [next.item] : [])];
-  const picture = planCloudFirstPicture(items, route.view, route.date, range, dateConfig, keep);
+  const picture = planCloudFirstPicture(items, route, range, dateConfig, keep);
 
   return () => (
     <Layout
@@ -107,6 +106,7 @@ export default ssr<AuthContext>(async (c) => {
       <CloudCalendar
         sidebar={sidebar}
         route={route}
+        hourHeight={parseCalendarHourHeight(c.req.header("Cookie"))}
         // The first picture carries what it draws; an opened entry reads its detail (#4637).
         sources={sources?.map(drawnSource) ?? null}
         range={range}

@@ -940,7 +940,7 @@ const app = new Hono<AuthContext>()
       tags: ["Spaces"],
       summary: "Refresh the active workspace view",
       description:
-        "Load only the permission-checked list, table, kanban, or calendar snapshot selected by a Spaces URL. The URL's `cv` names the calendar's view: `day`, `week`, `2weeks`, `3weeks`, `4weeks`, `month`, `year`, or `list`; any other opens the month. A calendar snapshot names the `range` of days it loaded. Every view but the year may pass `from` and `to` to load other days, at most 366 of them, such as the next block while the reader scrolls. A day view snapshot also carries its tray: the first overdue tasks of the Space and the first undated tasks assigned to the reader, with their totals. Pass `includeTray=false` to load only the items of a range.",
+        "Load only the permission-checked list, table, kanban, or calendar snapshot selected by a Spaces URL. The URL's `cv` names the calendar's view: `day`, `week`, `2weeks`, `3weeks`, `4weeks`, `month`, `year`, or `list`; any other opens the month. A calendar snapshot names the `range` of days it loaded. Every view but the year may pass `from` and `to` to load other days, at most 366 of them, such as the next days while the reader scrolls. Completed tasks are listed on their day too. `overdue` counts the open tasks past their day. A day view snapshot also carries its tray: the first overdue tasks of the Space and the first undated tasks assigned to the reader, with their totals. Pass `includeTray=false` to load only the items of a range.",
       ...requiresAuth,
       responses: {
         200: jsonResponse(SpacesViewSnapshotSchema, "Active workspace view snapshot"),

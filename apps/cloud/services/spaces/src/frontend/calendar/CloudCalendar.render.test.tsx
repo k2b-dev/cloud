@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
-import { defaultSelection, drawnCloudCalendarRoute, parseCloudCalendarRoute, viewWindow } from "./calendar-model";
+import { defaultSelection, parseCloudCalendarRoute, viewWindow } from "./calendar-model";
 import { snapshotItem } from "./calendar-snapshot";
 import { answerFor, NOW, SOURCES, TIME_ZONE, TODAY } from "./cloud-calendar.browser-data";
 
@@ -27,8 +27,8 @@ const render = (href: string, options: { locale?: "en" | "de"; catalog?: boolean
   try {
     const locale = options.locale ?? "de";
     const dateConfig = { locale, timeZone: TIME_ZONE, weekStartsOn: 1 as const };
-    const route = drawnCloudCalendarRoute(parseCloudCalendarRoute(new URL(href, "http://spaces.local"), dateConfig));
-    const range = viewWindow(route.view, route.date, dateConfig);
+    const route = parseCloudCalendarRoute(new URL(href, "http://spaces.local"), dateConfig);
+    const range = viewWindow(route, TODAY, dateConfig);
     const sources = options.catalog === false ? null : SOURCES;
     const answer = answerFor(range, route.selection ?? defaultSelection(SOURCES));
     const pending = new Set(options.pending ?? []);
@@ -57,7 +57,7 @@ describe("calendar of all Spaces on the server", () => {
     const html = render("/app/spaces/calendar?view=week&date=2026-10-27");
     expect(html).toContain("Kalender 9");
     expect(html).toContain("Forklift inspection");
-    expect(html).toContain("data-calendar-body");
+    expect(html).toMatch(/<h2[^>]*>[\s\S]*?26\. Oktober/);
     expect(html).toMatch(/aria-current="page"[^>]*>[\s\S]*?Kalender/);
     expect(html).not.toContain("Early shift");
   });
@@ -90,7 +90,7 @@ describe("calendar of all Spaces on the server", () => {
     // Nothing could stand in the days: the picture of a choice not made and one sentence take their place.
     expect(html).toMatch(/data-name="preview"[\s\S]*class="k2-state-text"[^>]*>[\s\S]*Kein Kalender gewählt\./);
     expect(html).toMatch(/<button [^>]*class="k2-state-inline[^>]*>Standard-Kalender laden<\/button>/);
-    expect(html).not.toContain("data-calendar-body");
+    expect(html).not.toContain("k2-tcal");
   });
 });
 

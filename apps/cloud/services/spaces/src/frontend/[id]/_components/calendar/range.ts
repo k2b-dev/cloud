@@ -50,6 +50,16 @@ export const calendarWindow = (view: BlockLoadingCalendarView, date: Date, dateC
   return { from: midnight(start, -7, dateConfig), to: midnight(start, 14, dateConfig) };
 };
 
+/** Local midnight of a day, `YYYY-MM-DD`, as an instant. */
+export const instantOfDay = (key: string, dateConfig?: DateContext): string => dates.parseCalendarDate(key, dateConfig).toISOString();
+
+/**
+ * The days the calendar opens with when its picture begins on another day than the one its date belongs to, such as a
+ * month someone rolled on by three weeks.
+ */
+export const calendarWindowFrom = (view: BlockLoadingCalendarView, first: string, dateConfig?: DateContext): CalendarRange =>
+  calendarWindow(view === "month" ? "4weeks" : view, dates.parseCalendarDate(first, dateConfig), dateConfig);
+
 /** The block before or after the loaded days; {@link holdCalendarDays} keeps the range within its widest once it joins. */
 export const calendarBlock = (range: CalendarRange, edge: "earlier" | "later", days: number, dateConfig?: DateContext): CalendarRange =>
   edge === "earlier"
@@ -80,14 +90,19 @@ export const calendarItemsEnd = (to: string, dateConfig?: DateContext): string =
  * Whether the calendar query placed an item in the range of a day or week view: events overlap it, tasks are due
  * inside it, and the night after its last day counts, as the server loads it.
  */
-export const touchesCalendarRange = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean => {
+export const touchesCalendarRange = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): boolean =>
+  itemsTouching(range, dateConfig)(item);
+
+/** {@link touchesCalendarRange} for many items: the range is read once. */
+export const itemsTouching = (range: CalendarRange, dateConfig?: DateContext): ((item: CalendarItem) => boolean) => {
   const from = Date.parse(range.from);
   const to = Date.parse(calendarItemsEnd(range.to, dateConfig));
-  const due = item.deadline
-    ? Date.parse(isDateOnlyDeadline(item.deadline) ? allDayStart(item.deadline, dateConfig) : item.deadline)
-    : Number.NaN;
-  const overlaps = Boolean(item.startsAt && item.endsAt) && Date.parse(item.startsAt!) < to && Date.parse(item.endsAt!) > from;
-  return overlaps || (due >= from && due < to);
+  return (item) => {
+    if (item.startsAt && item.endsAt && Date.parse(item.startsAt) < to && Date.parse(item.endsAt) > from) return true;
+    if (!item.deadline) return false;
+    const due = Date.parse(isDateOnlyDeadline(item.deadline) ? allDayStart(item.deadline, dateConfig) : item.deadline);
+    return due >= from && due < to;
+  };
 };
 
 /**
@@ -100,7 +115,8 @@ export const mergeCalendarItems = (
   dateConfig?: DateContext,
 ): CalendarRange & { items: CalendarItem[] } => {
   const fresh = new Set(incoming.items.map((item) => item.id));
-  const kept = current.items.filter((item) => !fresh.has(item.id) && !touchesCalendarRange(item, incoming, dateConfig));
+  const covered = itemsTouching(incoming, dateConfig);
+  const kept = current.items.filter((item) => !fresh.has(item.id) && !covered(item));
   return {
     from: Date.parse(incoming.from) < Date.parse(current.from) ? incoming.from : current.from,
     to: Date.parse(incoming.to) > Date.parse(current.to) ? incoming.to : current.to,

@@ -9,19 +9,18 @@ import {
   calendarStatus,
   cloudCalendarHref,
   defaultSelection,
-  drawnCloudCalendarRoute,
   drawnItem,
   drawnSource,
   hasDetail,
-  itemInView,
   itemRange,
   mergeItems,
-  nextBlock,
   normalizeSelection,
   parseCloudCalendarRoute,
-  readWindow,
+  placeOf,
+  readsFor,
   requestBatches,
   requestRanges,
+  routeAt,
   type SourcedCalendarItem,
   splitCalendarKey,
   toCalendarEvent,
@@ -81,20 +80,27 @@ describe("calendar route", () => {
     expect(parseCloudCalendarRoute(new URL("http://x/app/spaces/calendar?cal="), dateConfig).selection).toEqual([]);
   });
 
-  test.each([
-    ["day", "day"],
-    ["week", "week"],
-    ["2weeks", "month"],
-    ["3weeks", "month"],
-    ["4weeks", "month"],
-    ["month", "month"],
-    ["list", "list"],
-  ] as const)("the address keeps %s; the page opens it as %s until it draws every step", (view, drawn) => {
+  test.each([...CLOUD_CALENDAR_VIEWS])("an address with %s opens that step, and stays the same", (view) => {
     const href = `/app/spaces/calendar?view=${view}&date=2026-10-27&cal=spaces%3ASpace1`;
     const route = parseCloudCalendarRoute(new URL(href, "http://x"), dateConfig);
     expect(route.view).toBe(view);
     expect(cloudCalendarHref(route)).toBe(href);
-    expect(drawnCloudCalendarRoute(route)).toEqual({ ...route, view: drawn });
+    expect(placeOf(route)).toEqual({ step: view, date: "2026-10-27" });
+  });
+
+  test("a picture that begins on another day, or at another time, comes back from its address", () => {
+    const place = { step: "week" as const, date: "2026-10-27", from: "2026-10-24", minute: 435, hourHeight: 60 };
+    const href = cloudCalendarHref(routeAt(place, null));
+    expect(href).toBe("/app/spaces/calendar?view=week&date=2026-10-27&first=2026-10-24&minute=435");
+    // The height of an hour belongs to the device, not to the address.
+    expect(placeOf(parseCloudCalendarRoute(new URL(href, "http://x"), dateConfig), 60)).toEqual(place);
+    for (const wrong of ["first=24.10.", "minute=1440", "minute=-5", "minute=x"])
+      expect(
+        placeOf(parseCloudCalendarRoute(new URL(`/app/spaces/calendar?view=week&date=2026-10-27&${wrong}`, "http://x"), dateConfig)),
+      ).toEqual({
+        step: "week",
+        date: "2026-10-27",
+      });
   });
 
   test("a calendar ID keeps its colons; the app ID ends at the first", () => {
@@ -117,25 +123,23 @@ describe("calendar route", () => {
 });
 
 describe("ranges", () => {
-  test("the last day's night is in the first read, while the next day's all-day entries stay out", () => {
-    const range = viewWindow("week", "2026-10-27", dateConfig);
-    expect(readWindow(range, "week", dateConfig).to).toBe("2026-11-02T05:00:00.000Z");
-    const night = event("night", "2026-11-02T01:00:00Z", "2026-11-02T02:00:00Z");
-    expect(itemInView(night, range, "week", dateConfig)).toBe(true);
-    expect(itemInView({ ...night, time: { kind: "date", start: "2026-11-02", end: "2026-11-03" } }, range, "week", dateConfig)).toBe(false);
-    expect(readWindow(range, "month", dateConfig)).toEqual(range);
-  });
   test("every first load fits one request of six weeks, also across the clock change", () => {
     for (const view of CLOUD_CALENDAR_VIEWS) {
-      const range = viewWindow(view, "2026-10-27", dateConfig);
+      const range = viewWindow({ view, date: "2026-10-27" }, "2026-10-27", dateConfig);
       const days = (Date.parse(range.to) - Date.parse(range.from)) / DAY;
       expect(days).toBeLessThanOrEqual(CALENDAR_REQUEST_DAYS + 1 / 24);
       expect(days).toBeGreaterThan(0);
     }
     // The week of October 27 starts Monday the 26th; it loads that week, which the first picture draws.
-    expect(viewWindow("week", "2026-10-27", dateConfig)).toEqual({ from: "2026-10-25T23:00:00.000Z", to: "2026-11-01T23:00:00.000Z" });
-    expect(viewWindow("day", "2026-10-27", dateConfig)).toEqual({ from: "2026-10-26T23:00:00.000Z", to: "2026-10-27T23:00:00.000Z" });
-    expect(viewWindow("month", "2026-10-27", dateConfig).from).toBe("2026-09-27T22:00:00.000Z");
+    expect(viewWindow({ view: "week", date: "2026-10-27" }, "2026-10-27", dateConfig)).toEqual({
+      from: "2026-10-25T23:00:00.000Z",
+      to: "2026-11-01T23:00:00.000Z",
+    });
+    expect(viewWindow({ view: "day", date: "2026-10-27" }, "2026-10-27", dateConfig)).toEqual({
+      from: "2026-10-26T23:00:00.000Z",
+      to: "2026-10-27T23:00:00.000Z",
+    });
+    expect(viewWindow({ view: "month", date: "2026-10-27" }, "2026-10-27", dateConfig).from).toBe("2026-09-27T22:00:00.000Z");
   });
 
   // The week of October 19, 2026, holds the day the clocks go back; the week of December 28 crosses New Year.
@@ -147,25 +151,34 @@ describe("ranges", () => {
     ["3weeks", "2026-12-31", "2026-12-27T23:00:00.000Z", "2027-01-17T23:00:00.000Z"],
     ["4weeks", "2027-01-03", "2026-12-27T23:00:00.000Z", "2027-01-24T23:00:00.000Z"],
   ] as const)("%s of %s loads whole weeks from the one of its date, in one request", (view, date, from, to) => {
-    const range = viewWindow(view, date, dateConfig);
+    const range = viewWindow({ view, date }, date, dateConfig);
     expect(range).toEqual({ from, to });
-    expect(requestRanges(readWindow(range, view, dateConfig), dateConfig)).toEqual([range]);
-    // the days the reader scrolls to come six weeks at a time, as in the month
-    const block = nextBlock(range, "later", view, dateConfig)!;
-    expect(block.from).toBe(range.to);
-    expect(Math.round((Date.parse(block.to) - Date.parse(block.from)) / DAY)).toBe(CALENDAR_REQUEST_DAYS);
+    expect(requestRanges(range, dateConfig)).toEqual([range]);
   });
 
-  test("blocks grow the loaded days and stop after a year", () => {
-    const range = viewWindow("week", "2026-10-27", dateConfig);
-    expect(nextBlock(range, "later", "week", dateConfig)).toEqual({ from: range.to, to: "2026-11-08T23:00:00.000Z" });
-    expect(nextBlock(range, "earlier", "month", dateConfig)?.to).toBe(range.from);
-    expect(nextBlock(range, "later", "list", dateConfig)).toBeNull();
-    expect(nextBlock({ from: "2026-01-01T00:00:00.000Z", to: "2026-12-30T00:00:00.000Z" }, "later", "week", dateConfig)).toBeNull();
+  test("a picture that begins elsewhere reads the days it shows, and the list the days from today on", () => {
+    expect(viewWindow({ view: "month", date: "2026-10-27", first: "2026-10-12" }, "2026-10-27", dateConfig)).toEqual({
+      from: "2026-10-11T22:00:00.000Z",
+      to: "2026-11-22T23:00:00.000Z",
+    });
+    expect(viewWindow({ view: "list", date: "2026-01-01" }, "2026-10-27", dateConfig).from).toBe("2026-10-26T23:00:00.000Z");
+  });
+
+  test("the days in view are read before the ones around them, and none of them twice", () => {
+    const wanted = { from: "2026-08-24", to: "2026-12-14" };
+    const visible = { from: "2026-09-28", to: "2026-11-09" };
+    const parts = readsFor(wanted, visible);
+    expect(parts).toEqual([
+      { from: "2026-09-28", to: "2026-11-02" },
+      { from: "2026-11-02", to: "2026-12-07" },
+      { from: "2026-08-24", to: "2026-09-28" },
+      { from: "2026-12-07", to: "2026-12-14" },
+    ]);
+    expect(readsFor({ from: "2027-01-01", to: "2027-01-04" }, visible)).toEqual([{ from: "2027-01-01", to: "2027-01-04" }]);
   });
 
   test("the month across the clock change becomes two requests the route accepts", () => {
-    const month = viewWindow("month", "2026-10-27", dateConfig);
+    const month = viewWindow({ view: "month", date: "2026-10-27" }, "2026-10-27", dateConfig);
     expect(Date.parse(month.to) - Date.parse(month.from)).toBe(CALENDAR_REQUEST_DAYS * DAY + 3_600_000);
     const parts = requestRanges(month, dateConfig);
     expect(parts.length).toBe(2);
@@ -214,7 +227,7 @@ describe("items", () => {
     expect(merged.length).toBe(2);
   });
 
-  test("busy time carries no detail, deadlines are markers, dates stay dates", () => {
+  test("busy time carries no detail, deadlines are tasks, dates stay dates", () => {
     const lookup = calendarLookup(sources);
     const busy = toCalendarEvent(
       {
@@ -229,7 +242,8 @@ describe("items", () => {
       lookup,
       t,
     );
-    expect(busy).toMatchObject({ title: "Belegt", colorHex: "#71717a", calendarName: "Meetings · Board" });
+    expect(busy).toMatchObject({ title: "Belegt", busy: true, lines: ["Meetings · Board"] });
+    expect(busy.color).toBeUndefined();
     const deadline = toCalendarEvent(
       {
         type: "deadline",
@@ -247,8 +261,16 @@ describe("items", () => {
       lookup,
       t,
     );
-    expect(deadline).toMatchObject({ display: "marker", allDay: true, start: "2026-10-31", end: "2026-11-01", checked: true });
-    expect(deadline.accessibleDetail).toContain("Erledigt");
+    expect(deadline).toMatchObject({ kind: "task", done: true, allDay: true, start: "2026-10-31", end: "2026-11-01" });
+    expect(deadline.can).toEqual({ move: false, resize: false, check: false });
+  });
+
+  test("a cancelled event says so before its place, also in words", () => {
+    const cancelled = { ...event("e", "2026-10-27T08:00:00Z", "2026-10-27T09:00:00Z"), status: "cancelled" as const, location: "Hall 2" };
+    expect(toCalendarEvent(cancelled, calendarLookup(sources), t)).toMatchObject({
+      icon: "calendar-cancel",
+      lines: ["Abgesagt · Hall 2", "Team"],
+    });
   });
 
   test("the first picture carries what the calendar draws, and an opened entry reads its own time again", () => {
