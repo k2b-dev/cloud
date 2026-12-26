@@ -5,6 +5,8 @@ import type { CalendarItem } from "@/contracts";
 import { launchHookMs, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { createScreenBrowser, phone, wide } from "../../../../../test/v2-screen-browser";
 import { calendarOpener, calendarServer, changedElsewhere } from "./space-calendar.browser-server";
+import { hugeItems } from "./space-screen.fixture";
+import type { CalendarTray } from "./workspace-types";
 
 // The calendar of a Space in a real browser: what a hand does in it reaches the server once and right, and what the
 // server answers never takes the picture or the typed text away. How the calendar itself moves is tested in @k2b/ui.
@@ -261,6 +263,70 @@ describe("changing entries", () => {
   }, 60_000);
 });
 
+describe("the tasks below the day", () => {
+  const waiting = (): CalendarTray => ({
+    overdue: { items: [], total: 0 },
+    undated: { items: [{ ...hugeItems[0]!, id: "Loose1", title: "Call the caterer", completedAt: null, deadline: null }], total: 1 },
+  });
+  const dropOnDay = async (tab: Page) => {
+    const { x, day, top, hour } = await grid(tab);
+    const task = (await tab
+      .locator(".sp-tray")
+      .getByRole("link", { name: /Call the caterer/ })
+      .boundingBox())!;
+    await tab.mouse.move(task.x + 20, task.y + task.height / 2);
+    await tab.mouse.down();
+    await tab.mouse.move(x + day / 2, top + 15 * hour, { steps: 8 });
+    await tab.mouse.up();
+  };
+
+  test("one dragged into free time is planned there", async () => {
+    const server = calendarServer();
+    server.control.tray = waiting();
+    const { tab, context, errors } = await open(wide, "cv=day&cd=2026-10-15", server);
+    try {
+      await dropOnDay(tab);
+      await until(() => server.writes.length === 1);
+      const { path, body } = server.writes[0] as { path: string; body: { startsAt: string; endsAt: string; allDay: boolean } };
+      expect(path).toBe("/api/spaces/Space1/items/Loose1");
+      expect(body.allDay).toBe(false);
+      expect(body.startsAt.slice(0, 10)).toBe("2026-10-15");
+      expect(Date.parse(body.endsAt) - Date.parse(body.startsAt)).toBe(3_600_000);
+      await tab
+        .locator(TOAST)
+        .getByText(/“Call the caterer” planned/)
+        .first()
+        .waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("one that someone claimed in the meantime says so, and what to do first (#1701)", async () => {
+    const server = calendarServer();
+    server.control.tray = waiting();
+    const { tab, context } = await open(wide, "cv=day&cd=2026-10-15", server);
+    try {
+      await tab.locator(".sp-tray").getByText("Call the caterer").first().waitFor();
+      server.control.refuse = "Conflict";
+      const task = server.control.tray.undated.items[0]!;
+      task.claim = {
+        id: "44444444-4444-4444-8444-444444444444",
+        actor: { kind: "user", id: "22222222-2222-4222-8222-222222222222" },
+        displayName: "Kim Example",
+        avatarHash: null,
+        claimedAt: "2026-10-15T06:48:00.000Z",
+      };
+      await dropOnDay(tab);
+      await tab.locator(TOAST).getByText("“Call the caterer” is claimed. To plan it, release the claim first.").first().waitFor();
+      expect(server.writes.length).toBe(1);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+});
+
 describe("creating", () => {
   test("a double click creates at that hour, and a refused one keeps the typed title and says why", async () => {
     const server = calendarServer();
@@ -431,7 +497,7 @@ describe("where it stands", () => {
     }
   }, 60_000);
 
-  test("thirty quick steps ask the server for the last picture, not for thirty (#1085)", async () => {
+  test("sixty quick steps ask the server for the last picture, not for sixty (#1085)", async () => {
     const server = calendarServer();
     const { tab, context } = await open(wide, WEEK, server);
     try {

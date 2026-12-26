@@ -4,6 +4,7 @@ import type { Api, createScreenBrowser, View } from "../../../../../test/v2-scre
 import { spaceOpener } from "./space-screen.browser-open";
 import { type SpaceFixtureState, spaceScreenProps } from "./space-screen.fixture";
 import { SPACES_DATA_INVALIDATED_EVENT } from "./workspace-events";
+import type { CalendarTray } from "./workspace-types";
 
 export type CalendarWrite = { method: string; path: string; body: unknown };
 
@@ -24,6 +25,8 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
     /** Holds the answers to writes, or to reads, until it resolves. */
     holdWrites: undefined as Promise<void> | undefined,
     holdReads: undefined as Promise<void> | undefined,
+    /** The tasks below the day. */
+    tray: null as CalendarTray | null,
     /** What a filter leaves. */
     keeps: (_item: CalendarItem, _href: URL) => true as boolean,
   };
@@ -52,13 +55,14 @@ export const calendarServer = (state: SpaceFixtureState = "usual", more: Calenda
         filter: props.calendarFilter,
         range: { from, to },
         items: items.filter((item) => touches(item, from, to) && control.keeps(item, address)),
-        tray: props.calendarTray,
+        tray: control.tray,
       };
     }
     const method = route.request().method();
     const [, id, completed] = itemPath.exec(url.pathname) ?? [];
-    const known = items.find((item) => item.id === id);
-    if (method === "GET") return known ? { ...known, claim: null } : undefined;
+    const waiting = [...(control.tray?.overdue.items ?? []), ...(control.tray?.undated.items ?? [])];
+    const known = [...items, ...waiting].find((item) => item.id === id);
+    if (method === "GET") return known ? { claim: null, ...known } : undefined;
     if (!url.pathname.startsWith("/api/spaces/Space1/items")) return undefined;
     const body: unknown = route.request().postDataJSON();
     writes.push({ method, path: url.pathname, body });
