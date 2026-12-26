@@ -1,46 +1,33 @@
 import { afterAll, afterEach, describe, expect, test } from "bun:test";
 import { lstat, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
-import { createServer, type RequestListener, type Server } from "node:http";
+import { createServer, type RequestListener } from "node:http";
 import { createServer as createTcpServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { createCleanups } from "../test/fixtures/cleanups";
 import { installFirstPartyModules } from "../test/fixtures/first-party";
 
 const repoRoot = resolve(import.meta.dir, "../../../..");
-const directories: string[] = [];
-const servers: ReturnType<typeof Bun.serve>[] = [];
-const transferServers: Server[] = [];
 const identityId = "11111111-1111-4111-8111-111111111111";
 const cloudToken = "cld_filesv2_test";
 const leaseSecret = "filegate-lease-secret";
+const cleanups = createCleanups();
 /** The Files module, installed once as a package plugin for every `cld` run of this file. */
 const pluginsHome = await mkdtemp(join(tmpdir(), "cld-filesv2-plugins-"));
 await installFirstPartyModules(pluginsHome, ["filesv2"]);
 afterAll(() => rm(pluginsHome, { recursive: true, force: true }));
 
-afterEach(async () => {
-  for (const server of servers.splice(0)) server.stop(true);
-  await Promise.all(
-    transferServers.splice(0).map(
-      (server) =>
-        new Promise<void>((done) => {
-          server.closeAllConnections();
-          server.close(() => done());
-        }),
-    ),
-  );
-  await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })));
-});
+afterEach(cleanups.run);
 
 async function directory() {
   const path = await mkdtemp(join(tmpdir(), "cld-filesv2-test-"));
-  directories.push(path);
+  cleanups.defer(() => rm(path, { recursive: true, force: true }));
   return path;
 }
 
 function serve(fetch: (request: Request) => Response | Promise<Response>) {
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch });
-  servers.push(server);
+  cleanups.defer(() => server.stop(true));
   return server;
 }
 
@@ -77,7 +64,13 @@ async function run(args: string[], options: { server?: string; stdin?: string; l
 
 async function serveTransfer(listener: RequestListener) {
   const server = createServer(listener);
-  transferServers.push(server);
+  cleanups.defer(
+    () =>
+      new Promise<void>((done) => {
+        server.closeAllConnections();
+        server.close(() => done());
+      }),
+  );
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("Expected a TCP listener");

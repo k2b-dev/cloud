@@ -515,6 +515,7 @@ const frameHelpers = [
   "internal/menu-groups.ts", // the scale menu
   "internal/motif-frame.tsx", // Failed draws its motif
   "internal/open-layers.ts", // the viewer above a dialog
+  "internal/resume-video.ts", // a video whose address was renewed
   "internal/state-drawings.ts",
   "internal/state-sentence.tsx",
   "internal/truncated-title.ts",
