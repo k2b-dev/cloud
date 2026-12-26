@@ -64,7 +64,7 @@ beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", cloud))).default;
   const [harness, styles] = await Promise.all([
     buildHarness(),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   // Icons and the typeface load from @k2b/ui's build, so rows look and measure as they do in Cloud.

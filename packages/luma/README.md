@@ -9,7 +9,7 @@ A photo editor for the browser. The package has two parts:
   holds a state, shows it, and calls the calculation.
 
 Neither part knows accounts, addresses, or file paths. They send nothing and
-store nothing. The caller passes a `File` or `Blob` and gets a `Blob` back.
+store nothing. The caller passes files as `File` or `Blob` and gets a `Blob` back.
 
 This package is private and is not published on npm.
 
@@ -24,13 +24,12 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
 
 <Canvas label="Photo editor" height="fill">
   <PhotoEditor
-    source={file}
-    name={file.name}
-    onSave={async ({ blob }, { signal }) => {
-      const response = await fetch("/api/photos", { method: "POST", body: blob, signal });
+    photos={files().map((file) => ({ source: file, name: file.name }))}
+    onSave={async ({ blob }, { photo, signal }) => {
+      const response = await fetch(addressOf(photo.source), { method: "PUT", body: blob, signal });
       if (!response.ok) throw new Error("The photo could not be uploaded.");
     }}
-    onClose={() => setFile(undefined)}
+    onClose={() => setFiles([])}
   />
 </Canvas>;
 ```
@@ -43,28 +42,101 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   as a phone held sideways, they stand beside it from 560 pixels on. The place
   needs the styles of `@k2b/ui/v2.css` and its class `k2-ui`. A Cloud application
   has both.
-- **`onSave` stores the file.** The editor waits for the promise and says so. If
-  the promise rejects, the person reads the message of the error, keeps the edits,
-  and can try again. Write that message for people and in their language.
-  The `signal` ends when the editor goes away. Edits that a person makes in the
-  meantime are not marked as saved.
+- **Allow its worker.** A page with a Content Security Policy of its own has to allow
+  `worker-src blob:`. A worker reads the photo again for a sharp crop or zoom. Where the
+  policy forbids it, the browser reports a violation and the page reads the photo itself,
+  so it stands still for a moment, noticeably in Safari.
+- **`photos` are the pictures to edit**, at least one. The editor opens the
+  first one. It tells photos apart by their `source`, so keep the same `File` or
+  `Blob` for the same photo.
+- **`onSave` stores the file.** `photo` says which photo it belongs to. Use it,
+  and not the photo that was open last: a person may have gone on to another one
+  by then. The editor waits for the promise and says so. If the promise rejects,
+  the person reads the message of the error, keeps the edits, and can try again.
+  Write that message for people and in their language. The `signal` ends when
+  the editor or this photo goes away. Edits that a person makes in the meantime
+  are not marked as saved. Where nothing says whether the file arrived, as after
+  a download, resolve to `"started"`: the button then says that the download was
+  started, not that the file is saved, and another press hands it over again.
 - **`onClose` is called after the question.** The editor asks before a person
-  loses something: unsaved edits, or a file that is still being made or that your
-  `onSave` still stores. Without `onClose`, it shows no way to close.
+  loses something: unsaved edits, or a file that is still being made or that
+  your `onSave` still stores. All photos count, not only the open one. Without
+  `onClose`, it shows no way to close.
 - **Ask before you close the place yourself.** `ref` gives you a handle with
   `mayLeave()`. It asks the same question, and resolves to `false` if the person
-  stays. A page change inside the application and the browser's own
-  way out are covered without it.
-- **Another `source` replaces the photo.** Here too, the editor asks first if
-  something would be lost. If the person stays, it calls `onSourceKept` with the photo that
-  is still open. Set `source` back to that photo.
+  stays. A page change inside the application and the browser's own way out are
+  covered without it.
+- **A converted photo keeps its type.** If `source` is a picture that you made
+  from the chosen file, pass the media type of that file as `originalType` of the
+  photo. Without it, a decoded HEIC photo would count as a PNG.
+- **You can change `photos` at any time.** New ones appear in the strip. Before
+  a photo goes away, the editor asks if something would be lost. If the person
+  stays, it calls `onPhotosKept` with the photos that it still has. Set `photos`
+  back to these.
+- **`onAdd` shows a way to add photos** at the end of the strip. Let the person
+  choose files there, and put them into `photos`. With `onAdd`, the strip is
+  there for a single photo too.
 
-The texts are in English and German, after the `LocaleProvider` of `@k2b/ui` or the
-language of the page.
+The texts are in English and German, after the `LocaleProvider` of `@k2b/ui` or
+the language of the page.
 
-This version edits one picture: crop, rotate, straighten, adjust, compare, and
-save. Marks, redactions, and several pictures are part of the calculation or
-planned, but the editor does not offer them yet.
+This version can crop, rotate, straighten, adjust, mark up, compare, and save.
+Redactions are part of the calculation, but the editor does not offer them yet.
+
+### Several photos
+
+With more than one photo, the editor shows a strip with a small picture of each.
+A ring marks the open photo, and a dot marks unsaved edits. Where the strip has
+no room beside the bar with the zoom, such as on a phone, the name of the photo
+opens a panel with all of them.
+
+- **Every photo keeps its edits** while another one is open, with its marks, all
+  steps to undo, and the settings for its file. So going to another photo asks
+  nothing. The question comes before something is lost.
+- **A save goes on** when the person opens another photo. If it fails there, the
+  editor says so and offers the way back to that photo. The message ends when
+  nothing of that save is left, or when the person puts it away.
+- **Only the open photo has its pixels in the memory.** The others are read
+  again when a person comes back to them. Never more than one full picture is in
+  the memory. So a photo that is opened while another one is being saved waits
+  until that file is made.
+
+In the strip, the left and right arrow keys, Home, and End move the focus, and
+Enter opens the photo. In the panel, up and down go from row to row.
+
+### Mark up
+
+A person draws with a pen, a marker, an arrow, a rectangle, or an ellipse, and
+writes text. One list shows all marks. The top row is drawn on top. The list
+selects, hides, sorts, and deletes marks. A hidden mark is not saved, and the
+editor says so beside "Save".
+
+A drag on the picture draws. A click selects the topmost mark there, and the frame
+around it moves and resizes it. With "Text", every click writes: in the text that is
+there, or in a new one. A text stands exactly where a person sees it while they write.
+At an edge it moves back when it grows, by more words or by a larger size, and when the
+photo is turned or mirrored. So it stays in the picture as long as it is narrower than
+the picture. Only moving the text, or straightening or cutting the photo, brings it over
+the edge. In an enlarged photo, the view follows the words. Beside the picture, a drag
+still moves the photo.
+
+Color and size are those of the next mark and of the selected one. A drag, a text,
+or a series of arrow keys is one step to undo. Selecting is no step.
+
+Everything works with the keyboard alone:
+
+| Key | What it does |
+| --- | --- |
+| `3` | Opens "Mark up" |
+| `P` `M` `A` `R` `E` `T` | Chooses the tool |
+| Enter | Places a mark in the middle of what is seen of the picture and selects it. With "Text", it opens the field there. On selected text, it opens its words |
+| Arrow keys | Move the selected mark. With Shift, they change its size |
+| `[` and `]` | Make the line or the text smaller and larger |
+| Alt with up or down | Moves the mark in the list |
+| Delete | Deletes the mark |
+| Escape | Takes back a drag or the text in the field, then clears the selection, then closes the editor |
+
+In the list, up, down, Home, and End go from row to row.
 
 ## Use the calculation
 
@@ -82,6 +154,10 @@ history = undo(history);
 const { blob } = await savePhoto(photo, currentStep(history).state, { format: "image/jpeg" });
 photo.close();
 ```
+
+`close` gives the memory back. A closed photo can still be saved, and
+`reopenPhoto` reads it again to show it. `drawThumbnail` draws a small square of
+a file without opening it.
 
 ## One calculation
 
@@ -110,7 +186,11 @@ Chromium and in WebKit.
 `readState` reads it back, keeps only known fields, and fails with
 `invalid-state` for anything else. Places of marks and redactions are shares of
 the original photo, so they stay on their subject when the crop or the rotation
-changes.
+changes. The corner of a text stays there too, but its letters are always level and
+readable, however the photo is turned or mirrored.
+
+`layerFrame` gives the box around a mark or a redaction as the person sees it, and
+`resizeLayer` moves one corner of this box.
 
 A redaction is an opaque black area. It is not a mark: it has no color and no
 opacity, it cannot be hidden, and it is always drawn after all marks. It covers
@@ -176,10 +256,11 @@ opening and saving early.
   `previewEdge` says from which size on you need it. The section has the pixels of
   the saved file. Its copy is a third one, with up to three million pixels, or as
   many as the screen shows if that is more.
-- The full photo is in the memory only while it is opened, saved, or read for a
-  sharper preview. After opening, all this work on one photo waits in a line, so
-  the full photo is never there twice, whichever came first. A save that starts
-  during such a reading waits for it.
+- A full photo is in the memory only while it is opened, saved, or read for a
+  sharper preview or a small picture. All this work waits in one line for the whole
+  page, so there is never a second full photo in the memory, whichever came first.
+  A save that starts during such a reading waits for it, and a photo that is opened
+  during a save waits until the file is written.
 - A file that was cut off and then closed with a correct end, or whose image data
   was overwritten in the middle, still looks complete from the outside. A JPEG
   like this opens with visible damage, as it does in any browser.

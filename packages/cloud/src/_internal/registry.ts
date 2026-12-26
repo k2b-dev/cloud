@@ -30,6 +30,7 @@ import {
 } from "./capabilities";
 import { createObservedView, freezeObserved } from "./observed-view";
 import { lazySync, processSyncReaders } from "./process-sync";
+import { RegistrationRefusedError } from "./registry-startup";
 import { parseAppRegistryEntry } from "./registry-validation";
 import { watchRegistryChanges } from "./registry-watch";
 import { WidgetSettingsDeclarationSchema } from "./widget-settings";
@@ -157,7 +158,11 @@ export const capabilityRegistry = lazySync(() => {
       if (input.key !== `capabilities/${input.value.appId}` || input.value.manifest.appId !== input.value.appId)
         throw new Error("Capability registration key must match its app and manifest");
       const incoming = input.value.manifest;
-      validateCodeSdkNames([incoming]);
+      try {
+        validateCodeSdkNames([incoming]);
+      } catch (error) {
+        throw new RegistrationRefusedError(error instanceof Error ? error.message : String(error), { cause: error });
+      }
       const incomingName = incoming.sdkExportName ?? codeSdkExportName(incoming.appId);
       const result = await appMembershipLock().withLock({ resource: `${input.tenantId ?? "default"}:code-sdk-exports` }, async (lock) => {
         const snapshot = await registry.snapshot({ prefix: "capabilities/", tenantId: input.tenantId });
@@ -176,7 +181,7 @@ export const capabilityRegistry = lazySync(() => {
             continue;
           }
           if ((other.sdkExportName ?? codeSdkExportName(other.appId)) === incomingName)
-            throw new Error(`${input.value.appId}: SDK export name collision`);
+            throw new RegistrationRefusedError(`${input.value.appId}: SDK export name collision`);
         }
         if (Date.now() >= lock.expiresAt.getTime()) throw new Error("Capability registration lock expired");
         return registry.upsert(input);

@@ -985,6 +985,52 @@ Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matchin
 
 Cell and `phone` callbacks receive the app's current object, preserving identity for `===`, `Set` and `indexOf`. Only a changed row object rerenders that row's callback contents during a refresh. The row-opening control keeps focus, but a rebuilt app-owned cell control can lose focus, and a menu created in the callback can close. Keep a context menu outside the callbacks when it must survive refreshes.
 
+An input of your own inside a cell is removed, with its focus, whenever the table renders that cell again. What the person typed is lost, and an input that saves on blur can store a half-typed value: Chrome sends the blur as the input leaves the page. Three things render a cell again:
+
+1. The cell callback reads a signal that changes, such as the whole list for a lookup by id.
+2. The app passes a `columns` array with new column objects. Every cell renders again.
+3. A row arrives as a new object. The cells of that row render again.
+
+For one value per cell use the column's `editor`, which keeps the draft itself. For an input of your own, pass the ids as rows and build the columns once. The cell callback reads only whether the input is shown. The input reads its value itself, once, and keeps it as a draft:
+
+```tsx typecheck
+import { Button, type Column, Input, Table } from "@k2b/ui/v2";
+import { createMemo, createSelector, createSignal } from "solid-js";
+
+type Article = { id: string; name: string; price: string };
+
+export function Prices(props: { articles: readonly Article[]; save: (id: string, price: string) => void }) {
+  const byId = createMemo(() => new Map(props.articles.map((article) => [article.id, article])));
+  const [editing, setEditing] = createSignal<string>();
+  const isEditing = createSelector(editing);
+
+  const PriceInput = (input: { id: string }) => {
+    // Read once: a refresh does not overwrite what the person types.
+    const [draft, setDraft] = createSignal(byId().get(input.id)?.price ?? "");
+    const save = () => {
+      props.save(input.id, draft());
+      setEditing(undefined);
+    };
+    return (
+      <span onFocusOut={save}>
+        <Input ref={(field) => queueMicrotask(() => field.focus())} label="Price" value={draft()} onInput={setDraft} />
+      </span>
+    );
+  };
+
+  const columns: Column<string>[] = [
+    { title: "Article", cell: (id) => byId().get(id)?.name },
+    {
+      title: "Price",
+      cell: (id) => (isEditing(id) ? <PriceInput id={id} /> : <Button onClick={() => setEditing(id)}>{byId().get(id)?.price}</Button>),
+    },
+  ];
+  return <Table label="Prices" rows={props.articles.map((article) => article.id)} rowKey={(id) => id} columns={columns} />;
+}
+```
+
+Development builds warn once for each table and column when a render replaces the input a person is in.
+
 Row keys must be unique. For a repeated key, the first row wins and development builds warn once per table. Matching group keys keep the mounted group action and its focus while the heading content updates.
 
 ### VirtualList
@@ -1777,7 +1823,9 @@ For mutation outcomes follow [Changes](data.md#changes).
 - `Slider`: a number on a range: `value`, `onChange` (every step),
   `onCommit` (the drag or key press ended: save here), `min`, `max`,
   `step`, `format` (`Intl.NumberFormat` options, such as percent),
-  `disabled`. The number reads at the end. With `resetValue`, a double-click
+  `disabled`. The number reads at the end. The track is filled from its
+  start to the thumb. Where 0 lies between `min` and `max`, it is filled
+  from 0 to the thumb instead, to either side, and 0 shows no fill. With `resetValue`, a double-click
   on the track or thumb restores that value. Pass the current item's
   setting so the reset follows the item as people switch between them.
 - `QrScanner` requests camera access on mount. Mount it after the person
@@ -2281,7 +2329,11 @@ Use `quota={<NavQuota label="Storage" value={38} of={100} text="38 of 100 GB" />
   deeds centre on the first text line, even when the message wraps. A
   phone deed under the text leaves the sign at that first line; a short
   band stays vertically centred. With a title, adjacent deeds align with
-  its first line; phone deeds below the text keep their place.
+  its first line; phone deeds below the text keep their place. On a touch
+  screen its `actions`, `primary` and `deeds`, and a button that is the only
+  element among its words, take taps in an area at least 44 px high around
+  them, without growing. To make room, two lines of `deeds` stand 16 px
+  apart, and a sentence that is a button stands further from what is under it.
 
 ### Digest
 
