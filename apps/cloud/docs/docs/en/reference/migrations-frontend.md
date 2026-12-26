@@ -5,7 +5,7 @@ section: Reference
 order: 1253
 description: Apply the frontend migrations required by the deployed release.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-22
+updated: 2026-12-26
 ---
 
 # Frontend migrations
@@ -235,7 +235,9 @@ keep the paged month, pass `range` only in the day and week views, for example
 The Spaces day and week views load days a week at a time. Month now scrolls
 through continuous week rows and loads eight weeks at a time. The internal
 `GET /api/spaces/workspace/view` endpoint accepts `from`, `to`, and
-`includeTray` for `cv=day`, `cv=week`, and `cv=month`, for at most 366 days.
+`includeTray` for every calendar view but the year, for at most 366 days.
+`cv` names the view: `day`, `week`, `2weeks`, `3weeks`, `4weeks`, `month`,
+`year`, or `list`. The page still opens the month for the weeks and the list.
 Every calendar snapshot carries `range`, the days it loaded from midnight
 to midnight. Queries for these views include entries until 06:00 after the
 last day, so timed views can keep the night with the day before. The year

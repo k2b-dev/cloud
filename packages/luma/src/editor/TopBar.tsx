@@ -2,7 +2,7 @@ import { Button, Popover, tipText, VisuallyHidden } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
-import { SaveButton } from "./SaveButton";
+import { HiddenNote, SaveState } from "./SaveState";
 import { Strip } from "./Strip";
 import { formatName } from "./values";
 
@@ -41,26 +41,31 @@ const PictureName = (props: { onAdd?: () => void }) => {
   );
 };
 
-/** What is open: the way out, the name, the size of the result, and in a narrow place the way to save. */
+/** The way out, what is open, and what the save does. */
 export const TopBar = (props: { name?: string; several: boolean; onAdd?: () => void }) => {
   const t = useMessages();
-  const { close, session, output, view, room } = useModel();
+  const { close, session, output, saving, view, room } = useModel();
   const size = () => `${output.result().width} × ${output.result().height}`;
   return (
     <div class="luma-top">
       <Show when={close}>
         {(close) => (
-          <div class="k2b-overlay-surface luma-round">
+          <div class="k2b-overlay-surface luma-close">
             <Button icon="x" variant="ghost" label={t().close} onClick={() => close()()} />
           </div>
         )}
       </Show>
-      <div class="k2b-overlay-surface luma-facts" data-panel={props.several && !room.beside() ? "" : undefined}>
+      <div
+        class="k2b-overlay-surface luma-facts"
+        data-saving={saving.running() ? "" : undefined}
+        data-panel={props.several && !room.beside() ? "" : undefined}
+      >
         <Show when={session.unsaved()}>
           <span class="luma-dot" data-k2-tip={tipText(t().unsaved)}>
             <VisuallyHidden>{t().unsaved}</VisuallyHidden>
           </span>
         </Show>
+        <SaveState />
         <Show
           when={props.several}
           fallback={
@@ -80,10 +85,8 @@ export const TopBar = (props: { name?: string; several: boolean; onAdd?: () => v
         <Show when={!view.narrow()}>
           <span class="luma-size luma-format">{formatName(output.format())}</span>
         </Show>
+        <HiddenNote />
       </div>
-      <Show when={view.narrow()}>
-        <SaveButton />
-      </Show>
     </div>
   );
 };

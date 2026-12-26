@@ -4,6 +4,7 @@ import { Notice, Prose, useToast } from "@k2b/ui/v2";
 import { batch, createEffect, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { ChangedMeanwhileError, changedMeanwhile } from "../../../lib/response";
 import { useSpaceMessages } from "../../messages";
+import { createTypedChange, type Leaving } from "./typed-change";
 
 type Props = {
   itemId: string;
@@ -77,6 +78,7 @@ function DescriptionField(props: Props) {
     if (!drafts.has(key)) setBase(shown());
     drafts.set(key, text);
     setDraft(text);
+    typed.hold(props.itemTitle);
   };
   const clear = () => {
     drafts.delete(key);
@@ -104,13 +106,16 @@ function DescriptionField(props: Props) {
       else toast(t.textNotSaved({ title: intent?.title ?? "", message: failure.message }), { status: "bad", keep: true });
     },
   });
-  const save = (retry = false) => {
-    if (saving.loading() || draft() === undefined || closed || (error() && !retry)) return;
+  const typed = createTypedChange<string>((itemTitle, leaving) => save(itemTitle, leaving));
+  const save = (title: string, how: Leaving | "retry") => {
+    const retry = how === "retry";
+    // While the notice stands, only its buttons decide.
+    if (saving.loading() || draft() === undefined || (error() && !retry)) return;
     const next = value().trim() ? value() : null;
     if (next === shown() || (!retry && next === base())) return clear();
-    if (!retry && base() !== shown()) return setError(t.descriptionNotSaved);
+    if (how === "on" && base() !== shown()) return setError(t.descriptionNotSaved);
     // The notice names any other text than the one the change started from, so Retry replaces it knowingly.
-    void saving.mutate({ title: props.itemTitle, next, expected: shown() });
+    void saving.mutate({ title, next, expected: retry ? shown() : base() });
   };
 
   return (
@@ -123,7 +128,7 @@ function DescriptionField(props: Props) {
         maxLength={5000}
         disabled={saving.loading()}
         onChange={change}
-        onBlur={() => save()}
+        onBlur={typed.left}
         onSubmit={() => {
           if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         }}
@@ -132,7 +137,7 @@ function DescriptionField(props: Props) {
         <Notice
           tone="bad"
           deeds={[
-            { label: t.retry, icon: "refresh", onClick: () => save(true) },
+            { label: t.retry, icon: "refresh", onClick: () => save(props.itemTitle, "retry") },
             {
               label: t.discard,
               danger: true,

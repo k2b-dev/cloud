@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type FrameCorner,
   layerAt,
+  layerFrame,
   layerNumber,
   layersOf,
   moveLayer,
@@ -9,7 +11,7 @@ import {
   putLayer,
   raiseLayer,
   removeLayer,
-  scaleLayer,
+  resizeLayer,
 } from "./layers";
 import { type DrawnMark, type EditState, initialState, type Redaction } from "./state";
 
@@ -79,14 +81,63 @@ describe("layers", () => {
     expect(at(0.2, 0.5, round)).toBe(1);
     expect(at(0.4, 0.5, round)).toBeUndefined();
     expect(at(0.8, 0.5, round)).toBe(2);
+    // A flat ellipse is hit near its line at every place, and not far beside its ends.
+    const flat = { ...initialState(), marks: [mark(1, "ellipse", [0.1, 0.4], [0.9, 0.6])] };
+    for (const [x, y, id] of [
+      [0.095, 0.5, 1],
+      [0.06, 0.5, undefined],
+      [0.5, 0.39, 1],
+      [0.5, 0.37, undefined],
+      [0.5, 0.5, undefined],
+    ] as const)
+      expect([x, y, at(x, y, flat)]).toEqual([x, y, id]);
   });
 
-  test("scaling keeps the fixed point, and text keeps its proportions", () => {
-    const [from, to] = scaleLayer(redaction(1, [0.2, 0.2], [0.4, 0.4]), { x: 0.2, y: 0.2 }, 2, 3).points;
-    expect(from).toEqual({ x: 0.2, y: 0.2 });
-    expect(to.x).toBeCloseTo(0.6, 9);
-    expect(to.y).toBeCloseTo(0.8, 9);
-    const text = { id: 1, tool: "text" as const, text: "a", color: "red", width: 20, points: [{ x: 0.5, y: 0.5 }] };
-    expect(scaleLayer(text, { x: 0.5, y: 0.5 }, 2, 2).width).toBe(40);
+  test("the frame follows what the person sees after a turn, a mirror and straightening", () => {
+    const wide = mark(1, "rect", [0.1, 0.2], [0.5, 0.4]);
+    // Pixels of the photo: 400 × 100 around the middle at 300, 150, and 4 thousandths of the long edge for the line.
+    expect(layerFrame(state, wide, photo)).toEqual({ middle: { x: 300, y: 150 }, width: 404, height: 104, angle: 0 });
+    const turned = layerFrame({ ...state, rotation: 90 }, wide, photo);
+    expect([turned.width, turned.height].map(Math.round)).toEqual([104, 404]);
+    expect(turned.middle.x).toBeCloseTo(300, 6);
+    expect(layerFrame({ ...state, straighten: 10 }, wide, photo).angle).toBe(10);
+  });
+
+  test("a corner changes the size as the person sees it, and the opposite corner stays", () => {
+    const wide = mark(1, "rect", [0.1, 0.2], [0.5, 0.4]);
+    const at = (from: EditState, corner: FrameCorner, by: { x: number; y: number }, keepShape?: boolean) =>
+      resizeLayer(from, wide, photo, corner, by, keepShape).points.map(({ x, y }) => [Math.round(x * 1000), Math.round(y * 500)]);
+    expect(at(state, { x: 1, y: 1 }, { x: 100, y: 50 })).toEqual([
+      [100, 100],
+      [600, 250],
+    ]);
+    expect(at(state, { x: -1, y: -1 }, { x: 100, y: 50 })).toEqual([
+      [200, 150],
+      [500, 200],
+    ]);
+    expect(at(state, { x: 1, y: 1 }, { x: 400, y: 100 }, true)).toEqual([
+      [100, 100],
+      [900, 300],
+    ]);
+    // In a mirrored photo, the right corner that the person holds is the left one of the photo.
+    expect(at({ ...state, flipX: true }, { x: 1, y: 1 }, { x: 50, y: 0 })).toEqual([
+      [50, 100],
+      [500, 200],
+    ]);
+    // Never past the opposite corner.
+    expect(at(state, { x: 1, y: 1 }, { x: -900, y: -900 })).toEqual([
+      [100, 100],
+      [105, 105],
+    ]);
+    // A straight line has no height that could grow, so its end follows the corner.
+    const line = mark(1, "arrow", [0.1, 0.2], [0.5, 0.2]);
+    const [, end] = resizeLayer(state, line, photo, { x: 1, y: 1 }, { x: 0, y: 50 }).points;
+    expect([end!.x, end!.y]).toEqual([0.5, 0.3]);
+  });
+
+  test("a redaction can be resized as well", () => {
+    const [from, to] = resizeLayer(state, redaction(1, [0.2, 0.2], [0.4, 0.4]), photo, { x: 1, y: 1 }, { x: 200, y: 200 }).points;
+    expect(from.x).toBeCloseTo(0.2, 9);
+    expect([to.x, to.y]).toEqual([expect.closeTo(0.6, 9), expect.closeTo(0.8, 9)]);
   });
 });

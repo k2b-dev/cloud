@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { dates } from "@k2b/stdlib";
 import type { CalendarItem } from "@/contracts";
 import { planFirstPicture } from "./first-picture";
 
@@ -86,5 +87,38 @@ describe("a Spaces calendar's first picture (#4487)", () => {
     const items = [hour("first", "2026-09-28T08:00:00Z"), hour("last", "2026-11-08T08:00:00Z"), hour("after", "2026-11-09T08:00:00Z")];
     expect(planFirstPicture(items, "month", friday, berlin)).toEqual({ items: items.slice(0, 2) });
     expect(planFirstPicture(items, "year", friday, berlin)).toEqual({ items });
+  });
+
+  // The week of October 19, 2026, holds the day the clocks go back; the week of December 28 crosses New Year.
+  test.each([
+    ["2weeks", "2026-10-21", "2026-10-19", "2026-11-01"],
+    ["3weeks", "2026-10-21", "2026-10-19", "2026-11-08"],
+    ["4weeks", "2026-10-25", "2026-10-19", "2026-11-15"],
+    ["2weeks", "2027-01-01", "2026-12-28", "2027-01-10"],
+    ["3weeks", "2026-12-31", "2026-12-28", "2027-01-17"],
+    ["4weeks", "2027-01-03", "2026-12-28", "2027-01-24"],
+  ] as const)("%s of %s carries every entry from %s to %s and none around them", (view, day, first, last) => {
+    const at = (key: string, time: string) => dates.zonedDateTimeToInstant(`${key}T${time}`, berlin.timeZone);
+    const shift = (key: string, days: number) => new Date(Date.parse(`${key}T00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+    const shown = [hour("first", at(first, "00:00")), ...crowd("crowded", at(day, "10:00"), 30), hour("last", at(last, "22:00"))];
+    const around = [hour("before", at(shift(first, -1), "22:00")), hour("after", at(shift(last, 1), "08:00"))];
+    const picture = planFirstPicture([...shown, ...around], view, dates.parseCalendarDate(day, berlin), berlin);
+    // the cells are taller than the month's, so no crowded day is cut
+    expect(picture).toEqual({ items: shown });
+  });
+
+  test("the list carries its first twelve days with entries, however far apart, and nothing before its date", () => {
+    const start = dates.parseCalendarDate("2026-10-24", berlin);
+    const every = (index: number) => dates.addDays(start, index * 3, berlin);
+    // every third day has an entry, across the clock change; the running event stands once, on the list's first day
+    const items = Array.from({ length: 18 }, (_, index) =>
+      hour(`day-${index}`, new Date(every(index).getTime() + 36_000_000).toISOString()),
+    );
+    const running = item("running", { startsAt: "2026-10-20T08:00:00Z", endsAt: "2026-11-20T08:00:00Z" });
+    const past = hour("past", "2026-10-23T08:00:00Z");
+    const picture = planFirstPicture([past, running, ...items], "list", start, berlin);
+    expect(picture).toEqual({ items: [running, ...items.slice(0, 12)] });
+    // with fewer days than that it carries all it has
+    expect(planFirstPicture([past, ...items.slice(0, 3)], "list", start, berlin)).toEqual({ items: items.slice(0, 3) });
   });
 });
