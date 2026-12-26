@@ -175,7 +175,7 @@ describe("GlobalSearchDialog query lifecycle", () => {
       // one loading sign, at the end of the input's line, where it always holds its place
       const spinners = dom.root.querySelectorAll(".gs-spin.is-on");
       expect(spinners).toHaveLength(1);
-      expect(spinners[0]?.parentElement?.classList.contains("gs-q")).toBe(true);
+      expect(spinners[0]?.parentElement?.getAttribute("data-k2-part")).toBe("SearchHead");
       expect(spinners[0]?.getAttribute("role")).toBe("status");
 
       requests[2]!.response.resolve(searchResponse("Beta"));
