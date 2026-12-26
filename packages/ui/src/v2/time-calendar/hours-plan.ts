@@ -87,7 +87,11 @@ const meet = (a: Omit<Part, "entry" | "lane">, b: Omit<Part, "entry" | "lane">):
 /** The line of the hour in which a time lies, which a short entry must not cover. */
 const hourEnd = (minute: number) => Math.max(1, Math.ceil(minute / 60)) * 60;
 
-const contentOf = (entry: Entry, height: number): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
+/** What a block of this height has room for. */
+export const contentOf = (
+  entry: { task: boolean; event: { busy?: boolean; lines?: readonly string[] } },
+  height: number,
+): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
   if (entry.task || height < 36) return { lines: 0, narrowLines: 0, place: false, tiny: !entry.task && height < 18 };
   const lines = Math.floor((height - 6) / 16);
   const place = lines >= 4 && !entry.event.busy && !!entry.event.lines?.[0];
