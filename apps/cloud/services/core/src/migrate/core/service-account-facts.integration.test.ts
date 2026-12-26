@@ -148,7 +148,7 @@ const refusal = (statement: { execute(): Promise<unknown> }) =>
 
 databaseSuite()("the facts about a service account", () => {
   let database: Awaited<ReturnType<typeof useMigratedDatabase>>;
-  useTestAppRegistry(["core", "grids"]);
+  useTestAppRegistry(["core", "grids", "mail", "inventory"]);
   let beforeMigration: Awaited<ReturnType<typeof table>>;
 
   beforeAll(async () => {
@@ -311,15 +311,17 @@ databaseSuite()("the facts about a service account", () => {
         const principal = { sub: accountId, principal_type: "service_account" as const, ...subject };
 
         const code = row.kind === "code";
+        // An account at an object may use only the app of that object.
+        const app = row.binding?.[0] ?? "grids";
         const [mandate] = await sql<{ id: string }[]>`INSERT INTO auth.mandates
           (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)
-          VALUES ('service_account', ${accountId}::uuid, ${code ? "core" : "grids"}, ${code ? "code.version" : "grids.workflow"},
-            ${code ? VERSION : name}, ${JSON.stringify({ version: 1, apps: ["grids"], operations: ["workflow.run"], actions: "deny" })}::text::jsonb) RETURNING id`;
+          VALUES ('service_account', ${accountId}::uuid, ${code ? "core" : app}, ${code ? "code.version" : `${app}.workflow`},
+            ${code ? VERSION : name}, ${JSON.stringify({ version: 1, apps: [app], operations: ["workflow.run"], actions: "deny" })}::text::jsonb) RETURNING id`;
         const background = async () => {
           const issued = await mandates.validateIssueAuthority({
             mandateId: mandate!.id,
-            ownerAppId: code ? "core" : "grids",
-            targetAppId: "grids",
+            ownerAppId: code ? "core" : app,
+            targetAppId: app,
             operation: "workflow.run",
             codeRun: code,
           });
@@ -360,10 +362,9 @@ databaseSuite()("the facts about a service account", () => {
         passedOn: "person [mail:read] write, 2",
         mandate: "refused, 1",
       },
-      // The mandate names Grids, and an account at an object may use only the app of that object.
-      object: { ...own, mandate: "refused, 2" },
-      appFirst: { ...own, mandate: "refused, 2" },
-      appElsewhere: { ...own, mandate: "refused, 2" },
+      object: { ...own, mandate: "itself [] read, 3" },
+      appFirst: { ...own, mandate: "itself [] read, 3" },
+      appElsewhere: { ...own, mandate: "itself [] read, 3" },
       standalone: { ...own, mandate: "itself [] read, 3" },
       agent: { ...own, mandate: "itself [] read, 3" },
       disabled: { key: "refused, 2", oauth: "refused, 1", passedOn: "refused, 1", mandate: "refused, 1" },

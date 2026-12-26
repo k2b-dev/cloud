@@ -192,7 +192,10 @@ describe("models-only credential boundary", () => {
         { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, status: "disabled" as const } },
         { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, access: "own" as const } },
         { ...authenticated, credential: { ...authenticated.credential, scopes: [AI_INFERENCE_SCOPE, "files:read"] } },
-        { ...authenticated, serviceAccount: { ...authenticated.serviceAccount, delegatedUserId: "another-user" } },
+        {
+          ...authenticated,
+          serviceAccount: { ...authenticated.serviceAccount, owner: { kind: "person" as const, userId: "another-user" } },
+        },
         { ...authenticated, delegatedUser: null },
         { ...authenticated, delegatedUser: { ...user, accountExpires: "2000-01-01T00:00:00Z" } },
       ]) {
