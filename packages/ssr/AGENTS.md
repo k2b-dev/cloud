@@ -68,8 +68,9 @@ bun run --cwd packages/ssr typecheck
 - After every `await`, a swap checks that it is still the newest before it
   changes anything. The commit itself has no `await`. Otherwise a newer navigation
   could stop it halfway.
-- A failure ends in one document load with one `SwapFallbackReason`. A new way to
-  fail gets a reason of its own, or hosts count it as something else.
+- A failed swap and a rollback that cannot finish each end in one document load.
+  Call `reportFallback()` right before it, or hosts do not count it. A new way to
+  fail gets a `SwapFallbackReason` of its own.
 - One navigation writes history once. Browsers limit how often a page may write
   and then throw or drop the write.
 - Restore scroll once, right after the synchronous mount. Do not add a retry loop
