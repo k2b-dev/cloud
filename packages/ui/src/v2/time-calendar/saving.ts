@@ -98,6 +98,7 @@ export const createSaving = (calendar: Calendar, save: SaveChange, find: (id: st
       const next = kind === "copy" ? { ...shown, id: calendar.makeId(`${event.id} copy`), href: undefined } : shown;
       const text = said(kind, next);
       dismiss();
+      calendar.setMoved(next.id);
       const sent = send(next, () => ask(event, times));
       // The application asks what to do with a series, and takes a copy back by itself. So nothing is offered there.
       if (event.repeats || kind === "copy") {

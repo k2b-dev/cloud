@@ -114,6 +114,11 @@ export const watchClicks = (
     return day && does(day, () => calendar.choose(dayOfKey(day.dataset.day!)));
   };
 
+  /** Whoever clicks on something else is done with what was moved last, and what they clicked on stays in view instead. */
+  const goOn = ({ dataset }: HTMLElement) => {
+    if (calendar.moved()) calendar.setMoved(dataset.entry);
+  };
+
   const press = watchPress(root, calendar.clock, (event) => {
     const what = meant(event.target);
     const lift = editing.lift(event);
@@ -125,6 +130,7 @@ export const watchClicks = (
       on: {
         element,
         click: () => {
+          goOn(element);
           if (!run(x)) (element.isConnected ? element : find(element.dataset.entry!))?.click();
         },
       },
@@ -138,6 +144,7 @@ export const watchClicks = (
     const aside = event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
     const link = what.element.dataset.entry !== undefined;
     if (link && aside) return;
+    goOn(what.element);
     if (what.run(event.detail ? event.clientX : undefined) && link) event.preventDefault();
   };
   /** The whole title for the pointer where the picture cuts it. */
