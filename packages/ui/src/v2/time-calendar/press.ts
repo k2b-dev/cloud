@@ -1,3 +1,4 @@
+import { coveredForEscape } from "../../internal/open-layers";
 import type { Clock } from "./clock";
 import type { Point } from "./zoom";
 
@@ -164,7 +165,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     event.stopPropagation();
   };
   const escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape" || !state?.carried) return;
+    // Something that opened meanwhile, such as a question of the page, takes the key first.
+    if (event.key !== "Escape" || !state?.carried || coveredForEscape(root)) return;
     event.preventDefault();
     event.stopPropagation();
     cancel();

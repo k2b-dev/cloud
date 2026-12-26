@@ -1,7 +1,8 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbove } from "../../internal/open-layers";
+import { coveredForEscape, standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
-import { useCalendar } from "./calendar";
+import { type Calendar, useCalendar } from "./calendar";
 import { isSameEntry } from "./changes";
 import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
@@ -65,6 +66,13 @@ export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x
   return insidePage({ left, top }, own);
 };
 
+/**
+ * Whether an Escape is for a small window of the calendar. What opened in front of it, such as a question of the page,
+ * takes the key first, an input method needs it for itself, and while the page hides the calendar it means what shows instead.
+ */
+export const isEscapeFor = (event: KeyboardEvent, root: Element, calendar: Calendar): boolean =>
+  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && !calendar.isHidden() && !coveredForEscape(root);
+
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
 const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLElement | undefined; children: JSX.Element }) => {
   const calendar = useCalendar();
@@ -95,7 +103,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     document.addEventListener("pointerdown", outside, { capture: true, signal: stop.signal });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!isEscapeFor(event, root, calendar)) return;
       event.preventDefault();
       calendar.closeWindow(true);
     };
