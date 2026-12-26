@@ -1,4 +1,4 @@
-import { PDFArray, PDFDict, type PDFObject } from "@cantoo/pdf-lib";
+import { PDFArray, PDFDict, type PDFName, type PDFObject } from "@cantoo/pdf-lib";
 import { name, type Pace, type Source } from "./source";
 
 /**
@@ -181,14 +181,16 @@ const WRITTEN = {
   "Names.EmbeddedFiles": "Kids Names Limits",
 };
 const KNOWN = new Map(Object.entries(WRITTEN).map(([part, keys]) => [part, new Set(keys.split(" "))]));
+/** Entries of the page tree that the result writes itself. */
+export const LEVEL_ENTRIES: ReadonlySet<PDFName> = new Set(WRITTEN.Pages.split(" ").map(name));
 
 /**
- * What programs added to such parts. `first`: the file keeps the entries of its list of bookmarks. `layers`: also those of its
- * list of layers. `several`: the start of relative links is gone.
+ * What programs added to such parts. The file keeps what they added to its list of bookmarks, to its list of layers or to the
+ * top of its page tree if `bookmarks`, `layers` or `top` is set. `several`: the start of relative links is gone.
  */
 export const addedEntries = async (
   source: Source,
-  { first, layers, several }: { first: boolean; layers: boolean; several: boolean },
+  { bookmarks, layers, top, several }: { bookmarks: boolean; layers: boolean; top: boolean; several: boolean },
   pace: Pace,
 ): Promise<ReadonlySet<string>> => {
   const found = new Set<string>();
@@ -201,8 +203,9 @@ export const addedEntries = async (
   };
   const { catalog } = source;
   look("Trailer", source.trailer);
-  for (const level of source.levels) look("Pages", level);
-  if (!first) look("Outlines", source.dict(catalog.get(name("Outlines"))));
+  const root = source.dict(catalog.get(name("Pages")));
+  for (const level of source.levels) if (!top || level !== root) look("Pages", level);
+  if (!bookmarks) look("Outlines", source.dict(catalog.get(name("Outlines"))));
   if (!layers) {
     const list = source.dict(catalog.get(name("OCProperties")));
     look("OCProperties", list);
@@ -215,8 +218,8 @@ export const addedEntries = async (
     ["Names.Dests", names?.get(name("Dests"))],
     ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
   ] as const;
-  for (const [part, top] of trees) {
-    const open = [top];
+  for (const [part, tree] of trees) {
+    const open = [tree];
     while (open.length > 0) {
       const node = source.dict(open.pop());
       if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);

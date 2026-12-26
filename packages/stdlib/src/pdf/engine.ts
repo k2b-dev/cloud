@@ -12,7 +12,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { PdfAttachmentInfo, PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
-import { addedEntries, countsForAll, decisionOf, entriesOf, PAGE_ENTRIES, sameValue } from "./entries";
+import { addedEntries, countsForAll, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import {
@@ -327,7 +327,9 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     if (pace.due) await pace.pause();
   }
   // Groups of 50 pages, so that readers find a page of a long file quickly.
-  const top = PDFDict.withContext(out);
+  // Some programs write their name or old entries here. As in a page, they stay if no page moves.
+  const oldTop = strict ? undefined : base.dict(base.catalog.get(name("Pages")));
+  const top = oldTop ? first.dictionary(oldTop, LEVEL_ENTRIES) : PDFDict.withContext(out);
   const levels = new Set([tree]);
   const level = (list: readonly PDFRef[], dict: PDFDict, count: number) => {
     const kids = PDFArray.withContext(out);
@@ -404,7 +406,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         said.add(entry);
       };
       for (const entry of copier.lostEntries) dropped(entry);
-      const added = { first: document === 0 && catalog.has(name("Outlines")), layers: document === layered, several };
+      const added = { bookmarks: document === 0 && catalog.has(name("Outlines")), layers: document === layered, top: !strict, several };
       for (const entry of await addedEntries(source, added, pace)) dropped(entry);
       if (document > 0 && source.entries(source.dict(source.trailer.get(name("Info")))).length > 0) dropped("Metadata");
       for (const [entry, value] of entries[document]!) {

@@ -184,8 +184,9 @@ exceptions, each with a notice:
 - The list of pages, the page numbers, the named places, the list of attached files and the
   trailer are written anew, by every function. So data that a program added to one of them
   goes. The notice is `document_entry_removed`, for example with `Pages.Example` or
-  `Trailer.Example`. When you append, this also holds for the lists of bookmarks and layers of
-  the other files, and for `URI`.
+  `Trailer.Example`. An entry at the top of the list of pages stays when you only rotate pages.
+  When you append, all of this also holds for the lists of bookmarks and layers of the other
+  files, and for `URI`.
 
 ## Handle errors
 

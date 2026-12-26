@@ -383,3 +383,33 @@ describe("a file belongs to what names it, whatever the entry is called", () => 
       }
     });
 });
+
+test("what programs write at the top of the page tree stays if no page moves", async () => {
+  const draft = new Draft("levels");
+  const [page, level] = [draft.pdf.reserve(), draft.pdf.reserve()];
+  draft.page({}, page);
+  draft.page();
+  const file = (inner: string) => {
+    // The first page stands one level deeper.
+    draft.pdf.set(level, `<< /Type /Pages /Parent ${draft.tree} 0 R /Count 1 /Kids [${page} 0 R] ${inner} >>`);
+    draft.pdf.objects[page]!.body = draft.pdf.objects[page]!.body.replace(/\/Parent \d+/, `/Parent ${level}`);
+    draft.pages[0] = level;
+    return draft.build("", undefined, "/ProcSet [/PDF /Text] /ITXT (top)");
+  };
+  const removed = (document: number, ...entries: string[]) =>
+    entries.map((entry) => ({ code: "document_entry_removed", document, entry: `Pages.${entry}` }));
+  const plainLevel = await results(file(""));
+  expect(textOf(plainLevel.turned!)).toMatch(/\/ProcSet \[ ?\/PDF \/Text ?\]/);
+  expect(textOf(plainLevel.turned!)).toContain("/ITXT (top)");
+  expect(plainLevel.turned!.notices).toEqual([]);
+  for (const [place, document] of [
+    ["first", 0],
+    ["second", 1],
+    ["moved", 0],
+  ] as const) {
+    expect(plainLevel[place]!.notices).toEqual(expect.arrayContaining(removed(document, "ProcSet", "ITXT")));
+    expect(textOf(plainLevel[place]!)).not.toContain("(top)");
+  }
+  // A level below the top is written anew.
+  expect((await results(file("/Below (gone)"))).turned!.notices).toEqual(removed(0, "Below") as PdfNotice[]);
+});
