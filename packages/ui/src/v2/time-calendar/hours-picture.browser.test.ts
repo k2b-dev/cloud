@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type axeCore from "axe-core";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { launchHookMs, settled } from "../../../test/browser";
 import { shopEvents, signEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -34,7 +34,10 @@ const scene = (rest: CalendarScene = {}): CalendarScene => ({
 });
 const front = (page: Page, rest: string) => page.locator(`[data-front] ${rest}`);
 const step = (page: Page) => page.locator(".k2-tcal").getAttribute("data-step");
-const settle = (page: Page) => page.waitForTimeout(260);
+const settle = async (page: Page) => {
+  await page.waitForTimeout(260);
+  await settled(page);
+};
 /** The minute at the upper edge of the hours. */
 const minuteAbove = (page: Page) =>
   page.evaluate(() => {
