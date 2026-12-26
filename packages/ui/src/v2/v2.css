@@ -23534,13 +23534,16 @@
   min-width: 28px;
   padding: 0 8px;
 }
-/* at the end of a row it is as high as the button beside it; a finger gets 44 px, in the middle of that button */
+/* at the end of a row it is as high as the button beside it, its letters on the line of the button's words; a finger
+   gets 44 px. As that button it reaches into the air around the line of 16 px, but not into the words below it. */
 .k2-ui .k2-row-end > .k2-board-sizes {
-  height: 28px;
+  align-self: baseline;
+  height: var(--k2-h-control-small);
+  margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
 @media (any-pointer: coarse) {
   .k2-ui .k2-row-end > .k2-board-sizes {
-    margin-block: -8px;
+    margin-block: -14px -8px;
   }
 }
 /* among the tools of a tile it is as high as the buttons there, and no wider than a small tile on a phone has room for;

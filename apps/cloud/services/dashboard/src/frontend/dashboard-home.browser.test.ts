@@ -935,7 +935,7 @@ describe("the dashboard on v2 in a browser", () => {
             .map((box) => [box.height, box.top + box.height / 2]),
         );
         expect(track![0]).toBe(view === phone ? 44 : add![0]!);
-        expect(track![1]).toBe(add![1]!);
+        expect(Math.abs(track![1]! - add![1]!)).toBeLessThanOrEqual(1);
       } finally {
         await close();
       }
