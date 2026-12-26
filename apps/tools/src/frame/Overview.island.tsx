@@ -16,7 +16,7 @@ export default function Overview(props: { site: Site }) {
   const [search, setSearch] = createSignal("");
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   const searching = () => search().trim() !== "";
-  const matches = createMemo(() => findTools(search(), props.site.tools, (tool) => tool.words));
+  const matches = createMemo(() => findTools(search(), props.site.tools));
   return (
     <ToolScreen
       site={props.site}

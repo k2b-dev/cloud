@@ -16,6 +16,7 @@ const svg = Buffer.from(
   '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="80"><rect width="60" height="80" fill="#0e7490"/></svg>',
 );
 const text = Buffer.from("not a picture at all");
+const searchKeys = browserName === "webkit" ? "Meta+k" : "Control+k";
 
 let site: string;
 let files: string;
@@ -368,14 +369,27 @@ test("a link, another language and leaving the page ask first", async () => {
       await page.locator(".luma-dot").waitFor();
     }
     // Enter in the search of the site is a way out as well.
-    await page.keyboard.press(browserName === "webkit" ? "Meta+k" : "Control+k");
-    await page.getByRole("searchbox", { name: "Search tools" }).fill("colors");
+    const search = page.getByRole("combobox", { name: "Search tools" });
+    await page.keyboard.press(searchKeys);
+    await search.fill("colors");
     await page.keyboard.press("Enter");
     await question.getByRole("button", { name: "Keep editing" }).click();
     await question.waitFor({ state: "hidden" });
     expect(page.url()).toBe(url);
-    await page.getByRole("button", { name: "Close" }).last().click();
-    await page.getByRole("searchbox", { name: "Search tools" }).waitFor({ state: "hidden" });
+    // So is a click on a result, but not one that opens a new tab.
+    const result = page.getByRole("option", { name: "Colors" });
+    await result.click();
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await question.waitFor({ state: "hidden" });
+    for (const press of [{ modifiers: ["ControlOrMeta" as const] }, { button: "middle" as const }]) {
+      const tab = page.context().waitForEvent("page");
+      await result.click(press);
+      await (await tab).close();
+      expect(await question.count()).toBe(0);
+    }
+    expect(page.url()).toBe(url);
+    await search.press("Escape");
+    await search.waitFor({ state: "hidden" });
     await page.locator(".luma-dot").waitFor();
     // Closing the tab, reloading and Back are the browser's own question.
     const asked = page.waitForEvent("dialog");
@@ -388,6 +402,19 @@ test("a link, another language and leaving the page ask first", async () => {
     await page.getByRole("link", { name: "Deutsch" }).click();
     await question.getByRole("button", { name: "Discard" }).click();
     await page.waitForURL(`${origin}/de/image/`);
+  });
+}, 90_000);
+
+test("Enter in the search opens the marked tool once the person discards the edits", async () => {
+  await visit({}, async ({ page }) => {
+    await open(page, jpeg);
+    await turn(page);
+    await page.keyboard.press(searchKeys);
+    await page.getByRole("combobox", { name: "Search tools" }).fill("colors");
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog").or(page.getByRole("dialog")).filter({ hasText: "not saved yet" });
+    await question.getByRole("button", { name: "Discard" }).click();
+    await page.waitForURL(`${origin}/en/color/`);
   });
 }, 90_000);
 
