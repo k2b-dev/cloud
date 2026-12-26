@@ -20,6 +20,9 @@ export type CalendarScene = {
   steps?: TimeCalendarProps["steps"];
   times?: boolean;
   weekStart?: 0 | 1;
+  /** `Europe/Berlin`, on 10 March 2027 at 10:24. */
+  timeZone?: string;
+  now?: string;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
   omitted?: Record<string, number>;
@@ -94,8 +97,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
       <TimeCalendarFrame
         views={scene.views === "real" ? real : trial}
         events={events()}
-        timeZone="Europe/Berlin"
-        now="2027-03-10T09:24:00Z"
+        timeZone={scene.timeZone ?? "Europe/Berlin"}
+        now={scene.now ?? "2027-03-10T09:24:00Z"}
         weekStart={scene.weekStart}
         steps={scene.steps}
         times={scene.times}
