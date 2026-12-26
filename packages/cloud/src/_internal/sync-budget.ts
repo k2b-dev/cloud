@@ -29,8 +29,11 @@
  */
 import {
   type DeadLetterStore,
+  type EphemeralConfig,
   type Job,
   type JobConfig,
+  type PumpConfig,
+  type PumpItem,
   type Queue,
   type QueueConfig,
   ResourceDriftError,
@@ -318,12 +321,21 @@ const deferTopic = <T>(topic: Topic<T>, ready: () => Promise<void>): Topic<T> =>
  * The process Sync whose jobs, queues, and topics adopt the byte limits of
  * their existing streams before first use. A job or queue is declared to Sync
  * on its first use or on `ready()`; a topic is declared at once. Every other
- * primitive is Sync's own.
+ * primitive is Sync's own; `ready()` only repeats those that failed before.
  */
 export const withSyncBudgets = (sync: Sync, { connection, namespace }: { connection: NatsConnection; namespace: string }): Sync => {
   const { keep, adopt } = createStreamLimits(connection, namespace);
   /** Every job, queue, and topic declared so far, so `ready()` provisions them like Sync does. */
   const declared = new Map<string, () => Promise<unknown>>();
+  /**
+   * Sync's own primitives. After a failed `ready()`, Sync's next one skips what failed and reports success,
+   * so `ready()` asks each of them again; one that is ready answers without a request.
+   */
+  const plain = new Map<string, { ready(): Promise<void> }>();
+  const declarePlain = <Handle extends { ready(): Promise<void> }>(kind: string, id: string, handle: Handle): Handle => {
+    plain.set(`${kind}:${id}`, handle);
+    return handle;
+  };
 
   const declareWork = <Config extends QueueConfig | JobConfig, Handle extends { ready(): Promise<void> }>(
     kind: "job" | "queue",
@@ -350,7 +362,14 @@ export const withSyncBudgets = (sync: Sync, { connection, namespace }: { connect
     ready: async () => {
       await Promise.all([...declared.values()].map((resolve) => resolve()));
       await sync.ready();
+      for (const handle of plain.values()) await handle.ready();
     },
+    mutex: (config) => declarePlain("mutex", config.id, sync.mutex(config)),
+    ephemeral: <T>(config: EphemeralConfig) => declarePlain("ephemeral", config.id, sync.ephemeral<T>(config)),
+    objectStore: (config) => declarePlain("objectStore", config.id, sync.objectStore(config)),
+    scheduler: (config) => declarePlain("scheduler", config.id, sync.scheduler(config)),
+    pump: <Input, Cursor, Item extends PumpItem>(config: PumpConfig<Input, Cursor, Item>) =>
+      declarePlain("pump", config.id, sync.pump<Input, Cursor, Item>(config)),
     job: <Input>(config: JobConfig) => deferJob(declareWork("job", config, (declaration) => sync.job<Input>(declaration))),
     queue: <T>(config: QueueConfig) => deferQueue(declareWork("queue", config, (declaration) => sync.queue<T>(declaration))),
     topic: <T>(config: TopicConfig) => {

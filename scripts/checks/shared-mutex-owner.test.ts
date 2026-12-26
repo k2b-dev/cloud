@@ -24,14 +24,14 @@ test("reports platform code only, and exceptions that no longer apply", async ()
     await mkdir(join(root, file, ".."), { recursive: true });
     await writeFile(join(root, file), '\nsync.mutex({ id: "x" });\n');
   };
-  const [allowed, stale] = Object.keys(ALLOWED);
+  const [allowed, ...stale] = Object.keys(ALLOWED);
   try {
     for (const file of ["packages/cloud/src/lock.ts", "packages/cloud/src/lock.test.ts", "apps/cloud/services/notes/src/lock.ts", allowed!])
       await write(file);
     const findings = await rule.run({ workspaceRoot: root, fix: false, flags: new Set() });
     expect(findings.map(({ file, line }) => [file, line])).toEqual([
       ["packages/cloud/src/lock.ts", 2],
-      [stale, undefined],
+      ...stale.map((file) => [file, undefined]),
     ]);
   } finally {
     await rm(root, { recursive: true, force: true });

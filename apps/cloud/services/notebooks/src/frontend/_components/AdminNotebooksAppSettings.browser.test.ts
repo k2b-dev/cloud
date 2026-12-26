@@ -76,7 +76,7 @@ const settings = [
 ];
 
 const harness = await buildHarness();
-const css = await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"));
+const css = await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"));
 const writes: { key: string; body: unknown }[] = [];
 const server = Bun.serve({
   port: 0,

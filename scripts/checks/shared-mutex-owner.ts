@@ -6,8 +6,9 @@ import type { Finding, Rule } from "./rule";
 
 const ROOT = "packages/cloud/src";
 
-/** Files whose mutexes only one application opens, each with its reason. An entry without such a mutex is reported. */
+/** Files whose mutexes need no owner of their own, each with its reason. An entry without such a mutex is reported. */
 export const ALLOWED: Record<string, string> = {
+  "packages/cloud/src/_internal/sync-budget.ts": "declares none itself; it hands the declaration of its caller to Sync",
   "packages/cloud/src/services/account-lifecycle/scheduler.ts": "only Core runs the account directory sync",
   "packages/cloud/src/shared-text/log.ts": "the id starts with the topic of the application that owns the documents",
 };

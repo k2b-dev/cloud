@@ -110,7 +110,7 @@ export const savePhoto = async (photo: Photo, input: EditState, options: SaveOpt
   if (format === "image/webp" && Math.max(size.width, size.height) > longestWebp)
     throw new LumaError("too-large", { maxEdge: longestWebp });
 
-  return inTurn(photo, async () => {
+  return inTurn(async () => {
     signal?.throwIfAborted();
     const canvas = document.createElement("canvas");
     try {

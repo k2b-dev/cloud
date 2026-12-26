@@ -38,7 +38,7 @@ export async function startChatGallery(options: { port?: number } = {}) {
         },
       ],
     }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] }),
     Bun.build({ entrypoints: [assistantStyles], plugins: [tailwind] }),
   ]);
   if (!build.success) throw new AggregateError(build.logs, "Chat gallery build failed");

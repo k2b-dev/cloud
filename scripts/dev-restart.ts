@@ -13,7 +13,7 @@ const inputs = process.argv.slice(2);
 if (inputs.length === 0) {
   helpFor("bun run dev:restart <app...> | --running", [
     "Reload mounted source without rebuilding images.",
-    "Use --running after a shared packages/cloud or styles.css change.",
+    "Use --running after a shared packages/cloud change.",
     "Use dev:rebuild for UI, dependency, manifest, or Dockerfile changes.",
     "",
     "Examples:",
