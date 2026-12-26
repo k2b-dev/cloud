@@ -979,7 +979,12 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
           ((((((i + hash(i, 72) * 0.7) / 6) * span + cam.turn * 0.7 - drift * 0.6 - (CALM ? 0 : clock * 2.4)) % span) + span) % span) - 210;
       /* Never behind the title, whose letters need a plain sky. */
       const py = Math.max(water - size * lerp(0.6, 0.86, hash(i, 73)), cam.low + s * lerp(1.2, 2.8, hash(i, 74)));
-      x.fillStyle = upright(py - s, py + s * 0.1, [0, css(C.cloud, lerp(0.9, 0.5, C.night))], [1, css(C.cloud, 0.06)]);
+      /* Close to any other letters it dissolves: it drifts, and they stand still. */
+      const thin = Math.min(
+        1,
+        ...texts.map((q) => clamp(Math.max(q[0] - px - s * 1.5, px - s * 1.5 - q[2], q[1] - py, py - s * 1.15 - q[3]) / 40, 0, 1)),
+      );
+      x.fillStyle = upright(py - s, py + s * 0.1, [0, css(C.cloud, lerp(0.9, 0.5, C.night) * thin)], [1, css(C.cloud, 0.06 * thin)]);
       x.beginPath();
       x.moveTo(px - s * 1.5, py);
       x.arc(px - s * 1.15, py - s * 0.36, s * 0.36, Math.PI / 2, Math.PI * 1.45);

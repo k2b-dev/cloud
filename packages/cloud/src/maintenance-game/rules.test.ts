@@ -37,6 +37,12 @@ const meet = (kind: Obstacle["kind"], before: number, move: Move, far = 300) => 
   }
   return { fell: round.over, close: events.some((e) => e.kind === "near") };
 };
+/** Everything ahead that is still in the way, in seconds from now. */
+const ahead = ({ r, things, gaps }: Round) => [
+  ...things.filter((o) => !o.gone && o.d > r.d).map((o) => (o.d - r.d) / r.v),
+  ...gaps.filter((o) => !o.gone && o.b > r.d).map((o) => (o.a - r.d) / r.v),
+];
+
 const SPEEDS = [40, 150, 400, 800, 2000];
 const steps = (from: number, to: number) => Array.from({ length: Math.round((to - from) / 0.01) + 1 }, (_, i) => from + i * 0.01);
 
@@ -69,7 +75,7 @@ test("no move is a fall", () => {
 });
 
 /** When an ordinary player moves, in seconds before the middle of the row: mostly in good time, now and then late. */
-const USUAL: Record<Move, [from: number, to: number]> = { side: [0.25, 0.85], jump: [0.2, 0.46], duck: [0.15, 0.6] };
+const USUAL: Record<Move, [from: number, to: number]> = { side: [0.3, 0.85], jump: [0.2, 0.46], duck: [0.15, 0.6] };
 /** An ordinary player on a real course. Counts the things that asked for a move, and how many of them were close. */
 const ride = (seed: number, far: number) => {
   const round = rules(seed, false, 7);
@@ -91,9 +97,9 @@ const ride = (seed: number, far: number) => {
   while (!round.over && r.t < 40) {
     round.gifts.length = 0;
     round.events.length = 0;
-    const ahead = [...round.things, ...round.gaps].filter((o) => o.d > r.d);
-    const next = Math.min(...ahead.map((o) => o.d));
-    const kind = (l: number) => ahead.find((o) => o.d === next && o.lane === l)?.kind;
+    const coming = [...round.things, ...round.gaps].filter((o) => o.d > r.d);
+    const next = Math.min(...coming.map((o) => o.d));
+    const kind = (l: number) => coming.find((o) => o.d === next && o.lane === l)?.kind;
     if (next !== row) {
       row = next;
       made = false;
@@ -125,7 +131,7 @@ test("in an ordinary round every sixth to tenth thing is close, slow and fast", 
       close += one.close;
     }
     expect(asked).toBeGreaterThan(400);
-    expect(close / asked).toBeGreaterThan(1 / 12);
+    expect(close / asked).toBeGreaterThan(1 / 10);
     expect(close / asked).toBeLessThan(1 / 6);
   }
 });
@@ -196,8 +202,7 @@ test("a balloon sets the robot down with time to react", () => {
       round.events.length = 0;
       if (!before || r.float || r.boost) continue;
       jumps++;
-      const ahead = [...round.things, ...round.gaps].filter((o) => !o.gone && o.d > r.d).map((o) => (("a" in o ? o.a : o.d) - r.d) / r.v);
-      expect(Math.min(9, ...ahead.filter((time) => time > r.safe))).toBeGreaterThan(0.3);
+      expect(Math.min(9, ...ahead(round).filter((time) => time > r.safe))).toBeGreaterThan(0.3);
     }
   }
   expect(jumps).toBeGreaterThan(40);
