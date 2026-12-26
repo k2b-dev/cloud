@@ -47,7 +47,7 @@ const file = (name: string) => files.get(name)!;
 
 /** How many parts of each kind the file holds, whether a reader finds them or not. */
 const frameOf = async (bytes: Uint8Array) => {
-  const { source } = Source.read(bytes);
+  const { source } = await Source.read(bytes, new Pace());
   if (!source) throw new Error("the result is protected");
   await source.load(new Pace());
   const kinds: string[] = [...source.frame.values()].map((kind) => kind.decodeText());
@@ -605,10 +605,10 @@ describe("limits, page numbers and cancelling", () => {
       write(`startxref\n${table}\n%%EOF\n`);
       return concat(parts);
     };
-    const inside = concat([deflateSync(latin1(" ")), new Uint8Array(90 * MB)]);
+    const inside = concat([deflateSync(latin1(" ")), new Uint8Array(12 * MB)]);
     const cases = [
       ["[/FlateDecode /FlateDecode]", new Uint8Array(deflateSync(inside))],
-      ["/FlateDecode", oneBlock(90 * MB, true)],
+      ["/FlateDecode", oneBlock(12 * MB, true)],
     ] as const;
     for (const [filters, pack] of cases) {
       expect(data(await pdf.inspect(withPacks(filters, pack, 1)))).toMatchObject({ pages: [{ width: 9 }] });

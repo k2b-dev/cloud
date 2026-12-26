@@ -95,7 +95,7 @@ export const open = async (files: readonly Uint8Array[], limits: Limits): Promis
     const pace = new Pace(limits.signal);
     await pace.pause();
     const entry = await step(document, async () => {
-      const read = Source.read(file);
+      const read = await Source.read(file, pace);
       if (!read.source) {
         throw (await read.unlock(limits.signal))
           ? new Refusal("RESTRICTED", "The file is protected with an owner password.")
@@ -118,7 +118,7 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
   const pace = new Pace(limits.signal);
   await pace.pause();
   return step(undefined, async () => {
-    const read = Source.read(file);
+    const read = await Source.read(file, pace);
     const source = read.source ?? (await read.unlock(limits.signal));
     if (!source) return { protection: "password" };
     await source.load(pace);
@@ -301,9 +301,9 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const copier = copiers[pick.document]!;
       const appended = pick.document > 0;
       const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
-      // Nobody knows whether another entry fits the page in its new place.
+      // Nobody knows whether another entry fits the page in its new place, or what it does next to pages of other files.
       const unknown = source
-        .entries(appended || moved ? page.dict : undefined)
+        .entries(strict ? page.dict : undefined)
         .flatMap(([key]) => (PAGE_ENTRIES.has(source.nameOf(key)) ? [] : [key]));
       for (const key of unknown) copier.lostEntries.add(`Page.${source.nameOf(key)}`);
       const dict = copier.dictionary(

@@ -120,13 +120,50 @@ export class ByName<T> {
   }
 }
 
-/** Unpacked size of all packed objects and cross-reference tables of a file. An honest file stays far below. */
-const MAX_DECODED = 128 * 1024 * 1024;
-/** Rows of all cross-reference tables of a file, and list items that one call looks at. A small file can repeat both. */
-const MAX_ROWS = 10_000_000;
+const MIB = 1024 * 1024;
+/**
+ * What reading one file may cost. Everything that a file holds or unpacks to is counted here, at the lowest place that reads
+ * it. The limits grow with the size of the file, so a small file can never be as much work as a large one.
+ */
+class Cost {
+  /** Unpacked size of all packed objects, cross-reference tables and metadata of a file. */
+  private static readonly UNPACKED = { start: 16 * MIB, each: 32, most: 128 * MIB };
+  /** Values, names, and rows of the cross-reference tables. Each takes about 100 bytes of memory. */
+  private static readonly PARTS = { start: 1_000_000, each: 4 };
+  /** How often a parser may go over the same bytes. Comments and the look at what follows are read more than once. */
+  private static readonly TIMES = 8;
+  private unpacked = 0;
+  private parts = 0;
+  private passed = 0;
+  constructor(private readonly size: number) {}
+  /** Bytes of the file and of what it unpacked to so far. */
+  get bytes() {
+    return this.size + this.unpacked;
+  }
+  /** What the file may still unpack to. */
+  get left() {
+    const { start, each, most } = Cost.UNPACKED;
+    return Math.min(most, start + each * this.size) - this.unpacked;
+  }
+  unpack(size: number) {
+    this.unpacked += size;
+  }
+  count(parts: number) {
+    this.parts += parts;
+    if (this.parts > Cost.PARTS.start + Cost.PARTS.each * this.size) throw new Refusal("TOO_LARGE", "The file holds too many parts.");
+  }
+  pass(bytes: number) {
+    this.passed += bytes;
+    if (this.passed > MIB + Cost.TIMES * this.bytes)
+      throw new Refusal("TOO_LARGE", "Parts of the file overlap, so they would be read too often.");
+  }
+}
+/** Parts of one object. It is read without a pause. Four letters of a long word or text count as one part. */
+const MAX_OBJECT = 1_000_000;
+/** List items that one call looks at. A small file can repeat them. */
 const MAX_STEPS = 20_000_000;
 /** Letters and values that a result may have on top of twice the size of its file. Links can share one long text. */
-const MAX_GROWTH = 32 * 1024 * 1024;
+const MAX_GROWTH = 32 * MIB;
 /** Places of the page tree that one page may have. Each of them would copy or list everything that hangs on the page. */
 const MAX_REPEATS = 100;
 const PIECE = 256 * 1024;
@@ -137,15 +174,14 @@ const DELIMITERS = new Set([..."()<>[]{}/%"].map((char) => char.charCodeAt(0)));
 
 const REGULAR = Uint8Array.from({ length: 256 }, (_, byte) => (isSpace(byte) || DELIMITERS.has(byte) ? 0 : 1));
 
-const letters = (word: string) => [...word].map((letter) => `(?:${letter}|#${letter.charCodeAt(0).toString(16)})`).join("");
-/** The names of packed objects and packed tables, also when some letters are written as numbers. */
-const PACKED = new RegExp(`/(?:${letters("ObjStm")}|${letters("XRef")})`, "gi");
-
-type Bytes = { done(): boolean; peek(): number; next(): number; offset(): number; moveTo(offset: number): void };
-const readWord = (bytes: Bytes) => {
-  let word = "";
-  while (!bytes.done() && REGULAR[bytes.peek()] === 1) word += String.fromCharCode(bytes.next());
-  return word;
+type Bytes = {
+  done(): boolean;
+  peek(): number;
+  peekAt(offset: number): number;
+  next(): number;
+  offset(): number;
+  moveTo(offset: number): void;
+  slice(from: number, to: number): Uint8Array;
 };
 const KEYWORDS = new Map<string, PDFObject>([
   ["true", PDFBool.True],
@@ -154,84 +190,147 @@ const KEYWORDS = new Map<string, PDFObject>([
 ]);
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const END = "endobj";
-/**
- * A number, a reference or a keyword. The library stops at the first character that does not fit and goes on from there,
- * so `500 R56` would become a reference and a number. Readers see something else there, so the file is refused.
- */
-const readSimple = (bytes: Bytes, skipSpace: () => void): PDFObject => {
-  /** Some programs write no space in front of the end mark of an object. */
-  const token = () => {
-    const word = readWord(bytes);
-    if (word.length === END.length || !word.endsWith(END)) return word;
-    bytes.moveTo(bytes.offset() - END.length);
-    return word.slice(0, -END.length);
-  };
-  const word = token();
-  const keyword = KEYWORDS.get(word);
-  if (keyword) return keyword;
-  if (!NUMBER.test(word)) throw damaged("A number or a word is damaged.");
-  const after = bytes.offset();
-  if (isDigit(word.charCodeAt(0)) && !word.includes(".")) {
-    skipSpace();
-    if (!bytes.done() && isDigit(bytes.peek())) {
-      const generation = token();
-      skipSpace();
-      if (!bytes.done() && bytes.peek() === 82) {
-        if (token() !== "R" || !/^\d+$/.test(generation)) throw damaged("A reference is damaged.");
-        if (Number(word) === 0) throw damaged("A reference has the number 0.");
-        return PDFRef.of(Number(word), Number(generation));
-      }
+
+/** Reads single values for both parsers below, and counts what they cost. */
+class Reader {
+  private from: number;
+  private object = 0;
+  constructor(
+    private readonly bytes: Bytes,
+    private readonly cost: Cost,
+  ) {
+    // A parser jumps back when it only looked at what follows, and it jumps to each object. So the way between two jumps is
+    // all that it reads, also where the library does it. Only the content of a stream is jumped over.
+    this.from = bytes.offset();
+    const moveTo = bytes.moveTo.bind(bytes);
+    bytes.moveTo = (offset) => {
+      cost.pass(Math.max(0, bytes.offset() - this.from));
+      this.from = offset;
+      moveTo(offset);
+    };
+  }
+  /** Reads one object. It can need the length of a stream in the middle, which is an object of its own. */
+  one<T>(read: () => T): T {
+    const outer = this.object;
+    this.object = 0;
+    try {
+      return read();
+    } finally {
+      this.object = outer;
     }
   }
-  bytes.moveTo(after);
-  const number = PDFNumber.of(Number(word));
-  // Some readers take `12.` and `12` for different things, so it is written as it was.
-  if (number.toString() !== word) Reflect.set(number, "stringValue", word);
-  return number;
-};
-/** The library decodes `#` in a name twice, so `/F#2341` would no longer fit the page content that uses it. */
-const readName = (bytes: Bytes) => {
-  if (bytes.next() !== SLASH) throw damaged("A name is damaged.");
-  let text = "";
-  while (!bytes.done() && !isSpace(bytes.peek()) && !DELIMITERS.has(bytes.peek())) text += String.fromCharCode(bytes.next());
-  return PDFName.of(text.replace(/#[0-9a-f]{2}/gi, (code) => code.toUpperCase()));
-};
-
-/** The library takes everything up to the next `>`, so a dictionary that lost a bracket would become a text. */
-const checkHex = (text: PDFHexString) => {
-  if (!/^[0-9a-f\s\0]*$/i.test(text.asString())) throw damaged("A text is damaged.");
-  return text;
-};
+  count(parts: number) {
+    this.object += parts;
+    if (this.object > MAX_OBJECT) throw new Refusal("TOO_LARGE", "A list, a text or another value of the file is too long.");
+    this.cost.count(parts);
+  }
+  /** The letters from `from` to here. The library adds up one letter after the other, which takes 60 times the memory. */
+  private letters(from: number): string {
+    const to = this.bytes.offset();
+    let text = "";
+    if (to - from < 32) {
+      for (let at = from; at < to; at++) text += String.fromCharCode(this.bytes.peekAt(at));
+      return text;
+    }
+    this.count((to - from) >> 2);
+    for (let at = from; at < to; at += 8192) text += String.fromCharCode(...this.bytes.slice(at, Math.min(to, at + 8192)));
+    return text;
+  }
+  word(): string {
+    const from = this.bytes.offset();
+    while (!this.bytes.done() && REGULAR[this.bytes.peek()] === 1) this.bytes.next();
+    return this.letters(from);
+  }
+  /**
+   * A number, a reference or a keyword. The library stops at the first character that does not fit and goes on from there,
+   * so `500 R56` would become a reference and a number. Readers see something else there, so the file is refused.
+   */
+  simple(skipSpace: () => void): PDFObject {
+    const { bytes } = this;
+    /** Some programs write no space in front of the end mark of an object. */
+    const token = () => {
+      const word = this.word();
+      if (word.length === END.length || !word.endsWith(END)) return word;
+      bytes.moveTo(bytes.offset() - END.length);
+      return word.slice(0, -END.length);
+    };
+    const word = token();
+    const keyword = KEYWORDS.get(word);
+    if (keyword) return keyword;
+    if (!NUMBER.test(word)) throw damaged("A number or a word is damaged.");
+    const after = bytes.offset();
+    if (isDigit(word.charCodeAt(0)) && !word.includes(".")) {
+      skipSpace();
+      if (!bytes.done() && isDigit(bytes.peek())) {
+        const generation = token();
+        skipSpace();
+        if (!bytes.done() && bytes.peek() === 82) {
+          if (token() !== "R" || !/^\d+$/.test(generation)) throw damaged("A reference is damaged.");
+          if (Number(word) === 0) throw damaged("A reference has the number 0.");
+          return PDFRef.of(Number(word), Number(generation));
+        }
+      }
+    }
+    bytes.moveTo(after);
+    const number = PDFNumber.of(Number(word));
+    // Some readers take `12.` and `12` for different things, so it is written as it was.
+    if (number.toString() !== word) Reflect.set(number, "stringValue", word);
+    return number;
+  }
+  /** The library decodes `#` in a name twice, so `/F#2341` would no longer fit the page content that uses it. */
+  name(): PDFName {
+    if (this.bytes.next() !== SLASH) throw damaged("A name is damaged.");
+    this.count(1);
+    return PDFName.of(this.word().replace(/#[0-9a-f]{2}/gi, (code) => code.toUpperCase()));
+  }
+  /** A text in brackets. It can hold further pairs of brackets, and a backslash takes the meaning from the next letter. */
+  text(): PDFString {
+    const from = this.bytes.offset() + 1;
+    let open = 0;
+    while (!this.bytes.done()) {
+      const byte = this.bytes.next();
+      if (byte === 92) this.bytes.next();
+      else if (byte === 40) open++;
+      else if (byte === 41 && --open === 0) return PDFString.of(this.letters(from).slice(0, -1));
+    }
+    throw damaged("A text does not end.");
+  }
+  /** The library takes everything up to the next `>`, so a dictionary that lost a bracket would become a text. */
+  hex(): PDFHexString {
+    this.bytes.next();
+    const from = this.bytes.offset();
+    while (!this.bytes.done() && this.bytes.peek() !== 62) this.bytes.next();
+    const text = this.letters(from);
+    if (this.bytes.next() !== 62 || !/^[0-9a-f\s\0]*$/i.test(text)) throw damaged("A text is damaged.");
+    return PDFHexString.of(text);
+  }
+}
 
 const ascii = (word: string) => [...word].map((char) => char.charCodeAt(0));
 const STREAM = ascii("stream");
 const ENDSTREAM = ascii("endstream");
 const ENDOBJ = ascii("endobj");
 
-/** Objects inside each other would make a small file very large, because each one would be read with all inside it. */
-const overlap = () => damaged("Objects of the file overlap.");
-
 class FileParser extends PDFParser {
+  private readonly reader: Reader;
   constructor(
     private readonly input: Uint8Array,
+    cost: Cost,
     private readonly lengthOf: (value: PDFObject | undefined) => number,
   ) {
     super(input, Number.POSITIVE_INFINITY, true);
+    this.reader = new Reader(this.bytes, cost);
   }
   get objects(): PDFContext {
     return this.context;
   }
   valueAt(offset: number): PDFObject {
     this.bytes.moveTo(offset);
-    return this.parseObject();
+    return this.reader.one(() => this.parseObject());
   }
-  private read = 0;
   /** The object at `offset`, or undefined when another object or none starts there. */
   objectAt(offset: number, number?: number): { number: number; generation: number; value: PDFObject } | undefined {
-    const object = this.readObject(offset, number);
-    this.read += Math.max(0, this.bytes.offset() - offset);
-    if (this.read > this.input.length * 2) throw overlap();
-    return object;
+    return this.reader.one(() => this.readObject(offset, number));
   }
   /** The words an object starts with, such as `12 0 obj`. */
   private readStart(): { number: number; generation: number } | undefined {
@@ -242,7 +341,7 @@ class FileParser extends PDFParser {
     if (!isDigit(this.bytes.peek())) return undefined;
     const generation = this.parseRawInt();
     this.skipWhitespaceAndComments();
-    return readWord(this.bytes) === "obj" ? { number, generation } : undefined;
+    return this.reader.word() === "obj" ? { number, generation } : undefined;
   }
   private readObject(offset: number, number?: number) {
     this.bytes.moveTo(offset);
@@ -252,21 +351,23 @@ class FileParser extends PDFParser {
     // An object without a value counts as missing, as readers do it.
     const empty = this.matchKeyword(ENDOBJ);
     const value = empty ? PDFNull : this.parseObject();
-    const end = this.bytes.offset();
     this.checkEnd(start.number, empty);
-    this.bytes.moveTo(end);
     return { ...start, value };
   }
   override parseObject(): PDFObject {
     this.skipWhitespaceAndComments();
-    if (REGULAR[this.bytes.peek()] === 1) return readSimple(this.bytes, () => this.skipWhitespaceAndComments());
+    this.reader.count(1);
+    if (REGULAR[this.bytes.peek()] === 1) return this.reader.simple(() => this.skipWhitespaceAndComments());
     return super.parseObject();
   }
   protected override parseName() {
-    return readName(this.bytes);
+    return this.reader.name();
+  }
+  protected override parseString() {
+    return this.reader.text();
   }
   protected override parseHexString() {
-    return checkHex(super.parseHexString());
+    return this.reader.hex();
   }
   /**
    * Behind an object stands its end mark and then the next object or table. Some programs forget the mark. Anything else
@@ -305,14 +406,17 @@ class FileParser extends PDFParser {
 
 class PackedParser extends PDFObjectStreamParser {
   readonly offsets = new Map<number, number>();
-  private taken = 0;
+  private readonly reader: Reader;
   constructor(
-    private readonly stream: PDFRawStream,
+    stream: PDFRawStream,
     private readonly first: number,
     count: number,
+    cost: Cost,
   ) {
     super(stream);
+    this.reader = new Reader(this.bytes, cost);
     for (let i = 0; i < count; i++) {
+      cost.count(1);
       this.skipWhitespaceAndComments();
       const number = this.parseRawInt();
       this.skipWhitespaceAndComments();
@@ -323,21 +427,22 @@ class PackedParser extends PDFObjectStreamParser {
     const offset = this.offsets.get(number);
     if (offset === undefined) throw damaged(`Object ${number} is missing.`);
     this.bytes.moveTo(this.first + offset);
-    const value = this.parseObject();
-    this.taken += Math.max(0, this.bytes.offset() - this.first - offset);
-    if (this.taken > this.stream.contents.length * 2) throw overlap();
-    return value;
+    return this.reader.one(() => this.parseObject());
   }
   override parseObject(): PDFObject {
     this.skipWhitespaceAndComments();
-    if (REGULAR[this.bytes.peek()] === 1) return readSimple(this.bytes, () => this.skipWhitespaceAndComments());
+    this.reader.count(1);
+    if (REGULAR[this.bytes.peek()] === 1) return this.reader.simple(() => this.skipWhitespaceAndComments());
     return super.parseObject();
   }
   protected override parseName() {
-    return readName(this.bytes);
+    return this.reader.name();
+  }
+  protected override parseString() {
+    return this.reader.text();
   }
   protected override parseHexString() {
-    return checkHex(super.parseHexString());
+    return this.reader.hex();
   }
 }
 
@@ -395,6 +500,15 @@ const checkTrailer = (trailer: PDFDict) => {
   return trailer;
 };
 
+const joined = (parts: readonly Uint8Array[]) => {
+  const all = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    all.set(part, at);
+    at += part.length;
+  }
+  return all;
+};
 type Attempt<T> = { value: T } | { error: unknown };
 const attempt = <T>(run: () => T): Attempt<T> => {
   try {
@@ -473,8 +587,7 @@ export class Source {
   private readonly raw = new Map<PDFObject, string>();
   private steps = 0;
   private growth = 0;
-  /** Bytes of the file and of what it unpacked to so far. */
-  private readonly size: () => number;
+  private readonly cost: Cost;
   /** The position of the file in the call, for errors that show up while several files are at work. */
   document?: number;
 
@@ -485,9 +598,9 @@ export class Source {
     lookup: (ref: PDFRef) => PDFObject | undefined;
     decode: (stream: PDFRawStream) => Uint8Array;
     refs: () => Iterable<PDFRef>;
-    size: () => number;
+    cost: Cost;
   }) {
-    this.size = parts.size;
+    this.cost = parts.cost;
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
@@ -503,9 +616,10 @@ export class Source {
   }
 
   /** A protected file has `unlock` instead, which gives the source if the file opens without a password. */
-  static read(
+  static async read(
     input: Uint8Array,
-  ): { source: Source } | { source?: undefined; unlock: (signal?: AbortSignal) => Promise<Source | undefined> } {
+    pace: Pace,
+  ): Promise<{ source: Source } | { source?: undefined; unlock: (signal?: AbortSignal) => Promise<Source | undefined> }> {
     // A plain view: `slice` of a Node buffer would not copy.
     const bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
     const text = (from: number, to: number) => new TextDecoder("latin1").decode(bytes.subarray(Math.max(0, from), to));
@@ -517,13 +631,13 @@ export class Source {
     if (!found || /\d\s+obj\b/.test(tail.slice(found.index))) throw damaged("The end of the file is missing.");
 
     const entries = new Map<number, Entry>();
-    const cache = new Map<number, PDFObject>();
+    /** What was read, also when it failed. Otherwise a damaged object would be read again for each place that names it. */
+    const cache = new Map<number, Attempt<PDFObject>>();
     const loading = new Set<number>();
     const packs = new Map<number, Attempt<PackedParser>>();
     let shift = 0;
     let packed = false;
-    let unpackedSize = 0;
-    let rowCount = 0;
+    const cost = new Cost(bytes.length);
     let decrypted: PDFContext | undefined;
 
     const openPack = (number: number): PackedParser => {
@@ -538,7 +652,7 @@ export class Source {
       const plain = PDFRawStream.of(PDFDict.withContext(parser.objects), decode(stream));
       plain.dict.set(name("First"), PDFNumber.of(numeric("First")));
       plain.dict.set(name("N"), PDFNumber.of(numeric("N")));
-      return new PackedParser(plain, numeric("First"), numeric("N"));
+      return new PackedParser(plain, numeric("First"), numeric("N"), cost);
     };
     const load = (number: number, entry: Exclude<Entry, { kind: "free" }>): PDFObject => {
       if (entry.kind === "plain") {
@@ -590,17 +704,16 @@ export class Source {
       if (entry.kind === "free") return undefined;
       if ((entry.kind === "plain" ? entry.generation : 0) !== ref.generationNumber)
         throw damaged(`Object ${ref.objectNumber} has another generation.`);
-      const known = cache.get(ref.objectNumber);
-      if (known) return known;
-      if (loading.has(ref.objectNumber)) throw damaged(`Object ${ref.objectNumber} needs itself.`);
-      loading.add(ref.objectNumber);
-      try {
-        const value = load(ref.objectNumber, entry);
-        cache.set(ref.objectNumber, value);
-        return value;
-      } finally {
+      let known = cache.get(ref.objectNumber);
+      if (!known) {
+        if (loading.has(ref.objectNumber)) throw damaged(`Object ${ref.objectNumber} needs itself.`);
+        loading.add(ref.objectNumber);
+        known = attempt(() => load(ref.objectNumber, entry));
         loading.delete(ref.objectNumber);
+        cache.set(ref.objectNumber, known);
       }
+      if ("error" in known) throw known.error;
+      return known.value;
     };
     const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
     /** Unpacks a stream. Whatever the file packs is read with this, because the library itself has no limit. */
@@ -626,7 +739,7 @@ export class Source {
           throw new Refusal("UNSUPPORTED", "The file is packed in an unknown way.");
         }
         // Each step of a chain of filters counts, and also what comes out before an error.
-        const limit = MAX_DECODED - unpackedSize;
+        const limit = cost.left;
         let asked = 0;
         const tooLarge = () => new Refusal("TOO_LARGE", "The file unpacks to more than it may.");
         // The library checks no size inside a packed block, and one block can hold any number of bytes.
@@ -645,10 +758,10 @@ export class Source {
             if (size > limit) throw tooLarge();
           }
         } catch (error) {
-          unpackedSize += Math.max(0, asked - PIECE);
+          cost.unpack(Math.max(0, asked - PIECE));
           throw error;
         }
-        unpackedSize += size;
+        cost.unpack(size);
         unpacker.reset();
         data = size === 0 ? new Uint8Array() : new Uint8Array(unpacker.getBytes(size));
         if (!(own instanceof PDFDict)) continue;
@@ -664,7 +777,7 @@ export class Source {
       }
       return data;
     };
-    const parser = new FileParser(bytes, (value) => {
+    const parser = new FileParser(bytes, cost, (value) => {
       const length = value instanceof PDFRef ? lookup(value) : value;
       if (!(length instanceof PDFNumber) || length.asNumber() < 0) throw damaged("A stream has no length.");
       return length.asNumber();
@@ -672,11 +785,13 @@ export class Source {
     // `lengthOf` may read another object in the middle of one. The position is restored by `parseDictOrStream`.
 
     const add = (number: number, entry: Entry) => {
-      if (++rowCount > MAX_ROWS) throw new Refusal("TOO_LARGE", "The file has too many objects.");
+      cost.count(1);
       if (!entries.has(number)) entries.set(number, entry);
     };
     const skip = (at: number) => {
+      const from = at;
       while (isSpace(bytes[at])) at++;
+      cost.pass(at - from);
       return at;
     };
     const integer = (at: number): [value: number, next: number] => {
@@ -684,6 +799,7 @@ export class Source {
       const from = at;
       while (isDigit(bytes[at])) value = value * 10 + bytes[at++]! - 48;
       if (at === from) throw damaged("The cross-reference table is damaged.");
+      cost.pass(at - from);
       return [value, at];
     };
     const hiddenSeen = new Set<number>();
@@ -784,27 +900,48 @@ export class Source {
       trailer ??= section;
       const previous = section.get(name("Prev"));
       if (previous instanceof PDFNumber) pending.push(previous.asNumber());
+      if (pace.due) await pace.pause();
     }
     if (!trailer) throw damaged("The file has no trailer.");
     const refs = function* () {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const size = () => bytes.length + unpackedSize;
-    const parts = { trailer, packed, lookup, decode, refs, size, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const parts = { trailer, packed, lookup, decode, refs, cost, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
-      // The library decrypts, but it also unpacks everything it finds, however large. It gets a copy in which the packed
-      // objects and tables have other names, so it leaves them packed and `decode` with its limit reads them.
+      // The library decrypts, but its parser knows no limits: it unpacks everything and goes over the same bytes again and
+      // again. So it gets a new file with the objects that were read here, each with its length, and packed groups without
+      // their type. `decode` with its limit unpacks them.
+      if (!(direct(parts.trailer.get(name("Encrypt"))) instanceof PDFDict)) throw damaged("The file does not say how it is protected.");
+      const copy: Uint8Array[] = [];
+      const write = (part: string | Uint8Array) =>
+        copy.push(typeof part === "string" ? Uint8Array.from(part, (char) => char.charCodeAt(0)) : part);
+      write("%PDF-1.7\n");
+      for (const [number, entry] of entries) {
+        if (entry.kind !== "plain") continue;
+        const ref = PDFRef.of(number, entry.generation);
+        const read = attempt(() => lookup(ref));
+        if ("error" in read) {
+          if (read.error instanceof Refusal && read.error.code === "TOO_LARGE") throw read.error;
+          continue;
+        }
+        write(`${number} ${entry.generation} obj\n`);
+        if (read.value instanceof PDFRawStream) {
+          const { dict, contents } = read.value;
+          const plain = PDFDict.fromMapWithContext(new Map(dict.entries()), parser.objects);
+          plain.set(name("Length"), PDFNumber.of(contents.length));
+          if (["/ObjStm", "/XRef"].includes(String(plain.get(name("Type"))))) plain.delete(name("Type"));
+          for (const part of [`${plain}\nstream\n`, contents, "\nendstream"]) write(part);
+        } else write(String(read.value));
+        write("\nendobj\n");
+        if (pace.due) await pace.pause();
+      }
       const end = ["Root", "Encrypt", "ID"].map((key) => `/${key} ${parts.trailer.get(name(key)) ?? "[<> <>]"}`);
-      const last = Uint8Array.from(`\ntrailer\n<< ${end.join(" ")} >>\nstartxref\n0\n%%EOF\n`, (char) => char.charCodeAt(0));
-      const copy = new Uint8Array(bytes.length + last.length);
-      copy.set(bytes);
-      copy.set(last, bytes.length);
-      for (const { 0: found, index } of text(0, bytes.length).matchAll(PACKED)) copy.fill(88, index + 1, index + found.length);
+      write(`trailer\n<< ${end.join(" ")} >>\nstartxref\n0\n%%EOF\n`);
       try {
         const options = { password: "", updateMetadata: false, preserveXFA: true };
-        decrypted = (await cancellable(signal, PDFDocument.load(copy, options))).context;
+        decrypted = (await cancellable(signal, PDFDocument.load(joined(copy), options))).context;
       } catch (error) {
         if (error instanceof Refusal) throw error;
         if (/password/i.test(String(error))) return undefined;
@@ -875,7 +1012,7 @@ export class Source {
 
   /** Bytes that the result may get from this file. */
   get room() {
-    return MAX_GROWTH + 2 * this.size();
+    return MAX_GROWTH + 2 * this.cost.bytes;
   }
   /** Counts what goes into the result. A small file can have thousands of links that all get the same long text. */
   grow(size: number) {
