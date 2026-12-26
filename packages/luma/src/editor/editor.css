@@ -13,7 +13,8 @@
 }
 .luma-editor {
   --luma-gap: 12px;
-  --luma-pane: min(300px, 50%);
+  /* The four names have room also in a wide font. In a small place, the bar with the zoom needs 400 px beside the tools. */
+  --luma-pane: max(min(300px, 53%), min(316px, 100% - 400px));
   /* The dark line around what is white on the photo. A photo is light or dark in both themes, so the line stays the same. */
   --luma-line: rgb(9 9 11 / 0.45);
   position: absolute;
@@ -50,7 +51,7 @@
   border-radius: 14px;
   background: color-mix(in srgb, var(--k2-surface) 84%, transparent);
   box-shadow:
-    0 0 0 1px var(--k2-hairline),
+    0 0 0 1px var(--k2-line),
     var(--k2-float);
   -webkit-backdrop-filter: blur(22px) saturate(1.6);
   backdrop-filter: blur(22px) saturate(1.6);
@@ -72,7 +73,8 @@
 .luma-stage {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  /* Not "hidden": there the browser scrolls to a field outside, and the photo and its marks would no longer fit together. */
+  overflow: clip;
   outline: none;
   cursor: grab;
   touch-action: none;
@@ -309,28 +311,139 @@
   border-width: 0 4px 4px 0;
 }
 
+/* Marks on the photo, in pixels of the screen */
+.luma-marks {
+  position: absolute;
+  top: 0;
+  left: 0;
+  cursor: crosshair;
+}
+.luma-marks[data-tool="text"] {
+  cursor: text;
+}
+.luma-mark-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  /* A blue line between two white ones is seen on every photo. */
+  outline: 1.5px solid var(--k2-blue);
+  box-shadow:
+    0 0 0 3px rgb(255 255 255 / 0.7),
+    inset 0 0 0 1.5px rgb(255 255 255 / 0.7);
+}
+.luma-mark-frame:has(> :focus-visible) {
+  outline-width: 3px;
+}
+.luma-mark-frame > .luma-crop-move:focus-visible {
+  outline: none;
+}
+.luma-mark-corner {
+  position: absolute;
+  width: 44px;
+  height: 44px;
+  /* Most of a handle stands outside the frame, so that a small mark can still be moved. */
+  transform: translate(-50%, -50%) translate(calc(var(--x) * 14px), calc(var(--y) * 14px));
+  cursor: nesw-resize;
+  touch-action: none;
+}
+.luma-mark-corner[data-falling] {
+  cursor: nwse-resize;
+}
+.luma-mark-corner::before {
+  content: "";
+  position: absolute;
+  top: calc(16px - var(--y) * 14px);
+  left: calc(16px - var(--x) * 14px);
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--k2-blue);
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 0.7);
+}
+.luma-text {
+  position: absolute;
+  box-sizing: border-box;
+  height: 1.2em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  /* Small text is a larger field that is made smaller. Its edge keeps its width. */
+  transform-origin: 0 0;
+  transform: scale(var(--shrink));
+  outline: calc(2px / var(--shrink)) solid var(--k2-blue);
+  outline-offset: calc(4px / var(--shrink));
+  box-shadow: 0 0 0 calc(4px / var(--shrink)) rgb(255 255 255 / 0.35);
+  background: rgb(255 255 255 / 0.35);
+  font-family: sans-serif;
+  line-height: 1.2;
+  /* Letters as wide as in the picture, not moved to whole pixels. */
+  text-rendering: geometricPrecision;
+}
+.luma-text-sample {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.luma-text-sample .luma-text {
+  position: static;
+  width: 2em;
+  transform: none;
+}
+.luma-text-sample i {
+  display: inline-block;
+}
+.luma-text::placeholder {
+  color: inherit;
+  opacity: 0.6;
+}
+
 /* What is open, at the top */
 .luma-top {
   position: absolute;
   top: var(--luma-gap);
+  right: var(--luma-gap);
   left: var(--luma-gap);
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: 8px;
   max-width: calc(100% - var(--luma-pane) - 3 * var(--luma-gap));
+  pointer-events: none;
 }
-.luma-top .luma-save {
-  margin-inline-start: auto;
+.luma-top > * {
+  pointer-events: auto;
+}
+.luma-close {
+  flex: none;
+  padding: 4px;
 }
 .luma-facts {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  min-height: var(--k2-h-control);
+  /* As high as the bars with buttons, which have 4 px around them. */
+  min-height: calc(var(--k2-h-control) + 8px);
   box-sizing: border-box;
   overflow: hidden;
   padding: 0 14px;
+}
+/* What the save does, and that the file lacks a mark */
+.luma-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.luma-state[data-turning] .k2-icon {
+  animation: k2-spin 900ms linear infinite;
 }
 .luma-name {
   /* The name gives way before the size. With a smaller number, the size loses a part of a pixel, and with it its last word. */
@@ -368,8 +481,7 @@
   .luma-facts {
     padding: 0 8px;
   }
-  .luma-name,
-  .luma-save .k2-icon {
+  .luma-name {
     display: none;
   }
 }
@@ -379,8 +491,7 @@
     display: none;
   }
 }
-/* Where the name opens the panel with all pictures, it needs the room. The panel of the output has the size, and the crop
-   during a drag. */
+/* Where the name opens the panel with all pictures, it needs the room. "Export" has the size, and the crop during a drag. */
 .luma-editor .luma-facts[data-panel] {
   flex: 0 1 auto;
   gap: 0;
@@ -396,6 +507,12 @@
   .luma-name {
     display: inline;
   }
+  .luma-state {
+    margin-inline-start: 12px;
+  }
+  .luma-state:last-child {
+    margin-inline: 0 8px;
+  }
 }
 /* The button of a panel never gets narrower than its words. This one gives way. */
 .luma .luma-facts > .k2-btn {
@@ -403,7 +520,7 @@
   min-width: 0;
   padding-inline: 10px;
 }
-@container luma-editor (width < 380px) {
+@container luma-editor (width < 380px) or (height < 480px) {
   .luma .luma-facts > .k2-btn {
     padding-inline: 6px;
   }
@@ -424,9 +541,35 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-@container luma-editor (width < 600px) {
+/* On a phone, and beside the tools in a small place, the words about a running save take the place of the name and the size,
+   and signs alone say that a mark is hidden and, where there is still less room, that the photo is saved. */
+@container luma-editor (width < 760px) {
+  .luma-facts[data-saving]:has([data-turning]) > :is(.luma-name, .luma-size),
   .luma-format {
     display: none;
+  }
+  .luma-state-words[data-word="hidden"],
+  .luma-editor:not([data-narrow]) .luma-state-words[data-word="saved"],
+  .luma-facts[data-panel] .luma-state-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+@container luma-editor (width < 600px) {
+  .luma-editor:not([data-narrow]) :is(.luma-facts > .luma-name, .luma-unit) {
+    display: none;
+  }
+}
+@container luma-editor (width < 350px) {
+  .luma-state-words[data-word="saved"] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 }
 .luma-dot {
@@ -539,7 +682,7 @@
 
 .luma-problems {
   position: absolute;
-  top: calc(var(--luma-gap) + 48px);
+  top: calc(2 * var(--luma-gap) + var(--k2-h-control) + 8px);
   left: var(--luma-gap);
   right: calc(var(--luma-pane) + 2 * var(--luma-gap));
   display: grid;
@@ -573,6 +716,13 @@
   text-align: center;
   font-variant-numeric: tabular-nums;
 }
+/* The keys keep their width, and a long name beside them takes a second line. So the list is never wider than its panel. */
+.luma .luma-shortcuts .k2-facts {
+  grid-template-columns: minmax(0, 1fr) max-content;
+}
+.luma .luma-shortcuts dt {
+  max-width: none;
+}
 .luma-keys {
   display: inline-flex;
   gap: 6px;
@@ -589,26 +739,90 @@
   width: var(--luma-pane);
   box-sizing: border-box;
   overflow: hidden;
+  /* Everything in it ends 16 px before its edges, also beside a scrollbar. For that, 100cqw is its width inside. */
+  container: luma-pane / inline-size;
 }
 .luma-tabs {
   display: flex;
   flex: none;
   height: 44px;
   padding: 0 16px;
-  border-bottom: 1px solid var(--k2-hairline);
+  border-bottom: var(--k2-hairline);
+}
+/* The four names stand side by side also in German and in a wide font, so they share the whole width of the tools. A short
+   name is as wide as a finger. */
+.luma .luma-tabs :is(.k2-tabs-nav, .k2-tabs) {
+  flex: 1;
+}
+.luma .luma-tabs .k2-tabs {
+  --k2-tabs-gap: 3px;
+  justify-content: space-between;
+}
+/* Beside a photo in a small place, the tools are less wide. */
+@container luma-editor (width < 716px) {
+  .luma .luma-editor:not([data-narrow]) .luma-tabs .k2-tab {
+    font: var(--k2-t-meta);
+    font-weight: 500;
+  }
+}
+.luma .luma-tabs .k2-tab {
+  justify-content: center;
+  min-width: 44px;
 }
 .luma-tools {
+  /* From the end of the tools to the end of a row that reaches past them */
   --luma-end: 16px;
   flex: 1;
   min-height: 0;
-  overflow: auto;
-  padding: 0 var(--luma-end) 0 16px;
+  overflow: hidden auto;
+  padding: 0 0 0 16px;
 }
-/* With a mouse, the scrollbar is 8 px wide. It lies in the space at the end, so the tools are as wide with it as without.
-   `scroll` keeps that space also while nothing scrolls, where WebKit ignores `scrollbar-gutter` and nobody sees a bar. */
+/* The scrollbar lies in the space at the end. Not every browser gives it room, so 100% can be the whole width or less. */
+.luma-tools > * {
+  margin-inline-end: calc(100% - 100cqw + 32px);
+}
+/* With a mouse, the scrollbar is 8 px wide. `scroll` keeps its room also while nothing scrolls, where WebKit ignores
+   `scrollbar-gutter` and nobody sees a bar. */
 @media (pointer: fine) {
   .luma-tools {
     --luma-end: 8px;
+    overflow-y: scroll;
+  }
+}
+/* The settings of the file scroll by themselves, and the way to save stays below them. */
+.luma-tools[data-area="export"] {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+.luma-tools[data-area="export"] > * {
+  margin-inline-end: 0;
+}
+.luma-export {
+  display: grid;
+  flex: 1;
+  grid-template-columns: calc(100cqw - 32px);
+  align-content: start;
+  gap: 8px;
+  min-height: 0;
+  overflow: hidden auto;
+  padding: 12px 0 12px 16px;
+}
+/* Width and height share a row, everything else has one of its own. */
+.luma-sizes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.luma-sizes > * {
+  grid-column: 1 / -1;
+}
+.luma-sizes[data-fields="2"] > .k2-field + .k2-field {
+  grid-column: auto;
+}
+@media (pointer: fine) {
+  .luma-export {
     overflow-y: scroll;
   }
 }
@@ -617,7 +831,7 @@
   flex: none;
   gap: 8px;
   padding: 8px 16px 12px;
-  border-top: 1px solid var(--k2-hairline);
+  border-top: var(--k2-hairline);
 }
 .luma-foot .luma-save > * {
   width: 100%;
@@ -637,6 +851,7 @@
   align-items: center;
   justify-content: space-between;
 }
+.luma-head h3,
 .luma-section h3 {
   margin: 0;
   font: var(--k2-t-meta);
@@ -655,14 +870,6 @@
   align-items: center;
   gap: 10px;
   padding-top: 12px;
-}
-.luma-output-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-  font-variant-numeric: tabular-nums;
 }
 .luma-shapes,
 .luma-turns {
@@ -702,6 +909,27 @@
   padding: 0 16px 4px;
   overflow-x: auto;
   scroll-padding-inline: 16px;
+}
+/* On a phone, the row is no part of a section. */
+.luma-tools > .luma-looks {
+  margin-inline-end: 0;
+}
+/* The scrollbar shows only to a person who is on the row. Its room stays, so nothing moves. A finger has the bar of its system. */
+@media (pointer: fine) {
+  /* The color stands on the row, because Chromium paints the thumb again only when the row itself changes its look. */
+  .luma-looks:not(:hover, [data-keys]:focus-within, :has(:focus-visible)) {
+    --luma-thumb: transparent;
+  }
+  .luma-looks:not(:hover, [data-keys]:focus-within, :has(:focus-visible))::-webkit-scrollbar-thumb {
+    /* scrollbars: allow this only hides the shared thumb, and Chromium keeps showing one that goes with display: none */
+    background: var(--luma-thumb);
+  }
+}
+@supports not selector(::-webkit-scrollbar) {
+  .luma-looks:not(:hover, [data-keys]:focus-within, :has(:focus-visible)) {
+    /* scrollbars: allow Firefox has no other way to hide only the thumb and to keep its room */
+    scrollbar-color: transparent transparent;
+  }
 }
 .luma-look {
   display: grid;
@@ -777,16 +1005,137 @@
   background: var(--k2-blue);
 }
 
+/* The tools for marks, and the list of them, which takes the rest of the height and scrolls by itself */
+.luma-tools[data-area="mark"] {
+  display: flex;
+  flex-direction: column;
+}
+.luma-tools[data-area="mark"] > * {
+  flex: none;
+}
+.luma-mark-tools,
+.luma-mark-colors,
+.luma-mark-sizes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.luma-mark-colors {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+.luma-mark-sizes {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.luma .luma-editor :is(.luma-mark-tools, .luma-mark-colors, .luma-mark-sizes) > * {
+  aspect-ratio: auto;
+  height: var(--k2-h-control);
+}
+.luma .luma-editor:not([data-narrow]) .luma-mark-tools > * {
+  height: 52px;
+}
+.luma-mark-tool {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  font: var(--k2-t-meta);
+}
+.luma-mark-tool .k2-icon {
+  font-size: 20px;
+}
+.luma-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--k2-line-control);
+}
+.luma-mark-dot {
+  border-radius: 50%;
+  background: currentcolor;
+}
+.luma .luma-tools[data-area="mark"] > .luma-layers {
+  display: flex;
+  flex: 1 0 172px;
+  flex-direction: column;
+  padding-top: 8px;
+}
+.luma-layers-head {
+  flex: none;
+  flex-wrap: wrap;
+  min-height: var(--k2-h-control);
+}
+.luma-layers-head h3 {
+  margin-inline-end: auto;
+}
+.luma-layers-list {
+  flex: 1 1 0;
+  min-height: 0;
+  margin-inline: -16px calc(-1 * var(--luma-end));
+  overflow: hidden auto;
+}
+/* `@k2b/ui/v2` gives the second button of a row 40 px for a finger. */
+.luma-editor[data-narrow] .luma-layers-list {
+  --k2-h-control-small: 44px;
+}
+@media (any-pointer: coarse) {
+  .luma-layers-list {
+    --k2-h-control-small: 44px;
+  }
+}
+/* Buttons for a finger are higher than the name beside them. The button that covers the whole row keeps its size. */
+.luma .luma-editor .luma-layers-list .k2-row > :not(.k2-row-open) {
+  align-self: center;
+}
+/* The rows reach from one edge of the tools to the other, as in every column. */
+.luma .luma-editor .luma-layers-list .k2-list {
+  --k2-edge: 16px;
+}
+/* The list has a scrollbar of its own, and the buttons at the end keep their place beside it. */
+.luma .luma-editor .luma-layers-list .k2-row {
+  padding-inline-end: calc(100% - 100cqw + 16px);
+}
+/* The last button ends there with its whole area, or a part of it would lie under the scrollbar. */
+.luma .luma-editor .luma-layers-list .k2-row-end > .k2-btn[data-variant="ghost"][data-icon-only]:last-child {
+  margin-inline-end: 0;
+}
+.luma-layers-list > :is(.luma-hint, .luma-head) {
+  margin-inline: 16px;
+}
+.luma-grip {
+  /* Above the button that covers the whole row. */
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: var(--k2-h-control);
+  color: var(--k2-subtle);
+  cursor: grab;
+  touch-action: none;
+}
+.luma-hidden {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--k2-text);
+  font: var(--k2-t-meta);
+}
+
 /* A narrow place: the tools stand under the photo, and the photo keeps the rest. */
 .luma-editor[data-narrow] {
   --luma-gap: 8px;
   --k2-h-control: 44px;
 
   .luma-top {
-    right: var(--luma-gap);
     max-width: none;
   }
+  .luma-close {
+    padding: 0;
+  }
+  .luma-facts {
+    min-height: var(--k2-h-control);
+  }
   .luma-problems {
+    top: calc(var(--luma-gap) + var(--k2-h-control) + 4px);
     right: var(--luma-gap);
   }
   .luma-problems > * {
@@ -814,18 +1163,45 @@
   .luma-tabs {
     order: 1;
     justify-content: center;
+    padding-inline: 8px;
     padding-bottom: env(safe-area-inset-bottom);
     border: 0;
+  }
+  .luma-tabs :is(.k2-tabs-nav, .k2-tabs) {
+    flex: 0 1 auto;
+  }
+  .luma-tabs .k2-tabs {
+    --k2-tabs-gap: 16px;
   }
   .luma-tools {
     flex: none;
     /* In a low place the tools give height to the photo, and scroll. */
-    height: clamp(72px, 100cqh - 370px, 190px);
+    height: clamp(116px, 100cqh - 326px, 234px);
     padding-top: 8px;
   }
+  .luma-tools[data-area="export"] {
+    padding: 8px 0 0;
+  }
+  /* The longest format takes one line. */
+  .luma-export {
+    grid-template-columns: max(176px, (100cqw - 48px) / 2) min(100cqw - 224px, (100cqw - 48px) / 2);
+    gap: 8px 16px;
+    padding-block: 0 8px;
+  }
+  /* Format and quality share a row. */
+  .luma-export > :is(.luma-hidden, .luma-hint, .luma-sizes) {
+    grid-column: 1 / -1;
+  }
+  /* The choice and its one number share a row, so both stay in sight with the size that comes out. */
+  .luma-sizes {
+    gap: 8px 16px;
+  }
+  .luma-sizes[data-fields="1"] > .k2-field {
+    grid-column: auto;
+  }
   .luma-foot {
-    padding: 0 16px;
-    border-top: 0;
+    gap: 4px;
+    padding: 8px 16px 4px;
   }
   .luma-view {
     position: relative;
@@ -849,7 +1225,7 @@
   .luma-settings {
     display: flex;
     gap: 8px;
-    margin: 0 calc(-1 * var(--luma-end)) 8px -16px;
+    margin: 0 0 8px -16px;
     padding: 0 16px 4px;
     overflow-x: auto;
     scrollbar-width: none;
@@ -859,6 +1235,33 @@
     display: flex;
     flex: none;
     width: auto;
+  }
+  .luma-mark-tools {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .luma-mark-look {
+    display: flex;
+    gap: 16px;
+    margin: 0 0 0 -16px;
+    padding: 0 16px;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .luma-tools[data-area="mark"] .luma-section {
+    padding-bottom: 6px;
+  }
+  .luma-mark-look > * {
+    flex: none;
+  }
+  .luma-mark-colors,
+  .luma-mark-sizes {
+    grid-template-columns: none;
+    grid-auto-columns: 44px;
+    grid-auto-flow: column;
+  }
+  .luma-tools[data-area="mark"] > .luma-layers {
+    flex-basis: 76px;
+    padding-top: 0;
   }
   .luma-look {
     width: 72px;
@@ -870,8 +1273,27 @@
   }
 }
 
+/* A browser may keep the text cursor in sight after a new size. In a low place, what is wrong then only fits below it on
+   one line, so each number takes the whole width. */
+@container luma-editor (height < 480px) {
+  .luma .luma-editor[data-narrow] .luma-sizes[data-fields] > .k2-field {
+    grid-column: 1 / -1;
+  }
+}
+@container luma-editor (width < 350px) {
+  .luma .luma-editor[data-narrow] .luma-tabs .k2-tabs {
+    --k2-tabs-gap: 8px;
+  }
+  .luma .luma-editor[data-narrow] .luma-export {
+    grid-template-columns: calc(100cqw - 32px);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .luma-crop::before {
     transition: none;
+  }
+  .luma-state[data-turning] .k2-icon {
+    animation: none;
   }
 }

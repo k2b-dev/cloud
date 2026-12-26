@@ -11,7 +11,7 @@ import { spaceMessages } from "../../messages";
 import { CALENDAR_NEUTRAL_COLOR, CALENDAR_PRIORITY_COLORS, calendarMarkColor, calendarPersonColor } from "./colors";
 import { type CalendarColorBy, defaultCalendarFilter } from "./filter";
 import { spaceCalendarQuery } from "./query";
-import type { CalendarView } from "./types";
+import type { DrawnCalendarView } from "./types";
 
 /** A text as a regular expression matches it, `light-dark(...)` of a mark color included. */
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -196,7 +196,7 @@ const items: CalendarItem[] = [
   base({ id: "Task01", title: "Send the press kit", deadline: "2026-08-12T16:00:00.000Z", priority: "urgent", tags: [press] }),
   base({ id: "Task02", title: "Count the chairs", deadline: "2026-08-12T17:00:00.000Z", priority: "low", columnId: "Col002" }),
 ];
-const renderView = (view: CalendarView, locale: "en" | "de", colorBy: CalendarColorBy = "tag") =>
+const renderView = (view: DrawnCalendarView, locale: "en" | "de", colorBy: CalendarColorBy = "tag") =>
   renderToString(() =>
     createComponent(LocaleProvider, {
       locale,
@@ -205,7 +205,7 @@ const renderView = (view: CalendarView, locale: "en" | "de", colorBy: CalendarCo
       },
     }),
   );
-const calendarFor = (view: CalendarView, locale: "en" | "de", colorBy: CalendarColorBy) =>
+const calendarFor = (view: DrawnCalendarView, locale: "en" | "de", colorBy: CalendarColorBy) =>
   createComponent(Calendar, {
     space: { id: "Space1", name: "Website relaunch", color: "#2563eb" },
     items,
@@ -262,7 +262,7 @@ describe("Spaces calendar colors", () => {
       deadline: "2026-08-12T16:00:00.000Z",
       completedAt: "2026-08-12T15:00:00.000Z",
     });
-    const render = (view: CalendarView) =>
+    const render = (view: DrawnCalendarView) =>
       renderToString(() =>
         createComponent(LocaleProvider, {
           locale: "en",
@@ -432,7 +432,7 @@ describe("Spaces task tray below the day view", () => {
     canWrite?: boolean;
     locale?: string;
     filter?: typeof defaultCalendarFilter;
-    view?: CalendarView;
+    view?: DrawnCalendarView;
     tray: { overdue: { items: SpaceItem[]; total: number }; undated: { items: SpaceItem[]; total: number } } | null;
   }) => {
     const locale = options.locale ?? "en";

@@ -50,18 +50,43 @@ export const parseCutSuites = (log: string): Map<string, number> => {
 
 /** The maintainer's agents use their own account through `gh-agent`; CI and everyone else have `gh`. */
 const github = (args: string[]): string => {
-  const result = Bun.spawnSync([Bun.which("gh-agent") ?? "gh", "api", ...args], { stdout: "pipe", stderr: "pipe" });
+  const result = Bun.spawnSync([Bun.which("gh-agent") ?? "gh", ...args], { stdout: "pipe", stderr: "pipe" });
   if (result.exitCode !== 0)
     throw new Error(`GitHub API request failed: ${result.stderr.toString().trim() || "could not fetch workflow data"}`);
   return result.stdout.toString();
 };
 
+/**
+ * A job log holds colors, and a newer `gh` prints such a response only with an option that an older one does not know.
+ * So `gh` only signs in here. The token goes to the API alone, never on to the storage it redirects the log to.
+ */
+const readJobLog = async (id: number): Promise<string> => {
+  const token = github(["auth", "token"]).trim();
+  const api = process.env.GITHUB_API_URL || "https://api.github.com";
+  let response: Response;
+  try {
+    response = await fetch(`${api}/repos/k2b-dev/cloud/actions/jobs/${id}/logs`, {
+      headers: { authorization: `Bearer ${token}` },
+      redirect: "manual",
+    });
+    const location = response.headers.get("location");
+    if (location) response = await fetch(location);
+  } catch {
+    // The error of a request can quote its headers or the signed address of the log.
+    throw new Error("the log download failed before GitHub answered");
+  }
+  if (!response.ok) throw new Error(`the log download failed: HTTP ${response.status}`);
+  return response.text();
+};
+
+const logAdvice = "Check that gh or gh-agent is signed in and may read the Actions of k2b-dev/cloud, or select newer runs with --run.";
+
 const modes = ["browser", "unit", "integration"] as const;
 
 /** Failed jobs still measured completed suites; an aborted tail is not a complete observation. */
-export const collectJobTimes = (
+export const collectJobTimes = async (
   jobs: unknown[],
-  readLog: (id: number) => string,
+  readLog: (id: number) => string | Promise<string>,
   selectedModes: readonly (keyof TestWeights)[] = modes,
 ) => {
   const times = { browser: new Map<string, number>(), unit: new Map<string, number>(), integration: new Map<string, number>() };
@@ -83,7 +108,7 @@ export const collectJobTimes = (
     if (!("id" in job) || typeof job.id !== "number" || !Number.isSafeInteger(job.id) || job.id <= 0) {
       throw new Error(`${job.name}: invalid job id`);
     }
-    const log = readLog(job.id);
+    const log = await readLog(job.id);
     for (const [name, seconds] of parseSuiteTimes(log)) {
       times[mode].set(name, Math.max(times[mode].get(name) ?? 0, seconds));
     }
@@ -217,10 +242,13 @@ the selected runs, and nothing when every shard is within that.`);
   }
   if (runs.length === 0) throw new Error("provide --run <id> [<id>...]; use --help for usage");
 
-  const observed: ReturnType<typeof collectJobTimes>[] = [];
+  const observed: Awaited<ReturnType<typeof collectJobTimes>>[] = [];
+  const unread: { id: number; reason: string }[] = [];
+  let read = 0;
   for (const id of runs) {
     // @json yields one JSON object per line, including when --paginate fetches several pages.
     const jobs = github([
+      "api",
       "--paginate",
       `repos/k2b-dev/cloud/actions/runs/${id}/jobs?per_page=100`,
       "--jq",
@@ -228,18 +256,21 @@ the selected runs, and nothing when every shard is within that.`);
     ]);
     try {
       observed.push(
-        collectJobTimes(
+        await collectJobTimes(
           jobs
             .split("\n")
             .filter((line) => line.trim())
             .map((line): unknown => JSON.parse(line)),
-          (jobId) => {
+          async (jobId) => {
             try {
-              return github([`repos/k2b-dev/cloud/actions/jobs/${jobId}/logs`]);
+              const log = await readJobLog(jobId);
+              read += 1;
+              return log;
             } catch (error) {
+              const reason = error instanceof Error ? error.message : String(error);
               // GitHub keeps no log for some jobs. A check reads the other runs; an import asks for other runs.
-              if (!check) throw error;
-              console.error(`test-weights: job ${jobId} has no log: ${error instanceof Error ? error.message : String(error)}`);
+              if (!check) throw new Error(`job ${jobId} has no log: ${reason}. ${logAdvice}`);
+              unread.push({ id: jobId, reason });
               return "";
             }
           },
@@ -250,6 +281,9 @@ the selected runs, and nothing when every shard is within that.`);
       throw new Error(`run ${id}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  if (read === 0 && unread.length > 0)
+    throw new Error(`none of ${unread.length} job logs could be read: ${unread[0]!.reason}. ${logAdvice}`);
+  for (const { id, reason } of unread) console.error(`test-weights: job ${id} has no log: ${reason}`);
   for (const mode of selectedModes) {
     if (observed.every((run) => run[mode].size === 0))
       throw new Error(`no ${mode} suite times found; refusing to write scripts/test-weights.json`);
