@@ -42,7 +42,7 @@ class LinkWidget extends HtmlWidget {
       const type = markdownReferenceType(reference, label);
       const target = parseNoteLink(url)
         ? ` data-note-href="${escapeHtml(resolvedUrl)}"`
-        : ` title="${escapeHtml(attachmentId ? label : url)}"`;
+        : ` title="${escapeHtml(attachmentId ? label : url)}"${attachmentId ? ` data-attachment="${escapeHtml(attachmentId)}"` : ""}`;
       return `<span class="k2b-reference" data-reference="${type}"${target} aria-label="${escapeHtml(`${markdownReferenceTypeLabel(type, this.linkData.options.locale)}: ${label}`)}"><i class="k2b-reference__icon ti ${escapeHtml(markdownReferenceIcon(type, label))}" aria-hidden="true"></i>${escapeHtml(label)}</span>`;
     }
     // Web and mail links read like rendered ones: prose text with a thin

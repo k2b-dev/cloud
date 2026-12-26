@@ -694,6 +694,7 @@ const NoteHeadSchema = z.object({
   ownContents: z.boolean().describe("The text draws its own contents"),
   tasks: z.array(z.object({ line: z.number().int().positive(), text: z.string(), done: z.boolean() })),
   words: z.number().int().nonnegative(),
+  fileIds: z.array(ResourceShortIdSchema).describe("The files the text names, also those that do not exist in this notebook"),
   attachments: z.array(AttachmentSchema),
   backlinks: z.array(BacklinkSchema),
   /** All readable backlinks; `backlinks` holds the first page of them. */

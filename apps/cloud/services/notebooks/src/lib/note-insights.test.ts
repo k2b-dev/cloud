@@ -8,6 +8,7 @@ import {
   extractTocFromMarkdown,
   hasOwnContents,
   headingAtLine,
+  withoutCode,
 } from "./note-insights";
 
 describe("note insights", () => {
@@ -87,6 +88,12 @@ test("tasks are read in their order, with their line and words, and never from a
   ]);
   expect(extractTasks("- [ ] one\r\n- [x] two").map((task) => task.line)).toEqual([1, 2]);
   expect(extractTasks(null)).toEqual([]);
+});
+
+test("a code block names no file and no note, and the lines keep their places", () => {
+  const markdown = "a\n```md\n[x](attach://File01)\n```\n~~~~\n~~~\nnote://note01\n~~~~\n[y](attach://File02)";
+  expect(withoutCode(markdown)).toBe("a\n\n\n\n\n\n\n\n[y](attach://File02)");
+  expect(withoutCode(null)).toBe("");
 });
 
 test("the length counts words, not marks", () => {

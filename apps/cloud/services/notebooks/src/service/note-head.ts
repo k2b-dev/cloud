@@ -9,6 +9,7 @@ import {
   type NoteTask,
   type OutlineItem,
   outlineSections,
+  withoutCode,
 } from "../lib/note-insights";
 import { extractNoteLinks } from "../lib/note-links";
 import type { Attachment } from "./attachments";
@@ -57,6 +58,9 @@ export type NoteHeadData = {
   ownContents: boolean;
   tasks: NoteTask[];
   words: number;
+  /** The files the text names, by their short ids, also those that do not exist here. */
+  fileIds: string[];
+  /** The ones of them that this notebook has. */
   attachments: PublicAttachment[];
   /** The first page of the readable notes that link here; `backlinksTotal` counts them all. */
   backlinks: Backlink[];
@@ -91,8 +95,9 @@ export const loadNoteHead = async (params: {
     log.error("A part under the title failed", { requestId: params.requestId, part, error });
     return null;
   };
-  const linkedIds = extractNoteLinks(note.contentMd);
-  const fileIds = attachment.extractIds(note.contentMd);
+  const shown = withoutCode(note.contentMd);
+  const linkedIds = extractNoteLinks(shown);
+  const fileIds = attachment.extractIds(shown);
   const [files, backlinks, outgoing, noteAuthors, latest, versions, before] = await Promise.all([
     fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
@@ -139,6 +144,7 @@ export const loadNoteHead = async (params: {
     ownContents: hasOwnContents(note.contentMd),
     tasks,
     words: countWords(note.contentMd),
+    fileIds,
     attachments: files.map((file) => ({
       id: file.shortId,
       notebookId: params.notebookShortId,

@@ -1,7 +1,15 @@
 import { afterAll, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
-import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, TASK_TOGGLE_EVENT, type TaskToggleEventDetail } from "./head-events";
+import { TOC_SCROLL_EVENT } from "../detail/events";
+import {
+  NOTE_HEAD_EVENT,
+  type NoteHeadEventDetail,
+  SHOW_FILE_EVENT,
+  type ShowFileEventDetail,
+  TASK_TOGGLE_EVENT,
+  type TaskToggleEventDetail,
+} from "./head-events";
 
 const dom = createDomTestHarness();
 const { toast } = await import("@k2b/ui");
@@ -109,5 +117,31 @@ test("a press the text has no place for any more says so, and the box shows the 
     } finally {
       note.close();
     }
+  }
+});
+
+test("a file or a heading asked for before the editor is there is shown once it is, the last one only", async () => {
+  const note = openNote("# Plan");
+  const seen: string[] = [];
+  const onPlace = (event: Event) => {
+    event.preventDefault();
+    seen.push(`${event.type === TOC_SCROLL_EVENT ? "heading" : "file"} ${(event as CustomEvent<ShowFileEventDetail>).detail.id}`);
+  };
+  try {
+    note.head.showFile("File01");
+    note.head.openHeading("site");
+    // The editor speaks first and listens in the same turn.
+    note.says("# Plan", null);
+    for (const type of [TOC_SCROLL_EVENT, SHOW_FILE_EVENT]) window.addEventListener(type, onPlace);
+    await Promise.resolve();
+    expect(seen).toEqual(["heading site"]);
+    note.says("# Plan", true);
+    await Promise.resolve();
+    expect(seen).toEqual(["heading site"]);
+    note.head.showFile("File01");
+    expect(seen).toEqual(["heading site", "file File01"]);
+  } finally {
+    for (const type of [TOC_SCROLL_EVENT, SHOW_FILE_EVENT]) window.removeEventListener(type, onPlace);
+    note.close();
   }
 });

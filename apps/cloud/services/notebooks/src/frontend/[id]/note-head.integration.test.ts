@@ -53,9 +53,22 @@ suite("what stands under a note's title", () => {
       };
       const stock = await write(team, "# Stock list");
       const salaries = await write(closed, "# Secret salaries");
+      const attach = async (notebook: { id: string }, filename: string) => {
+        const id = testShortId();
+        await sql`INSERT INTO notebooks.attachments (notebook_id, short_id, filename, mime_type, size_bytes, kind, content)
+          VALUES (${notebook.id}::uuid, ${id}, ${filename}, 'text/plain', 3, 'file', ${Buffer.from("abc")})`;
+        return id;
+      };
+      const [rules, sample, wages] = [
+        await attach(team, "rules.txt"),
+        await attach(team, "sample.txt"),
+        await attach(closed, "secret-wages.txt"),
+      ];
+      // a file that is gone, one of another notebook and an example in code are named as well
+      const files = `[rules](attach://${rules}) [map](attach://${testShortId()}) [list](attach://${wages})\n\n\`\`\`md\n- [ ] Sample\n[sample](attach://${sample})\n\`\`\``;
       const plan = await write(
         team,
-        `# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
+        `# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\n${files}\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
       );
       await write(team, `# Meeting\n\nWe agreed on the [plan](note://${plan.shortId}) at noon.`);
       await write(closed, `# Secret review\n\nHidden words before the [plan](note://${plan.shortId}) and after.`);
@@ -107,7 +120,7 @@ suite("what stands under a note's title", () => {
 
       const byReader = await as(reader);
       const byWriter = await as(writer);
-      const hidden = [closed.shortId, "Closed room", "Secret salaries", "Secret review", "Hidden words"];
+      const hidden = [closed.shortId, "Closed room", "Secret salaries", "Secret review", "Hidden words", "secret-wages.txt"];
       for (const [person, answers] of Object.entries({ reader: byReader, writer: byWriter }))
         for (const [name, answer] of Object.entries(answers))
           for (const words of hidden) expect(answer.includes(words), `${name} tells the ${person} "${words}"`).toBe(false);
@@ -115,6 +128,7 @@ suite("what stands under a note's title", () => {
         // one note links here and one is linked, as far as the reader may know
         expect(byReader[name], name).toContain("<span>2 links</span>");
         expect(byReader[name], name).toContain("<span>1 of 2 done</span>");
+        expect(byReader[name], name).toContain("<span>1 file</span>");
         expect(byReader[name], name).toContain("Olga Owner · last changed");
         expect(byReader[name].match(/data-nb-heading=/g)?.length, name).toBeGreaterThanOrEqual(3);
         expect(byReader[name], name).toContain("We agreed on the plan at noon.");
@@ -128,7 +142,11 @@ suite("what stands under a note's title", () => {
       // only a person who writes opens another note in place, and reads what stands under its title that way
       expect(JSON.parse(byReader.route)).toEqual({ kind: "fallback", reason: "readonly" });
       expect(byWriter.write).toContain("<span>2 links</span>");
-      expect(JSON.parse(byWriter.route).state.detail.head).toMatchObject({ backlinksTotal: 1, outgoing: [{ title: "Stock list" }] });
+      expect(JSON.parse(byWriter.route).state.detail.head).toMatchObject({
+        backlinksTotal: 1,
+        outgoing: [{ title: "Stock list" }],
+        attachments: [{ filename: "rules.txt" }],
+      });
 
       // the owner may open both notebooks and sees all four
       const byOwner = await as(owner);

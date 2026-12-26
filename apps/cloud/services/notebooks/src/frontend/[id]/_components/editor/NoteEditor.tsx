@@ -44,6 +44,7 @@ import {
   hasOwnContents,
   headingAtLine,
   outlineSections,
+  withoutCode,
 } from "../../../../lib/note-insights";
 import { extractNoteLinks } from "../../../../lib/note-links";
 import { deriveNoteTitle } from "../../../../lib/note-title";
@@ -1206,6 +1207,7 @@ function EditorInstance(
     // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
     // would double the cost on long notes.
     const tasks = extractTasks(md);
+    const shown = withoutCode(md);
     const doc = editorView()?.state.doc;
     taskMarks = doc
       ? tasks.map((task) => {
@@ -1221,8 +1223,8 @@ function EditorInstance(
           ownContents: hasOwnContents(md),
           tasks,
           words: countWords(md),
-          files: extractAttachmentIds(md),
-          links: extractNoteLinks(md),
+          files: extractAttachmentIds(shown),
+          links: extractNoteLinks(shown),
           writable: writable() || (props.readOnly || syncEnded.ended() ? false : null),
         },
       }),
@@ -1255,11 +1257,20 @@ function EditorInstance(
   const onShowFile = (event: Event) => {
     const { id } = (event as CustomEvent<ShowFileEventDetail>).detail;
     const view = editorView();
-    const at = view?.state.doc.toString().indexOf(`attach://${id}`) ?? -1;
-    if (!view || at < 0) return;
+    if (!view) return;
+    event.preventDefault();
+    // As the count under the title: a name in a code block is only an example.
+    const lines = withoutCode(view.state.doc.toString()).split("\n");
+    const index = lines.findIndex((words) => words.includes(`attach://${id}`));
+    if (index < 0) return;
+    const at = view.state.doc.line(index + 1).from + lines[index]!.indexOf(`attach://${id}`);
     view.dispatch({ effects: [...openSectionsAt(view.state, at), EditorView.scrollIntoView(at, { y: "center" })] });
     // Drawn only once the text has moved there.
-    requestAnimationFrame(() => requestAnimationFrame(() => !disposed && markFile(view.contentDOM, id)));
+    const line = () => {
+      const { node } = view.domAtPos(Math.min(at, view.state.doc.length));
+      return (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(".cm-line") ?? null;
+    };
+    requestAnimationFrame(() => requestAnimationFrame(() => !disposed && markFile(view.contentDOM, id, line)));
   };
 
   const scheduleDerivedEmit = () => {
@@ -1337,6 +1348,7 @@ function EditorInstance(
     if (!detail?.id) return;
     const view = editorView();
     if (!view) return;
+    event.preventDefault();
 
     // Against the document as it is now: the cached index may lag an edit by the debounce.
     const target = extractHeadingLines(view.state.doc.toString()).find((heading) => heading.id === detail.id);
@@ -1505,10 +1517,10 @@ function EditorInstance(
           queueMicrotask(() => {
             if (disposed || document.activeElement !== document.body) return;
             if (consumeInitialTitleSelection(props.noteId)) selectInitialTitle();
-            // What the reader selected in the early view stays selected.
-            else if (selected) editorView()?.focus();
-            // A reader who scrolled the preview keeps reading there; the caret still starts the note.
-            else if (!opensHeading) focusEditor(0, "start", !startPosition);
+            // What the reader selected in the early view stays selected, and the caret stays at a heading they went to.
+            else if (selected || editorView()?.state.selection.main.to) editorView()?.focus();
+            // A reader who scrolled keeps reading there; the caret still starts the note.
+            else if (!opensHeading) focusEditor(0, "start", !startPosition && !scrollPort?.scrollTop);
           });
         }),
       );

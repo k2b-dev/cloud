@@ -24,6 +24,9 @@ export type NoteHeadEventDetail = {
 export const TASK_TOGGLE_EVENT = "notebooks.head.toggleTask";
 export type TaskToggleEventDetail = { index: number };
 
-/** Files panel → editor or Book: bring this file's place in the text into view. */
+/**
+ * Files panel → editor or Book: bring this file's place in the text into view. The editor takes it with `preventDefault`,
+ * as it takes a heading of the contents (`TOC_SCROLL_EVENT`); one pressed before the editor is there goes to it later.
+ */
 export const SHOW_FILE_EVENT = "notebooks.head.showFile";
 export type ShowFileEventDetail = { id: string };

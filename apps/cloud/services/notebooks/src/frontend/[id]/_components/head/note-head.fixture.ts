@@ -1,6 +1,7 @@
-import { countWords, extractOutline, extractTasks, hasOwnContents } from "../../../../lib/note-insights";
+import { countWords, extractOutline, extractTasks, hasOwnContents, withoutCode } from "../../../../lib/note-insights";
 import { extractNoteLinks } from "../../../../lib/note-links";
 import type { NoteHeadData } from "../../../../service/note-head";
+import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 
 /** What stands under the title of a note with this text, as the server reads it, for a person who may write. */
 export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): NoteHeadData => ({
@@ -13,10 +14,11 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
   ownContents: hasOwnContents(text),
   tasks: extractTasks(text),
   words: countWords(text),
+  fileIds: extractAttachmentIds(withoutCode(text)),
   attachments: [],
   backlinks: [],
   backlinksTotal: 0,
-  linkedIds: extractNoteLinks(text),
+  linkedIds: extractNoteLinks(withoutCode(text)),
   outgoing: [],
   versions: { items: [], total: 0 },
   yesterday: null,

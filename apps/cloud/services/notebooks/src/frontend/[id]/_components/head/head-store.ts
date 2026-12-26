@@ -212,30 +212,32 @@ export const createNoteHead = (options: Options) => {
   };
 
   // ── Files ──
-  const fileIds = createMemo(() => read()?.files ?? data().attachments.map((file) => file.id), undefined, {
-    equals: (a, b) => a.join() === b.join(),
-  });
+  /**
+   * The files this text names. A name says nothing about whether the file exists here: the server knows, as for the page's
+   * own text, and lists them again once the text names one it did not list yet. Until then the ones known before stay.
+   */
+  const fileIds = createMemo(() => read()?.files ?? data().fileIds, undefined, { equals: (a, b) => a.join() === b.join() });
+  const filesAsked = createMemo(() => ({ data: data(), ids: fileIds() }));
   const known = new Map<string, NoteHeadData["attachments"][number]>();
-  const knownFiles = (ids: readonly string[]) => {
-    for (const file of data().attachments) known.set(file.id, file);
-    return ids.every((id) => known.has(id)) ? ids.map((id) => known.get(id)!) : null;
-  };
-  const fileQuery = query.create<string, { source: string; files: NoteHeadData["attachments"] }>({
-    source: () => fileIds().join(),
-    initial: { source: fileIds().join(), data: { source: fileIds().join(), files: data().attachments } },
-    load: async (ids, { abortSignal }) => {
-      const wanted = ids.split(",").filter(Boolean);
-      const here = knownFiles(wanted);
-      if (here) return { source: ids, files: here };
-      const response = await apiClient[":id"].attachments.$get({ param: { id: options.notebookId } }, { init: { signal: abortSignal } });
-      if (!response.ok) throw new Error(t().loadAttachmentsFailed({ status: response.status }));
-      for (const file of await response.json()) known.set(file.id, file);
-      return { source: ids, files: wanted.flatMap((id) => known.get(id) ?? []) };
+  const fileQuery = query.create<ReturnType<typeof filesAsked>, Pick<NoteHeadData, "noteId" | "attachments">>({
+    source: filesAsked,
+    initial: { source: filesAsked(), data: data() },
+    load: async (from, { abortSignal }) => {
+      const { noteId: id, fileIds: here, attachments } = from.data;
+      if (from.ids.join() === here.join()) return from.data;
+      for (const file of attachments) known.set(file.id, file);
+      if (from.ids.some((file) => !known.has(file) && !here.includes(file))) {
+        const response = await apiClient[":id"].attachments.$get({ param: { id: options.notebookId } }, { init: { signal: abortSignal } });
+        if (!response.ok) throw new Error(t().loadAttachmentsFailed({ status: response.status }));
+        for (const file of await response.json()) known.set(file.id, file);
+      }
+      return { noteId: id, attachments: from.ids.flatMap((file) => known.get(file) ?? []) };
     },
   });
   // The list keeps one order: files first, then images. While new ones load, the ones known before stay.
   const files = createMemo(() => {
-    const loaded = fileQuery.data()?.files ?? [];
+    const answer = fileQuery.data();
+    const loaded = answer?.noteId === noteId() ? answer.attachments : data().attachments;
     const image = (file: (typeof loaded)[number]) => attachmentPreviewKind(file) === "image";
     return [...loaded.filter((file) => !image(file)), ...loaded.filter(image)];
   });
@@ -327,11 +329,25 @@ export const createNoteHead = (options: Options) => {
   };
   const headings = createMemo<HeadHeading[]>(() => headHeadings(read()?.outline ?? data().tocItems, yesterday(), writers()));
 
+  // ── Ways into the text ──
+  /** The last place asked for while the editor was still on its way; it goes there once it can. */
+  let ahead: { noteId: string; type: string; id: string } | null = null;
+  const lead = (type: string, id: string) => {
+    const taken = !window.dispatchEvent(new CustomEvent(type, { detail: { id }, cancelable: true }));
+    ahead = taken || !options.live ? null : { noteId: noteId(), type, id };
+  };
+  /** The editor speaks before it stands on the page, and takes its place there in the same turn. */
+  const leadOn = () =>
+    queueMicrotask(() => {
+      if (ahead?.noteId === noteId()) lead(ahead.type, ahead.id);
+    });
+
   const state = createMemo<NoteHeadState>(() => ({
     ...headState(data()),
     change: change(),
     links: linksHereTotal() + linksOut().length,
-    files: read() ? fileIds().length : data().attachments.length,
+    // A list that could not be loaded keeps its part, because the panel offers to try again.
+    files: files().length || (fileQuery.error() ? fileIds().length : 0),
     tasks: { done: tasks().filter((task) => task.done).length, total: tasks().length },
     headings: headings(),
     ownContents: read()?.ownContents ?? data().ownContents,
@@ -345,6 +361,7 @@ export const createNoteHead = (options: Options) => {
     if (!options.live) return;
     const onText = (event: Event) => {
       const detail = (event as CustomEvent<NoteHeadEventDetail>).detail;
+      if (ahead) leadOn();
       if (detail.noteId !== noteId() || waiting().size === 0) {
         setText(detail);
         return;
@@ -416,7 +433,7 @@ export const createNoteHead = (options: Options) => {
       pages: linkPages,
     },
     files: { shown: files, error: fileQuery.error, retry: () => void fileQuery.refresh() },
-    showFile: (id: string) => window.dispatchEvent(new CustomEvent(SHOW_FILE_EVENT, { detail: { id } })),
+    showFile: (id: string) => lead(SHOW_FILE_EVENT, id),
     tasks,
     /** Tasks can be checked here: not in Book, in a note that is only read, or once its sync ended. */
     writable,
@@ -431,7 +448,7 @@ export const createNoteHead = (options: Options) => {
       }
       return null;
     },
-    openHeading: (id: string) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } })),
+    openHeading: (id: string) => lead(TOC_SCROLL_EVENT, id),
     toggleContents: () => setClosed((before) => !before),
     toggleMore: () => setExpanded((before) => !before),
     compareAgain: () => void compareAgain(),

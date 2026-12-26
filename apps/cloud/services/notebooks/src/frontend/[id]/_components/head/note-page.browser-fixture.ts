@@ -33,6 +33,8 @@ export type NotePage = {
   annotations?: Annotation[];
   /** The notes this person can open, for links written into the text. */
   notes?: Backlink[];
+  /** The files of the notebook; without them, those of `head`. */
+  files?: NoteHeadData["attachments"];
 };
 
 /**
@@ -224,6 +226,7 @@ export const startNotePage = async () => {
         const asked = url.searchParams.get("ids")!.split(",");
         return Response.json((served.notes ?? []).filter((note) => asked.includes(note.noteId)));
       }
+      if (url.pathname === "/api/notebooks/book01/attachments") return Response.json(served.files ?? served.head?.attachments ?? []);
       if (url.pathname.endsWith("/versions")) {
         const versions = served.head?.versions ?? { items: [], total: 0 };
         return Response.json({ data: versions.items, pagination: { page: 1, per_page: 3, total: versions.total, has_next: false } });

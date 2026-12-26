@@ -84,23 +84,29 @@ export type NoteTask = { line: number; text: string; done: boolean };
 const TASK_REGEX = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]+(.*))?$/;
 const FENCE_REGEX = /^[ \t]*(?:[-*+][ \t]+)?(`{3,}|~{3,})/;
 
+/** The lines of a note, empty where they belong to a fenced code block: what stands there is an example, no task, link or file. */
+const linesWithoutCode = (md: string): string[] => {
+  let fence: string | null = null;
+  return md
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((line) => {
+      const mark = line.match(FENCE_REGEX)?.[1];
+      if (!mark) return fence === null ? line : "";
+      if (fence === null) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = null;
+      return "";
+    });
+};
+export const withoutCode = (md: string | null): string => linesWithoutCode(md ?? "").join("\n");
+
 /** Every task of the note in its order. A line inside a code block is no task: the text draws no box there. */
 export const extractTasks = (md: string | null): NoteTask[] => {
   if (!md || !/\[[ xX]\]/.test(md)) return [];
-  const tasks: NoteTask[] = [];
-  let fence: string | null = null;
-  for (const [index, line] of md.replace(/\r\n?/g, "\n").split("\n").entries()) {
-    const mark = line.match(FENCE_REGEX)?.[1];
-    if (mark) {
-      if (fence === null) fence = mark;
-      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = null;
-      continue;
-    }
-    if (fence !== null) continue;
+  return linesWithoutCode(md).flatMap((line, index) => {
     const task = line.match(TASK_REGEX);
-    if (task) tasks.push({ line: index + 1, text: normalizeNoteTitle(task[2] ?? "", ""), done: task[1] !== " " });
-  }
-  return tasks;
+    return task ? { line: index + 1, text: normalizeNoteTitle(task[2] ?? "", ""), done: task[1] !== " " } : [];
+  });
 };
 
 /** The text draws its own contents (`:::toc`). The parser that draws them decides: an example in a code block draws none. */
