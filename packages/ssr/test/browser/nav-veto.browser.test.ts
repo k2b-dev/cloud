@@ -318,6 +318,26 @@ test.each(["other", "A"])("without Navigation API rollback uses history.go and r
   expect(check).toHaveBeenCalledTimes(1);
 });
 
+test("without Navigation API a same-URL replace during the rollback keeps the shown page protected", () => {
+  disposers.push(installPageSwap());
+  const go = spyOn(history, "go").mockImplementation(() => {});
+  const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  const fetch = spyOn(globalThis, "fetch").mockReturnValue(new Promise(() => {}));
+  const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
+  register(check);
+  arrive("B", 1);
+  // An island saves some state while history still stands on B's entry.
+  history.replaceState({ ...history.state, draft: 1 }, "");
+  expect(history.state).toEqual({ [markerKey]: { page: "B", position: 1 }, draft: 1 });
+  arrive("A", 2);
+  // Nav still knows that A is shown, so the next Back is a move away from it and asks again.
+  arrive("B", 1);
+  expect(check).toHaveBeenCalledTimes(2);
+  expect(go.mock.calls).toEqual([[1], [1]]);
+  expect(fetch).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+});
+
 test.each(["unknown", "zero"])("a traversal with %s delta cannot be vetoed", async (kind) => {
   disposers.push(installPageSwap());
   const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
