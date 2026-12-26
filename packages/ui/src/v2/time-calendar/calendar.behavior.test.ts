@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createMemo, createRoot, createSignal, mergeProps } from "solid-js";
+import { createMemo, createRoot, createSignal } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
@@ -36,16 +36,28 @@ const calendarAt = (
   const [load, setLoad] = createSignal<TimeCalendarLoad[] | undefined>(options.load ? [...options.load] : undefined);
   const [events, setEvents] = createSignal<readonly TimeCalendarEvent[]>(options.events ?? []);
   const [now, setNow] = createSignal<Date | string>("2027-03-10T09:24:00Z");
-  const [inputs, setInputs] = createSignal<Partial<TimeCalendarProps>>({});
+  const [inputs, setInputs] = createSignal<Pick<Partial<TimeCalendarProps>, "timeZone" | "steps" | "times" | "weekStart">>({});
   let calendar!: Calendar;
   createRoot((end) => {
     dispose = end;
     const base: TimeCalendarProps = {
-      timeZone: "Europe/Berlin",
       onPlaceChange: ({ step, date, from }, { history }) => heard.push(`${history} ${step} ${date}${from ? ` from ${from}` : ""}`),
       onVisibleChange: ({ from, to }) => heard.push(`shows ${from} ${to}`),
       onNeed: ({ from, to }, signal) => asked.push({ range: `${from} ${to}`, signal }),
       ...options,
+      // Each on its own, as a page passes them: a change of one is no change of the others.
+      get timeZone() {
+        return inputs().timeZone ?? "Europe/Berlin";
+      },
+      get steps() {
+        return inputs().steps;
+      },
+      get times() {
+        return inputs().times;
+      },
+      get weekStart() {
+        return inputs().weekStart;
+      },
       get now() {
         return now();
       },
@@ -59,7 +71,7 @@ const calendarAt = (
         return copies ? copies() : events();
       },
     };
-    calendar = createCalendar(mergeProps(base, inputs), clock);
+    calendar = createCalendar(base, clock);
   });
   const handle: ViewHandle = {
     show: (how) => shown.push(`${how} ${keyOfDay(calendar.from())}`),
