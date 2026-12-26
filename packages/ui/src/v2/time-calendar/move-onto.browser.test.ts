@@ -100,6 +100,7 @@ const play = async (others: number, minutes: number, seed: number) => {
       const told = (await changes(page)).length;
       await page.mouse.move(grab.x, grab.y);
       await page.mouse.down();
+      // settled: the press took what lay there at this moment, and that is what counts
       const under = await page.evaluate(({ x, y }) => {
         const found = document.elementFromPoint(x, y);
         return found?.closest<HTMLElement>("[data-entry]")?.dataset.entry ?? found?.className;
