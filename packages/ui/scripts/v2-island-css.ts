@@ -364,11 +364,13 @@ const paths = (parsed: Parsed, context: Context): string[] => {
 export const shippedV2Css = (css: string): string => transparentIslands(css, v2Parts());
 
 /**
- * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then the chart's
- * own stylesheet as written, so a chart sizes and styles itself in a page that loads only v2.css.
+ * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written
+ * the look of a segmented control, which v1 reads too, and the chart's own stylesheet, so both also stand in a page that
+ * loads only v2.css.
  */
 export const V2_SHEET_SOURCES = [
   { path: "src/v2/v2.css", islands: true },
+  { path: "src/styles/segmented-tokens.css", islands: false },
   { path: "src/styles/chart.css", islands: false },
 ] as const;
 

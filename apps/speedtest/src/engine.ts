@@ -35,6 +35,12 @@ export interface Progress {
   remaining_ms: number;
   progress: number;
   mbps: number;
+  /**
+   * The speed to show, in Mbit/s: calm while a transfer phase runs ({@link CalmSpeed}), its result on the completing
+   * event. `null` while there is no value yet, and in the phases without a transfer. For display only: `mbps`, the
+   * result and the end of a phase do not come from it.
+   */
+  display_mbps: number | null;
   bytes: number;
   elapsed_ms: number;
   phase_complete: boolean;
@@ -136,6 +142,57 @@ export class Measurement {
   }
 }
 
+/** The shortest time the shown speed is averaged over. */
+const SPAN_MS = 1_000;
+/** A browser hands over what it put into its buffers at the start in the first one or two windows. */
+const FILL_MS = 2 * WINDOW_MS;
+
+/**
+ * The speed to show while a phase runs. A browser reports an upload in large blocks, so one window of 250 ms gets a
+ * whole block and the next ones get nothing. This averages between the last report that brought new bytes and one at
+ * least a second before it: a block counts for the whole time since the block before. The first block of a phase, all
+ * that arrives within half a second of its first report, only fills buffers and is the starting point. It holds about
+ * one second of reports, however fast or long the test is.
+ */
+export class CalmSpeed {
+  private bytes = 0;
+  private seenAt = 0;
+  private firstAt: number | undefined;
+  private points: { at: number; bytes: number }[] = [];
+  count(bytes: number, at: number): void {
+    if (bytes <= 0) return;
+    this.firstAt ??= at;
+    this.bytes += bytes;
+    this.seenAt = at;
+  }
+  /** Call once per window. `null` before the second block; 0 only after a long time without a byte. */
+  read(now: number): number | null {
+    const last = this.points.at(-1);
+    if (this.bytes > (last?.bytes ?? 0)) {
+      const filling = this.points.length === 1 && this.seenAt - this.firstAt! < FILL_MS;
+      // Parts of one block that fell into two windows stay one block: a few milliseconds are no time to divide by.
+      if (last && (filling || this.seenAt - last.at < WINDOW_MS / 2)) this.points.pop();
+      this.points.push({ at: this.seenAt, bytes: this.bytes });
+    }
+    const newest = this.points.at(-1);
+    if (!newest) return null;
+    while (this.points.length > 2 && newest.at - this.points[1]!.at >= SPAN_MS) this.points.shift();
+    const from = this.points[0]!;
+    const span = newest.at - from.at;
+    if (span <= 0) return null;
+    // As long as the silence is no longer than the span, the next block is simply not due yet. After that the value
+    // falls: the silence counts as time without bytes, and the rest fades until it is 0.
+    const hold = Math.max(SPAN_MS, span);
+    const quiet = Math.max(0, now - newest.at - hold);
+    const fade = Math.max(0, 1 - quiet / Math.max(4 * hold, 8 * SPAN_MS));
+    return (((newest.bytes - from.bytes) * 8) / (span + quiet) / 1_000) * fade;
+  }
+  /** How many reports are held. */
+  get held(): number {
+    return this.points.length;
+  }
+}
+
 export async function runSpeedtest(options: {
   server: string;
   transport: Transport;
@@ -174,12 +231,13 @@ export async function runSpeedtest(options: {
       };
       signal.addEventListener("abort", abort, { once: true });
     });
-  const publish = (phase: Phase, mbps: number, bytes: number, complete = false) => {
+  const publish = (phase: Phase, mbps: number, bytes: number, complete = false, display: number | null = null) => {
     options.onProgress?.({
       phase,
       remaining_ms: remaining,
       progress: 1 - remaining / totalCap,
       mbps,
+      display_mbps: display,
       bytes,
       elapsed_ms: clock.now() - start,
       phase_complete: complete,
@@ -188,10 +246,15 @@ export async function runSpeedtest(options: {
       loaded_latency_ms: loaded.length ? round(median(loaded)) : null,
     });
   };
-  const execute = async (phase: Exclude<Phase, "verify">, work: (signal: AbortSignal) => Promise<void>, measurement?: Measurement) => {
+  const execute = async (
+    phase: Exclude<Phase, "verify">,
+    work: (signal: AbortSignal) => Promise<void>,
+    measurement?: Measurement,
+    calm?: CalmSpeed,
+    phaseStart = clock.now(),
+  ) => {
     root.signal.throwIfAborted();
     const local = new AbortController();
-    const phaseStart = clock.now();
     const completed = new Error("Phase complete");
     let stopTick = () => {};
     const stop = () => local.abort(completed);
@@ -204,7 +267,7 @@ export async function runSpeedtest(options: {
       const elapsed = clock.now() - phaseStart;
       measurement?.sample(elapsed);
       remaining = Math.max(0, totalCap - (clock.now() - start));
-      publish(phase, measurement?.mbps ?? 0, measurement?.bytes ?? 0);
+      publish(phase, measurement?.mbps ?? 0, measurement?.bytes ?? 0, false, calm?.read(elapsed) ?? null);
       if (measurement?.stable) stop();
       else stopTick = clock.schedule(emit, WINDOW_MS);
     };
@@ -242,6 +305,8 @@ export async function runSpeedtest(options: {
     publish("ping", 0, 0, true);
     const transfer = async (phase: "download" | "upload") => {
       const measurement = new Measurement(plan.warmup);
+      const calm = new CalmSpeed();
+      const phaseStart = clock.now();
       await execute(
         phase,
         async (signal) => {
@@ -250,7 +315,9 @@ export async function runSpeedtest(options: {
               await options.transport[phase](
                 phase === "download" ? DOWNLOAD_BYTES : UPLOAD_BYTES,
                 (bytes) => {
-                  if (!signal.aborted) measurement.count(bytes);
+                  if (signal.aborted) return;
+                  measurement.count(bytes);
+                  calm.count(bytes, clock.now() - phaseStart);
                 },
                 signal,
               );
@@ -267,9 +334,11 @@ export async function runSpeedtest(options: {
           await Promise.all([...Array.from({ length: STREAMS }, stream), latency()]);
         },
         measurement,
+        calm,
+        phaseStart,
       );
       if (measurement.measuredBytes === 0) throw new SpeedtestError("slow_server", "No bytes measured after warmup");
-      publish(phase, measurement.result, measurement.bytes, true);
+      publish(phase, measurement.result, measurement.bytes, true, measurement.result);
       return measurement;
     };
     const download = await transfer("download");
