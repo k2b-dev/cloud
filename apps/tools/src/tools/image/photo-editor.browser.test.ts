@@ -506,6 +506,14 @@ test("the editor fills the window below the head at every size, and nothing is c
           expect(small, at).toEqual([]);
         }
         await picture("open");
+        // The longest words of the save button leave the name of the photo readable.
+        await turn(page);
+        await save(page);
+        await page.getByRole("button", { name: /^(Download started|Download gestartet)$/ }).waitFor();
+        await settled(page);
+        expect(await page.locator(".luma-name").evaluate((name) => name.getBoundingClientRect().width), at).toBeGreaterThan(40);
+        expect((await measureV2Layout(page)).problems, at).toEqual([]);
+        await picture("started");
       });
 }, 240_000);
 

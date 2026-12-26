@@ -368,6 +368,12 @@
     display: none;
   }
 }
+/* The long words of a started download leave a narrow top bar room for the name or the size, not for both. */
+@container luma-editor (350px <= width < 600px) {
+  .luma-top:has([data-started]) .luma-size {
+    display: none;
+  }
+}
 @container luma-editor (width < 600px) {
   .luma-format {
     display: none;
