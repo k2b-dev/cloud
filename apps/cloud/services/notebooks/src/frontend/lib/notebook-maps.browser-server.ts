@@ -58,7 +58,7 @@ export async function createNotebookMapFixtureServer(port = 0) {
   assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const { default: tailwind } = await import("bun-plugin-tailwind");
   const styles = await Promise.all(
-    ["../../styles/app.css", "../../../../../../../styles.css"].map(async (entry) => {
+    ["../../styles/app.css", "../../../../../../../packages/cloud/src/styles/global.css"].map(async (entry) => {
       const result = await Bun.build({ entrypoints: [resolve(import.meta.dir, entry)], plugins: [tailwind] });
       if (!result.success) throw new AggregateError(result.logs, "Notebook map CSS failed");
       return result.outputs[0]!.text();

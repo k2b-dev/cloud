@@ -4,7 +4,7 @@ import tailwind from "bun-plugin-tailwind";
 import type { Browser } from "playwright";
 import { browserName, launchBrowser } from "../../../ui/test/browser";
 
-// Every Cloud page loads the root stylesheet: @k2b/ui stops the motion inside
+// Every Cloud page loads global.css: @k2b/ui stops the motion inside
 // .k2b-ui, and Cloud's own CSS stops the page's view transitions.
 const workspaceRoot = resolve(import.meta.dir, "../../../..");
 const sizes = {
@@ -19,7 +19,7 @@ const states = {
 let css: string;
 let browser: Browser;
 beforeAll(async () => {
-  const build = await Bun.build({ entrypoints: [resolve(workspaceRoot, "styles.css")], plugins: [tailwind] });
+  const build = await Bun.build({ entrypoints: [resolve(workspaceRoot, "packages/cloud/src/styles/global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   css = await build.outputs[0]!.text();
   browser = await launchBrowser();

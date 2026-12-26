@@ -143,7 +143,7 @@ integration suites.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
 `apps/cloud/services/core`, `packages/editor`, `apps/cloud/services/gateway`, `packages/ssr`,
 `packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
-root configuration, `bun.lock`, `styles.css`, `scripts/` (including rules),
+root configuration, `bun.lock`, `scripts/` (including rules),
 `.github/`, patches, or shared test fixtures. Selection or test discovery
 errors also run the full set. Documentation can be an input to application
 tests: changes under `apps/cloud/docs/docs/` select the documentation workspace and

@@ -84,9 +84,12 @@ editor says so at the top and beside "Save".
 A drag on the picture draws. A click selects the topmost mark there, and the frame
 around it moves and resizes it. With "Text", every click writes: in the text that is
 there, or in a new one. A text stands exactly where a person sees it while they write.
-At an edge it moves back as it grows, so that it stays in the picture as long as it is
-narrower than the picture. In an enlarged photo, the view follows the words. Beside the
-picture, a drag still moves the photo.
+At an edge it moves back when it grows, by more words or by a larger size, and when the
+photo is turned or mirrored. So it stays in the picture as long as it is narrower than
+the picture. Only moving the text, or straightening or cutting the photo, brings it over
+the edge. In an enlarged photo, the view follows the words. Beside the picture, a drag
+still moves the photo.
+
 Color and size are those of the next mark and of the selected one. A drag, a text,
 or a series of arrow keys is one step to undo. Selecting is no step.
 
@@ -132,9 +135,9 @@ A ring marks the open photo, and a dot marks unsaved edits. Where the strip has
 no room beside the bar with the zoom, such as on a phone, the name of the photo
 opens a panel with all of them.
 
-- **Every photo keeps its edits** while another one is open, with all steps to
-  undo and the settings for its file. So going to another photo asks nothing.
-  The question comes before something is lost.
+- **Every photo keeps its edits** while another one is open, with its marks, all
+  steps to undo, and the settings for its file. So going to another photo asks
+  nothing. The question comes before something is lost.
 - **A save goes on** when the person opens another photo. If it fails there, the
   editor says so and offers the way back to that photo. The message ends when
   nothing of that save is left, or when the person puts it away.

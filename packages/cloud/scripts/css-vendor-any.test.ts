@@ -210,7 +210,7 @@ describe("dropVendorAnyCopiesIn", () => {
 // A vendor copy that stays is one that `dropVendorAnyCopies` may not drop, never one whose `:is()` copy it missed.
 const root = resolve(import.meta.dir, "../../..");
 test.each([
-  ["global.css", resolve(root, "styles.css"), [tailwind]],
+  ["global.css", resolve(root, "packages/cloud/src/styles/global.css"), [tailwind]],
   ["v2.css", resolve(root, "packages/cloud/src/styles/v2-page.css"), []],
 ] as const)(
   "the shipped %s keeps no vendor copy of an :is() rule that cannot win",

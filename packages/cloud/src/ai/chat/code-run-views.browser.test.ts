@@ -101,7 +101,7 @@ let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
   const [harness, styles] = await Promise.all([
     buildHarness(),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   const css = await styles.outputs[0]!.text();

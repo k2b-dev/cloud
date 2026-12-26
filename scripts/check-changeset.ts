@@ -26,7 +26,7 @@ import { productPackage, type ReleaseUnit, releaseUnits, unreleasedWorkspaces, w
 
 /** Tests, tooling and contributor text. A change here alters nothing that Cloud ships. */
 const notShipped = [
-  /^(?:\.changeset|\.github|fixtures|scripts|tests)\//,
+  /^(?:\.changeset|\.github|scripts|skills\/verify-cloud|tests)\//,
   /^apps\/cloud\/docs\/(?:docs\/en\/contributing|evals)\//,
   /^(?:biome\.json|factory\.json|\.gitignore|apps\/cloud\/(?:Dockerfile|compose)\.dev(?:\.yml)?|[^/]+\.md)$/,
   /(?:^|\/)(?:AGENTS|CHANGELOG|CLAUDE)\.md$/,

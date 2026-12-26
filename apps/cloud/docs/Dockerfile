@@ -11,7 +11,7 @@ ENV CLOUD_DOCS_SITE_URL=$CLOUD_DOCS_SITE_URL
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json tests/fixtures/*/package.json ./
 COPY tsconfig.base.json ./
 COPY packages/ui/tsconfig.json packages/ui/tsconfig.build.json packages/ui/
 RUN bun scripts/ci-install.ts --image --ignore-scripts
@@ -22,7 +22,6 @@ COPY packages/ packages/
 COPY apps/cloud/services/ apps/cloud/services/
 COPY apps/cloud/cli/ apps/cloud/cli/
 COPY apps/speedtest/ apps/speedtest/
-COPY styles.css ./
 COPY apps/cloud/docs apps/cloud/docs
 # The PR docs job also typechecks tests. This image ships only the built site.
 RUN bun packages/ui/scripts/build.ts \
