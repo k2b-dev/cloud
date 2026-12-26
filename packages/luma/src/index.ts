@@ -1,6 +1,7 @@
 export { type SuggestedAdjustments, suggestAdjustments } from "./auto";
 export { type Aspect, type Corner, type Crop, type CropHandle, largestCrop, moveCrop, resizeCrop } from "./crop";
 export { LumaError, type LumaErrorCode } from "./error";
+export { loadFont, loadFonts } from "./fonts";
 export {
   fitEdge,
   flip,
@@ -43,6 +44,7 @@ export {
   raiseLayer,
   removeLayer,
   resizeLayer,
+  shapeTop,
 } from "./layers";
 export {
   drawPreview,
@@ -69,6 +71,12 @@ export {
   type Redaction,
   type Rotation,
   readState,
+  type Shape,
+  type ShapeColors,
+  type ShapeMark,
+  shapeNames,
+  type TextFont,
   type TextMark,
+  textFonts,
 } from "./state";
 export { clampView, fitView, type Insets, isMouseWheel, isSameView, maxZoom, minZoom, type View, zoomView } from "./viewport";

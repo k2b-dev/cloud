@@ -20,10 +20,11 @@ export const buildEditorPage = async () => {
     query: Record<string, string> = { file: "photo" },
     {
       files = {},
+      policy,
       lang = "en",
       dark = false,
       ...options
-    }: BrowserContextOptions & { files?: Record<string, Uint8Array>; lang?: string; dark?: boolean } = {},
+    }: BrowserContextOptions & { files?: Record<string, Uint8Array>; policy?: string; lang?: string; dark?: boolean } = {},
   ) => {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce", ...options });
     page.setDefaultTimeout(10_000);
@@ -37,12 +38,15 @@ export const buildEditorPage = async () => {
       requests.push(path);
       const code = built.files.get(path);
       if (code !== undefined) return route.fulfill({ contentType: "text/javascript", body: code });
+      const asset = built.assets.get(path);
+      if (asset) return route.fulfill({ body: Buffer.from(asset) });
       const file = path.startsWith("files/") && served[path.slice("files/".length)];
       if (file) return route.fulfill({ body: Buffer.from(file) });
       if (path.startsWith("icons/")) return route.fulfill({ path: `${icons}/dist/${path.slice("icons/".length)}` });
       if (path && path !== "elsewhere") return route.fulfill({ status: 404 });
       return route.fulfill({
         contentType: "text/html",
+        ...(policy ? { headers: { "content-security-policy": policy } } : {}),
         body: `<!doctype html><html lang="${lang}"${dark ? ' class="dark" style="color-scheme: dark"' : ""}><head><meta charset="utf-8">
           <meta name="viewport" content="width=device-width"><title>Luma</title><link rel="stylesheet" href="/icons/tabler-icons.min.css"><style>${css}
           html, body, main, [data-nav-shell], #root { height: 100%; margin: 0; } .host-page { height: 100%; } .host-dialog { height: 100%; }</style></head>

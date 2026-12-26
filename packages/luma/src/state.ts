@@ -23,22 +23,41 @@ export type Adjustments = {
 export const lookNames = ["original", "vivid", "soft", "mono", "warm", "cool", "mono-hard", "faded", "vintage"] as const;
 export type Look = (typeof lookNames)[number];
 
-export const drawingTools = ["pen", "highlighter", "arrow", "rect", "ellipse"] as const;
+export const drawingTools = ["pen", "highlighter", "arrow"] as const;
+export const shapeNames = ["rectangle", "ellipse", "triangle", "star", "heart"] as const;
+export type Shape = (typeof shapeNames)[number];
+/** The fonts for text. Their files come with the package. */
+export const textFonts = ["plain", "serif", "mono", "handwriting", "marker", "headline"] as const;
+export type TextFont = (typeof textFonts)[number];
 type MarkBase = {
   /** Unique among marks and redactions of one state. */
   id: number;
   points: readonly Point[];
-  color: string;
   /** Width of the line, or height of the text, in thousandths of the photo's long edge. */
   width: number;
   /** A hidden mark is neither drawn nor saved. */
   hidden?: boolean;
 };
-/** `pen` and `highlighter` follow all points; the others span from the first to the last. */
-export type DrawnMark = MarkBase & { tool: (typeof drawingTools)[number] };
+/** `pen` and `highlighter` follow all points; an arrow goes from the first to the last. */
+export type DrawnMark = MarkBase & { tool: (typeof drawingTools)[number]; color: string };
+/** The colors of a shape. `null` is none. One of the two is always there, because nobody would see the shape otherwise. */
+export type ShapeColors = {
+  /** Color of the line. */
+  color: string | null;
+  /** Color of the area inside. */
+  fill: string | null;
+};
+/** A shape fills the box between its first and its last point, whichever corners these are. */
+export type ShapeMark = MarkBase &
+  ShapeColors & {
+    tool: "shape";
+    shape: Shape;
+    /** Where its top points to in the photo, in degrees clockwise: a star that was drawn on a turned photo is upright there. */
+    top: Rotation;
+  };
 /** Text hangs from its first point, its top left corner in the picture. It is level and never mirrored, however the photo lies. */
-export type TextMark = MarkBase & { tool: "text"; text: string };
-export type Mark = DrawnMark | TextMark;
+export type TextMark = MarkBase & { tool: "text"; text: string; color: string; font: TextFont };
+export type Mark = DrawnMark | ShapeMark | TextMark;
 
 /**
  * An area that nobody may see. It is not a mark: it has no color, no opacity and nothing that hides it, and it is kept
@@ -112,17 +131,27 @@ const readCrop = (value: unknown): Crop => {
   if (number(width) <= 0 || number(height) <= 0) invalid();
   return clampCrop({ x: number(x), y: number(y), width: number(width), height: number(height) });
 };
+const rotations: readonly Rotation[] = [0, 90, 180, 270];
 const readMark = (value: unknown): Mark => {
-  const { id, tool, points, color, width, hidden, text } = record(value);
+  const { id, tool, points, color, fill, width, hidden, text, font, shape, top } = record(value);
   const base = {
     id: number(id),
     points: list(points).map(readPoint),
-    color: string(color),
     width: number(width, 0),
     ...(hidden === undefined || !boolean(hidden) ? {} : { hidden: true }),
   };
   if (base.points.length === 0) invalid();
-  return tool === "text" ? { ...base, tool, text: string(text) } : { ...base, tool: oneOf(tool, drawingTools) };
+  if (tool === "text") return { ...base, tool, text: string(text), color: string(color), font: oneOf(font, textFonts) };
+  if (tool !== "shape") return { ...base, tool: oneOf(tool, drawingTools), color: string(color) };
+  if (color === null && fill === null) invalid();
+  return {
+    ...base,
+    tool,
+    shape: oneOf(shape, shapeNames),
+    top: oneOf(top, rotations),
+    color: color === null ? null : string(color),
+    fill: fill === null ? null : string(fill),
+  };
 };
 const readRedaction = (value: unknown): Redaction => {
   const { id, points } = record(value);
@@ -143,7 +172,7 @@ export const readState = (value: unknown): EditState => {
   return {
     crop: readCrop(state.crop),
     aspect: readAspect(state.aspect),
-    rotation: oneOf<Rotation>(state.rotation, [0, 90, 180, 270]),
+    rotation: oneOf(state.rotation, rotations),
     straighten: number(state.straighten, -45, 45),
     flipX: boolean(state.flipX),
     flipY: boolean(state.flipY),

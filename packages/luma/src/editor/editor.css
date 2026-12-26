@@ -318,6 +318,12 @@
   left: 0;
   cursor: crosshair;
 }
+.luma-marks[data-tool="hand"] {
+  cursor: grab;
+}
+.luma-marks[data-tool="hand"]:active {
+  cursor: grabbing;
+}
 .luma-marks[data-tool="text"] {
   cursor: text;
 }
@@ -366,20 +372,24 @@
 .luma-text {
   position: absolute;
   box-sizing: border-box;
-  height: 1.2em;
   margin: 0;
   padding: 0;
   border: 0;
   border-radius: 2px;
   /* Small text is a larger field that is made smaller. Its edge keeps its width. */
   transform-origin: 0 0;
-  transform: scale(var(--shrink));
+  /*
+   * On some systems, the browser makes upright letters higher or lower, to whole pixels, and the picture does not. It leaves
+   * turned letters as they are. Nobody sees this turn: it is half a pixel at the end of a line of 1000.
+   */
+  transform: scale(var(--shrink)) rotate(calc(0.03deg / var(--shrink)));
   outline: calc(2px / var(--shrink)) solid var(--k2-blue);
   outline-offset: calc(4px / var(--shrink));
   box-shadow: 0 0 0 calc(4px / var(--shrink)) rgb(255 255 255 / 0.35);
   background: rgb(255 255 255 / 0.35);
-  font-family: sans-serif;
-  line-height: 1.2;
+  /* As high as a line of the font. */
+  height: calc(var(--line) * 1em);
+  line-height: var(--line);
   /* Letters as wide as in the picture, not moved to whole pixels. */
   text-rendering: geometricPrecision;
 }
@@ -865,6 +875,10 @@
   color: var(--k2-muted);
   font: var(--k2-t-meta);
 }
+/* Every sentence below the tools has the same room, so that a press on a color still meets it when the sentence changes. */
+.luma-mark-tools + .luma-hint {
+  min-height: 2lh;
+}
 .luma-auto {
   display: flex;
   align-items: center;
@@ -1042,15 +1056,100 @@
 .luma-mark-tool .k2-icon {
   font-size: 20px;
 }
+/* The tool for shapes is the button of a menu, and looks like the tools beside it. */
+.luma .luma-editor .luma-mark-shape > .k2-btn {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: var(--k2-r-control);
+  background: var(--k2-n50);
+}
+.luma .luma-editor .luma-mark-shape[data-checked] > .k2-btn {
+  background: var(--k2-blue-tint);
+  box-shadow: inset 0 0 0 1px var(--k2-blue);
+}
+.luma .luma-editor .luma-mark-shape > .k2-btn:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+.luma .luma-editor .luma-mark-shape > .k2-btn > .k2-icon {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  color: var(--k2-subtle);
+  font-size: 12px;
+}
+.luma-mark-paint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.luma-unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .luma-swatch {
   width: 20px;
   height: 20px;
   border-radius: 50%;
   box-shadow: 0 0 0 1px var(--k2-line-control);
 }
+/* The color of a line is a ring, and that of an area is full. */
+.luma-swatch[data-ring] {
+  box-sizing: border-box;
+  border: 5px solid;
+  box-shadow:
+    0 0 0 1px var(--k2-line-control),
+    inset 0 0 0 1px var(--k2-line-control);
+}
 .luma-mark-dot {
   border-radius: 50%;
   background: currentcolor;
+}
+/* With "None", a shape has one color more to choose from. */
+.luma-mark-colors:has(> :nth-child(7)) {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+/* Fonts, and on a phone the two colors of a shape, stand in a panel of their own, which is no part of the editor for the page. */
+.luma-choices {
+  display: grid;
+  gap: 6px;
+  padding-inline: var(--k2-edge);
+}
+.luma-paints {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+/* The sign for "None" stands in the same column as the dots. */
+.luma-paints .k2-tile-button-visual {
+  justify-content: center;
+  width: 20px;
+}
+.k2-ui .luma-choices .k2-tile-button {
+  min-height: 44px;
+  align-items: center;
+  padding-block: 8px;
+}
+.k2-ui .luma-fonts > * * {
+  font-family: inherit;
+}
+.k2-ui .luma-fonts .k2-tile-button-title {
+  font-weight: 400;
+  font-size: 16px;
+}
+/* Most files are there at once, and a message that only flickers helps nobody. */
+.luma-late {
+  animation: luma-late 0s 400ms both;
+}
+@keyframes luma-late {
+  from {
+    visibility: hidden;
+  }
 }
 .luma .luma-tools[data-area="mark"] > .luma-layers {
   display: flex;
@@ -1096,6 +1195,9 @@
 /* The last button ends there with its whole area, or a part of it would lie under the scrollbar. */
 .luma .luma-editor .luma-layers-list .k2-row-end > .k2-btn[data-variant="ghost"][data-icon-only]:last-child {
   margin-inline-end: 0;
+}
+.luma-layers-list > .luma-hint {
+  display: block;
 }
 .luma-layers-list > :is(.luma-hint, .luma-head) {
   margin-inline: 16px;
@@ -1254,6 +1356,7 @@
     flex: none;
   }
   .luma-mark-colors,
+  .luma-mark-colors:has(> :nth-child(7)),
   .luma-mark-sizes {
     grid-template-columns: none;
     grid-auto-columns: 44px;

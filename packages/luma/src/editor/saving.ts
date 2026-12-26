@@ -3,6 +3,7 @@ import { LumaError } from "../error";
 import type { Photo } from "../photo";
 import { type SavedPhoto, savePhoto } from "../save";
 import type { EditState } from "../state";
+import type { ChosenFonts } from "./chosenFonts";
 import type { FailureCode } from "./errors";
 import type { Output, OutputSettings } from "./outputSettings";
 import { painted } from "./painted";
@@ -11,6 +12,8 @@ import type { Session } from "./session";
 export type SaveFailure =
   /** The picture could not be made. `maxEdge` is a smaller size to offer. */
   | { code: FailureCode; maxEdge?: number }
+  /** A font that the person chose could not be loaded, so the picture would not be what they want. */
+  | { code: "no-font" }
   /** The caller did not take the file. */
   | { code: "refused"; reason: string };
 
@@ -28,7 +31,11 @@ const shownFor = 500;
 const wait = (time: number) => new Promise((resolve) => setTimeout(resolve, time));
 
 /** Makes the file and hands it to the caller, once at a time. */
-export const createSaving = (photo: Photo, session: Session, output: Output, onSave: SaveHandler) => {
+export const createSaving = (
+  photo: Photo,
+  { session, output, fonts }: { session: Session; output: Output; fonts: ChosenFonts },
+  onSave: SaveHandler,
+) => {
   const { settings } = output;
   const [running, setRunning] = createSignal(false);
   /** From the press until the caller has the file. The button stays busy a little longer. */
@@ -69,7 +76,9 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     done() || (!session.unsaved() && output.isUsual() && (session.step() !== step || output.file() !== file));
   createEffect(() => {
     const last = failed();
-    if (last && isOver(last)) setFailed(undefined);
+    if (!last) return;
+    const isLoaded = last.failure.code === "no-font" && !fonts.missing().length;
+    if (isLoaded || isOver(last)) setFailed(undefined);
   });
 
   const save = async () => {
@@ -80,15 +89,16 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     setFailed(undefined);
     // A download that was only started may not have arrived, so another press makes it again.
     if (done() && !started()) return;
+    setRunning(true);
+    setUnderway(true);
+    const hasFonts = await fonts.arrived();
     const step = session.step();
     const chosen = settings();
     const file = output.file();
-    setRunning(true);
-    setUnderway(true);
     // WebKit holds the page while it reads a large photo. Without this, it would hold back the message as well.
     const start = performance.now();
     await painted();
-    const made = await make(step.state, chosen);
+    const made = hasFonts ? await make(step.state, chosen) : ({ code: "no-font" } as const);
     if (stop.signal.aborted) return;
     const failure = "code" in made ? made : undefined;
     batch(() => {

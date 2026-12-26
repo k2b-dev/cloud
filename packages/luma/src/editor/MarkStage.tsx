@@ -33,11 +33,28 @@ export const MarkStage = (props: { stage: () => HTMLElement }) => {
 
   const press = drag((event) => {
     const idle = { move: () => {}, end: () => {}, cancel: () => {}, click: () => {} };
-    const isText = marking.tool() === "text";
-    if (marking.writing() && !isText) {
-      marking.close();
-      return idle;
+    const tool = marking.tool();
+    const isText = tool === "text";
+    const isWriting = marking.writing() !== undefined;
+    if (isWriting && !isText) marking.close();
+    if (tool === "hand") {
+      const hit = hitBy(event);
+      if (!isWriting) props.stage().focus({ preventScroll: true });
+      let [x, y] = [0, 0];
+      return {
+        ...idle,
+        move: (dx, dy) => {
+          view.pan(dx - x, dy - y);
+          [x, y] = [dx, dy];
+        },
+        click: () => {
+          if (isWriting) return;
+          if (hit) marking.hold(hit.id);
+          else marking.release();
+        },
+      };
     }
+    if (isWriting && !isText) return idle;
     // An open field keeps the focus until the next one opens, so that no key gets lost and a phone keeps its keyboard.
     if (!marking.writing()) props.stage().focus({ preventScroll: true });
     const from = place.share(pointOf(event));
@@ -49,7 +66,7 @@ export const MarkStage = (props: { stage: () => HTMLElement }) => {
     };
     if (isText && !hit) return { ...idle, click };
     const move = isText && hit ? marking.move(hit) : undefined;
-    const draw = marking.draw(from);
+    const draw = marking.draw(tool, from);
     return {
       move: (dx, dy, event) => {
         if (move) {

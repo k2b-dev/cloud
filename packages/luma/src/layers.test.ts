@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  boxEnd,
   type FrameCorner,
   layerAt,
   layerFrame,
@@ -12,8 +13,9 @@ import {
   raiseLayer,
   removeLayer,
   resizeLayer,
+  shapeTop,
 } from "./layers";
-import { type DrawnMark, type EditState, initialState, type Redaction } from "./state";
+import { type DrawnMark, type EditState, initialState, type Redaction, type Rotation, type Shape, type ShapeMark } from "./state";
 
 const photo = { width: 1000, height: 500 };
 const mark = (id: number, tool: DrawnMark["tool"], ...points: [number, number][]): DrawnMark => ({
@@ -22,6 +24,13 @@ const mark = (id: number, tool: DrawnMark["tool"], ...points: [number, number][]
   color: "red",
   width: 4,
   points: points.map(([x, y]) => ({ x, y })),
+});
+const drawn = (id: number, shape: Shape, from: [number, number], to: [number, number], fill: string | null = null): ShapeMark => ({
+  ...mark(id, "pen", from, to),
+  tool: "shape",
+  shape,
+  top: 0,
+  fill,
 });
 const redaction = (id: number, [x, y]: [number, number], [toX, toY]: [number, number]): Redaction => ({
   id,
@@ -33,7 +42,7 @@ const redaction = (id: number, [x, y]: [number, number], [toX, toY]: [number, nu
 });
 const state: EditState = {
   ...initialState(),
-  marks: [mark(1, "rect", [0.1, 0.1], [0.5, 0.5]), mark(2, "pen", [0, 0.3], [1, 0.3]), mark(5, "rect", [0.2, 0.2], [0.4, 0.4])],
+  marks: [drawn(1, "rectangle", [0.1, 0.1], [0.5, 0.5]), mark(2, "pen", [0, 0.3], [1, 0.3]), drawn(5, "rectangle", [0.2, 0.2], [0.4, 0.4])],
   redactions: [redaction(3, [0.6, 0.6], [0.7, 0.7]), redaction(4, [0.65, 0.65], [0.9, 0.9])],
 };
 const ids = (from: EditState) => layersOf(from).map(({ id }) => id);
@@ -77,12 +86,12 @@ describe("layers", () => {
     // The inside of an outline belongs to what lies below it.
     expect(at(0.3, 0.35)).toBeUndefined();
     expect(at(0.8, 0.3, { ...state, marks: state.marks.map((layer) => ({ ...layer, hidden: true })) })).toBeUndefined();
-    const round = { ...initialState(), marks: [mark(1, "ellipse", [0.2, 0.2], [0.6, 0.8]), mark(2, "arrow", [0.7, 0.1], [0.9, 0.9])] };
+    const round = { ...initialState(), marks: [drawn(1, "ellipse", [0.2, 0.2], [0.6, 0.8]), mark(2, "arrow", [0.7, 0.1], [0.9, 0.9])] };
     expect(at(0.2, 0.5, round)).toBe(1);
     expect(at(0.4, 0.5, round)).toBeUndefined();
     expect(at(0.8, 0.5, round)).toBe(2);
     // A flat ellipse is hit near its line at every place, and not far beside its ends.
-    const flat = { ...initialState(), marks: [mark(1, "ellipse", [0.1, 0.4], [0.9, 0.6])] };
+    const flat = { ...initialState(), marks: [drawn(1, "ellipse", [0.1, 0.4], [0.9, 0.6])] };
     for (const [x, y, id] of [
       [0.095, 0.5, 1],
       [0.06, 0.5, undefined],
@@ -93,8 +102,66 @@ describe("layers", () => {
       expect([x, y, at(x, y, flat)]).toEqual([x, y, id]);
   });
 
+  test("a shape is hit at its line, and with a fill anywhere inside, in every direction of its drag", () => {
+    const places: [shape: Shape, inside: [number, number], outside: [number, number], line: [number, number]][] = [
+      ["rectangle", [0.45, 0.5], [0.62, 0.5], [0.2, 0.5]],
+      ["ellipse", [0.4, 0.5], [0.22, 0.24], [0.2, 0.5]],
+      // Above its middle, a triangle is narrow. A star has corners between its tips, and a heart one at the top.
+      ["triangle", [0.4, 0.5], [0.22, 0.25], [0.4, 0.8]],
+      ["star", [0.4, 0.5], [0.4, 0.78], [0.4, 0.2]],
+      ["heart", [0.4, 0.5], [0.4, 0.23], [0.4, 0.8]],
+    ];
+    const hits = (mark: ShapeMark, [x, y]: [number, number]) =>
+      layerAt({ ...initialState(), marks: [mark] }, { x: x * 1000, y: y * 500 }, 5, photo) !== undefined;
+    for (const [shape, inside, outside, line] of places) {
+      for (const [x, toX] of [
+        [0.2, 0.6],
+        [0.6, 0.2],
+      ])
+        for (const [y, toY] of [
+          [0.2, 0.8],
+          [0.8, 0.2],
+        ]) {
+          const base = drawn(1, shape, [x!, y!], [toX!, toY!]);
+          const found = [inside, outside, line].flatMap((place) => [
+            hits(base, place),
+            hits({ ...base, fill: "blue" }, place),
+            hits({ ...base, fill: "blue", color: null }, place),
+          ]);
+          expect([shape, x, y, ...found]).toEqual([shape, x, y, false, true, true, false, false, false, true, true, true]);
+        }
+    }
+  });
+
+  test("a shape is upright for the person who draws it, and turns with the photo afterwards", () => {
+    const tips: [Partial<EditState>, Rotation][] = [
+      [{}, 0],
+      [{ flipX: true }, 0],
+      [{ flipY: true }, 180],
+      [{ rotation: 90 }, 270],
+      [{ rotation: 90, flipX: true }, 270],
+      [{ rotation: 90, flipY: true }, 90],
+      [{ rotation: 180 }, 180],
+      [{ rotation: 270, straighten: 12 }, 90],
+    ];
+    for (const [change, top] of tips) expect({ change, top: shapeTop({ ...state, ...change }, photo) }).toEqual({ change, top });
+    // The tip of a triangle points to the right side of the photo.
+    const turned = { ...state, marks: [{ ...drawn(1, "triangle", [0.2, 0.2], [0.6, 0.8]), top: 90 as const }] };
+    const at = (x: number, y: number) => layerAt({ ...turned, redactions: [] }, { x: x * 1000, y: y * 500 }, 5, photo)?.id;
+    expect([at(0.6, 0.5), at(0.2, 0.5), at(0.6, 0.3), at(0.2, 0.22)]).toEqual([1, 1, undefined, 1]);
+  });
+
+  test("a box is never so flat that nobody could see its area", () => {
+    const end = boxEnd({ x: 0.5, y: 0.5 }, { x: 0.8, y: 0.5 }, photo);
+    expect([end.x, end.y]).toEqual([0.8, expect.closeTo(0.51, 9)]);
+    expect(boxEnd({ x: 0.5, y: 0.5 }, { x: 0.4999, y: 0.1 }, photo)).toEqual({ x: expect.closeTo(0.495, 9), y: 0.1 });
+    // Without a line, the frame has no width for it.
+    expect(layerFrame(state, drawn(1, "star", [0.1, 0.2], [0.5, 0.4]), photo).width).toBe(404);
+    expect(layerFrame(state, { ...drawn(1, "star", [0.1, 0.2], [0.5, 0.4], "red"), color: null }, photo).width).toBe(400);
+  });
+
   test("the frame follows what the person sees after a turn, a mirror and straightening", () => {
-    const wide = mark(1, "rect", [0.1, 0.2], [0.5, 0.4]);
+    const wide = drawn(1, "rectangle", [0.1, 0.2], [0.5, 0.4]);
     // Pixels of the photo: 400 × 100 around the middle at 300, 150, and 4 thousandths of the long edge for the line.
     expect(layerFrame(state, wide, photo)).toEqual({ middle: { x: 300, y: 150 }, width: 404, height: 104, angle: 0 });
     const turned = layerFrame({ ...state, rotation: 90 }, wide, photo);
@@ -104,7 +171,7 @@ describe("layers", () => {
   });
 
   test("a corner changes the size as the person sees it, and the opposite corner stays", () => {
-    const wide = mark(1, "rect", [0.1, 0.2], [0.5, 0.4]);
+    const wide = drawn(1, "rectangle", [0.1, 0.2], [0.5, 0.4]);
     const at = (from: EditState, corner: FrameCorner, by: { x: number; y: number }, keepShape?: boolean) =>
       resizeLayer(from, wide, photo, corner, by, keepShape).points.map(({ x, y }) => [Math.round(x * 1000), Math.round(y * 500)]);
     expect(at(state, { x: 1, y: 1 }, { x: 100, y: 50 })).toEqual([

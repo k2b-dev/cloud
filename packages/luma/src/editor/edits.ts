@@ -1,12 +1,13 @@
 import type { Photo } from "../photo";
 import type { SaveFormat } from "../save";
+import { createChosenFonts } from "./chosenFonts";
 import { createOutput } from "./outputSettings";
 import { createSaving, type SaveHandler } from "./saving";
 import { createSession } from "./session";
 
 /**
- * Everything about one photo that stays while another one is open: its steps to undo, the settings for its file, and a save
- * on its way. Only its pixels go, because the photo is closed then. A save needs no more than the file.
+ * Everything about one photo that stays while another one is open: its steps to undo, the settings for its file, the fonts
+ * that its texts wait for, and a save on its way. Only its pixels go, because the photo is closed then. A save needs no more than the file.
  */
 export const createEdits = (
   photo: Photo,
@@ -19,6 +20,7 @@ export const createEdits = (
 ) => {
   const session = createSession(photo);
   const output = createOutput(photo, session, options.format, options.isExporting);
-  return { photo, session, output, saving: createSaving(photo, session, output, options.onSave) };
+  const fonts = createChosenFonts(session);
+  return { photo, session, output, fonts, saving: createSaving(photo, { session, output, fonts }, options.onSave) };
 };
 export type Edits = ReturnType<typeof createEdits>;

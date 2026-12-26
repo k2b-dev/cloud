@@ -1,6 +1,7 @@
 import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, on, onMount } from "solid-js";
-import { layerFrame, textBaseline, textLine } from "../layers";
+import { fontFamily } from "../fonts";
+import { layerFrame, textLine } from "../layers";
 import type { TextMark } from "../state";
 import { ownDrag } from "./gestures";
 import { emptyField } from "./marks";
@@ -23,7 +24,7 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
   const { marking, photo, place, session, view } = useModel();
   let input!: HTMLInputElement;
   let sample!: HTMLInputElement;
-  let line!: HTMLElement;
+  let foot!: HTMLElement;
   // The next text uses the same field, so that a phone keeps its keyboard open.
   createEffect(
     on(
@@ -35,7 +36,7 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
       },
     ),
   );
-  const text = () => session.state().marks.find(({ id }) => id === props.mark.id) ?? props.mark;
+  const text = () => marking.written() ?? props.mark;
   /** Where the words stand on the stage. The field lies exactly there, so that nothing moves when it closes. */
   const words = createMemo(() => {
     const { width, height } = layerFrame(session.state(), text(), photo);
@@ -43,38 +44,44 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
     const { x, y } = place.onStage({ x: (corner?.x ?? 0) * photo.width, y: (corner?.y ?? 0) * photo.height });
     return { x, y, width: width * place.scale(), height: height * place.scale() };
   });
+  const line = createMemo(() => textLine(text().font));
+  const font = createMemo(() => words().height / line().height);
   // Only the view moves to where the person writes. A text that is longer than the place there scrolls in the field.
   createEffect(
     on([text, view.area, view.insets], ([, area, { top, right, bottom, left }]) => {
       const { x, y, width, height } = words();
-      const dx = wayInto(x, width || emptyField(height / textLine), left, area.width - right);
+      const dx = wayInto(x, width || emptyField(font()), left, area.width - right);
       const dy = wayInto(y, height, top, area.height - bottom);
       if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) view.pan(dx, dy);
     }),
   );
-  const font = createMemo(() => words().height / textLine);
   const shrink = () => Math.min(1, font() / leastFont);
   /** How far below the top of the field the browser puts the letters. It rounds inside a line, so only a sample tells it. */
   const [baseline, setBaseline] = createSignal(0);
   onMount(() =>
     createEffect(() => {
+      sample.style.fontFamily = fontFamily(text().font);
+      sample.style.setProperty("--line", String(line().height));
       sample.style.fontSize = `${font() / shrink()}px`;
-      setBaseline((line.getBoundingClientRect().bottom - sample.getBoundingClientRect().top) * shrink());
+      setBaseline((foot.getBoundingClientRect().bottom - sample.getBoundingClientRect().top) * shrink());
     }),
   );
   const box = () => {
     const { x, y, width } = words();
-    // The picture lies on whole pixels of the screen, and the browser puts a line of letters on one as well.
-    const top = view.view().y;
-    const stands = view.onPixel(y - top + view.onPixel(top) + textBaseline() * font());
-    const room = view.area().width - view.insets().right + caretRoom - x;
+    // The picture lies on whole pixels of the screen.
+    const { x: left, y: top } = view.view();
+    const stands = y - top + view.onPixel(top) + line().baseline * font();
+    const starts = x - left + view.onPixel(left);
+    const room = view.area().width - view.insets().right + caretRoom - starts;
     return {
-      left: `${x}px`,
+      left: `${starts}px`,
       top: `${stands - baseline()}px`,
       width: `${Math.max(0, Math.min(room, Math.max(emptyField(font()), width + font()))) / shrink()}px`,
+      "--line": line().height,
+      "font-family": fontFamily(text().font),
       "font-size": `${font() / shrink()}px`,
       "--shrink": shrink(),
-      color: props.mark.color,
+      color: text().color,
     };
   };
   const keys = (event: KeyboardEvent) => {
@@ -105,7 +112,7 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
       {/* A field like the one above, and an empty part that stands where its letters stand. */}
       <div class="luma-text-sample" aria-hidden="true">
         <input ref={sample} class="luma-text" value="x" tabindex="-1" disabled />
-        <i ref={line} />
+        <i ref={foot} />
       </div>
     </>
   );

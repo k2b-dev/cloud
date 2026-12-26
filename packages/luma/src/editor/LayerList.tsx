@@ -1,7 +1,7 @@
 import { Button, Icon, List, Row } from "@k2b/ui/v2";
 import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 import { drag } from "./drag";
-import { faceOf } from "./marks";
+import { iconOf } from "./marks";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 
@@ -138,19 +138,22 @@ export const LayerList = () => {
         <Head />
       </Show>
       <div ref={list} class="luma-layers-list" role="group" aria-label={t().layers} onKeyDown={keys}>
-        <Show when={marks().length} fallback={<span class="luma-hint">{view.narrow() ? t().drawHint : t().noMarks}</span>}>
+        <Show when={marks().length} fallback={<span class="luma-hint">{view.narrow() ? marking.hint() : t().noMarks}</span>}>
           <List flush cut>
             <For each={ids()}>
               {(id) => (
                 <Show when={marks().find((mark) => mark.id === id)}>
                   {(mark) => {
                     const name = () => marking.nameOf(mark());
-                    const { icon } = faceOf(mark().tool);
+                    const color = () => {
+                      const now = mark();
+                      return now.color ?? (now.tool === "shape" ? now.fill : null) ?? "";
+                    };
                     return (
                       <Row
                         lines={[name()]}
                         meta={mark().hidden ? t().hidden : undefined}
-                        mark={{ icon, color: plainColors.includes(mark().color) ? undefined : mark().color }}
+                        mark={{ icon: iconOf(mark()), color: plainColors.includes(color()) ? undefined : color() }}
                         select={{ selected: marking.selected()?.id === id, mode: "tint" }}
                         onOpen={() => marking.hold(id)}
                         end={
