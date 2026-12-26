@@ -25,8 +25,8 @@ afterAll(() => pages?.close());
 const WIDE = { width: 1126, height: 820 };
 const scene = (rest: CalendarScene = {}): CalendarScene => ({
   views: "real",
-  // only what the band draws itself
-  steps: ["2weeks", "3weeks", "4weeks", "month"],
+  // the band and the hours below it; the year and the list have tests of their own
+  steps: ["day", "week", "2weeks", "3weeks", "4weeks", "month"],
   step: "month",
   date: "2027-03-10",
   events: shopEvents(),
