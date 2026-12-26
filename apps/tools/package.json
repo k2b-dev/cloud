@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
   },
   "dependencies": {
+    "@k2b/luma": "workspace:*",
     "@k2b/speedtest": "workspace:*",
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",

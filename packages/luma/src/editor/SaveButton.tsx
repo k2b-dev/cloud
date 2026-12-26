@@ -7,10 +7,12 @@ import { useModel } from "./model";
 export const SaveButton = () => {
   const t = useMessages();
   const { saving } = useModel();
+  const icon = () => (saving.started() ? "download" : saving.done() ? "check" : "device-floppy");
+  const word = () => (saving.started() ? t().started : saving.done() ? t().saved : t().save);
   return (
-    <div class="luma-save">
-      <Button variant="primary" icon={saving.done() ? "check" : "device-floppy"} busy={saving.running()} onClick={() => void saving.save()}>
-        <Show when={saving.running()} fallback={saving.done() ? t().saved : t().save}>
+    <div class="luma-save" data-started={saving.started() ? "" : undefined}>
+      <Button variant="primary" icon={icon()} busy={saving.running()} onClick={() => void saving.save()}>
+        <Show when={saving.running()} fallback={word()}>
           {/* The turning sign covers the word, which only holds the width. A longer one would push the size beside it away. */}
           <span aria-hidden="true">{t().save}</span>
           <VisuallyHidden>{t().saving}</VisuallyHidden>
