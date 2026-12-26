@@ -32,6 +32,8 @@ const allowed: RegExp[] = [
   // Startup rejects app keys until the bootstrap slice declares and consumes their registry entries.
   /^packages\/cloud\/src\/start\.ts$/,
   /^packages\/cloud\/src\/_internal\/canvas-worker\.ts$/,
+  // Test project with a server of its own; it has no Cloud configuration.
+  /^tests\/fixtures\/ui-ssr\//,
   // Evaluation harness invoked by scripts, not application runtime.
   /\.eval\.ts$/,
   /^scripts\//,

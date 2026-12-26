@@ -88,7 +88,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/gateway/src:/app/apps/cloud/services/gateway/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/gateway/src/index.ts
 
   app-gateway-ops:
@@ -113,7 +112,6 @@ services:
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/gateway/src:/app/apps/cloud/services/gateway/src
       - ./services/gateway-ops/src:/app/apps/cloud/services/gateway-ops/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/gateway-ops/src/index.ts
 
   app-core:
@@ -134,7 +132,6 @@ services:
       - ../../packages/cloud/public:/app/packages/cloud/public
       - ./services/core/src:/app/apps/cloud/services/core/src
       - ./services/core/scripts:/app/apps/cloud/services/core/scripts
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/core/src/index.ts
 
   app-dashboard:
@@ -155,7 +152,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/dashboard/src:/app/apps/cloud/services/dashboard/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/dashboard/src/index.ts
 
   app-pwa:
@@ -176,7 +172,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/pwa/src:/app/apps/cloud/services/pwa/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/pwa/src/index.ts
 
   app-accounts:
@@ -197,7 +192,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/accounts/src:/app/apps/cloud/services/accounts/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/accounts/src/index.ts
 
   app-assistant:
@@ -221,7 +215,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/assistant/src:/app/apps/cloud/services/assistant/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/assistant/src/index.ts
 
   # ══════════════════════════════════════════════════════════════════
@@ -247,7 +240,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/notebooks/src:/app/apps/cloud/services/notebooks/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/notebooks/src/index.ts
 
   app-chat:
@@ -269,7 +261,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/chat/src:/app/apps/cloud/services/chat/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/chat/src/index.ts
 
   app-contacts:
@@ -291,7 +282,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/contacts/src:/app/apps/cloud/services/contacts/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/contacts/src/index.ts
 
   app-grids:
@@ -313,7 +303,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/grids/src:/app/apps/cloud/services/grids/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/grids/src/index.ts
 
   app-filesv2:
@@ -335,7 +324,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/filesv2/src:/app/apps/cloud/services/filesv2/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/filesv2/src/index.ts
 
   app-ipa-hosts:
@@ -357,7 +345,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/ipa-hosts/src:/app/apps/cloud/services/ipa-hosts/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/ipa-hosts/src/index.ts
 
   app-mail:
@@ -379,7 +366,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/mail/src:/app/apps/cloud/services/mail/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/mail/src/index.ts
 
   app-oauth:
@@ -401,7 +387,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/oauth/src:/app/apps/cloud/services/oauth/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/oauth/src/index.ts
 
   app-proxy-auth:
@@ -423,7 +408,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/proxy-auth/src:/app/apps/cloud/services/proxy-auth/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/proxy-auth/src/index.ts
 
   app-quotes:
@@ -445,7 +429,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/quotes/src:/app/apps/cloud/services/quotes/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/quotes/src/index.ts
 
   app-pulse:
@@ -467,7 +450,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/pulse/src:/app/apps/cloud/services/pulse/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/pulse/src/index.ts
 
   app-spaces:
@@ -489,7 +471,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/spaces/src:/app/apps/cloud/services/spaces/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/spaces/src/index.ts
 
   app-tools:
@@ -511,7 +492,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/tools/src:/app/apps/cloud/services/tools/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/tools/src/index.ts
 
   app-venue:
@@ -533,7 +513,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/venue/src:/app/apps/cloud/services/venue/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/venue/src/index.ts
 
   app-weather:
@@ -555,7 +534,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/weather/src:/app/apps/cloud/services/weather/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/weather/src/index.ts
 
   app-api-docs:
@@ -577,7 +555,6 @@ services:
       - ../../packages/cloud/src:/app/packages/cloud/src
       - ../../packages/cloud/scripts:/app/packages/cloud/scripts
       - ./services/api-docs/src:/app/apps/cloud/services/api-docs/src
-      - ../../styles.css:/app/styles.css
     command: bun run --preload=/app/packages/cloud/scripts/preload.ts apps/cloud/services/api-docs/src/index.ts
 
 networks:

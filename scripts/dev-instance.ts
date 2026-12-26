@@ -101,7 +101,7 @@ const start = async (apps: string[]) => {
 
 /** What an app's container holds of the checkout: the files `Dockerfile.dev` copies and `compose.dev.yml` mounts. */
 export const containerPaths = (app: string) => [
-  ...["package.json", "bun.lock", "bunfig.toml", "patches", "scripts/ci-install.ts", "tsconfig.base.json", "styles.css"],
+  ...["package.json", "bun.lock", "bunfig.toml", "patches", "scripts/ci-install.ts", "tsconfig.base.json"],
   "packages",
   `apps/cloud/services/${app}`,
   ...(app === "gateway-ops" ? ["apps/cloud/services/gateway"] : []),

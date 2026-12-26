@@ -57,7 +57,7 @@ let browser: Browser;
 let css: string;
 let scripts: string[];
 beforeAll(async () => {
-  const build = await Bun.build({ entrypoints: [resolve(cloud, "../../styles.css")], plugins: [tailwind] });
+  const build = await Bun.build({ entrypoints: [resolve(cloud, "src/styles/global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the global stylesheet.");
   const v2 = await Bun.build({ entrypoints: [resolve(cloud, "src/styles/v2-page.css")] });
   if (!v2.success) throw new AggregateError(v2.logs, "Could not build v2.css.");

@@ -234,7 +234,7 @@ beforeAll(async () => {
   );
   const styles = [
     resolve(import.meta.dir, "../styles/app.css"),
-    resolve(import.meta.dir, "../../../../../../styles.css"),
+    resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css"),
     resolve(import.meta.dir, "../../../grids/src/styles/app.css"),
   ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));

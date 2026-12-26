@@ -5,7 +5,6 @@ import { useMessages } from "./messages";
 import { useModel } from "./model";
 import { numberFormat, scales, strengthScale } from "./values";
 
-// k2b-ui gap: a `Slider` fills its track from the left end, also where 0 stands in the middle.
 export const AdjustSlider = (props: { of: keyof Adjustments }) => {
   const t = useMessages();
   const { session } = useModel();

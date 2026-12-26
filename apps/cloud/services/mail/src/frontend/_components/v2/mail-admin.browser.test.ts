@@ -61,9 +61,10 @@ const buildCss = async (): Promise<string> => {
     await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../../../packages/cloud")))
   ).default;
   const builds = await Promise.all(
-    [resolve(import.meta.dir, "../../../../../../../../styles.css"), resolve(import.meta.dir, "../../../styles/app.css")].map((entry) =>
-      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
-    ),
+    [
+      resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css"),
+      resolve(import.meta.dir, "../../../styles/app.css"),
+    ].map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })),
   );
   for (const build of builds) if (!build.success) throw new AggregateError(build.logs, "Kept admin CSS failed");
   return (await Promise.all(builds.flatMap((build) => build.outputs.map((output) => output.text())))).join("\n");

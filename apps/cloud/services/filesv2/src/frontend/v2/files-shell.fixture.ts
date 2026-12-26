@@ -70,14 +70,14 @@ const buildStyles = async (): Promise<{ css: string; fonts: string }> => {
     await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
   ).default;
   const build = await Bun.build({
-    entrypoints: [resolve(here, "../../../../../../../styles.css"), resolve(here, "../../styles/app.css")],
+    entrypoints: [resolve(here, "../../../../../../../packages/cloud/src/styles/global.css"), resolve(here, "../../styles/app.css")],
     plugins: [tailwind],
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not compile the styles of Files.");
   const sheet = (name: string) => build.outputs.find((output) => output.path.endsWith(`/${name}`))!.text();
   return {
     // as in Cloud: the app's sheet first, the shared one after it
-    css: `${await sheet("app.css")}${await sheet("styles.css")}${await Bun.file(resolve(ui, "src/v2/v2.css")).text()}`,
+    css: `${await sheet("app.css")}${await sheet("global.css")}${await Bun.file(resolve(ui, "src/v2/v2.css")).text()}`,
     fonts:
       (await Bun.file(resolve(uiDist, "onest.css")).text()).replaceAll("./fonts/", "https://files.test/fonts/") +
       (await Bun.file(resolve(uiDist, "tabler.css")).text()).replace(/\.\/(tabler-icons-[\w-]+\.woff2)(\?[^)]*)?/, "https://files.test/$1"),

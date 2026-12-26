@@ -460,6 +460,7 @@ Use a slider when people try out a value and see the result at once, such as an 
 #### Details
 
 - **Range.** It goes from 0 to 100 in steps of 1 unless you set `min`, `max` and `step`.
+- **Fill.** The track is filled from its start to the thumb. When 0 lies between `min` and `max`, such as -100 to 100, it is filled from 0 instead: to one side for a negative number, to the other for a positive one, and not at all at 0.
 - **Unit.** `unit` stands after the number, such as `px`. For percentages of a value from 0 to 1, pass `format={{ style: "percent" }}`.
 - **Back to the default.** With `resetValue`, a double-click on the slider returns to that number and runs `onChange` and `onCommit`. Nobody sees this, so mention it in the hint.
 - **Keyboard.** The arrow keys move one step, Home and End go to the ends of the range.

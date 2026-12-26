@@ -8,7 +8,7 @@ import { appAccentStyle } from "./app-appearance";
 let browser: Browser;
 let css: string;
 beforeAll(async () => {
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet");
   css = await styles.outputs[0]!.text();
   browser = await launchBrowser();

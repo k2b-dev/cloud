@@ -67,7 +67,7 @@ export async function startGraphServer() {
   const bundle = await build.outputs[0]!.text();
   const stylesheets = [
     resolve(import.meta.dir, "../../../../styles/app.css"),
-    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+    resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
   ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {

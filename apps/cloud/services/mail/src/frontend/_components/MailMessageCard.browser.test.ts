@@ -48,7 +48,7 @@ const buildCss = async (entry: string): Promise<string> => {
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** How the server answers the reader's next body request, and every request body it received. */
 let answer: { state: string; waitedMs: number } = { state: "requested", waitedMs: 0 };

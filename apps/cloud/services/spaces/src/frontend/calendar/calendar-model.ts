@@ -1,14 +1,17 @@
 import type { CalendarDescriptor, CalendarItem } from "@k2b/cloud/contracts";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarEvent } from "@k2b/ui";
-import { calendarItemsEnd } from "../[id]/_components/calendar/range";
+import { CALENDAR_STEP_WEEKS, calendarItemsEnd, isWeeksCalendarView } from "../[id]/_components/calendar/range";
 import type { calendarViewMessages } from "./messages";
 
 type Messages = ReturnType<typeof calendarViewMessages.resolve>["t"];
 
 export const CLOUD_CALENDAR_PATH = "/app/spaces/calendar";
-export const CLOUD_CALENDAR_VIEWS = ["day", "week", "month", "list"] as const;
+/** The steps an address may name. A year would take nine requests for each batch of calendars, so there is none. */
+export const CLOUD_CALENDAR_VIEWS = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "list"] as const;
 export type CloudCalendarView = (typeof CLOUD_CALENDAR_VIEWS)[number];
+/** The steps the page draws. */
+export type DrawnCloudCalendarView = Extract<CloudCalendarView, "day" | "week" | "month" | "list">;
 /** The widest range one events request covers: the six weeks of a month view, the Spaces route's budget. */
 export const CALENDAR_REQUEST_DAYS = 42;
 /** The route counts elapsed time, so six weeks across a clock change are one hour too long for one request. */
@@ -85,6 +88,16 @@ export type CalendarRange = { from: string; to: string };
 /** What the page shows, as its URL says: `null` selection means the default calendars. */
 export type CloudCalendarRoute = { view: CloudCalendarView; date: string; selection: string[] | null };
 
+export type DrawnCloudCalendarRoute = CloudCalendarRoute & { view: DrawnCloudCalendarView };
+/**
+ * The route the page opens for the one it is asked for: the calendar it still shows draws no weeks between a week and a
+ * month, so those open the month. The switch to the new calendar removes this line and with it this function.
+ */
+export const drawnCloudCalendarRoute = (route: CloudCalendarRoute): DrawnCloudCalendarRoute => ({
+  ...route,
+  view: isWeeksCalendarView(route.view) ? "month" : route.view,
+});
+
 export const calendarKey = (appId: string, calendarId: string) => `${appId}:${calendarId}`;
 /** Splits at the first colon: app IDs have none, calendar IDs may. */
 export const splitCalendarKey = (key: string): { appId: string; calendarId: string } | null => {
@@ -145,8 +158,9 @@ const dayOf = (instant: string, dateConfig?: DateContext) => dates.formatDateKey
 
 /**
  * The days the first load of a view covers, each within one request: what the first picture draws, so the page's
- * HTML holds no days the reader does not see yet. The day view its day, the week view its week, the month view the six
- * weeks of its grid, and the list its 14 days. The browser loads the days around them as the reader nears them.
+ * HTML holds no days the reader does not see yet. The day view its day, the week view its week, two to four weeks from
+ * the week of their date on, the month view the six weeks of its grid, and the list its 14 days. The browser loads the
+ * days around them as the reader nears them.
  */
 export const viewWindow = (view: CloudCalendarView, date: string, dateConfig?: DateContext): CalendarRange => {
   if (view === "list") return { from: midnight(date, 0, dateConfig), to: midnight(date, CALENDAR_LIST_DAYS, dateConfig) };
@@ -158,7 +172,8 @@ export const viewWindow = (view: CloudCalendarView, date: string, dateConfig?: D
     return { from: midnight(key, 0, context), to: midnight(key, CALENDAR_REQUEST_DAYS, context) };
   }
   const start = dates.formatDateKey(dates.startOfWeek(dates.parseCalendarDate(date, context), context), context);
-  return { from: midnight(start, 0, context), to: midnight(start, 7, context) };
+  const weeks = isWeeksCalendarView(view) ? CALENDAR_STEP_WEEKS[view] : 1;
+  return { from: midnight(start, 0, context), to: midnight(start, weeks * 7, context) };
 };
 
 /** Timed views draw the night after their last day through 06:00, as a Space's calendar does. */
@@ -171,7 +186,7 @@ export const itemInView = (item: ShownCalendarItem, range: CalendarRange, view: 
   return itemInRange(item, dateOnly ? range : readWindow(range, view, dateConfig), dateConfig);
 };
 
-/** The block before or after the loaded days: a week for the day and week views, six weeks for the month. */
+/** The block before or after the loaded days: a week for the day and week views, six weeks for all longer ones. */
 export const nextBlock = (
   range: CalendarRange,
   edge: "earlier" | "later",
@@ -179,7 +194,7 @@ export const nextBlock = (
   dateConfig?: DateContext,
 ): CalendarRange | null => {
   if (view === "list") return null;
-  const days = view === "month" ? CALENDAR_REQUEST_DAYS : 7;
+  const days = view === "day" || view === "week" ? 7 : CALENDAR_REQUEST_DAYS;
   const block =
     edge === "earlier"
       ? { from: midnight(dayOf(range.from, dateConfig), -days, dateConfig), to: range.from }

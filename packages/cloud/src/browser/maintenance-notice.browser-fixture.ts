@@ -122,7 +122,7 @@ export async function maintenanceNoticeBrowserFixture() {
   });
   if (!bundle.success) throw new AggregateError(bundle.logs, "Maintenance notice browser harness build failed");
   const script = await bundle.outputs[0]!.text();
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Maintenance notice stylesheet build failed");
   const css = await styles.outputs[0]!.text();
   // The standalone UI presets, served as the app-access fixture does.

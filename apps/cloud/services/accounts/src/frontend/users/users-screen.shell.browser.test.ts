@@ -112,7 +112,10 @@ let icons: { css: string; font: string };
 beforeAll(async () => {
   // the page reads "now" for its dates and "today" on the server: the sample's day, whatever day the test runs
   setSystemTime(new Date(FIXTURE_NOW));
-  const styles = [resolve(import.meta.dir, "../../../../../../../styles.css"), resolve(import.meta.dir, "../../styles/app.css")];
+  const styles = [
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+    resolve(import.meta.dir, "../../styles/app.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [globalCss, appCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

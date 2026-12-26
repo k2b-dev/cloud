@@ -232,7 +232,10 @@ let css: string;
 let harness: string;
 beforeAll(async () => {
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
-  const styles = [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));

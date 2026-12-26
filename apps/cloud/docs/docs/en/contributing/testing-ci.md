@@ -5,7 +5,7 @@ section: Contributing
 order: 1309
 description: Understand the pull request gate, scale acceptance, CI images, and failure artifacts.
 tags: [contributing, testing, ci]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # Continuous integration checks
@@ -97,6 +97,41 @@ For the same reason, the lock does not stop somebody with write access who
 removes it on purpose. The `ci-gate` check fails when a change drops the lock
 from the workflow by accident.
 
+### A line beside main
+
+A line is a branch `line/<name>` for a long piece of work that is not ready for
+`main`. The name holds only lowercase letters, digits, and hyphens. The settings
+on GitHub decide which line has a merge queue. That queue runs the same jobs as
+the one of `main` and asks for the same statuses, with the critical paths from
+`factory.json` on `main`. The review lock refuses the queue of any other branch.
+Pull requests land on a line with a merge commit, so the commits of `main` keep
+their identity there. The queue compares each entry with the state right before it.
+
+To bring `main` into a line, merge it on a branch and open a pull request to the
+line:
+
+```bash
+git fetch origin
+git switch --create next-main origin/line/next
+git merge origin/main
+bun scripts/check-changeset.ts --base origin/line/next --target line/next
+```
+
+What comes from `main` needs no release entry again, also after a release. If you
+change more than a conflict requires, that change needs an entry. Versions change
+only on `main`: on a line, every version, and the changelog of each changed one,
+must be those of the newest commit of `main` that the pull request contains. In a
+conflict, take both from `main`.
+
+Start the nightly run for a line by hand:
+
+```bash
+gh workflow run nightly.yml --ref line/next
+```
+
+It does not wait for the nightly run of `main` or replace it. It skips
+`gateway-load` and changes no issue, so read its result on the page of the run.
+
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
@@ -143,7 +178,7 @@ integration suites.
 The full set runs when a change touches a shared workspace (`packages/cloud`,
 `apps/cloud/services/core`, `packages/editor`, `apps/cloud/services/gateway`, `packages/ssr`,
 `packages/stdlib`, `packages/ui`) or a shared input outside a workspace:
-root configuration, `bun.lock`, `styles.css`, `scripts/` (including rules),
+root configuration, `bun.lock`, `scripts/` (including rules),
 `.github/`, patches, or shared test fixtures. Selection or test discovery
 errors also run the full set. Documentation can be an input to application
 tests: changes under `apps/cloud/docs/docs/` select the documentation workspace and
@@ -268,7 +303,9 @@ scripts in the package become the suites `<package> <name>` in place of its `tes
 script, and together they must run the same files. Cloud runs `src/ssr`,
 `src/ai`, and `src/code` as separate `ssr`, `ai`, and `code` parts, and the shell's
 files of `src/ssr` as `ssr-shell`; its `rest` part excludes these files,
-and browser behavior tests keep their separate suite. A WebKit suite is one test
+and browser behavior tests keep their separate suite. Spaces splits the
+folder of its Space page by file name: `workspace-item` runs the
+`space-screen-*` files, and `workspace` runs every other file there. A WebKit suite is one test
 file, so split the file. Each new file imports `packages/ui/test/browser` itself,
 because the runner finds WebKit files by that import. When splitting a suite,
 the importer cannot divide its old aggregate measurement between new names.
@@ -322,14 +359,14 @@ fifteen shards at 10.97 minutes, leaving too little room for new browser files:
 adding one file in [#2810](https://github.com/k2b-dev/cloud/pull/2810) tipped
 the runner guard to 660.45 seconds against its 660-second target.
 
-The current weights are the medians of seven green merge queue runs of
-24 December 2026, [51585063714](https://github.com/k2b-dev/cloud/actions/runs/51585063714)
-to [51600177665](https://github.com/k2b-dev/cloud/actions/runs/51600177665).
-The unit suites take 346.5 minutes in total and the WebKit files 595.8 minutes.
-With the 15% reserve this gives 28 unit shards of at most 12.7 minutes and
-64 WebKit shards of at most 9.6 minutes.
-These are historical planning estimates, not new CI wall times or a guarantee
-for files of any size. Keep contexts isolated between tests, as required above.
+`scripts/test-weights.json` holds the current weights, and the pull request that
+last changed it names the runs they come from. The shard counts follow from that
+table and the files in the checkout, with a 15% reserve:
+`bun scripts/affected-workspaces.ts --all` prints the matrix of the full set.
+A new suite or part may carry a weight estimated from an
+earlier run until the next refresh measures it.
+These are planning estimates, not new CI wall times or a guarantee for files of
+any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;
 keep the execution budget at 20 minutes.
 
@@ -345,14 +382,13 @@ suites with their weights:
 
 At the slowest 1 % a unit shard stays within 20 minutes with up to 882 seconds of
 weights, and a WebKit shard with up to 886 seconds beside its warm-up of 22
-seconds. The full set needs 25 unit and 41 WebKit jobs for that, fewer than it
-uses; its heaviest shards weigh 778 and 576 seconds. No cut covers the rare
-slowest machines: at 2.5x a shard could hold only 480 seconds of weights.
+seconds. No cut covers the rare slowest machines: at 2.5x a shard could hold
+only 480 seconds of weights.
 
 ### Outdated weights
 
 The nightly `test-weights` job takes the median time of every suite over the
-last three successful merge queue runs and sums it for each shard of the full
+last three successful merge queue runs of `main` and sums it for each shard of the full
 set. When a shard takes more than 1.2 times its weights, the job opens the issue
 "Test weights are stale", or adds to the open one, with the shards and their
 most grown suites. It compares shards, not whole tables: one grown suite hardly
@@ -570,6 +606,11 @@ add the image to that pull step in `.github/workflows/ci.yml` and
 runs a test file, so it does not report a missing image there; without it, the
 job pulls a Docker Hub image from Docker Hub.
 
+A file server that a test starts keeps its data in memory, at most 256 MiB. On
+the runner's disk every delete waits until the disk has written it, so a disk
+that stalls runs a test into its time limit. The Files suites create such a
+volume with `apps/cloud/services/filesv2/test/memory-volume.ts`.
+
 Tests that read a rendered PDF call Poppler's `pdftotext`, `pdfinfo`, `pdffonts`, and
 `pdfimages` from `PATH`; locally, install Poppler (`poppler-utils` on Debian
 and Ubuntu). CI does not install Poppler on the runner: `.github/poppler.sh
@@ -649,9 +690,16 @@ The nightly `gateway-load` job compares the latest Cloud release recorded in
 `apps/cloud/package.json` with the exact main commit selected by the
 workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
 and records their resolved image identities in `.local/gateway-load-report.json`.
-Image pulls have five attempts with five- to twenty-second backoffs and a
-one-minute limit per attempt. An unavailable image then fails clearly; the
-job never substitutes an older main image.
+Every pull has a one-minute limit, and the job never substitutes another image.
+
+The workflow "Main" publishes the images of a commit some minutes after it
+lands. The job therefore waits up to 25 minutes for the images of its own
+commit, says in its log what it waits for, and asks GitHub how "Main" stands.
+It fails at once when that workflow failed or was cancelled, and after five
+pulls when it succeeded and the image still does not arrive. While GitHub does
+not answer, the job keeps waiting. The release images exist already and have
+five attempts with five- to twenty-second backoffs. The time to wait comes on
+top of the 25 minutes of the comparison, within the job's 70 minutes.
 
 Five pairs run in alternating order against separate, disposable stacks.
 Each round sends 80 requests to Core's login page through the gateway with one
@@ -823,11 +871,14 @@ that stack. It runs independently of the Assistant browser suites, so a failure
 in one does not hide the other's result. A smoke that fails prints what its pages
 show, because the stack is gone when someone reads the log.
 
-The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
-with a failed or cancelled job opens the issue with the labels `new` and `bug`, or
-adds a comment to the open one, with the red jobs and a link to the run. A job that reaches its time limit counts
-as cancelled. The next run in which every job passes closes the issue. A run on
-another branch only prints its red jobs.
+The last job, `report`, keeps at most one open issue titled "Nightly is red"
+with `.github/nightly-report.sh`. A run on `main` with a failed or cancelled job
+opens the issue with the labels `new` and `bug`, or adds a comment to the open
+one, with the red jobs and a link to the run. A job that reaches its time limit
+counts as cancelled. The next run in which every job passes closes every open
+issue of the job. An issue a person wrote under the same title stays as it is.
+When GitHub does not answer the lookup, the job fails and writes nothing. A run
+on another branch only prints its red jobs.
 
 Timing budgets run nightly, not in the pull request gate, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state

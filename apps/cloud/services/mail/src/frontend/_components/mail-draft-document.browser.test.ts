@@ -140,9 +140,10 @@ const tailwind = (
 ).default;
 // The shared styles and Mail's own, so the hint under the text renders as in the app.
 const cssBuilds = await Promise.all(
-  [new URL("../../../../../../../styles.css", import.meta.url).pathname, new URL("../../styles/app.css", import.meta.url).pathname].map(
-    (entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
-  ),
+  [
+    new URL("../../../../../../../packages/cloud/src/styles/global.css", import.meta.url).pathname,
+    new URL("../../styles/app.css", import.meta.url).pathname,
+  ].map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })),
 );
 for (const build of cssBuilds) if (!build.success) throw new AggregateError(build.logs, "Mail shared CSS failed");
 const css = (await Promise.all(cssBuilds.map((build) => build.outputs[0]!.text()))).join("\n");

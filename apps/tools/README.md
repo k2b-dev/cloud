@@ -1,7 +1,7 @@
 # Tools
 
-Tools is a website with small tools that run in the browser. It has a picture
-converter, tools for text, codes, and security, and a speed test, in German and English. It is part of the
+Tools is a website with small tools that run in the browser. It has a photo
+editor, a picture converter, tools for text, codes, and security, and a speed test, in German and English. It is part of the
 [k2b monorepo](../../README.md) and has not been launched yet.
 
 The site needs no Cloud, database, or account. What a person enters stays in the
@@ -101,9 +101,10 @@ pages forbid requests to other servers in their content security policy
 ## Decoders
 
 A browser that cannot read a HEIC photo itself gets a decoder, `libheif-js`, on the
-page of the picture converter. It loads only when somebody opens such a file and runs
+pages of the photo editor and the picture converter. It loads only when somebody opens such a file and runs
 in a worker from a `blob:` address. Only the page of a tool with `wasmWorker` in its
-`tool.tsx` allows that and WebAssembly. A decoder that the site delivers is named in
+`tool.tsx` allows that and WebAssembly. The photo editor needs it for HEIC and for its own
+worker, which reads a large photo again for a sharp crop or zoom. A decoder that the site delivers is named in
 [`THIRD_PARTY_NOTICES.md`](../../THIRD_PARTY_NOTICES.md), which the site publishes as
 `licenses.txt`. `src/image-intake/` reads picture files for any tool.
 

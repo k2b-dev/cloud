@@ -123,7 +123,7 @@ beforeAll(async () => {
     dev: true,
     verbose: false,
   });
-  const styles = [resolve(repository, "styles.css"), resolve(accounts, "src/styles/app.css")];
+  const styles = [resolve(repository, "packages/cloud/src/styles/global.css"), resolve(accounts, "src/styles/app.css")];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const css = [

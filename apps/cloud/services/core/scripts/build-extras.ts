@@ -21,10 +21,10 @@ const root = process.env.WORKSPACE_ROOT!;
 const dist = process.env.DIST_DIR!;
 const publicDir = resolve(dist, "public");
 
-// Build workspace-wide global.css from the root entry so the Tailwind oxide
-// scanner walks every package and picks up all utility classes.
+// Tailwind scans from the working directory, which is the top folder of the repository, so global.css
+// holds the utility classes of every package.
 const css = await Bun.build({
-  entrypoints: [resolve(root, "styles.css")],
+  entrypoints: [resolve(root, "packages/cloud/src/styles/global.css")],
   outdir: publicDir,
   naming: "global.css",
   minify: true,

@@ -54,16 +54,16 @@ import { CALENDAR_DAY_HOURS, countCalendarDays, isScrollingCalendarView } from "
 import ScheduleTask from "./ScheduleTask";
 import TaskTray from "./TaskTray.port";
 import { taskTrayFiltered, taskTrayFilters, taskTrayListHref, taskTrayPlanBlock } from "./tray";
-import type { CalendarProps, CalendarView } from "./types";
+import type { CalendarProps, DrawnCalendarView } from "./types";
 
 /** Spaces never shows the compact mobile month, so its links name the month view. */
-const asView = (view: CoreCalendarView): CalendarView => (view === "mobile-month" ? "month" : view);
+const asView = (view: CoreCalendarView): DrawnCalendarView => (view === "mobile-month" ? "month" : view);
 
 const toCalendarEvent = (
   item: CalendarItem,
   columns: SpaceColumn[],
   baseUrl: string,
-  view: CalendarView,
+  view: DrawnCalendarView,
   date: Date,
   filter: CalendarFilter,
   dateConfig?: DateContext,
@@ -400,7 +400,7 @@ export default function Calendar(props: CalendarProps) {
   // the head's create menu creates on the selected days, or on the day the calendar shows, as its toolbar did.
   /** The month's selected days: another view opens at the first of them, as the calendar's own view links did. */
   const [selectedStart, setSelectedStart] = createSignal<Date | null>(null);
-  const setView = (view: CalendarView) =>
+  const setView = (view: DrawnCalendarView) =>
     void navigateRoute(
       buildCalendarHref(props.baseUrl, view, selectedStart() ?? shownDate(), props.filter, undefined, undefined, props.dateConfig),
     );

@@ -47,7 +47,7 @@ beforeAll(async () => {
   for (const output of build.outputs) scripts.set(`/${basename(output.path)}`, await output.text());
   const entry = build.outputs.find((output) => output.kind === "entry-point");
   if (!entry) throw new Error("Missing run ledger harness");
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Run ledger styles build failed");
   const iconPath = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));
   let icons = await Bun.file(iconPath).text();

@@ -136,6 +136,45 @@ test("1680 px beside an open rail: the column gives way to its button, which ope
   });
 });
 
+// The browser skips a removed element that a ResizeObserver still watches and reports a "ResizeObserver loop" (#6766).
+for (const open of [true, false])
+  test(`no resize loop is reported when a new size takes the button away, with the drawer ${open ? "open" : "closed again"}`, async () => {
+    await withPage(1680, 208, async (page) => {
+      await page.getByRole("button", { name: "Auswertungen" }).click();
+      const drawer = page.locator(".k2-drawer[data-k2-side]");
+      await drawer.waitFor();
+      if (!open) {
+        await page.keyboard.press("Escape");
+        await drawer.waitFor({ state: "detached" });
+      }
+      await settled(page);
+      const loops = await page.evaluate(
+        () =>
+          new Promise<string[]>((resolve) => {
+            const loops: string[] = [];
+            window.addEventListener("error", (event) => loops.push(event.message));
+            const root = document.getElementById("root")!;
+            let resized = false;
+            const sizes = new ResizeObserver(() => {
+              if (!resized) return;
+              sizes.disconnect();
+              document.querySelector(".k2-btn[data-opens-side]")!.remove();
+              requestAnimationFrame(() => requestAnimationFrame(() => resolve(loops)));
+            });
+            sizes.observe(root);
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                resized = true;
+                root.style.right = "8px";
+              }),
+            );
+          }),
+      );
+      expect(loops).toEqual([]);
+      await drawer.waitFor({ state: "detached" });
+    });
+  }, 20_000);
+
 test("390 px: the button opens the column as a sheet", async () => {
   await withPage(390, 0, async (page) => {
     const before = await state(page);

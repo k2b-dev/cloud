@@ -8,7 +8,7 @@ WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 COPY patches/ patches/
 COPY scripts/ci-install.ts scripts/
-COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json fixtures/*/package.json ./
+COPY --parents packages/*/package.json apps/*/package.json apps/cloud/*/package.json apps/cloud/pwas/*/package.json apps/cloud/services/*/package.json tests/fixtures/*/package.json ./
 COPY tsconfig.base.json ./
 
 # --ignore-scripts: skip postinstall hooks. The base image already
@@ -25,7 +25,6 @@ COPY packages/ packages/
 COPY apps/cloud/services/ apps/cloud/services/
 COPY apps/cloud/cli/ apps/cloud/cli/
 COPY apps/speedtest/ apps/speedtest/
-COPY styles.css ./
 
 RUN bun run --cwd packages/ui build
 

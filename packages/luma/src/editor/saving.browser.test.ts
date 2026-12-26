@@ -20,6 +20,11 @@ const edited = async (query: Record<string, string> = {}) => {
   return opened;
 };
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
+/** The button that saves stands in the area "Export". */
+const saveInExport = async (page: Page) => {
+  await button(page, "Export").click();
+  await button(page, "Save").click();
+};
 const files = (page: Page) => page.evaluate(() => window.host.saved.length);
 const isUnsaved = async (page: Page) => (await page.getByText("Not saved yet").count()) > 0;
 const asksBeforeUnload = (page: Page) =>
@@ -29,10 +34,17 @@ const asksBeforeUnload = (page: Page) =>
     return event.defaultPrevented;
   });
 
+/** Chooses in "Export" which lengths limit the size. */
+const chooseSize = async (page: Page, choice: string) => {
+  await page.getByRole("combobox", { name: /^(Size|Größe)/ }).click();
+  await page.getByRole("option", { name: new RegExp(`^${choice}( fits| passt|$)`) }).click();
+};
+
 describe(`saving and leaving (${browserName})`, () => {
   for (const by of ["mouse", "keyboard"] as const)
     test(`the page shows that it saves before the work holds it, and a second press by ${by} meanwhile does nothing`, async () => {
       const { page, errors } = await edited();
+      await button(page, "Export").click();
       await page.evaluate(() => {
         const seen = { shown: 0, painted: 0, started: 0, ended: 0, presses: [] as number[] };
         Object.assign(window, { seen });
@@ -85,7 +97,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.evaluate(() => {
       window.host.answer = "refuse";
     });
-    await button(page, "Save").click();
+    await saveInExport(page);
     const problem = page.getByText("There is no space left in this folder. Your edits are still here.");
     await problem.waitFor();
     expect(await isUnsaved(page)).toBe(true);
@@ -106,10 +118,12 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.evaluate(() => {
       window.host.answer = "wait";
     });
-    await button(page, "Save").click();
+    await saveInExport(page);
     await page.waitForFunction(() => window.host.saved.length === 1);
     expect(await button(page, "Saving…").getAttribute("aria-disabled")).toBe("true");
+    await button(page, "Adjust").click();
     await page.getByRole("slider", { name: "Contrast" }).press("ArrowRight");
+    await button(page, "Export").click();
     await page.evaluate(() => window.host.release());
     await button(page, "Save").waitFor();
     expect(await isUnsaved(page)).toBe(true);
@@ -117,10 +131,9 @@ describe(`saving and leaving (${browserName})`, () => {
     await button(page, "Saved").waitFor();
     expect(await isUnsaved(page)).toBe(false);
     // Another size is another file, also without an edit.
-    await page.getByRole("button", { name: "Output" }).click();
+    await chooseSize(page, "Long edge");
     await page.getByRole("textbox", { name: "Long edge" }).fill("500");
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Escape");
     await button(page, "Save").waitFor();
     expect(errors).toEqual([]);
     await page.close();
@@ -136,7 +149,7 @@ describe(`saving and leaving (${browserName})`, () => {
         else encode.call(this, callback, ...rest);
       };
     });
-    await button(page, "Save").click();
+    await saveInExport(page);
     await page.getByText("This device does not have enough memory for a picture of this size. Your edits are still here.").waitFor();
     expect([await files(page), await isUnsaved(page)]).toEqual([0, true]);
     await button(page, "Save with 1131 × 754 px").click();
@@ -165,12 +178,11 @@ describe(`saving and leaving (${browserName})`, () => {
     const smaller = button(page, "Save with 1131 × 754 px");
     const named = async (size: string, edge: string) => {
       await page.locator(".luma-size").getByText(size).waitFor();
-      await button(page, "Output").click();
       expect(await page.getByRole("textbox", { name: "Long edge" }).inputValue()).toBe(edge);
       await page.getByText(`The saved picture has ${size}`).waitFor();
     };
 
-    await button(page, "Save").click();
+    await saveInExport(page);
     await smaller.click();
     // The caller refuses it. The next try is the same file, without the question again.
     await button(page, "Try again").waitFor();
@@ -182,8 +194,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await named("1131 × 754 px", "1131");
 
     // The full size fails again. The caller has the smaller file already, so the button only says so.
-    await button(page, "Full size").click();
-    await page.keyboard.press("Escape");
+    await chooseSize(page, "Original size");
     await button(page, "Save").click();
     await smaller.click();
     await button(page, "Saved").waitFor();
@@ -191,8 +202,7 @@ describe(`saving and leaving (${browserName})`, () => {
 
     await limit(Number.MAX_SAFE_INTEGER);
     await named("1131 × 754 px", "1131");
-    await button(page, "Full size").click();
-    await page.keyboard.press("Escape");
+    await chooseSize(page, "Original size");
     await button(page, "Save").click();
     await button(page, "Saved").waitFor();
     expect((await sizes()).slice(before)).toEqual([
@@ -253,7 +263,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.evaluate(() => {
       window.host.answer = "wait";
     });
-    await button(page, "Save").click();
+    await saveInExport(page);
     await page.waitForFunction(() => window.host.saved.length === 1);
     await page.evaluate(() => window.host.choose("logo"));
     const question = page.getByRole("alertdialog", { name: "Discard your edits?" });
@@ -265,6 +275,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await page.getByText("logo", { exact: true }).waitFor();
     await page.waitForFunction(() => window.host.signal!.aborted);
     await page.evaluate(() => window.host.release());
+    await button(page, "Export").click();
     await button(page, "Save").waitFor();
     expect([await isUnsaved(page), await asksBeforeUnload(page), await button(page, "Undo").isDisabled()]).toEqual([false, false, true]);
     expect(errors).toEqual([]);
@@ -289,10 +300,10 @@ describe(`saving and leaving (${browserName})`, () => {
   const storing = async (query: Record<string, string> = {}) => {
     const opened = await host.open(browser, { file: "photo", ...query });
     const { page } = opened;
-    await page.getByRole("button", { name: "Output" }).click();
+    await button(page, "Export").click();
+    await chooseSize(page, "Long edge");
     await page.getByRole("textbox", { name: "Long edge" }).fill("800");
     await page.keyboard.press("Enter");
-    await page.keyboard.press("Escape");
     await page.evaluate(() => {
       window.host.answer = "wait";
     });
@@ -353,7 +364,7 @@ describe(`saving and leaving (${browserName})`, () => {
       window.createImageBitmap = ((file: Blob) =>
         new Promise<void>((resolve) => Object.assign(window, { goOn: resolve })).then(() => read(file))) as typeof read;
     });
-    await button(page, "Save").click();
+    await saveInExport(page);
     await page.waitForFunction(() => "goOn" in window);
     expect(await asksBeforeUnload(page)).toBe(true);
     await button(page, "Close").click();
@@ -371,7 +382,6 @@ describe(`saving and leaving (${browserName})`, () => {
     "a click on Save": (page) => button(page, "Save").click(),
     "a click beside the panel": async (page) => {
       await page.locator(".luma-stage").click({ position: { x: 20, y: 400 } });
-      await edge(page).waitFor({ state: "hidden" });
       await button(page, "Save").click();
     },
     Tab: async (page) => {
@@ -383,12 +393,17 @@ describe(`saving and leaving (${browserName})`, () => {
       await button(page, "Save").click();
     },
     "Ctrl+S in the field": (page) => page.keyboard.press("Control+s"),
+    "Ctrl+S in another area": async (page) => {
+      await button(page, "Crop").click();
+      await page.keyboard.press("Control+s");
+    },
   };
   test("a long edge that stands in the field counts, however the person goes on", async () => {
     await Promise.all(
       Object.entries(ways).map(async ([way, goOn]) => {
         const { page, errors } = await host.open(browser, { file: "photo" });
-        await page.getByRole("button", { name: "Output" }).click();
+        await button(page, "Export").click();
+        await chooseSize(page, "Long edge");
         await edge(page).click();
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type("1200");
@@ -408,14 +423,10 @@ describe(`saving and leaving (${browserName})`, () => {
       { file: "photo" },
       { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     );
-    await page.getByRole("button", { name: "Output" }).tap();
+    await button(page, "Export").tap();
+    await chooseSize(page, "Long edge");
     await edge(page).tap();
     await edge(page).fill("1200");
-    // The settings are a sheet here, and the first tap beside it only closes it.
-    await settled(page);
-    const { x, y, width, height } = (await page.locator(".luma-save button").boundingBox())!;
-    await page.touchscreen.tap(x + width / 2, y + height / 2);
-    await edge(page).waitFor({ state: "hidden" });
     await button(page, "Save").tap();
     await page.waitForFunction(() => window.host.saved.length === 1);
     expect(await page.evaluate(() => window.host.saved[0]!.width)).toBe(1200);
@@ -431,7 +442,8 @@ describe(`saving and leaving (${browserName})`, () => {
       ["en", "", 1600],
     ] as const) {
       const { page, errors } = await host.open(browser, { file: "photo" }, { lang });
-      await page.getByRole("button", { name: lang === "de" ? "Ausgabe" : "Output" }).click();
+      await button(page, "Export").click();
+      await chooseSize(page, lang === "de" ? "Lange Kante" : "Long edge");
       await edge(page).fill(text);
       await edge(page).press("Enter");
       expect([text, await edge(page).inputValue()]).toEqual([text, String(width)]);
@@ -445,7 +457,8 @@ describe(`saving and leaving (${browserName})`, () => {
 
   test("a text that is no size of the picture is named, and nothing is saved in another size", async () => {
     const { page, errors } = await host.open(browser, { file: "photo" });
-    await page.getByRole("button", { name: "Output" }).click();
+    await button(page, "Export").click();
+    await chooseSize(page, "Long edge");
     const problem = page.getByText("Enter a whole number from 1 to 1,600.");
     for (const text of ["abc", "0", "-5", "99999", "1.5", "1200 px"]) {
       await edge(page).fill("900");
@@ -456,13 +469,12 @@ describe(`saving and leaving (${browserName})`, () => {
       expect(await edge(page).inputValue()).toBe(text);
     }
     expect(await edge(page).getAttribute("aria-invalid")).toBe("true");
-    // Save brings the person back to the field, also when the panel was closed before.
-    for (const goOn of [ways["a click on Save"]!, ways["a click beside the panel"]!, ways["Ctrl+S in the field"]!]) {
-      await goOn(page);
+    // Save brings the person back to the field, also from another area.
+    for (const way of ["a click on Save", "a click beside the panel", "Ctrl+S in the field", "Ctrl+S in another area"]) {
+      await ways[way]!(page);
       await problem.waitFor();
-      await edge(page).waitFor();
-      expect(await edge(page).inputValue()).toBe("1200 px");
-      await edge(page).focus();
+      expect([way, await edge(page).inputValue()]).toEqual([way, "1200 px"]);
+      expect([way, await edge(page).evaluate((element) => element === document.activeElement)]).toEqual([way, true]);
     }
     await Bun.sleep(300);
     expect([await files(page), await button(page, "Saving…").count()]).toEqual([0, 0]);
@@ -498,16 +510,16 @@ describe(`saving and leaving (${browserName})`, () => {
     const write =
       (text: string): Step =>
       async (page) => {
-        await page.getByRole("button", { name: "Output" }).click();
+        await button(page, "Export").click();
+        await chooseSize(page, "Long edge");
         await edge(page).fill(text);
-        await page.keyboard.press("Escape");
-        await edge(page).waitFor({ state: "hidden" });
+        await button(page, "Crop").click();
       };
     const format: Step = async (page) => {
-      await page.getByRole("button", { name: "Output" }).click();
+      await button(page, "Export").click();
       await page.getByRole("combobox", { name: "Format" }).click();
       await page.getByRole("option", { name: "PNG" }).click();
-      await page.keyboard.press("Escape");
+      await button(page, "Crop").click();
     };
     /** Half of each length leaves about 800 pixels, so 1200 does not fit. */
     const tooLarge = [drag(0.5), write("1200")];
@@ -546,7 +558,9 @@ describe(`saving and leaving (${browserName})`, () => {
       await page.locator(".luma-picture canvas").first().waitFor();
       await page.keyboard.press("1");
       for (const step of steps) await step(page);
-      await page.getByRole("button", { name: "Output" }).click();
+      await button(page, "Export").click();
+      // Another photo starts with its original size.
+      if ((await edge(page).count()) === 0) await chooseSize(page, "Long edge");
       const field = Number(await edge(page).inputValue());
       const isWrong = (await edge(page).getAttribute("aria-invalid")) === "true";
       expect([name, await page.getByText("Enter a whole number").count()]).toEqual([name, isWrong ? 1 : 0]);
@@ -556,8 +570,6 @@ describe(`saving and leaving (${browserName})`, () => {
             .match(/(\d+) × (\d+)/)!
             .slice(1)
             .map(Number);
-      await page.keyboard.press("Escape");
-      await edge(page).waitFor({ state: "hidden" });
       await button(page, "Save").click();
       if (isWrong) {
         await edge(page).waitFor();
@@ -585,18 +597,12 @@ describe(`saving and leaving (${browserName})`, () => {
     ] as const) {
       const { page, errors } = await host.open(browser, { file }, { files: { avif, gif } });
       await page.locator(".luma-picture canvas").first().waitFor();
-      const summary = await page.locator(".luma-output-row .luma-hint").innerText();
-      expect([file, summary, await page.locator(".luma-facts").innerText()]).toEqual([
-        file,
-        name === "PNG" ? "PNG" : "JPEG · 90 %",
-        expect.stringMatching(new RegExp(`${name}$`)),
-      ]);
-      await page.getByRole("button", { name: "Output" }).click();
+      expect([file, await page.locator(".luma-facts").innerText()]).toEqual([file, expect.stringMatching(new RegExp(`${name}$`))]);
+      await button(page, "Export").click();
       expect(await page.getByRole("combobox", { name: "Format" }).innerText()).toContain(name);
       expect(await page.getByText(`This browser cannot save ${file.toUpperCase()}.`).count()).toBe(
         type === `image/${file}` || ["photo", "logo"].includes(file) ? 0 : 1,
       );
-      await page.keyboard.press("Escape");
       await button(page, "Save").click();
       await page.waitForFunction(() => window.host.saved.length === 1);
       expect([file, await page.evaluate(() => window.host.saved[0]!.blob.type)]).toEqual([file, type]);
@@ -619,10 +625,10 @@ describe(`saving and leaving (${browserName})`, () => {
     await Bun.sleep(300);
     expect([await seen(), await files(page)]).toEqual([[false], 0]);
     await page.keyboard.press("Control+s");
-    await button(page, "Saved").waitFor();
+    await page.locator(".luma-state", { hasText: "Saved" }).waitFor();
     await page.getByRole("slider", { name: "Contrast" }).press("ArrowRight");
     await page.keyboard.press("Meta+s");
-    await button(page, "Saved").waitFor();
+    await page.locator(".luma-state", { hasText: "Saved" }).waitFor();
     expect([await seen(), await files(page)]).toEqual([[false, true, true], 2]);
     expect(errors).toEqual([]);
     await page.close();

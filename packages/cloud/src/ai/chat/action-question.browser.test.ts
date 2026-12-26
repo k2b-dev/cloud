@@ -46,7 +46,7 @@ let css = "";
 beforeAll(async () => {
   const [bundle, styles] = await Promise.all([
     buildHarness(),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   css = await styles.outputs[0]!.text();

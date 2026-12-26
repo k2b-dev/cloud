@@ -47,13 +47,14 @@ beforeAll(async () => {
   const bundle = await build.outputs[0]!.text();
   // Use the shipped page-head order and cascade, including the responsive switch rule.
   const outputs = await Promise.all(
-    [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")].map(
-      async (entry) => {
-        const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
-        if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
-        return build.outputs[0]!.text();
-      },
-    ),
+    [
+      resolve(import.meta.dir, "../../../styles/app.css"),
+      resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css"),
+    ].map(async (entry) => {
+      const build = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });
+      if (!build.success) throw new AggregateError(build.logs, `Could not compile ${entry}.`);
+      return build.outputs[0]!.text();
+    }),
   );
   // the head's "Ansicht" menu is a v2 Menu; its styles come with v2.css
   const v2Css = await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text();

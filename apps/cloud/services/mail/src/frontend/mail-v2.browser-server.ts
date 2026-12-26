@@ -82,8 +82,8 @@ export const startMailV2Server = async (
 ): Promise<MailV2Server> => {
   const ssr = await buildIslands(options.islands ?? "development");
   const builds = await Promise.all(
-    [resolve(import.meta.dir, "../../../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
-      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
+    [resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css"), resolve(import.meta.dir, "../styles/app.css")].map(
+      (entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
   for (const build of builds) if (!build.success) throw new AggregateError(build.logs, "Mail v2 CSS failed");

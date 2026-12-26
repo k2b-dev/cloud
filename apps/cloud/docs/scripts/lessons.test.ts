@@ -30,7 +30,7 @@ updated: 2026-10-24
 
 # Lessons learned
 
-## Add a lesson
+## Fenced example
 
 ~~~markdown
 ### Example only
@@ -80,7 +80,7 @@ test("orders dates descending, same-day names ascending, and undated lessons las
 
 test("rejects inline additions, missing markers, malformed names and missing guards", () => {
   const inline = ["| A | B | C |", lesson("Inline")];
-  for (const extra of inline) expect(() => renderLessons(`${template}\n${extra}`, [])).toThrow("Move inline lessons");
+  for (const extra of inline) expect(() => renderLessons(`${template}\n${extra}`, [])).toThrow("gets no new entries");
   expect(() => renderLessons(template.replace("<!-- lesson-entries -->", ""), [])).toThrow("exactly one");
   for (const path of ["undated.md", "2026-02-30-bad.md", "2026-10-24/nested.md"]) {
     expect(() => renderLessons(template, [{ path, body: lesson("Malformed") }])).toThrow("valid date");

@@ -62,7 +62,7 @@ let server: ReturnType<typeof Bun.serve>;
 beforeAll(async () => {
   const bundle = await buildHarness();
   const css =
-    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
+    (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
     (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css"))) +
     (await Bun.file(Bun.resolveSync("@k2b/ui/v2.css", import.meta.dir)).text());
   server = Bun.serve({

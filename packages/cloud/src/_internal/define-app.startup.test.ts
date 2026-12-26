@@ -11,6 +11,7 @@ import { defineApp } from "./define-app";
 import * as heartbeat from "./heartbeat";
 import * as processSync from "./process-sync";
 import * as registry from "./registry";
+import * as registryStartup from "./registry-startup";
 import * as watcher from "./runtime-watcher";
 import * as workload from "./workload-credential";
 
@@ -22,8 +23,10 @@ describe("application startup readiness", () => {
     "settings",
     "start",
     "ready",
+    "skills",
     "advertise",
     "workload",
+    "unanswered",
     "calendar",
     null,
     "skip",
@@ -35,7 +38,7 @@ describe("application startup readiness", () => {
     test(`advertises only ready resources and cleans up ${mode ?? "successful startup"}`, async () => {
       const events: string[] = [];
       let publishCatalogs: ((force?: boolean) => Promise<void>) | undefined;
-      const skillWrite = spyOn(appSkills, "registerAppSkills").mockResolvedValue(true);
+      const skillWrite = spyOn(appSkills, "registerAppSkills").mockImplementation(() => step("skills").then(() => true));
       let elapsed = 0;
       const timeout = spyOn(AbortSignal, "timeout");
       let settingsSignal: AbortSignal | undefined;
@@ -44,7 +47,8 @@ describe("application startup readiness", () => {
       const previousListeners = signals.map((signal) => new Set(process.listeners(signal)));
       const step = async (name: string) => {
         events.push(name);
-        if (name === failure) throw new Error(`failed:${name}`);
+        // Any other error of a registry step counts as a missing answer, which the start waits for.
+        if (name === failure) throw new registryStartup.RegistrationRefusedError(`failed:${name}`);
       };
       // Only the methods used by startup are implemented; heartbeat transport is stubbed.
       const sync = {
@@ -130,6 +134,20 @@ describe("application startup readiness", () => {
             events.push("stop-notifications");
           };
         }),
+        ...(mode === "unanswered"
+          ? [
+              spyOn(registryStartup, "createRegistryStartup").mockReturnValue({
+                run: async (step, attempt) => {
+                  if (step === "prepare its NATS resources") throw new registryStartup.RegistryStartupEndedError();
+                  await attempt();
+                },
+              }),
+              spyOn(process, "exit").mockImplementation((code) => {
+                events.push(`exit-${code}`);
+                throw new Error("failed:unanswered");
+              }),
+            ]
+          : []),
         spyOn(settingsService, "loadCache").mockImplementation((signal) => {
           settingsSignal = signal;
           if (mode === "budget") expect(timeout.mock.calls.at(-1)).toEqual([60_000]);
@@ -172,7 +190,10 @@ describe("application startup readiness", () => {
           expect(() => processSync.getProcessSync()).toThrow("not available");
         } else if (failure) {
           await expect(started).rejects.toThrow(`failed:${failure}`);
+          if (failure === "skills") await expect(started).rejects.toThrow('"startup-test" could not write its Skills to PostgreSQL');
           if (failure !== "links") expect(events).toContain("setup-lock-release");
+          // A start that waited in vain cleans up like any other and then ends without a stack trace.
+          if (failure === "unanswered") expect(events.pop()).toBe("exit-1");
           expect(events.at(-1)).toBe("disconnect");
           expect(events).toContain("stop-lifecycle");
           expect(events).toContain("stop-watch");

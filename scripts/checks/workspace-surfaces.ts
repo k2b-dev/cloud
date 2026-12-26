@@ -42,7 +42,7 @@ export const rule: Rule = {
   description: "Views that fill the workspace use Main's surface without a second card",
   run: async ({ workspaceRoot }) => {
     const roots = workspacePackages(workspaceRoot)
-      .filter((entry) => entry !== "apps/cloud/docs" && !entry.startsWith("fixtures/"))
+      .filter((entry) => entry !== "apps/cloud/docs" && !entry.startsWith("tests/"))
       .map((entry) => join(workspaceRoot, entry, "src"));
     const findings: Finding[] = [];
     for (const file of roots.flatMap((root) => listFiles(root, /\.tsx$/)).sort()) {

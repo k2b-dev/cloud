@@ -14,7 +14,7 @@
  * that depends on it, transitively, through `dependencies`, `devDependencies`,
  * `peerDependencies`, or `optionalDependencies`. The full set runs when a
  * changed file lies outside every workspace (root configuration, `scripts/`,
- * `tests/`, `patches/`, `.github/`, the lockfile, `styles.css`, …) or inside a
+ * `tests/`, `patches/`, `.github/`, the lockfile, …) or inside a
  * shared workspace (`fullSetWorkspaces`). The workspace root suites under
  * `tests/` and `scripts/` run in every selection.
  *
