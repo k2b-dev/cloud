@@ -301,6 +301,10 @@ const CALENDAR_PAGES = {
  * A Space calendar's first HTML carries only the days it shows and of a crowded day what it draws (#4487, FIRST_PICTURES).
  * Before, worst: month 294,981 B, week 259,969, day 249,210; usual: month 22,302 (66 B more now, the first picture's
  * mark, as all its entries fit), week 21,054, day 21,425.
+ * The new calendar (#6940) keeps the first day in view, the hour at the upper edge and the overdue tasks of its line: 27 B
+ * more for the Cloud calendar, 165 to 385 B for a Space. In both months the chosen day comes whole, because a phone lists it
+ * below the small month, and the cells of the other days draw what the new rows have room for: worst month 17,567 B less,
+ * worst calendar month 39,606 B more.
  * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
@@ -314,14 +318,14 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 20_676,
     "kanban one column": 7_025,
     "kanban one column filtered": 6_003,
-    month: 22_309,
-    week: 13_026,
-    day: 11_627,
+    month: 22_475,
+    week: 13_191,
+    day: 11_908,
     "list with item": 39_373,
     settings: 7_523,
     "settings integrations": 9_450,
-    calendar: 9_786,
-    "calendar month": 16_320,
+    calendar: 9_813,
+    "calendar month": 16_347,
     admin: 7_134,
   },
   worst: {
@@ -334,15 +338,15 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 41_524,
     "kanban one column": 10_824,
     "kanban one column filtered": 9_499,
-    month: 188_772,
-    week: 106_492,
-    day: 36_673,
+    month: 171_205,
+    week: 106_658,
+    day: 37_058,
     "list with item": 92_840,
     settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_304,
-    calendar: 179_166,
-    "calendar month": 138_956,
+    calendar: 179_193,
+    "calendar month": 178_562,
     admin: 74_247,
   },
 };
