@@ -261,8 +261,8 @@ errors are plain data, so they pass between threads unchanged.
 - It does not remove passwords or repair damaged files.
 - It does not check whether a result meets PDF/A or is a valid electronic invoice.
 - It does not change the order of the tags when pages move.
-- It does not change scripts. A script that names a field, a page or an attached file still
-  uses the old name or number.
+- It does not change scripts. A script that names a page or an attached file still uses the
+  old number or name.
 
 ## How it is tested
 
@@ -276,7 +276,8 @@ functions must give the same bytes as in Bun.
 
 One test makes long lists of eight kinds in two sizes. Another one puts long rows of zeros,
 digits, spaces and open brackets into different places of a file. The time may only grow
-with the size, and an `AbortSignal` must stop the work in between. A list in the test names
+with the size, and an `AbortSignal` must stop the work in between. Small files that use one
+long text in thousands of places must end with `TOO_LARGE`. A list in the test names
 every regular expression that repeats something, so a new one needs a test of its time.
 
 Files with text comments that have no stored look are appended to files with and without a

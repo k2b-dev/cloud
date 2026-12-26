@@ -329,7 +329,9 @@ export const nameFiles = async (copiers: readonly Copier[], pace: Pace) => {
       const unique = used.has(text) ? free(text) : text;
       used.add(unique);
       if (!keys.has(text)) keys.set(text, unique);
-      copier.attached.push({ key: unique === text ? key : PDFHexString.fromText(unique), value });
+      const own = unique === text ? key : PDFHexString.fromText(unique);
+      source.grow(own.asString().length);
+      copier.attached.push({ key: own, value });
     }
     copier.fileKeys = keys;
   }
@@ -489,6 +491,7 @@ export const writeLabels = (picks: readonly { copier: Copier; index: number }[],
   let before: Label | undefined;
   for (const [position, { copier, index }] of picks.entries()) {
     const label = labelsOf(copier.source, copier.all).labels[index]!;
+    if (isText(label.prefix)) copier.source.spend(label.prefix.asString().length >> 3);
     const goesOn = before && equal(before.style, label.style) && equal(before.prefix, label.prefix) && before.number + 1 === label.number;
     before = label;
     if (goesOn) continue;
