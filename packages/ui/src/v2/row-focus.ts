@@ -247,7 +247,19 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
     if (row.hasAttribute("tabindex")) return takes(row) ? row : undefined;
     return controlsOf(row).find((each) => takes(each) && slotOf(each, row) === "open") ?? rowItself(row);
   };
-  /** The rows around the place where the row stood, and the row that stands there now, if it is a new one. */
+  /**
+   * The new row that says what the old one said, wherever a new order put it. For a row that says something new, the one
+   * left when the other rows that went have found theirs; for a row that moved with others, that is not at its place.
+   */
+  const sameRow = (was: Held, now: HTMLElement[], between: HTMLElement[]) => {
+    const said = (row: HTMLElement) => row.textContent;
+    const same = now.filter((each) => !was.order.includes(each) && said(each) === said(was.row));
+    if (same.length === 1) return same[0];
+    const others = new Set(was.order.filter((each) => each !== was.row && !now.includes(each)).map(said));
+    const left = between.filter((each) => !others.has(said(each)));
+    return left.length === 1 ? left[0] : undefined;
+  };
+  /** The rows around the place where the row stood, and the row that stands for it now, if that is a new one. */
   const around = (was: Held) => {
     // a neighbour stands in the same element (a table's body, or its phone list beside it)
     const now = besides(was.parent);
@@ -259,7 +271,7 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
       .find((each) => now.includes(each));
     const fresh = now.slice(before ? now.indexOf(before) + 1 : 0, after && now.indexOf(after)).filter((each) => !was.order.includes(each));
     const place = at - (before ? was.order.indexOf(before) + 1 : 0);
-    return { after, before, again: fresh[Math.min(place, fresh.length - 1)] };
+    return { after, before, again: sameRow(was, now, fresh) ?? fresh[Math.min(place, fresh.length - 1)] };
   };
   const drawnAgain = (was: Held) => (was.mark === undefined ? around(was).again : (options.data?.again?.(was.mark) ?? undefined));
   const lost = () => {
@@ -288,12 +300,13 @@ export const keepRowFocus = <Mark = never>(scope: HTMLElement, options: RowFocus
   };
   /**
    * The control that had the focus in a row that was drawn again, wholly or only around the control (a button that names
-   * its value). It gives nothing while the row and its control stand as they were, and for a row that went.
+   * its value). It gives nothing while the row and its control stand as they were, for a row that went, and when the new
+   * row has no such control, or a disabled one: the app may know a better one, and `handOn` comes after it.
    */
   const drawnAnew = (was: Held) => {
     if (was.row.isConnected) return was.control && !was.row.contains(was.control) ? counterpart(was.row, was, true) : undefined;
     const again = drawnAgain(was);
-    return again && same(again, was, true);
+    return again && (was.control ? counterpart(again, was, true) : same(again, was, true));
   };
   /**
    * Right after the app's own update, which may put the focus back itself, and before the menu that closed with the row

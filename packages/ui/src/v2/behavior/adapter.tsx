@@ -394,19 +394,26 @@ export function slotComponent<P extends Primitive>(
 /**
  * The side an open popup stands on, for core to keep. Core turns a popup to its preferred side again as soon as there is
  * room, so a menu above its button jumped below it when the page moved by a few pixels under it: away from the pointer
- * about to press an entry, and onto whatever stood there (#6799). A popup finds its side as it opens (its first two
- * frames) and then leaves it only when it no longer fits there. A getter, because core reads the side on every check.
+ * about to press an entry, and onto whatever stood there (#6799). A popup finds its side until it has come to rest, also
+ * when it opens in a sheet that still slides in, and then leaves it only when it no longer fits there. A getter, because
+ * core reads the side on every check.
  */
+const STILL_FRAMES = 3;
 const standingSide = () => {
   let element: HTMLElement | undefined;
   let finding = 0;
   const find = () => {
     cancelAnimationFrame(finding);
-    finding = requestAnimationFrame(() => {
-      finding = requestAnimationFrame(() => {
-        finding = 0;
-      });
-    });
+    let last = "";
+    let still = 0;
+    const look = () => {
+      const box = element?.getBoundingClientRect();
+      const now = box ? `${box.y} ${box.height}` : "";
+      still = now === last ? still + 1 : 0;
+      last = now;
+      finding = still < STILL_FRAMES ? requestAnimationFrame(look) : 0;
+    };
+    finding = requestAnimationFrame(look);
   };
   return {
     bind: (opened: HTMLElement) => {

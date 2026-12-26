@@ -22,7 +22,8 @@ import {
 // with everything that opened from inside it and draws a new one. `window.__when` says when that happens: at once in the
 // choice itself, in the next frame, or while the popup is on its way out. `window.__draws` counts what was drawn, so a
 // test knows that the row was a new one. `window.__in` puts the entries into another list: a dialog's, one that keeps
-// its rows and draws only their end anew, a windowed list, a table, a windowed table. The names are invented.
+// its rows and draws only their end anew, one that draws every row anew and moves the changed one, a windowed list, a
+// table, a windowed table. The names are invented.
 
 export type Kind =
   | "menu"
@@ -39,7 +40,7 @@ export type Kind =
   | "tip"
   | "confirm";
 export type When = "now" | "frame" | "closing";
-export type Place = "page" | "dialog" | "stays" | "virtual" | "table" | "virtual-table";
+export type Place = "page" | "dialog" | "stays" | "virtual" | "table" | "virtual-table" | "moves";
 
 declare global {
   interface Window {
@@ -77,8 +78,14 @@ const kinds: Kind[] = [
 
 export function Demo() {
   const [entries, setEntries] = createSignal<Entry[]>(kinds.map((kind) => ({ kind, level: "write", note: "" })));
-  const change = (kind: Kind, patch: Partial<Entry> = {}) =>
-    setEntries(entries().map((known) => (known.kind === kind ? { ...known, ...patch } : known)));
+  const change = (kind: Kind, patch: Partial<Entry> = {}) => {
+    if (window.__in === "moves") {
+      // every entry comes as a new object, and the changed one goes to the other end
+      const others = entries().flatMap((known) => (known.kind === kind ? [] : [{ ...known }]));
+      const changed = entries().flatMap((known) => (known.kind === kind ? [{ ...known, ...patch }] : []));
+      setEntries(entries()[0]?.kind === kind ? [...others, ...changed] : [...changed, ...others]);
+    } else setEntries(entries().map((known) => (known.kind === kind ? { ...known, ...patch } : known)));
+  };
   const [down, setDown] = createSignal(0);
   window.__lower = setDown;
   /** The app takes the choice in, when `window.__when` says so. */
@@ -214,6 +221,7 @@ export function Demo() {
       </List>
     ),
     dialog: () => lists.page(),
+    moves: () => lists.page(),
     stays: () => (
       <List label="Wer lesen darf">
         <Index each={entries()}>
