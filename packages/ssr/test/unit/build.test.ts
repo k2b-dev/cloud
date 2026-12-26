@@ -848,6 +848,18 @@ describe("buildIslands() barrel imports", () => {
     expect(existsSync(join(cwd, "_ssr", `${id}.js`))).toBe(true);
   });
 
+  test("warns once per build, not once per variant", async () => {
+    const cwd = makeTempRoot();
+    writeBarrelProject(cwd);
+    writeTempFile(
+      join(cwd, "src", "OnDemand.island.tsx"),
+      `export default () => <button onClick={async () => (await import("fixture-ui")).used()}>Load</button>;`,
+    );
+    const variants = { names: ["en", "de"], transform: (source: string) => source };
+    expect(await warnings(() => buildIslands({ ...options(cwd), variants }))).toHaveLength(1);
+    expect(existsSync(join(cwd, "_ssr", "de"))).toBe(true);
+  });
+
   test("warns once when a dependency imports a statically imported barrel on demand", async () => {
     const cwd = makeTempRoot();
     writeBarrelProject(cwd);
