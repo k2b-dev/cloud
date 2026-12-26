@@ -57,22 +57,61 @@ export type EntryLinkProps = {
  */
 export const EntryLink = (props: EntryLinkProps) => {
   const calendar = useCalendar();
-  const event = () => props.entry.event;
-  const card = () => props.look === "card";
   const overdue = createMemo(() => isOverdue(calendar, props.entry));
-  const ring = createMemo(() => hasRing(props.entry));
-  const href = () => (event().busy ? undefined : event().href);
-  const time = () => {
-    const { from, clockEnd } = props.entry;
-    const words = calendar.words();
-    return card() && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
-  };
   // A block has its title, time and place below each other as well, and one row for all of them with 0 lines.
   const block = () => props.look === "block";
-  const tone = () => toneStyle(eventTone(event()));
   const title = () => props.entry.title || calendar.words().messages.untitled;
-  const day = () => `${calendar.words().shortDate(props.entry.last)}`;
-  const tab = () => (props.tab ? 0 : -1);
+  // A week holds hundreds of entries, so the parts of one are drawn together instead of each listening by itself.
+  const shown = createMemo(
+    () => ({ entry: props.entry, look: props.look, lines: props.lines, place: props.place, after: props.after, words: calendar.words() }),
+    undefined,
+    {
+      equals: (a, b) =>
+        a.entry === b.entry &&
+        a.look === b.look &&
+        a.lines === b.lines &&
+        a.place === b.place &&
+        a.after === b.after &&
+        a.words === b.words,
+    },
+  );
+  const parts = createMemo(() => {
+    const { entry, look, lines, place, after, words } = shown();
+    const { event, from, clockEnd, allDay, last } = entry;
+    const { busy, icon, repeats } = event;
+    const [card, block] = [look === "card", look === "block"];
+    const [dots, flag] = busy ? [] : [event.dots, event.flag];
+    const time = card && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
+    const where = (card || block) && place && !busy ? event.lines?.[0] : undefined;
+    const mark = hasRing(entry) ? <i class="k2-tcal-ring" /> : look === "line" ? <i class="k2-tcal-dot" /> : undefined;
+    const before = !allDay && (look === "line" || look === "flat") ? <span class="k2-tcal-time">{time}</span> : undefined;
+    const sign = busy ? <Icon name="lock" /> : icon ? <Icon name={icon} /> : undefined;
+    const titleLines = card || block ? lines : undefined;
+    const text = entry.title || words.messages.untitled;
+    const name = (
+      <span class="k2-tcal-title" data-lines={titleLines}>
+        {text}
+      </span>
+    );
+    const signs = (repeats || dots?.length || flag) && (
+      <span class="k2-tcal-signs">
+        <Show when={repeats}>
+          <Icon name="repeat" />
+        </Show>
+        <For each={dots?.slice(0, 3)}>{(color) => <i class="k2-tcal-dot k2-tcal-tone" style={toneStyle(toneOf(color))} />}</For>
+        <Show when={flag}>
+          {(flag) => <i class="ti ti-flag-3 k2-icon k2-tcal-flag" data-high={flag().high ? "" : undefined} aria-hidden="true" />}
+        </Show>
+      </span>
+    );
+    const below = card ? <span class="k2-tcal-time">{time}</span> : block ? <BlockTime entry={entry} flat={!lines} /> : undefined;
+    const spot = where ? <span class="k2-tcal-place">{where}</span> : undefined;
+    const until =
+      look === "bar" && after ? <span class="k2-tcal-until">{words.messages.until({ day: words.shortDate(last) })}</span> : undefined;
+    return [mark, before, sign, name, signs, below, spot, until];
+  });
+  const name = createMemo(() => entryName(calendar, props.entry));
+  const href = () => (props.entry.event.busy ? undefined : props.entry.event.href);
   return (
     <>
       <a
@@ -86,55 +125,17 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-fits={props.fits}
         data-all-day={props.entry.allDay ? "" : undefined}
         data-days={props.after ? props.days : undefined}
-        data-done={event().done ? "" : undefined}
+        data-done={props.entry.event.done ? "" : undefined}
         data-overdue={overdue() ? "" : undefined}
         data-open={calendar.isOpen(props.entry.id) ? "" : undefined}
         href={href()}
         role={href() === undefined ? "button" : undefined}
-        aria-label={entryName(calendar, props.entry)}
-        tabindex={tab()}
+        aria-label={name()}
+        tabindex={props.tab ? 0 : -1}
         draggable="false"
-        style={{ ...tone(), ...props.style }}
+        style={{ ...toneStyle(eventTone(props.entry.event)), ...props.style }}
       >
-        <Show when={ring()} fallback={props.look === "line" && <i class="k2-tcal-dot" />}>
-          <i class="k2-tcal-ring" />
-        </Show>
-        <Show when={!props.entry.allDay && (props.look === "line" || props.look === "flat")}>
-          <span class="k2-tcal-time">{time()}</span>
-        </Show>
-        <Show when={event().busy}>
-          <Icon name="lock" />
-        </Show>
-        <Show when={!event().busy && event().icon}>{(icon) => <Icon name={icon()} />}</Show>
-        <span class="k2-tcal-title" data-lines={card() || block() ? props.lines : undefined}>
-          {title()}
-        </span>
-        <Show when={event().repeats || (!event().busy && (event().dots?.length || event().flag))}>
-          <span class="k2-tcal-signs">
-            <Show when={event().repeats}>
-              <Icon name="repeat" />
-            </Show>
-            <Show when={!event().busy}>
-              <For each={event().dots?.slice(0, 3)}>
-                {(color) => <i class="k2-tcal-dot k2-tcal-tone" style={toneStyle(toneOf(color))} />}
-              </For>
-              <Show when={event().flag}>
-                {(flag) => <i class="ti ti-flag-3 k2-icon k2-tcal-flag" data-high={flag().high ? "" : undefined} aria-hidden="true" />}
-              </Show>
-            </Show>
-          </span>
-        </Show>
-        <Show when={card()}>
-          <span class="k2-tcal-time">{time()}</span>
-          <Show when={props.place && !event().busy && event().lines?.[0]}>{(place) => <span class="k2-tcal-place">{place()}</span>}</Show>
-        </Show>
-        <Show when={block()}>
-          <BlockTime entry={props.entry} flat={!props.lines} />
-          <Show when={props.place && event().lines?.[0]}>{(place) => <span class="k2-tcal-place">{place()}</span>}</Show>
-        </Show>
-        <Show when={props.look === "bar" && props.after}>
-          <span class="k2-tcal-until">{calendar.words().messages.until({ day: day() })}</span>
-        </Show>
+        {parts()}
       </a>
       <Show when={canCheck(calendar, props.entry)}>
         <button
@@ -143,7 +144,7 @@ export const EntryLink = (props: EntryLinkProps) => {
           role="checkbox"
           data-check={props.entry.id}
           data-fits={props.fits}
-          aria-checked={event().done ? "true" : "false"}
+          aria-checked={props.entry.event.done ? "true" : "false"}
           aria-label={entryMessages(calendar.words().locale).check({ title: title() })}
           tabindex="-1"
           style={{ top: props.style?.top, left: props.style?.left }}
