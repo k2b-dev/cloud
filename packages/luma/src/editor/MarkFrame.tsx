@@ -72,8 +72,10 @@ export const MarkFrame = (props: {
       const { mark } = props;
       return {
         ...ends,
-        move: (dx, dy, { shiftKey }) =>
-          marking.follow(resizeLayer(session.state(), mark, photo, corner, along(dx, dy), shiftKey || mark.tool === "text")),
+        move: (dx, dy, { shiftKey }) => {
+          const by = along(dx, dy);
+          marking.follow(mark, (mark, state) => resizeLayer(state, mark, photo, corner, by, shiftKey || mark.tool === "text"));
+        },
       };
     });
   const keys = (event: KeyboardEvent) => {
