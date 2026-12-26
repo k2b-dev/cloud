@@ -6,6 +6,7 @@ import { disposeIslands, mount } from "../../src/mount";
 import { type BeforeLeaveEvent, beginNavigation, installPageSwap, listenPopState, onBeforeLeave, swapPage } from "../../src/nav";
 import { allowsLeave } from "../../src/nav-veto";
 
+const otherCopy: typeof import("../../src/mount") = await import(`${join(import.meta.dir, "../../src")}/mount.ts?other-copy`);
 const markerKey = "@k2b/ssr/nav";
 const disposers: Array<() => void> = [];
 const root = () => document.querySelector<HTMLElement>("main")!;
@@ -591,6 +592,21 @@ test("a second copy of the package shares leave checks and the pending navigatio
   const second = intent.startIntent();
   expect(first.signal.aborted).toBe(true);
   second.finish();
+});
+
+test("a check knows its island when another copy of the package mounted it", () => {
+  const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
+  const element = document.createElement("solid-island");
+  element.dataset.id = "other-copy";
+  element.innerHTML = `<!--ssr-props:${JSON.stringify(toJSON({}))}-->`;
+  document.querySelector("nav")!.append(element);
+  otherCopy.mount(() => {
+    onBeforeLeave(check);
+    return null;
+  }, 'solid-island[data-id="other-copy"]');
+  // A check whose island nobody finds applies everywhere, so this one in the shell would be asked.
+  expect(ask()).toBe(true);
+  expect(check).not.toHaveBeenCalled();
 });
 
 test("restored stays pending when no check vetoes", async () => {
