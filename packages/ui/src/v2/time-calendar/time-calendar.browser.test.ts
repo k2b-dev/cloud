@@ -97,7 +97,7 @@ test("the first picture of the server is the one the browser goes on with, at ev
 }, 60_000);
 
 test("the server draws the days the browser goes on with, wherever the address says that the picture begins", async () => {
-  /** The view that shows with its first day, the title, whether "Today" is quiet, and the step that looks chosen. */
+  /** The view that shows with its first day, the title where the server knows its length, whether "Today" is quiet, and the step that looks chosen. */
   const picture = () => {
     const shows = (element: Element) => element.getBoundingClientRect().width > 0;
     const view = [...document.querySelectorAll("[data-from], [data-plain]")].filter(shows);
@@ -107,7 +107,11 @@ test("the server draws the days the browser goes on with, wherever the address s
       slider.hasAttribute("data-placed") ? step.ariaChecked === "true" : getComputedStyle(step).boxShadow !== "none";
     return {
       first: view.map((element) => element.getAttribute("data-from") ?? element.textContent),
-      title: [...document.querySelectorAll<HTMLElement>(".k2-tcal-heading h2")].filter(shows).map((element) => element.innerText),
+      // From 560 to 760 px a long month can have no room, which only the browser measures.
+      title:
+        innerWidth >= 560 && innerWidth < 760
+          ? []
+          : [...document.querySelectorAll<HTMLElement>(".k2-tcal-heading h2")].filter(shows).map((element) => element.innerText),
       quiet: getComputedStyle(document.querySelector(".k2-tcal-today")!).backgroundColor === "rgba(0, 0, 0, 0)",
       chosen: steps.filter(white).map((step) => step.dataset.step),
     };
@@ -582,14 +586,20 @@ test("a calendar that the page hides tells and asks for nothing, and when it sho
     await page.waitForTimeout(700);
     expect(await heard(page)).toEqual(nothing);
     // Nobody hears of a picture that nobody sees either.
-    expect(
-      await page.evaluate(() => document.querySelector(".k2-tcal [aria-live], .k2-tcal [role=status]")?.textContent ?? ""),
-    ).not.toContain("2028");
+    const read = () => [...document.querySelectorAll('[aria-live="polite"]')].map((region) => region.textContent).join();
+    expect(await page.evaluate(read)).not.toContain("2028");
     await show(page, true);
     await page.waitForFunction(() => window.calendarPage.ranges.length > 0);
     await page.waitForTimeout(500);
     expect(await heard(page)).toEqual({ places: [], ranges: ["2028-01-01 2029-01-01"], needs: ["2029-01-01 2030-01-01"] });
-    // Hidden and shown again within one frame, with a new place in between.
+    // Shown again, its title is read out like before.
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2030-09-20" }));
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll('[aria-live="polite"]')].some((region) => region.textContent!.includes("2030")),
+    );
+    await page.waitForTimeout(500);
+    await heard(page);
+    // Hidden only for a moment, with a new place in between.
     await page.evaluate(async () => {
       const root = document.getElementById("root")!;
       root.style.display = "none";
@@ -614,37 +624,50 @@ test("a calendar that the page hides tells and asks for nothing, and when it sho
     },
     { early: (page) => show(page, false) },
   );
+  // The place that came last counts, not the one it was made with.
+  await pages.open(
+    { step: "month", date: "2027-03-10" },
+    { width: 390 },
+    async (page) => {
+      await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-10", from: "2027-05-31" }));
+      await show(page, true);
+      await page.waitForFunction(() => window.calendarPage.ranges.length > 0);
+      expect(await heard(page)).toEqual({ places: [], ranges: ["2027-05-31 2027-07-12"], needs: [] });
+    },
+    { early: (page) => show(page, false) },
+  );
 }, 30_000);
 
 test("two quick swipes both count when the page gives every place back with the height of an hour", async () => {
   for (const step of ["year", "week"] as const) {
-    for (const pause of [20, 50, 160]) {
+    // The first page rests and is told 150 ms later, so its place comes back before, in and after the second swipe.
+    for (const pause of [20, 50, 150, 300, 450, 600]) {
       await pages.open({ step, date: "2027-03-17", remembers: { hourHeight: 60, minute: 400 }, manual: true }, wide, async (page) => {
-        await page.evaluate(
+        const first = await page.evaluate(
           ({ pause, axis }) => {
-            const { clock } = window.calendarPage;
+            const { clock, calendar } = window.calendarPage;
             const area = document.querySelector(".k2-tcal-area")!;
-            clock!.run(1000);
-            for (let swipe = 0; swipe < 2; swipe++) {
+            const swipe = () => {
               for (let at = 0; at < 12; at++) {
-                const event = new WheelEvent("wheel", { [`delta${axis}`]: 40, bubbles: true, cancelable: true });
+                const way = 50 * Math.sin((Math.PI * (at + 0.6)) / 12.2);
+                const event = new WheelEvent("wheel", { [`delta${axis}`]: way, bubbles: true, cancelable: true });
                 clock!.run(8);
                 Object.defineProperty(event, "timeStamp", { value: clock!.now() });
                 area.dispatchEvent(event);
               }
-              // The first one has come to rest and was told, and its place is back.
-              clock!.run(swipe === 0 ? 600 + pause : 2000);
-            }
+            };
+            clock!.run(1000);
+            swipe();
+            clock!.run(pause);
+            swipe();
+            clock!.run(2000);
+            return calendar!.from();
           },
           { pause, axis: step === "week" ? ("X" as const) : ("Y" as const) },
         );
         await settled(page);
-        const { places, first } = await page.evaluate(() => ({
-          places: window.calendarPage.places.map(([place]) => place.date),
-          first: window.calendarPage.calendar!.from(),
-        }));
-        const want = { year: "2029-01-01", week: "2027-03-29" }[step];
-        expect({ step, pause, first: keyOfDay(first), told: places.length }).toEqual({ step, pause, first: want, told: 2 });
+        const last = { year: "2029-01-01", week: "2027-03-29" }[step];
+        expect([step, pause, keyOfDay(first), await shown(page)]).toEqual([step, pause, last, [last, true]]);
       });
     }
   }

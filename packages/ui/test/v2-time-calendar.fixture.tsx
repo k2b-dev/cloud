@@ -80,6 +80,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     step: scene.step ?? "week",
     date: scene.date ?? "2027-03-17",
     ...(scene.from !== undefined && { from: scene.from }),
+    ...scene.remembers,
   });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
