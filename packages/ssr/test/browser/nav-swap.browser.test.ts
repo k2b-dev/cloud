@@ -2395,6 +2395,57 @@ test.each(["preserve", "manual"] as const)(
   },
 );
 
+test("a navigate() that commits later records the scroll from before the island changed the page", async () => {
+  install();
+  const departing = window.history.state;
+  let y = 900;
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  const pending: (() => void | Promise<void>)[] = [];
+  Object.defineProperty(document, "startViewTransition", {
+    configurable: true,
+    value: (callback: () => void | Promise<void>) => pending.push(callback),
+  });
+  try {
+    navigate("/app/old?tab=short");
+    y = 0;
+    await pending[0]!();
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 0);
+    arrive(departing);
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 900);
+  } finally {
+    Reflect.deleteProperty(document, "startViewTransition");
+  }
+});
+
+test("a Link push records the scroll from before its handler changed the page", () => {
+  install();
+  const departing = window.history.state;
+  let y = 900;
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  const linkRoot = document.createElement("div");
+  document.querySelector("nav")!.append(linkRoot);
+  const dispose = render(
+    () =>
+      Link({
+        href: "/app/old?tab=short",
+        onNavigate: ({ push }) => {
+          y = 0;
+          push();
+        },
+        children: "tab",
+      }),
+    linkRoot,
+  );
+  try {
+    linkRoot.querySelector("a")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 }));
+    expect(window.location.search).toBe("?tab=short");
+    arrive(departing);
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 900);
+  } finally {
+    dispose();
+  }
+});
+
 test("a non-plain replace during a traversal fetch still lets the traversal commit", async () => {
   install();
   const requests = deferredFetch(true);
