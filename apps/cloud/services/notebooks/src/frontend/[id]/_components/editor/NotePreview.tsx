@@ -1,14 +1,16 @@
 import type { BlockPreviewResult } from "@k2b/editor/markdown";
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
-import { ScrollArea, useLocale } from "@k2b/ui";
+import { protectUnsavedInput } from "@k2b/ssr/nav";
+import { prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
 import { patchHead } from "../head/patch-head";
-import { earlyInputScript, keepEarlyPlace, startEarlyInput } from "./early-input";
+import { earlyChangeWaits, earlyInputScript, holdEarlyPresses, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
+  noteId: string;
   view: EarlyView;
   /** The drawings of the note's blocks the view stands on, as the editor gets them. */
   blocks?: BlockPreviewResult["blocks"];
@@ -39,6 +41,18 @@ export default function NotePreview(props: Props) {
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
     if (view) keepEarlyPlace(view);
+    holdEarlyPresses(props.noteId);
+    protectUnsavedInput({
+      // The editor removes this view and asks for itself from then on.
+      dirty: () => !!view?.isConnected && earlyChangeWaits(props.noteId),
+      confirm: () =>
+        prompts.confirm(t().leaveUnsavedConfirm, {
+          title: t().leaveNote,
+          icon: "ti ti-logout",
+          variant: "danger",
+          confirmText: t().leaveNote,
+        }),
+    });
   });
   // The rows are the server's string, so what the page learns while they stand is written into them.
   createEffect(() => {
@@ -50,6 +64,7 @@ export default function NotePreview(props: Props) {
     <div
       ref={view}
       id={NOTE_PREVIEW_ID}
+      data-note={props.noteId}
       data-mode={props.mode}
       data-readonly={props.readOnly ? "" : undefined}
       class="notebook-note-preview relative flex-1 min-w-0 flex flex-col overflow-hidden"

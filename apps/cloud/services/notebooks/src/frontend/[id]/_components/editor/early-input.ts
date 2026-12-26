@@ -4,18 +4,24 @@
  * along in the same way.
  */
 import type { EditorView } from "@codemirror/view";
+import { onCleanup } from "solid-js";
 
-/** An element of a row: the row's line, whether a drawn block or a line of text stands there, and the way to it. */
-type Place = { line: number; block: boolean; path: number[] };
-type Press = Place & { task: boolean };
+/** An element of a row: its note, the row's line, whether a drawn block or a line of text stands there, and the way to it. */
+type Place = { note: string; line: number; block: boolean; path: number[] };
+/**
+ * `changes`: the press changes the note, as a task or a button does. `text` is what the pressed row says: a change in a
+ * line of text is only done in the same one.
+ */
+type Press = Place & { changes: boolean; text: string };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
 /** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
-type Scrolled = { row: number; below: number };
+type Scrolled = { note: string; row: number; below: number };
 type EarlyInput = {
   /** Where the reader scrolled the server's rows, until the page draws them anew. */
   scrolled: Scrolled | null;
   drawnAnew: boolean;
-  press: Press | null;
+  /** What waits for the editor, in the order in which it was pressed. */
+  presses: Press[];
   selected: Selected | null;
   /** The pointer is down in the early view: the editor waits for its release. */
   held: boolean;
@@ -23,6 +29,8 @@ type EarlyInput = {
   head: ((selector: string) => void) | null;
   /** Such a press from before that. */
   headPress: string | null;
+  /** The page's code asks before the person leaves (`holdEarlyPresses`); until then the browser does. */
+  guarded: boolean;
 };
 
 const EARLY_INPUT = "notebook-early-input";
@@ -42,22 +50,36 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   const input: NonNullable<Window["notebookEarlyInput"]> = {
     scrolled: null,
     drawnAnew: false,
-    press: null,
+    presses: [],
     selected: null,
     held: false,
     head: null,
     headPress: null,
+    guarded: false,
   };
   window.notebookEarlyInput = input;
   const rowOf = (node: Node | null) => {
     const element = node instanceof Element ? node : node?.parentElement;
     return element?.closest(`#${viewId} [data-line]`) ?? null;
   };
+  const noteOf = () => document.getElementById(viewId)?.getAttribute("data-note") ?? "";
   const placeOf = (row: Element, node: Node) => {
     const path: number[] = [];
     for (let at = node; at !== row && at.parentNode; at = at.parentNode)
       path.unshift([...at.parentNode.childNodes].indexOf(at as ChildNode));
-    return { line: Number(row.getAttribute("data-line")), block: !row.classList.contains("notebook-note-preview__line"), path };
+    return {
+      note: noteOf(),
+      line: Number(row.getAttribute("data-line")),
+      block: !row.classList.contains("notebook-note-preview__line"),
+      path,
+    };
+  };
+  /** As a press on a link, so the page swap takes it if it runs already. */
+  const follow = (href: string) => {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = href;
+    link.click();
+    link.remove();
   };
   /** What a press here does: nothing, something at once, or something that waits for the editor. */
   const actionOf = (target: EventTarget | null) => {
@@ -67,90 +89,124 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       "a[href], button, summary, input[type=checkbox], .k2b-reference, .cm-link-icon, .cm-link-label[title], .cm-image-widget",
     );
     if (!element || !row.contains(element)) return null;
-    const head = ["data-nb-part", "data-nb-contents", "data-nb-more", "data-nb-compare"].find((name) => element.hasAttribute(name));
+    const head = ["data-nb-part", "data-nb-contents", "data-nb-more", "data-nb-compare", "data-nb-heading"].find((name) =>
+      element.hasAttribute(name),
+    );
     if (head) {
       if (input.head) return null;
       const selector = `[${head}="${element.getAttribute(head)}"]`;
       return {
+        element,
         now: () => {
           input.headPress = selector;
         },
       };
     }
     const task = element.matches("input");
-    if (task && element.closest("[data-readonly]")) return { now: () => {} };
+    if (task && element.closest("[data-readonly]")) return { element, now: () => {} };
     const link = element.getAttribute("href");
-    // The browser follows a link itself; a heading of this note opens in the editor.
+    // The browser follows a link itself, and the page is not drawn anew while one is pressed. A heading of this note
+    // opens in the editor.
     if (link !== null && !link.startsWith("#")) return null;
     const note = element.getAttribute("data-note-href");
-    if (note)
-      return {
-        now: () => {
-          // As a press on a link, so the page swap takes it if it runs already.
-          const link = document.body.appendChild(document.createElement("a"));
-          link.href = note;
-          link.click();
-          link.remove();
-        },
-      };
+    if (note) return { element, now: () => follow(note) };
     if (element.matches(".cm-link-icon, .cm-link-label")) {
       const url = element.getAttribute("title") ?? "";
       return {
+        element,
         now: () => {
           if (["http:", "https:", "mailto:", "tel:"].includes(new URL(url, location.href).protocol))
             window.open(url, "_blank", "noopener,noreferrer");
         },
       };
     }
-    return { press: { ...placeOf(row, element), task }, element };
+    const changes = element.matches("input, button") && !element.closest("[data-readonly]");
+    return { press: { ...placeOf(row, element), changes, text: row.textContent ?? "" }, element };
   };
   const act = (action: NonNullable<ReturnType<typeof actionOf>>) => {
     if (action.now) return action.now();
-    input.press = action.press;
+    // Nothing has happened yet for the person, so a second press on the same place asks for the same thing.
+    const pressed = JSON.stringify(action.press);
+    if (!input.presses.some((press) => JSON.stringify(press) === pressed)) input.presses.push(action.press);
     action.element.setAttribute("aria-busy", "true");
     window.dispatchEvent(new Event(changed));
   };
 
-  let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number } | null = null;
+  /** A change waits, and the page's code does not guard it yet. */
+  const unguarded = () => !input.guarded && input.presses.some((press) => press.changes);
+  /** The press that has not acted yet. */
+  let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number; time: number; finger: boolean } | null = null;
+  /** The last press acted without its click, which may still come. */
+  let acted = false;
   const release = () => {
     if (!input.held) return;
     input.held = false;
     window.dispatchEvent(new Event(changed));
   };
+  /**
+   * The click does what was pressed. None comes when the pressed element was drawn anew in between. A finger's tap on an
+   * element without a listener of its own may end without a click too, or with one beside the element.
+   */
+  const finish = (pressed: NonNullable<typeof down>, complete: boolean, waited: boolean) => {
+    // Its click came, or the next press began.
+    if (down !== pressed) return;
+    const drawnAnew = !pressed.action.element.isConnected;
+    if (!drawnAnew && !waited) return void setTimeout(() => finish(pressed, complete, true), 300);
+    down = null;
+    if (complete && (drawnAnew || pressed.finger)) {
+      act(pressed.action);
+      // Set last: following a link is a click as well.
+      acted = true;
+    }
+    release();
+  };
   document.addEventListener(
     "pointerdown",
     (event) => {
       down = null;
+      acted = false;
       const inside = event.target instanceof Node && rowOf(event.target);
       if (!inside) return;
       input.held = true;
       input.selected = null;
-      const action = event.button === 0 ? actionOf(event.target) : null;
-      if (action) down = { action, x: event.clientX, y: event.clientY };
+      if (event.button !== 0) return;
+      const finger = event.pointerType !== "mouse";
+      // The browser may move a tap to an element near the finger; what stands exactly under it comes first.
+      const action = actionOf(document.elementFromPoint(event.clientX, event.clientY)) ?? actionOf(event.target);
+      if (action) down = { action, x: event.clientX, y: event.clientY, time: event.timeStamp, finger };
     },
     true,
   );
   document.addEventListener(
     "click",
     (event) => {
-      const action = actionOf(event.target);
-      if (!action) return;
+      // A click from the keyboard or from code has no detail and belongs to no press.
+      const again = acted && event.detail > 0;
+      const action = again ? null : actionOf(event.target);
+      if (!again && !action) {
+        // Until the page's code guards the change, a link loads a new document, so that the browser asks.
+        if (unguarded() && event.target instanceof Element && event.target.closest("a[href]")) event.stopPropagation();
+        return;
+      }
+      acted = false;
       down = null;
+      setTimeout(release);
       event.preventDefault();
       event.stopPropagation();
-      act(action);
+      if (action) act(action);
     },
     true,
   );
   document.addEventListener(
     "pointerup",
     (event) => {
-      // The click comes after this event. It never comes when the pressed element was drawn anew in between.
+      const pressed = down;
+      // The click of a mouse comes right after this event.
       setTimeout(() => {
-        const pressed = down;
-        down = null;
-        if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10) act(pressed.action);
-        release();
+        if (!pressed) return release();
+        const near = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
+        // A finger that stays longer does not press.
+        finish(pressed, near && (!pressed.finger || event.timeStamp - pressed.time < 500), false);
       });
     },
     true,
@@ -163,6 +219,10 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     },
     true,
   );
+  // A change that waits is work not yet saved: the browser asks before it leaves the page, as it does for typed text.
+  window.addEventListener("beforeunload", (event) => {
+    if (unguarded()) event.preventDefault();
+  });
   // Scroll events do not bubble.
   document.addEventListener(
     "scroll",
@@ -172,7 +232,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       const edge = port.getBoundingClientRect().top;
       const rows = [...port.querySelectorAll("[data-line]")];
       const row = rows.findIndex((at) => at.getBoundingClientRect().bottom > edge);
-      input.scrolled = port.scrollTop < 1 || row < 0 ? null : { row, below: rows[row]!.getBoundingClientRect().top - edge };
+      input.scrolled = port.scrollTop < 1 || row < 0 ? null : { note: noteOf(), row, below: rows[row]!.getBoundingClientRect().top - edge };
     },
     true,
   );
@@ -217,6 +277,23 @@ export const takeHeadPresses = (answer: (selector: string) => void): (() => void
   };
 };
 
+/** Whether a change pressed in the early view of this note still waits for the editor. */
+export const earlyChangeWaits = (noteId: string): boolean =>
+  !!window.notebookEarlyInput?.presses.some((press) => press.changes && press.note === noteId);
+
+/**
+ * For the view or the editor of a note, on mount: from now on its own `protectUnsavedInput` asks before the person leaves,
+ * on every way out. What still waits when the note goes was asked about, so it is not done when the note opens again.
+ */
+export const holdEarlyPresses = (noteId: string) => {
+  const input = window.notebookEarlyInput;
+  if (!input) return;
+  input.guarded = true;
+  onCleanup(() => {
+    input.presses = input.presses.filter((press) => press.note !== noteId);
+  });
+};
+
 const nodeAt = (row: Element | undefined, path: number[]): Node | undefined =>
   path.reduce<Node | undefined>((node, index) => node?.childNodes[index], row);
 
@@ -246,7 +323,7 @@ const keepEarlyScroll = (view: HTMLElement, input: EarlyInput) => {
   const show = (rows: "" | "hidden" | "visible") => {
     for (const group of groups) group.style.contentVisibility = rows;
   };
-  const row = input.scrolled && view.querySelectorAll("[data-line]")[input.scrolled.row];
+  const row = input.scrolled?.note === view.getAttribute("data-note") && view.querySelectorAll("[data-line]")[input.scrolled.row];
   if (!input.scrolled || !row) {
     // Rows well below the screen are not laid out a second time until the reader scrolls: the editor comes sooner so.
     show("hidden");
@@ -265,7 +342,7 @@ export const keepEarlyPlace = (view: HTMLElement) => {
   if (!input) return;
   keepEarlyScroll(view, input);
   const { selected } = input;
-  if (selected)
+  if (selected?.anchor.note === view.getAttribute("data-note"))
     select(
       endsOf(selected, ({ line, block }) =>
         [...view.querySelectorAll(`[data-line="${line}"]`)].find((row) => row.classList.contains("notebook-note-preview__line") !== block),
@@ -280,11 +357,12 @@ const editorRow = (view: EditorView, { line, block }: Place) =>
   );
 
 /** The selection made in the early view, once: true when the editor's text has it now. */
-export const takeEarlySelection = (view: EditorView): boolean => {
+export const takeEarlySelection = (view: EditorView, noteId: string): boolean => {
   const input = window.notebookEarlyInput;
   const selected = input?.selected;
   if (!input || !selected) return false;
   input.selected = null;
+  if (selected.anchor.note !== noteId) return false;
   const ends = endsOf(selected, (place) => editorRow(view, place));
   if (!ends) return false;
   const [anchor, head] = [ends.anchor, ends.head].map(({ node, offset }) => view.posAtDOM(node, offset));
@@ -295,24 +373,36 @@ export const takeEarlySelection = (view: EditorView): boolean => {
 };
 
 /**
- * Does in the editor what was pressed in the early view, now or as soon as it is pressed. A task and every other change
- * wait until the person can write. `lost` tells them when the place is no longer there.
+ * Does in the editor what was pressed in the early view, now or as soon as it is pressed, one after the other. A task and
+ * every other change wait until the person can write. `lost` tells them when a place is no longer there.
  */
-export const followEarlyPresses = (options: { view: () => EditorView | undefined; writable: () => boolean; lost: () => void }) => {
-  const replay = () => {
-    const input = window.notebookEarlyInput;
-    const press = input?.press;
-    const view = options.view();
-    if (!input || !press || !view || (press.task && !options.writable())) return;
-    input.press = null;
-    const element = nodeAt(editorRow(view, press), press.path);
-    if (!(element instanceof HTMLElement)) return options.lost();
+export const followEarlyPresses = (options: {
+  noteId: string;
+  view: () => EditorView | undefined;
+  writable: () => boolean;
+  lost: () => void;
+}) => {
+  const perform = (view: EditorView, press: Press): boolean => {
+    const row = editorRow(view, press);
+    const element = nodeAt(row, press.path);
+    if (!(element instanceof HTMLElement) || (press.changes && !press.block && row?.textContent !== press.text)) return false;
     const place = element.getBoundingClientRect();
     const at = { bubbles: true, cancelable: true, view: window, clientX: place.x + place.width / 2, clientY: place.y + place.height / 2 };
     element.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1, detail: 1 }));
     element.dispatchEvent(new MouseEvent("mouseup", { ...at, detail: 1 }));
     // Pressing a task redraws its line, so its box is gone by now.
     if (element.isConnected) element.click();
+    return true;
+  };
+  const replay = () => {
+    const input = window.notebookEarlyInput;
+    const view = options.view();
+    if (!input || !view) return;
+    const due = (press: Press) => press.note === options.noteId && (!press.changes || options.writable());
+    const now = input.presses.filter(due);
+    input.presses = input.presses.filter((press) => !due(press));
+    const undone = now.filter((press) => !perform(view, press));
+    if (undone.length) options.lost();
   };
   window.addEventListener(EARLY_INPUT, replay);
   return { replay, stop: () => window.removeEventListener(EARLY_INPUT, replay) };

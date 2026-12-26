@@ -11,9 +11,13 @@ const Editor = (props: ComponentProps<typeof NoteEditor> & { headHtml: string | 
 
 if (document.querySelector("[data-nav-shell]")) installPageSwap();
 // As NoteWorkspace does: a press that began in the early view ends there.
+const anew = new URLSearchParams(location.search).get("anew");
 const editor = () => afterEarlyPress(() => mount(Editor, 'solid-client[data-id="note-editor"]'));
-if (document.querySelector('solid-island[data-id="note-preview"]')) {
+if (anew === "held") {
+  // The shell's code runs, and the note's own is still on its way.
+  Reflect.set(window, "shellRuns", true);
+} else if (document.querySelector('solid-island[data-id="note-preview"]')) {
   // The page draws the early view anew, and the editor's code comes some frames later.
   mount(NotePreview, 'solid-island[data-id="note-preview"]');
-  if (new URLSearchParams(location.search).get("anew") !== "alone") setTimeout(editor, 200);
+  if (anew !== "alone") setTimeout(editor, 200);
 } else editor();

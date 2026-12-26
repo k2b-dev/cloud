@@ -239,6 +239,8 @@ let servedSnapshot = notes.markdown.snapshot;
 let openedId = "note01";
 /** The server cannot open another note for now. */
 let routeStateDown = false;
+/** The other note of the notebook. */
+let agendaMarkdown = "# Agenda\n\n";
 
 beforeAll(async () => {
   const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
@@ -382,7 +384,7 @@ beforeAll(async () => {
         if (routeStateDown) return new Response(null, { status: 503 });
         const id = url.searchParams.get("href")?.includes("/notes/note01") ? "note01" : "note02";
         const href = `/app/notebooks/book01/notes/${id}`;
-        const own = id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: "# Agenda\n\n" };
+        const own = id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: agendaMarkdown };
         const note = { id, ...own, lockedAt: null, historyIncomplete: false };
         servedSnapshot = snapshot(note.contentMd);
         openedId = note.id;
@@ -412,6 +414,7 @@ beforeAll(async () => {
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
       const previewProps = {
+        noteId: "note01",
         view,
         blocks: blocks?.blocks,
         mode,
@@ -1183,7 +1186,7 @@ const rowsOnScreen = (page: Page): Promise<Seen[]> =>
   }, LATER);
 
 /** Holds the editor's code, so that a test looks at the early view as long as it likes. */
-const openEarly = async (page: Page, query: string) => {
+const openEarly = async (page: Page, query: string, path = "") => {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -1192,7 +1195,7 @@ const openEarly = async (page: Page, query: string) => {
     await held;
     await route.continue();
   });
-  await page.goto(`${server.url}?${query}`, { waitUntil: "commit" });
+  await page.goto(`${server.url}${path}?${query}`, { waitUntil: "commit" });
   const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
   await preview.waitFor({ state: "visible" });
   await page.locator(".notebook-note-preview__rows > :last-child").waitFor({ state: "attached" });
@@ -1439,18 +1442,329 @@ for (const moment of ["long before", "while the pointer is down"] as const)
     }
   }, 30_000);
 
-test("links in the early view work at once", async () => {
+const boxes = (page: Page) => page.locator(FINISHED).evaluateAll((all) => all.map((box) => box instanceof HTMLInputElement && box.checked));
+
+test("every task pressed in the early view is done, and once for two presses on the same one", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  const errors = collectErrors(page);
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity");
+    const tasks = preview.locator('input[type="checkbox"]');
+    const before = await tasks.evaluateAll((all) => all.map((box) => box instanceof HTMLInputElement && box.checked));
+    expect(before.slice(0, 4)).toEqual([false, true, false, false]);
+    // The first task twice: nothing had happened yet when it was pressed again.
+    for (const index of [0, 1, 3, 0]) await tasks.nth(index).click();
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    expect(await boxes(page)).toEqual(before.map((done, index) => ([0, 1, 3].includes(index) ? !done : done)));
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a task pressed in the early view is not done in the next note", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 }, reducedMotion: "reduce" });
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  try {
+    // The same task stands on the same line of the next note.
+    agendaMarkdown = `${parityMarkdown}\n\nDie andere Notiz.`;
+    await page.route("**/notes/note01/document**", async (route) => {
+      await held;
+      await route.abort();
+    });
+    const { preview, takeOver } = await openEarly(page, "parity", "app/notebooks/book01/notes/note01");
+    await preview.locator('input[type="checkbox"]').first().click();
+    await takeOver();
+    expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
+    await page.locator("#navigation").getByRole("link", { name: "Agenda", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
+    await page.waitForURL("**/notes/note02");
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    expect((await boxes(page)).slice(0, 4)).toEqual([false, true, false, false]);
+  } finally {
+    open();
+    agendaMarkdown = "# Agenda\n\n";
+    await page.close();
+  }
+}, 30_000);
+
+/** Events of a finger, one right after the other, on what stands at this place now. */
+const finger = (page: Page, [x, y]: readonly [number, number], ...types: ("pointerdown" | "pointerup" | "click")[]) =>
+  // settled: a finger meets what stands there at this moment, also while the view is drawn anew, and that is the subject.
+  page.evaluate(
+    ({ types, x, y }) => {
+      for (const type of types) {
+        const at = { bubbles: true, cancelable: true, detail: type === "click" ? 1 : 0, clientX: x, clientY: y, pointerType: "touch" };
+        document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent(type, at));
+      }
+    },
+    { types, x, y },
+  );
+const middleOf = async (element: Locator) => {
+  // settled: openEarly has waited for the fonts and the first frames, and the page's code that could move the view is still held.
+  const box = (await element.boundingBox())!;
+  return [box.x + box.width / 2, box.y + box.height / 2] as const;
+};
+
+test("a tap with a finger acts once in the early view", async () => {
+  // As high as the first view, so nothing scrolls before the tap.
+  const context = await browser.newContext({ viewport: { width: 390, height: 2160 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity");
+    let opened = 0;
+    await page.exposeFunction("countOpened", () => opened++);
+    await page.evaluate(() => {
+      window.open = () => {
+        Reflect.get(window, "countOpened")();
+        return null;
+      };
+    });
+    const arrow = preview.locator(".cm-link-icon").first();
+    await arrow.tap();
+    // Longer than a click may take.
+    await page.waitForTimeout(1000);
+    expect(opened).toBe(1);
+    // On a slow device the click comes a while after the finger has left.
+    const place = await middleOf(arrow);
+    await finger(page, place, "pointerdown", "pointerup");
+    await page.waitForTimeout(600);
+    await finger(page, place, "click");
+    await page.waitForTimeout(600);
+    expect(opened).toBe(2);
+    const task = preview.locator('input[type="checkbox"]').first();
+    await task.tap();
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await page.waitForTimeout(1000);
+    expect((await boxes(page)).slice(0, 4)).toEqual([true, true, false, false]);
+  } finally {
+    await context.close();
+  }
+}, 30_000);
+
+for (const pointer of ["mouse", "finger"] as const)
+  test(`a press acts once when the early view is drawn anew under it: ${pointer}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+    try {
+      const { preview, release } = await openEarly(page, "parity&anew");
+      const task = preview.locator('input[type="checkbox"]').first();
+      const old = await task.elementHandle();
+      const place = await middleOf(task);
+      if (pointer === "mouse") {
+        await page.mouse.move(...place);
+        await page.mouse.down();
+      } else await finger(page, place, "pointerdown");
+      release();
+      await page.waitForFunction((old) => !old?.isConnected, old);
+      if (pointer === "mouse") await page.mouse.up();
+      else {
+        // The click of a finger comes later than its release and lands on what stands there by then.
+        await finger(page, place, "pointerup");
+        await page.waitForTimeout(100);
+        await finger(page, place, "click");
+      }
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await page.waitForTimeout(1000);
+      expect((await boxes(page)).slice(0, 4)).toEqual([true, true, false, false]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+test("a link pressed in the early view opens when the view is drawn anew under it", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   try {
-    const { preview } = await openEarly(page, "parity");
-    await page.context().route("https://example.test/**", (route) => route.fulfill({ body: "Plan", contentType: "text/html" }));
-    const opened = page.context().waitForEvent("page");
-    // As in the editor, the arrow behind a web link opens it.
-    await preview.locator(".cm-link-icon").first().click();
-    expect((await opened).url()).toBe("https://example.test/plan");
-    await preview.getByText("Wareneingang").click();
+    const { preview, release } = await openEarly(page, "parity&anew");
+    const link = preview.getByText("Wareneingang");
+    const old = await link.elementHandle();
+    await link.hover();
+    await page.mouse.down();
+    release();
+    await page.waitForFunction((old) => !old?.isConnected, old);
+    await page.mouse.up();
     await page.waitForURL("**/app/notebooks/book01/notes/note02", { waitUntil: "commit" });
   } finally {
     await page.close();
   }
 }, 30_000);
+
+/** A link to another page of Cloud, which its shell opens without loading a new document. */
+const linkElsewhere = async (page: Page) => {
+  await page.locator("#navigation").evaluate((navigation) => {
+    const link = document.createElement("a");
+    link.href = "/app/notebooks/book01/tags";
+    link.textContent = "Tags";
+    navigation.append(link);
+  });
+  return page.locator("#navigation").getByRole("link", { name: "Tags", exact: true });
+};
+
+for (const by of ["the early view", "the editor"] as const)
+  test(`${by} asks before a page swap leaves a task that still waits`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 }, reducedMotion: "reduce" });
+    const native: string[] = [];
+    page.on("dialog", (dialog) => {
+      native.push(dialog.type());
+      void dialog.accept();
+    });
+    let open = () => {};
+    const held = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    try {
+      await page.route("**/notes/note01/document**", async (route) => {
+        await held;
+        await route.continue();
+      });
+      const early = by === "the early view";
+      const { preview, release, takeOver } = await openEarly(
+        page,
+        `parity&anew${early ? "=alone" : ""}`,
+        "app/notebooks/book01/notes/note01",
+      );
+      const { pathname } = new URL(page.url());
+      const other = await linkElsewhere(page);
+      const task = preview.locator('input[type="checkbox"]').first();
+      const old = await task.elementHandle();
+      await task.click();
+      if (early) {
+        release();
+        await page.waitForFunction((old) => !old?.isConnected, old);
+      } else await takeOver();
+      const question = page.getByRole("dialog");
+      await other.click();
+      await question.getByRole("button", { name: "Cancel", exact: true }).click();
+      await question.waitFor({ state: "detached" });
+      expect(new URL(page.url()).pathname).toBe(pathname);
+      if (!early) {
+        // Who stays gets the task done.
+        open();
+        await page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED);
+      }
+      await other.click();
+      await question.getByRole("button", { name: "Leave", exact: true }).click();
+      await page.waitForURL("**/app/notebooks/book01/tags", { waitUntil: "commit" });
+      // One question for one way out, also when the swap loads a new document in the end.
+      expect(native).toEqual([]);
+    } finally {
+      open();
+      await page.close();
+    }
+  }, 30_000);
+
+test("the browser asks when the shell runs and the note's own code does not yet", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview, release } = await openEarly(page, "parity&anew=held", "app/notebooks/book01/notes/note01");
+    const { pathname } = new URL(page.url());
+    const other = await linkElsewhere(page);
+    await preview.locator('input[type="checkbox"]').first().click();
+    release();
+    await page.waitForFunction(() => Reflect.get(window, "shellRuns") === true);
+    const asked = page.waitForEvent("dialog");
+    const clicked = other.click({ noWaitAfter: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await clicked;
+    expect(new URL(page.url()).pathname).toBe(pathname);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a button pressed in the early view changes the note once the person can write", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  try {
+    await page.route("**/notes/note01/document**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const { preview, takeOver } = await openEarly(page, "parity");
+    // The line stands in both views.
+    const lines = page.locator(".notebook-note-preview__line, .cm-line").filter({ hasText: "darin und danach" });
+    await preview.locator(".cm-tag-remove").first().click();
+    await takeOver();
+    await settle(page);
+    // The editor stands, and nobody can write yet.
+    expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
+    expect(await lines.innerText()).toContain("#lager");
+    open();
+    await lines.filter({ hasNotText: "#lager" }).waitFor();
+  } finally {
+    open();
+    await page.close();
+  }
+}, 30_000);
+
+test("the browser asks before it leaves a page with a task that still waits", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity", "app/notebooks/book01/notes/note01");
+    const { pathname } = new URL(page.url());
+    const other = page.locator("#navigation").getByRole("link", { name: "Agenda", exact: true });
+    await preview.locator('input[type="checkbox"]').first().click();
+    // The page's code has not run, so the link loads a new page.
+    const asked = page.waitForEvent("dialog");
+    // The click is over only once the question is answered.
+    const clicked = other.click({ noWaitAfter: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await clicked;
+    expect(new URL(page.url()).pathname).toBe(pathname);
+    await takeOver();
+    await page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a task pressed in the early view is not done when another one stands there by then", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity");
+    await preview.locator('input[type="checkbox"]').first().click();
+    servedSnapshot = snapshot(parityMarkdown.replace("- [ ] Offene Aufgabe", "- [ ] Neue Aufgabe\n- [ ] Offene Aufgabe"));
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await page.locator(".cm-line").filter({ hasText: "Neue Aufgabe" }).waitFor();
+    await settle(page);
+    expect((await boxes(page)).slice(0, 4)).toEqual([false, false, true, false]);
+    await page.getByText("The note changed here while it was opening.").first().waitFor();
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const pointer of ["mouse", "finger"] as const)
+  test(`links in the early view work at once: ${pointer}`, async () => {
+    const phone = pointer === "finger" ? { isMobile: true, hasTouch: true } : {};
+    const context = await browser.newContext({ viewport: { width: phone.isMobile ? 390 : 1440, height: 1600 }, ...phone });
+    const page = await context.newPage();
+    try {
+      const { preview } = await openEarly(page, "parity");
+      const press = (link: Locator) => (phone.hasTouch ? link.tap() : link.click());
+      await context.route("https://example.test/**", (route) => route.fulfill({ body: "Plan", contentType: "text/html" }));
+      const opened = context.waitForEvent("page");
+      // As in the editor, the arrow behind a web link opens it.
+      await press(preview.locator(".cm-link-icon").first());
+      expect((await opened).url()).toBe("https://example.test/plan");
+      await page.bringToFront();
+      await press(preview.getByText("Wareneingang"));
+      await page.waitForURL("**/app/notebooks/book01/notes/note02", { waitUntil: "commit" });
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
