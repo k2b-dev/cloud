@@ -174,9 +174,9 @@ const Hours = (props: ViewProps) => {
 
     let opened = false;
     createEffect(
-      on([calendar.measured, calendar.columns, calendar.size, calendar.hidden], ([measured, { left, column }, , hidden], before) => {
-        // Out of sight nothing has a size, and the browser takes no place to scroll to. Both follow once it shows again.
-        if (!measured || hidden) return;
+      on([calendar.measured, calendar.columns, calendar.size, calendar.appeared], ([measured, { left, column }], before) => {
+        // Hidden nothing has a size and the browser scrolls nowhere, so it finds its place again once it shows.
+        if (!measured || calendar.isHidden()) return;
         root.style.setProperty("--tcal-left", `${left}px`);
         root.style.setProperty("--tcal-column", `${column}px`);
         const height = scroller.clientHeight;

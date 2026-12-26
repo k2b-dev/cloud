@@ -96,10 +96,7 @@ const isFlat = (height: number) => height < 36;
 
 /** The height of a block of this time in whole px, as `spotStyle` draws it. */
 const heightOf = ({ from, to }: { from: number; to: number }, hourHeight: number) =>
-  Math.max(
-    leastAt(hourHeight),
-    Math.round((to * hourHeight) / 60) - Math.round((from * hourHeight) / 60) - 1 - 2 * gapAt(hourHeight),
-  );
+  Math.max(leastAt(hourHeight), Math.round((to * hourHeight) / 60) - Math.round((from * hourHeight) / 60) - 1 - 2 * gapAt(hourHeight));
 
 const contentOf = (entry: Entry, height: number): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
   if (entry.task || isFlat(height)) return { lines: 0, narrowLines: 0, place: false, tiny: !entry.task && height < 18 };
@@ -227,7 +224,8 @@ const SPOT = ["from", "to", "column", "span", "columns", "fits"] as const;
 const ITEM = [...SPOT, "entry", "before", "after", "lines", "narrowLines", "place", "tiny"] as const;
 /** Whether two items look alike, so that nothing is drawn again. */
 export const sameHourItem = (a: HourItem, b: HourItem): boolean => ITEM.every((field) => a[field] === b[field]);
-export const sameHourMore = (a: HourMore, b: HourMore): boolean => a.count === b.count && a.flat === b.flat && SPOT.every((field) => a[field] === b[field]);
+export const sameHourMore = (a: HourMore, b: HourMore): boolean =>
+  a.count === b.count && a.flat === b.flat && SPOT.every((field) => a[field] === b[field]);
 
 /**
  * The place of an item in its day, in shares of the day's height and width, so that the browser moves all of them when

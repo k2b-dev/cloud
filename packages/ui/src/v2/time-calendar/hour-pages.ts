@@ -168,6 +168,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     across.stop();
     swipe.drop();
     cancelStill();
+    moving = false;
     let page = pageOf(from);
     if (!Number.isInteger(page) || page < REST_MARGIN || page >= HOUR_PAGES - REST_MARGIN) {
       base = from - MIDDLE * days;
@@ -178,6 +179,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     setHead(options.headHeight());
     setLeft(page * width);
     setTop(minute === undefined ? top + headNow - before : topOf(minute));
+    delete scroller.dataset.free;
     drawAt("now");
     calendar.placeWindow();
   };
@@ -205,8 +207,8 @@ export const createHourPages = (options: HourPagesOptions) => {
   /* ---- What the browser scrolls by itself: the hours, and on a screen for fingers the pages as well ---- */
   const scrolled = () => {
     cancelFrame = undefined;
-    // Out of sight the browser forgets where it stood, and that is no movement.
-    if (!scroller.clientWidth) return;
+    // The browser says 0 for hidden hours, which stay where they were.
+    if (calendar.isHidden()) return;
     const [toLeft, toTop] = [scroller.scrollLeft, scroller.scrollTop];
     // Px that the browser rounded away are no movement.
     const [sideways, upwards] = [Math.abs(toLeft - left) > 1, Math.abs(toTop - top) > 1];
@@ -275,21 +277,29 @@ export const createHourPages = (options: HourPagesOptions) => {
 
   return {
     swipe,
-    /** Another size of the calendar: the same page and the same time stay. `minute` is where the hours open. */
-    resize(size: { width: number; height: number }, minute = calendar.minute) {
+    /** Another size of the calendar, or it shows again after it was hidden: the same page and the same time stay. */
+    resize(size: { width: number; height: number }) {
       stretching.finish();
+      // A glide that also rolls to a time would leave the hours halfway there.
+      across.finish();
+      const { minute } = calendar;
       ({ width, height } = size);
       setHead(options.headHeight());
-      setHour(clamp(calendar.hourHeight(), least(), MOST_HOUR_HEIGHT));
+      setHour(clamp(held ? hour : calendar.hourHeight(), least(), MOST_HOUR_HEIGHT));
       place(calendar.from(), minute);
     },
     show(how: "glide" | "jump", minute?: number) {
       calendar.closeWindow();
       swipe.drop();
+      // Asked before anything is drawn. Nobody sees a hidden glide.
+      const hidden = calendar.isHidden();
+      const glides = how === "glide" && !hidden;
       const wanted = clamp(calendar.hourHeight(), least(), MOST_HOUR_HEIGHT);
-      if (how === "jump" && wanted !== hour && !held) setHour(wanted);
-      if (how === "glide") turnTo(pageOf(calendar.from()), minute);
+      if (!glides && wanted !== hour && !held) setHour(wanted);
+      if (glides) turnTo(pageOf(calendar.from()), minute);
       else place(calendar.from(), minute);
+      // The calendar can have another height once it shows, and then room for a time that this one has not.
+      if (hidden && minute !== undefined) calendar.minute = minute;
     },
     /** The heads of the page in front want another height, because its entries changed. */
     settle() {

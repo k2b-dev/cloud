@@ -70,8 +70,6 @@ export type Calendar = CalendarWindows & {
   readonly size: Accessor<Size>;
   /** False on the server and until the first size is known. */
   readonly measured: Accessor<boolean>;
-  /** Nobody sees it, such as in a tab that is not chosen. It then tells and loads nothing. */
-  readonly hidden: Accessor<boolean>;
   readonly phone: Accessor<boolean>;
   /** The width of a day in whole px, and what stands before the first one. */
   readonly columns: Accessor<{ left: number; column: number }>;
@@ -165,6 +163,17 @@ export type Calendar = CalendarWindows & {
   readonly rolled: Rolls["rolled"];
   readonly closeOnRoll: Rolls["closeOnRoll"];
 
+  /**
+   * Whether the page hides the calendar, such as in a closed tab of it, until `appeared` says that it shows again. Then
+   * nothing has a size, the browser scrolls nowhere, and every place that is read is 0: a view draws nothing and believes
+   * nothing it reads. Reads the layout, so ask before something is drawn. The frame knows and sets this.
+   */
+  isHidden: () => boolean;
+  /** Grows whenever the calendar shows again after it was hidden: a view then finds its place anew. */
+  readonly appeared: Accessor<number>;
+  /** The frame says with it that the calendar shows again. */
+  appear: () => void;
+
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
@@ -252,7 +261,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
 
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
+  const [appeared, setAppeared] = createSignal(0);
   const index = createMemo((last: EntryIndex | undefined) => {
+    // Nobody sees them, so they are read once when the calendar shows again and not with every change.
+    if (last && calendar.isHidden()) {
+      appeared();
+      return last;
+    }
     const instead = changed();
     let events = props.events;
     if (instead.size > 0) {
@@ -264,7 +279,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
 
   /* ---- Size and steps ---- */
   const [size, setSizeSignal] = createSignal<Size>();
-  const [hidden, setHidden] = createSignal(false);
   const sizeNow = () => size() ?? UNMEASURED;
   const isNarrow = (room: Room) => room.width < PHONE_WIDTH;
   const phone = createMemo(() => draws("phone") && isNarrow(sizeNow()));
@@ -397,7 +411,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     if (beside) ask(beside);
   };
   const rest = () => {
-    if (holds > 0 || hidden()) return;
+    // Hidden it reports and asks for nothing. `appear` makes up for it.
+    if (holds > 0 || calendar.isHidden()) return;
     const place = placeNow();
     if (!samePlace(place, reported)) {
       const history = place.step === reported.step ? "replace" : "push";
@@ -444,7 +459,6 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     today,
     size: sizeNow,
     measured: () => size() !== undefined,
-    hidden,
     phone,
     columns,
     band,
@@ -597,6 +611,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     // The frame holds the wheel and sets this.
     cover: () => () => {},
     ...createRolls(clock),
+    // The frame holds the element and sets this.
+    isHidden: () => false,
+    appeared,
+    appear: () => {
+      setAppeared((count) => count + 1);
+      touch();
+    },
     changed,
     setChanged,
     isOpen: createSelector(() => props.open),
@@ -627,19 +648,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     return same ? properFirst(next, from()) : firstDayFor(next, dayLookedAt(old, stand()));
   };
   /** Another size. */
-  const measure = (next: Size | undefined, top: () => number) => {
+  const measure = (next: Size, top: () => number) => {
     areaTop = top;
-    if (!next) return void setHidden(true);
     untrack(() => {
       const old = size();
-      // What was asked for meanwhile is told and loaded now.
-      if (hidden()) touch();
-      if (old && old.width === next.width && old.height === next.height && old.head === next.head && old.touch === next.touch) {
-        return void setHidden(false);
-      }
+      if (old && old.width === next.width && old.height === next.height && old.head === next.head && old.touch === next.touch) return;
       const [oldLens, wasFirst] = [lens(), old === undefined];
       batch(() => {
-        setHidden(false);
         setSizeSignal(next);
         if (!wasFirst) setFrom(refitted(oldLens));
         else setFrom(readDay(first.from) === undefined ? firstDayFor(lens(), day()) : properFirst(lens(), from()));
@@ -730,6 +745,5 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
 };
 
 /** Only the frame knows the size, so this is not part of what the views see. */
-const sizes = new WeakMap<Calendar, (size: Size | undefined, top: () => number) => void>();
-/** Without a size nobody sees the calendar right now. */
-export const measureCalendar = (calendar: Calendar, size: Size | undefined, top: () => number): void => sizes.get(calendar)?.(size, top);
+const sizes = new WeakMap<Calendar, (size: Size, top: () => number) => void>();
+export const measureCalendar = (calendar: Calendar, size: Size, top: () => number): void => sizes.get(calendar)?.(size, top);
