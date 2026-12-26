@@ -61,11 +61,11 @@ test("missing note and end take no space: no empty or placeholder elements are r
   expect(html).not.toContain('class="foot"');
   expect(html).not.toContain('class="btn"');
   // Only the drawn ring and the live region are empty on purpose, and in the offer of the game its own live region.
-  const words = html.replace(/<svg class="lauf-robot".*?<\/svg>/s, "");
+  const words = html.replace(/<svg class="mini-game-robot".*?<\/svg>/s, "");
   const empty = [...words.matchAll(/<(\w+)([^>]*)><\/\1>/g)].map((m) => m[0]);
   expect(empty).toEqual([
     '<span class="ring"></span>',
-    '<p class="lauf-meldung" role="status"></p>',
+    '<p class="mini-game-message" role="status"></p>',
     '<p class="sr" id="a" role="status"></p>',
   ]);
 
@@ -205,7 +205,7 @@ test("the page carries the offer and the address of the game, never the game its
   const cloud = render({ ...base, kind: "cloud", message: MESSAGE, until: at("14:30") });
   // The robot stands on its button from the first paint, so the page does not move when the script runs.
   expect(cloud).toContain('<html lang="de" data-offer>');
-  expect(cloud).toContain('<div class="stage" id="g"><div class="lauf-einladung">');
+  expect(cloud).toContain('<div class="stage" id="g"><div class="mini-game-invitation">');
   expect(script(cloud)).toContain('if(c.kind==="cloud")offer()');
   expect(config(cloud).script).toBe(GAME_SCRIPT_PATH);
   expect(OFFER_SCRIPT.length).toBeLessThan(4 * 1024);
@@ -218,13 +218,13 @@ test("the page carries the offer and the address of the game, never the game its
   // An app's page offers it only once the restart takes longer than usual.
   const app = render({ ...base, locale: "en", kind: "app", app: mail, reason: "updating" });
   expect(app).toContain('<html lang="en">');
-  expect(app).toContain('<div class="stage" id="g"><div hidden class="lauf-einladung">');
+  expect(app).toContain('<div class="stage" id="g"><div hidden class="mini-game-invitation">');
   expect(script(app)).toContain("long=true;render();if(!done)offer()");
   expect(config(app).views.ended?.html).toContain("data-next>Continue</button>");
   // A page that never recovers by itself has no script and offers nothing.
   const failed = render({ ...base, kind: "app", app: mail, reason: "unavailable", requestFailure: "failed" });
   expect(failed).not.toContain("<script");
-  expect(failed).not.toContain('lauf-einladung"');
+  expect(failed).not.toContain('mini-game-invitation"');
 });
 
 test("the game's script is minified and small", async () => {

@@ -59,7 +59,7 @@ export const pinGame = ({ at, known, hold }: { at: number; known: number; hold?:
     }
   };
   // An empty page, such as the one before this in the history, has no storage.
-  if (known && location.origin !== "null") localStorage.setItem("k2b-wartespiel-spuren-stand", JSON.stringify({ known }));
+  if (known && location.origin !== "null") localStorage.setItem("k2b-mini-game-state", JSON.stringify({ known }));
   Reflect.set(window, "__stepFrames", (count: number) => {
     for (let i = 0; i < count; i++) {
       time += 1000 / 60;
@@ -106,11 +106,11 @@ export const waiting = (page: Page): Promise<Waiting> => page.evaluate(() => Ref
 export const releaseTimer = (page: Page): Promise<void> => page.evaluate(() => Reflect.get(window, "__releaseTimer")());
 
 export const mode = (page: Page): Promise<string> =>
-  page.evaluate(() => document.querySelector<HTMLElement>(".lauf")?.dataset.mode ?? "closed");
-export const playing = (page: Page): Promise<void> => page.locator('.lauf[data-mode="run"]').waitFor();
-export const inviting = (page: Page): Promise<boolean> => page.locator(".lauf-start").isVisible();
+  page.evaluate(() => document.querySelector<HTMLElement>(".mini-game")?.dataset.mode ?? "closed");
+export const playing = (page: Page): Promise<void> => page.locator('.mini-game[data-mode="run"]').waitFor();
+export const inviting = (page: Page): Promise<boolean> => page.locator(".mini-game-start").isVisible();
 /** What a screen reader hears last. */
-export const said = (page: Page): Promise<string | null> => page.locator(".lauf-sr").textContent();
+export const said = (page: Page): Promise<string | null> => page.locator(".mini-game-sr").textContent();
 
 /** Lets the robot drive on alone until it falls. */
 export const playUntilOver = async (page: Page): Promise<void> => {
@@ -123,7 +123,7 @@ export const playUntilOver = async (page: Page): Promise<void> => {
 
 /** Which moves the glance at the controls has crossed off because they were made: change lane, jump, duck. */
 export const made = (page: Page): Promise<boolean[]> =>
-  page.locator(".lauf-hilfe > div").evaluateAll((ways) => ways.map((way) => way.classList.contains("lauf-weg")));
+  page.locator(".mini-game-help > div").evaluateAll((ways) => ways.map((way) => way.classList.contains("mini-game-made")));
 
 /**
  * Which words and buttons on the screen cover each other, the page's title and everything of the game: none should. Asks
@@ -134,16 +134,16 @@ export const covered = (page: Page): Promise<string[]> =>
     const parts = [
       "h1",
       ".ended .btn",
-      ".lauf-stand",
-      ".lauf-auftrag",
-      ".lauf-exit",
-      ".lauf-ton",
-      ".lauf-frage",
-      ".lauf-hilfe > div",
-      ".lauf-ende > span",
-      ".lauf-ende > b",
-      ".lauf-ende > dl",
-      ".lauf-los",
+      ".mini-game-score",
+      ".mini-game-task",
+      ".mini-game-exit",
+      ".mini-game-sound",
+      ".mini-game-ask",
+      ".mini-game-help > div",
+      ".mini-game-result > span",
+      ".mini-game-result > b",
+      ".mini-game-result > dl",
+      ".mini-game-again",
     ].flatMap((name) => [...document.querySelectorAll<HTMLElement>(name)].map((element) => ({ name, element })));
     const seen = parts.flatMap(({ name, element }) => {
       if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
@@ -162,7 +162,7 @@ export const covered = (page: Page): Promise<string[]> =>
 
 /** A stroke of a finger from the middle of the road. */
 export const swipe = (page: Page, dx: number, dy: number): Promise<void> =>
-  page.locator(".lauf canvas").evaluate(
+  page.locator(".mini-game canvas").evaluate(
     (canvas, [dx, dy]) => {
       const box = canvas.getBoundingClientRect();
       const x = box.x + box.width / 2;

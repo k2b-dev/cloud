@@ -141,9 +141,9 @@ const SMALL = 50,
  */
 export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGameController => {
   const t = o.t,
-    KEY = "k2b-wartespiel-spuren",
-    STATE = KEY + "-stand",
-    SOUND = KEY + "-ton";
+    RECORD = "k2b-mini-game-record",
+    STATE = "k2b-mini-game-state",
+    SOUND = "k2b-mini-game-sound";
   const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches,
     TOUCH = matchMedia("(pointer: coarse)").matches;
   const root = document.documentElement;
@@ -185,40 +185,40 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     sheet = new CSSStyleSheet();
   sheet.replaceSync(GAME_CSS);
   document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
-  const layer = make("div", "lauf", o.host);
+  const layer = make("div", "mini-game", o.host);
   layer.tabIndex = -1;
   layer.setAttribute("role", "group");
   layer.setAttribute("aria-label", t.name);
   layer.append(canvas);
   canvas.setAttribute("aria-hidden", "true");
-  const say = make("span", "lauf-sr", layer);
+  const say = make("span", "mini-game-sr", layer);
   say.setAttribute("role", "status");
-  const stand = make("div", "lauf-stand", layer);
+  const stand = make("div", "mini-game-score", layer);
   stand.setAttribute("aria-hidden", "true");
   const points = make("b", "", stand),
     times = make("i", "", stand),
     best = make("span", "", stand);
   /* The small task: a sign, what to do, and how far it is, as marks like those between the lanes. */
-  const job = make("div", "lauf-auftrag", layer),
+  const job = make("div", "mini-game-task", layer),
     jobSign = make("span", "", job),
-    jobText = make("span", "lauf-was", job),
-    jobBar = make("i", "lauf-strich", job),
+    jobText = make("span", "mini-game-what", job),
+    jobBar = make("i", "mini-game-marks", job),
     jobFill = make("i", "", jobBar),
     jobNow = make("b", "", job);
   job.setAttribute("aria-hidden", "true");
-  const helpB = make("button", "lauf-knopf lauf-frage", layer),
-    tonB = make("button", "lauf-knopf lauf-ton", layer),
-    exitB = make("button", "lauf-knopf lauf-exit", layer);
+  const helpB = make("button", "mini-game-button mini-game-ask", layer),
+    soundB = make("button", "mini-game-button mini-game-sound", layer),
+    exitB = make("button", "mini-game-button mini-game-exit", layer);
   helpB.append(drawn("help"));
   helpB.setAttribute("aria-label", t.help);
   helpB.title = t.help + (TOUCH ? "" : " (H)");
   exitB.setAttribute("aria-label", t.exit);
   exitB.title = t.exit + " (Esc)";
   /* Signs: the keys that help now, or a finger that shows the stroke. They follow the robot. */
-  const tip = make("div", "lauf-tipp", layer);
+  const tip = make("div", "mini-game-sign", layer);
   tip.setAttribute("aria-hidden", "true");
   /** All moves at a glance: the first seconds of every round, and whenever somebody asks. */
-  const help = make("div", "lauf-hilfe", layer),
+  const help = make("div", "mini-game-help", layer),
     ways: [Move, HTMLElement][] = [];
   help.setAttribute("aria-hidden", "true");
   const MOVES: [Move, (keyof typeof DRAWN)[], keyof typeof DRAWN][] = [
@@ -235,12 +235,12 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     else make("kbd", "", caps).textContent = t.space;
     make("span", "", e).textContent = t[`move_${what}` as const];
   }
-  const card = make("div", "lauf-ende", layer);
-  const cardTop = make("span", "lauf-oben", card),
+  const card = make("div", "mini-game-result", layer);
+  const cardTop = make("span", "mini-game-above", card),
     cardBig = make("b", "", card),
-    cardSub = make("span", "lauf-unten", card),
+    cardSub = make("span", "mini-game-below", card),
     facts = make("dl", "", card);
-  const again = make("button", "lauf-los", layer),
+  const again = make("button", "mini-game-again", layer),
     againText = make("span", "", again);
   if (!TOUCH) make("em", "", again).textContent = t.space;
 
@@ -248,7 +248,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   let mode: Mode = "idle",
     open = true,
     ended = false,
-    record = load(KEY),
+    record = load(RECORD),
     sound = load(SOUND) === 1,
     picture = 0;
   const music = band();
@@ -348,10 +348,10 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   const isHelper = (kind: Gear): kind is Helper => HELPERS.some((q) => q === kind);
   const show = (m: Mode) => {
     mode = m;
-    if (m === "idle") delete root.dataset.lauf;
-    else root.dataset.lauf = "run";
+    if (m === "idle") delete root.dataset.miniGame;
+    else root.dataset.miniGame = "run";
     layer.dataset.mode = m;
-    if (m === "idle") delete root.dataset.laufSky;
+    if (m === "idle") delete root.dataset.miniGameSky;
     if (m !== "run") {
       sign(null);
       music.wind(0);
@@ -465,8 +465,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     ends.abort();
     sizes.disconnect();
     music.close();
-    delete root.dataset.lauf;
-    delete root.dataset.laufSky;
+    delete root.dataset.miniGame;
+    delete root.dataset.miniGameSky;
     layer.remove();
     document.adoptedStyleSheets = document.adoptedStyleSheets.filter((q) => q !== sheet);
   }
@@ -526,7 +526,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       fresh = score > record;
     if (fresh) {
       record = score;
-      store(KEY, record);
+      store(RECORD, record);
     }
     if (play.r.d > mine.far) {
       mine.far = Math.floor(play.r.d);
@@ -534,8 +534,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     }
     Object.assign(result, { score, fresh, shown: CALM ? score : 0, party: 0 });
     show("over");
-    layer.classList.toggle("lauf-rekord", fresh);
-    layer.classList.toggle("lauf-fertig", CALM);
+    layer.classList.toggle("mini-game-record", fresh);
+    layer.classList.toggle("mini-game-counted", CALM);
     const left = t.togo.replace("#", number(before - score + 1)),
       { solved } = result;
     fill(ended ? t.ended : t.over, fresh ? t.fresh : left, ended ? t.cont : t.again);
@@ -550,7 +550,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     facts.replaceChildren(
       ...list.map(([name, value, fine]) => {
         const e = document.createElement("div");
-        e.className = fine ? "lauf-neues" : "";
+        e.className = fine ? "mini-game-new" : "";
         make("dt", "", e).textContent = name;
         make("dd", "", e).textContent = value;
         return e;
@@ -569,7 +569,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     }
     if (k < 1 || result.party) return;
     result.party = clock;
-    layer.classList.add("lauf-fertig");
+    layer.classList.add("mini-game-counted");
     if (fresh) {
       music.play("record");
       cheer(90);
@@ -587,13 +587,13 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     const now = q ? q.kind + q.goal : "";
     if (now !== jobNowKind) {
       jobNowKind = now;
-      job.classList.remove("lauf-geschafft");
-      job.classList.toggle("lauf-leer", !q);
+      job.classList.remove("mini-game-done");
+      job.classList.toggle("mini-game-empty", !q);
       if (q) {
         jobSign.replaceChildren(drawn(q.kind));
         jobText.textContent = toDo(q.kind, q.goal);
         jobSince = play.r.t;
-        jobBar.style.setProperty("--lauf-teile", String(Math.min(q.goal, 10)));
+        jobBar.style.setProperty("--mini-game-parts", String(Math.min(q.goal, 10)));
         put(jobNow, ofAll(q.goal, q.goal)); // measured with the longest number it will show
       }
       measure();
@@ -601,7 +601,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     if (!q) return;
     marks(q.now / q.goal);
     put(jobNow, ofAll(q.now, q.goal));
-    job.classList.toggle("lauf-kurz", play.r.t - jobSince > 6);
+    job.classList.toggle("mini-game-short", play.r.t - jobSince > 6);
   }
   const ofAll = (now: number, goal: number) => `${number(now)}\u202f/\u202f${number(goal)}`;
   /** One mark after the other gets its paint. */
@@ -614,8 +614,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   function solved(what: TaskKind, goal: number) {
     jobAt = clock + 2.6;
     jobNowKind = "";
-    job.classList.add("lauf-geschafft");
-    job.classList.remove("lauf-kurz", "lauf-leer");
+    job.classList.add("mini-game-done");
+    job.classList.remove("mini-game-short", "mini-game-empty");
     jobSign.replaceChildren(drawn("done"));
     jobText.textContent = t.taskDone;
     jobNow.textContent = "";
@@ -625,16 +625,16 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   /** A move leaves as soon as it was made. In a lesson, and while a gift is on, there is no room for them. */
   function hints() {
     const on = mode === "run" && play.r.t < helpTo && !play.r.boost && !play.lesson?.show;
-    help.classList.toggle("lauf-da", on);
+    help.classList.toggle("mini-game-shown", on);
     if (on) {
       /* Each move stands in its own lane and stays there when the robot changes to another one, as far as there is room. */
       const [px, , k] = at(view.d - 1.1, 0, 0),
         wide = Math.min(Math.max(LANE * k, 104), (cam.w - 12) / 3),
         room = Math.max(0, cam.w / 2 - 6 - 1.5 * wide);
       help.style.translate = clamp(px - cam.w / 2, -room, room).toFixed(1) + "px 0";
-      help.style.setProperty("--lauf-spur", wide.toFixed(1) + "px");
+      help.style.setProperty("--mini-game-lane", wide.toFixed(1) + "px");
     }
-    for (const [what, e] of ways) e.classList.toggle("lauf-weg", used.has(what));
+    for (const [what, e] of ways) e.classList.toggle("mini-game-made", used.has(what));
     hinted = on && ways.some(([what]) => !used.has(what)) ? 1 : 0;
   }
   function explain() {
@@ -647,10 +647,10 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   /* ---- sound: off until somebody wants it ---- */
   function voice(on: boolean) {
     sound = on;
-    tonB.replaceChildren(drawn(on ? "loud" : "quiet"));
-    tonB.setAttribute("aria-label", t.sound);
-    tonB.setAttribute("aria-pressed", String(on));
-    tonB.title = (on ? t.soundOff : t.soundOn) + (TOUCH ? "" : " (M)");
+    soundB.replaceChildren(drawn(on ? "loud" : "quiet"));
+    soundB.setAttribute("aria-label", t.sound);
+    soundB.setAttribute("aria-pressed", String(on));
+    soundB.title = (on ? t.soundOff : t.soundOn) + (TOUCH ? "" : " (M)");
   }
   function switchSound() {
     voice(!sound);
@@ -683,7 +683,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   }
   const caps = new Map<Press, HTMLElement>();
   const release = () => {
-    for (const c of caps.values()) c.classList.remove("lauf-gedrueckt");
+    for (const c of caps.values()) c.classList.remove("mini-game-pressed");
   };
   const KEYS = new Map<string, Press>(
     Object.entries({
@@ -745,7 +745,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       if (e.repeat) return;
       if (mode !== "run") return go();
       if (!what) return;
-      caps.get(what)?.classList.add("lauf-gedrueckt");
+      caps.get(what)?.classList.add("mini-game-pressed");
       act(what);
     },
     { signal },
@@ -754,7 +754,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     "keyup",
     (e) => {
       const what = KEYS.get(keyOf(e));
-      if (what) caps.get(what)?.classList.remove("lauf-gedrueckt");
+      if (what) caps.get(what)?.classList.remove("mini-game-pressed");
       if (what === "duck") play.up();
     },
     { signal },
@@ -806,7 +806,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     layer.focus({ preventScroll: true });
   });
   /* After a click with the mouse the keys belong to the game again. */
-  tonB.addEventListener("click", (e) => {
+  soundB.addEventListener("click", (e) => {
     switchSound();
     if (e.detail || mode === "run") layer.focus({ preventScroll: true });
   });
@@ -828,21 +828,21 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     const now = l?.show ? l.what + l.ways.join("") : "";
     if (now !== tipNow) {
       tipNow = now;
-      layer.classList.toggle("lauf-zeigt", !!now);
+      layer.classList.toggle("mini-game-teaches", !!now);
       caps.clear();
       if (l && now) {
         const moves: Exclude<Press, "up">[] = l.what === "side" ? l.ways.map((s) => (s < 0 ? "left" : "right")) : [l.what];
         tip.replaceChildren();
         if (TOUCH) {
-          const e = make("span", "lauf-finger", tip);
-          e.dataset.zug = moves.at(-1);
+          const e = make("span", "mini-game-finger", tip);
+          e.dataset.move = moves.at(-1);
           make("i", "", e);
           e.append(drawn("hand"));
         } else
           for (const m of moves) {
             const cap = make("kbd", "", tip);
             caps.set(m, cap);
-            cap.dataset.zug = m;
+            cap.dataset.move = m;
             cap.append(m === "jump" ? t.space : drawn(m));
           }
       }
@@ -850,8 +850,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     if (!l || !now) return;
     const [px, py, k] = at(play.r.d, play.r.x, 0);
     tip.style.translate = `${px.toFixed(1)}px ${Math.min(py, cam.h - (cam.h > 480 ? 104 : 72)).toFixed(1)}px`;
-    tip.style.setProperty("--lauf-spur", (LANE * k).toFixed(1) + "px");
-    tip.classList.toggle("lauf-gut", l.done);
+    tip.style.setProperty("--mini-game-lane", (LANE * k).toFixed(1) + "px");
+    tip.classList.toggle("mini-game-good", l.done);
   }
 
   /* ---- size and camera ---- */
@@ -889,7 +889,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     cam.hy = (cam.gy - cam.hz) / cam.k;
     lens(0);
     cam.size = Math.min(cam.hz * 1.02, w * 0.92, 520);
-    layer.style.setProperty("--lauf-fuss", Math.round(h - cam.gy) + "px");
+    layer.style.setProperty("--mini-game-foot", Math.round(h - cam.gy) + "px");
     if (mode !== "idle") measure();
     oldAlpha = 0;
     draw(0);
@@ -1302,7 +1302,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     /* While the hints are on, the marks below them fade and the road steps back from the letters: no line runs through a word. */
     if (hint > 0.01 && nth(run, 0)[1] > cam.hint - 22) {
       const g = x.createLinearGradient(0, cam.hint - 22, 0, cam.hint + 18),
-        c = mix(paved(0), layer.dataset.weg === "dark" ? INK : WHITE, 0.3);
+        c = mix(paved(0), layer.dataset.road === "dark" ? INK : WHITE, 0.3);
       g.addColorStop(0, css(c, 0));
       g.addColorStop(1, css(c, 0.94 * hint));
       x.fillStyle = g;
@@ -3274,7 +3274,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   /** The watch throws its hours on the road, all around the robot. They go out one by one. */
   function ticks(cx: number, cy: number, k: number) {
     const left = (play.r.watch / LONG.watch) * 12,
-      c = layer.dataset.weg === "dark" ? WHITE : INK,
+      c = layer.dataset.road === "dark" ? WHITE : INK,
       r = k * 1.05;
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * TAU - Math.PI / 2;
@@ -3710,7 +3710,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     const goal = mode === "over" || mode === "pause" ? 1 : mode === "run" && play.lesson ? 0.45 * (1 - play.tempo) : 0;
     dim = dt ? lerp(dim, goal, toward(mode === "over" ? 4 : 9, dt)) : goal;
     /* White letters get a darker rim of sky above and behind them. It comes and goes with their colour. */
-    const rim = mode === "run" && root.dataset.laufSky === "dark" ? 1 : 0;
+    const rim = mode === "run" && root.dataset.miniGameSky === "dark" ? 1 : 0;
     shade = dt ? lerp(shade, rim, toward(6, dt)) : rim;
     if (shade > 0.01) {
       const low = Math.max(cam.low * 2, 200),
@@ -3768,7 +3768,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       top = (cam.gy + cam.h) / 2 + 6 * s,
       left = cam.cx - (n * step) / 2 + r,
       full = share() * n,
-      c: Colour = layer.dataset.weg === "dark" ? WHITE : [4, 6, 12];
+      c: Colour = layer.dataset.road === "dark" ? WHITE : [4, 6, 12];
     for (let i = 0; i < n; i++) {
       const on = clamp(full - i, 0, 1),
         wide = step - 7 * s;
@@ -3975,8 +3975,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       const u = y / cam.hz;
       return u < 0.55 ? mix(C.top, C.high, Math.max(0, u / 0.55)) : mix(C.high, C.low, Math.min(1, (u - 0.55) / 0.45));
     });
-    tell(root, "laufSky", mode === "run" ? letters(sky, 0.2, 0, root.dataset.laufSky) : "dark");
-    tell(layer, "weg", letters([paved(0), paved(-3)], 0.3, 0.3, layer.dataset.weg));
+    tell(root, "miniGameSky", mode === "run" ? letters(sky, 0.2, 0, root.dataset.miniGameSky) : "dark");
+    tell(layer, "road", letters([paved(0), paved(-3)], 0.3, 0.3, layer.dataset.road));
     if (mode === "run") {
       sign(play.lesson);
       music.wind(play.r.boost ? { battery: 0.1, jet: 0.22, spring: 0 }[play.r.boost.kind] : 0);

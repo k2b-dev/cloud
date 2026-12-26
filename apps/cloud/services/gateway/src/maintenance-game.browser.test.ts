@@ -144,7 +144,7 @@ test("a failed request renders a static, readable page without recovery requests
         await page.getByRole("heading", { name: "Anfrage fehlgeschlagen" }).waitFor({ state: "visible" });
         expect(await page.getByRole("link", { name: "Zur Startseite" }).getAttribute("href")).toBe("/");
         expect(await page.locator("script").count()).toBe(0);
-        expect(await page.locator(".lauf-einladung").count()).toBe(0);
+        expect(await page.locator(".mini-game-invitation").count()).toBe(0);
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         expect(requests).toEqual(["/failed"]);
         expect(errors).toEqual([]);
@@ -164,7 +164,7 @@ test("the robot waits on its button; nothing of the game is loaded and nothing r
       expect(await page.locator("canvas").count()).toBe(0);
       expect(
         await page
-          .locator(".lauf-robot")
+          .locator(".mini-game-robot")
           .evaluate((robot) => robot.getAnimations({ subtree: true }).filter((run) => run.timeline === document.timeline).length),
       ).toBe(0);
       await page.keyboard.press(" ");
@@ -201,13 +201,13 @@ test("with the keyboard: Space starts, the round ends in a fall, Space starts th
     await step(page, 60);
     expect(await mode(page)).toBe("closed");
     // The way back is where the person was: Space starts the next round at once.
-    expect(await page.evaluate(() => document.activeElement?.classList.contains("lauf-start"))).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.classList.contains("mini-game-start"))).toBe(true);
     await page.keyboard.press(" ");
     await playing(page);
     // The record stays in this browser: the next round knows it, and only the page and the game were ever asked for.
     await step(page, 1);
-    expect(await page.locator(".lauf-stand").textContent()).toContain("Rekord ");
-    expect(await page.evaluate(() => Number(localStorage.getItem("k2b-wartespiel-spuren")))).toBeGreaterThan(0);
+    expect(await page.locator(".mini-game-score").textContent()).toContain("Rekord ");
+    expect(await page.evaluate(() => Number(localStorage.getItem("k2b-mini-game-record")))).toBeGreaterThan(0);
     expect([...new Set(asked)]).toEqual(["/", GAME_SCRIPT_PATH]);
     expect(errors).toEqual([]);
   } finally {
@@ -218,7 +218,7 @@ test("with the keyboard: Space starts, the round ends in a fall, Space starts th
 test("with the mouse: the robot and the maintenance symbol start a round, a button leaves it", async () => {
   const { page, errors, close } = await open();
   try {
-    for (const start of [page.locator(".lauf-robot"), page.locator("[data-play]")]) {
+    for (const start of [page.locator(".mini-game-robot"), page.locator("[data-play]")]) {
       await start.click();
       await playing(page);
       await step(page, 90);
@@ -239,7 +239,7 @@ test("with the mouse: the robot and the maintenance symbol start a round, a butt
 test("with a finger: a tap starts and jumps, a stroke changes the lane or ducks", async () => {
   const { page, errors, close } = await open({ touch: true, width: 390, height: 844 });
   try {
-    await page.locator(".lauf-start").tap();
+    await page.locator(".mini-game-start").tap();
     await playing(page);
     await step(page, 90);
     await swipe(page, 60, 0);
@@ -284,7 +284,7 @@ test("the round pauses when the window or the tab loses the person, and goes on 
     await page.keyboard.press(" ");
     await playing(page);
     await step(page, 120);
-    const score = () => page.locator(".lauf-stand b").textContent();
+    const score = () => page.locator(".mini-game-score b").textContent();
     for (const away of ["blur", "hidden"]) {
       await page.evaluate((away) => {
         if (away === "blur") return dispatchEvent(new Event("blur"));
@@ -326,8 +326,8 @@ test("ten rounds in a row leave nothing behind: no frame, no timer, no sound, no
     expect(
       await page.evaluate(() => ({
         sheets: document.adoptedStyleSheets.length,
-        run: document.documentElement.dataset.lauf,
-        sky: document.documentElement.dataset.laufSky,
+        run: document.documentElement.dataset.miniGame,
+        sky: document.documentElement.dataset.miniGameSky,
       })),
     ).toEqual({ sheets: 0, run: undefined, sky: undefined });
     expect(errors).toEqual([]);
@@ -343,7 +343,7 @@ test("a game that cannot load is said and offered again; the page works on", asy
     await page.keyboard.press(" ");
     await page.getByText("Das Mini-Spiel konnte nicht geladen werden. Versuch es noch einmal.").waitFor();
     expect(await inviting(page)).toBe(true);
-    expect(await page.locator(".lauf-start").getAttribute("aria-busy")).toBeNull();
+    expect(await page.locator(".mini-game-start").getAttribute("aria-busy")).toBeNull();
     expect(await page.locator("h1").textContent()).toBe("Wartungsmodus aktiv");
     replaced = false;
     await page.keyboard.press(" ");
@@ -527,7 +527,7 @@ test("an end during a round waits for the round or for „Weiter“ before the p
     await shot(page, "ended-1440");
     await playUntilOver(page);
     await step(page, 120);
-    expect(await page.locator(".lauf-oben").textContent()).toBe("Aktualisierung fertig");
+    expect(await page.locator(".mini-game-above").textContent()).toBe("Aktualisierung fertig");
     expect(pages()).toBe(1);
     status = RUNNING;
     let reloaded = page.waitForEvent("load");
@@ -573,7 +573,7 @@ test("reduced motion: the start stays an offer, the world stands at once, and le
     // The corner of the sky is painted from the first frame; otherwise the world unrolls to it.
     const corner = () =>
       page
-        .locator(".lauf canvas")
+        .locator(".mini-game canvas")
         .evaluate((canvas) => (canvas as HTMLCanvasElement).getContext("2d")?.getImageData(2, 2, 1, 1).data[3] ?? 0);
     expect(await corner()).toBe(255);
     await page.keyboard.press("Escape");
@@ -611,13 +611,13 @@ for (const [width, height] of [
             });
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         // The robot never stands on the page's words.
-        expect((await box(".lauf-robot")).top).toBeGreaterThanOrEqual((await box(".live")).bottom);
+        expect((await box(".mini-game-robot")).top).toBeGreaterThanOrEqual((await box(".live")).bottom);
         await shot(page, `wait-${width}x${height}-${lang}`);
-        await page.locator(".lauf-start").click();
+        await page.locator(".mini-game-start").click();
         await playing(page);
         await step(page, 120);
         await faded(page);
-        for (const selector of ["h1", ".lauf-stand", ".lauf-exit"]) {
+        for (const selector of ["h1", ".mini-game-score", ".mini-game-exit"]) {
           const at = await box(selector);
           expect(at.left).toBeGreaterThanOrEqual(0);
           expect(at.top).toBeGreaterThanOrEqual(0);
@@ -625,13 +625,13 @@ for (const [width, height] of [
           expect(at.bottom).toBeLessThanOrEqual(height);
         }
         expect(await covered(page)).toEqual([]);
-        expect(await page.locator(".lauf-auftrag").isVisible()).toBe(true);
+        expect(await page.locator(".mini-game-task").isVisible()).toBe(true);
         await shot(page, `run-${width}x${height}-${lang}`);
         await page.evaluate(() => dispatchEvent(new Event("blur")));
         await faded(page);
         expect(await covered(page)).toEqual([]);
         await shot(page, `pause-${width}x${height}-${lang}`);
-        await page.locator(".lauf-los").click();
+        await page.locator(".mini-game-again").click();
         await playing(page);
         // „Maintenance finished · Continue“ takes the title's place, between the score and the buttons.
         await updateDone(page);

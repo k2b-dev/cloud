@@ -1,7 +1,7 @@
 import type { startMaintenanceGame } from "./game";
 
 /** Under this name the built script leaves its start function, see `entry.ts`. */
-export const GAME_GLOBAL = "__k2bLauf";
+export const GAME_GLOBAL = "__k2bMiniGame";
 const isStart = (value: unknown): value is typeof startMaintenanceGame => typeof value === "function";
 
 /**

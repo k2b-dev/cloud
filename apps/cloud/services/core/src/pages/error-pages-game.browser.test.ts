@@ -171,7 +171,7 @@ const shot = async (page: Page, name: string) => {
 };
 
 /** The island has run: it measured where the title stands. */
-const alive = (page: Page) => page.locator('[data-k2-part="ErrorScreen"][style*="--lauf-title"]').waitFor();
+const alive = (page: Page) => page.locator('[data-k2-part="ErrorScreen"][style*="--mini-game-title"]').waitFor();
 describe("the mini game on the error pages", () => {
   for (const [name, view] of [
     ["1440", desk],
@@ -187,12 +187,12 @@ describe("the mini game on the error pages", () => {
         try {
           await alive(page);
           // The robot never stands on the page's words or its ways out.
-          const robot = (await page.locator(".lauf-robot").boundingBox())!;
+          const robot = (await page.locator(".mini-game-robot").boundingBox())!;
           const ways = (await page.locator(".k2-es-actions").boundingBox())!;
           expect(robot.y).toBeGreaterThanOrEqual(ways.y + ways.height);
           expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
           await shot(page, `${path.slice(1)}-${name}-offer`);
-          if (view.touch) await page.locator(".lauf-start").tap();
+          if (view.touch) await page.locator(".mini-game-start").tap();
           else await page.keyboard.press(" ");
           await playing(page);
           await step(page, 150);
@@ -206,13 +206,13 @@ describe("the mini game on the error pages", () => {
             return { x, y, width, height };
           });
           // settled: the same moment as the title above.
-          const host = (await page.locator(".lauf").boundingBox())!;
+          const host = (await page.locator(".mini-game").boundingBox())!;
           expect(title.y).toBeGreaterThanOrEqual(host.y);
           expect(title.y + title.height).toBeLessThan(host.y + 100);
           expect(title.x).toBeGreaterThanOrEqual(0);
           expect(title.x + title.width).toBeLessThanOrEqual(view.width);
           expect(await covered(page)).toEqual([]);
-          expect(await page.locator(".lauf-auftrag").isVisible()).toBe(true);
+          expect(await page.locator(".mini-game-task").isVisible()).toBe(true);
           await page.locator(".k2-es-actions .k2-btn").first().waitFor({ state: "hidden" });
           await shot(page, `${path.slice(1)}-${name}-run`);
           await page.keyboard.press("Escape");
@@ -233,7 +233,7 @@ describe("the mini game on the error pages", () => {
       const game = () =>
         asked.filter((path) => {
           const file = join(root, "_ssr", basename(path));
-          return path.includes("/_ssr/") && existsSync(file) && readFileSync(file, "utf8").includes("lauf-hilfe");
+          return path.includes("/_ssr/") && existsSync(file) && readFileSync(file, "utf8").includes("mini-game-help");
         });
       expect(game()).toEqual([]);
       const before = await waiting(page);
@@ -310,9 +310,9 @@ describe("the mini game on the error pages", () => {
         await step(page, 90);
         const state = () =>
           page.evaluate(() => ({
-            score: document.querySelector(".lauf-stand b")?.textContent,
-            sound: document.querySelector(".lauf-ton")?.getAttribute("aria-pressed"),
-            stored: localStorage.getItem("k2b-wartespiel-spuren-ton"),
+            score: document.querySelector(".mini-game-score b")?.textContent,
+            sound: document.querySelector(".mini-game-sound")?.getAttribute("aria-pressed"),
+            stored: localStorage.getItem("k2b-mini-game-sound"),
           }));
         await page.evaluate(appear);
         const place = page.locator("#elsewhere");
@@ -404,9 +404,9 @@ describe("the mini game on the error pages", () => {
       await alive(page);
       await page.route("**/_ssr/**", (route) => route.abort());
       await page.keyboard.press(" ");
-      await page.locator(".lauf-meldung").getByText("Das Mini-Spiel konnte nicht geladen werden.").waitFor();
+      await page.locator(".mini-game-message").getByText("Das Mini-Spiel konnte nicht geladen werden.").waitFor();
       expect(await inviting(page)).toBe(true);
-      expect(await page.locator(".lauf-start").getAttribute("aria-busy")).toBeNull();
+      expect(await page.locator(".mini-game-start").getAttribute("aria-busy")).toBeNull();
       await page.locator(".k2-es-actions a").first().waitFor();
     } finally {
       await close();

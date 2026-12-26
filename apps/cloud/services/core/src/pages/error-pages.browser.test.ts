@@ -172,8 +172,8 @@ describe("error pages on v2", () => {
           if (page.game) {
             // the words fit the device: keys or a tap
             const invite = screen.getByRole("button", { name: "Mini-Spiel starten" });
-            const keys = invite.locator('b[data-geste="taste"]');
-            const touch = invite.locator('[data-geste="finger"]');
+            const keys = invite.locator('b[data-gesture="key"]');
+            const touch = invite.locator('[data-gesture="finger"]');
             expect([await keys.isVisible(), await touch.isVisible()]).toEqual(view.touch ? [false, true] : [true, false]);
           }
           // the words stand in the middle of the page
@@ -185,7 +185,7 @@ describe("error pages on v2", () => {
           // the invitation is a piece of the game's own picture, letters included
           const layout = await measureV2Layout(tab, {
             root: "[data-k2-workspace]",
-            untyped: "[data-k2-avatar], [data-k2-glyph], .lauf-start",
+            untyped: "[data-k2-avatar], [data-k2-glyph], .mini-game-start",
           });
           for (const problem of layout.problems) findings.push(`${page.name} ${view.name} layout: ${problem}`);
           if (shots) await tab.screenshot({ path: join(shots, `${page.name}-${view.name}.png`) });

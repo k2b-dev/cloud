@@ -17,13 +17,13 @@ const below = (element: HTMLElement, host: Element): number => {
  */
 export default function ErrorPageGame(props: { t: MaintenanceGameTexts }) {
   onMount(() => {
-    const invitation = document.querySelector<HTMLElement>(".lauf-einladung");
+    const invitation = document.querySelector<HTMLElement>(".mini-game-invitation");
     const screen = invitation?.closest<HTMLElement>('[data-k2-part="ErrorScreen"]');
     const title = screen?.querySelector("h1");
     if (!invitation || !screen || !title) return;
     const host = (screen.hasAttribute("data-compact") && screen.closest("main")) || screen;
     // A round moves the title up to the edge, so the page's styles need to know where it stands.
-    const place = new ResizeObserver(() => screen.style.setProperty("--lauf-title", `${below(title, host)}px`));
+    const place = new ResizeObserver(() => screen.style.setProperty("--mini-game-title", `${below(title, host)}px`));
     place.observe(host);
     // In a round a long title stands on one line, which moves the words around it.
     place.observe(title);

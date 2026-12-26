@@ -22,7 +22,7 @@ export const offerMaintenanceGame = (
 ) => {
   const { invitation, load, ...game } = options;
   const button = invitation.querySelector("button");
-  const message = invitation.querySelector(".lauf-meldung");
+  const message = invitation.querySelector(".mini-game-message");
   const listeners = new AbortController();
   let running: MaintenanceGameController | undefined;
   let state: "ready" | "loading" | "playing" | "closed" = "ready";

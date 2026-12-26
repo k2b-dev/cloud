@@ -285,9 +285,9 @@ describe("shared page access and error responses", () => {
     expect(head).toMatch(/<link rel="preload" href="\/public\/fonts\/onest-[^"]+\.woff2" as="font"/);
     // motif 34: the way home with its symbol; and the mini game's invitation with the key and the finger's words
     expect(html).toContain('class="ti ti-home k2-icon"');
-    expect(html).toContain('<button type="button" class="lauf-start" aria-label="Mini-Spiel starten">');
-    expect(html).toContain('<b data-geste="taste">Leertaste</b><span data-geste="taste">spielen</span>');
-    expect(html).toContain('<span data-geste="finger">Tippen zum Spielen</span>');
+    expect(html).toContain('<button type="button" class="mini-game-start" aria-label="Mini-Spiel starten">');
+    expect(html).toContain('<b data-gesture="key">Leertaste</b><span data-gesture="key">spielen</span>');
+    expect(html).toContain('<span data-gesture="finger">Tippen zum Spielen</span>');
   });
   test("error responses returned inside SSR retain security headers", async () => {
     const response = await server.request("/status");
@@ -312,7 +312,7 @@ describe("shared page access and error responses", () => {
     const offered = async (path: string, init?: RequestInit) => {
       const body = await (await server.request(path, init)).text();
       // an invitation at the foot of the error screen, in the shell and in the Empfang frame alike
-      return body.includes('class="lauf-einladung"');
+      return body.includes('class="mini-game-invitation"');
     };
     expect(await offered("/nested/missing")).toBe(true);
     expect(await offered("/minimal")).toBe(true);
