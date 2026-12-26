@@ -25,7 +25,7 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
   });
   const view = createView(picture);
   const place = createPlace(photo, framed, picture, view);
-  const marking = createMarking(photo, session, place, view);
+  const marking = createMarking(photo, edits, place, view);
   /** Text that a person writes stands in its field, so the picture leaves it out. */
   const shown = createMemo(() => {
     const id = marking.writing()?.id;
@@ -33,6 +33,7 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
   });
   const goTo = (next: EditorArea) => {
     marking.finish();
+    if (next !== area()) marking.rest();
     session.settle();
     setArea(next);
   };
@@ -50,6 +51,8 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     /** The tool, the selected mark, and what a person does with marks. */
     marking,
     saving,
+    /** The fonts that the texts of this photo wait for. */
+    fonts: edits.fonts,
     pictures: options.pictures,
     room: options.room,
     close: options.close,

@@ -8,6 +8,8 @@ import { solidTestPlugin } from "../../ui/test/solid-test-plugin";
 export type Chunked = {
   /** Every output by its file name, such as `field.js` or `chunk-ab12.js`. */
   files: Map<string, string>;
+  /** Every file that the code only names, such as a font, by its file name. */
+  assets: Map<string, Uint8Array>;
   /** The files an entry loads at once: itself and what it imports statically, transitively. */
   staticClosure: (entry: string) => Set<string>;
   /** The files an entry may load later through `import()`, minus its static closure. */
@@ -31,7 +33,12 @@ export const buildChunked = async (entrypoints: string[]): Promise<Chunked> => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not build the field's chunks.");
   const files = new Map<string, string>();
-  for (const output of build.outputs) files.set(output.path.split("/").at(-1)!, await output.text());
+  const assets = new Map<string, Uint8Array>();
+  for (const output of build.outputs) {
+    const name = output.path.split("/").at(-1)!;
+    if (output.kind === "asset") assets.set(name, new Uint8Array(await output.arrayBuffer()));
+    else files.set(name, await output.text());
+  }
   const closure = (entry: string, follow: (code: string) => string[]) => {
     const seen = new Set<string>();
     const visit = (name: string) => {
@@ -44,6 +51,7 @@ export const buildChunked = async (entrypoints: string[]): Promise<Chunked> => {
   };
   return {
     files,
+    assets,
     staticClosure: (entry) => closure(entry, staticImports),
     dynamicOnly: (entry) => {
       const near = closure(entry, staticImports);

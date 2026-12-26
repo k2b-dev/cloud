@@ -968,6 +968,8 @@ function DropdownRoot(props: DropdownProps & { body?: DropdownBody; placeMenu?: 
           ref={menuRef}
           id={menuId}
           popover="auto"
+          // A press on its edge or on a disabled entry focuses the menu, so Escape and the way back to the trigger stay its own.
+          tabIndex={-1}
           role={props.search || props.body ? "dialog" : "menu"}
           aria-label={props.label ?? messages().dropdownMenu}
           aria-describedby={props.note ? `${menuId}-note` : undefined}

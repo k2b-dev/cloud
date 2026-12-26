@@ -13,9 +13,6 @@ export const pageErrorMessages = i18n.define({
       home: "Go to home page",
       retry: "Try again",
       search: "Search",
-      inviteKeys: "Press Space to pass the time",
-      inviteKey: "Space",
-      inviteTouch: "Tap to pass the time",
     },
     de: {
       forbidden: "Kein Zugriff auf diese Seite",
@@ -27,9 +24,6 @@ export const pageErrorMessages = i18n.define({
       home: "Zur Startseite",
       retry: "Erneut versuchen",
       search: "Suchen",
-      inviteKeys: "Leertaste drücken, um zu spielen",
-      inviteKey: "Leertaste",
-      inviteTouch: "Tippen, um zu spielen",
     },
   },
 });

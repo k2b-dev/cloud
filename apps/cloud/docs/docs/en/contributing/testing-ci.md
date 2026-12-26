@@ -97,6 +97,41 @@ For the same reason, the lock does not stop somebody with write access who
 removes it on purpose. The `ci-gate` check fails when a change drops the lock
 from the workflow by accident.
 
+### A line beside main
+
+A line is a branch `line/<name>` for a long piece of work that is not ready for
+`main`. The name holds only lowercase letters, digits, and hyphens. The settings
+on GitHub decide which line has a merge queue. That queue runs the same jobs as
+the one of `main` and asks for the same statuses, with the critical paths from
+`factory.json` on `main`. The review lock refuses the queue of any other branch.
+Pull requests land on a line with a merge commit, so the commits of `main` keep
+their identity there. The queue compares each entry with the state right before it.
+
+To bring `main` into a line, merge it on a branch and open a pull request to the
+line:
+
+```bash
+git fetch origin
+git switch --create next-main origin/line/next
+git merge origin/main
+bun scripts/check-changeset.ts --base origin/line/next --target line/next
+```
+
+What comes from `main` needs no release entry again, also after a release. If you
+change more than a conflict requires, that change needs an entry. Versions change
+only on `main`: on a line, every version, and the changelog of each changed one,
+must be those of the newest commit of `main` that the pull request contains. In a
+conflict, take both from `main`.
+
+Start the nightly run for a line by hand:
+
+```bash
+gh workflow run nightly.yml --ref line/next
+```
+
+It does not wait for the nightly run of `main` or replace it. It skips
+`gateway-load` and changes no issue, so read its result on the page of the run.
+
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
@@ -353,7 +388,7 @@ only 480 seconds of weights.
 ### Outdated weights
 
 The nightly `test-weights` job takes the median time of every suite over the
-last three successful merge queue runs and sums it for each shard of the full
+last three successful merge queue runs of `main` and sums it for each shard of the full
 set. When a shard takes more than 1.2 times its weights, the job opens the issue
 "Test weights are stale", or adds to the open one, with the shards and their
 most grown suites. It compares shards, not whole tables: one grown suite hardly
@@ -655,9 +690,16 @@ The nightly `gateway-load` job compares the latest Cloud release recorded in
 `apps/cloud/package.json` with the exact main commit selected by the
 workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
 and records their resolved image identities in `.local/gateway-load-report.json`.
-Image pulls have five attempts with five- to twenty-second backoffs and a
-one-minute limit per attempt. An unavailable image then fails clearly; the
-job never substitutes an older main image.
+Every pull has a one-minute limit, and the job never substitutes another image.
+
+The workflow "Main" publishes the images of a commit some minutes after it
+lands. The job therefore waits up to 25 minutes for the images of its own
+commit, says in its log what it waits for, and asks GitHub how "Main" stands.
+It fails at once when that workflow failed or was cancelled, and after five
+pulls when it succeeded and the image still does not arrive. While GitHub does
+not answer, the job keeps waiting. The release images exist already and have
+five attempts with five- to twenty-second backoffs. The time to wait comes on
+top of the 25 minutes of the comparison, within the job's 70 minutes.
 
 Five pairs run in alternating order against separate, disposable stacks.
 Each round sends 80 requests to Core's login page through the gateway with one
@@ -829,11 +871,14 @@ that stack. It runs independently of the Assistant browser suites, so a failure
 in one does not hide the other's result. A smoke that fails prints what its pages
 show, because the stack is gone when someone reads the log.
 
-The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
-with a failed or cancelled job opens the issue with the labels `new` and `bug`, or
-adds a comment to the open one, with the red jobs and a link to the run. A job that reaches its time limit counts
-as cancelled. The next run in which every job passes closes the issue. A run on
-another branch only prints its red jobs.
+The last job, `report`, keeps at most one open issue titled "Nightly is red"
+with `.github/nightly-report.sh`. A run on `main` with a failed or cancelled job
+opens the issue with the labels `new` and `bug`, or adds a comment to the open
+one, with the red jobs and a link to the run. A job that reaches its time limit
+counts as cancelled. The next run in which every job passes closes every open
+issue of the job. An issue a person wrote under the same title stays as it is.
+When GitHub does not answer the lookup, the job fails and writes nothing. A run
+on another branch only prints its red jobs.
 
 Timing budgets run nightly, not in the pull request gate, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state

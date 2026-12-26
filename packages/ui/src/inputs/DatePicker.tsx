@@ -449,9 +449,9 @@ const openingDay = (value: string | null | undefined, limits: { min?: string; ma
 const fieldName = (owner: { label?: JSX.Element; "aria-label"?: string }): string | undefined =>
   typeof owner.label === "string" ? owner.label : owner["aria-label"];
 
-/** Clicks on the calendar's empty space keep focus where it is, so the draft and caret stay in the text. */
+/** Clicks on the calendar's empty space and on disabled days keep focus where it is, so the draft and caret stay in the text. */
 const keepFocus = (event: PointerEvent) => {
-  if (!(event.target as Element).closest("button")) event.preventDefault();
+  if (!(event.target as Element).closest("button:enabled")) event.preventDefault();
 };
 
 const caretToEnd = (input: HTMLInputElement | undefined) => {
@@ -779,7 +779,8 @@ function DateTextField(props: { owner: DatePickerProps; value: () => string | nu
                 setAnnouncement(result?.kind === "date" ? spokenDateText(result.date, result.note, locale(), t()) : "");
               }, 500);
             }}
-            onKeyDown={onKeyDown}
+            // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+            on:keydown={onKeyDown}
           />
           <Show when={props.owner.clearable && interactive()}>
             <button
@@ -1232,7 +1233,8 @@ function DateRangeTextField(props: {
     autocomplete: "off",
     spellcheck: false,
     "aria-haspopup": "dialog",
-    onKeyDown,
+    // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+    "on:keydown": onKeyDown,
     onPaste,
   } as const;
   const describedBy = () =>
