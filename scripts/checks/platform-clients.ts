@@ -32,6 +32,9 @@ const connectionOnlyTools = new Map([
   ["scripts/prod-upgrade-preflight.ts", new Set(["SYNC_NAMESPACE"])],
   ["packages/cloud/scripts/sync-recovery-smoke.ts", new Set(["NATS_SERVERS", "SYNC_REPLICAS"])],
 ]);
+// This one file is piped into the Core container of an older version, which does not contain @k2b/cloud.
+// It may read DATABASE_URL and call `new SQL()` with the constructor imported from "bun", nothing else.
+const pipedDatabaseTool = "apps/cloud/services/core/scripts/count-service-accounts.ts";
 
 export const checkSource = (file: string, source: string): Finding[] => {
   const ast = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, file.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
@@ -151,7 +154,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
     return ts.isShorthandPropertyAssignment(parent) || !("name" in parent && parent.name === node);
   };
   const nativeAllowed = fixture(file) || file.startsWith("packages/cloud/src/runtime/");
-  const envAllowed = (key: string) => fixture(file) || file === resolver || connectionOnlyTools.get(file)?.has(key);
+  const envAllowed = (key: string) =>
+    fixture(file) || file === resolver || connectionOnlyTools.get(file)?.has(key) || (file === pipedDatabaseTool && key === "DATABASE_URL");
   const visit = (node: ts.Node) => {
     const property = member(node);
     if (property && isBun(property.object) && ["sql", "redis"].includes(property.name)) report(node, clientMessage);
@@ -167,7 +171,8 @@ export const checkSource = (file: string, source: string): Finding[] => {
       report(node, poolMessage);
     if (ts.isNewExpression(node) && !nativeAllowed) {
       const expression = node.expression;
-      if (ts.isIdentifier(expression) && constructors.has(expression.text)) report(node, poolMessage);
+      const allowed = file === pipedDatabaseTool && ts.isIdentifier(expression) && sqlConstructors.has(expression.text);
+      if (!allowed && ts.isIdentifier(expression) && constructors.has(expression.text)) report(node, poolMessage);
     }
     if (property && !envAllowed(property.name) && delivered.has(property.name) && isEnv(property.object) && !isWrite(node))
       report(node, envMessage);
