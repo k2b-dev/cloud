@@ -8,6 +8,7 @@ import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
+  noteId: string;
   view: EarlyView;
   /** The drawings of the note's blocks the view stands on, as the editor gets them. */
   blocks?: BlockPreviewResult["blocks"];
@@ -48,6 +49,7 @@ export default function NotePreview(props: Props) {
     <div
       ref={view}
       id={NOTE_PREVIEW_ID}
+      data-note={props.noteId}
       data-mode={props.mode}
       data-readonly={props.readOnly ? "" : undefined}
       class="notebook-note-preview relative flex-1 min-w-0 flex flex-col overflow-hidden"

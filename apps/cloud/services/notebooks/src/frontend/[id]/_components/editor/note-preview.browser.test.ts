@@ -236,6 +236,8 @@ let servedSnapshot = notes.markdown.snapshot;
 let openedId = "note01";
 /** The server cannot open another note for now. */
 let routeStateDown = false;
+/** The other note of the notebook. */
+let agendaMarkdown = "# Agenda\n\n";
 
 beforeAll(async () => {
   const ui = `${resolve(import.meta.dir, "../../../../../../../../../packages/ui")}/`;
@@ -387,7 +389,7 @@ beforeAll(async () => {
         if (routeStateDown) return new Response(null, { status: 503 });
         const id = url.searchParams.get("href")?.includes("/notes/note01") ? "note01" : "note02";
         const href = `/app/notebooks/book01/notes/${id}`;
-        const own = id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: "# Agenda\n\n" };
+        const own = id === "note01" ? { title: props.noteTitle, contentMd: markdown } : { title: "Agenda", contentMd: agendaMarkdown };
         const note = { id, ...own, lockedAt: null, historyIncomplete: false };
         servedSnapshot = snapshot(note.contentMd);
         openedId = note.id;
@@ -417,7 +419,9 @@ beforeAll(async () => {
         blocks: blocks ?? undefined,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
-      const previewProps = { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<typeof NotePreview>;
+      const previewProps = { noteId: "note01", view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<
+        typeof NotePreview
+      >;
       const serialize = (value: object) => JSON.stringify(toJSON(value)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       const rows = renderToString(() => createComponent(NotePreview, previewProps));
       // The page's code draws the early view anew before the editor comes, as NoteWorkspace does.
@@ -1183,7 +1187,7 @@ const rowsOnScreen = (page: Page): Promise<Seen[]> =>
   }, LATER);
 
 /** Holds the editor's code, so that a test looks at the early view as long as it likes. */
-const openEarly = async (page: Page, query: string) => {
+const openEarly = async (page: Page, query: string, path = "") => {
   let release = () => {};
   const held = new Promise<void>((resolve) => {
     release = resolve;
@@ -1192,7 +1196,7 @@ const openEarly = async (page: Page, query: string) => {
     await held;
     await route.continue();
   });
-  await page.goto(`${server.url}?${query}`, { waitUntil: "commit" });
+  await page.goto(`${server.url}${path}?${query}`, { waitUntil: "commit" });
   const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
   await preview.waitFor({ state: "visible" });
   await page.locator(".notebook-note-preview__rows > :last-child").waitFor({ state: "attached" });
@@ -1438,6 +1442,95 @@ for (const moment of ["long before", "while the pointer is down"] as const)
       await page.close();
     }
   }, 30_000);
+
+const boxes = (page: Page) => page.locator(FINISHED).evaluateAll((all) => all.map((box) => box instanceof HTMLInputElement && box.checked));
+
+test("every task pressed in the early view is done, and once for two presses on the same one", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  const errors = collectErrors(page);
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity");
+    const tasks = preview.locator('input[type="checkbox"]');
+    const before = await tasks.evaluateAll((all) => all.map((box) => box instanceof HTMLInputElement && box.checked));
+    expect(before.slice(0, 4)).toEqual([false, true, false, false]);
+    // The first task twice: nothing had happened yet when it was pressed again.
+    for (const index of [0, 1, 3, 0]) await tasks.nth(index).click();
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    expect(await boxes(page)).toEqual(before.map((done, index) => ([0, 1, 3].includes(index) ? !done : done)));
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a task pressed in the early view is not done in the next note", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 }, reducedMotion: "reduce" });
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  try {
+    // The same task stands on the same line of the next note.
+    agendaMarkdown = `${parityMarkdown}\n\nDie andere Notiz.`;
+    await page.route("**/notes/note01/document**", async (route) => {
+      await held;
+      await route.abort();
+    });
+    const { preview, takeOver } = await openEarly(page, "parity", "app/notebooks/book01/notes/note01");
+    await preview.locator('input[type="checkbox"]').first().click();
+    await takeOver();
+    expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
+    await page.locator("#navigation").getByRole("link", { name: "Agenda", exact: true }).click();
+    await page.waitForURL("**/notes/note02");
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await page.getByText("You left the previous note before it was ready.").waitFor();
+    await settle(page);
+    expect((await boxes(page)).slice(0, 4)).toEqual([false, true, false, false]);
+  } finally {
+    open();
+    agendaMarkdown = "# Agenda\n\n";
+    await page.close();
+  }
+}, 30_000);
+
+test("the browser asks before it leaves a page with a task that still waits", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity", "app/notebooks/book01/notes/note01");
+    const { pathname } = new URL(page.url());
+    const other = page.locator("#navigation").getByRole("link", { name: "Agenda", exact: true });
+    await preview.locator('input[type="checkbox"]').first().click();
+    // The page's code has not run, so the link loads a new page.
+    const asked = page.waitForEvent("dialog");
+    await other.click({ noWaitAfter: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    expect(new URL(page.url()).pathname).toBe(pathname);
+    await takeOver();
+    await page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a task pressed in the early view is not done when another one stands there by then", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "parity");
+    await preview.locator('input[type="checkbox"]').first().click();
+    servedSnapshot = snapshot(parityMarkdown.replace("- [ ] Offene Aufgabe", "- [ ] Neue Aufgabe\n- [ ] Offene Aufgabe"));
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await page.getByText("The note changed here while it was opening.").waitFor();
+    await page.locator(".cm-line").filter({ hasText: "Neue Aufgabe" }).waitFor();
+    expect((await boxes(page)).slice(0, 4)).toEqual([false, false, true, false]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
 
 test("links in the early view work at once", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });

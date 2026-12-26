@@ -5,17 +5,19 @@
  */
 import type { EditorView } from "@codemirror/view";
 
-/** An element of a row: the row's line, whether a drawn block or a line of text stands there, and the way to it. */
-type Place = { line: number; block: boolean; path: number[] };
-type Press = Place & { task: boolean };
+/** An element of a row: its note, the row's line, whether a drawn block or a line of text stands there, and the way to it. */
+type Place = { note: string; line: number; block: boolean; path: number[] };
+/** `text` is what the pressed row says: a task in a line of text is only done in the same one. */
+type Press = Place & { task: boolean; text: string };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
 /** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
-type Scrolled = { row: number; below: number };
+type Scrolled = { note: string; row: number; below: number };
 type EarlyInput = {
   /** Where the reader scrolled the server's rows, until the page draws them anew. */
   scrolled: Scrolled | null;
   drawnAnew: boolean;
-  press: Press | null;
+  /** What waits for the editor, in the order in which it was pressed. */
+  presses: Press[];
   selected: Selected | null;
   /** The pointer is down in the early view: the editor waits for its release. */
   held: boolean;
@@ -38,7 +40,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   const input: NonNullable<Window["notebookEarlyInput"]> = {
     scrolled: null,
     drawnAnew: false,
-    press: null,
+    presses: [],
     selected: null,
     held: false,
   };
@@ -47,11 +49,17 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     const element = node instanceof Element ? node : node?.parentElement;
     return element?.closest(`#${viewId} [data-line]`) ?? null;
   };
+  const noteOf = () => document.getElementById(viewId)?.getAttribute("data-note") ?? "";
   const placeOf = (row: Element, node: Node) => {
     const path: number[] = [];
     for (let at = node; at !== row && at.parentNode; at = at.parentNode)
       path.unshift([...at.parentNode.childNodes].indexOf(at as ChildNode));
-    return { line: Number(row.getAttribute("data-line")), block: !row.classList.contains("notebook-note-preview__line"), path };
+    return {
+      note: noteOf(),
+      line: Number(row.getAttribute("data-line")),
+      block: !row.classList.contains("notebook-note-preview__line"),
+      path,
+    };
   };
   /** What a press here does: nothing, something at once, or something that waits for the editor. */
   const actionOf = (target: EventTarget | null) => {
@@ -86,11 +94,13 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         },
       };
     }
-    return { press: { ...placeOf(row, element), task }, element };
+    return { press: { ...placeOf(row, element), task, text: row.textContent ?? "" }, element };
   };
   const act = (action: NonNullable<ReturnType<typeof actionOf>>) => {
     if (action.now) return action.now();
-    input.press = action.press;
+    // Nothing has happened yet for the person, so a second press on the same place asks for the same thing.
+    const pressed = JSON.stringify(action.press);
+    if (!input.presses.some((press) => JSON.stringify(press) === pressed)) input.presses.push(action.press);
     action.element.setAttribute("aria-busy", "true");
     window.dispatchEvent(new Event(changed));
   };
@@ -147,6 +157,10 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     },
     true,
   );
+  // A task that waits is work not yet saved: the browser asks before it leaves the page, as it does for typed text.
+  window.addEventListener("beforeunload", (event) => {
+    if (input.presses.some((press) => press.task)) event.preventDefault();
+  });
   // Scroll events do not bubble.
   document.addEventListener(
     "scroll",
@@ -156,7 +170,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       const edge = port.getBoundingClientRect().top;
       const rows = [...port.querySelectorAll("[data-line]")];
       const row = rows.findIndex((at) => at.getBoundingClientRect().bottom > edge);
-      input.scrolled = port.scrollTop < 1 || row < 0 ? null : { row, below: rows[row]!.getBoundingClientRect().top - edge };
+      input.scrolled = port.scrollTop < 1 || row < 0 ? null : { note: noteOf(), row, below: rows[row]!.getBoundingClientRect().top - edge };
     },
     true,
   );
@@ -217,7 +231,7 @@ const keepEarlyScroll = (view: HTMLElement, input: EarlyInput) => {
   const show = (rows: "" | "hidden" | "visible") => {
     for (const group of groups) group.style.contentVisibility = rows;
   };
-  const row = input.scrolled && view.querySelectorAll("[data-line]")[input.scrolled.row];
+  const row = input.scrolled?.note === view.getAttribute("data-note") && view.querySelectorAll("[data-line]")[input.scrolled.row];
   if (!input.scrolled || !row) {
     // Rows well below the screen are not laid out a second time until the reader scrolls: the editor comes sooner so.
     show("hidden");
@@ -236,7 +250,7 @@ export const keepEarlyPlace = (view: HTMLElement) => {
   if (!input) return;
   keepEarlyScroll(view, input);
   const { selected } = input;
-  if (selected)
+  if (selected?.anchor.note === view.getAttribute("data-note"))
     select(
       endsOf(selected, ({ line, block }) =>
         [...view.querySelectorAll(`[data-line="${line}"]`)].find((row) => row.classList.contains("notebook-note-preview__line") !== block),
@@ -251,11 +265,12 @@ const editorRow = (view: EditorView, { line, block }: Place) =>
   );
 
 /** The selection made in the early view, once: true when the editor's text has it now. */
-export const takeEarlySelection = (view: EditorView): boolean => {
+export const takeEarlySelection = (view: EditorView, noteId: string): boolean => {
   const input = window.notebookEarlyInput;
   const selected = input?.selected;
   if (!input || !selected) return false;
   input.selected = null;
+  if (selected.anchor.note !== noteId) return false;
   const ends = endsOf(selected, (place) => editorRow(view, place));
   if (!ends) return false;
   const [anchor, head] = [ends.anchor, ends.head].map(({ node, offset }) => view.posAtDOM(node, offset));
@@ -266,24 +281,39 @@ export const takeEarlySelection = (view: EditorView): boolean => {
 };
 
 /**
- * Does in the editor what was pressed in the early view, now or as soon as it is pressed. A task and every other change
- * wait until the person can write. `lost` tells them when the place is no longer there.
+ * Does in the editor what was pressed in the early view, now or as soon as it is pressed, one after the other. A task and
+ * every other change wait until the person can write. `lost` tells them when a place is no longer there, or when they
+ * opened another note before the press could be done.
  */
-export const followEarlyPresses = (options: { view: () => EditorView | undefined; writable: () => boolean; lost: () => void }) => {
-  const replay = () => {
-    const input = window.notebookEarlyInput;
-    const press = input?.press;
-    const view = options.view();
-    if (!input || !press || !view || (press.task && !options.writable())) return;
-    input.press = null;
-    const element = nodeAt(editorRow(view, press), press.path);
-    if (!(element instanceof HTMLElement)) return options.lost();
+export const followEarlyPresses = (options: {
+  noteId: string;
+  view: () => EditorView | undefined;
+  writable: () => boolean;
+  lost: (why: "changed" | "left") => void;
+}) => {
+  const perform = (view: EditorView, press: Press): boolean => {
+    const row = editorRow(view, press);
+    const element = nodeAt(row, press.path);
+    if (!(element instanceof HTMLElement) || (press.task && !press.block && row?.textContent !== press.text)) return false;
     const place = element.getBoundingClientRect();
     const at = { bubbles: true, cancelable: true, view: window, clientX: place.x + place.width / 2, clientY: place.y + place.height / 2 };
     element.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1, detail: 1 }));
     element.dispatchEvent(new MouseEvent("mouseup", { ...at, detail: 1 }));
     // Pressing a task redraws its line, so its box is gone by now.
     if (element.isConnected) element.click();
+    return true;
+  };
+  const replay = () => {
+    const input = window.notebookEarlyInput;
+    const view = options.view();
+    if (!input || !view) return;
+    const waits = (press: Press) => press.note === options.noteId && press.task && !options.writable();
+    const now = input.presses.filter((press) => !waits(press));
+    input.presses = input.presses.filter(waits);
+    const here = now.filter((press) => press.note === options.noteId);
+    const undone = here.filter((press) => !perform(view, press));
+    if (undone.length) options.lost("changed");
+    if (here.length < now.length) options.lost("left");
   };
   window.addEventListener(EARLY_INPUT, replay);
   return { replay, stop: () => window.removeEventListener(EARLY_INPUT, replay) };
