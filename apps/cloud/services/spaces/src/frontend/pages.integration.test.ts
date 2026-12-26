@@ -363,13 +363,13 @@ const FIRST_PICTURES: Record<"usual" | "worst", Record<string, { items: number; 
     day: { items: 1, omitted: 0 },
     "calendar month": { items: 59, omitted: 0 },
   },
-  // the month's busiest days draw what their cells can and count 285 entries for "+N"
+  // the month's busiest days draw what their cells can and count 335 entries for "+N"
   worst: {
-    month: { items: 455, omitted: 285 },
+    month: { items: 405, omitted: 335 },
     week: { items: 229, omitted: 0 },
     day: { items: 32, omitted: 0 },
-    // the Cloud calendar's month of 977 entries carries 369 (the status row's next entry among them) and counts the rest (#6092)
-    "calendar month": { items: 369, omitted: 608 },
+    // the Cloud calendar's month of 977 entries carries 504 (the status row's next entry among them) and counts the rest (#6092)
+    "calendar month": { items: 504, omitted: 473 },
   },
 };
 
