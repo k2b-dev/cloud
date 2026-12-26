@@ -1,5 +1,5 @@
 export { Illustration, type IllustrationName, type IllustrationProps } from "../internal/illustration";
-export { markColorOf } from "../v2/mark-color";
+export { markColorOf, PERSON_COLORS_DARK, personColorDark, personMarkColor, personMarkColorOf } from "../v2/mark-color";
 export type { AvatarProps, AvatarRing, AvatarShape, AvatarSize, AvatarTone } from "./Avatar";
 export { Avatar } from "./Avatar";
 export type { AvatarFacesPerson, AvatarFacesProps, AvatarStackPerson, AvatarStackProps } from "./AvatarStack";
@@ -35,7 +35,7 @@ export type { ProgressBarPart, ProgressBarProps, ProgressBarSegment, ProgressBar
 export { ProgressBar, progressBarParts } from "./ProgressBar";
 export type { ProgressRingProps, ProgressRingTone } from "./ProgressRing";
 export { ProgressRing } from "./ProgressRing";
-export { PERSON_COLORS, PERSON_COLORS_DARK, personColor, personColorDark, personMarkColor, personMarkColorOf } from "./person-color";
+export { PERSON_COLORS, personColor } from "./person-color";
 export type { ResourceCardColor, ResourceCardProps, ResourceCardState } from "./ResourceCard";
 export { ResourceCard } from "./ResourceCard";
 export type { SectionFrame, SectionPartProps, SectionProps, SectionSize, SectionState, SectionTone } from "./Section";
