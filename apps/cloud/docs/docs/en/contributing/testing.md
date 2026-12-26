@@ -5,7 +5,7 @@ section: Contributing
 order: 1304
 description: Run unit, render, and integration tests locally, and understand what the pull request gate and nightly run check.
 tags: [contributing, testing, ci]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Testing
@@ -185,6 +185,11 @@ the same build.
 
 Give every process that a test starts, and its cleanup, a deadline of its own.
 Otherwise a process that hangs holds the test shard until the job ends.
+
+A cleanup also undoes only what its own test created. A hook that runs into its
+limit keeps running while the next test starts. Take the whole list before the
+first `await`, so a late hook cannot delete the next test's folder.
+`createCleanups` in `apps/cloud/cli/test/fixtures/cleanups.ts` does this.
 
 A test file that runs the real Code checker sets a longer default instead.
 One check takes 1 to 3 s, so a test that checks twice and imports the bundle

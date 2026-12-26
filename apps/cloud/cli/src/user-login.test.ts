@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { createCleanups } from "../test/fixtures/cleanups";
 
 type PollAnswer = "authorization_pending" | "slow_down" | "access_denied" | "expired_token" | "invalid_grant" | "approve";
 type Login = { method: "browser" | "device" | "user"; user?: string; ttl?: number; scope?: string };
@@ -15,17 +16,13 @@ type Session = {
 };
 
 const DEFAULT_SCOPE = "openid profile email offline_access read write";
-const tempDirs: string[] = [];
-const cleanups: (() => void | Promise<void>)[] = [];
+const cleanups = createCleanups();
 
-afterEach(async () => {
-  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
-  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
-});
+afterEach(cleanups.run);
 
 const configPath = async () => {
   const dir = await mkdtemp(join(tmpdir(), "cld-user-test-"));
-  tempDirs.push(dir);
+  cleanups.defer(() => rm(dir, { recursive: true, force: true }));
   return join(dir, "config.json");
 };
 
@@ -121,9 +118,7 @@ const startServer = (
       return Response.json({ error: "not found" }, { status: 404 });
     },
   });
-  cleanups.push(() => {
-    server.stop(true);
-  });
+  cleanups.defer(() => server.stop(true));
   return { server, state, origin: `http://127.0.0.1:${server.port}` };
 };
 
@@ -146,7 +141,7 @@ const startCli = (config: string, args: string[]) => {
     stdout: "pipe",
     stderr: "pipe",
   });
-  cleanups.push(async () => {
+  cleanups.defer(async () => {
     if (proc.exitCode === null) proc.kill();
     await proc.exited;
   });
