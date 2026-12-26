@@ -48,6 +48,14 @@ describe("moving by minutes", () => {
     const night = entryOf({ start: "2027-03-10T22:00", end: "2027-03-11T02:00" });
     expect(move(night, "minutes", at("2027-03-10", 1380), at("2027-03-10", 1435))).toBe("2027-03-10 23:00 – 2027-03-11 03:00");
   });
+  test("keeps its time where the picture has no hours any more", () => {
+    expect(move(call, "minutes", at("2027-03-10", 600), at("2027-03-18"))).toBe("2027-03-18 09:30 – 2027-03-18 10:15");
+    for (const kind of ["start", "end"] as const)
+      expect(pull(kind, "minutes", call, at("2027-03-18"))).toBe("2027-03-10 09:30 – 2027-03-10 10:15");
+    expect(said(targetOf({ kind: "new", by: "minutes", from: call.from }, at("2027-03-18"), zone))).toBe(
+      "2027-03-10 09:30 – 2027-03-10 09:45",
+    );
+  });
   test("a task keeps no length and never lands on the next midnight", () => {
     const task = entryOf({ kind: "task", start: "2027-03-10T09:30" });
     expect(move(task, "minutes", at("2027-03-10", 570), at("2027-03-10", 1440))).toBe("2027-03-10 23:45 – 2027-03-10 23:45");

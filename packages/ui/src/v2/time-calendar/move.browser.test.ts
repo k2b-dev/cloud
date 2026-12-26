@@ -249,6 +249,24 @@ test("an event beside the quarters of an hour keeps its times when it is put bac
   });
 }, 30_000);
 
+test("an event keeps its time when the application takes the hours away during the movement", async () => {
+  const events = [{ id: "call", title: "Rückruf", start: "2027-03-10T09:30", end: "2027-03-10T10:30" }];
+  await pages.open(week({ events }), WIDE, async (page) => {
+    const box = (await pieces(page, "call"))[0]!;
+    await pull(page, { x: box.left + 30, y: box.top + 20 }, await atTime(page, "2027-03-11", 14));
+    await page.evaluate(() => window.calendarPage.setSteps(["month"]));
+    await page.locator(".k2-tcal-band").waitFor();
+    await nextFrames(page);
+    const there = await inDay(page, "2027-03-18");
+    await page.mouse.move(there.x, there.y, { steps: 3 });
+    await nextFrames(page);
+    expect(await ghost(page).innerText()).toContain("09:30");
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([await changes(page), await leftovers(page)]).toEqual([["move call 2027-03-18T08:30 2027-03-18T09:30"], []]);
+  });
+});
+
 test("who may not change anything sees no sign of it", async () => {
   await pages.open(scene({ edits: undefined, events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
     expect(await page.locator("[data-grip], [data-movable]").count()).toBe(0);

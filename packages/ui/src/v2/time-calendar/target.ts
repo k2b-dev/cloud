@@ -105,10 +105,14 @@ export const targetOf = (hold: Hold, { day, minute }: Aim, zone: Zone): Times =>
     return { from, to: from + length, allDay: false };
   }
   if (hold.kind === "new") {
-    if (hold.by === "minutes") return drawn(hold.from, minute ?? 0, zone);
+    if (hold.by === "minutes") return drawn(hold.from, minute ?? hold.from - dayOfMinute(hold.from) * DAY_MINUTES, zone);
     return { from: Math.min(hold.day, day) * DAY_MINUTES, to: (Math.max(hold.day, day) + 1) * DAY_MINUTES, allDay: true };
   }
-  return hold.by === "days" ? onDays(hold, day, zone) : onMinutes(hold, day, minute ?? 0, zone);
+  if (hold.by === "days") return onDays(hold, day, zone);
+  if (minute !== undefined) return onMinutes(hold, day, minute, zone);
+  // The hours made room for a picture without them meanwhile, so only the day still says something.
+  const { entry } = hold;
+  return hold.kind === "move" ? movedBy(entry, (day - entry.first) * DAY_MINUTES, zone) : { from: entry.from, to: entry.to, allDay: false };
 };
 
 export const sameTimes = (a: Times, b: Times): boolean => a.from === b.from && a.to === b.to && a.allDay === b.allDay;
