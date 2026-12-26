@@ -70,8 +70,8 @@ export const keepReadingPosition = (
   };
 };
 
-/** The line at a scroll port's top edge, from 1, and how far into that line the edge falls, in line heights. */
-export type ReadingPosition = { line: number; within: number };
+/** The line at a scroll port's top edge, from 1, and how many pixels below the top of its first row the edge falls. */
+export type ReadingPosition = { line: number; into: number };
 
 /** Where the reader scrolled the note's early view, whose rows name the editor's lines; null while it shows the top of the note. */
 export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | null => {
@@ -81,11 +81,9 @@ export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | 
   const rows = [...preview.querySelectorAll<HTMLElement>("[data-line]")];
   const edge = rows.find((row) => row.getBoundingClientRect().bottom > portTop) ?? rows.at(-1);
   if (!edge) return null;
-  // The quiet line under the title and other drawings beside a line belong to its height in the editor, too.
-  const same = rows.filter((row) => row.dataset.line === edge.dataset.line);
-  const top = same[0]!.getBoundingClientRect().top;
-  const height = same.at(-1)!.getBoundingClientRect().bottom - top;
-  return { line: Number(edge.dataset.line), within: (portTop - top) / Math.max(1, height) };
+  // The quiet line under the title and other drawings beside a line belong to it in the editor, too.
+  const first = rows.find((row) => row.dataset.line === edge.dataset.line) ?? edge;
+  return { line: Number(edge.dataset.line), into: portTop - first.getBoundingClientRect().top };
 };
 
 /** Parsing the screen takes a few milliseconds; a slow phone gets more time before it shows the text unformatted. */
@@ -127,9 +125,10 @@ export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement,
       view.requestMeasure();
       // Reading a position runs the measure now, so the line has its real height and place.
       view.coordsAtPos(from);
-      // The whole line box, as the preview row measured it, not only its text.
-      const block = view.lineBlockAt(from);
-      const delta = view.documentTop + block.top + position.within * block.height - scroller.getBoundingClientRect().top;
+      // The row itself, as the preview measured it: a table stands some pixels above the place in the editor's height map.
+      const row = [...view.contentDOM.children].find((row) => doc.lineAt(view.posAtDOM(row)).from === from);
+      const lineTop = row?.getBoundingClientRect().top ?? view.documentTop + view.lineBlockAt(from).top;
+      const delta = lineTop + position.into - scroller.getBoundingClientRect().top;
       // Browsers keep whole pixels, and WebKit cuts the rest off.
       const top = Math.round(scroller.scrollTop + delta);
       if (top === scroller.scrollTop) break;

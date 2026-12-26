@@ -3,7 +3,7 @@ import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
-import { earlyInputScript, keepEarlySelection, startEarlyInput } from "./early-input";
+import { earlyInputScript, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
@@ -37,7 +37,7 @@ export default function NotePreview(props: Props) {
   let view: HTMLDivElement | undefined;
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
-    if (view) keepEarlySelection(view);
+    if (view) keepEarlyPlace(view);
   });
   // The rows are the server's string, so a change saved while they stand writes its line into them.
   createEffect(() => {

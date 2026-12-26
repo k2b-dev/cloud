@@ -9,7 +9,12 @@ import type { EditorView } from "@codemirror/view";
 type Place = { line: number; block: boolean; path: number[] };
 type Press = Place & { task: boolean };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
+/** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
+type Scrolled = { row: number; below: number };
 type EarlyInput = {
+  /** Where the reader scrolled the server's rows, until the page draws them anew. */
+  scrolled: Scrolled | null;
+  drawnAnew: boolean;
   press: Press | null;
   selected: Selected | null;
   /** The pointer is down in the early view: the editor waits for its release. */
@@ -30,7 +35,13 @@ declare global {
  */
 export const watchEarlyInput = (viewId: string, changed: string) => {
   if (window.notebookEarlyInput) return;
-  const input: NonNullable<Window["notebookEarlyInput"]> = { press: null, selected: null, held: false };
+  const input: NonNullable<Window["notebookEarlyInput"]> = {
+    scrolled: null,
+    drawnAnew: false,
+    press: null,
+    selected: null,
+    held: false,
+  };
   window.notebookEarlyInput = input;
   const rowOf = (node: Node | null) => {
     const element = node instanceof Element ? node : node?.parentElement;
@@ -136,6 +147,19 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     },
     true,
   );
+  // Scroll events do not bubble.
+  document.addEventListener(
+    "scroll",
+    (event) => {
+      const port = document.querySelector(`#${viewId} .k2b-scroll-area`);
+      if (input.drawnAnew || !port || event.target !== port) return;
+      const edge = port.getBoundingClientRect().top;
+      const rows = [...port.querySelectorAll("[data-line]")];
+      const row = rows.findIndex((at) => at.getBoundingClientRect().bottom > edge);
+      input.scrolled = port.scrollTop < 1 || row < 0 ? null : { row, below: rows[row]!.getBoundingClientRect().top - edge };
+    },
+    true,
+  );
   document.addEventListener("selectionchange", () => {
     const selection = document.getSelection();
     if (!selection || selection.isCollapsed || !selection.anchorNode || !selection.focusNode) return;
@@ -183,9 +207,35 @@ const select = (ends: ReturnType<typeof endsOf>) => {
   if (ends) document.getSelection()?.setBaseAndExtent(ends.anchor.node, ends.anchor.offset, ends.head.node, ends.head.offset);
 };
 
-/** Selects in the early view's own rows what was selected before they were drawn anew. */
-export const keepEarlySelection = (view: HTMLElement) => {
-  const selected = window.notebookEarlyInput?.selected;
+/** The rows drawn anew stand where the reader had scrolled the server's own. */
+const keepEarlyScroll = (view: HTMLElement, input: EarlyInput) => {
+  if (input.drawnAnew) return;
+  input.drawnAnew = true;
+  const port = view.querySelector(".k2b-scroll-area");
+  if (!port) return;
+  const groups = view.querySelectorAll<HTMLElement>(".notebook-note-preview__later");
+  const show = (rows: "" | "hidden" | "visible") => {
+    for (const group of groups) group.style.contentVisibility = rows;
+  };
+  const row = input.scrolled && view.querySelectorAll("[data-line]")[input.scrolled.row];
+  if (!input.scrolled || !row) {
+    // Rows well below the screen are not laid out a second time until the reader scrolls: the editor comes sooner so.
+    show("hidden");
+    if (groups[0] && groups[0].getBoundingClientRect().top < window.innerHeight * 1.5) show("");
+    else port.addEventListener("scroll", () => show(""), { once: true });
+    return;
+  }
+  // The rows above are laid out as well: with a height by estimate they would move the text once they come near the screen.
+  show("visible");
+  port.scrollTop += row.getBoundingClientRect().top - port.getBoundingClientRect().top - input.scrolled.below;
+};
+
+/** Scrolls and selects in the early view's own rows as the person did before they were drawn anew. */
+export const keepEarlyPlace = (view: HTMLElement) => {
+  const input = window.notebookEarlyInput;
+  if (!input) return;
+  keepEarlyScroll(view, input);
+  const { selected } = input;
   if (selected)
     select(
       endsOf(selected, ({ line, block }) =>

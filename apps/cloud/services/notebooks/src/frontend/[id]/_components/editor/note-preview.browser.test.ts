@@ -417,19 +417,22 @@ beforeAll(async () => {
         blocks: blocks ?? undefined,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
-      const preview = renderToString(() =>
-        createComponent(NotePreview, { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete }),
-      );
+      const previewProps = { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<typeof NotePreview>;
+      const serialize = (value: object) => JSON.stringify(toJSON(value)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+      const rows = renderToString(() => createComponent(NotePreview, previewProps));
+      // The page's code draws the early view anew before the editor comes, as NoteWorkspace does.
+      const preview = url.searchParams.has("anew")
+        ? `<solid-island data-id="note-preview"><!--ssr-props:${serialize(previewProps)}-->${rows}</solid-island>`
+        : rows;
       // The fonts come before the first frame, as on Cloud's own pages. WebKit paints nothing while they are missing and the
       // editor's code is held, so a person could not press anything.
       const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
-      const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
-        <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
+        <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize(props)}--></solid-client>${preview}</div>
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
           headers: {
@@ -951,12 +954,13 @@ const topLine = (page: Page, line: string) =>
   }, line);
 
 for (const fixture of [
-  { mode: "rich", width: 1280, height: 800, readOnly: false },
-  { mode: "rich", width: 390, height: 844, readOnly: false },
-  { mode: "rich", width: 390, height: 844, readOnly: true },
-  { mode: "source", width: 1280, height: 800, readOnly: false },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, anew: false },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, anew: true },
+  { mode: "rich", width: 390, height: 844, readOnly: false, anew: true },
+  { mode: "rich", width: 390, height: 844, readOnly: true, anew: false },
+  { mode: "source", width: 1280, height: 800, readOnly: false, anew: false },
 ] as const) {
-  test(`the editor opens where the reader scrolled the preview: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}`, async () => {
+  test(`the editor opens where the reader scrolled the preview: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}${fixture.anew ? ", drawn anew before" : ""}`, async () => {
     const page = await browser.newPage({
       viewport: { width: fixture.width, height: fixture.height },
       isMobile: fixture.width === 390,
@@ -972,7 +976,9 @@ for (const fixture of [
       await route.continue();
     });
     try {
-      await page.goto(`${server.url}?long&mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}`, { waitUntil: "commit" });
+      await page.goto(`${server.url}?long&mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}${fixture.anew ? "&anew" : ""}`, {
+        waitUntil: "commit",
+      });
       const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
       await preview.waitFor({ state: "visible" });
       await settle(page);
@@ -1221,6 +1227,42 @@ const differences = (before: Seen[], after: Seen[]) => {
   return found;
 };
 
+for (const height of [600, 2160])
+  test(`the early view drawn anew shows every row of the screen, and the later ones once the reader scrolls: ${height}px`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height } });
+    try {
+      const { preview, release } = await openEarly(page, "print&anew=alone");
+      const old = await preview.elementHandle();
+      release();
+      await page.waitForFunction((old) => !old?.isConnected, old);
+      await settle(page);
+      // A row that is not laid out has no text on the screen.
+      const seen = () =>
+        page.evaluate(() => {
+          const port = document.querySelector("#notebook-note-preview .k2b-scroll-area")!.getBoundingClientRect();
+          const rows = [...document.querySelectorAll("#notebook-note-preview [data-line]")].filter((row) => row.textContent!.trim());
+          const inside = rows.filter(
+            (row) => row.getBoundingClientRect().bottom > port.top && row.getBoundingClientRect().top < port.bottom,
+          );
+          return { waiting: rows.filter((row) => !row.checkVisibility()).length, inside: inside.map((row) => row.checkVisibility()) };
+        });
+      const first = await seen();
+      expect(first.inside.length).toBeGreaterThan(5);
+      expect(first.inside).not.toContain(false);
+      expect(first.waiting > 0).toBe(height === 600);
+      await preview.locator(".k2b-scroll-area").evaluate((port) => {
+        port.scrollTop = port.scrollHeight;
+      });
+      await settle(page);
+      const scrolled = await seen();
+      expect(scrolled.waiting).toBe(0);
+      expect(scrolled.inside.length).toBeGreaterThan(5);
+      expect(scrolled.inside).not.toContain(false);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
 for (const [width, height, mode, theme] of [
   [1440, 900, "write", "light"],
   [1440, 900, "write", "dark"],
@@ -1233,15 +1275,21 @@ for (const [width, height, mode, theme] of [
     const open = () => browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
     const measured = await open();
     let last = 0;
+    let insideTable = 0;
     try {
       await openEarly(measured, query);
-      last = await measured.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port) => port.scrollHeight - port.clientHeight);
+      [last, insideTable] = await measured.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port): [number, number] => {
+        const table = port.querySelector("table")!.getBoundingClientRect();
+        return [port.scrollHeight - port.clientHeight, Math.round(table.top + table.height / 2 - port.getBoundingClientRect().top)];
+      });
     } finally {
       await measured.close();
     }
     const found: string[] = [];
     // One screen after the other: the note is opened anew for each, scrolled there before the editor comes.
-    for (let top = 0; ; top = Math.min(last, top + height - 160)) {
+    const tops = [insideTable, last];
+    for (let top = 0; top < last; top += height - 160) tops.push(top);
+    for (const top of tops) {
       const page = await open();
       const errors = collectErrors(page);
       const asked: string[] = [];
@@ -1266,7 +1314,6 @@ for (const [width, height, mode, theme] of [
       } finally {
         await page.close();
       }
-      if (top >= last) break;
     }
     expect(found).toEqual([]);
   }, 120_000);
