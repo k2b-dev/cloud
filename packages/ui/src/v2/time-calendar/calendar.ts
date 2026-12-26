@@ -16,7 +16,7 @@ import { useLocale } from "../../intl/locale";
 import type { Clock } from "./clock";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, startOfWeek, type WallMinute, type WeekStart } from "./days";
 import { createIndex, type EntryIndex } from "./entries";
-import { type DayRange, isSettled, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
+import { type DayRange, isSettled, keptAround, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
 import {
   type BandSize,
   type BandStep,
@@ -373,15 +373,15 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     if (!props.load || !props.onNeed) return;
     const shown = visible();
     const stock = stockAround(view(), shown);
-    const left = requests().filter(({ range }) => !overlaps(range, stock));
+    const kept = keptAround(view(), shown);
+    const left = requests().filter(({ range }) => !overlaps(range, kept));
     if (left.length > 0) setRequests((before) => before.filter((request) => !left.includes(request)));
     for (const { abort } of left) abort.abort();
     const missing = missingIn(stateOf(), stock);
     if (missing) return ask(missing);
     // The years beside this one only once it is complete, because each of them is a lot.
     if (view() !== "year" || stateOfRange(stateOf(), shown) !== "loaded") return;
-    const beside =
-      missingIn(stateOf(), { from: shown.to, to: shown.to + 365 }) ?? missingIn(stateOf(), { from: shown.from - 365, to: shown.from });
+    const beside = missingIn(stateOf(), { from: shown.to, to: kept.to }) ?? missingIn(stateOf(), { from: kept.from, to: shown.from });
     if (beside) ask(beside);
   };
   const rest = () => {

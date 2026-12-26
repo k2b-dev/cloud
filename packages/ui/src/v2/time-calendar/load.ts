@@ -1,4 +1,4 @@
-import { type Day, dayOfKey, keyOfDay } from "./days";
+import { type Day, dayOfKey, firstOfMonth, keyOfDay, monthOfDay } from "./days";
 import type { ViewName } from "./steps";
 import type { TimeCalendarLoad, TimeCalendarRange } from "./types";
 
@@ -19,6 +19,12 @@ export const stockAround = (view: ViewName, { from, to }: DayRange): DayRange =>
       return { from, to };
   }
 };
+
+/** The days whose requests stay open: the stock, and beside a year the ones it asks for once it is complete. */
+export const keptAround = (view: ViewName, shown: DayRange): DayRange =>
+  view === "year"
+    ? { from: firstOfMonth(monthOfDay(shown.from) - 12), to: firstOfMonth(monthOfDay(shown.to) + 12) }
+    : stockAround(view, shown);
 
 type State = "loaded" | "loading" | "failed" | undefined;
 
