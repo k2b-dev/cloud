@@ -42,7 +42,7 @@ beforeAll(async () => {
         <textarea aria-label="Message" id="message" value={message()} onInput={(e) => { setMessage(e.currentTarget.value); record("message", "Input", e.currentTarget.value); document.documentElement.dataset.messageType = e.inputType.startsWith("insert") ? "insert" : e.inputType; }} onChange={() => record("message", "Change")} />
         <input type="search" aria-label="Search" id="search" value={search()} onInput={(e) => { setSearch(e.currentTarget.value); record("search", "Input", e.currentTarget.value); }} onChange={() => record("search", "Change")} />
         <input type="password" aria-label="Password" id="password" onInput={(e) => record("password", "Input", e.currentTarget.value)} />
-        <input type="text" aria-label="Code" id="code" disabled={Boolean(window.lockCode)} onInput={(e) => record("code", "Input", e.currentTarget.value)} />
+        <input type="text" aria-label="Code" id="code" disabled={Boolean(window.lockCode)} readOnly={Boolean(window.freezeCode)} onInput={(e) => record("code", "Input", e.currentTarget.value)} />
       </form>;
     }`,
   );
@@ -248,6 +248,35 @@ test("a disabled counterpart and a value that no person typed take nothing", asy
   try {
     const result = await state(page);
     expect([result.code, result.search, result.heard.codeInput, result.heard.searchInput]).toEqual(["", "Lager", undefined, undefined]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a read-only counterpart takes nothing", async () => {
+  const page = await open("", async (page) => {
+    await page.evaluate(() => {
+      (window as unknown as { freezeCode: boolean }).freezeCode = true;
+    });
+    await page.focus("#code");
+    await page.keyboard.insertText("4711");
+  });
+  try {
+    const result = await state(page);
+    expect([result.code, result.heard.codeInput]).toEqual(["", undefined]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a textarea that the island leaves empty takes the whole text, with what the server put there", async () => {
+  const page = await open("?prefill=Vorlage", async (page) => {
+    await page.focus("#message");
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" mit Zusatz");
+  });
+  try {
+    expect((await state(page)).message).toBe("Vorlage mit Zusatz");
   } finally {
     await page.close();
   }

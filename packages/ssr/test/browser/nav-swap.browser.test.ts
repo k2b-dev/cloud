@@ -464,7 +464,9 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
     expect(document.querySelector("[data-nav-shell]")!.hasAttribute("data-obsolete")).toBe(false);
     expect(document.activeElement).toBe(document.querySelector("main h1"));
     expect(document.activeElement!.getAttribute("tabindex")).toBe("-1");
-    expect(document.querySelector("[data-nav-announcer]")!.textContent).toBe("new");
+    const announcer = document.querySelector("[data-nav-announcer]")!;
+    expect(announcer.textContent).toBe("new");
+    expect([announcer.getAttribute("role"), announcer.getAttribute("aria-live")]).toEqual(["status", "polite"]);
     expect(disposed).toBe(1);
     expect(events).toEqual(["cleanup:old", "mount:new"]);
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
@@ -474,6 +476,22 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
     expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
   } finally {
     window.removeEventListener("ssr:island-dispose", dispose);
+  }
+});
+
+test("a swap adds, changes and removes the page description", async () => {
+  install();
+  const shown = () => [...document.querySelectorAll('meta[name="description"]')].map((meta) => meta.getAttribute("content"));
+  const fetch = spyOn(globalThis, "fetch");
+  try {
+    for (const description of ["first", "second", undefined]) {
+      const page = html("new").replace("<head>", description ? `<head><meta name="description" content="${description}">` : "<head>");
+      fetch.mockResolvedValueOnce(response(page));
+      await swapPage("/app/new");
+      expect(shown()).toEqual(description ? [description] : []);
+    }
+  } finally {
+    for (const meta of document.querySelectorAll('meta[name="description"]')) meta.remove();
   }
 });
 
@@ -702,6 +720,20 @@ test.each([false, true])("a native same-tab form submission with stopPropagation
   expect(events).toEqual([]);
   expect(assign).not.toHaveBeenCalled();
   expect(replace).not.toHaveBeenCalled();
+});
+
+test.each(["_self", "_top", "_parent"])("a native form submission to %s stops a pending swap", async (target) => {
+  install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/A");
+  const form = document.createElement("form");
+  form.target = target;
+  document.body.append(form);
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  requests[0]!.resolve(response(html("A"), {}, "https://example.test/app/A"));
+  await pending;
+  expect(document.title).toBe("old");
+  expect(window.location.pathname).toBe("/app/old");
 });
 
 test.each(["prevented", "_blank", "dialog"])("a %s form submission lets a pending swap commit", async (kind) => {
@@ -1809,11 +1841,14 @@ test("a traversal redirect inside scope reloads the arriving URL without changin
   install();
   const done = Promise.withResolvers<void>();
   const reload = spyOn(window.location, "reload").mockImplementation(() => done.resolve());
-  spyOn(globalThis, "fetch").mockResolvedValue(response(html("redirected"), {}, "https://example.test/app/redirected"));
+  const redirected = response(html("redirected"), {}, "https://example.test/app/redirected");
+  const read = spyOn(redirected, "text");
+  spyOn(globalThis, "fetch").mockResolvedValue(redirected);
   const before = window.history.length;
   arrive({ [markerKey]: { page: "other", position: 5 } }, "/app/new#section");
   await done.promise;
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
   expect(window.history.length).toBe(before);
   expect(window.location.href).toBe("https://example.test/app/new#section");
   expect(document.title).toBe("old");
@@ -2125,6 +2160,27 @@ test("a fragment navigation during a pending traversal belongs to the arriving p
     await done;
     expect(window.location.hash).toBe("#section");
     expect(window.history.state[markerKey]).toEqual({ page: "other", position: 2 });
+  } finally {
+    uninstall();
+    Reflect.deleteProperty(window, "navigation");
+  }
+});
+
+test("a hash that replaces the address keeps the entry's place and fetches nothing", () => {
+  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 }, entries: () => [] });
+  Object.defineProperty(window, "navigation", { configurable: true, value: navigation });
+  const fetch = spyOn(globalThis, "fetch").mockResolvedValue(response());
+  try {
+    install();
+    const page = window.history.state[markerKey];
+    // location.replace("#later")
+    navigation.dispatchEvent(
+      Object.assign(new Event("navigate"), { navigationType: "replace", destination: { key: "page" }, hashChange: true }),
+    );
+    History.prototype.replaceState.call(window.history, null, "", "/app/old#later");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    expect(window.history.state[markerKey]).toEqual({ page: page.page, position: page.position });
+    expect(fetch).not.toHaveBeenCalled();
   } finally {
     uninstall();
     Reflect.deleteProperty(window, "navigation");
