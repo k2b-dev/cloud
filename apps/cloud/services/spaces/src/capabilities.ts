@@ -2204,27 +2204,71 @@ const runEventUpdate = async (input: z.infer<typeof EventUpdateInputSchema>, con
     );
   });
 
+/** The series an item delete with `occurrence` changes, named by itself or by a changed event of it. */
+const seriesOfOccurrence = async (item: SpaceItem, internalId: string, occurrence: { recurrenceId: string }) => {
+  if (item.recurrence) return internalId;
+  const own = item.recurrenceId && Date.parse(item.recurrenceId) === Date.parse(occurrence.recurrenceId);
+  return own && item.recurringEventId ? spacesPublicResources.resolvePublicId("items", item.recurringEventId) : null;
+};
+
 const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, context: SpaceCapability) =>
   audited(actionAudit(context, "item.delete", "space_item", input.itemId), async () => {
     const resolved = await requireItem(input.itemId, context, "write");
     if (!resolved.ok) return resolved;
-    const result = await authorizedSpace.removeItem(resolved.data.proof, {
-      id: resolved.data.internalId,
-      access: context.authority,
-      actor: spaceActivityActor(context),
-    });
-    return result.ok
-      ? ok({
-          data: { itemId: input.itemId, deleted: true as const },
-          summary: boundedCapabilitySummary(
-            spacesMessages(context.locale).deletedItem({
-              kind: isEvent(resolved.data.item) ? spacesMessages(context.locale).event : spacesMessages(context.locale).task,
-              title: resolved.data.item.title,
-            }),
-          ),
-        })
-      : mutationError(result, context);
+    const { item, proof, internalId } = resolved.data;
+    const t = spacesMessages(context.locale);
+    const change = { access: context.authority, actor: spaceActivityActor(context), dateConfig: await capabilityDateConfig(context) };
+    const deleted = (summary: string) =>
+      ok({ data: { itemId: input.itemId, deleted: true as const }, summary: boundedCapabilitySummary(summary) });
+
+    if (input.occurrence) {
+      const seriesId = await seriesOfOccurrence(item, internalId, input.occurrence);
+      if (!seriesId) return capabilityFail(context, err.badInput("Item has no such series event"), "itemNotSeries");
+      const result = await authorizedSpace.removeRecurrence(proof, { id: seriesId, data: input.occurrence, ...change });
+      if (!result.ok) return mutationError(result, context);
+      const message = !result.data.removed
+        ? t.occurrenceAlreadyDeleted
+        : result.data.seriesDeleted
+          ? t.deletedSeries
+          : input.occurrence.scope === "this"
+            ? t.deletedOccurrence
+            : t.deletedFollowing;
+      return deleted(message({ title: item.title }));
+    }
+
+    const result = await authorizedSpace.removeItem(proof, { id: internalId, ...change });
+    if (!result.ok) return mutationError(result, context);
+    return deleted(
+      item.recurrence
+        ? t.deletedSeries({ title: item.title })
+        : item.recurringEventId
+          ? t.deletedOccurrence({ title: item.title })
+          : t.deletedItem({ kind: isEvent(item) ? t.event : t.task, title: item.title }),
+    );
   });
+
+/** What an item delete removes, in words; a series names all its events, or the date the request picks. */
+const reviewItemDelete = async (
+  item: SpaceItem,
+  internalId: string,
+  occurrence: z.infer<typeof ItemDeleteInputSchema>["occurrence"],
+  context: SpaceCapability,
+) => {
+  const t = spacesMessages(context.locale);
+  const { title } = item;
+  const scope = occurrence?.scope ?? (item.recurringEventId ? "this" : null);
+  if (!scope)
+    return item.recurrence ? t.reviewDeleteSeries({ title }) : t.reviewDeleteItem({ kind: isEvent(item) ? t.event : t.task, title });
+  // The date a person sees: a changed event shows its own time, not the one it had in the series.
+  const own =
+    item.recurrence && occurrence
+      ? await spacesService.item.getRecurringOverride({ recurringEventId: internalId, recurrenceId: occurrence.recurrenceId })
+      : item;
+  const startsAt = own?.startsAt ?? occurrence?.recurrenceId ?? item.startsAt!;
+  const dateConfig = await capabilityDateConfig(context);
+  const date = (own ?? item).allDay ? dates.formatDate(startsAt, dateConfig) : dates.formatDateTime(startsAt, dateConfig);
+  return scope === "this" ? t.reviewDeleteOccurrence({ title, date }) : t.reviewDeleteFollowing({ title, date });
+};
 
 /** Comments are written by the user behind the call or by a standalone or agent account under its own name. */
 const commentAuthor = (context: SpaceCapability): CommentAuthor | null => {
@@ -3522,7 +3566,8 @@ export const spacesCapabilities = defineCapabilities({
     "item.delete": {
       target: "space",
       title: "Delete Space item",
-      description: "Permanently delete one task or event from a writable Space.",
+      description:
+        "Permanently delete one task or event from a writable Space. The itemId of a repeating series without occurrence deletes every event of it. To delete one date or the rest of a series, pass occurrence with the event's recurrenceId from spaces.event.agenda; a request about one meeting on one day is scope this. A single event changed on its own deletes only itself.",
       input: ItemDeleteInputSchema,
       data: ItemDeleteDataSchema,
       destructive: true,
@@ -3532,11 +3577,11 @@ export const spacesCapabilities = defineCapabilities({
         const t = spacesMessages(context.locale);
         const resolved = await requireItem(input.itemId, context, "write");
         if (!resolved.ok) return resolved;
+        const { item, internalId } = resolved.data;
+        if (input.occurrence && !(await seriesOfOccurrence(item, internalId, input.occurrence)))
+          return capabilityFail(context, err.badInput("Item has no such series event"), "itemNotSeries");
         return ok({
-          message: t.reviewDeleteItem({
-            kind: isEvent(resolved.data.item) ? t.event : t.task,
-            title: resolved.data.item.title,
-          }),
+          message: await reviewItemDelete(item, internalId, input.occurrence, context),
           details: [{ label: isEvent(resolved.data.item) ? t.event : t.task, value: resolved.data.item.title }],
           links: [{ rel: "open" as const, href: buildSpaceItemHref(resolved.data.item.spaceId, input.itemId) }],
         });

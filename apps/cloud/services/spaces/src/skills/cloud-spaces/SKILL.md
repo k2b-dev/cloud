@@ -25,6 +25,7 @@ Follow the user's request and loaded Skills. Load only needed capabilities; reus
 - List entries show at most three assignees and tags: when `assigneeCount` is larger than the number of `assignees`, state the total (for example "3 of 11") or read the item before naming everyone. `relationsTruncated` signals that a relation preview is partial.
 - Use `YYYY-MM-DD` deadlines without a named time. Use each entry's `overdue` to call a task overdue; a completed task is never overdue, so never infer it from `deadline` alone.
 - Read a selected `spaces.item.read` before changing its content or deleting it. Use a task for work and an event only with explicit valid start and end. Select assignees from `spaces.space.assignee.list`, never inferred names or invented IDs. It lists people and service accounts (`kind`); an agent's claim assigns that agent.
+- `spaces.item.delete` with the itemId of a repeating series deletes every event of it. For one date ("delete my meeting on Tuesday"), pass `occurrence` with the `recurrenceId` from `spaces.event.agenda` and scope `this`; use `following` only when later dates should go too.
 
 ## Make focused changes
 

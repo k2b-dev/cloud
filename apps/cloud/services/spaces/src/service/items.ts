@@ -23,6 +23,8 @@ import type {
   OverlapItem,
   Priority,
   Recurrence,
+  RecurrenceRemoval,
+  RemoveRecurrence,
   SpaceAssignableUser,
   SpaceItem,
   SpaceItemAssignee,
@@ -2037,6 +2039,8 @@ export const create = async (params: {
         return { ok: false, error: "Column not found in space", status: 400 };
       }
 
+      // An override of an event that is being removed waits here and then finds it gone.
+      if (data.recurringEventId) await tx`SELECT 1 FROM spaces.items WHERE id = ${data.recurringEventId}::uuid FOR SHARE`;
       const recurrenceCheck = await validateRecurrenceInput(
         {
           spaceId,
@@ -2200,6 +2204,11 @@ export const update = async (params: {
   }
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
+    // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
+    const leaving =
+      existing.recurringEventId && data.recurringEventId !== undefined && data.recurringEventId !== existing.recurringEventId
+        ? await lockSeries(tx, existing.recurringEventId)
+        : null;
     const [locked] = await tx<DbItem[]>`
       SELECT id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date,
         estimated_duration_minutes, priority, recurrence_rrule, recurrence_dtstart, recurrence_exdate,
@@ -2333,6 +2342,9 @@ export const update = async (params: {
       tx,
     );
     if (!recurrenceCheck.ok) return recurrenceCheck;
+    // An event that leaves its series would otherwise return there at its old time.
+    const detached = leaving && locked.recurrence_id ? exclusionsWith(leaving, locked.recurrence_id.toISOString()) : null;
+    if (detached && !detached.ok) return detached;
     const recurrenceDb = recurrenceValues(recurrence);
     const [updated] = changingColumn
       ? await tx<{ id: string }[]>`
@@ -2384,6 +2396,10 @@ export const update = async (params: {
         `;
 
     if (!updated) return { ok: false, error: "Item not found", status: 404 };
+    if (leaving && detached?.data) {
+      await writeExclusions(tx, leaving.id, detached.data);
+      await publishSpaceChange(tx, { type: "item.updated", spaceId: leaving.space_id, itemId: leaving.id });
+    }
 
     const claimTakenOver = takenOver?.ok ? takenOver.data : null;
     // Completion ends any claim, and so do a take-over and removing the person who holds it.
@@ -2664,39 +2680,253 @@ export const splitRecurring = async (params: {
   return { ok: true, data: item };
 };
 
+/** The series an event belongs to, locked for a change of its events. */
+type SeriesRow = DbItem & { starts_at: Date; ends_at: Date; recurrence_rrule: string };
+
+const lockSeries = async (tx: SqlExecutor, id: string): Promise<SeriesRow | null> => {
+  const [row] = await tx<DbItem[]>`
+    SELECT id, space_id, column_id, title, description, location, url, starts_at, ends_at, all_day, deadline, deadline_date::text AS deadline_date,
+      estimated_duration_minutes, priority, recurrence_rrule, recurrence_dtstart, recurrence_exdate,
+      recurring_event_id, recurrence_id, rank::text AS rank, completed_at, created_by, created_at, updated_at
+    FROM spaces.items
+    WHERE id = ${id}::uuid
+    FOR UPDATE
+  `;
+  return row?.starts_at && row.ends_at && row.recurrence_rrule && !row.recurring_event_id ? (row as SeriesRow) : null;
+};
+
+/** As many as an API shows. One more would be lost when a client writes the series back. */
+const MAX_SERIES_EXCLUSIONS = 1000;
+
+/** The excluded dates of a series with one more, null when it has that date already, or the refusal. */
+const exclusionsWith = (series: SeriesRow, recurrenceId: string): MutationResult<string[] | null> => {
+  const current = (series.recurrence_exdate ?? []).map((date) => date.toISOString());
+  if (current.includes(recurrenceId)) return { ok: true, data: null };
+  if (current.length >= MAX_SERIES_EXCLUSIONS)
+    return {
+      ok: false,
+      error: `A series can leave out at most ${MAX_SERIES_EXCLUSIONS} events. Delete this and the following events, or the whole series.`,
+      status: 400,
+    };
+  return { ok: true, data: [...current, recurrenceId] };
+};
+
+const writeExclusions = (tx: SqlExecutor, seriesId: string, exdate: string[], rrule?: string) => tx`
+  UPDATE spaces.items
+  SET recurrence_rrule = COALESCE(${rrule ?? null}, recurrence_rrule),
+      recurrence_exdate = ${exdate.length > 0 ? sql`${toPgTimestampArray(exdate)}::timestamptz[]` : null},
+      updated_at = now()
+  WHERE id = ${seriesId}::uuid
+`;
+
+/** Records and publishes the deletion of a locked item, then deletes it with everything it owns. */
+const deleteItem = async (
+  tx: SqlExecutor,
+  item: { id: string; spaceId: string; title: string; isEvent: boolean; actor?: SpaceActivityIdentity },
+) => {
+  await activity.record(
+    {
+      spaceId: item.spaceId,
+      actor: item.actor ?? systemActor,
+      action: item.isEvent ? "event.deleted" : "task.deleted",
+      metadata: { itemTitle: item.title },
+    },
+    tx,
+  );
+  await publishSpaceChange(tx, { type: "item.deleted", spaceId: item.spaceId, itemId: item.id });
+  await publishDependentsChange(tx, { spaceId: item.spaceId, blockerItemId: item.id });
+  await tx`DELETE FROM spaces.items WHERE id = ${item.id}`;
+};
+
 /**
- * Delete an item
+ * Removes one event of a locked series, or this and the following ones, together with the rows and comments of those
+ * events. An event is named by its original time in the series. A series without any event left is deleted.
+ */
+const removeFromSeries = async (
+  tx: SqlExecutor,
+  params: { series: SeriesRow; data: RemoveRecurrence; actor?: SpaceActivityIdentity; dateConfig?: DateContext },
+): Promise<MutationResult<RecurrenceRemoval>> => {
+  const { series } = params;
+  const { scope } = params.data;
+  const recurrenceId = new Date(params.data.recurrenceId).toISOString();
+  const event: RecurringEvent = {
+    id: series.id,
+    title: series.title,
+    start: series.starts_at,
+    end: series.ends_at,
+    allDay: series.all_day,
+    recurrence: { rrule: series.recurrence_rrule, dtstart: series.recurrence_dtstart ?? series.starts_at, exdate: [] },
+  };
+  const exdates = (series.recurrence_exdate ?? []).map((date) => date.toISOString());
+  const overrides = await tx<{ id: string; recurrence_id: Date }[]>`
+    SELECT id, recurrence_id FROM spaces.items
+    WHERE recurring_event_id = ${series.id}::uuid AND recurrence_id IS NOT NULL
+    ORDER BY recurrence_id
+    FOR UPDATE
+  `;
+  const own = overrides.find((override) => override.recurrence_id.toISOString() === recurrenceId);
+  const generated = resolveRecurringOccurrence({ event, recurrenceId, dateConfig: params.dateConfig }) !== null;
+  const gone: MutationResult<RecurrenceRemoval> = { ok: true, data: { removed: false, seriesDeleted: false } };
+  const missing: MutationResult<RecurrenceRemoval> = { ok: false, error: "Recurring occurrence not found", status: 404 };
+
+  let rrule = series.recurrence_rrule;
+  let nextExdates = exdates;
+  let removedOverrides: string[];
+  if (scope === "this") {
+    if (!own) {
+      if (exdates.includes(recurrenceId)) return gone;
+      if (!generated) return endedBefore(event, recurrenceId, params.dateConfig) ? gone : missing;
+    }
+    // A row whose date the rule no longer produces has no date to leave out.
+    if (generated && !exdates.includes(recurrenceId)) nextExdates = [...exdates, recurrenceId];
+    removedOverrides = own ? [own.id] : [];
+  } else {
+    // The cut of a changed series also ends this one; it keeps the exclusions before the cut.
+    const split = generated
+      ? splitRecurringEvent({
+          event: { ...event, recurrence: { ...event.recurrence!, exdate: exdates.filter((date) => date !== recurrenceId) } },
+          recurrenceId,
+          nextStart: recurrenceId,
+          dateConfig: params.dateConfig,
+        })
+      : null;
+    if (!split) return endedBefore(event, recurrenceId, params.dateConfig) ? gone : missing;
+    rrule = split.previousRrule;
+    nextExdates = split.previousExdate;
+    removedOverrides = overrides.filter((override) => override.recurrence_id.toISOString() >= recurrenceId).map((override) => override.id);
+  }
+
+  const keptOverride = overrides.some(
+    (override) => !removedOverrides.includes(override.id) && !nextExdates.includes(override.recurrence_id.toISOString()),
+  );
+  if (!keptOverride && !hasOccurrence({ ...event, recurrence: { ...event.recurrence!, rrule, exdate: nextExdates } }, params.dateConfig)) {
+    await deleteItem(tx, { id: series.id, spaceId: series.space_id, title: series.title, isEvent: true, actor: params.actor });
+    return { ok: true, data: { removed: true, seriesDeleted: true } };
+  }
+  if (scope === "this" && nextExdates !== exdates) {
+    const room = exclusionsWith(series, recurrenceId);
+    if (!room.ok) return room;
+  }
+
+  await activity.record(
+    { spaceId: series.space_id, actor: params.actor ?? systemActor, action: "event.deleted", metadata: { itemTitle: series.title } },
+    tx,
+  );
+  for (const itemId of removedOverrides) {
+    await publishSpaceChange(tx, { type: "item.deleted", spaceId: series.space_id, itemId });
+    await publishDependentsChange(tx, { spaceId: series.space_id, blockerItemId: itemId });
+  }
+  if (removedOverrides.length > 0) await tx`DELETE FROM spaces.items WHERE id = ANY(${toPgUuidArray(removedOverrides)}::uuid[])`;
+  // Comments on a removed event could not be opened again.
+  await tx`
+    DELETE FROM spaces.comments
+    WHERE item_id = ${series.id}::uuid
+      AND ${scope === "this" ? sql`recurrence_id = ${recurrenceId}::timestamptz` : sql`recurrence_id >= ${recurrenceId}::timestamptz`}
+  `;
+  await writeExclusions(tx, series.id, nextExdates, rrule);
+  await publishSpaceChange(tx, { type: "item.updated", spaceId: series.space_id, itemId: series.id });
+  return { ok: true, data: { removed: true, seriesDeleted: false } };
+};
+
+/** Whether the series ends before this date of its pattern, as after removing this and the following events. */
+const endedBefore = (event: RecurringEvent, recurrenceId: string, dateConfig?: DateContext): boolean => {
+  const { until } = parseRecurrenceRule(event.recurrence!.rrule);
+  if (!until || new Date(recurrenceId) <= until) return false;
+  const rrule = event
+    .recurrence!.rrule.split(";")
+    .filter((part) => !part.trim().toUpperCase().startsWith("UNTIL="))
+    .join(";");
+  return (
+    resolveRecurringOccurrence({ event: { ...event, recurrence: { ...event.recurrence!, rrule } }, recurrenceId, dateConfig }) !== null
+  );
+};
+
+/** Whether the rule of a series still produces an event. A series without an end always does. */
+const hasOccurrence = (event: RecurringEvent, dateConfig?: DateContext): boolean => {
+  const { count, until } = parseRecurrenceRule(event.recurrence!.rrule);
+  if (count === undefined && !until) return true;
+  return (
+    expandRecurringEvents({
+      events: [event],
+      rangeStart: event.recurrence!.dtstart ?? event.start,
+      rangeEnd: new Date(8_640_000_000_000_000),
+      expansionLimit: 1,
+      generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
+      dateConfig,
+    }).length > 0
+  );
+};
+
+/**
+ * Removes events of a series: only the named one, or it and all following ones. Removing them again changes nothing.
+ */
+export const removeRecurrence = async (params: {
+  id: string;
+  data: RemoveRecurrence;
+  expectedSpaceId: string;
+  access: RequestAuthority;
+  actor?: SpaceActivityIdentity;
+  dateConfig?: DateContext;
+}): Promise<MutationResult<RecurrenceRemoval>> => {
+  const result = await sql.begin(async (tx): Promise<MutationResult<RecurrenceRemoval>> => {
+    const series = await lockSeries(tx, params.id);
+    const [existing] = await tx<{ space_id: string }[]>`SELECT space_id FROM spaces.items WHERE id = ${params.id}::uuid`;
+    if (!existing || existing.space_id !== params.expectedSpaceId) return { ok: false, error: "Item not found", status: 404 };
+    if (!(await writableSpaceId(tx, existing.space_id, params.access))) return { ok: false, error: "Access denied", status: 403 };
+    if (!series) return { ok: false, error: "Item is not a recurring series", status: 400 };
+    return removeFromSeries(tx, { series, data: params.data, actor: params.actor, dateConfig: params.dateConfig });
+  });
+  if (result.ok && result.data.removed) spacesLive.wake();
+  return result;
+};
+
+/**
+ * Delete an item. A series goes with all its events; an event of a series that has a row of its own is removed from
+ * the series like any other of its events, so it does not return at its old time.
  */
 export const remove = async ({
   id,
   expectedSpaceId,
   access,
   actor,
+  dateConfig,
 }: {
   id: string;
   expectedSpaceId: string;
   access: RequestAuthority;
   actor?: SpaceActivityIdentity;
+  dateConfig?: DateContext;
 }): Promise<MutationResult<void>> => {
   const result = await sql.begin(async (tx): Promise<MutationResult<void>> => {
-    const [existing] = await tx<{ space_id: string; title: string; starts_at: Date | null; ends_at: Date | null }[]>`
-      SELECT space_id, title, starts_at, ends_at FROM spaces.items WHERE id = ${id} FOR UPDATE
+    // The series' lock comes before the event's row, as in every other change of a series.
+    const [found] = await tx<{ recurring_event_id: string | null }[]>`SELECT recurring_event_id FROM spaces.items WHERE id = ${id}`;
+    if (found?.recurring_event_id) await lockSeries(tx, found.recurring_event_id);
+    const [existing] = await tx<
+      {
+        space_id: string;
+        title: string;
+        starts_at: Date | null;
+        ends_at: Date | null;
+        recurring_event_id: string | null;
+        recurrence_id: Date | null;
+      }[]
+    >`
+      SELECT space_id, title, starts_at, ends_at, recurring_event_id, recurrence_id FROM spaces.items WHERE id = ${id} FOR UPDATE
     `;
     if (!existing || existing.space_id !== expectedSpaceId) return { ok: false, error: "Item not found", status: 404 };
     const spaceId = await writableSpaceId(tx, existing.space_id, access);
     if (!spaceId) return { ok: false, error: "Access denied", status: 403 };
-    await activity.record(
-      {
-        spaceId,
-        actor: actor ?? systemActor,
-        action: existing.starts_at && existing.ends_at ? "event.deleted" : "task.deleted",
-        metadata: { itemTitle: existing.title },
-      },
-      tx,
-    );
-    await publishSpaceChange(tx, { type: "item.deleted", spaceId, itemId: id });
-    await publishDependentsChange(tx, { spaceId, blockerItemId: id });
-    await tx`DELETE FROM spaces.items WHERE id = ${id}`;
+    const series = existing.recurring_event_id && existing.recurrence_id ? await lockSeries(tx, existing.recurring_event_id) : null;
+    if (series) {
+      const removed = await removeFromSeries(tx, {
+        series,
+        data: { recurrenceId: existing.recurrence_id!.toISOString(), scope: "this" },
+        actor,
+        dateConfig,
+      });
+      return removed.ok ? { ok: true, data: undefined } : removed;
+    }
+    await deleteItem(tx, { id, spaceId, title: existing.title, isEvent: Boolean(existing.starts_at && existing.ends_at), actor });
     return { ok: true, data: undefined };
   });
   if (!result.ok) return result;

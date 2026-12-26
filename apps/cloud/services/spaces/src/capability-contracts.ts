@@ -628,7 +628,19 @@ export const TaskSetCompletedInputSchema = CompletionInputSchema.safeExtend({
   itemId: ItemIdSchema,
   result: markdownInput(CompletionInputSchema.shape.result),
 }).strict();
-export const ItemDeleteInputSchema = z.object({ itemId: ItemIdSchema }).strict();
+export const ItemDeleteInputSchema = z
+  .object({
+    itemId: ItemIdSchema,
+    occurrence: z
+      .object({
+        recurrenceId: TimestampSchema.describe("recurrenceId of the event as spaces.event.agenda returns it."),
+        scope: z.enum(["this", "following"]).describe("this deletes only that event; following deletes it and all later ones."),
+      })
+      .strict()
+      .optional()
+      .describe("Events of a repeating series to delete. Omit for a task, a single event, or the whole series."),
+  })
+  .strict();
 export const ItemDeleteDataSchema = z.object({ itemId: ResourceShortIdSchema, deleted: z.literal(true) }).strict();
 
 export const CommentDataSchema = z

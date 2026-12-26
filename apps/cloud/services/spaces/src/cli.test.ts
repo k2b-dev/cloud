@@ -570,7 +570,7 @@ describe("changes", () => {
 
     const refused = await failing(["rm", "Item01"]);
     expect(refused.stderr).toContain("--yes");
-    expect(refused.requests).toEqual([]);
+    expect(writes(refused.requests)).toEqual([]);
     const removed = await run(["rm", "Item01", "--yes"]);
     expect(removed.json).toEqual({ deleted: { id: "Item01", spaceId: "Space1", title: "Ship release" } });
     expect(writes(removed.requests)).toEqual([{ method: "DELETE", path: "/api/spaces/Space1/items/Item01", body: undefined }]);

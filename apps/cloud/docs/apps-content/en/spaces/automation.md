@@ -245,6 +245,26 @@ Collect its pages and sort by `startsAt`. Changing the range, Space, or assignme
 requires a fresh cursor. If a series exceeds the recurrence budget,
 inspect the series with `spaces.event.list` and `spaces.item.read`.
 
+### Delete events of a series
+
+`spaces.item.delete` with the `itemId` of a repeating series deletes every event
+of it. To delete less, pass `occurrence` with the `recurrenceId` that
+`spaces.event.agenda` returns and a `scope`:
+
+- `this` deletes only that event. An event that was changed on its own does not
+  return at its old time.
+- `following` deletes that event and all later ones. An event counts by its place
+  in the series, not by the time it was moved to.
+
+Deleting the same event again changes nothing. A series with no event left is
+deleted. Deleting the `itemId` of a changed event deletes only that event.
+
+In the terminal, `cld spaces rm <item> --occurrence <time>` deletes one event and
+`--following` adds the later ones. Over HTTP, send
+`POST /api/spaces/{id}/items/{itemId}/recurrence/remove` with `recurrenceId` and
+`scope`, where `itemId` is the series. A series can leave out at most 1,000
+events one by one.
+
 ### Calendar invitations
 
 Use `spaces.calendar-invitation.preview` before importing a Mail invitation.

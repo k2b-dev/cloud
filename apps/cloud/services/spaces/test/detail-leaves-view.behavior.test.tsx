@@ -69,6 +69,10 @@ const wormhole: SpaceWormhole = {
   updatedAt: now,
 };
 
+/** The item whose menu the next call opens. */
+let shownDetail = detail;
+let asked = "";
+
 let answer: () => Response = () => new Response(null, { status: 500 });
 if (!isServer) {
   const send = async () => answer();
@@ -92,7 +96,7 @@ const leave = async (entry: string, confirm?: string) => {
   const dispose = render(
     () =>
       createComponent(DetailPaneFixture, {
-        detail: () => detail,
+        detail: () => shownDetail,
         canWrite: true,
         currentUserId: writerId,
         columns: [{ id: "Col001", spaceId: "Space1", name: "Open", color: "#2563eb", rank: "1024", isDone: false }],
@@ -111,6 +115,7 @@ const leave = async (entry: string, confirm?: string) => {
     await Bun.sleep(20);
     if (confirm) {
       const question = dom.document.querySelector<HTMLElement>('[role="alertdialog"]')!;
+      asked = question.textContent ?? "";
       [...question.querySelectorAll<HTMLButtonElement>("button")].find((button) => button.textContent?.trim() === confirm)!.click();
       await Bun.sleep(20);
     }
@@ -129,6 +134,43 @@ describe("an item that leaves the Space from its detail", () => {
     test.skip("runs in the dedicated browser-conditions test process", () => {});
     return;
   }
+
+  test("deleting a series asks about all its events, also the changed ones", async () => {
+    shownDetail = {
+      ...detail,
+      item: {
+        ...item,
+        startsAt: "2026-09-28T09:00:00.000Z",
+        endsAt: "2026-09-28T10:00:00.000Z",
+        recurrence: { rrule: "FREQ=WEEKLY", dtstart: "2026-09-28T09:00:00.000Z", exdate: [] },
+      },
+    };
+    try {
+      await leave("Delete item", "Cancel");
+      expect(asked).toContain("All events of this series are deleted, also the ones that were changed on their own.");
+    } finally {
+      shownDetail = detail;
+    }
+  });
+
+  test("deleting an event changed on its own asks about only this one", async () => {
+    shownDetail = {
+      ...detail,
+      item: {
+        ...item,
+        startsAt: "2026-10-05T11:00:00.000Z",
+        endsAt: "2026-10-05T12:00:00.000Z",
+        recurringEventId: "Series",
+        recurrenceId: "2026-10-05T09:00:00.000Z",
+      },
+    };
+    try {
+      await leave("Delete item", "Cancel");
+      expect(asked).toContain("Only this event is deleted. The other events of the series stay.");
+    } finally {
+      shownDetail = detail;
+    }
+  });
 
   test("deleted: the detail closes and the view reads again without a live update", async () => {
     answer = () => Response.json({ message: "Item deleted" });
