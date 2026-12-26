@@ -1,4 +1,4 @@
-import { files as fileTools } from "@k2b/stdlib/browser";
+import { files as fileTools, isComposingKey } from "@k2b/stdlib/browser";
 import { hotkeys } from "@k2b/stdlib/solid";
 import {
   announce,
@@ -598,7 +598,10 @@ export default function PdfEditor(props: { site: Site }) {
               rows={1}
               value={name()}
               onInput={(value) => setName(value.replace(/[\r\n]+/g, ""))}
-              onKeyDown={(event) => event.key === "Enter" && event.preventDefault()}
+              onKeyDown={(event) => {
+                if (isComposingKey(event)) return;
+                if (event.key === "Enter") event.preventDefault();
+              }}
             />
           </Field>
         </Show>
