@@ -78,11 +78,12 @@ const faults = (page: Page) =>
       const disabled = control.matches(":disabled, :has(:disabled)");
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
-      // The scale of a ruler runs on, and a busy button has a word for screen readers only. The name of a picture ends with
-      // "…", so its box counts, and so does that of a word beside one for screen readers only. A small picture that is still being made, and the button of a row, have nothing in them.
+      // The scale of a ruler runs on, a busy button has a word for screen readers only, and the button of a row has none. The name
+      // of a picture ends with "…", so its box counts, and so does that of a word beside one for screen readers only. A small
+      // picture that is still being made has nothing in it.
       const words =
         control.querySelector(".luma-names, .luma-mark-tool, .luma-mark-paint, .luma-font")?.getBoundingClientRect() ?? text(control);
-      if (!control.matches("input, .luma-ruler, [aria-busy]") && words.width > 0 && !inside(words, box))
+      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))

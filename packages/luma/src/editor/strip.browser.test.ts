@@ -455,6 +455,37 @@ describe(`the edits of several pictures (${browserName})`, () => {
     await page.close();
   });
 
+  test("each photo keeps its own marks and steps, and a text that is still open counts", async () => {
+    const { page, errors } = await open(2);
+    const rows = () => page.locator(".luma-layers .k2-row-title").allInnerTexts();
+    await page.keyboard.press("3");
+    await page.keyboard.press("s");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("t");
+    await page.waitForFunction(() => [...document.fonts].some(({ family }) => family.includes("Luma Plain")));
+    await page.locator(".luma-marks").click({ position: { x: 20, y: 20 } });
+    await page.keyboard.type("First");
+    await go(page, 2);
+    expect(await rows()).toEqual([]);
+    expect(await marks(page)).toEqual({ open: [2], unsaved: [1] });
+    // From the strip, too, the letter of a tool and Enter place a mark.
+    await tile(page, 2).focus();
+    await page.keyboard.press("a");
+    await page.keyboard.press("Enter");
+    expect(await rows()).toEqual(["Arrow"]);
+    await go(page, 1);
+    expect(await rows()).toEqual(["“First”", "Rectangle"]);
+    await page.keyboard.press("Control+z");
+    expect(await rows()).toEqual(["Rectangle"]);
+    await go(page, 2);
+    expect(await rows()).toEqual(["Arrow"]);
+    await page.keyboard.press("Control+z");
+    expect(await rows()).toEqual([]);
+    expect(await marks(page)).toEqual({ open: [2], unsaved: [1] });
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("while a photo is being opened, no key reaches the one before, and the way back is open", async () => {
     const { page, errors } = await open(3);
     await brighter(page);

@@ -1,6 +1,7 @@
 import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 import { suggestAdjustments } from "../auto";
 import { canRedo, canUndo, commit, currentStep, hasUnsavedEdits, markSaved, redo, startHistory, undo } from "../history";
+import { keepTexts } from "../layers";
 import type { Photo } from "../photo";
 import { type Adjustments, type EditState, neutralAdjustments } from "../state";
 
@@ -14,7 +15,8 @@ export type Change = (state: EditState) => EditState;
 
 /**
  * The edits of one photo. `edit` makes a change one step to undo. While a person still drags, `follow` shows the state
- * on its way, and `settle` at the end makes one step of all of it.
+ * on its way, and `settle` at the end makes one step of all of it. Every change goes through one of them, so this is where
+ * texts are kept in the picture.
  */
 export const createSession = (photo: Photo) => {
   const [history, setHistory] = createSignal(startHistory());
@@ -49,12 +51,13 @@ export const createSession = (photo: Photo) => {
   };
   const edit = (change: Change) => {
     settle();
-    finish(change(committed()));
+    finish(keepTexts(committed(), change(committed()), photo));
   };
-  const follow = (change: Change) => {
+  /** A drag starts again from the last edit with each step, and an arrow key goes on from where the one before ended. */
+  const follow = (change: Change, from = committed) => {
     arrive();
     clearTimeout(rest);
-    setDraft(change(state()));
+    setDraft(keepTexts(from(), change(state()), photo));
   };
   const go = (step: typeof undo) => () =>
     batch(() => {
@@ -102,10 +105,10 @@ export const createSession = (photo: Photo) => {
     /** Whether a drag or an animation is on its way. */
     moving: () => draft() !== undefined,
     edit,
-    follow,
+    follow: (change: Change) => follow(change),
     /** Follows an arrow key. All the keys until the person rests, or does something else, are one step. */
     followKeys: (change: Change) => {
-      follow(change);
+      follow(change, state);
       rest = setTimeout(settle, keysRest);
     },
     settle,

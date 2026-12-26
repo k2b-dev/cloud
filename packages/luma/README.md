@@ -81,9 +81,9 @@ A ring marks the open photo, and a dot marks unsaved edits. Where the strip has
 no room beside the bar with the zoom, such as on a phone, the name of the photo
 opens a panel with all of them.
 
-- **Every photo keeps its edits** while another one is open, with all steps to
-  undo and the settings for its file. So going to another photo asks nothing.
-  The question comes before something is lost.
+- **Every photo keeps its edits** while another one is open, with its marks, all
+  steps to undo, and the settings for its file. So going to another photo asks
+  nothing. The question comes before something is lost.
 - **A save goes on** when the person opens another photo. If it fails there, the
   editor says so and offers the way back to that photo. The message ends when
   nothing of that save is left, or when the person puts it away.
@@ -108,9 +108,11 @@ With the pen, the marker, the arrow, and a shape, a drag on the picture draws. A
 selects the topmost mark there, and the frame around it moves and resizes it. A drag of
 the hand on a mark without a frame moves the photo. With "Text", every
 click writes: in the text that is there, or in a new one. A text stands exactly where a
-person sees it while they write. At an edge it moves back as it grows, so that it stays
-in the picture as long as it is narrower than the picture. In an enlarged photo, the view
-follows the words. Beside the picture, a drag still moves the photo.
+person sees it while they write. At an edge it moves back when it grows, by more
+words, by a larger size, or by another font, and when the photo is turned or mirrored. So
+it stays in the picture as long as it is narrower than the picture. Only moving the text,
+or straightening or cutting the photo, brings it over the edge. In an enlarged photo, the
+view follows the words. Beside the picture, a drag still moves the photo.
 
 Color, size, and font are those of the next mark and of the selected one. A shape has two
 colors, one for its line and one for its area, and the size is that of the line. Each

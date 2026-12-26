@@ -192,9 +192,27 @@ export const fitText = (state: EditState, mark: TextMark, photo: Size, least = 0
   const at = toPicture(matrix, corner);
   const x = inside(at.x, Math.max(frame.width, least) * scale, picture.width);
   const y = inside(at.y, frame.height * scale, picture.height);
-  if (x === at.x && y === at.y) return mark;
+  if (Math.hypot(x - at.x, y - at.y) < 0.001) return mark;
   const next = toPhoto(matrix, { x, y });
   return { ...mark, points: [{ x: next.x / photo.width, y: next.y / photo.height }] };
+};
+
+/**
+ * What an edit does to the texts besides what it is for: a text that is new, has other words, another size or another font, or
+ * whose photo was turned or mirrored, stays in the picture as a whole. Moving a text and cutting the picture leave it alone, and a
+ * turn does not bring back what a person has cut off.
+ */
+export const keepTexts = (before: EditState, after: EditState, photo: Size): EditState => {
+  const isTurned = before.rotation !== after.rotation || before.flipX !== after.flipX || before.flipY !== after.flipY;
+  const keep = (mark: Mark): Mark => {
+    if (mark.tool !== "text") return mark;
+    const old = before.marks.find(({ id }) => id === mark.id);
+    const isSame = old?.tool === "text" && old.text === mark.text && old.width === mark.width && old.font === mark.font;
+    if (!isSame) return fitText(after, mark, photo);
+    return isTurned && fitText(before, old, photo) === old ? fitText(after, mark, photo) : mark;
+  };
+  const marks = after.marks.map(keep);
+  return marks.some((mark, index) => mark !== after.marks[index]) ? { ...after, marks } : after;
 };
 
 /** The smallest length to make a layer, as a share of the photo's long edge. */

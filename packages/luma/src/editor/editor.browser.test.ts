@@ -71,7 +71,7 @@ describe(`the photo editor (${browserName})`, () => {
       .filter(({ text, isHead }) => text && !isHead && !text.startsWith("--"))
       .map(({ text }) => [text.slice(0, text.indexOf(":")).trim(), text.slice(text.indexOf(":") + 1).trim()] as const);
     expect(declarations.length).toBeGreaterThan(300);
-    // With two photos, the strip and its variables are there as well.
+    // Only several photos show the strip, which has variables of its own.
     const { page, errors } = await open({ file: "photo,logo" });
     // A value with a variable is only checked when the browser uses it, so every variable gets the value it has on the page.
     const values: Record<string, string> = {};

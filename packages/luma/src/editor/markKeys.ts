@@ -35,7 +35,7 @@ export const markAction = (marking: Marking, event: KeyboardEvent): (() => void)
   return () => {
     marking.setTool(face.tool);
     // The next Enter places the mark. On a button, it would press that.
-    const editor = event.target instanceof Element ? event.target.closest(".luma-editor") : null;
+    const editor = event.target instanceof Element ? event.target.closest(".luma") : null;
     editor?.querySelector<HTMLElement>(".luma-stage")?.focus({ preventScroll: true });
   };
 };
