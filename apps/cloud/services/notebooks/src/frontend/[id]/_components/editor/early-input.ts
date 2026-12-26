@@ -287,8 +287,11 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         const pressed = down;
         down = null;
         if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10) act(pressed.action);
-        into?.();
-        into = null;
+        // The click of a finger comes later and to what stands there then. Until then the browser takes the focus away.
+        if (event.pointerType === "mouse") {
+          into?.();
+          into = null;
+        }
         release();
       });
     },

@@ -1553,6 +1553,32 @@ for (const [place, before, after] of PLACES)
       }
     }, 30_000);
 
+for (const [place, before, after] of PLACES)
+  test(`a tap on a phone keeps the letters typed from then on: ${place}`, async () => {
+    const context = await browser.newContext({ viewport: { width: 390, height: 1600 }, hasTouch: true });
+    const page = await context.newPage();
+    try {
+      const { takeOver, read } = await openHeld(page, "parity");
+      const early = await pointAt(page, before, after);
+      await page.touchscreen.tap(early.x, early.y);
+      await page.locator(FIELD).waitFor({ state: "attached" });
+      await page.keyboard.type("eins ");
+      await takeOver();
+      const late = await pointAt(page, before, after);
+      await page.touchscreen.tap(late.x, late.y);
+      await page.waitForTimeout(100);
+      await page.keyboard.type("zwei ");
+      read();
+      await page.locator(WRITABLE).waitFor();
+      await settle(page);
+      const caret = await atCaret(page);
+      expect(caret?.before.endsWith(`${before}eins zwei `), JSON.stringify(caret)).toBe(true);
+      expect(caret?.text.endsWith(`${before}eins zwei ${after}`), JSON.stringify(caret)).toBe(true);
+    } finally {
+      await context.close();
+    }
+  }, 30_000);
+
 test("a click beside, below and between the words goes where the editor puts it", async () => {
   // Beside the end of a line, an empty line, below the last line.
   const places = async (page: Page) => {

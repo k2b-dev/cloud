@@ -248,12 +248,14 @@ export const followEarlyTyping = (options: {
   window.addEventListener(EARLY_INPUT, told);
 
   return {
-    extension: EditorView.updateListener.of(({ docChanged, changes, startState }) => {
+    extension: EditorView.updateListener.of(({ docChanged, changes, startState, transactions }) => {
       if (!docChanged) return;
+      // Letters written at the same place before stand before these.
+      const side = transactions.some((transaction) => transaction.isUserEvent("input")) ? 1 : -1;
       for (const step of typing()?.steps ?? [])
         if ("pos" in step) {
           step.gone ||= deletes(changes, startState.doc, step.pos);
-          step.pos = changes.mapPos(step.pos);
+          step.pos = changes.mapPos(step.pos, side);
         }
       if (shown) shown = { from: changes.mapPos(shown.from, -1), to: changes.mapPos(shown.to, 1) };
       kept = kept?.map(changes) ?? null;
