@@ -16,32 +16,41 @@ type Photos = {
  * leaves the page.
  */
 export const createLeave = ({ sources, edits, nameOf }: Photos, t: () => EditorMessages) => {
-  /** What a person would lose with these photos: edits, or files that are still being made or stored. */
+  /** What a person would lose with these photos: edits, and files of other photos that are still being made or stored. */
   const lost = (photos: readonly Blob[]) => {
     const unsaved = photos.filter((source) => edits(source)?.session.unsaved());
-    if (unsaved.length) return { what: "edits", photos: unsaved } as const;
-    const underway = photos.filter((source) => edits(source)?.saving.underway());
-    return underway.length ? ({ what: "file", photos: underway } as const) : undefined;
+    const underway = photos.filter((source) => !unsaved.includes(source) && edits(source)?.saving.underway());
+    return { unsaved, underway, all: [...unsaved, ...underway] };
   };
+  /** So many photos, and with one of several its name. */
+  const words = (photos: readonly Blob[]) => ({
+    count: photos.length,
+    name: sources().length > 1 && photos[0] ? nameOf(photos[0]) : undefined,
+  });
   let question: { photos: readonly Blob[]; answer: Promise<boolean> } | undefined;
 
   const mayLeave = async (photos: readonly Blob[]): Promise<boolean> => {
-    const loss = lost(photos);
-    if (!loss) return true;
+    const { unsaved, underway, all } = lost(photos);
+    if (!all.length) return true;
     // Two ways out at once ask once. An answer about one photo says nothing about another one.
     if (question) {
       const { photos: asked, answer } = question;
-      if (loss.photos.every((source) => asked.includes(source))) return answer;
+      if (all.every((source) => asked.includes(source))) return answer;
       await answer;
       return mayLeave(photos);
     }
-    const words = { count: loss.photos.length, name: sources().length > 1 ? nameOf(loss.photos[0]!) : undefined };
     const answer = confirm(
-      loss.what === "edits"
-        ? { title: t().discard, description: t().discardText(words), confirm: t().discardConfirm, cancel: t().discardCancel, danger: true }
+      unsaved.length
+        ? {
+            title: t().discard,
+            description: [t().discardText(words(unsaved)), underway.length && t().stopsAsWell(words(underway))].filter(Boolean).join(" "),
+            confirm: t().discardConfirm,
+            cancel: t().discardCancel,
+            danger: true,
+          }
         : {
             title: t().stopSaving,
-            description: t().stopSavingText(words),
+            description: t().stopSavingText(words(underway)),
             confirm: t().stopSavingConfirm,
             cancel: t().stopSavingCancel,
             danger: true,
@@ -49,9 +58,9 @@ export const createLeave = ({ sources, edits, nameOf }: Photos, t: () => EditorM
     ).finally(() => {
       question = undefined;
     });
-    question = { photos: loss.photos, answer };
+    question = { photos: all, answer };
     return answer;
   };
-  protectUnsavedInput({ dirty: () => lost(sources()) !== undefined, confirm: () => mayLeave(sources()) });
+  protectUnsavedInput({ dirty: () => lost(sources()).all.length > 0, confirm: () => mayLeave(sources()) });
   return mayLeave;
 };

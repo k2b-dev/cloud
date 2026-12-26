@@ -40,6 +40,10 @@ const messages = i18n.define({
       stopSaving: "Stop saving?",
       stopSavingText: ({ count, name }: Loss) =>
         count > 1 ? `${count} pictures are not stored yet.` : `${name ? `“${name}”` : "This picture"} is not stored yet.`,
+      stopsAsWell: ({ count, name }: Loss) =>
+        count > 1
+          ? `${count} other pictures are still being saved, and that stops as well.`
+          : `${name ? `“${name}”` : "This picture"} is still being saved, and that stops as well.`,
       stopSavingConfirm: "Stop saving",
       stopSavingCancel: "Keep saving",
 
@@ -48,6 +52,7 @@ const messages = i18n.define({
       position: ({ place, total }: Position) => `${place} of ${total}`,
       addPictures: "Add pictures",
       openPicture: "Open the picture",
+      dismiss: "Dismiss",
       opened: ({ name, place, total }: Position & { name: string }) => `${name} is open, ${place} of ${total}`,
       pictureOpen: "open",
       pictureUnsaved: "not saved",
@@ -182,6 +187,10 @@ const messages = i18n.define({
       stopSaving: "Speichern abbrechen?",
       stopSavingText: ({ count, name }) =>
         count > 1 ? `${count} Bilder sind noch nicht abgelegt.` : `${name ? `„${name}“` : "Dieses Bild"} ist noch nicht abgelegt.`,
+      stopsAsWell: ({ count, name }) =>
+        count > 1
+          ? `${count} andere Bilder werden noch gespeichert, und auch das bricht dann ab.`
+          : `${name ? `„${name}“` : "Dieses Bild"} wird noch gespeichert, und auch das bricht dann ab.`,
       stopSavingConfirm: "Nicht speichern",
       stopSavingCancel: "Weiter speichern",
 
@@ -190,6 +199,7 @@ const messages = i18n.define({
       position: ({ place, total }) => `${place} von ${total}`,
       addPictures: "Bilder hinzufügen",
       openPicture: "Bild öffnen",
+      dismiss: "Ausblenden",
       opened: ({ name, place, total }) => `${name} ist offen, ${place} von ${total}`,
       pictureOpen: "offen",
       pictureUnsaved: "nicht gespeichert",

@@ -85,7 +85,8 @@ opens a panel with all of them.
   undo and the settings for its file. So going to another photo asks nothing.
   The question comes before something is lost.
 - **A save goes on** when the person opens another photo. If it fails there, the
-  editor says so and offers the way back to that photo.
+  editor says so and offers the way back to that photo. The message ends when
+  nothing of that save is left, or when the person puts it away.
 - **Only the open photo has its pixels in the memory.** The others are read
   again when a person comes back to them. Never more than one full picture is in
   the memory. So a photo that is opened while another one is being saved waits

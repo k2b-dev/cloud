@@ -539,6 +539,94 @@ describe(`the edits of several pictures (${browserName})`, () => {
     await page.close();
   });
 
+  test("leaving names the edits of one photo and the file of another one that is still being stored", async () => {
+    const { page, errors } = await open(4);
+    // Only a setting of the file, so this photo has nothing unsaved of its own.
+    await answers(page, { "photo-1": "wait" });
+    await button(page, "Output").click();
+    await page.getByRole("textbox", { name: "Long edge" }).fill("100");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    await button(page, "Save").click();
+    await page.waitForFunction(() => window.host.savedAs.length === 1);
+    await go(page, 2);
+    await brighter(page);
+    await button(page, "Close").click();
+    const question = page.getByRole("alertdialog", { name: "Discard your edits?" });
+    const says = "“photo-2” has edits that are not saved yet. “photo-1” is still being saved, and that stops as well.";
+    expect(await question.innerText()).toContain(says);
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await question.waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.host.signal!.aborted)).toBe(false);
+    // A photo that goes alone is asked about alone.
+    await page.evaluate(() => window.host.setPhotos(window.host.photos().filter(({ name }) => name !== "photo-2")));
+    expect(await question.innerText()).toContain("“photo-2” has edits that are not saved yet.");
+    expect(await question.innerText()).not.toContain("photo-1");
+    await question.getByRole("button", { name: "Keep editing" }).click();
+    await page.waitForFunction(() => window.host.kept === 1);
+    // Once it is stored, only the edits are left.
+    await page.evaluate(() => window.host.release());
+    await go(page, 1);
+    await button(page, "Saved").waitFor();
+    await button(page, "Close").click();
+    expect(await question.innerText()).not.toContain("photo-1");
+    await question.getByRole("button", { name: "Discard" }).click();
+    await page.waitForFunction(() => window.host.closed === 1);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a failed save is forgotten once nothing of it is left to save, and a person can put the message away", async () => {
+    const { page, errors } = await open(3);
+    await answers(page, { "photo-1": "refuse" });
+    const refused = page.getByText("There is no space left in this folder.");
+    const message = page.getByText("“photo-1” is not saved.");
+    const kept = page.getByText("Your edits are still here.");
+    const failed = strip(page).getByRole("button", { name: /^photo-1.*could not be saved$/ });
+    const fail = async () => {
+      await button(page, "Save").click();
+      await refused.waitFor();
+    };
+    // Every edit is taken back.
+    await brighter(page, 3);
+    await fail();
+    await button(page, "Undo").click();
+    expect(await refused.count()).toBe(1);
+    await button(page, "Undo").click();
+    await button(page, "Undo").click();
+    await refused.waitFor({ state: "detached" });
+    await go(page, 2);
+    expect([await message.count(), await failed.count()]).toEqual([0, 0]);
+    // Only a setting of the file: the message stays without a word about edits, until the setting is taken back.
+    await go(page, 1);
+    const longEdge = async (value: string) => {
+      await button(page, "Output").click();
+      await page.getByRole("textbox", { name: "Long edge" }).fill(value);
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("Escape");
+    };
+    await longEdge("100");
+    await fail();
+    await go(page, 2);
+    await message.waitFor();
+    expect([await failed.count(), await kept.count()]).toEqual([1, 0]);
+    await go(page, 1);
+    await longEdge("");
+    await refused.waitFor({ state: "detached" });
+    // With edits, the message can be put away, and the edits stay marked.
+    await brighter(page);
+    await fail();
+    await go(page, 2);
+    await kept.waitFor();
+    await button(page, "Dismiss").click();
+    await message.waitFor({ state: "detached" });
+    expect(await marks(page)).toEqual({ open: [2], unsaved: [1] });
+    await button(page, "Close").click();
+    await page.getByRole("alertdialog", { name: "Discard your edits?" }).getByText("“photo-1” has edits").waitFor();
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("with one picture there is no strip, no number and no name in the question", async () => {
     const { page, errors } = await open(1);
     expect(await page.locator(".luma-strip-beside, .luma-position, .luma-facts button").count()).toBe(0);

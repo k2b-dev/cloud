@@ -19,6 +19,7 @@ export const Problems = (props: { preview?: Preview }) => {
     const failure = saving.failure();
     return failure && failure.code !== "refused" ? failure : undefined;
   };
+  const kept = () => (session.unsaved() ? t().editsKept : "");
   const retry = () => ({ label: t().retry, onClick: () => void saving.save() });
   /** Puts the size into the output settings, as if the person had typed it there, and saves. */
   const saveSmaller = (maxEdge: number) => {
@@ -38,7 +39,7 @@ export const Problems = (props: { preview?: Preview }) => {
         <Match when={refused()}>
           {(failure) => (
             <Notice tone="bad" title={t().notSaved} actions={[retry()]}>
-              {failure().reason || t().refused} {t().editsKept}
+              {failure().reason || t().refused} {kept()}
             </Notice>
           )}
         </Match>
@@ -47,7 +48,7 @@ export const Problems = (props: { preview?: Preview }) => {
             const smaller = () => failure().maxEdge;
             return (
               <Notice tone="bad" title={t().notSaved} actions={[smaller() ? saveSmaller(smaller()!) : retry()]}>
-                {savingText(t(), failure().code)} {t().editsKept}
+                {savingText(t(), failure().code)} {kept()}
               </Notice>
             );
           }}
