@@ -142,12 +142,13 @@ test("pages are chosen, moved, turned and taken back, and the saved PDF has them
     expect(await order(page)).toBe("a2 a1 a3 b1 b2");
     // the selection and the focus stay with the page
     const moved = tile(page, "Page 2: page 1 of a.pdf");
-    await expect(moved.getAttribute("aria-selected")).resolves.toBe("true");
+    expect(await moved.getAttribute("aria-selected")).toBe("true");
     await page.keyboard.press("r");
-    await expect(moved.getAttribute("aria-selected")).resolves.toBe("true");
+    expect(await moved.getAttribute("aria-selected")).toBe("true");
 
     // the mouse: two chosen pages move together to the front
     await tile(page, "Page 4: page 1 of b.pdf").click();
+    await settled(page);
     const target = (await tiles(page).first().boundingBox())!;
     const source = (await tile(page, "Page 4: page 1 of b.pdf").boundingBox())!;
     await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2);
@@ -181,8 +182,9 @@ test("a finger drags a page after a short rest and only chooses it with a tap", 
     await add(await letters());
     await drawn(page, 3);
     await tile(page, "Page 2: page 2 of a.pdf").tap();
-    await expect(tile(page, "Page 2: page 2 of a.pdf").getAttribute("aria-selected")).resolves.toBe("true");
+    expect(await tile(page, "Page 2: page 2 of a.pdf").getAttribute("aria-selected")).toBe("true");
     await tile(page, "Page 2: page 2 of a.pdf").tap();
+    await settled(page);
     await page.evaluate(async () => {
       const [first, , third] = [...document.querySelectorAll<HTMLElement>(".pdf-tile")];
       const at = (element: HTMLElement, x: number) => {
