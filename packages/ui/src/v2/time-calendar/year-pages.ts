@@ -52,6 +52,11 @@ export const createYearPages = (options: YearPagesOptions) => {
     top = to;
     scroller.scrollTop = to;
   };
+  /** Someone rolls, or the calendar glides on: a small window that lies on the picture hears of it. */
+  const moveTo = (to: number) => {
+    setTop(to);
+    calendar.rolled();
+  };
   /** The page that takes the middle of the picture. */
   const pageNow = () => clamp(Math.floor((top + room / 2) / size.page), 0, YEAR_PAGES - 1);
   const drawFrom = (from: number, to: number, resting = false) => {
@@ -94,7 +99,7 @@ export const createYearPages = (options: YearPagesOptions) => {
     scroller.dataset.free = "";
     const [from, target] = [top, topOf(page)];
     drawFrom(Math.min(from, target), Math.max(from, target));
-    glide.run(GLIDE.page, (share) => setTop(share === 1 ? target : from + (target - from) * share), rest);
+    glide.run(GLIDE.page, (share) => moveTo(share === 1 ? target : from + (target - from) * share), rest);
   };
   /** Shows a year at once. */
   const place = (year: number) => {
@@ -116,7 +121,7 @@ export const createYearPages = (options: YearPagesOptions) => {
     size: () => size.page,
     position: () => top,
     move(to) {
-      setTop(to);
+      moveTo(to);
       drawFrom(to, to);
     },
     page: () => yearOf(calendar.from()) - base,
@@ -137,6 +142,7 @@ export const createYearPages = (options: YearPagesOptions) => {
     // Px that the browser rounded away are no movement.
     if (Math.abs(scroller.scrollTop - top) <= 1) return;
     top = scroller.scrollTop;
+    calendar.rolled();
     drawFrom(top, top);
     calendar.arrive(firstOfYear(base + pageNow()));
   };

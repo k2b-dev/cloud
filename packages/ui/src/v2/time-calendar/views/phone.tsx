@@ -84,8 +84,10 @@ const Phone = (props: ViewProps) => {
           cancelStock = calendar.clock.frame(() => fill(STOCK));
         },
         arrive: calendar.arrive,
-        onScrolled: () => calendar.closeWindow(),
-        onMoved: calendar.placeWindow,
+        onMoved(rolled) {
+          if (rolled) calendar.rolled();
+          calendar.placeWindow();
+        },
       });
       return band;
     };
