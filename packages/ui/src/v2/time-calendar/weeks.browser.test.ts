@@ -52,7 +52,8 @@ const top = (page: Page) =>
   });
 /**
  * Waits until the band stands on a whole week, the calendar names the same one, nothing glides any more, and the
- * application has heard of it. A band that stays at another week than the calendar never rests.
+ * application has heard of it. A band that stays at another week than the calendar never rests, and neither does a
+ * calendar that keeps to itself where it stands: a notch of the wheel is told only about half a second later.
  */
 const rested = async (page: Page) => {
   // settled: this is the wait itself, and what it measures counts only once it no longer changes
@@ -63,7 +64,13 @@ const rested = async (page: Page) => {
       return [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].find((row) => row.getBoundingClientRect().bottom > edge)?.dataset
         .week;
     };
-    const named = () => new Date(window.calendarPage.calendar!.from() * 86_400_000).toISOString().slice(0, 10);
+    const key = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+    const named = () => key(window.calendarPage.calendar!.from());
+    const stands = () => {
+      const { from, to } = window.calendarPage.calendar!.visible();
+      return `${window.calendarPage.calendar!.chosen()} ${key(window.calendarPage.calendar!.day())} ${key(from)} ${key(to)}`;
+    };
+    const heard = () => `${window.calendarPage.known.step} ${window.calendarPage.known.date} ${window.calendarPage.ranges.at(-1)}`;
     const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free} ${first()} ${named()}`;
     for (let tries = 0; tries < 20; tries++) {
       const before = at();
@@ -71,9 +78,10 @@ const rested = async (page: Page) => {
       const row = Number.parseFloat(band.style.gridAutoRows);
       const off = band.scrollTop - Math.round(band.scrollTop / row) * row;
       const moving = document.getAnimations().some((animation) => animation.timeline === document.timeline);
-      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && !moving && first() === named()) return;
+      const whole = band.dataset.free === undefined && Math.abs(off) < 1 && first() === named();
+      if (before === at() && whole && !moving && heard() === stands()) return;
     }
-    throw new Error(`the band never rested: ${at()}`);
+    throw new Error(`the band never rested: ${at()}, it stands at ${stands()}, the application heard ${heard()}`);
   });
   await settled(page);
 };
@@ -481,6 +489,13 @@ test("a click shows the small card: title, time, place and Open, and only Open o
       "Lager 2",
       "Öffnen",
     ]);
+    // the calendar's own look for its buttons leaves a button of the library alone
+    await settled(page);
+    const look = await card.getByRole("button", { name: "Öffnen" }).evaluate((button) => {
+      const { paddingLeft, paddingRight, backgroundColor } = getComputedStyle(button);
+      return [paddingLeft, paddingRight, backgroundColor !== "rgba(0, 0, 0, 0)"];
+    });
+    expect(look).toEqual(["12px", "12px", true]);
     expect(await focused(page)).toBe("Öffnen");
     expect(await page.evaluate(() => window.calendarPage.opened)).toEqual([]);
     // Escape gives the focus back to the entry, and Enter opens the card again
@@ -530,13 +545,15 @@ const pressAnyEntry = async (page: Page, share: number, ms: number): Promise<str
   await page.mouse.click(at.x, at.y, { delay: ms });
   return page.evaluate(() => (window as unknown as { pressed?: string }).pressed);
 };
-/** Twenty after the arrows and twenty after the wheel, for each of the two steps. */
+/** Twenty after the arrows, twenty after the wheel and twenty after a pinch, for each of the two steps. */
 const CLICKS = 20;
 for (const [name, how, seed] of [
   ["month", "the arrows", 7],
   ["month", "the wheel", 11],
   ["3weeks", "the arrows", 13],
   ["3weeks", "the wheel", 17],
+  ["month", "a pinch", 19],
+  ["3weeks", "a pinch", 23],
 ] as const) {
   test(`every click on an entry counts while the band still rolls: ${name}, after ${how}`, async () => {
     const events = Array.from({ length: 720 }, (_, at): TimeCalendarEvent => {
@@ -565,7 +582,10 @@ for (const [name, how, seed] of [
       for (let round = 0; clicks < CLICKS && round < 4 * CLICKS; round++) {
         const on = round % 2 === 0;
         if (how === "the wheel") await wheel(on ? 46 : -46);
-        else await (on ? next : back).click();
+        else if (how === "a pinch") {
+          // settled: the fingers take whatever lies below them, also while the last pinch still comes to rest
+          await pinch(page, { x: 400, y: 420 }, on ? 1.25 : 1 / 1.25, 6);
+        } else await (on ? next : back).click();
         const wait = Math.round(random() * 260);
         await page.waitForTimeout(wait);
         // Every second press lasts as long as a person's, while the picture goes on below the pointer.
@@ -582,7 +602,8 @@ for (const [name, how, seed] of [
         // Now and then until everything stands, which takes the browser far longer than the roll itself.
         const waits = clicks % 10 === 0;
         if (waits) await rested(page);
-        else await page.waitForTimeout(90);
+        // A pinch comes to rest at its step only a moment after the fingers let go, and the card has to outlast that.
+        else await page.waitForTimeout(how === "a pinch" ? 400 : 90);
         const shown = await card.locator("h4").allInnerTexts();
         if (shown.join() !== `Termin ${id.slice(1)}`) lost.push({ round, wait, hold, id, shown });
         if (waits) {
@@ -598,6 +619,43 @@ for (const [name, how, seed] of [
       expect({ clicks, lost }).toEqual({ clicks: CLICKS, lost: [] });
     });
   }, 90_000);
+}
+
+for (const how of ["the arrows", "the wheel", "a pinch"] as const) {
+  test(`a card stays when the page hangs right after the click and shows the movement before it only then: ${how}`, async () => {
+    for (const from of ["month", "3weeks"] as const) {
+      await pages.open(scene({ step: from }), WIDE, async (page) => {
+        await rested(page);
+        // All in one task, so nothing of the movement shows before the click, however fast the machine is.
+        await page.evaluate((how) => {
+          const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+          const target = document.querySelector<HTMLElement>('.k2-tcal-area [data-entry="sketch"]')!;
+          const { left: clientX, top: clientY } = target.getBoundingClientRect();
+          const wheel = (deltaY: number, ctrlKey: boolean) =>
+            new WheelEvent("wheel", { ctrlKey, deltaY, clientX, clientY, bubbles: true, cancelable: true });
+          // The fingers go on while the page hangs. It hears of that afterwards, with the time at which it happened.
+          const steps = [wheel(30, false), wheel(30, false)];
+          const roll = () => {
+            target.dispatchEvent(steps.shift()!);
+            band.scrollTop += Number.parseFloat(band.style.gridAutoRows);
+          };
+          if (how === "the arrows") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+          else if (how === "the wheel") roll();
+          else target.dispatchEvent(wheel(-20, true));
+          target.click();
+          const until = performance.now() + 400;
+          while (performance.now() < until);
+          if (how === "the wheel") roll();
+        }, how);
+        await rested(page);
+        expect({ from, shown: await shownWindow(page).locator("h4").allInnerTexts() }).toEqual({ from, shown: ["Stand skizzieren"] });
+        await page.mouse.move(20, 420);
+        await page.mouse.wheel(0, 60);
+        await rested(page);
+        expect(await shownWindow(page).count()).toBe(0);
+      });
+    }
+  }, 30_000);
 }
 
 test('a press on "+n more" lists the day it was pressed on, although the band rolls on before it is let go', async () => {
@@ -1057,6 +1115,83 @@ test("a long and random series of input always ends on whole weeks that show and
     }
   });
 }, 60_000);
+
+test("another start of the week and other steps count in the open month, at rest, while it pages and in the middle of a zoom", async () => {
+  const events = randomEvents(31, 160);
+  for (const [change, steps] of [
+    ["week", { still: "month", pages: "month", zooms: "3weeks" }],
+    ["steps", { still: "3weeks", pages: "3weeks", zooms: "3weeks" }],
+    ["both", { still: "3weeks", pages: "3weeks", zooms: "3weeks" }],
+  ] as const) {
+    for (const when of ["still", "pages", "zooms"] as const) {
+      await pages.open(scene({ events }), WIDE, async (page) => {
+        await rested(page);
+        const [x, y] = [500, 300];
+        // In one task with the last movement, so the change comes in the middle of it, however slow the machine is.
+        await page.evaluate(
+          async ({ change, when, x, y }) => {
+            const { setWeekStart, setSteps, calendar } = window.calendarPage;
+            if (when === "pages") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+            for (let turn = 0; when === "zooms" && turn < 6; turn++) {
+              const step = { ctrlKey: true, deltaY: -8, clientX: x, clientY: y, bubbles: true, cancelable: true };
+              document.elementFromPoint(x, y)!.dispatchEvent(new WheelEvent("wheel", step));
+              await new Promise(requestAnimationFrame);
+            }
+            if (when === "zooms" && calendar!.weeks() === 6) throw new Error("nothing is stretched");
+            if (change !== "steps") setWeekStart(0);
+            if (change !== "week") setSteps(["2weeks", "3weeks"]);
+          },
+          { change, when, x, y },
+        );
+        await rested(page);
+        const [sunday, seen, found] = [change !== "steps", await top(page), await page.evaluate(counted)];
+        const which = { change, when };
+        expect({ ...which, step: await step(page), off: seen.off, weekday: new Date(seen.week!).getUTCDay(), found }).toEqual({
+          ...which,
+          step: steps[when],
+          off: 0,
+          weekday: sunday ? 0 : 1,
+          found: expected(events, Object.keys(found)),
+        });
+        expect(await page.locator(".k2-tcal-weekdays > span").nth(1).innerText()).toBe(sunday ? "So" : "Mo");
+        if (when === "pages" && change === "week") expect(seen.week).toBe("2027-03-28");
+        // and the calendar goes on from there
+        await page.locator(".k2-tcal-today").click();
+        await rested(page);
+        expect(await page.locator('[data-day="2027-03-10"]').getAttribute("aria-current")).toBe("date");
+      });
+    }
+  }
+}, 90_000);
+
+test("midnight marks the new day, also the first one of a new week, and today leads there", async () => {
+  await pages.open(scene({ step: "2weeks", manual: true }), WIDE, async (page) => {
+    const run = (ms: number) =>
+      page.evaluate(async (ms) => {
+        const { clock } = window.calendarPage;
+        // The computer sleeps in between, and then the timers go on.
+        clock!.sleep(ms);
+        for (let turn = 0; turn < 50; turn++) {
+          clock!.run(500);
+          await new Promise(requestAnimationFrame);
+        }
+      }, ms);
+    const marked = () =>
+      page.locator("[data-day][data-today]").evaluateAll((days) => days.map((day) => [(day as HTMLElement).dataset.day, day.ariaCurrent]));
+    await run(0);
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-10", "date"]], "2027-03-08"]);
+    // It is 10:24 in Berlin: 14 hours later the next day has begun, and four days later the next week.
+    await run(14 * 3_600_000);
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-11", "date"]], "2027-03-08"]);
+    await run(4 * 86_400_000);
+    // The picture stays where someone left it.
+    expect([await marked(), (await top(page)).week]).toEqual([[["2027-03-15", "date"]], "2027-03-08"]);
+    await page.locator(".k2-tcal-today").click();
+    await run(0);
+    // settled: `run` plays the time of the test until everything stands
+    expect((await top(page)).week).toBe("2027-03-15");
+  });
+}, 20_000);
 
 test("nothing sticks out of its days or lies on something else, at every width and step", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {

@@ -146,14 +146,21 @@ export type TimeCalendarController = {
 export type TimeCalendarProps = {
   /** The name of the calendar for a screen reader. Defaults to "Calendar". */
   label?: string;
-  /** Entries of the loaded days, in any order. A new array with the same contents draws nothing again. */
+  /**
+   * Entries of the loaded days, in any order. A new array with the same contents draws nothing again.
+   *
+   * Every change needs a new object for its event, also when only one of its lists changed. An event that is changed in
+   * place, as a store of Solid does, keeps its old title and time in the picture: looking for such a change would cost
+   * more than a frame with some thousand events. From a store, pass copies:
+   * `events={store.events.map((event) => ({ ...event }))}`.
+   */
   events: readonly TimeCalendarEvent[];
 
   /** IANA zone for days and clock. */
   timeZone: string;
   /** Sunday (0) or Monday (1). Defaults to Monday. */
   weekStart?: 0 | 1;
-  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it. */
+  /** The server's clock when it rendered, so that server and browser draw the same today. The calendar goes on from it, and from a newer one. */
   now: Date | string;
 
   /**
@@ -172,7 +179,10 @@ export type TimeCalendarProps = {
   /** The days in the picture, once it rests, also for the first picture. For a count beside the page's filters. */
   onVisibleChange?: (range: TimeCalendarRange) => void;
 
-  /** What is loaded, loading or failed. Leave it out when `events` holds everything there is. */
+  /**
+   * What is loaded, loading or failed. Leave it out when `events` holds everything there is. An answer adds its days to
+   * the ones that are there: days that no entry names any more are asked for again.
+   */
   load?: readonly TimeCalendarLoad[];
   /**
    * Asks for days that are not loaded, once the picture rests, and again when the person presses "Retry". The signal

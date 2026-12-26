@@ -18,7 +18,11 @@ export type CalendarWindows = {
   lentEntry: (id: string) => Entry | undefined;
 };
 
-export const createWindows = (): CalendarWindows => {
+/**
+ * `opening` runs before a window shows. Zooming comes to rest a moment after its last movement and may then change the
+ * step, which closes every window, so it has to end before a new one opens.
+ */
+export const createWindows = (opening: () => void): CalendarWindows => {
   const [shown, setShown] = createSignal<SmallWindow>();
   let place: (() => void) | undefined;
   let lent: ((id: string) => Entry | undefined) | undefined;
@@ -26,6 +30,7 @@ export const createWindows = (): CalendarWindows => {
   return {
     window: shown,
     openWindow(next, back) {
+      opening();
       // A card that a list opened gives the focus back to where the list came from.
       if (back || !shown()) goBack = back;
       setShown(next);
