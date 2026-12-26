@@ -40,7 +40,7 @@ type EarlyInput = {
   typing: EarlyTyping | null;
   cellAt: (event: MouseEvent) => EarlyCell | undefined;
   /** Whatever is typed from now on belongs to this place. */
-  write: (note: string, step: EarlyStep, event: MouseEvent, near: EarlyTyping["near"]) => void;
+  write: (note: string, step: EarlyStep, event: MouseEvent, near: EarlyTyping["near"]) => EarlyTyping;
 };
 
 export const EARLY_INPUT = "notebook-early-input";
@@ -153,15 +153,17 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         input.typing?.field.remove();
         input.typing = openField(note, near);
       }
-      const { field, steps } = input.typing;
+      const { typing } = input;
+      const { field, steps } = typing;
       // What was typed until now belongs to the place before.
       field.blur();
-      input.typing.near = near;
+      typing.near = near;
       steps.push(step);
       field.style.left = `${clientX}px`;
       field.style.top = `${clientY - 10}px`;
       document.body.append(field);
       field.focus({ preventScroll: true });
+      return typing;
     },
   };
   window.notebookEarlyInput = input;
@@ -429,8 +431,7 @@ export const takeKeptTyping = (view: HTMLElement, note: string) => {
   });
   const [first, ...rest] = steps;
   if (!first) return;
-  input.write(note, first, new MouseEvent("click"), () => view);
-  input.typing?.steps.push(...rest);
+  input.write(note, first, new MouseEvent("click"), () => view).steps.push(...rest);
 };
 
 /** The editor's row for a place in the early view; rows far outside the screen are not drawn. */
