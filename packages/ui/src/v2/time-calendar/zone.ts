@@ -1,5 +1,5 @@
 import { dates } from "@k2b/stdlib";
-import { DAY_MINUTES, type Day, dayOfKey, dayOfMinute, keyOfDay, type WallMinute } from "./days";
+import { DAY_MINUTES, type Day, dayOfKey, keyOfDay, type WallMinute } from "./days";
 
 /** Minutes of a day that the wall clock leaves out or shows twice, `to` exclusive. */
 export type ClockChange = { kind: "missing" | "double"; from: WallMinute; to: WallMinute };
@@ -11,7 +11,7 @@ export type Zone = {
   wallOf: (instant: number) => WallMinute;
   /** The instant of a wall time in ms: the first of a double one, and just after the gap for a missing one. */
   instantOf: (minute: WallMinute) => number;
-  /** The change of the clocks on a day, if it has one. */
+  /** The change of the clocks on a day, if it has one. A gap at the very end of a day belongs to that day. */
   changeOn: (day: Day) => ClockChange | undefined;
   /** The same wall time, or the end of the gap for one that does not exist. */
   existing: (minute: WallMinute) => WallMinute;
@@ -78,12 +78,18 @@ export const createZone = (timeZone: string): Zone => {
   };
   const changes = new Map<Day, ClockChange | undefined>();
   const findChange = (day: Day): ClockChange | undefined => {
-    const [begin, end] = [instantOf(day * DAY_MINUTES), instantOf((day + 1) * DAY_MINUTES)];
+    const midnight = (day + 1) * DAY_MINUTES;
+    const [begin, end] = [instantOf(day * DAY_MINUTES), instantOf(midnight)];
     const offset = offsetAt(begin);
     // The gap may be the midnight itself, so the day's first instant is already behind it.
     if (wallOf(begin) > day * DAY_MINUTES) return { kind: "missing", from: day * DAY_MINUTES, to: wallOf(begin) };
     const last = end - 60_000;
-    if (last <= begin || offsetAt(last) === offset) return undefined;
+    if (last <= begin) return undefined;
+    if (offsetAt(last) === offset) {
+      // The day may also end early, with the gap right before midnight.
+      const until = wallOf(last) + 1;
+      return until < midnight ? { kind: "missing", from: until, to: midnight } : undefined;
+    }
     let [low, high] = [begin, last];
     while (high - low > 60_000) {
       const middle = Math.floor((low + high) / 120_000) * 60_000;
@@ -97,10 +103,7 @@ export const createZone = (timeZone: string): Zone => {
     if (!changes.has(day)) changes.set(day, findChange(day));
     return changes.get(day);
   };
-  const existing = (minute: WallMinute): WallMinute => {
-    const change = changeOn(dayOfMinute(minute));
-    return change?.kind === "missing" && minute >= change.from && minute < change.to ? change.to : minute;
-  };
+  const existing = (minute: WallMinute): WallMinute => wallOf(instantOf(minute));
   return { name, wallOf, instantOf, changeOn, existing };
 };
 
