@@ -238,7 +238,10 @@ test("what was typed survives rolling, zooming, new events, another width and an
     await nextFrames(page);
     await same("new events");
     await page.setViewportSize({ width: 520, height: 820 });
-    await page.waitForTimeout(400);
+    await page.waitForFunction(() => {
+      const { left, right } = document.querySelector(".k2-tcal-window")!.getBoundingClientRect();
+      return window.innerWidth === 520 && left >= 8 && right <= 512;
+    });
     expect((await state())[0]).toBe("Halb");
     const [narrow] = await boxes(page, ".k2-tcal-window");
     expect(narrow!.left >= 8 && narrow!.right <= 512).toBe(true);

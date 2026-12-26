@@ -33,8 +33,6 @@ export type CalendarScene = {
   now?: string;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
-  /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
-  manual?: boolean;
   omitted?: Record<string, number>;
   lastDay?: string;
   /** The entry that the page has open. */
@@ -54,6 +52,8 @@ export type CalendarScene = {
   more?: boolean;
   /** Entries of the application's own in the menus. */
   menus?: boolean;
+  /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
+  manual?: boolean;
 };
 
 /** A change that the page heard of, with its times on the clock of UTC. */

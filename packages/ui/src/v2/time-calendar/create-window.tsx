@@ -7,7 +7,7 @@ import { useCalendar } from "./calendar";
 import type { Creating } from "./creating";
 import { editMessages } from "./edit-messages";
 import type { Marks } from "./marks";
-import { placeOf } from "./small-windows";
+import { insidePage, placeOf } from "./small-windows";
 
 const MOST_LETTERS = 300;
 
@@ -35,9 +35,13 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
     const place = () => {
       creating.mark();
       const anchor = marks.rect() ?? (calendar.handle()?.layerOf ? undefined : untrack(creating.draft)?.near);
-      // Its times rolled out of the picture. The window waits where it is.
-      if (!anchor && root.style.left) return;
-      const at = placeOf({}, anchor ?? frame.getBoundingClientRect(), { width: root.offsetWidth, height: root.offsetHeight });
+      const own = { width: root.offsetWidth, height: root.offsetHeight };
+      const { left, top } = root.style;
+      // When its times rolled out of the picture, the window waits where it is, but still inside of a page that got smaller.
+      const at =
+        !anchor && left
+          ? insidePage({ left: Number.parseFloat(left), top: Number.parseFloat(top) }, own)
+          : placeOf({}, anchor ?? frame.getBoundingClientRect(), own);
       root.style.left = `${at.left}px`;
       root.style.top = `${at.top}px`;
     };
