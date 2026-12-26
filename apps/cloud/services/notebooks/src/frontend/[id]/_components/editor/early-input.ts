@@ -12,8 +12,8 @@ type Press = Place & { task: boolean };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
 /** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
 type Scrolled = { row: number; below: number };
-/** A cell of a table and the letter the caret stands before, or -1 for the end of its text. */
-export type EarlyCell = { row: number; column: number; offset: number };
+/** A cell of a table, the text it shows, and the letter in it that the caret stands before, or -1 for its end. */
+export type EarlyCell = { row: number; column: number; text: string; offset: number };
 /** A click into the text: a row, and the point in it or the table cell. */
 export type EarlyClick = Omit<Place, "path"> & { x: number; y: number; cell?: EarlyCell };
 export type EarlyKey = Pick<KeyboardEvent, "key" | "shiftKey" | "ctrlKey">;
@@ -135,17 +135,20 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     held: false,
     typing: null,
     cellAt: ({ target, clientX, clientY }) => {
-      const cell = target instanceof Element && target.closest<HTMLElement>(".k2b-ste-cell");
-      if (!cell) return;
+      const cell = target instanceof Element && target.closest(".k2b-ste-cell");
+      const field = cell && cell.closest("td, th");
+      const row = field && field.closest("tr");
+      if (!(field instanceof HTMLTableCellElement) || !row) return;
       const at = document.caretPositionFromPoint?.(clientX, clientY);
       const range = at ? null : document.caretRangeFromPoint?.(clientX, clientY);
       const node = at?.offsetNode ?? range?.startContainer;
-      // A cell with formatting shows its source once it is edited, with the caret at its end.
-      const plain = !cell.childElementCount && node instanceof Text && cell.contains(node);
+      const text = cell.textContent;
       return {
-        row: Number(cell.dataset.r),
-        column: Number(cell.dataset.c),
-        offset: plain ? (at?.offset ?? range?.startOffset ?? -1) : -1,
+        // A table without a header does not draw its empty first row.
+        row: row.rowIndex + (field.closest("[data-header=false]") ? 1 : 0),
+        column: field.cellIndex,
+        text,
+        offset: node instanceof Text && cell.contains(node) && node.data === text ? (at?.offset ?? range?.startOffset ?? -1) : -1,
       };
     },
     write: (note, step, { clientX, clientY }, near) => {

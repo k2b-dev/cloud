@@ -13,12 +13,13 @@ import { drawFirstScreen, keepReadingPosition } from "./reading-position";
 type Range = { from: number; to: number };
 
 /** The place in the text of a cell of the table that begins at a line. */
-const inCell = ({ state }: EditorView, lineFrom: number, { row, column, offset }: EarlyCell): number | null => {
+const inCell = ({ state }: EditorView, lineFrom: number, { row, column, text, offset }: EarlyCell): number | null => {
   const table = tablesOf(state).find(({ from }) => state.doc.lineAt(from).from === lineFrom);
   const cell = table && gridLine(table, row)?.cells[column];
   if (!cell) return null;
-  const { offsets } = cellDisplayMap(cell.text);
-  return cell.from + (offsets.at(offset) ?? cell.text.length);
+  const source = cellDisplayMap(cell.text);
+  // A cell with formatting shows its source once it is edited, with the caret at its end.
+  return cell.from + (source.offsets.at(source.text === text ? offset : -1) ?? cell.text.length);
 };
 
 /** Where the editor puts the caret for a click made in the early view. The rows stand at the same places in both. */
@@ -82,7 +83,7 @@ const pressCellKey = (view: EditorView, { key }: EarlyKey): boolean => {
     }
     if (next > last) view.dispatch({ changes: insertRow(table, last), userEvent: "input.table.structure" });
     const line = view.state.doc.lineAt(table.from).from;
-    const there = inCell(view, line, { row: next, column: cell.column, offset: -1 });
+    const there = inCell(view, line, { row: next, column: cell.column, text: "", offset: -1 });
     if (there !== null) view.dispatch({ selection: { anchor: there } });
   }
   return true;

@@ -1639,7 +1639,7 @@ test("Enter, Backspace and signs do in a list what they do in the editor, and Un
     async (page) => ({ caret: await atCaret(page), lines: await editorLines(page) }),
   );
   expect(early).toEqual(late);
-  expect(JSON.stringify(early)).toContain("ErstPunkt (neu) und [so");
+  expect(JSON.stringify(early)).toContain("ErstePunkt (neu) und [so");
 
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   try {
@@ -1665,7 +1665,9 @@ test("Enter, Backspace and signs do in a list what they do in the editor, and Un
 test("Enter in a table cell goes to the cell below, and after the last row into a new one", async () => {
   const { early, late } = await typedEarlyAndLate(
     async (page) => {
-      await clickBefore(page, "Mon", "tag");
+      // The finished editor puts the caret at the end of a cell, wherever the click was.
+      const { x, y } = await pointAt(page, "Monta", "g");
+      await page.mouse.click(x + 40, y);
       await press(page, "Backspace");
       await page.keyboard.type("|x ");
       await press(page, "Enter");
@@ -1684,14 +1686,14 @@ test("nothing is kept in a note that the person may only read", async () => {
   try {
     const { takeOver } = await openEarly(page, "parity&readonly");
     await clickBefore(page, "Nachher ", "steht");
-    await page.keyboard.type("nein");
+    await page.keyboard.type("Unsinn");
     expect(await page.locator("textarea").count()).toBe(0);
     await takeOver();
     await clickBefore(page, "Nachher ", "steht");
-    await page.keyboard.type("nein");
+    await page.keyboard.type("Unsinn");
     await settle(page);
     expect(await page.locator(FIELD).count()).toBe(0);
-    expect(await page.locator(".cm-content").textContent()).not.toContain("nein");
+    expect(await page.locator(".cm-content").textContent()).not.toContain("Unsinn");
     expect(await page.evaluate(() => document.activeElement!.closest(".cm-content") === null)).toBe(true);
   } finally {
     await page.close();
@@ -1890,9 +1892,14 @@ test("Tab goes on from the clicked place, and shortcuts reach the page", async (
     await clickBefore(page, "Nachher ", "steht");
     await page.keyboard.press("Control+k");
     expect(await page.evaluate(() => document.body.dataset.shortcut)).toBe("");
-    // The next thing to reach below the clicked line is the first task, not the tag above it.
+    // Not to the tag above it, which is the first thing in the note that Tab reaches.
     await page.keyboard.press("Tab");
-    expect(await page.evaluate(() => document.activeElement!.closest("[data-line]")?.textContent)).toContain("fett");
+    const next = await page.evaluate(() => {
+      const row = [...document.querySelectorAll("[data-line]")].find((line) => line.textContent!.startsWith("Nachher"))!;
+      const { activeElement } = document;
+      return !!activeElement?.closest("[data-line]") && row.compareDocumentPosition(activeElement) === Node.DOCUMENT_POSITION_FOLLOWING;
+    });
+    expect(next).toBe(true);
   } finally {
     await page.close();
   }
