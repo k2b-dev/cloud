@@ -4,7 +4,9 @@ import { WorkspaceLayout } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { selectHtml } from "../../../../../../../../../tests/fixtures/select-html";
+import type { NoteAuthors } from "../../../../lib/activity-actions";
 import { bookLookHtml } from "../../../../service/book";
+import { noteHeadOf } from "../head/note-head.fixture";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
 import { bookMessages } from "./messages";
 import "../detail/ssr-test-plugin";
@@ -19,12 +21,13 @@ const render = (
   historyIncomplete = false,
   selectedNoteId: string | null = html === null ? null : "note02",
   sidebarCollapsed = false,
-  authors: Parameters<typeof BookPage>[0]["authors"] = {
+  authors: NoteAuthors = {
     createdBy: { kind: "user", id: "u-ada", displayName: "Ada Renz", avatarHash: null },
     lastEditedBy: { kind: "user", id: "u-lena", displayName: "Lena Hartwig", avatarHash: null },
   },
   navigation?: Parameters<typeof BookPage>[0]["navigation"],
   openComments = 0,
+  text = "",
 ) =>
   renderToString(() =>
     createComponent(LocaleProvider, {
@@ -46,12 +49,11 @@ const render = (
               noteTitle: "Welcome",
               cursor: null,
               now: "2026-10-16T17:30:00.000Z",
-              timeZone: "Europe/Berlin",
-              authors,
-              updatedAt: "2026-10-16T17:26:00.000Z",
+              dateConfig: { locale, timeZone: "Europe/Berlin" },
+              userId: "reader",
+              head: html === null ? null : noteHeadOf(text, { noteAuthors: authors, updatedAt: "2026-10-16T17:26:00.000Z" }),
               openComments,
               navigationHidden: false,
-              fullWidth: false,
               tags: [{ tag: "handbook", count: 2 }],
               navigation:
                 navigation ??
@@ -159,24 +161,24 @@ describe("Book on v2", () => {
       expect(await selectHtml(page, '[data-slot="head"]:not([data-toggle-only])')).toEqual([]);
       const [title, meta] = await selectHtml(page, "#notebook-book-content > *");
       expect(title?.attributes.id).toBe("welcome");
-      expect(meta?.attributes.class).toBe("nb-title-meta");
+      expect(meta?.attributes.class).toBe("nb-head");
       expect(meta?.text).toContain("Lena Hartwig · last changed Oct 16, 19:26");
-      expect(await selectHtml(page, "#notebook-book-content > .nb-title-meta .nb-title-face")).toHaveLength(1);
+      expect(await selectHtml(page, "#notebook-book-content .nb-title-meta .nb-title-face")).toHaveLength(1);
     }
     // a page whose first line is no title has the line above its text, below the note's symbol and cover
     const look = bookLookHtml({ icon: "emoji:🎒", cover: { kind: "image", value: "Att001" } }, "book01");
     for (const [html, order] of [
-      ["<p>Our <b>handbook</b>.</p><h1>Later</h1>", ["nb-title-meta", undefined, undefined]],
-      [`${look}<p>Our handbook.</p>`, ["nb-look", "nb-title-meta", undefined]],
-      [`${look}<h1>Welcome</h1><p>Our handbook.</p>`, ["nb-look", undefined, "nb-title-meta", undefined]],
+      ["<p>Our <b>handbook</b>.</p><h1>Later</h1>", ["nb-head", undefined, undefined]],
+      [`${look}<p>Our handbook.</p>`, ["nb-look", "nb-head", undefined]],
+      [`${look}<h1>Welcome</h1><p>Our handbook.</p>`, ["nb-look", undefined, "nb-head", undefined]],
     ] as const)
       expect(
         (await selectHtml(render(false, false, "en", html), "#notebook-book-content > *")).map((block) => block.attributes.class),
       ).toEqual([...order]);
     // without a known person only the time; without a note no line at all
     const [anonymous] = await selectHtml(
-      render(false, false, "de", undefined, false, undefined, false, null),
-      "#notebook-book-content > .nb-title-meta",
+      render(false, false, "de", undefined, false, undefined, false, { createdBy: null, lastEditedBy: null }),
+      "#notebook-book-content .nb-title-meta",
     );
     expect(anonymous?.text.trim()).toBe("zuletzt 16. Okt., 19:26");
     expect(await selectHtml(render(false, false, "en", null), ".nb-title-meta")).toEqual([]);

@@ -175,14 +175,6 @@ describe("notebook page presentation authorization", () => {
     });
   }
 
-  test("the initial context reads the personal full-width cookie", async () => {
-    fixtures("write");
-    for (const preferences of [{}, { fullWidth: true }]) {
-      const data = await requestPageData("write", undefined, user, preferences);
-      if (data.kind !== "ok") throw new Error("Expected page data");
-      expect(data.ctx.fullWidth).toBe(preferences.fullWidth === true);
-    }
-  });
   test("Book notes render inside the normal Cloud workspace shell", async () => {
     fixtures("read");
     track(stubRailSnapshot());
@@ -371,9 +363,7 @@ for (const [permission, query, shell, from] of [
     expect(data.selectedNote).not.toHaveProperty("yjsSnapshot");
     expect(data.bookHtml).toBeNull();
     expect(data.selectedRouteState).toBeNull();
-    expect(data.backlinks).toEqual([]);
-    expect(data.tocItems).toEqual([]);
-    expect(data.namedBlocks).toEqual([]);
+    expect(data.head).toBeNull();
     expect(data).not.toHaveProperty("initialCommentsPage");
     expect(data.showDetailPanel).toBe(false);
     expect(data.graph).toEqual({ nodes: [], edges: [] });

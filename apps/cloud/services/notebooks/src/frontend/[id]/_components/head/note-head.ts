@@ -1,14 +1,98 @@
 import { highlight } from "@k2b/stdlib";
 import { personColor } from "@k2b/ui";
-import type { NotebookActivityActor } from "../../../lib/activity-actions";
-import { dayAndTime } from "../../lib/short-when";
-import { notebookWorkspaceMessages } from "../messages";
+import type { NotebookActivityActor } from "../../../../lib/activity-actions";
+import type { TaskProgress } from "../../../../lib/note-insights";
+import type { NoteHeadData } from "../../../../service/note-head";
+import { dayAndTime } from "../../../lib/short-when";
+import { notebookWorkspaceMessages } from "../../messages";
 
 /** A first line that is a level-one heading is the note's title: the editor, its preview and Book read it the same way. */
 export const TITLE_LINE = /^#[ \t]/;
 
 /** Who changed the note last and when, as far as it is known. */
 export type LastChange = { by: NotebookActivityActor | null; at: string | null };
+export type HeadPart = "change" | "links" | "files" | "tasks";
+export type Writer = { id: string; name: string; color: string };
+
+/** A heading of the contents as it is drawn. */
+export type HeadHeading = {
+  id: string;
+  /** Its place in Book's page; the editor finds a heading by its id. */
+  anchor?: string;
+  text: string;
+  /** 0 for the headings of the highest level the note uses below its title. */
+  depth: number;
+  tasks: TaskProgress;
+  changed: boolean;
+  writers: Writer[];
+};
+
+/** What stands under the title now. */
+export type NoteHeadState = {
+  change: LastChange;
+  links: number;
+  files: number;
+  tasks: TaskProgress;
+  headings: HeadHeading[];
+  /** The text has contents of its own (`:::toc`), so the note needs no second ones. */
+  ownContents: boolean;
+  /** The comparison with yesterday failed; `comparing` while it is tried again. */
+  compare: "ready" | "failed" | "comparing";
+  closed: boolean;
+  expanded: boolean;
+};
+
+/** Contents help from three headings on; a shorter note shows them all anyway. */
+export const CONTENTS_FROM = 3;
+/** The contents open with this many headings; "n more headings" brings the rest. */
+const CONTENTS_OPEN = 12;
+/** The contents go this many levels below their highest one; what is deeper counts for the heading above it. */
+const CONTENTS_DEPTH = 2;
+
+/** The headings below the title, with what changed since yesterday and who writes where. */
+export const headHeadings = (
+  items: NoteHeadData["tocItems"],
+  yesterday: NoteHeadData["yesterday"],
+  writers: ReadonlyMap<string, Writer[]> = new Map(),
+): HeadHeading[] => {
+  const outline = items[0]?.level === 1 ? items.slice(1) : items;
+  const base = Math.min(...outline.map((item) => item.level));
+  const before = Array.isArray(yesterday) ? new Map(yesterday.map(({ id, digest }) => [id, digest])) : null;
+  const headings: HeadHeading[] = [];
+  for (const item of outline) {
+    const changed = before !== null && before.get(item.id) !== item.digest;
+    const here = writers.get(item.id) ?? [];
+    const above = headings.at(-1);
+    if (above && item.level - base > CONTENTS_DEPTH) {
+      above.tasks = { done: above.tasks.done + item.tasks.done, total: above.tasks.total + item.tasks.total };
+      above.changed ||= changed;
+      above.writers = [...above.writers, ...here];
+    } else
+      headings.push({
+        id: item.id,
+        anchor: item.anchor,
+        text: item.text,
+        depth: Math.min(CONTENTS_DEPTH, item.level - base),
+        tasks: item.tasks,
+        changed,
+        writers: here,
+      });
+  }
+  return headings;
+};
+
+/** What the server knows: the page's first picture, before the browser follows the note. */
+export const headState = (data: NoteHeadData): NoteHeadState => ({
+  change: { by: data.noteAuthors.lastEditedBy, at: data.updatedAt },
+  links: data.backlinksTotal + data.outgoing.length,
+  files: data.attachments.length,
+  tasks: { done: data.tasks.filter((task) => task.done).length, total: data.tasks.length },
+  headings: headHeadings(data.tocItems, data.yesterday),
+  ownContents: data.ownContents,
+  compare: data.yesterday === "failed" ? "failed" : "ready",
+  closed: false,
+  expanded: false,
+});
 
 const initials = (name: string) =>
   name
@@ -18,28 +102,96 @@ const initials = (name: string) =>
     .map((word) => Array.from(word)[0]?.toUpperCase() ?? "")
     .join("");
 
-/**
- * The quiet line under a note's title (cloud-dev/notebooks-lesen v3, C, F3): the face and name of who changed it last
- * and when, "Lena Hartwig · zuletzt 20. Nov., 12:00". One string for the server's preview, the editor's line and Book,
- * so the three draw the same thing in the reader's time zone; `now` only decides whether the year is told. Without a
- * time there is no line.
- */
-export const titleMetaHtml = (
-  change: LastChange | null | undefined,
-  options: { now: string; timeZone: string; locale: string },
-): string | null => {
-  if (!change?.at) return null;
+const faceHtml = (person: { name: string; color?: string; src?: string }) =>
+  person.src
+    ? `<img class="nb-title-face" alt="" aria-hidden="true" src="${highlight.escape(person.src)}">`
+    : `<span class="nb-title-face" aria-hidden="true" style="background:${highlight.escape(person.color ?? personColor(person.name))}">${highlight.escape(initials(person.name))}</span>`;
+
+const partHtml = (part: HeadPart, lead: string, text: string) =>
+  `<button type="button" class="nb-part" data-nb-part="${part}" aria-haspopup="dialog">${lead}<span>${highlight.escape(text)}</span></button>`;
+const icon = (name: string) => `<i class="${name}" aria-hidden="true"></i>`;
+
+type HeadOptions = { now: string; timeZone: string; locale: string };
+
+/** Who changed the note last and when, in the words of the line. */
+const changeHtml = (change: LastChange, options: HeadOptions): string => {
+  if (!change.at) return "";
   const t = notebookWorkspaceMessages.resolve([options.locale]).t;
+  // `now` only decides whether the year is told.
   const when = dayAndTime(change.at, { base: options.now, timeZone: options.timeZone, locale: options.locale });
-  const by = change.by;
-  const name = by && by.kind !== "system" ? by.displayName : null;
-  const text = name ? t.titleMeta({ name, when }) : t.titleMetaAt({ when });
-  const face = !name
-    ? ""
-    : by?.kind === "user" && by.id && by.avatarHash
-      ? `<img class="nb-title-face" alt="" aria-hidden="true" src="/api/accounts/users/${encodeURIComponent(by.id)}/avatar?rev=${encodeURIComponent(by.avatarHash)}">`
-      : `<span class="nb-title-face" aria-hidden="true" style="background:${personColor(name)}">${highlight.escape(initials(name))}</span>`;
-  return `<div class="nb-title-meta" data-nb-title-meta="">${face}<span>${highlight.escape(text)}</span></div>`;
+  const by = change.by && change.by.kind !== "system" ? change.by : null;
+  const src =
+    by?.kind === "user" && by.id && by.avatarHash
+      ? `/api/accounts/users/${encodeURIComponent(by.id)}/avatar?rev=${encodeURIComponent(by.avatarHash)}`
+      : undefined;
+  return partHtml(
+    "change",
+    by ? faceHtml({ name: by.displayName, src }) : icon("ti ti-history"),
+    by ? t.titleMeta({ name: by.displayName, when }) : t.titleMetaAt({ when }),
+  );
+};
+
+const headingHtml = (heading: HeadHeading, locale: string) => {
+  const t = notebookWorkspaceMessages.resolve([locale]).t;
+  const names = heading.writers.map((writer) => writer.name).join(", ");
+  const sr = (text: string) => `<span class="nb-sr"> · ${highlight.escape(text)}</span>`;
+  const inside = [
+    `<span class="nb-nm">${highlight.escape(heading.text || t.untitled)}</span>`,
+    heading.changed
+      ? `<span class="nb-dot" title="${highlight.escape(t.changedSinceYesterday)}"></span>${sr(t.changedSinceYesterday)}`
+      : "",
+    heading.writers.length > 0
+      ? `<span class="nb-writers">${heading.writers.slice(0, 2).map(faceHtml).join("")}</span>${sr(t.writesHere({ names }))}`
+      : "",
+    heading.tasks.total > 0
+      ? `<span class="nb-count" aria-hidden="true">${heading.tasks.done}/${heading.tasks.total}</span>${sr(t.tasksDone(heading.tasks))}`
+      : "",
+  ].join("");
+  return `<li data-depth="${heading.depth}">${
+    heading.anchor === undefined
+      ? `<button type="button" data-nb-heading="${highlight.escape(heading.id)}">${inside}</button>`
+      : `<a href="#${highlight.escape(encodeURIComponent(heading.anchor))}" data-nb-heading="${highlight.escape(heading.id)}">${inside}</a>`
+  }</li>`;
+};
+
+export const showsContents = (state: NoteHeadState) => !state.ownContents && state.headings.length >= CONTENTS_FROM;
+
+const contentsHtml = (state: NoteHeadState, locale: string): string => {
+  if (!showsContents(state)) return "";
+  const t = notebookWorkspaceMessages.resolve([locale]).t;
+  const shown = state.expanded || state.headings.length <= CONTENTS_OPEN + 1 ? state.headings : state.headings.slice(0, CONTENTS_OPEN);
+  const more = state.headings.length - shown.length;
+  const foldable = state.headings.length > CONTENTS_OPEN + 1;
+  return `<nav class="nb-contents" aria-label="${highlight.escape(t.contents)}"><button type="button" class="nb-contents-head" data-nb-contents="" aria-expanded="${!state.closed}">${highlight.escape(t.contents)} <em>${state.headings.length}</em>${icon("ti ti-chevron-down")}</button>${
+    state.closed
+      ? ""
+      : `<ul>${shown.map((heading) => headingHtml(heading, locale)).join("")}</ul>${
+          foldable
+            ? `<button type="button" class="nb-contents-more" data-nb-more="" aria-expanded="${state.expanded}">${highlight.escape(more > 0 ? t.moreHeadings({ count: more }) : t.showLess)}</button>`
+            : ""
+        }${
+          state.compare === "ready"
+            ? ""
+            : `<p class="nb-contents-failed"><span>${highlight.escape(t.compareFailed)}</span> <button type="button" data-nb-compare="" aria-busy="${state.compare === "comparing"}">${highlight.escape(t.retry)}</button></p>`
+        }`
+  }</nav>`;
+};
+
+/**
+ * What stands under a note's title: the line of who changed it last, its links, files and tasks, and the contents
+ * below it. One string for the server's preview, the editor and Book, so the three draw the same thing and nothing
+ * moves when the browser takes over. Every name and word in it is escaped here.
+ */
+export const noteHeadHtml = (state: NoteHeadState, options: HeadOptions): string => {
+  const t = notebookWorkspaceMessages.resolve([options.locale]).t;
+  const parts = [
+    changeHtml(state.change, options),
+    state.links > 0 ? partHtml("links", icon("ti ti-link"), t.linkCount({ count: state.links })) : "",
+    state.files > 0 ? partHtml("files", icon("ti ti-paperclip"), t.fileCount({ count: state.files })) : "",
+    state.tasks.total > 0 ? partHtml("tasks", icon("ti ti-checklist"), t.tasksDone(state.tasks)) : "",
+  ].join("");
+  // The row leaves its right side to the note's properties.
+  return `<div class="nb-head"><div class="nb-title-meta" role="group" aria-label="${highlight.escape(t.aboutNote)}">${parts}</div><div class="nb-head-row">${contentsHtml(state, options.locale)}</div></div>`;
 };
 
 /** Where the page's own text starts: after the note's symbol and cover (`bookLookHtml`, service/book.ts), nested divs. */
@@ -54,12 +206,12 @@ const textStart = (html: string): number => {
 };
 
 /**
- * Book's article with the quiet line under its title: after the first heading when the page starts with it. A page
- * whose first line is no title has the line above its text, below the note's symbol and cover.
+ * Book's article with what stands under its title: after the first heading when the page starts with it. A page whose
+ * first line is no title has it above its text, below the note's symbol and cover.
  */
-export const withTitleMeta = (html: string, meta: string | null): string => {
-  if (!meta) return html;
+export const withNoteHead = (html: string, head: string | null): string => {
+  if (!head) return html;
   const start = textStart(html);
   const at = start + (/^\s*<h1\b[^>]*>[\s\S]*?<\/h1>/.exec(html.slice(start))?.[0].length ?? 0);
-  return `${html.slice(0, at)}${meta}${html.slice(at)}`;
+  return `${html.slice(0, at)}${head}${html.slice(at)}`;
 };

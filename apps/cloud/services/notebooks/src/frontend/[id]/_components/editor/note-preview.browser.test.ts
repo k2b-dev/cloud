@@ -13,13 +13,14 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
 import "../detail/ssr-test-plugin";
+import { noteHeadOf } from "../head/note-head.fixture";
 import { EARLY_VIEW_BUDGET } from "./early-view";
 import { earlyViewOf } from "./early-view.fixture";
 import { blocksOf, everyKind, IMAGE_SIZES, PICTURE } from "./every-kind.fixture";
 import { NOTE_PREVIEW_ID } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
-const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
+const { headState, noteHeadHtml, withNoteHead } = await import("../head/note-head");
 
 const markdown = [
   "# Wochenplan",
@@ -220,15 +221,17 @@ const notes = {
   parity: { text: parityMarkdown, snapshot: snapshot(parityMarkdown) },
   kinds: { text: everyKind, snapshot: snapshot(everyKind) },
 };
-/** Who changed the note last, for the line under its title. */
-const change = {
-  lastChange: {
-    by: { kind: "user", id: "user01", displayName: "Lena Hartwig", avatarHash: null },
-    at: "2026-10-16T17:26:00.000Z",
-  },
-  now: "2026-10-16T17:30:00.000Z",
-  timeZone: "Europe/Berlin",
-} satisfies Pick<ComponentProps<typeof NoteEditor>, "lastChange" | "now" | "timeZone">;
+/** What stands under the title of the note, as the server draws it. */
+const headOf = (text: string) =>
+  noteHeadHtml(
+    headState(
+      noteHeadOf(text, {
+        noteAuthors: { createdBy: null, lastEditedBy: { kind: "user", id: "user01", displayName: "Lena Hartwig", avatarHash: null } },
+        updatedAt: "2026-10-16T17:26:00.000Z",
+      }),
+    ),
+    { now: "2026-10-16T17:30:00.000Z", timeZone: "Europe/Berlin", locale: "en" },
+  );
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
 /** The note of the page served last; its collaboration socket starts from that note's saved state, as Cloud's does. */
@@ -338,15 +341,13 @@ beforeAll(async () => {
       const mode = url.searchParams.get("mode") === "source" ? "source" : "rich";
       const readOnly = url.searchParams.has("readonly");
       const historyIncomplete = url.searchParams.has("historyIncomplete");
-      // The personal "Full width": the server renders the attribute from the cookie the editor reads at mount.
-      const fullWidth = url.searchParams.has("fullWidth");
-      // The note's page around it: its title's type and the line of its last change (note.port.css).
-      const notePage = url.searchParams.has("lastChange");
+      // The note's page around it: its title's type and what stands under it (note.port.css, note-head.port.css).
+      const notePage = url.searchParams.has("head");
+      const headHtml = notePage ? headOf(note) : null;
       // The server drew the note's blocks in time, or left them to the editor.
       const blocks = url.searchParams.has("late") ? null : blocksOf(note, readOnly ? "readonly" : "write");
       const early = { blocks, complete: blocks !== null, imageSizes: IMAGE_SIZES };
       const props = {
-        ...(notePage ? change : {}),
         early,
         noteId: "note01",
         noteTitle: "Wochenplan",
@@ -358,14 +359,12 @@ beforeAll(async () => {
         userId: "writer",
         displayName: "Writer",
         initialContent: note,
-        initialPanelOpen: false,
         initialRichMode: mode,
         readOnly,
         canWrite: !readOnly,
         initialAnnotations: { text: note, contentHash: "fixture-hash", cursor: null, restoreRevision: "0", items: [], nextCursor: null },
         initialHref: "/app/notebooks/book01/notes/note01",
         initialDetail: {
-          noteAuthors: { createdBy: null, lastEditedBy: null },
           noteId: "note01",
           noteTitle: "Wochenplan",
           contentMd: note,
@@ -374,12 +373,8 @@ beforeAll(async () => {
           lockedAt: null,
           historyIncomplete,
           isLocked: false,
-          tocItems: [],
-          taskProgress: { done: 0, total: 0 },
-          attachments: [],
-          backlinks: [],
-          backlinksTotal: 0,
-          relations: { outgoing: [], tags: [] },
+          tags: [],
+          head: noteHeadOf(note),
           namedBlocks: [],
         },
       } satisfies ComponentProps<typeof NoteEditor>;
@@ -394,7 +389,6 @@ beforeAll(async () => {
         const detail = { ...props.initialDetail, noteId: note.id, noteTitle: note.title, contentMd: note.contentMd };
         return Response.json({ kind: "ok", state: { href, note, detail } });
       }
-      const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
       // With Cloud's fonts and page, as Book has them.
       const parity = url.searchParams.has("parity") || url.searchParams.has("kinds");
       if (url.searchParams.has("book")) {
@@ -405,38 +399,37 @@ beforeAll(async () => {
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${fonts}<style>${css}${v2}</style>
         <style>#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="navigation"></nav><main id="main" style="container:k2b-app-area / inline-size">
-        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withTitleMeta(html, titleMeta)}</article></div></div></div>
+        <div class="notebook-document-surface notebook-book-document nb-book"><div class="notebook-book-main"><div class="nb-book-col"><article id="notebook-book-content" class="notebook-book-content">${withNoteHead(html, headHtml)}</article></div></div></div>
         </main></div></body></html>`,
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
       const view = earlyViewOf(note, {
         mode,
-        titleMeta,
+        head: headHtml,
         editable: !readOnly,
         blocks: blocks ?? undefined,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
       const preview = renderToString(() =>
-        createComponent(NotePreview, { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete }),
+        createComponent(NotePreview, { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete, noteHead: headHtml }),
       );
       // The fonts come before the first frame, as on Cloud's own pages. WebKit paints nothing while they are missing and the
       // editor's code is held, so a person could not press anything.
       const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
-      const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+      const serialized = JSON.stringify(toJSON({ ...props, headHtml }))
+        .replaceAll("<", "\\u003c")
+        .replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
-        <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
+        <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"><solid-client data-id="note-editor"><!--ssr-props:${serialized}--></solid-client>${preview}</div>
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
           headers: {
             "content-type": "text/html; charset=utf-8",
-            ...(fullWidth
-              ? { "set-cookie": `settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/` }
-              : {}),
           },
         },
       );
@@ -497,6 +490,8 @@ const measure = (page: Page, selector: string, count: number) =>
     { selector, count },
   );
 const closeTo = (actual: number, expected: number, context: string) => expect(Math.abs(actual - expected), context).toBeLessThanOrEqual(1);
+/** What stands under the title: the whole of it, each part of the line and each row of the contents. */
+const HEAD_PARTS = ".nb-head, .nb-part, .nb-contents, .nb-contents li";
 const collectErrors = (page: Page) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -658,12 +653,14 @@ for (const fixture of [
   { mode: "rich", width: 1280, height: 800, readOnly: true, dark: false, historyIncomplete: false, headings: false },
   { mode: "rich", width: 1280, height: 800, readOnly: false, dark: true, historyIncomplete: true, headings: false },
   { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: true },
-  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, fullWidth: true },
-  { mode: "source", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, fullWidth: true },
-  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, lastChange: true },
-  { mode: "rich", width: 390, height: 844, readOnly: false, dark: false, historyIncomplete: false, headings: false, lastChange: true },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: false, head: true },
+  { mode: "rich", width: 390, height: 844, readOnly: false, dark: false, historyIncomplete: false, headings: false, head: true },
+  { mode: "rich", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: true, head: true },
+  { mode: "rich", width: 390, height: 844, readOnly: false, dark: false, historyIncomplete: false, headings: true, head: true },
+  { mode: "source", width: 1280, height: 800, readOnly: false, dark: false, historyIncomplete: false, headings: true, head: true },
+  { mode: "rich", width: 1280, height: 800, readOnly: true, dark: false, historyIncomplete: false, headings: true, head: true },
 ] as const) {
-  test(`preview hands off without moving lines or glyphs: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}, ${fixture.dark ? "dark" : "light"}${fixture.headings ? ", heading code" : ""}${"fullWidth" in fixture ? ", full width" : ""}${"lastChange" in fixture ? ", last change under the title" : ""}`, async () => {
+  test(`preview hands off without moving lines or glyphs: ${fixture.mode}, ${fixture.width}px, ${fixture.readOnly ? "read-only" : "write"}, ${fixture.dark ? "dark" : "light"}${fixture.headings ? ", heading code" : ""}${"head" in fixture ? ", line and contents under the title" : ""}`, async () => {
     const page = await browser.newPage({
       viewport: { width: fixture.width, height: fixture.height },
       isMobile: fixture.width === 390,
@@ -680,7 +677,7 @@ for (const fixture of [
     });
     try {
       await page.goto(
-        `${server.url}?mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}${fixture.dark ? "&dark" : ""}${fixture.historyIncomplete ? "&historyIncomplete" : ""}${fixture.headings ? "&headings" : ""}${"fullWidth" in fixture ? "&fullWidth" : ""}${"lastChange" in fixture ? "&lastChange" : ""}`,
+        `${server.url}?mode=${fixture.mode}${fixture.readOnly ? "&readonly" : ""}${fixture.dark ? "&dark" : ""}${fixture.historyIncomplete ? "&historyIncomplete" : ""}${fixture.headings ? "&headings" : ""}${"head" in fixture ? "&head" : ""}`,
         { waitUntil: "commit" },
       );
       const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
@@ -696,12 +693,10 @@ for (const fixture of [
       expect(await rows.nth(count - 1).textContent()).toContain("a list item");
       await settle(page);
       const before = await measure(page, ".notebook-note-preview__line", count);
-      // The paragraph fills the note beside the 288px navigation instead of the 44rem (704px) column.
-      if ("fullWidth" in fixture) expect(before[2]!.box.width).toBeGreaterThan(900);
-      const metaBefore = await measure(page, ".nb-title-meta", 1);
-      if ("lastChange" in fixture) {
+      const metaBefore = await measure(page, HEAD_PARTS, 40);
+      if ("head" in fixture) {
         closeTo(before[0]!.box.height, fixture.width === 390 ? 32 : 40, "Title: height");
-        expect(metaBefore).toHaveLength(1);
+        expect(metaBefore.length).toBeGreaterThan(1);
       }
       release?.();
       await page.waitForSelector(".cm-content");
@@ -709,11 +704,11 @@ for (const fixture of [
       if (!fixture.readOnly) await page.locator('.cm-content[contenteditable="true"]').waitFor();
       await settle(page);
       const after = await measure(page, ".cm-line", count);
-      const metaAfter = await measure(page, ".nb-title-meta", 1);
+      const metaAfter = await measure(page, HEAD_PARTS, 40);
       expect(metaAfter).toHaveLength(metaBefore.length);
       metaBefore.forEach(({ box }, index) => {
         for (const property of ["top", "left", "width", "height"] as const)
-          closeTo(metaAfter[index]!.box[property], box[property], `Last change: ${property}`);
+          closeTo(metaAfter[index]!.box[property], box[property], `Under the title, ${index}: ${property}`);
       });
       expect(errors).toEqual([]);
       expect(after).toHaveLength(before.length);
@@ -851,7 +846,7 @@ for (const [width, theme] of [
     const pages = await Promise.all(
       ["", "&book"].map(async (view) => {
         const page = await browser.newPage({ viewport: { width, height: 1600 }, isMobile: width === 390, hasTouch: width === 390 });
-        await page.goto(`${server.url}?parity&lastChange${view}${theme === "dark" ? "&dark" : ""}`);
+        await page.goto(`${server.url}?parity&head${view}${theme === "dark" ? "&dark" : ""}`);
         return page;
       }),
     );
@@ -1227,7 +1222,7 @@ for (const [width, height, mode, theme] of [
   [390, 844, "readonly", "light"],
 ] as const)
   test(`the editor takes over a note of every kind and nothing moves: ${width}px, ${mode}, ${theme}`, async () => {
-    const query = `kinds&lastChange${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
+    const query = `kinds&head${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
     const open = () => browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
     const measured = await open();
     let last = 0;

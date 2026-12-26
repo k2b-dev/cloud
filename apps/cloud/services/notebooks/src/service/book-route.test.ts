@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import * as server from "@k2b/cloud/server";
 import { useUnitClients } from "../../../../../../scripts/fixtures/unit-clients";
+import { noteHeadOf } from "../frontend/[id]/_components/head/note-head.fixture";
 import { testPermissions } from "../permissions.test-fixture";
-import * as activity from "./activity";
+import * as noteHead from "./note-head";
 import * as notebooks from "./notebooks";
 import * as notes from "./notes";
 import * as tags from "./tags";
@@ -15,6 +16,7 @@ const { loadBookRoute } = await import("./book-route");
 useUnitClients();
 
 const params = {
+  requestId: "book-route-test",
   permissions: testPermissions("22222222-2222-4222-8222-222222222222"),
   notebookId: "11111111-1111-4111-8111-111111111111",
   notebookShortId: "book01",
@@ -73,27 +75,24 @@ function fixture() {
   const tree = track(spyOn(treeLevels, "countNotes")).mockResolvedValue(1);
   const content = track(spyOn(notes, "getWithContentByShortId")).mockResolvedValue(note);
   const tagList = track(spyOn(tags, "listForNotebook")).mockResolvedValue([{ tag: "team", count: 101 }]);
-  const authors = track(spyOn(activity, "noteAuthors")).mockResolvedValue({ createdBy: null, lastEditedBy: null });
-  return { permission, cursor, get, tree, content, tagList, authors };
+  const head = track(spyOn(noteHead, "loadNoteHead")).mockImplementation(async ({ note }) => noteHeadOf(note.contentMd ?? ""));
+  return { permission, cursor, get, tree, content, tagList, head };
 }
 
 describe("authorized Book refresh routes", () => {
-  test("names who wrote the note, who changed it last and when, so the head follows the note", async () => {
+  test("carries what stands under the title, read as this person and with the headings' places in the page", async () => {
     const calls = fixture();
-    const lena = { kind: "user" as const, id: "u-lena", displayName: "Lena Hartwig", avatarHash: null };
-    calls.authors.mockResolvedValue({ createdBy: lena, lastEditedBy: lena });
     const result = await loadBookRoute(params);
     if (result.kind !== "ok") throw new Error(result.kind);
-    expect(result.snapshot).toMatchObject({ authors: { createdBy: lena, lastEditedBy: lena }, updatedAt: timestamp });
-    expect(calls.authors).toHaveBeenCalledWith({ noteId: note.id });
-  });
-  test("a note whose people cannot be read still opens, without them", async () => {
-    const calls = fixture();
-    calls.authors.mockRejectedValue(new Error("activity unavailable"));
-    const result = await loadBookRoute(params);
-    if (result.kind !== "ok") throw new Error(result.kind);
-    expect(result.snapshot.authors).toBeNull();
-    expect(result.snapshot.html).toContain("handbook");
+    expect(result.snapshot.head).toEqual(noteHeadOf("# Welcome\n\nOur **handbook**."));
+    expect(calls.head.mock.calls[0]?.[0]).toMatchObject({
+      note: { id: note.id },
+      notebookShortId: "book01",
+      canWrite: false,
+      userId: params.userId,
+      bypassAccess: false,
+      anchors: [{ id: "heading-welcome", line: 1 }],
+    });
   });
   test("exposes incomplete recovered history in the reading snapshot", async () => {
     const calls = fixture();

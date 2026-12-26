@@ -1,0 +1,533 @@
+/* What stands under a note's title, from the approved mockup: one line with who
+   changed the note last, its links, files and tasks, the contents below it, their panels, and the short lines at the
+   right edge once the contents are out of view. The markup comes from `head/note-head.ts` (one string for the server's
+   preview, the editor and Book), `head/HeadPanels.tsx`, `head/HeadStrokes.tsx` and `head/ContentsButton.tsx`. Values map
+   to @k2b/ui v2 tokens where one exists.
+
+   Mockup values without a token (kept as numbers):
+   - the line: buttons 26 px high, 7 px inside, radius 5, icons 14.5 px, the face 18 px, 4 px above and 18 px below it; it starts 7 px before the text, so its words stand on the text's edge;
+   - the contents: up to 420 px wide, their head 34 px, entries 30 px with 10 px inside, 14 px per level, the dot 6 px;
+   - the lines at the edge: 12 × 2 px, the current and the hovered one 18 px, 10 px apart, 22 px from the edge; their
+     list 240 px wide with 6 px inside, radius 10. */
+.nb-head,
+.nb-panel,
+.nb-strokes {
+  letter-spacing: normal;
+  overflow-wrap: normal;
+  white-space: normal;
+  word-break: normal;
+  font: var(--k2-t-row);
+  color: var(--k2-text);
+}
+:is(.nb-head, .nb-panel, .nb-strokes) :where(ul) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:is(.nb-head, .nb-panel, .nb-strokes) :where(button) {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+:is(.nb-head, .nb-panel, .nb-strokes) :where(button, a):focus-visible {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: -1px;
+}
+:is(.nb-head, .nb-panel, .nb-strokes) .nb-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+:is(.nb-head, .nb-panel, .nb-strokes) .nb-nm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.nb-head, .nb-panel, .nb-strokes) .nb-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--k2-blue);
+}
+
+/* ── the line ── */
+.nb-title-meta-block {
+  cursor: default;
+  user-select: none;
+}
+.nb-title-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  min-height: 26px;
+  margin: 0 0 18px -7px;
+  padding-top: 4px;
+}
+.nb-title-meta .nb-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: 5px;
+  font: var(--k2-t-meta);
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--k2-subtle);
+}
+.nb-title-meta .nb-part > span:last-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nb-title-meta .nb-part > i {
+  flex: none;
+  font-size: 14.5px;
+}
+.nb-title-meta .nb-part > .nb-title-face {
+  margin-right: 3px;
+}
+.nb-title-meta .nb-part:is(:hover, [aria-expanded="true"]) {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.nb-title-face {
+  display: inline-grid;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  place-items: center;
+  border-radius: 999px;
+  object-fit: cover;
+  font: 600 9px/1 var(--k2-font);
+  color: #fff;
+}
+
+/* ── the contents; the note's properties will stand left of them ── */
+.nb-head-row {
+  display: flex;
+  gap: 36px;
+}
+.nb-contents {
+  flex: 0 1 420px;
+  min-width: 0;
+  margin: 0 0 22px;
+  font-size: 14px;
+  line-height: 20px;
+}
+.nb-contents .nb-contents-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  margin-left: -10px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nb-contents .nb-contents-head > em {
+  font-style: normal;
+  font-weight: 400;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.nb-contents .nb-contents-head > i {
+  font-size: 14px;
+  color: var(--k2-subtle);
+  opacity: 0;
+}
+.nb-contents .nb-contents-head:is(:hover, :focus-visible, [aria-expanded="false"]) > i {
+  opacity: 1;
+}
+.nb-contents .nb-contents-head[aria-expanded="false"] > i {
+  transform: rotate(-90deg);
+}
+.nb-contents ul {
+  padding-left: 4px;
+  border-left: 1px solid var(--k2-line);
+}
+.nb-contents li {
+  margin: 0;
+  color: inherit;
+}
+.nb-contents li > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 5px;
+  color: var(--k2-text-2);
+  text-decoration: none;
+}
+:is(.nb-contents, .nb-strokes, .nb-panel-contents) li[data-depth="1"] > :is(a, button) {
+  padding-left: 24px;
+}
+:is(.nb-contents, .nb-strokes, .nb-panel-contents) li[data-depth="2"] > :is(a, button) {
+  padding-left: 38px;
+}
+.nb-contents :is(li > :is(a, button), .nb-contents-head, .nb-contents-more):hover {
+  background: var(--k2-n100);
+  color: var(--k2-text);
+}
+.nb-contents .nb-count {
+  flex: none;
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--k2-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.nb-contents .nb-writers {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+.nb-contents .nb-contents-more {
+  height: 30px;
+  margin-left: 5px;
+  padding: 0 10px;
+  border-radius: 5px;
+  font-size: 13px;
+  color: var(--k2-subtle);
+}
+.nb-contents .nb-contents-failed {
+  margin: 4px 0 0 15px;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+.nb-contents .nb-contents-failed button {
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+/* A narrow page has the contents in the bar at the bottom. */
+.nb-bar-contents {
+  display: none;
+}
+@container k2b-app-area (max-width: 880px) {
+  .nb-contents {
+    display: none;
+  }
+  .nb-bar-contents {
+    display: contents;
+  }
+}
+@media (any-pointer: coarse) {
+  .nb-title-meta .nb-part {
+    position: relative;
+  }
+  /* a finger gets the room above and below the line too */
+  .nb-title-meta .nb-part::after {
+    position: absolute;
+    inset: -8px 0;
+    content: "";
+  }
+}
+
+/* ── the panels ── */
+.nb-panel {
+  padding: 0 8px;
+}
+.nb-panel :where(h3, h4, p) {
+  margin: 0;
+}
+.nb-panel h3 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 8px 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.nb-panel h3 > span {
+  margin-left: auto;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.nb-panel h4 {
+  padding: 2px 8px 4px;
+  font: var(--k2-t-meta);
+  font-weight: 500;
+  color: var(--k2-subtle);
+}
+.nb-panel section + section,
+.nb-panel .nb-panel-all + section,
+.nb-panel .nb-panel-foot {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--k2-line);
+}
+.nb-panel :is(a, .nb-file) {
+  color: inherit;
+  text-decoration: none;
+}
+.nb-panel small {
+  display: block;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.nb-panel .nb-lines {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.nb-panel-events > li,
+.nb-panel-events > li > a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.nb-panel-events > li:not(:has(> a)),
+.nb-panel-events > li > a {
+  flex: 1;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 5px;
+}
+.nb-panel-events .nb-nm {
+  flex: 1;
+}
+.nb-panel-events b {
+  font-weight: 500;
+}
+.nb-panel-events time {
+  flex: none;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+:is(.nb-panel-events, .nb-panel-links) > li > a:hover,
+.nb-panel-files > li:hover,
+.nb-panel-tasks > li:hover,
+.nb-panel-contents > li > button:hover {
+  background: var(--k2-n50);
+}
+.nb-panel .nb-panel-all {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 36px;
+  margin: 6px 8px;
+  border-radius: 8px;
+  background: var(--k2-n100);
+  font-weight: 500;
+}
+.nb-panel .nb-panel-all:hover {
+  background: var(--k2-n200);
+}
+.nb-panel .nb-panel-more {
+  height: 32px;
+  padding: 0 8px;
+  color: var(--k2-blue-ink);
+  font-weight: 500;
+}
+.nb-panel .nb-panel-foot {
+  display: grid;
+  gap: 2px;
+  padding-inline: 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-subtle);
+}
+.nb-panel .nb-panel-failed {
+  padding: 6px 8px;
+  font: var(--k2-t-meta);
+  color: var(--k2-bad);
+}
+.nb-panel-empty {
+  margin: 0;
+  padding: 8px 16px;
+  color: var(--k2-subtle);
+}
+.nb-panel-links > li > a {
+  display: flex;
+  gap: 10px;
+  padding: 7px 8px;
+  border-radius: 5px;
+}
+.nb-panel-links .nb-mark {
+  flex: none;
+  width: 20px;
+  font-size: 16px;
+  line-height: 20px;
+  text-align: center;
+  color: var(--k2-subtle);
+}
+.nb-panel-links .nb-nm {
+  font-weight: 500;
+}
+.nb-panel-files > li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding-right: 4px;
+  border-radius: 5px;
+}
+.nb-panel .nb-file {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 0 8px;
+  border-radius: 5px;
+}
+.nb-panel .nb-thumb {
+  display: grid;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--k2-n100);
+  font-size: 18px;
+  color: var(--k2-subtle);
+}
+.nb-panel .nb-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.nb-panel-tasks > li > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 7px 8px;
+  cursor: pointer;
+}
+.nb-panel-tasks > li {
+  border-radius: 5px;
+}
+.nb-panel-tasks input {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: var(--k2-blue);
+}
+.nb-panel-tasks label:has(input:disabled),
+.nb-panel-tasks input:disabled {
+  cursor: default;
+}
+.nb-panel-tasks label > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.nb-panel-tasks [data-done] label > span {
+  color: var(--k2-subtle);
+  text-decoration: line-through;
+}
+.nb-panel-contents > li > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 0 10px;
+  border-radius: 5px;
+}
+:is(.nb-panel-contents, .nb-strokes) [aria-current="location"] {
+  font-weight: 600;
+}
+
+/* ── the lines at the right edge ── */
+.notebook-document-surface {
+  position: relative;
+}
+.nb-strokes {
+  position: absolute;
+  top: 50%;
+  right: 22px;
+  z-index: 12;
+  transform: translateY(-50%);
+}
+.nb-strokes .nb-strokes-lines {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-height: min(70vh, 480px);
+  margin-right: -8px;
+  padding: 9px 8px 9px 22px;
+  border-radius: 5px;
+}
+/* In a note of many headings the lines move closer together, so each keeps its place. */
+.nb-strokes .nb-strokes-lines > span {
+  --nb-stroke: var(--k2-n400);
+  flex: 0 1 12px;
+  width: 12px;
+  background: linear-gradient(var(--nb-stroke) 0 0) center / 100% 2px no-repeat;
+}
+.nb-strokes .nb-strokes-lines > span[data-current] {
+  --nb-stroke: var(--k2-n800);
+  width: 18px;
+}
+.nb-strokes .nb-strokes-lines > span[data-marked] {
+  --nb-stroke: var(--k2-blue);
+  width: 18px;
+}
+.nb-strokes > ul {
+  position: absolute;
+  top: 50%;
+  right: 100%;
+  box-sizing: border-box;
+  width: 240px;
+  max-height: min(70vh, 480px);
+  padding: 6px;
+  overflow-y: auto;
+  border-radius: 10px;
+  background: var(--k2-surface);
+  box-shadow:
+    0 0 0 1px var(--k2-line-control),
+    var(--k2-float);
+  font-size: 13.5px;
+  line-height: 20px;
+  transform: translateY(-50%);
+}
+.nb-strokes li > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 5px;
+}
+.nb-strokes li > button[data-marked] {
+  background: var(--k2-blue-tint);
+  color: var(--k2-blue-ink);
+}
+/* a narrow page has the bar's button instead */
+@container k2b-app-area (max-width: 880px) {
+  .nb-strokes {
+    display: none;
+  }
+}
+/* On paper the note stands alone, in the note's print and in Book's. */
+@media print {
+  :is(.nb-title-meta-block, .nb-head, .nb-strokes) {
+    display: none;
+  }
+}
+@media (forced-colors: active) {
+  .nb-strokes .nb-strokes-lines > span {
+    --nb-stroke: CanvasText;
+    forced-color-adjust: none;
+  }
+  .nb-strokes .nb-strokes-lines > span:is([data-current], [data-marked]) {
+    --nb-stroke: Highlight;
+  }
+}

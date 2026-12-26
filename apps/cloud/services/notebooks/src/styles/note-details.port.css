@@ -3,19 +3,12 @@
    nearly 1:1. Values map to @k2b/ui v2 tokens where one exists. Scopes: `.nb-dhead` (the head's Canvas) and
    `.nb-details` (each Canvas of the body). The markup is `NoteDetails.tsx` and `details-map.tsx`.
 
-   The outline carries the panel: per heading its tasks as a ring with "done/total", the faces of who writes there,
-   and a dot when its section changed since yesterday; the current row is tinted. Then the connections, tags, properties and activity. A line stands only between sections, none between rows.
+   Its tags, references and properties; the rest stands under the note's title (note-head.port.css).
 
    Mockup values without a token (kept as numbers):
    - head 16 px above, 14 px below, 12 px at its end, 12 px between sign, name and actions; the sign 32 px, radius 9,
      symbol 18; the name 15/600 on 22 px, the meta line 12 px, 1 px under it; who is here 10 px under it, 24 px high,
      12.5 px; the actions keep v2's size (36 px, the mockup draws 28): an app stylesheet does not restyle v2's buttons;
-   - section 16 px above, 14 px below; title 14/600 on 20 px with its count 12 px, 8 px under it; its end 12.5/500;
-   - outline row 32 px (40 px on the phone), radius 7, 8 px between its parts; sub-levels 20 px in, lines at 11 px;
-     the ring 14 px; the dot 6 px; faces 16 px in a row, 22 px in the head, 3 px apart, the live dot 8 px;
-   - index row 36 px (44 px on the phone), its count in the label's 13 px (the mockup draws 12.5, half a pixel off the
-     label's baseline); a list row 32 px (40 px), its mark 20 px, radius 6, symbol 13;
-   - group header 12 px above, 2 px below; the search 14 px above, 6 px below;
    - chip 20 px, radius 6, padding 7 px. */
 
 /* ── the head ── */
@@ -154,7 +147,7 @@
   }
 }
 
-/* ── faces and the task ring ── */
+/* ── faces ── */
 :is(.nb-dhead, .nb-details) .nb-faces {
   display: inline-flex;
   align-items: center;
@@ -191,12 +184,6 @@
   height: 22px;
   font-size: 8.5px;
 }
-:is(.nb-dhead, .nb-details) .nb-av.nb-s16 {
-  width: 16px;
-  height: 16px;
-  font-size: 7px;
-  letter-spacing: 0;
-}
 :is(.nb-dhead, .nb-details) .nb-av.nb-live::after {
   content: "";
   position: absolute;
@@ -208,40 +195,9 @@
   background: var(--k2-ok);
   box-shadow: 0 0 0 2px var(--k2-surface);
 }
-.nb-details .nb-ring {
-  --nb-c: var(--k2-app, var(--k2-blue));
-  display: inline-block;
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  background: conic-gradient(var(--nb-c) calc(var(--nb-p, 0) * 1%), var(--k2-n200) 0);
-  -webkit-mask: radial-gradient(circle, transparent 3.6px, #000 4.2px);
-  mask: radial-gradient(circle, transparent 3.6px, #000 4.2px);
-}
-/* done is a state: a full ring turns green */
-.nb-details .nb-ring.nb-full {
-  --nb-c: var(--k2-ok);
-}
-.nb-details .nb-chg {
-  display: inline-block;
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--k2-blue);
-}
-.nb-details .nb-sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 /* ── the sections ── */
 .nb-details {
+  padding: 0 var(--k2-edge) 8px;
   font: var(--k2-t-row);
   color: var(--k2-text);
 }
@@ -256,51 +212,10 @@
   font: inherit;
   color: inherit;
 }
-:is(.nb-details, .nb-dhead) :is(.nb-tn, .nb-rw, .nb-lnk, .nb-more, .nb-chip, .nb-face):focus-visible {
+:is(.nb-details, .nb-dhead) :is(.nb-lnk, .nb-chip, .nb-face):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
   border-radius: 7px;
-}
-.nb-details .nb-dsec {
-  /* the line between sections stands on the text edges, as in the mockup (`.bd` 20 px, `.s` its border) */
-  margin: 0 var(--k2-edge);
-  padding: 16px 0 14px;
-}
-/* a line only between sections: inside one drawing, and from one drawing to the next */
-.nb-details .nb-dsec + .nb-dsec,
-[data-k2-canvas] + [data-k2-canvas] > .nb-details > .nb-dsec:first-child {
-  border-top: 1px solid var(--k2-line);
-}
-/* A notice and a failed list own their edge, so their band spans the section's full width. */
-.nb-details .nb-notice-frame {
-  margin-inline: calc(-1 * var(--k2-edge));
-}
-.nb-details .nb-dsec > h3 {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-bottom: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 20px;
-  color: var(--k2-n950);
-}
-.nb-details .nb-dsec > h3 em {
-  font-style: normal;
-  font-weight: 400;
-  font-size: 12px;
-  color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
-}
-.nb-details .nb-dsec > h3 .nb-end {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin-left: auto;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-n600);
-  align-self: center;
 }
 :is(.nb-details, .nb-dhead) .nb-lnk {
   padding: 0;
@@ -315,207 +230,11 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.nb-details .nb-more {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  margin-top: 4px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: var(--k2-text-2);
-  cursor: pointer;
-}
-.nb-details .nb-more .ti {
-  font-size: 14px;
-  color: var(--k2-n500);
-}
 .nb-details .nb-tags-hint {
   font: var(--k2-t-meta);
   color: var(--k2-n500);
 }
 
-/* ── the outline as a tree with lines ── */
-.nb-details .nb-tree,
-.nb-details .nb-tree ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* Root titles start on the same axis as the labels beside the 20px index icons. */
-.nb-details .nb-tree {
-  margin-inline-start: 9px;
-  border-inline-start: 1px solid var(--k2-line);
-  padding-inline-start: 20px;
-}
-.nb-details .nb-tree ul {
-  padding-left: 20px;
-}
-.nb-details .nb-tree li {
-  position: relative;
-}
-.nb-details .nb-tree ul > li::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -11px;
-  border-left: 1px solid var(--k2-n200);
-}
-.nb-details .nb-tree ul > li:last-child::before {
-  bottom: auto;
-  height: 16px;
-}
-.nb-details .nb-tree ul > li::after {
-  content: "";
-  position: absolute;
-  top: 16px;
-  left: -11px;
-  width: 8px;
-  border-top: 1px solid var(--k2-n200);
-}
-.nb-details .nb-tn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: calc(100% + 8px);
-  min-width: 0;
-  height: 32px;
-  margin-left: -8px;
-  padding: 0 6px 0 8px;
-  border: 0;
-  border-radius: 7px;
-  background: none;
-  font-size: 13px;
-  color: var(--k2-n800);
-  text-align: left;
-  cursor: pointer;
-}
-.nb-details .nb-tn:hover {
-  background: var(--k2-n50);
-}
-/* a long heading fades out, never "…" */
-.nb-details .nb-tn .nb-nm {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
-  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
-}
-/* the section being read: tinted, and it follows the reading */
-.nb-details .nb-tn.nb-cur {
-  background: color-mix(in srgb, var(--k2-app, var(--k2-blue)) 11%, var(--k2-surface));
-  color: var(--k2-app-text);
-  font-weight: 500;
-}
-.nb-details .nb-slot {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
-  min-width: 16px;
-}
-.nb-details .nb-tk {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 400;
-  color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
-}
-.nb-details .nb-tleg {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 18px;
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--k2-n500);
-}
-.nb-details .nb-tleg-key {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  visibility: hidden;
-}
-.nb-details .nb-tleg-key[data-shown] {
-  visibility: visible;
-}
-.nb-details .nb-tleg-failed {
-  color: var(--k2-bad);
-}
-.nb-details .nb-tleg .nb-lnk {
-  margin-left: auto;
-}
-
-/* ── rows of the index and of the opened lists ── */
-.nb-details .nb-rw {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  min-height: 32px;
-  padding: 0;
-  border: 0;
-  background: none;
-  font-size: 13px;
-  color: var(--k2-text);
-  text-align: left;
-}
-.nb-details :is(button, a).nb-rw {
-  cursor: pointer;
-}
-.nb-details :is(button, a).nb-rw:hover .nb-nm {
-  text-decoration: underline;
-  text-decoration-color: var(--k2-n300);
-  text-underline-offset: 3px;
-}
-.nb-details .nb-rw .nb-nm {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nb-details .nb-rw .nb-mt {
-  flex: none;
-  margin-left: auto;
-  white-space: nowrap;
-  font-size: 12px;
-  color: var(--k2-n500);
-  font-variant-numeric: tabular-nums;
-}
-.nb-details .nb-rw > .ti {
-  flex: none;
-  width: 20px;
-  font-size: 16px;
-  text-align: center;
-  color: var(--k2-n500);
-}
-.nb-details .nb-rw > .ti.nb-chev {
-  width: auto;
-  font-size: 14px;
-  color: var(--k2-n400);
-}
-.nb-details .nb-ix > .nb-rw {
-  min-height: 36px;
-}
-.nb-details .nb-ix .nb-ct {
-  margin-left: auto;
-  color: var(--k2-n600);
-  font-variant-numeric: tabular-nums;
-}
-.nb-details .nb-ix .nb-tags {
-  flex-wrap: wrap;
-  padding: 8px 0;
-}
 .nb-details .nb-chips {
   display: flex;
   flex: 1;
@@ -548,65 +267,6 @@
   font-size: 12px;
   cursor: pointer;
 }
-.nb-details .nb-links .nb-rw {
-  box-sizing: border-box;
-  height: 100%;
-}
-.nb-details .nb-links .nb-mt {
-  max-width: 45%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.nb-details .nb-mark {
-  --nb-c: var(--k2-app, var(--k2-blue));
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--nb-c) 13%, var(--k2-surface));
-  color: color-mix(in srgb, var(--nb-c) 88%, var(--k2-text));
-  font-size: 13px;
-}
-/* Later pages and another search keep the rows' geometry: a blank mark, a name and a time. */
-.nb-details .nb-rw-loading .nb-nm {
-  width: 55%;
-}
-.nb-details .nb-rw-loading .nb-mt {
-  width: 48px;
-}
-.nb-details .nb-link-bar {
-  display: block;
-  height: 1lh;
-  background: linear-gradient(var(--k2-n100) 0 0) left center / 100% 12px no-repeat;
-}
-.nb-details .nb-rw-loading .nb-mark {
-  background: var(--k2-n100);
-}
-
-/* Connections open directly beneath their own row. */
-.nb-details .nb-ix button[aria-expanded="true"] > .nb-chev {
-  transform: rotate(90deg);
-}
-@media not all and (min-width: 1024px) {
-  .nb-details .nb-rw {
-    min-height: 40px;
-  }
-  .nb-details .nb-tn {
-    height: 40px;
-  }
-  .nb-details .nb-tree ul > li:last-child::before {
-    height: 20px;
-  }
-  .nb-details .nb-tree ul > li::after {
-    top: 20px;
-  }
-  .nb-details .nb-ix > .nb-rw {
-    min-height: 44px;
-  }
-}
-
 /* The free margin alongside the document, before the first comment is written. */
 .nb-bare-margin {
   position: sticky;
@@ -616,59 +276,4 @@
 .nb-bare-margin .notebook-comments__head {
   position: static;
   padding: 0;
-}
-.nb-margin-contents {
-  max-height: 45vh;
-  overflow: auto;
-  margin-bottom: 28px;
-  font: var(--k2-t-row);
-  color: var(--k2-muted);
-}
-.nb-margin-contents summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--k2-text);
-  height: 32px;
-  cursor: pointer;
-}
-.nb-margin-contents summary::after {
-  content: "›";
-  margin-left: auto;
-}
-.nb-margin-contents [open] summary::after {
-  transform: rotate(90deg);
-}
-.nb-margin-contents :is(button, a) {
-  display: block;
-  width: calc(100% - 7px);
-  margin-left: 7px;
-  padding: 0 0 0 16px;
-  height: 30px;
-  line-height: 30px;
-  text-align: left;
-  text-decoration: none;
-  color: inherit;
-  background: none;
-  border: 0;
-  border-left: 1px solid var(--k2-line);
-  cursor: pointer;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.nb-margin-contents [data-nested] {
-  padding-left: 32px;
-}
-.nb-margin-contents :is(button, a):hover {
-  color: var(--k2-text);
-}
-.nb-margin-contents [aria-current] {
-  border-color: var(--k2-app);
-  color: var(--k2-text);
-  font-weight: 500;
-}
-.nb-margin-contents :focus-visible {
-  outline: 2px solid var(--k2-blue);
-  outline-offset: -2px;
 }

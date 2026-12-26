@@ -10,6 +10,7 @@
 @import "./note-details.port.css";
 @import "./note.port.css";
 @import "./note-look.port.css";
+@import "./note-head.port.css";
 @import "./versions.port.css";
 @import "./graph.port.css";
 @source "../**/*.{ts,tsx}";
@@ -154,9 +155,47 @@
 }
 
 /* The reading column: text in Write, read-only and Book stands at most this
-   wide, centered in the free space. The editor theme reads it too. */
+   wide and starts at the note's inset, so it keeps its place while the window
+   changes. The editor theme reads the measure too. */
 :root {
-  --notebook-measure: 44rem;
+  --notebook-measure: 820px;
+}
+/* How far a table or a chart reaches past the text to the right: to the note's
+   own edge. A length, so a table with a size container of its own keeps it. */
+@property --notebook-room {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.notebook-document-surface {
+  --notebook-inset: 48px;
+}
+@container k2b-app-area (max-width: 880px) {
+  .notebook-document-surface {
+    --notebook-inset: 20px;
+  }
+}
+/* The scroller keeps 1rem beside the text itself; the rest of the inset is the column's. */
+.notebook-document-surface :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
+  max-width: min(100% - 2 * (var(--notebook-inset) - 1rem), var(--notebook-measure));
+  margin-inline: calc(var(--notebook-inset) - 1rem) auto;
+}
+.notebook-document-surface .notebook-comments-host .cm-gutters {
+  margin-left: calc(var(--notebook-inset) - 1rem);
+}
+.notebook-document-surface .notebook-comments-host .cm-gutters + .cm-content {
+  margin-inline: 0 auto;
+}
+.notebook-document-surface .k2b-ste-table {
+  --k2b-ste-room: var(--notebook-room);
+}
+/* A chart, and a list of notes drawn as a table, take the full width as a table does. */
+.notebook-document-surface
+  :is(
+    .cm-query-block-widget:has(.notebook-book-chart, .md-table-wrap),
+    .notebook-book-content > :is(.notebook-book-chart, .notebook-book-query:has(.md-table-wrap))
+  ) {
+  margin-inline-end: calc(-1 * var(--notebook-room));
 }
 .cm-editor {
   --editor-measure: var(--notebook-measure);
@@ -178,8 +217,6 @@
   color: var(--color-zinc-100);
 }
 .notebook-note-preview__content {
-  max-width: min(100%, var(--notebook-measure));
-  margin-inline: auto;
   padding-block: 4px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -197,22 +234,23 @@
   height: 1em;
   vertical-align: text-top;
 }
-/* The room a table takes beside the text for its row handles: the editor measures it, here the column's own width gives it. */
+/* The room a table takes beside the text for its row handles: the editor measures it, here the note's inset gives it. */
 .notebook-note-preview__content .k2b-ste-table {
-  --k2b-ste-bleed: min(40px, 1rem + max(0px, (100cqi - 46rem) / 2));
+  --k2b-ste-bleed: min(40px, var(--notebook-inset));
 }
 /* Source mode: Mono, CodeMirror's line height and the line numbers, which
-   center with the column. The grid keeps a number beside its wrapped line. */
+   start at the note's inset. The grid keeps a number beside its wrapped line. */
 [data-mode="source"] .notebook-note-preview__scroller {
   font-size: 14px;
   line-height: 1.4;
 }
-[data-mode="source"] .notebook-note-preview__content {
+.notebook-document-surface [data-mode="source"] .notebook-note-preview__content {
   display: grid;
   grid-template-columns: auto minmax(0, var(--notebook-measure));
   column-gap: 12px;
-  justify-content: center;
+  justify-content: start;
   max-width: none;
+  margin-inline-end: 0;
   white-space: break-spaces;
 }
 [data-mode="source"] .notebook-note-preview__line {
@@ -232,17 +270,6 @@
 .notebook-note-preview__spacer {
   height: 0;
   visibility: hidden;
-}
-/* The personal "Full width" lifts the column: the text fills the reading
-   surface. The server renders the attribute from the settings cookie. It
-   applies only from a 64 rem app host, where its switch, menu choice and command exist,
-   so a narrow app never shows wide text that nothing there can switch back.
-   The host decides, not the window, so the app beside Cloud's panel column
-   behaves like a window as wide as the app. */
-@container k2b-app-area (min-width: 64rem) {
-  .notebook-document-surface[data-full-width] {
-    --notebook-measure: 100%;
-  }
 }
 /* The navigation button in the editor's and the graph's toolbar: those pages
    draw no workspace head, so from 48 rem it opens the overlay navigation below
@@ -1473,11 +1500,9 @@
 }
 
 /* Where comments stand depends only on the width of the note's surface, never
-   on how many there are (F2): beside the centered column from 90 rem, beside
-   the column moved to the left from 69.5 rem, otherwise as dots beside the
-   lines with a popover, and in sheets on a phone. Full width and the open
-   detail panel use dots. The margin reads the layout from
-   `--notebook-comments-layout`. */
+   on how many there are (F2): beside the text from 73 rem, otherwise as dots
+   beside the lines with a popover, and in sheets on a phone. The margin reads
+   the layout from `--notebook-comments-layout`. */
 .notebook-document-surface[data-comments] {
   container: notebook-surface / inline-size;
 }
@@ -1489,53 +1514,27 @@
   .notebook-comments-host {
     --notebook-comments-layout: compact;
   }
-  /* Room for the dots beside the column. */
-  .notebook-comments-host .cm-content,
-  [data-comments] .notebook-note-preview__content {
+  /* Room for the dots beside the text. */
+  .notebook-document-surface :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
     max-width: min(100% - 5rem, var(--notebook-measure));
-  }
-  [data-comments] .notebook-note-preview__content .k2b-ste-table {
-    --k2b-ste-bleed: 40px;
+    --notebook-room: calc(100cqi - 2 * var(--notebook-inset) - min(100cqi - 7rem, var(--notebook-measure)));
   }
 }
-@container notebook-surface (min-width: 69.5rem) {
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host {
-    --notebook-comments-layout: shift;
-  }
-  /* The column moves left so the margin (40 + 288 px) fits beside it. */
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
-    max-width: var(--notebook-measure);
-    margin-inline: max(1.5rem, (100cqi - 66.5rem) / 2) auto;
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host .cm-gutters {
-    margin-left: max(1.5rem, (100cqi - 66.5rem) / 2);
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) [data-mode="source"] .notebook-note-preview__content {
-    justify-content: start;
-    margin-inline: 0;
-    padding-inline-start: max(1.5rem, (100cqi - 66.5rem) / 2);
-  }
-}
-@container notebook-surface (min-width: 90rem) {
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host {
+@container notebook-surface (min-width: 73rem) {
+  .notebook-comments-host {
     --notebook-comments-layout: wide;
   }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
-    margin-inline: auto;
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) .notebook-comments-host .cm-gutters {
-    margin-left: auto;
-  }
-  .notebook-document-surface:not([data-full-width], [data-detail-open]) [data-mode="source"] .notebook-note-preview__content {
-    justify-content: center;
-    padding-inline-start: 0;
+  /* Comments beside the text take the place where tables and charts go on. */
+  .notebook-document-surface[data-comment-cards] :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
+    --notebook-room: 0px;
   }
 }
 
+/* the text, 24 px, the cards, and the lines at the right edge (note-head.port.css) */
 .notebook-comments {
   position: absolute;
   top: 0;
-  width: 18rem;
+  width: min(18rem, 100cqi - var(--notebook-inset) - var(--notebook-measure) - 24px - 44px);
   height: 100%;
 }
 .notebook-comments__head {

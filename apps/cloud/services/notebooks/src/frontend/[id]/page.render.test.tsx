@@ -11,10 +11,13 @@ import { useUnitClients } from "../../../../../../../scripts/fixtures/unit-clien
 import { stubRailSnapshot } from "../../../../../../../tests/fixtures/rail-snapshot";
 import { app as notebooksApp } from "../../config";
 import { katexStylesHref } from "../../lib/katex-assets";
+import { extractHeadingLines } from "../../lib/note-insights";
 import type { PresentationMode } from "../../lib/presentation-mode";
 import { notebooksService } from "../../service";
+import * as noteHead from "../../service/note-head";
 import * as noteStore from "../../service/notes";
 import * as routeState from "../../service/route-state";
+import { noteHeadOf } from "./_components/head/note-head.fixture";
 import { mockNoteTree } from "./page-tree.test-fixture";
 import "./_components/detail/ssr-test-plugin";
 
@@ -85,6 +88,15 @@ const renderEmptyNotebook = async (mode: "write" | "book" | "graph" | "graph&fro
   spies.push(spyOn(server, "getEffectivePermissions").mockResolvedValue(["write", "write"]));
   spies.push(spyOn(notebooksService.notebook.access, "memberPermission").mockResolvedValue("write"));
   spies.push(spyOn(notebooksService.note.outgoingLinks, "list").mockResolvedValue([]));
+  spies.push(
+    spyOn(noteHead, "loadNoteHead").mockImplementation(async ({ note, anchors }) => {
+      const text = note.contentMd ?? "";
+      const lines = extractHeadingLines(text);
+      const places = new Map(anchors?.map(({ id, line }) => [line, id]));
+      const head = noteHeadOf(text, { noteAuthors, updatedAt: note.updatedAt });
+      return { ...head, tocItems: head.tocItems.map((item, index) => ({ ...item, anchor: places.get(lines[index]!.line) })) };
+    }),
+  );
   spies.push(spyOn(notebooksService.workspaceEvents, "latestCursor").mockResolvedValue("1-0"));
   spies.push(...mockNoteTree([]));
   spies.push(spyOn(notebooksService.tag, "listForNotebook").mockResolvedValue([]));
@@ -189,7 +201,10 @@ test("an empty book shows its sidebar placeholder as one line below the pages he
 });
 
 /** `sidebarCollapsed`: the app's workspace cookie as Cloud's layout writes it, with the notebooks app registered. */
-const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?: { sidebarCollapsed: boolean }) => {
+const renderBookPage = async (
+  preferences: Record<string, unknown> = {},
+  { markdown, ...layout }: { sidebarCollapsed?: boolean; markdown?: string } = {},
+) => {
   const page = (shortId: string, title: string, parentId: string | null = null) => ({
     id: `uuid-${shortId}`,
     shortId,
@@ -208,7 +223,7 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?
     updatedAt: timestamp,
     lockedAt: null,
   });
-  const home = page("note04", "Überblick", "uuid-note03");
+  const home = { ...page("note04", "Überblick", "uuid-note03"), ...(markdown ? { contentMd: markdown } : {}) };
   const withHome = { ...notebook, homepageNoteId: home.id, homepageNoteShortId: home.shortId };
   spies.push(spyOn(cloudServices, "get").mockResolvedValue("https://cloud.example.test"));
   spies.push(spyOn(notebooksService.notebook, "getByShortId").mockResolvedValue(withHome));
@@ -236,12 +251,14 @@ const renderBookPage = async (preferences: Record<string, unknown> = {}, layout?
     c.set("accessSubject", { type: "user", userId: user.id });
     c.set("credentialKind", "session");
     c.set("user", user);
-    c.set("runtime", { apps: layout ? [{ ...notebooksApp.meta, nav: { href: "/app/notebooks", section: "primary" } }] : [] });
+    c.set("runtime", {
+      apps: layout.sidebarCollapsed !== undefined ? [{ ...notebooksApp.meta, nav: { href: "/app/notebooks", section: "primary" } }] : [],
+    });
     await next();
   });
   app.get("/app/notebooks/:id/notes/:noteId", ...handler);
   const cookies = [`settings-app-notebooks=${encodeURIComponent(JSON.stringify(preferences))}`];
-  if (layout)
+  if (layout.sidebarCollapsed !== undefined)
     cookies.push(
       `cloud_workspace_notebooks=${serializeAppWorkspaceLayoutState({ version: 2, sidebarCollapsed: layout.sidebarCollapsed })}`,
     );
@@ -476,15 +493,10 @@ const renderNotebookWithNotes = async (
     spies.push(
       spyOn(routeState, "loadSelectedNoteRouteState").mockResolvedValue({
         note: { ...note("note01", "Private folder"), id: "note01" },
-        noteAuthors,
+        head: noteHeadOf("# Private folder", { noteAuthors }),
         readonlyMode: mode === "readonly",
-        tocItems: [],
+        tags: [],
         namedBlocks: [],
-        taskProgress: { done: 0, total: 0 },
-        panelAttachments: [],
-        backlinks: [],
-        backlinksTotal: 0,
-        relations: { outgoing: [], tags: [] },
       }),
     );
     spies.push(
@@ -593,15 +605,10 @@ const renderEditorPage = async (
   spies.push(
     spyOn(routeState, "loadSelectedNoteRouteState").mockResolvedValue({
       note: { ...note, id: note.shortId },
-      noteAuthors,
+      head: noteHeadOf(note.contentMd ?? "", { noteAuthors, updatedAt: note.updatedAt }),
       readonlyMode: !!options.locked,
-      tocItems: [],
-      taskProgress: { done: 0, total: 0 },
+      tags: [],
       namedBlocks: [],
-      backlinks: [],
-      backlinksTotal: 0,
-      relations: { outgoing: [], tags: [] },
-      panelAttachments: [],
     }),
   );
   const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -788,11 +795,11 @@ test("write mode opens with the saved Markdown in the preview, as the editor ope
 
 const noteOf = async (html: string) =>
   (await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')) as {
-    ctx: { fullWidth: boolean };
     note: {
       text: string;
       editor: Record<string, unknown> & { initialDetail: Record<string, unknown> };
       details: Record<string, unknown> | null;
+      head: Record<string, unknown>;
     };
   };
 
@@ -836,29 +843,6 @@ test("null saved text keeps the editor's single empty line", async () => {
   const html = await renderEditorPage({ mode: "readonly", markdown: null, snapshot: null });
   expect((await select(html, "#notebook-note-preview .notebook-note-preview__line")).map((row) => row.text)).toEqual([""]);
   expect(await select(html, "#notebook-note-preview .notebook-note-preview__line br")).toHaveLength(1);
-});
-
-for (const mode of ["write", "readonly"] as const) {
-  test(`${mode}: the first HTML renders full width from the cookie`, async () => {
-    for (const fullWidth of [false, true]) {
-      const html = await renderNotebookWithNotes(fullWidth ? { fullWidth: true } : {}, mode);
-      expect((await islandProps(html, 'solid-island[data-file="WorkspaceEventBridge.island.tsx"]')).initialNoteId).toBe("note01");
-      const surfaces = await select(html, ".notebook-document-surface");
-      expect(surfaces).toHaveLength(1);
-      expect(surfaces[0]?.attributes["data-full-width"]).toBe(fullWidth ? "" : undefined);
-      const view = await noteOf(html);
-      expect(view.ctx.fullWidth).toBe(fullWidth);
-      expect(view.note.details?.fullWidth).toBe(fullWidth);
-    }
-  });
-}
-
-test("Book renders the full-width attribute in its first HTML", async () => {
-  for (const fullWidth of [false, true]) {
-    const surfaces = await select(await renderBookPage(fullWidth ? { fullWidth: true } : {}), ".notebook-document-surface");
-    expect(surfaces).toHaveLength(1);
-    expect(surfaces[0]?.attributes["data-full-width"]).toBe(fullWidth ? "" : undefined);
-  }
 });
 
 const renderLinkedNotebook = async (
@@ -1048,11 +1032,14 @@ for (const permission of ["write", "read"] as const) {
   });
 }
 
-test.each(["write", "readonly"] as const)("%s: SSR supplies author identities to the panel", async (mode) => {
+test.each(["write", "readonly"] as const)("%s: what stands under the title travels once, for its line, panels and editor", async (mode) => {
   const html = await renderEditorPage({ mode });
-  const view = await noteOf(html);
-  expect(view.note.details?.noteAuthors).toEqual(noteAuthors);
-  expect(view.note.editor.initialDetail).toHaveProperty("noteAuthors", noteAuthors);
+  const { note } = await noteOf(html);
+  expect(note.head.noteAuthors).toEqual(noteAuthors);
+  for (const part of [note.editor.initialDetail, note.details]) {
+    expect(part).not.toHaveProperty("head");
+    expect(part).not.toHaveProperty("noteAuthors");
+  }
 });
 
 test.each(["note02", "other1"])(
@@ -1129,3 +1116,17 @@ test("the title is the first line and a quiet line with the last change follows 
   expect(meta?.text).toContain("Jana Berger · zuletzt");
   expect(await select(html, "#notebook-note-preview .nb-title-meta .nb-title-face")).toHaveLength(1);
 });
+
+for (const mode of ["write", "readonly", "book"] as const)
+  test(`${mode}: the line's parts and the contents are in the first HTML, without a script`, async () => {
+    const markdown = "# Plan\n\n## Aims\n\n- [x] Agree\n- [ ] Print\n\n## Dates\n\nSoon.\n\n## People\n\nAll of us.";
+    const html = mode === "book" ? await renderBookPage({}, { markdown }) : await renderEditorPage({ mode, markdown });
+    const root = mode === "book" ? "#notebook-book-content" : "#notebook-note-preview";
+    // The parts without a value are missing: this note has no links and no files.
+    const parts = await select(html, `${root} .nb-title-meta [data-nb-part]`);
+    expect(parts.map((part) => part.attributes["data-nb-part"])).toEqual(["change", "tasks"]);
+    expect(parts[1]?.text).toContain("1 von 2");
+    expect((await select(html, `${root} .nb-contents li .nb-nm`)).map((item) => item.text)).toEqual(["Aims", "Dates", "People"]);
+    // Book is read without a script too: its entries are links to the headings.
+    expect(await select(html, `${root} .nb-contents li a[href^="#"]`)).toHaveLength(mode === "book" ? 3 : 0);
+  });

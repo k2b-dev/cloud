@@ -1,6 +1,6 @@
 import { autocompletion } from "@codemirror/autocomplete";
-import { history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
-import { Annotation, Compartment, EditorState, Transaction } from "@codemirror/state";
+import { history, historyKeymap, isolateHistory, redo, redoDepth, undo, undoDepth } from "@codemirror/commands";
+import { Annotation, Compartment, EditorState, MapMode, Transaction } from "@codemirror/state";
 import { EditorView, keymap, lineNumbers } from "@codemirror/view";
 import { createLiveDictationSource } from "@k2b/cloud/ai/browser";
 import { registerSearchNavigation } from "@k2b/cloud/browser/search";
@@ -30,20 +30,25 @@ import { clipboard, files } from "@k2b/stdlib/browser";
 import { query } from "@k2b/stdlib/solid";
 import { prompts, ScrollArea, TextInput, toast, useLocale } from "@k2b/ui";
 import { TextEditor } from "@k2b/ui/text-editor";
-import { type Accessor, createEffect, createMemo, createSignal, type JSX, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createEffect, createSignal, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { yCollab, ySyncAnnotation } from "y-codemirror.next";
 import { Awareness } from "y-protocols/awareness";
 import * as Y from "yjs";
 import { apiClient } from "@/api/client";
-import type { NoteAuthors } from "../../../../lib/activity-actions";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../../lib/note-appearance";
-import { extractHeadingLines, headingAtLine, outlineSections } from "../../../../lib/note-insights";
+import {
+  countWords,
+  extractHeadingLines,
+  extractTasks,
+  hasOwnContents,
+  headingAtLine,
+  outlineSections,
+} from "../../../../lib/note-insights";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
-import type { Backlink } from "../../../../service/links";
-import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../service/route-state";
+import type { NoteHeadData } from "../../../../service/note-head";
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
@@ -74,8 +79,6 @@ import { createEditorComments } from "../comments/EditorComments";
 import {
   ACTIVE_HEADING_EVENT,
   type ActiveHeadingEventDetail,
-  ATTACHMENTS_UPDATE_EVENT,
-  DETAIL_PANEL_STATE_EVENT,
   EDITOR_ADD_TAG_EVENT,
   EDITOR_COPY_EVENT,
   EDITOR_DOWNLOAD_EVENT,
@@ -95,15 +98,18 @@ import {
   SYNC_STATE_EVENT,
   SYNC_STATE_REQUEST_EVENT,
   TAGS_UPDATE_EVENT,
-  TASKS_UPDATE_EVENT,
   TOC_SCROLL_EVENT,
-  TOC_UPDATE_EVENT,
   TOGGLE_RICH_MODE_EVENT,
 } from "../detail/events";
-import { MarginContents } from "../detail/MarginContents";
-import { extractTaskProgress } from "../detail/tasks";
-import type { extractTocFromMarkdown } from "../detail/toc";
-import { followFullWidth } from "../full-width";
+import {
+  NOTE_HEAD_EVENT,
+  type NoteHeadEventDetail,
+  SHOW_FILE_EVENT,
+  type ShowFileEventDetail,
+  TASK_TOGGLE_EVENT,
+  type TaskToggleEventDetail,
+} from "../head/head-events";
+import { markFile } from "../head/show-file";
 import type { NoteComments } from "../NotePageControls";
 import { writeSettings } from "../settings/NotebookSettingsStore";
 import {
@@ -112,9 +118,8 @@ import {
   NAVIGATION_VISIBILITY_WILL_CHANGE_EVENT,
 } from "../sidebar/navigation-visibility";
 import { WORKSPACE_EVENT, type WorkspaceEventDetail } from "../sidebar/workspace-events";
-import { type LastChange, titleMetaHtml } from "../title-meta";
 import { openAttachmentPicker } from "./AttachmentPicker";
-import type { Attachment, AttachmentRef } from "./attachments-client";
+import type { AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
@@ -150,9 +155,11 @@ import {
   type TableStructureProvider,
   type UnknownTableAction,
 } from "./table-structure";
-import { titleLineExtension } from "./title-line";
+import { showNoteHead, titleLineExtension } from "./title-line";
 
 const TOC_DEBOUNCE_MS = 300;
+/** A heading this close to the top of the page is the one the reader is at, also right after a press on it. */
+const HEADING_REACHED = 60;
 /** Marks the editor's own catch-up with the live document, which is no edit of the person's. */
 const firstEditsSettled = Annotation.define<boolean>();
 /** How long leaving the note waits for the first edits to reach the live note before it asks. */
@@ -172,7 +179,6 @@ type EditorInstanceProps = {
   displayName: string;
   /** The saved Markdown the note opens with; editing text or focusing an editable table cell starts collaboration. */
   initialContent: string | null;
-  initialPanelOpen: boolean;
   initialRichMode: "rich" | "source";
   readOnly?: boolean;
   /** Write access to the note: commenting needs it, also where the editor only shows the text. */
@@ -183,13 +189,8 @@ type EditorInstanceProps = {
   pagePill?: (comments: NoteComments) => JSX.Element;
   /** The note's symbol and cover above its title (look/NoteLook.tsx); the workspace draws it, as it draws the preview's. */
   lookHead?: () => JSX.Element;
-  /** Who changed the note last and when: the quiet line under its title (title-meta.ts). */
-  lastChange?: LastChange | null;
-  /** The same for a note while it is open, once the details know it: it follows each save (detail/NoteDetails.tsx). */
-  liveChange?: (noteId: string) => LastChange | undefined;
-  /** The server's time and the reader's time zone for that line, as in the preview. */
-  now?: string;
-  timeZone?: string;
+  /** What stands under the title of that note (`noteHeadHtml`), as the workspace knows it now; none for another note. */
+  noteHead?: (noteId: string) => string | null;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
   /** What the page drew the note's first view from (`early-view.ts`): the editor starts with the same. */
@@ -209,8 +210,6 @@ const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
 
 type SoftNavigatedDetail = {
-  initialActivity?: NoteActivitySnapshot | null;
-  noteAuthors: NoteAuthors;
   noteId: string;
   noteTitle: string;
   contentMd: string | null;
@@ -219,13 +218,10 @@ type SoftNavigatedDetail = {
   lockedAt: string | null;
   historyIncomplete: boolean;
   isLocked: boolean;
-  tocItems: ReturnType<typeof extractTocFromMarkdown>;
-  taskProgress: ReturnType<typeof extractTaskProgress>;
-  attachments: Attachment[];
-  backlinks: Backlink[];
-  backlinksTotal: number;
-  relations: NoteDetailRelations;
+  tags: string[];
   namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
+  /** What stands under the title and in its panels. */
+  head: NoteHeadData;
   /** The note's symbol and cover. */
   look?: NoteLook;
 };
@@ -311,8 +307,6 @@ export default function NoteEditor(props: NoteEditorProps) {
         initialContent: note.contentMd,
         initialAnnotations: null,
         early: null,
-        lastChange: { by: detail.noteAuthors.lastEditedBy, at: detail.updatedAt },
-        now: new Date().toISOString(),
       },
       eventDetail: detail,
     };
@@ -587,12 +581,6 @@ function EditorInstance(
     return leaving;
   };
   onCleanup(props.registerLeaveGuard({ confirmLeave, releaseLeave: syncEnded.releaseLeave }));
-  // The sync-ended bar replaces the toolbar, so a toolbar mounted again starts from the panel's current state.
-  const [panelOpen, setPanelOpen] = createSignal(props.initialPanelOpen);
-  const onPanelState = (event: Event) => {
-    const detail: unknown = event instanceof CustomEvent ? event.detail : undefined;
-    if (detail && typeof detail === "object" && "isOpen" in detail && typeof detail.isOpen === "boolean") setPanelOpen(detail.isOpen);
-  };
   const tabKeys = createTabKeyPreference(() => !!props.readOnly || !!syncEnded.ended());
 
   // The authorized snapshot initializes Yjs before editing. SSR text is presentation only,
@@ -634,12 +622,6 @@ function EditorInstance(
   };
   let commentsHost: HTMLDivElement | undefined;
   const [commentsExtent, setCommentsExtent] = createSignal(0);
-  // With the detail panel open, comments show as dots beside the lines (the server renders the first state).
-  createEffect(
-    on(panelOpen, (open) => commentsHost?.closest(".notebook-document-surface")?.toggleAttribute("data-detail-open", open), {
-      defer: true,
-    }),
-  );
   /** The visible saved text, then the live collaborative text after replay. */
   const currentText = () => editorView()?.state.doc.toString() ?? baseText;
 
@@ -891,16 +873,14 @@ function EditorInstance(
   });
 
   addExtension(editor.noteScroller);
-  // the title's type and the quiet line under it in the formatted text, as the preview and Book draw them; the line has
-  // one height, so a newer change takes its place without moving the text
-  const titleMeta = createMemo(() =>
-    titleMetaHtml(props.liveChange?.(props.noteId) ?? props.lastChange, {
-      now: props.now ?? new Date().toISOString(),
-      timeZone: props.timeZone ?? "UTC",
-      locale: locale(),
-    }),
-  );
-  addExtension(() => (richMode() ? titleLineExtension(titleMeta()) : []));
+  // What stands under the title, as the preview and Book draw it. A newer one is written into what is drawn.
+  const noteHead = () => props.noteHead?.(props.noteId) ?? null;
+  addExtension(() => titleLineExtension(untrack(noteHead), { rich: richMode() }));
+  createEffect(() => {
+    const head = noteHead();
+    const view = editorView();
+    if (view) showNoteHead(view, head);
+  });
 
   // Markdown shows formula results beside the raw table cells; the formatted grid renders them in the cells.
   addExtension(() => (richMode() ? [] : [lineNumbers(), notebookSourceFormulasExtension({ locale })]));
@@ -1116,7 +1096,6 @@ function EditorInstance(
 
   let disposed = false;
   const [headingLines, setHeadingLines] = createSignal(extractHeadingLines(baseText));
-  const [activeSection, setActiveSection] = createSignal<string | null>(null);
   let panelFrame: number | undefined;
   let lastActiveHeading: string | null | undefined;
   let presencePending = false;
@@ -1127,13 +1106,14 @@ function EditorInstance(
     if (disposed) return;
     const view = editorView();
     if (view && scrollPort) {
-      const height = Math.max(0, scrollPort.getBoundingClientRect().top + 8 - view.documentTop);
+      const height = Math.max(0, scrollPort.getBoundingClientRect().top + HEADING_REACHED - view.documentTop);
       const block = view.lineBlockAtHeight(height);
       const line = view.state.doc.lineAt(block.from).number;
-      const id = headingAtLine(headingLines(), line)?.id ?? null;
+      // The last section may be too short to reach the top: at the note's end the reader is in it.
+      const atEnd = scrollPort.scrollTop > 0 && scrollPort.scrollTop + scrollPort.clientHeight >= scrollPort.scrollHeight - 2;
+      const id = (atEnd ? headingLines().at(-1) : headingAtLine(headingLines(), line))?.id ?? null;
       if (id !== lastActiveHeading) {
         lastActiveHeading = id;
-        setActiveSection(id);
         window.dispatchEvent(new CustomEvent<ActiveHeadingEventDetail>(ACTIVE_HEADING_EVENT, { detail: { id } }));
       }
     }
@@ -1190,10 +1170,9 @@ function EditorInstance(
   const pendingFocusFrames = new Set<number>();
   let lastDerivedTitle = props.noteTitle;
 
-  // Both `emitToc` and the task-progress emitter share the same debounced
-  // doc-change trigger, so we walk the markdown once and dispatch both
-  // events in one pass. (TOC + tasks each parse cheaply, but doing it
-  // twice would scan a large note twice per debounce tick.)
+  /** Where the "[ ]" of each task the panel shows stands now; -1 once it is gone. */
+  let taskMarks: number[] = [];
+  /** What the line, the contents and the panels say about the text; the note is read once for all of them. */
   const emitDerivedDocState = () => {
     const md = currentText();
     setHeadingLines(extractHeadingLines(md));
@@ -1214,11 +1193,60 @@ function EditorInstance(
     }
     // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
     // would double the cost on long notes.
-    window.dispatchEvent(new CustomEvent(TOC_UPDATE_EVENT, { detail: outlineSections(md, headingLines()) }));
-    window.dispatchEvent(new CustomEvent(TASKS_UPDATE_EVENT, { detail: extractTaskProgress(md) }));
+    const tasks = extractTasks(md);
+    const doc = editorView()?.state.doc;
+    taskMarks = doc
+      ? tasks.map((task) => {
+          const line = doc.line(task.line);
+          return line.from + line.text.search(/\[[ xX]\]/);
+        })
+      : [];
+    window.dispatchEvent(
+      new CustomEvent<NoteHeadEventDetail>(NOTE_HEAD_EVENT, {
+        detail: {
+          noteId: props.noteId,
+          outline: outlineSections(md, headingLines(), tasks),
+          ownContents: hasOwnContents(md),
+          tasks,
+          words: countWords(md),
+          files: extractAttachmentIds(md),
+          writable: writable() || (props.readOnly || syncEnded.ended() ? false : null),
+        },
+      }),
+    );
     window.dispatchEvent(new CustomEvent(TAGS_UPDATE_EVENT, { detail: extractTags(md) }));
-    window.dispatchEvent(new CustomEvent(ATTACHMENTS_UPDATE_EVENT, { detail: extractAttachmentIds(md) }));
     window.dispatchEvent(new CustomEvent(NAMED_BLOCKS_UPDATE_EVENT, { detail: extractNamedBlockSummaries(md) }));
+  };
+
+  const writable = () => !!editorView() && deviceReady() && !props.readOnly && !syncEnded.ended();
+  // The tasks can be checked in their panel from here on, and no more once the sync ended.
+  createEffect(on(writable, () => queueMicrotask(() => !disposed && emitDerivedDocState()), { defer: true }));
+
+  /** The same change a press on the box in the text makes, and one step for undo. */
+  const onToggleTask = (event: Event) => {
+    const view = editorView();
+    const at = taskMarks[(event as CustomEvent<TaskToggleEventDetail>).detail.index];
+    if (!view || at === undefined || !writable()) return;
+    event.preventDefault();
+    const mark = at < 0 ? "" : view.state.sliceDoc(at, at + 3);
+    if (/^\[[ xX]\]$/.test(mark)) {
+      undoManager?.stopCapturing();
+      view.dispatch({ changes: { from: at, to: at + 3, insert: mark === "[ ]" ? "[x]" : "[ ]" }, annotations: isolateHistory.of("full") });
+      undoManager?.stopCapturing();
+    }
+    // Also after someone else took the task away: the panel shows the text as it is.
+    if (tocDebounceTimer) clearTimeout(tocDebounceTimer);
+    emitDerivedDocState();
+  };
+
+  const onShowFile = (event: Event) => {
+    const { id } = (event as CustomEvent<ShowFileEventDetail>).detail;
+    const view = editorView();
+    const at = view?.state.doc.toString().indexOf(`attach://${id}`) ?? -1;
+    if (!view || at < 0) return;
+    view.dispatch({ effects: EditorView.scrollIntoView(at, { y: "center" }) });
+    // Drawn only once the text has moved there.
+    requestAnimationFrame(() => requestAnimationFrame(() => !disposed && markFile(view.contentDOM, id)));
   };
 
   const scheduleDerivedEmit = () => {
@@ -1235,7 +1263,9 @@ function EditorInstance(
   // Local and remote edits both reach the editor's document, before and after collaboration starts.
   addExtension(
     EditorView.updateListener.of((update) => {
-      if (update.docChanged) onTextUpdate();
+      if (!update.docChanged) return;
+      taskMarks = taskMarks.map((at) => (at < 0 ? at : (update.changes.mapPos(at, 1, MapMode.TrackDel) ?? -1)));
+      onTextUpdate();
     }),
   );
 
@@ -1299,7 +1329,9 @@ function EditorInstance(
     const target = extractHeadingLines(view.state.doc.toString()).find((heading) => heading.id === detail.id);
     if (!target || target.line > view.state.doc.lines) return;
     const lineFrom = view.state.doc.line(target.line).from;
-    view.dispatch({ selection: { anchor: lineFrom }, scrollIntoView: true });
+    view.dispatch({ selection: { anchor: lineFrom }, effects: EditorView.scrollIntoView(lineFrom, { y: "start", yMargin: 20 }) });
+    // The caret stands at the heading, so writing goes on there; a finger's press opens no keyboard.
+    if (!props.readOnly && !window.matchMedia("(pointer: coarse)").matches) view.focus();
   };
 
   const onScrollToNamedBlock = (event: Event) => {
@@ -1502,17 +1534,6 @@ function EditorInstance(
       window.removeEventListener(NAVIGATION_FOCUS_EVENT, onNavigationFocusLost);
     });
 
-    if (scrollPort) {
-      followFullWidth(
-        scrollPort,
-        () => {
-          const view = editorView();
-          return view && scrollPort ? keepReadingPosition(view, scrollPort) : null;
-        },
-        t,
-      );
-    }
-
     let savedTextRequest: AbortController | undefined;
     const readSavedText = async (request: AbortController, attempt = 0): Promise<void> => {
       try {
@@ -1563,7 +1584,8 @@ function EditorInstance(
     window.addEventListener(EDITOR_PDF_EVENT, onPdf);
     window.addEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.addEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
-    window.addEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
+    window.addEventListener(TASK_TOGGLE_EVENT, onToggleTask);
+    window.addEventListener(SHOW_FILE_EVENT, onShowFile);
 
     themeObserver = new MutationObserver(() => {
       setIsDark(document.documentElement.classList.contains("dark"));
@@ -1601,7 +1623,8 @@ function EditorInstance(
     window.removeEventListener(EDITOR_PDF_EVENT, onPdf);
     window.removeEventListener(EDITOR_INSERT_ATTACHMENT_EVENT, onInsertAttachment);
     window.removeEventListener(EDITOR_ADD_TAG_EVENT, onAddTag);
-    window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onPanelState);
+    window.removeEventListener(TASK_TOGGLE_EVENT, onToggleTask);
+    window.removeEventListener(SHOW_FILE_EVENT, onShowFile);
     themeObserver?.disconnect();
     documentAbort.abort();
     documentClient?.dispose();
@@ -1708,16 +1731,6 @@ function EditorInstance(
             () => commentsHost,
             () => commentsHost?.closest<HTMLElement>(".notebook-document-surface") ?? undefined,
             setCommentsExtent,
-            () => (
-              <MarginContents
-                items={headingLines()}
-                current={activeSection()}
-                onOpen={(id) => {
-                  window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }));
-                  editorView()?.focus();
-                }}
-              />
-            ),
           )}
         </div>
       </ScrollArea>

@@ -1,0 +1,90 @@
+import { expect, test } from "bun:test";
+import { CONTENTS_FROM, headHeadings, headState, noteHeadHtml, withNoteHead } from "./note-head";
+import { noteHeadOf } from "./note-head.fixture";
+
+const options = { now: "2026-11-20T12:00:00.000Z", timeZone: "Europe/Berlin", locale: "en" };
+const ada = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
+const file = {
+  id: "File01",
+  notebookId: "book01",
+  filename: "a.pdf",
+  mimeType: "application/pdf",
+  sizeBytes: 1,
+  kind: "file" as const,
+  createdBy: null,
+  createdAt: options.now,
+};
+const link = { noteId: "note07", title: "Meeting", notebookId: "book01", notebookName: "Harbour", updatedAt: options.now };
+const html = (text: string, data: Parameters<typeof noteHeadOf>[1] = {}) => noteHeadHtml(headState(noteHeadOf(text, data)), options);
+
+test("a part without a value is missing, and each other one is a button", () => {
+  const full = html("# Plan\n- [x] a\n- [ ] b", {
+    noteAuthors: { createdBy: ada, lastEditedBy: ada },
+    backlinks: [link],
+    backlinksTotal: 3,
+    outgoing: [link],
+    attachments: [file],
+  });
+  expect([...full.matchAll(/<button type="button" class="nb-part" data-nb-part="(\w+)"/g)].map((match) => match[1])).toEqual([
+    "change",
+    "links",
+    "files",
+    "tasks",
+  ]);
+  for (const words of ["Ada Renz · last changed", "4 links", "1 file<", "1 of 2 done"]) expect(full).toContain(words);
+  const bare = html("# Plan\n\nText");
+  expect(bare.match(/data-nb-part/g)).toHaveLength(1);
+  expect(bare).not.toContain("nb-contents");
+});
+
+test("the contents start at three headings, leave out the title, and give way to contents in the text", () => {
+  const headings = (count: number) => Array.from({ length: count }, (_, index) => `## Part ${index + 1}`).join("\n");
+  expect(html(`# Plan\n${headings(CONTENTS_FROM - 1)}`)).not.toContain("nb-contents");
+  const shown = html(`# Plan\n${headings(CONTENTS_FROM)}`);
+  expect(shown.match(/data-nb-heading/g)).toHaveLength(CONTENTS_FROM);
+  expect(shown).not.toContain('data-nb-heading="plan"');
+  expect(html(`# Plan\n:::toc\n:::\n${headings(5)}`)).not.toContain("nb-contents");
+  // one heading more than fits is shown at once; from two on they wait behind a button
+  expect(html(headings(13)).match(/<li /g)).toHaveLength(13);
+  expect(html(headings(14)).match(/<li /g)).toHaveLength(12);
+  expect(html(headings(14))).toContain("2 more headings");
+});
+
+test("a heading too deep for the contents counts for the one above it", () => {
+  const { tocItems } = noteHeadOf("# Plan\n## One\n### Two\n#### Three\n##### Four\n- [x] a\n- [ ] b\n## Five");
+  const yesterday = tocItems.map(({ id, digest }) => ({ id, digest: id === "four" ? "old" : digest }));
+  const writers = new Map([["four", [{ id: "u", name: "Ben", color: "#000" }]]]);
+  const headings = headHeadings(tocItems, yesterday, writers);
+  expect(headings.map(({ text, depth, changed, tasks }) => [text, depth, changed, tasks.total])).toEqual([
+    ["One", 0, false, 0],
+    ["Two", 1, false, 0],
+    ["Three", 2, true, 2],
+    ["Five", 0, false, 0],
+  ]);
+  expect(headings[2]!.writers.map((writer) => writer.name)).toEqual(["Ben"]);
+  // without a version of yesterday nothing is marked
+  expect(headHeadings(tocItems, null).some((heading) => heading.changed)).toBe(false);
+});
+
+test("a failed comparison says so in the contents", () => {
+  const text = "# Plan\n## A\n## B\n## C";
+  expect(html(text)).not.toContain("data-nb-compare");
+  expect(html(text, { yesterday: "failed" })).toContain("data-nb-compare");
+});
+
+test("names and headings are written as text, never as markup", () => {
+  const evil = '<img src=x onerror="alert(1)">';
+  const page = html(`# Plan\n## ${evil}\n## B\n## C`, {
+    noteAuthors: { createdBy: null, lastEditedBy: { ...ada, displayName: evil, avatarHash: '"><script>' } },
+  });
+  expect(page).not.toContain("<img src=x");
+  expect(page).not.toContain("<script>");
+  expect(page).toContain("&lt;img src=x");
+});
+
+test("Book gets it below its title, after the symbol and the cover, and above a text without a title", () => {
+  const look = '<div class="nb-look"><div class="nb-cover"></div><div>x</div></div>';
+  expect(withNoteHead(`${look}<h1 id="a">Plan</h1><p>Text</p>`, "[head]")).toBe(`${look}<h1 id="a">Plan</h1>[head]<p>Text</p>`);
+  expect(withNoteHead(`${look}<p>Text</p><h1>Later</h1>`, "[head]")).toBe(`${look}[head]<p>Text</p><h1>Later</h1>`);
+  expect(withNoteHead("<p>Text</p>", null)).toBe("<p>Text</p>");
+});

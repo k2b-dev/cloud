@@ -45,15 +45,14 @@ export const stackCards = (
 
 /**
  * How the note shows its comments, from the width of its surface alone (never from how many comments there are):
- * `wide` beside the centered column, `shift` beside the column moved to the left, `compact` as dots beside the
- * lines with a popover, `phone` in sheets. The stylesheet decides with container queries; the margin reads it.
+ * `wide` beside the text, `compact` as dots beside the lines with a popover, `phone` in sheets. The stylesheet decides with container queries; the margin reads it.
  */
-export type CommentsLayout = "wide" | "shift" | "compact" | "phone";
+export type CommentsLayout = "wide" | "compact" | "phone";
 
 export const commentsLayout = (surface: Element | null | undefined): CommentsLayout => {
   if (!surface) return "compact";
   const value = getComputedStyle(surface).getPropertyValue("--notebook-comments-layout").trim();
-  return value === "wide" || value === "shift" || value === "phone" ? value : "compact";
+  return value === "wide" || value === "phone" ? value : "compact";
 };
 
 /** Dots of passages that start on about the same line share one button. */

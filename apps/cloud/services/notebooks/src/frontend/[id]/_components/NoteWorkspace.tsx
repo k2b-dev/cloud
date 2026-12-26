@@ -4,21 +4,25 @@ import { Canvas, Empty, Illustration, Pane, Workspace } from "@k2b/ui/v2";
 import { batch, type Component, createMemo, createSignal, onCleanup, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import type { NoteLook } from "../../../lib/note-appearance";
+import type { NoteHeadData } from "../../../service/note-head";
 import { notebookWorkspaceMessages } from "../messages";
-import { DETAIL_PANEL_STATE_EVENT, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
+import { ACTIVE_HEADING_EVENT, type ActiveHeadingEventDetail, DETAIL_PANEL_STATE_EVENT, NOTE_SOFT_NAVIGATED_EVENT } from "./detail/events";
 import NoteDetails, { type NoteDetailsProps } from "./detail/NoteDetails";
 import { afterEarlyPress } from "./editor/early-input";
 import { loadNoteEditor } from "./editor/load-editor";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import NotePreview from "./editor/NotePreview";
 import type { EarlyView } from "./editor/note-preview";
+import { ContentsButton } from "./head/ContentsButton";
+import { HeadPanels } from "./head/HeadPanels";
+import { HeadStrokes } from "./head/HeadStrokes";
+import { createNoteHead, type NoteHeadStore } from "./head/head-store";
 import NoteLookHead from "./look/NoteLook";
 import { createNoteLook, type LookImage } from "./look/note-look";
 import NotePillRow, { NotePagePill, type NotePageProps } from "./NotePageControls";
 import NotebookSidebarBody from "./sidebar/NotebookSidebarBody";
 import { useNotebookSidebar } from "./sidebar/notebook-sidebar-state";
 import type { NotebookContext } from "./sidebar/types";
-import { type LastChange, titleMetaHtml } from "./title-meta";
 
 export type NoteWorkspaceProps = {
   ctx: NotebookContext;
@@ -40,7 +44,7 @@ export type NoteView = {
   text: string | null;
   /** What the editor opens with. */
   editor: Omit<NoteEditorProps, "initialContent" | "initialDetail" | "initialAnnotations"> & {
-    initialDetail: Omit<InitialDetail, "contentMd">;
+    initialDetail: Omit<InitialDetail, "contentMd" | "head">;
     /** The comments' text is left out where it is the note's. */
     initialAnnotations: (Omit<InitialAnnotations, "text"> & { text?: string }) | null;
   };
@@ -50,13 +54,16 @@ export type NoteView = {
   look: NoteLook;
   images: LookImage[];
   /** The note's details; absent where the page shows none. */
-  details: Omit<NoteDetailsProps, "contentMd"> | null;
+  details: Omit<NoteDetailsProps, "contentMd" | "attachments"> | null;
+  /** What stands under its title, with its panels, and the server's time it was read at. */
+  head: NoteHeadData;
+  now: string;
 };
 
-const editorProps = ({ text, editor }: NoteView): NoteEditorProps => ({
+const editorProps = ({ text, editor, head }: NoteView): NoteEditorProps => ({
   ...editor,
   initialContent: text,
-  initialDetail: { ...editor.initialDetail, contentMd: text },
+  initialDetail: { ...editor.initialDetail, contentMd: text, head },
   initialAnnotations: editor.initialAnnotations && { ...editor.initialAnnotations, text: editor.initialAnnotations.text ?? text ?? "" },
 });
 
@@ -68,16 +75,13 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
   // The editor opens other notes of the notebook in place; the sidebar follows it, and so does the pill's views.
   const note = () => sidebar.currentNoteId() ?? props.note?.editor.noteId ?? "";
   const [detailsOpen, setDetailsOpen] = createSignal(props.note?.details?.initiallyOpen ?? false);
-  // The details follow each save; the line under the title says what they say.
-  const [lastChange, setLastChange] = createSignal<{ noteId: string; change: LastChange }>();
-  const liveChange = (noteId: string) => {
-    const known = lastChange();
-    return known?.noteId === noteId ? known.change : undefined;
-  };
+  /** What stands under the title of the note the editor opened in place, once it did. */
+  const [openedHead, setOpenedHead] = createSignal<NoteHeadData>();
+  /** The heading the reader is at, as the editor sees it. */
+  const [heading, setHeading] = createSignal<string | null>(null);
 
   // The editor loads after the first picture: the server and the first browser render both show the preview.
   const [Editor, setEditor] = createSignal<Component<NoteEditorProps>>();
-  const timeZone = () => props.ctx.dateConfig.timeZone ?? "UTC";
   /** How often the editor failed to load; a load that works starts over. */
   const [failures, setFailures] = createSignal(0);
   const failed = () => failures() > 0;
@@ -109,10 +113,16 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
   onMount(() => {
     void loadEditor();
     const onState = (event: Event) => setDetailsOpen((event as CustomEvent<{ isOpen: boolean }>).detail.isOpen);
-    const onNote = () => surface?.style.removeProperty("--nb-retry-space");
+    const onNote = (event: Event) => {
+      setOpenedHead((event as CustomEvent<{ head: NoteHeadData }>).detail.head);
+      surface?.style.removeProperty("--nb-retry-space");
+    };
+    const onHeading = (event: Event) => setHeading((event as CustomEvent<ActiveHeadingEventDetail>).detail.id);
+    window.addEventListener(ACTIVE_HEADING_EVENT, onHeading);
     window.addEventListener(DETAIL_PANEL_STATE_EVENT, onState);
     window.addEventListener(NOTE_SOFT_NAVIGATED_EVENT, onNote);
     onCleanup(() => {
+      window.removeEventListener(ACTIVE_HEADING_EVENT, onHeading);
       window.removeEventListener(DETAIL_PANEL_STATE_EVENT, onState);
       window.removeEventListener(NOTE_SOFT_NAVIGATED_EVENT, onNote);
     });
@@ -120,7 +130,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
 
   const offersFirstNote = () => sidebar.canWrite && !sidebar.tree.total();
 
-  const page = (view: NoteView): NotePageProps => ({
+  const page = (view: NoteView, head: NoteHeadStore): NotePageProps => ({
     notebookId: props.ctx.notebook.id,
     noteId: note,
     mode: mode(),
@@ -129,7 +139,8 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
     me: view.editor.userId,
     hasDetails: !!view.details,
     initialDetailsOpen: view.details?.initiallyOpen ?? false,
-    fullWidth: props.ctx.fullWidth,
+    detailsOpen,
+    contents: () => <ContentsButton headings={head.headings} current={() => head.headingOf(heading())} onOpen={head.openHeading} />,
     initialRich: view.editor.initialRichMode !== "source",
     favorite: () => sidebar.favorites.isFavorite({ id: note() }),
     toggleFavorite: () => void sidebar.favorites.toggleFavorite({ id: note() }),
@@ -171,6 +182,17 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
               images: view().images,
               locale,
             });
+            // one store for what stands under the title too: the preview and the editor draw its markup
+            const head = createNoteHead({
+              notebookId: props.ctx.notebook.id,
+              data: () => openedHead() ?? view().head,
+              locale,
+              timeZone: props.ctx.dateConfig.timeZone ?? "UTC",
+              now: view().now,
+              me: view().editor.userId,
+              live: true,
+              writes: () => mode() === "edit" && view().editor.canWrite,
+            });
             const lookHead = () => (
               <NoteLookHead
                 store={look}
@@ -187,9 +209,8 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                     <div
                       ref={surface}
                       class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
-                      data-full-width={props.ctx.fullWidth ? "" : undefined}
                       data-comments=""
-                      data-detail-open={detailsOpen() ? "" : undefined}
+                      data-comment-cards={view().editor.initialAnnotations?.items.some((item) => item.state === "open") ? "" : undefined}
                     >
                       <Show when={!isServer && Editor()}>
                         {(Loaded) => {
@@ -198,10 +219,9 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                           return (
                             <Loaded_
                               {...editing()}
-                              timeZone={timeZone()}
-                              liveChange={liveChange}
+                              noteHead={(noteId) => (head.noteId() === noteId ? head.html() : null)}
                               lookHead={lookHead}
-                              pagePill={(comments) => <NotePagePill {...page(view())} look={look.look} comments={comments} />}
+                              pagePill={(comments) => <NotePagePill {...page(view(), head)} look={look.look} comments={comments} />}
                             />
                           );
                         }}
@@ -211,11 +231,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         blocks={view().editor.early?.blocks?.blocks}
                         mode={view().editor.initialRichMode}
                         readOnly={!!view().editor.readOnly}
-                        titleMeta={titleMetaHtml(liveChange(view().editor.noteId), {
-                          now: view().editor.now ?? new Date().toISOString(),
-                          timeZone: timeZone(),
-                          locale: locale(),
-                        })}
+                        noteHead={head.html()}
                         historyIncomplete={view().editor.historyIncomplete}
                         head={lookHead()}
                         onRetry={failed() ? () => void loadEditor() : undefined}
@@ -225,19 +241,27 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         retrying={loading()}
                       />
                       <Show when={props.mode === "read" || !Editor()}>
-                        <NotePillRow {...page(view())} look={look.look} />
+                        <NotePillRow {...page(view(), head)} look={look.look} />
                       </Show>
+                      <HeadPanels
+                        head={head}
+                        surface={() => surface}
+                        currentUserId={view().editor.userId}
+                        dateConfig={props.ctx.dateConfig}
+                        canWrite={view().editor.canWrite}
+                      />
+                      <HeadStrokes
+                        head={head}
+                        surface={() => surface}
+                        scroller={() => surface?.querySelector<HTMLElement>(".k2b-scroll-area") ?? undefined}
+                        current={head.headingOf(heading())}
+                        onOpen={head.openHeading}
+                      />
                     </div>
                   </Canvas>
                 </Pane>
                 <Show when={view().details}>
-                  {(details) => (
-                    <NoteDetails
-                      {...details()}
-                      contentMd={view().text}
-                      onLastChange={(noteId, change) => setLastChange({ noteId, change })}
-                    />
-                  )}
+                  {(details) => <NoteDetails {...details()} contentMd={view().text} attachments={head.files.shown()} />}
                 </Show>
               </Pane.Split>
             );

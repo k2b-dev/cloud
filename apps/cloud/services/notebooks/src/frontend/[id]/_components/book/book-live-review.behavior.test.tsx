@@ -40,7 +40,6 @@ describe("independent Book live metadata regression", () => {
           tags: [],
           currentHref: "/app/notebooks/book01/notes/note01?mode=book",
           navigationHidden: false,
-          fullWidth: false,
           html: "<p>First</p>",
           noteTitle: "First",
           canWrite: true,
@@ -48,7 +47,9 @@ describe("independent Book live metadata regression", () => {
           historyIncomplete: false,
           cursor: null,
           now: "2026-10-16T17:30:00.000Z",
-          timeZone: "UTC",
+          head: null,
+          userId: "reader",
+          dateConfig: { locale: "en", timeZone: "UTC" },
         }),
       dom.root,
     );

@@ -460,11 +460,7 @@ const dispose = params.has("workspace")
               </AppWorkspace.Sidebar>
               <AppWorkspace.Content>
                 <AppWorkspace.Main scroll={false}>
-                  <div
-                    class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col"
-                    data-comments=""
-                    data-full-width={params.has("fullWidth") ? "" : undefined}
-                  >
+                  <div class="notebook-document-surface nb-note flex flex-1 min-w-0 min-h-0 flex-col" data-comments="">
                     <Harness />
                   </div>
                 </AppWorkspace.Main>

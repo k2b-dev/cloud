@@ -5,6 +5,8 @@ import { createDomTestHarness } from "../../../../../../../../packages/ui/test/d
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
 import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
 import type { NoteEditorProps } from "./editor/NoteEditor";
+import { headState, noteHeadHtml } from "./head/note-head";
+import { noteHeadOf } from "./head/note-head.fixture";
 import type { NoteView } from "./NoteWorkspace";
 import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
 
@@ -14,18 +16,23 @@ const noteId = "N00000";
 const noteView = (
   ctx: ReturnType<typeof notesContext>,
   text: string,
-  { mode, details = null, ...editor }: { mode: "read" | "edit"; details?: NoteView["details"] } & Partial<NoteView["editor"]>,
+  {
+    mode,
+    details = null,
+    head = noteHeadOf(text, { noteId }),
+    ...editor
+  }: { mode: "read" | "edit"; details?: NoteView["details"]; head?: NoteView["head"] } & Partial<NoteView["editor"]>,
 ): NoteView => ({
   details,
+  head,
+  now: NOTES_NOW,
   images: [],
   look: { icon: null, cover: null },
   text,
   early: {
     parts: [
       `<div data-line="1" class="notebook-note-preview__line">${text}</div>`,
-      editor.lastChange?.by
-        ? `<div class="nb-title-meta"><span>${editor.lastChange.by.displayName} · last changed Nov 20, 13:00</span></div>`
-        : "",
+      noteHeadHtml(headState(head), { now: NOTES_NOW, timeZone: "UTC", locale: "en" }),
     ],
     lastNumber: "9",
   },
@@ -41,25 +48,18 @@ const noteView = (
     displayName: "Reader",
     initialAnnotations: null,
     initialRichMode: "rich",
-    initialPanelOpen: false,
     canWrite: true,
     readOnly: mode === "read",
     initialHref: "/app/notebooks/Lager1/notes/N00000",
     initialDetail: {
       noteId,
       noteTitle: "Tourenplanung KW 48",
-      noteAuthors: { createdBy: null, lastEditedBy: null },
       createdAt: NOTES_NOW,
       updatedAt: NOTES_NOW,
       lockedAt: null,
       historyIncomplete: false,
       isLocked: false,
-      tocItems: [],
-      taskProgress: { total: 0, done: 0 },
-      attachments: [],
-      backlinks: [],
-      backlinksTotal: 0,
-      relations: { outgoing: [], tags: [] },
+      tags: [],
       namedBlocks: [],
     },
     ...editor,
@@ -222,40 +222,27 @@ domTest("the last change, the people here and the text's mode are current when t
         emptyText: "",
         note: noteView(ctx, text, {
           mode: "edit",
-          lastChange: { by: lastEditedBy, at: NOTES_NOW },
-          now: NOTES_NOW,
+          head: noteHeadOf(text, { noteId, noteAuthors: { createdBy: null, lastEditedBy }, updatedAt: NOTES_NOW }),
           details: {
             mode: "edit",
             initiallyOpen: false,
-            initialActivity: { data: [], nextCursor: null },
-            noteAuthors: { createdBy: null, lastEditedBy },
-            fullWidth: false,
-            tocItems: [],
-            taskProgress: { total: 0, done: 0 },
-            attachments: [],
-            backlinks: [],
-            backlinksTotal: 0,
-            relations: { outgoing: [], tags: [] },
+            tags: [],
             namedBlocks: [],
-            currentNotebookId: ctx.notebook.id,
             notebookId: ctx.notebook.id,
             noteId,
             noteTitle: "Tour",
-            createdAt: NOTES_NOW,
-            updatedAt: NOTES_NOW,
             lockedAt: null,
             historyIncomplete: false,
             isLocked: false,
             canWrite: true,
             currentUserId: ctx.userId,
             dateConfig: ctx.dateConfig,
-            now: NOTES_NOW,
           },
         }),
       }),
     dom.root,
   );
-  const line = () => dom.root.querySelector(".nb-title-meta > span:last-child")?.textContent;
+  const line = () => dom.root.querySelector('[data-nb-part="change"] > span:last-child')?.textContent;
   const shows = async (expected: string) => {
     while (line() !== expected) await Bun.sleep(5);
   };
@@ -281,7 +268,7 @@ domTest("the last change, the people here and the text's mode are current when t
     await shows("Ben Roth · last changed Nov 20, 13:09");
 
     load.mockResolvedValue((props: NoteEditorProps) => [
-      props.liveChange?.(props.noteId)?.by?.displayName,
+      props.noteHead?.(props.noteId)?.includes("Ben Roth") ? "Ben Roth" : "",
       props.pagePill?.({ open: 0, onOpen: () => {} }),
     ]);
     dom.root.querySelector<HTMLButtonElement>(".nb-editor-error button")!.click();

@@ -31,7 +31,6 @@ const renderSettings = (isAdmin: boolean) =>
       isAdmin={isAdmin}
       canWrite={isAdmin}
       dateConfig={{ locale: "en", timeZone: "Europe/Berlin" }}
-      host={() => document.documentElement}
       close={() => undefined}
     />
   ));
@@ -39,13 +38,7 @@ const renderSettings = (isAdmin: boolean) =>
 describe("Notebook settings", () => {
   test("view preferences no longer offer executable scripting", () => {
     const html = renderToString(() => (
-      <FeaturesSection
-        settings={createSettings()}
-        notebook={notebook}
-        isAdmin
-        onNotebookChange={() => undefined}
-        host={() => document.documentElement}
-      />
+      <FeaturesSection settings={createSettings()} notebook={notebook} isAdmin onNotebookChange={() => undefined} />
     ));
     expect(html).toContain("Default view");
     expect(html).not.toContain("Enable script blocks");
@@ -53,13 +46,7 @@ describe("Notebook settings", () => {
   });
   test("no longer offers a choice of sidebar layout", () => {
     const html = renderToString(() => (
-      <FeaturesSection
-        settings={createSettings()}
-        notebook={notebook}
-        isAdmin
-        onNotebookChange={() => undefined}
-        host={() => document.documentElement}
-      />
+      <FeaturesSection settings={createSettings()} notebook={notebook} isAdmin onNotebookChange={() => undefined} />
     ));
     expect(html).not.toContain("Sidebar mode");
     expect(html).not.toContain("Navigator");
@@ -67,13 +54,7 @@ describe("Notebook settings", () => {
   });
   test("offers the personal Tab key preference, off by default, with the keyboard escape", () => {
     const html = renderToString(() => (
-      <FeaturesSection
-        settings={createSettings()}
-        notebook={notebook}
-        isAdmin={false}
-        onNotebookChange={() => undefined}
-        host={() => document.documentElement}
-      />
+      <FeaturesSection settings={createSettings()} notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} />
     ));
     expect(html).toContain("Only for you");
     // "Full width" stands from the first render; the browser says from the app host when it applies (FeaturesSection.behavior.test.tsx).
@@ -85,13 +66,7 @@ describe("Notebook settings", () => {
 
     const german = renderToString(() => (
       <LocaleProvider locale="de">
-        <FeaturesSection
-          settings={createSettings()}
-          notebook={notebook}
-          isAdmin={false}
-          onNotebookChange={() => undefined}
-          host={() => document.documentElement}
-        />
+        <FeaturesSection settings={createSettings()} notebook={notebook} isAdmin={false} onNotebookChange={() => undefined} />
       </LocaleProvider>
     ));
     expect(german).toContain("Tab-Taste bewegt den Fokus statt einzurücken");

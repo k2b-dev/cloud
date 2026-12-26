@@ -3,6 +3,7 @@ import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
+import { patchHead } from "../head/patch-head";
 import { earlyInputScript, keepEarlySelection, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
@@ -14,8 +15,8 @@ type Props = {
   mode: "rich" | "source";
   /** Nothing in the note changes by a press: its tasks stay as they are and its tags have no buttons. */
   readOnly: boolean;
-  /** The line under the title once the note changed after the page was sent. */
-  titleMeta?: string | null;
+  /** What stands under the title now (`noteHeadHtml`). */
+  noteHead?: string | null;
   historyIncomplete: boolean;
   /** The note's symbol and cover, above its text as the editor shows them. */
   head?: JSX.Element;
@@ -39,10 +40,11 @@ export default function NotePreview(props: Props) {
     startEarlyInput(NOTE_PREVIEW_ID);
     if (view) keepEarlySelection(view);
   });
-  // The rows are the server's string, so a change saved while they stand writes its line into them.
+  // The rows are the server's string, so what the page learns while they stand is written into them.
   createEffect(() => {
-    const line = props.titleMeta && view?.querySelector(".nb-title-meta");
-    if (line) line.outerHTML = props.titleMeta ?? "";
+    const html = props.noteHead;
+    const head = html && view?.querySelector(".nb-head");
+    if (head) patchHead(head, html);
   });
   return (
     <div

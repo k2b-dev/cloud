@@ -22,7 +22,7 @@ import { openNotebookSettingsDialog } from "../settings/NotebookSettingsPanel";
 import { writeSettings } from "../settings/NotebookSettingsStore";
 import { showRestoredVersionNotice } from "../versions/restore-notice";
 import { noteActionItems, noteIcon, useNoteActions } from "./NoteTree";
-import { createNavigationHidden, followStoredNavigationHidden, NOTEBOOK_NAVIGATION_ID } from "./navigation-visibility";
+import { createNavigationHidden, followStoredNavigationHidden } from "./navigation-visibility";
 import { createNotebookSwitcher } from "./notebook-switcher";
 import type { NewNoteMenuChoice } from "./page-template-menu";
 import type { NotebookContext } from "./types";
@@ -111,7 +111,6 @@ export function useNotebookSidebar(props: NotebookSidebarProps) {
       isAdmin: props.ctx.permission === "admin",
       canWrite,
       dateConfig: props.ctx.dateConfig,
-      host: () => document.getElementById(NOTEBOOK_NAVIGATION_ID) ?? document.documentElement,
     });
   const chooseNewNote = (choice: NewNoteMenuChoice) => {
     if (choice.type === "blank") actions.handleCreateNote();

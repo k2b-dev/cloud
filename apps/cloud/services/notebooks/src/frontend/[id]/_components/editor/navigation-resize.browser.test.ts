@@ -52,7 +52,6 @@ test("dragging the navigation keeps the editor mounted and the text at the top o
   try {
     const url = new URL(server.url.href);
     url.searchParams.set("workspace", "");
-    url.searchParams.set("fullWidth", "");
     url.searchParams.set("doc", doc);
     await page.goto(url.href);
     await page.waitForFunction(() => window.noteHarness?.ready());

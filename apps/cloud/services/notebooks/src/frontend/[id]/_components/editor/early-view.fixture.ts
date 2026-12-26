@@ -8,7 +8,7 @@ export const earlyViewOf = (text: string, options: Partial<Parameters<typeof dra
     notebookId: "book01",
     locale: "en",
     editable: true,
-    titleMeta: null,
+    head: null,
     annotations: null,
     me: "writer",
     ...options,

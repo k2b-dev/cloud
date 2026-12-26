@@ -25,6 +25,7 @@ const initial: BookMetadata = {
   locked: false,
   historyIncomplete: false,
   cursor: null,
+  head: null,
 };
 const snapshot = (noteId: string, title = noteId): BookSnapshot => ({
   ...initial,
@@ -32,6 +33,7 @@ const snapshot = (noteId: string, title = noteId): BookSnapshot => ({
   selectedNoteId: noteId,
   title,
   html: `<h1 id="heading">${title}</h1>`,
+  head: null,
 });
 const flush = () => Bun.sleep(20);
 // Exercise the event sent by the independently bundled Cloud layout.

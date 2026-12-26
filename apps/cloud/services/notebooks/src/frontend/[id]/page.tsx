@@ -105,12 +105,10 @@ export default ssr<AuthContext>(async (c) => {
           locked={!!data.selectedNote?.lockedAt}
           historyIncomplete={data.selectedNote?.historyIncomplete ?? false}
           cursor={data.ctx.workspaceCursor}
-          fullWidth={data.ctx.fullWidth}
           openComments={data.bookOpenComments}
-          authors={data.bookAuthors}
-          updatedAt={data.selectedNote?.updatedAt ?? null}
+          head={data.head}
           now={data.now}
-          timeZone={data.dateConfig.timeZone ?? "UTC"}
+          dateConfig={data.dateConfig}
         />
       </Layout>
     );
@@ -125,8 +123,6 @@ export default ssr<AuthContext>(async (c) => {
     selectedNoteId,
     selectedNote,
     selectedRouteState,
-    tocItems,
-    namedBlocks,
     readonlyMode,
     graph,
     versionHistory,
@@ -135,10 +131,7 @@ export default ssr<AuthContext>(async (c) => {
     currentHref,
     detailPanelOpen,
     showDetailPanel,
-    panelAttachments,
-    backlinks,
-    backlinksTotal,
-    relations,
+    head,
     initialAnnotations,
     dateConfig,
   } = data;
@@ -196,8 +189,10 @@ export default ssr<AuthContext>(async (c) => {
           canEdit={canWrite && !selectedNote?.lockedAt}
           emptyText={t.selectNote}
           note={
-            selectedNote
+            selectedNote && head
               ? {
+                  head,
+                  now: data.now,
                   text: selectedNote.contentMd,
                   early: data.early.view,
                   editor: {
@@ -210,7 +205,6 @@ export default ssr<AuthContext>(async (c) => {
                     appUrl,
                     userId: user.id,
                     displayName: user.displayName,
-                    initialPanelOpen: detailPanelOpen,
                     initialRichMode: ctx.settings.richMode,
                     readOnly: readonlyMode,
                     canWrite,
@@ -220,12 +214,8 @@ export default ssr<AuthContext>(async (c) => {
                       text: initialAnnotations.text === selectedNote.contentMd ? undefined : initialAnnotations.text,
                     },
                     early: data.early.blocks,
-                    lastChange: data.lastChange,
-                    now: data.now,
                     initialHref: currentHref,
                     initialDetail: {
-                      initialActivity: selectedRouteState?.initialActivity ?? null,
-                      noteAuthors: selectedRouteState?.noteAuthors ?? { createdBy: null, lastEditedBy: null },
                       noteId: selectedNote.id,
                       noteTitle: selectedNote.title,
                       createdAt: selectedNote.createdAt,
@@ -233,47 +223,30 @@ export default ssr<AuthContext>(async (c) => {
                       lockedAt: selectedNote.lockedAt,
                       historyIncomplete: selectedNote.historyIncomplete,
                       isLocked: !!selectedNote.lockedAt,
-                      tocItems,
-                      taskProgress: selectedRouteState?.taskProgress ?? { done: 0, total: 0 },
-                      attachments: panelAttachments,
-                      backlinks,
-                      backlinksTotal,
-                      relations,
-                      namedBlocks,
+                      tags: selectedRouteState?.tags ?? [],
+                      namedBlocks: selectedRouteState?.namedBlocks ?? [],
                       look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
                     },
                   },
                   look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
-                  images: panelAttachments.filter((attachment) => attachment.kind === "image"),
+                  images: head.attachments.filter((attachment) => attachment.kind === "image"),
                   details: showDetailPanel
                     ? {
                         presentationMode: ctx.presentationMode,
-                        initialActivity: selectedRouteState?.initialActivity ?? null,
-                        noteAuthors: selectedRouteState?.noteAuthors,
                         mode: readonlyMode ? "read" : "edit",
                         initiallyOpen: readonlyMode ? true : detailPanelOpen,
-                        fullWidth: ctx.fullWidth,
-                        tocItems,
-                        taskProgress: selectedRouteState?.taskProgress ?? { done: 0, total: 0 },
-                        attachments: panelAttachments,
-                        backlinks,
-                        backlinksTotal,
-                        relations,
-                        namedBlocks,
-                        currentNotebookId: notebook.id,
+                        tags: selectedRouteState?.tags ?? [],
+                        namedBlocks: selectedRouteState?.namedBlocks ?? [],
                         notebookId: notebook.id,
                         noteId: selectedNote.id,
                         noteTitle: selectedNote.title,
                         noteIcon: selectedNote.icon,
-                        createdAt: selectedNote.createdAt,
-                        updatedAt: selectedNote.updatedAt,
                         lockedAt: selectedNote.lockedAt,
                         historyIncomplete: selectedNote.historyIncomplete,
                         isLocked: !!selectedNote.lockedAt,
                         canWrite,
                         currentUserId: user.id,
                         dateConfig,
-                        now: new Date().toISOString(),
                       }
                     : null,
                 }

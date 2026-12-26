@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { extractHeadingLines, extractOutline, extractTocFromMarkdown, headingAtLine } from "./note-insights";
+import {
+  countWords,
+  extractHeadingLines,
+  extractOutline,
+  extractTasks,
+  extractTocFromMarkdown,
+  hasOwnContents,
+  headingAtLine,
+} from "./note-insights";
 
 describe("note insights", () => {
   test("code info strings cannot close fences or hide following headings", () => {
@@ -65,4 +73,24 @@ test("line-to-heading mapping shares TOC ids and skips literal headings", () => 
   expect(headingAtLine(headings, 10)?.id).toBe("first-1");
   expect(headingAtLine(headings, 99)?.id).toBe("first-1");
   expect(headingAtLine([], 1)).toBeNull();
+});
+
+test("tasks are read in their order, with their line and words, and never from a code block", () => {
+  const markdown =
+    "# Plan\n- [ ] Ask **Ada**\n  * [x] Order [lanterns](https://example.test)\n```\n- [ ] sample\n```\n1. [X] Pay\n- [ ]\n- [y] none";
+  expect(extractTasks(markdown)).toEqual([
+    { line: 2, text: "Ask Ada", done: false },
+    { line: 3, text: "Order lanterns", done: true },
+    { line: 7, text: "Pay", done: true },
+    { line: 8, text: "", done: false },
+  ]);
+  expect(extractTasks("- [ ] one\r\n- [x] two").map((task) => task.line)).toEqual([1, 2]);
+  expect(extractTasks(null)).toEqual([]);
+});
+
+test("the length counts words, not marks, and a text with its own contents is known", () => {
+  expect(countWords("# Plan\n\n- [ ] Ask the office | 3 lanterns\n---")).toBe(6);
+  expect(countWords(null)).toBe(0);
+  expect(hasOwnContents("# Plan\n\n:::toc\n:::")).toBe(true);
+  expect(hasOwnContents("# Plan\n\n:::tochter\n:::")).toBe(false);
 });

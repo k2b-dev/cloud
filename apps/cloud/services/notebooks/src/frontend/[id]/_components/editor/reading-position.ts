@@ -13,8 +13,7 @@ const lineBox = (view: EditorView, from: number) => {
 };
 
 /**
- * Showing or hiding a side region, or switching "Full width", rewraps every
- * line of the note. Call this before the change and the returned function
+ * Showing or hiding a side region rewraps every line of the note. Call this before the change and the returned function
  * right after it, before the next paint: the text at the top of the scroll
  * port stays there, and the selection and focus are untouched.
  */
@@ -56,8 +55,8 @@ export const keepReadingPosition = (
     //
     // A correction onto lines the editor had not drawn lands on estimated
     // heights. The next measure draws them, so the loop corrects again until
-    // the line holds still; three passes settle even a switch between the
-    // reading column and the full width of a large screen.
+    // the line holds still; three passes settle even a switch between a
+    // phone's column and a large screen's.
     for (let pass = 0; pass < 3; pass++) {
       view.requestMeasure();
       if (!moves) return;

@@ -2,7 +2,6 @@ import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
 import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get, logger } from "@k2b/cloud/services";
-import { extractNamedBlockSummaries } from "@k2b/editor/markdown/lib/named-blocks";
 import type { Context } from "hono";
 import { toPublicNotebook } from "@/api/public-resources";
 import { isPresentationMode, type PresentationMode, resolvePresentationMode } from "@/lib/presentation-mode";
@@ -15,19 +14,19 @@ import { countOpenAnnotations } from "@/service/annotation-count";
 import * as annotations from "@/service/annotations";
 import * as attachments from "@/service/attachments";
 import { loadEarlyBlocks, readBookNote } from "@/service/book";
+import { loadNoteHead, type NoteHeadData } from "@/service/note-head";
 import type { Note } from "@/service/notes";
 import { loadSelectedNoteRouteState, type SelectedNoteRouteState } from "@/service/route-state";
 import { type NotebookPermissions, workspacePermissions } from "../../permissions";
 import { buildAttachmentContentUrl, extractAttachmentIds } from "../lib/editor/attachment-url";
 import { buildNoteUrl } from "../params";
-import { extractTocFromMarkdown } from "./_components/detail/toc";
 import { drawEarlyView, earlyText, earlyViewNeedsBlocks } from "./_components/editor/early-view";
 import type { EarlyBlocks } from "./_components/editor/NoteEditor";
 import type { EarlyView } from "./_components/editor/note-preview";
 import { parseGraphViewState } from "./_components/graph/view-state";
-import { parseDetailPanelOpen, parseFullWidth, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
+import { headState, noteHeadHtml } from "./_components/head/note-head";
+import { parseDetailPanelOpen, parseNavigationHidden, parseSettings } from "./_components/settings/NotebookSettingsStore";
 import type { NotebookContext } from "./_components/sidebar/types";
-import { type LastChange, titleMetaHtml } from "./_components/title-meta";
 
 const log = logger("notebooks:page");
 /** How long the page waits for the drawings of the note's blocks. After it the editor asks for them, as it does for a draft. */
@@ -162,7 +161,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     sidebarList,
     appUrl,
     bookOpenComments,
-    bookAuthors,
   ] = await Promise.all([
     showsEditor && selected.note && selectedRow && settings.richMode === "rich"
       ? readEarlyBlocks({
@@ -215,9 +213,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     get<string>("app.url"),
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     isBookMode && selected.internalNoteId ? countOpenAnnotations(selected.internalNoteId).catch(() => 0) : 0,
-    isBookMode && selected.internalNoteId
-      ? notebooksService.activity.noteAuthors({ noteId: selected.internalNoteId }).catch(() => null)
-      : null,
   ]);
   const publicVersionHistory = versionHistory
     ? { ...versionHistory, versions: versionHistory.versions.map((version) => ({ ...version, noteId: selected.note!.id })) }
@@ -230,7 +225,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     userId: user.id,
     settings,
     navigationHidden: parseNavigationHidden(cookieHeader),
-    fullWidth: parseFullWidth(cookieHeader),
     permission,
     attachmentCount,
     favoriteNoteIds: favoriteRows.map((row) => row.noteId),
@@ -245,7 +239,6 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   const requestUrl = new URL(c.req.url);
   /** One base for relative dates, so the server render and the browser show the same text. */
   const now = new Date().toISOString();
-  const lastChange: LastChange = { by: selected.routeState?.noteAuthors.lastEditedBy ?? null, at: selected.note?.updatedAt ?? null };
   const view: EarlyView = showsEditor
     ? drawEarlyView({
         text: selected.note?.contentMd ?? "",
@@ -253,7 +246,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
         notebookId: notebook.shortId,
         locale,
         editable: !readonlyMode,
-        titleMeta: titleMetaHtml(lastChange, { now, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale }),
+        head: selected.head && noteHeadHtml(headState(selected.head), { now, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale }),
         annotations: initialAnnotations,
         me: user.id,
         blocks: earlyBlocks?.blocks ?? undefined,
@@ -274,13 +267,11 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     graphBack,
     graphView: isGraphMode ? parseGraphViewState(new URL(c.req.url).searchParams) : undefined,
     now,
-    lastChange,
+    head: selected.head,
     early: { view, blocks: earlyBlocks },
     selectedNoteId,
     selectedNote: selected.note,
     selectedRouteState: selected.routeState,
-    tocItems: selected.tocItems,
-    namedBlocks: selected.namedBlocks,
     readonlyMode,
     presentationMode,
     isBookMode,
@@ -293,15 +284,9 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
     currentHref: `${requestUrl.pathname}${requestUrl.search}`,
     detailPanelOpen,
     showDetailPanel,
-    panelAttachments: selected.routeState?.panelAttachments ?? [],
-    backlinks: selected.routeState?.backlinks ?? [],
-    backlinksTotal: selected.routeState?.backlinksTotal ?? 0,
-    relations: selected.routeState?.relations ?? { outgoing: [], tags: [] },
     initialAnnotations,
     // Without the count Book just leaves out its comments entry; the note itself still opens.
     bookOpenComments,
-    // Book's head names who wrote the note and who changed it last; without them it leaves the line out.
-    bookAuthors,
     dateConfig: ctx.dateConfig,
   };
 }
@@ -413,12 +398,11 @@ async function loadSelectedNote(params: {
   internalNoteId: string | null;
   note: SelectedNote | null;
   routeState: SelectedNoteRouteState | null;
-  tocItems: ReturnType<typeof extractTocFromMarkdown>;
-  namedBlocks: ReturnType<typeof extractNamedBlockSummaries>;
+  head: NoteHeadData | null;
   bookHtml: string | null;
 }> {
   if (!params.selectedNoteId) {
-    return { internalNoteId: null, note: null, routeState: null, tocItems: [], namedBlocks: [], bookHtml: null };
+    return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
   }
 
   const notebookId = authorizedId(params.proof, params.rule, "read");
@@ -438,7 +422,7 @@ async function loadSelectedNote(params: {
       locale: params.locale,
       bypassAccess: params.bypassAccess,
     });
-    if (!book) return { internalNoteId: null, note: null, routeState: null, tocItems: [], namedBlocks: [], bookHtml: null };
+    if (!book) return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
     return {
       internalNoteId: book.note.id,
       note: {
@@ -455,8 +439,7 @@ async function loadSelectedNote(params: {
         cover: book.note.cover,
       },
       routeState: null,
-      tocItems: [],
-      namedBlocks: [],
+      head: await loadNoteHead({ ...params, note: book.note, anchors: book.document.headings }),
       bookHtml: book.document.html,
     };
   }
@@ -464,7 +447,7 @@ async function loadSelectedNote(params: {
   if (params.requestedMode === "graph") {
     const note = params.selectedRow;
     if (!note) {
-      return { internalNoteId: null, note: null, routeState: null, tocItems: [], namedBlocks: [], bookHtml: null };
+      return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
     }
     return {
       internalNoteId: note.id,
@@ -482,8 +465,7 @@ async function loadSelectedNote(params: {
         contentMd: null,
       },
       routeState: null,
-      tocItems: [],
-      namedBlocks: [],
+      head: null,
       bookHtml: null,
     };
   }
@@ -491,7 +473,7 @@ async function loadSelectedNote(params: {
   if (params.isVersionsMode) {
     const noteMeta = params.selectedRow;
     if (!noteMeta) {
-      return { internalNoteId: null, note: null, routeState: null, tocItems: [], namedBlocks: [], bookHtml: null };
+      return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
     }
     const note = {
       id: noteMeta.shortId,
@@ -512,8 +494,7 @@ async function loadSelectedNote(params: {
       internalNoteId: noteMeta.id,
       note,
       routeState: null,
-      tocItems: extractTocFromMarkdown(noteMeta.contentMd),
-      namedBlocks: extractNamedBlockSummaries(noteMeta.contentMd),
+      head: null,
       bookHtml: null,
     };
   }
@@ -528,13 +509,12 @@ async function loadSelectedNote(params: {
     userId: params.userId,
     bypassAccess: params.bypassAccess,
   });
-  if (!routeState) return { internalNoteId: null, note: null, routeState: null, tocItems: [], namedBlocks: [], bookHtml: null };
+  if (!routeState) return { internalNoteId: null, note: null, routeState: null, head: null, bookHtml: null };
   return {
     internalNoteId: params.selectedRow?.id ?? null,
     note: routeState.note,
     routeState,
-    tocItems: routeState.tocItems,
-    namedBlocks: routeState.namedBlocks,
+    head: routeState.head,
     bookHtml: null,
   };
 }

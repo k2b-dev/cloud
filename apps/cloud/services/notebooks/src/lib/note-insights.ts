@@ -3,6 +3,7 @@
  * and editor/detail islands.
  */
 import { literalMarkdownLines } from "@k2b/editor/markdown/lib/markdown-context";
+import { normalizeNoteTitle } from "./note-title";
 
 export type TocItem = {
   level: number;
@@ -76,8 +77,36 @@ export type TaskProgress = {
   total: number;
 };
 
-const TASK_LINE_REGEX = /^[ \t]*[-*+]\s+\[([ xX])\]/gm;
-const TASK_REGEX = /^[ \t]*[-*+]\s+\[([ xX])\]/;
+/** A task of a note: its one-based source line, its words without markup, and whether it is done. */
+export type NoteTask = { line: number; text: string; done: boolean };
+
+const TASK_REGEX = /^[ \t]*(?:[-*+]|\d{1,9}[.)])[ \t]+\[([ xX])\](?:[ \t]+(.*))?$/;
+const FENCE_REGEX = /^[ \t]*(?:[-*+][ \t]+)?(`{3,}|~{3,})/;
+
+/** Every task of the note in its order. A line inside a code block is no task: the text draws no box there. */
+export const extractTasks = (md: string | null): NoteTask[] => {
+  if (!md || !/\[[ xX]\]/.test(md)) return [];
+  const tasks: NoteTask[] = [];
+  let fence: string | null = null;
+  for (const [index, line] of md.replace(/\r\n?/g, "\n").split("\n").entries()) {
+    const mark = line.match(FENCE_REGEX)?.[1];
+    if (mark) {
+      if (fence === null) fence = mark;
+      else if (mark[0] === fence[0] && mark.length >= fence.length) fence = null;
+      continue;
+    }
+    if (fence !== null) continue;
+    const task = line.match(TASK_REGEX);
+    if (task) tasks.push({ line: index + 1, text: normalizeNoteTitle(task[2] ?? "", ""), done: task[1] !== " " });
+  }
+  return tasks;
+};
+
+/** The text draws its own contents (`:::toc`). */
+export const hasOwnContents = (md: string | null): boolean => /^ {0,3}:::[ \t]*toc\b/m.test(md ?? "");
+
+/** Words of the text: Markdown marks such as "#", "-" or "|" between spaces are no words. */
+export const countWords = (md: string | null): number => (md ?? "").split(/\s+/).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
 
 /**
  * An outline entry with what stands directly under its heading, up to the next heading of any level: its tasks, and a
@@ -96,33 +125,27 @@ const digestOf = (text: string): string => {
 };
 
 /** The headings of `md` (from `extractHeadingLines`) with the tasks and the digest of the text directly under each. */
-export const outlineSections = (md: string | null, headings: readonly HeadingLine[]): OutlineItem[] => {
+export const outlineSections = (
+  md: string | null,
+  headings: readonly HeadingLine[],
+  tasks: readonly NoteTask[] = extractTasks(md),
+): OutlineItem[] => {
   const lines = (md ?? "").split("\n");
   return headings.map(({ line, ...item }, index) => {
-    const body = lines.slice(line, (headings[index + 1]?.line ?? lines.length + 1) - 1);
-    let done = 0;
-    let total = 0;
-    for (const text of body) {
-      const marker = text.match(TASK_REGEX)?.[1];
-      if (marker === undefined) continue;
-      total++;
-      if (marker !== " ") done++;
-    }
-    return { ...item, tasks: { done, total }, digest: digestOf(body.join("\n").trim()) };
+    const end = headings[index + 1]?.line ?? lines.length + 1;
+    const own = tasks.filter((task) => task.line > line && task.line < end);
+    return {
+      ...item,
+      tasks: { done: own.filter((task) => task.done).length, total: own.length },
+      digest: digestOf(
+        lines
+          .slice(line, end - 1)
+          .join("\n")
+          .trim(),
+      ),
+    };
   });
 };
 
-/** The outline of a note with each section's tasks and digest; the details show it as a map of the note. */
+/** The outline of a note with each section's tasks and digest; the contents under the title show it. */
 export const extractOutline = (md: string | null): OutlineItem[] => outlineSections(md, extractHeadingLines(md));
-
-export const extractTaskProgress = (md: string | null): TaskProgress => {
-  if (!md) return { done: 0, total: 0 };
-  let done = 0;
-  let total = 0;
-  for (const match of md.matchAll(TASK_LINE_REGEX)) {
-    total++;
-    const marker = match[1];
-    if (marker === "x" || marker === "X") done++;
-  }
-  return { done, total };
-};

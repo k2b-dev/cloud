@@ -14,6 +14,10 @@ type EarlyInput = {
   selected: Selected | null;
   /** The pointer is down in the early view: the editor waits for its release. */
   held: boolean;
+  /** Answers a press on what stands under the title (`noteHeadHtml`), once the page can; it needs no editor. */
+  head: ((selector: string) => void) | null;
+  /** Such a press from before that. */
+  headPress: string | null;
 };
 
 const EARLY_INPUT = "notebook-early-input";
@@ -30,7 +34,7 @@ declare global {
  */
 export const watchEarlyInput = (viewId: string, changed: string) => {
   if (window.notebookEarlyInput) return;
-  const input: NonNullable<Window["notebookEarlyInput"]> = { press: null, selected: null, held: false };
+  const input: NonNullable<Window["notebookEarlyInput"]> = { press: null, selected: null, held: false, head: null, headPress: null };
   window.notebookEarlyInput = input;
   const rowOf = (node: Node | null) => {
     const element = node instanceof Element ? node : node?.parentElement;
@@ -50,6 +54,16 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       "a[href], button, summary, input[type=checkbox], .k2b-reference, .cm-link-icon, .cm-link-label[title], .cm-image-widget",
     );
     if (!element || !row.contains(element)) return null;
+    const head = ["data-nb-part", "data-nb-contents", "data-nb-more", "data-nb-compare"].find((name) => element.hasAttribute(name));
+    if (head) {
+      if (input.head) return null;
+      const selector = `[${head}="${element.getAttribute(head)}"]`;
+      return {
+        now: () => {
+          input.headPress = selector;
+        },
+      };
+    }
     const task = element.matches("input");
     if (task && element.closest("[data-readonly]")) return { now: () => {} };
     const link = element.getAttribute("href");
@@ -162,6 +176,19 @@ export const afterEarlyPress = (then: () => void) => {
   };
   window.addEventListener(EARLY_INPUT, next);
   next();
+};
+
+/** Takes the presses under the title from now on, first the one that came before the page could answer. */
+export const takeHeadPresses = (answer: (selector: string) => void): (() => void) => {
+  const input = window.notebookEarlyInput;
+  if (!input) return () => {};
+  input.head = answer;
+  const early = input.headPress;
+  input.headPress = null;
+  if (early) answer(early);
+  return () => {
+    if (input.head === answer) input.head = null;
+  };
 };
 
 const nodeAt = (row: Element | undefined, path: number[]): Node | undefined =>
