@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { largestCrop, moveCrop, resizeCrop } from "./crop";
-import { flip, outputSize, pictureMatrix, rotateRight, toPhoto, toPicture } from "./geometry";
+import { fitEdge, flip, outputSize, pictureMatrix, rotateRight, toPhoto, toPicture } from "./geometry";
 import { type EditState, initialState } from "./state";
 
 const photo = { width: 1600, height: 1067 };
@@ -20,6 +20,35 @@ describe("size and place", () => {
     expect(outputSize({ width: 80, height: 60 }, plain, 400)).toEqual({ width: 80, height: 60 });
     expect(outputSize(photo, { rotation: 90, crop: { x: 0, y: 0, width: 0.5, height: 1 } })).toEqual({ width: 534, height: 1600 });
     expect(outputSize({ width: 5000, height: 1 }, plain, 100)).toEqual({ width: 100, height: 1 });
+  });
+
+  test("a width, a height or both limit the picture exactly, without distorting or enlarging it", () => {
+    const size = (picture: { width: number; height: number }, limit: Parameters<typeof fitEdge>[1]) =>
+      outputSize(picture, plain, fitEdge(picture, limit));
+    expect(size(photo, {})).toEqual(photo);
+    expect(size(photo, { edge: 800 })).toEqual({ width: 800, height: 534 });
+    expect(size(photo, { width: 800 })).toEqual({ width: 800, height: 534 });
+    expect(size(photo, { height: 600 })).toEqual({ width: 900, height: 600 });
+    expect(size(photo, { width: 800, height: 400 })).toEqual({ width: 600, height: 400 });
+    expect(size(photo, { width: 500, height: 900 })).toEqual({ width: 500, height: 333 });
+    expect(size(photo, { width: 5000, height: 5000 })).toEqual(photo);
+    expect(size({ width: 1067, height: 1600 }, { width: 800 })).toEqual({ width: 800, height: 1200 });
+    expect(size({ width: 5000, height: 1 }, { width: 100, height: 1 })).toEqual({ width: 100, height: 1 });
+    // Every width and height of pictures in many shapes comes out as it was asked for, and the other length keeps the shape.
+    const wrong: string[] = [];
+    for (const [width, height] of [[1600, 1067], [1067, 1600], [997, 991], [1000, 1000], [1999, 7], [13, 1777]] as const) {
+      for (let limit = 1; limit <= width; limit++) {
+        const made = size({ width, height }, { width: limit });
+        if (made.width !== limit || Math.abs(made.height - Math.max(1, (limit * height) / width)) > 0.5001)
+          wrong.push(`${width} × ${height}, width ${limit}: ${made.width} × ${made.height}`);
+      }
+      for (let limit = 1; limit <= height; limit++) {
+        const made = size({ width, height }, { height: limit });
+        if (made.height !== limit || Math.abs(made.width - Math.max(1, (limit * width) / height)) > 0.5001)
+          wrong.push(`${width} × ${height}, height ${limit}: ${made.width} × ${made.height}`);
+      }
+    }
+    expect(wrong).toEqual([]);
   });
 
   test("a pointer comes back to its place through every rotation", () => {

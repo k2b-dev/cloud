@@ -34,6 +34,12 @@ const asksBeforeUnload = (page: Page) =>
     return event.defaultPrevented;
   });
 
+/** Chooses in "Export" which lengths limit the size. */
+const chooseSize = async (page: Page, choice: string) => {
+  await page.getByRole("combobox", { name: /^(Size|Größe)/ }).click();
+  await page.getByRole("option", { name: new RegExp(`^${choice}( fits| passt|$)`) }).click();
+};
+
 describe(`saving and leaving (${browserName})`, () => {
   for (const by of ["mouse", "keyboard"] as const)
     test(`the page shows that it saves before the work holds it, and a second press by ${by} meanwhile does nothing`, async () => {
@@ -125,6 +131,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await button(page, "Saved").waitFor();
     expect(await isUnsaved(page)).toBe(false);
     // Another size is another file, also without an edit.
+    await chooseSize(page, "Long edge");
     await page.getByRole("textbox", { name: "Long edge" }).fill("500");
     await page.keyboard.press("Enter");
     await button(page, "Save").waitFor();
@@ -187,7 +194,7 @@ describe(`saving and leaving (${browserName})`, () => {
     await named("1131 × 754 px", "1131");
 
     // The full size fails again. The caller has the smaller file already, so the button only says so.
-    await button(page, "Full size").click();
+    await chooseSize(page, "Original size");
     await button(page, "Save").click();
     await smaller.click();
     await button(page, "Saved").waitFor();
@@ -195,7 +202,7 @@ describe(`saving and leaving (${browserName})`, () => {
 
     await limit(Number.MAX_SAFE_INTEGER);
     await named("1131 × 754 px", "1131");
-    await button(page, "Full size").click();
+    await chooseSize(page, "Original size");
     await button(page, "Save").click();
     await button(page, "Saved").waitFor();
     expect((await sizes()).slice(before)).toEqual([
@@ -294,6 +301,7 @@ describe(`saving and leaving (${browserName})`, () => {
     const opened = await host.open(browser, { file: "photo", ...query });
     const { page } = opened;
     await button(page, "Export").click();
+    await chooseSize(page, "Long edge");
     await page.getByRole("textbox", { name: "Long edge" }).fill("800");
     await page.keyboard.press("Enter");
     await page.evaluate(() => {
@@ -395,6 +403,7 @@ describe(`saving and leaving (${browserName})`, () => {
       Object.entries(ways).map(async ([way, goOn]) => {
         const { page, errors } = await host.open(browser, { file: "photo" });
         await button(page, "Export").click();
+        await chooseSize(page, "Long edge");
         await edge(page).click();
         await page.keyboard.press("ControlOrMeta+a");
         await page.keyboard.type("1200");
@@ -415,6 +424,7 @@ describe(`saving and leaving (${browserName})`, () => {
       { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
     );
     await button(page, "Export").tap();
+    await chooseSize(page, "Long edge");
     await edge(page).tap();
     await edge(page).fill("1200");
     await button(page, "Save").tap();
@@ -433,6 +443,7 @@ describe(`saving and leaving (${browserName})`, () => {
     ] as const) {
       const { page, errors } = await host.open(browser, { file: "photo" }, { lang });
       await button(page, "Export").click();
+      await chooseSize(page, lang === "de" ? "Lange Kante" : "Long edge");
       await edge(page).fill(text);
       await edge(page).press("Enter");
       expect([text, await edge(page).inputValue()]).toEqual([text, String(width)]);
@@ -447,6 +458,7 @@ describe(`saving and leaving (${browserName})`, () => {
   test("a text that is no size of the picture is named, and nothing is saved in another size", async () => {
     const { page, errors } = await host.open(browser, { file: "photo" });
     await button(page, "Export").click();
+    await chooseSize(page, "Long edge");
     const problem = page.getByText("Enter a whole number from 1 to 1,600.");
     for (const text of ["abc", "0", "-5", "99999", "1.5", "1200 px"]) {
       await edge(page).fill("900");
@@ -499,6 +511,7 @@ describe(`saving and leaving (${browserName})`, () => {
       (text: string): Step =>
       async (page) => {
         await button(page, "Export").click();
+        await chooseSize(page, "Long edge");
         await edge(page).fill(text);
         await button(page, "Crop").click();
       };
@@ -546,6 +559,8 @@ describe(`saving and leaving (${browserName})`, () => {
       await page.keyboard.press("1");
       for (const step of steps) await step(page);
       await button(page, "Export").click();
+      // Another photo starts with its original size.
+      if ((await edge(page).count()) === 0) await chooseSize(page, "Long edge");
       const field = Number(await edge(page).inputValue());
       const isWrong = (await edge(page).getAttribute("aria-invalid")) === "true";
       expect([name, await page.getByText("Enter a whole number").count()]).toEqual([name, isWrong ? 1 : 0]);

@@ -22,14 +22,13 @@ export const Problems = (props: { preview?: Preview }) => {
   const wayOn = (code: FailureCode) =>
     code === "cannot-encode" && area() !== "export" ? { label: t().chooseFormat, onClick: () => setArea("export") } : retry();
   const retry = () => ({ label: t().retry, onClick: () => void saving.save() });
-  /** Puts the size into the output settings, as if the person had typed it there, and saves. */
+  /** Puts the size into the output settings, as if the person had chosen it there, and saves. */
   const saveSmaller = (maxEdge: number) => {
     const size = outputSize(photo, session.state(), maxEdge);
     return {
       label: t().saveSmaller(size),
       onClick: () => {
-        output.edge.type(String(Math.max(size.width, size.height)));
-        output.edge.finish();
+        output.size.limitEdge(Math.max(size.width, size.height));
         void saving.save();
       },
     };

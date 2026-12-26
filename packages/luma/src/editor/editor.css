@@ -408,20 +408,15 @@
   display: flex;
   align-items: start;
   gap: 8px;
+  max-width: calc(100% - var(--luma-pane) - 3 * var(--luma-gap));
   pointer-events: none;
 }
 .luma-top > * {
   pointer-events: auto;
 }
-/* A bar of its own at the other end of the row. The tools begin below it. */
 .luma-close {
   flex: none;
-  order: 1;
-  margin-inline-start: auto;
   padding: 4px;
-}
-.luma-editor:has(.luma-close) {
-  --luma-pane-top: calc(2 * var(--luma-gap) + var(--k2-h-control) + 8px);
 }
 .luma-facts {
   display: flex;
@@ -432,12 +427,7 @@
   min-height: calc(var(--k2-h-control) + 8px);
   box-sizing: border-box;
   overflow: hidden;
-  max-width: calc(100% - var(--luma-pane) - var(--luma-gap));
   padding: 0 14px;
-}
-/* In a small place, the row above the tools has room as well. */
-.luma-editor:has(.luma-close) .luma-facts {
-  max-width: max(480px, 100% - var(--luma-pane) - var(--luma-gap));
 }
 /* What the save does, and that the file lacks a mark */
 .luma-state {
@@ -575,7 +565,7 @@
 /* The tools beside the photo */
 .luma-pane {
   position: absolute;
-  top: var(--luma-pane-top, var(--luma-gap));
+  top: var(--luma-gap);
   right: var(--luma-gap);
   bottom: var(--luma-gap);
   display: flex;
@@ -652,6 +642,18 @@
   min-height: 0;
   overflow: hidden auto;
   padding: 12px 0 12px 16px;
+}
+/* Width and height share a row, everything else has one of its own. */
+.luma-sizes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.luma-sizes > * {
+  grid-column: 1 / -1;
+}
+.luma-sizes[data-both] > .k2-field + .k2-field {
+  grid-column: auto;
 }
 @media (pointer: fine) {
   .luma-export {
@@ -957,13 +959,13 @@
   --luma-gap: 8px;
   --k2-h-control: 44px;
 
+  .luma-top {
+    max-width: none;
+  }
   .luma-close {
-    order: 0;
-    margin: 0;
     padding: 0;
   }
   .luma-facts {
-    max-width: none;
     min-height: var(--k2-h-control);
   }
   .luma-problems {
@@ -1020,8 +1022,8 @@
     gap: 8px 16px;
     padding-block: 0 8px;
   }
-  /* Format and quality share a row. The long edge comes right before the last line. */
-  .luma-export > :is(.luma-hidden, .luma-hint, .k2-field:nth-last-child(2)) {
+  /* Format and quality share a row. */
+  .luma-export > :is(.luma-hidden, .luma-hint, .luma-sizes) {
     grid-column: 1 / -1;
   }
   .luma-foot {

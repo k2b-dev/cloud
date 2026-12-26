@@ -50,7 +50,7 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     }
   };
   /** Whether the caller has the picture exactly as it is shown and with the present settings. */
-  const done = () => !output.edge.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
+  const done = () => !output.size.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
 
   const save = async () => {
     if (running()) return;

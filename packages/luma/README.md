@@ -99,9 +99,13 @@ In the list, up, down, Home, and End go from row to row.
 
 ### Export
 
-The fourth area holds the format, the quality, the long edge, and "Save". It says
-which size the file will have, that hidden marks are missing in it, and that
-details such as the location are removed.
+The fourth area holds the format, the quality, the size, and "Save". It says which
+size the file will have, that hidden marks are missing in it, and that details such
+as the location are removed.
+
+The size is the original one, or the person limits the long edge, the width, the
+height, or width and height. With both, the picture fits inside them. It keeps its
+shape and never becomes larger than the crop.
 
 | Key | What it does |
 | --- | --- |
@@ -110,8 +114,8 @@ details such as the location are removed.
 
 With Ctrl+S, the person stays in the area where they are. "Saving…" and "Saved"
 stand beside the name of the photo. If the save fails, a message stands over the
-photo and offers another try or a smaller size. Only a long edge that is no size of
-the picture opens "Export", because the mistake is in the field there.
+photo and offers another try or a smaller size. Only a number that is no size of the
+picture opens "Export", because the mistake is in the field there.
 
 ## Use the calculation
 
@@ -186,7 +190,9 @@ The history holds states and never pictures. It reaches 50 edits back
 - **A camera held sideways** needs no edit: the photo is upright in the preview,
   and the saved pixels are upright too.
 - **The size** is that of the crop. The package makes a picture smaller only when
-  the caller passes `maxEdge`.
+  the caller passes `maxEdge`, the long edge in pixels. For a width, a height, or
+  both, `fitEdge(outputSize(photo, state), { width: 1200, height: 800 })` gives the
+  `maxEdge` with which the picture fits inside them.
 - Of an animation, only the first frame is saved.
 
 `supportedFormats()` says what this browser can save. JPEG and PNG work

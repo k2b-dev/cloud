@@ -173,6 +173,10 @@ describe(`the place of the editor (${browserName})`, () => {
         // Three pages share the places, because each place is looked at with four panels.
         const lanes = [0, 1, 2].map(async (lane) => {
           const { page, errors, found, resize, look } = await open(lang, by);
+          // The choice with the most fields.
+          await page.getByRole("button", { name: t.export, exact: true }).click();
+          await page.getByRole("combobox", { name: lang === "de" ? "Größe" : "Size" }).click();
+          await page.getByRole("option", { name: lang === "de" ? "Breite und Höhe" : "Width and height" }).click();
           for (const place of places.filter((_, index) => index % 3 === lane)) {
             await resize(place);
             for (const area of [t.crop, t.adjust, t.mark]) {
@@ -181,9 +185,9 @@ describe(`the place of the editor (${browserName})`, () => {
             }
             await page.getByRole("button", { name: t.export, exact: true }).click();
             await look(place, t.export);
-            await page.getByRole("textbox").fill("99999");
+            for (const field of await page.getByRole("textbox").all()) await field.fill("99999");
             await look(place, `${t.export}, a wrong size`);
-            await page.getByRole("textbox").fill("");
+            for (const field of await page.getByRole("textbox").all()) await field.fill("");
           }
           await page.close();
           return [...found, ...errors];

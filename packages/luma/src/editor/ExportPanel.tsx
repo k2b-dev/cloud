@@ -1,16 +1,92 @@
 import { Field, Icon, Input, Select, Slider, Text } from "@k2b/ui/v2";
-import { createEffect, createResource, onCleanup, Show } from "solid-js";
+import { createEffect, createResource, For, onCleanup, Show } from "solid-js";
 import { type SaveFormat, saveFormats, supportedFormats } from "../save";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
+import type { SizeChoice, SizeField } from "./outputSettings";
 import { SaveButton } from "./SaveButton";
 import { formatName } from "./values";
+
+/** The focus brings only a field into sight. What belongs to it stands below, where a small place ends. */
+const reveal = (last: Element | null | undefined) => {
+  const settings = last?.closest(".luma-export");
+  if (last && settings)
+    settings.scrollTop += Math.max(0, last.getBoundingClientRect().bottom + 4 - settings.getBoundingClientRect().bottom);
+};
+
+/** One number for the size, and what is wrong with it. */
+const SizeInput = (props: { field: SizeField }) => {
+  const t = useMessages();
+  const { size } = useModel().output;
+  const names = () => ({ edge: t().longEdge, width: t().width, height: t().height });
+  let input: HTMLInputElement | undefined;
+  createEffect(() => {
+    if (size.pointedAt() === props.field) {
+      input?.focus();
+      size.reached();
+    }
+    if (!size.isFieldWrong(props.field)) return;
+    const revealError = () => reveal(input?.closest(".k2-field"));
+    revealError();
+    // It stays in sight when the room changes, for example because the person turns the phone.
+    const settings = input?.closest(".luma-export");
+    if (!settings) return;
+    const watch = new ResizeObserver(revealError);
+    watch.observe(settings);
+    onCleanup(() => watch.disconnect());
+  });
+  return (
+    <Field
+      label={names()[props.field]}
+      optional="px"
+      error={size.isFieldWrong(props.field) ? t().sizeWrong({ longest: size.longest(props.field) }) : undefined}
+    >
+      <Input
+        ref={input}
+        inputMode="numeric"
+        value={size.text(props.field)}
+        onInput={(text) => size.type(props.field, text)}
+        onCommit={() => size.finish(props.field)}
+      />
+    </Field>
+  );
+};
+
+/** Which lengths limit the size, their numbers, and the size that comes out. */
+const Sizes = () => {
+  const t = useMessages();
+  const { size, result } = useModel().output;
+  let sizes: HTMLDivElement | undefined;
+  const options = (): { value: SizeChoice; label: string; description?: string }[] => [
+    { value: "original", label: t().originalSize },
+    { value: "edge", label: t().longEdge },
+    { value: "width", label: t().width },
+    { value: "height", label: t().height },
+    { value: "both", label: t().widthAndHeight, description: t().insideBoth },
+  ];
+  const choose = (value: string) => {
+    const choice = options().find((option) => option.value === value);
+    if (!choice) return;
+    size.choose(choice.value);
+    // The new fields come below the choice, where a small place ends.
+    reveal(sizes);
+  };
+  return (
+    <div class="luma-sizes" ref={sizes} data-both={size.choice() === "both" ? "" : undefined}>
+      <Field label={t().size}>
+        <Select value={size.choice()} onChange={choose} options={options()} />
+      </Field>
+      <For each={size.fields()}>{(field) => <SizeInput field={field} />}</For>
+      <span class="luma-hint">{t().result(result())}</span>
+    </div>
+  );
+};
 
 /** Format, quality and size of the file. The size stands at the top as well, beside the name. */
 const Settings = () => {
   const t = useMessages();
   const { photo, output } = useModel();
-  const { settings, change, edge } = output;
+  const { settings, change } = output;
   // Every browser saves JPEG and PNG; the answer decides about WebP.
   const [formats] = createResource(supportedFormats, { initialValue: ["image/jpeg", "image/png"] satisfies SaveFormat[] });
   const keepsFormat = output.own === photo.type;
@@ -18,27 +94,6 @@ const Settings = () => {
     "image/jpeg": t().formatJpeg,
     "image/png": t().formatPng,
     "image/webp": t().formatWebp,
-  });
-  let field: HTMLInputElement | undefined;
-  /** The focus brings only the field into sight. What is wrong stands under it, where a small place ends. */
-  const revealError = () => {
-    const settings = field?.closest(".luma-export");
-    const end = field?.closest(".k2-field")?.getBoundingClientRect().bottom;
-    if (settings && end) settings.scrollTop += Math.max(0, end + 4 - settings.getBoundingClientRect().bottom);
-  };
-  createEffect(() => {
-    if (edge.pointedAt()) {
-      field?.focus();
-      edge.reached();
-    }
-    if (!edge.isWrong()) return;
-    revealError();
-    // It stays in sight when the room changes, for example because the person turns the phone.
-    const settings = field?.closest(".luma-export");
-    if (!settings) return;
-    const watch = new ResizeObserver(revealError);
-    watch.observe(settings);
-    onCleanup(() => watch.disconnect());
   });
   const choose = (value: string) => change({ format: saveFormats.find((format) => format === value) });
   return (
@@ -65,15 +120,7 @@ const Settings = () => {
           />
         </Field>
       </Show>
-      <Field
-        label={t().longEdge}
-        optional="px"
-        hint={t().result(output.result())}
-        error={edge.isWrong() ? t().longEdgeWrong({ longest: output.longest() }) : undefined}
-        action={edge.isFull() ? undefined : { label: t().fullSize, onClick: edge.reset }}
-      >
-        <Input ref={field} inputMode="numeric" value={edge.text()} onInput={edge.type} onCommit={edge.finish} />
-      </Field>
+      <Sizes />
     </>
   );
 };

@@ -5,7 +5,7 @@ import { useModel } from "./model";
 import { HiddenNote, SaveState } from "./SaveState";
 import { formatName } from "./values";
 
-/** The way out, which stands at the other end above the tools except in a narrow place, and what is open. */
+/** The way out, and what is open. */
 export const TopBar = (props: { name?: string }) => {
   const t = useMessages();
   const { close, session, output, saving, view } = useModel();

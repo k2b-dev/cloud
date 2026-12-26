@@ -349,6 +349,8 @@ describe(`the photo editor (${browserName})`, () => {
     const original = await save(page);
     expect(original).toMatchObject({ width: 1600, height: 1067, type: "image/jpeg" });
     await slider(page, "Quality").press("Home");
+    await page.getByRole("combobox", { name: "Size" }).click();
+    await page.getByRole("option", { name: "Long edge" }).click();
     const edge = page.getByRole("textbox", { name: "Long edge" });
     await edge.fill("800");
     await edge.press("Enter");
