@@ -724,102 +724,110 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.close();
   });
 
-  test.each(["1440 px", "390 px"])("text at an edge stays in the picture as a whole when it gets larger: %s", async (width) => {
+  const enlarging: Record<string, (page: Page) => Promise<void>> = {
+    "the button": async (page) => {
+      await page.keyboard.press("Enter");
+      await choose(page, "Bold");
+    },
+    "the button while the field is open": (page) => choose(page, "Bold"),
+    "the key": async (page) => {
+      await page.keyboard.press("Enter");
+      await page.keyboard.press("]");
+    },
+    "the arrow keys": async (page) => {
+      await page.keyboard.press("Enter");
+      for (let press = 0; press < 5; press++) await page.keyboard.press("Shift+ArrowRight");
+    },
+    "a corner": async (page) => {
+      await page.keyboard.press("Enter");
+      await settled(page);
+      const { x, y, width, height } = (await page.locator(".luma-mark-corner").nth(2).boundingBox())!;
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await page.mouse.move(x + 30, y + 30, { steps: 4 });
+      await page.mouse.move(x + 60, y + 30, { steps: 4 });
+      await page.mouse.up();
+    },
+  };
+  // One test for each way, because WebKit needs several seconds for each place.
+  const waysAndWidths = Object.keys(enlarging).flatMap((way) => [[way, "1440 px"] as const, [way, "390 px"] as const]);
+  test.each(waysAndWidths)("text at an edge stays in the picture as a whole when it gets larger: %s, %s", async (way, width) => {
     const { page, errors } = await open(width === "390 px" ? phone : {});
     await choose(page, "Black");
     const field = page.getByRole("textbox", { name: "Text on the picture" });
-    const ways: Record<string, () => Promise<void>> = {
-      "the button": async () => {
-        await page.keyboard.press("Enter");
-        await choose(page, "Bold");
-      },
-      "the button while the field is open": () => choose(page, "Bold"),
-      "the key": async () => {
-        await page.keyboard.press("Enter");
-        await page.keyboard.press("]");
-      },
-      "the arrow keys": async () => {
-        await page.keyboard.press("Enter");
-        for (let press = 0; press < 5; press++) await page.keyboard.press("Shift+ArrowRight");
-      },
-      "a corner": async () => {
-        await page.keyboard.press("Enter");
-        await settled(page);
-        const { x, y, width, height } = (await page.locator(".luma-mark-corner").nth(2).boundingBox())!;
-        await page.mouse.move(x + width / 2, y + height / 2);
-        await page.mouse.down();
-        await page.mouse.move(x + 30, y + 30, { steps: 4 });
-        await page.mouse.move(x + 60, y + 30, { steps: 4 });
-        await page.mouse.up();
-      },
-    };
     const sizes = ({ left, top, right, bottom }: Awaited<ReturnType<typeof letters>>["box"]) => [right - left, bottom - top] as const;
     for (const place of [
       [0.94, 0.5],
       [0.3, 0.98],
       [0.94, 0.98],
-    ] as const)
-      for (const [way, enlarge] of Object.entries(ways)) {
-        const name = `${way} at ${place}`;
-        await page.keyboard.press("t");
-        await choose(page, "Medium");
-        await click(page, place);
-        await page.keyboard.insertText("Hallo See");
-        const small = await letters(page);
-        await enlarge();
-        await field.waitFor({ state: "detached" });
-        await settled(page);
-        // The frame shows how much larger the whole text is, also what would lie outside the picture.
-        const wanted = await page.evaluate(() => {
-          const { width } = document.querySelector(".luma-mark-frame")!.getBoundingClientRect();
-          return width - 12;
-        });
-        const times = way === "the arrow keys" || way === "a corner" ? wanted / sizes(small.box)[0] : 11 / 6;
-        expect([name, times > 1.1]).toEqual([name, true]);
-        const isWhole = async () => {
-          const [wide, high] = sizes((await letters(page)).box);
-          const [smallWide, smallHigh] = sizes(small.box);
-          return Math.abs(wide - smallWide * times) < 0.04 * wide + 3 && Math.abs(high - smallHigh * times) < 0.04 * high + 3;
-        };
-        let whole = await isWhole();
-        for (let turn = 0; turn < 20 && !whole; turn++) {
-          await Bun.sleep(50);
-          whole = await isWhole();
-        }
-        expect([name, whole]).toEqual([name, true]);
-        // A person reaches every corner of the frame.
-        const corners = await page.evaluate(() =>
-          [...document.querySelectorAll(".luma-mark-corner")].map((corner) => {
-            const { x, y, width, height } = corner.getBoundingClientRect();
-            return document.elementFromPoint(x + width / 2, y + height / 2) === corner;
-          }),
-        );
-        expect([name, corners]).toEqual([name, [true, true, true, true]]);
-        const { ink } = await look(page);
-        await save(page);
-        const file = (await look(page, "file")).ink!;
-        for (const [side, share] of ink!.entries()) expect([name, side, Math.abs(share - file[side]!) <= 1]).toEqual([name, side, true]);
-        await page.keyboard.press("Control+z");
-        await standsAt(page, small.box, `${name}, after undo`);
-        await row(page, "“Hallo See”").click();
-        await page.keyboard.press("Delete");
-        expect(await rows(page)).toEqual([]);
+    ] as const) {
+      const name = `${way} at ${place}`;
+      await page.keyboard.press("t");
+      await choose(page, "Medium");
+      await click(page, place);
+      await page.keyboard.insertText("Hallo See");
+      const small = await letters(page);
+      await enlarging[way]!(page);
+      await field.waitFor({ state: "detached" });
+      await settled(page);
+      // The frame shows how much larger the whole text is, also what would lie outside the picture.
+      const wanted = await page.evaluate(() => {
+        const { width } = document.querySelector(".luma-mark-frame")!.getBoundingClientRect();
+        return width - 12;
+      });
+      const times = way === "the arrow keys" || way === "a corner" ? wanted / sizes(small.box)[0] : 11 / 6;
+      expect([name, times > 1.1]).toEqual([name, true]);
+      const isWhole = async () => {
+        const [wide, high] = sizes((await letters(page)).box);
+        const [smallWide, smallHigh] = sizes(small.box);
+        return Math.abs(wide - smallWide * times) < 0.04 * wide + 3 && Math.abs(high - smallHigh * times) < 0.04 * high + 3;
+      };
+      let whole = await isWhole();
+      for (let turn = 0; turn < 20 && !whole; turn++) {
+        await Bun.sleep(50);
+        whole = await isWhole();
       }
+      expect([name, whole]).toEqual([name, true]);
+      // A person reaches every corner of the frame.
+      const corners = await page.evaluate(() =>
+        [...document.querySelectorAll(".luma-mark-corner")].map((corner) => {
+          const { x, y, width, height } = corner.getBoundingClientRect();
+          return document.elementFromPoint(x + width / 2, y + height / 2) === corner;
+        }),
+      );
+      expect([name, corners]).toEqual([name, [true, true, true, true]]);
+      const { ink } = await look(page);
+      await save(page);
+      const file = (await look(page, "file")).ink!;
+      for (const [side, share] of ink!.entries()) expect([name, side, Math.abs(share - file[side]!) <= 1]).toEqual([name, side, true]);
+      await page.keyboard.press("Control+z");
+      await standsAt(page, small.box, `${name}, after undo`);
+      await row(page, "“Hallo See”").click();
+      await page.keyboard.press("Delete");
+      expect(await rows(page)).toEqual([]);
+    }
     expect(errors).toEqual([]);
     await page.close();
   });
 
-  test.each(["1440 px", "390 px"])("text at an edge stays in the picture when the photo is turned or mirrored: %s", async (width) => {
-    const { page, errors } = await open(width === "390 px" ? phone : {});
+  const writeAt = async (page: Page, place: Place) => {
     await choose(page, "Black");
-    const write = async (place: Place) => {
-      await page.keyboard.press("t");
-      await click(page, place);
-      await page.keyboard.insertText("Hallo See");
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("Escape");
-      return letters(page);
-    };
+    await page.keyboard.press("t");
+    await click(page, place);
+    await page.keyboard.insertText("Hallo See");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Escape");
+    return letters(page);
+  };
+  const edges: Place[] = [
+    [0.01, 0.5],
+    [0.94, 0.5],
+    [0.3, 0.98],
+    [0.94, 0.98],
+  ];
+  const edgesAndWidths = edges.flatMap((place) => [[place, "1440 px"] as const, [place, "390 px"] as const]);
+  test.each(edgesAndWidths)("text at an edge stays in the picture when the photo is turned or mirrored: %j, %s", async (place, width) => {
+    const { page, errors } = await open(width === "390 px" ? phone : {});
     /** Whether the words are in the picture as a whole, compared with their size before. */
     const isWhole = async (name: string, long: number) => {
       const share = async () => {
@@ -834,29 +842,26 @@ describe(`marks in the photo editor (${browserName})`, () => {
       }
       expect([name, Math.abs(found - long) <= 0.08 * long + 0.4]).toEqual([name, true]);
     };
-    for (const place of [
-      [0.01, 0.5],
-      [0.94, 0.5],
-      [0.3, 0.98],
-      [0.94, 0.98],
-    ] as const) {
-      const { box } = await write(place);
-      const long = (box.right - box.left) / (box.bottom - box.top);
-      let steps = 0;
-      for (const way of ["Mirror", "Flip", "Rotate right", "Rotate right", "Rotate left"]) {
-        await page.keyboard.press("1");
-        await button(page, way).click();
-        await page.keyboard.press("3");
-        steps++;
-        await isWhole(`${way} at ${place}`, long);
-      }
-      for (let step = 0; step < steps; step++) await page.keyboard.press("Control+z");
-      await standsAt(page, box, `at ${place}, after undo`);
-      await row(page, "“Hallo See”").click();
-      await page.keyboard.press("Delete");
+    const { box } = await writeAt(page, place);
+    const long = (box.right - box.left) / (box.bottom - box.top);
+    let steps = 0;
+    for (const way of ["Mirror", "Flip", "Rotate right", "Rotate right", "Rotate left"]) {
+      await page.keyboard.press("1");
+      await button(page, way).click();
+      await page.keyboard.press("3");
+      steps++;
+      await isWhole(`${way} at ${place}`, long);
     }
-    // What a person cut off does not come back into the picture with a turn. The whole sheet shows where it stands.
-    const { box } = await write([0.01, 0.5]);
+    for (let step = 0; step < steps; step++) await page.keyboard.press("Control+z");
+    await standsAt(page, box, `at ${place}, after undo`);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a turn does not bring back the part of a text that a person cut off", async () => {
+    const { page, errors } = await open();
+    // The whole sheet shows where the text stands.
+    const { box } = await writeAt(page, [0.01, 0.5]);
     await page.keyboard.press("1");
     await page.getByRole("radio", { name: "1:1" }).check({ force: true });
     for (let turn = 0; turn < 2; turn++) await button(page, "Mirror").click();
