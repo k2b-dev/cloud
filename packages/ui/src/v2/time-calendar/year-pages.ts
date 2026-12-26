@@ -139,6 +139,8 @@ export const createYearPages = (options: YearPagesOptions) => {
   /* ---- What the browser scrolls by itself: years that roll freely, and pages on a screen for fingers ---- */
   const scrolled = () => {
     cancelFrame = undefined;
+    // The browser says 0 for a hidden year, which stays where it was.
+    if (calendar.isHidden()) return;
     // Px that the browser rounded away are no movement.
     if (Math.abs(scroller.scrollTop - top) <= 1) return;
     top = scroller.scrollTop;

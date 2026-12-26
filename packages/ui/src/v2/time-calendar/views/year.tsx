@@ -58,6 +58,7 @@ const YearView = (props: ViewProps) => {
     };
     const stock = (from: number, to: number) => {
       cancelStock = calendar.clock.frame(() => {
+        if (calendar.isHidden()) return;
         if (stand(to + 1, STOCK_A_FRAME) || stand(from - 1, STOCK_A_FRAME)) stock(from, to);
       });
     };
@@ -68,6 +69,7 @@ const YearView = (props: ViewProps) => {
       onBase: setBase,
       draw(from, to, resting) {
         cancelStock();
+        if (calendar.isHidden()) return;
         batch(() => {
           for (let year = from; year <= to; year++) stand(year, 12);
           if (!resting) return;
@@ -79,8 +81,9 @@ const YearView = (props: ViewProps) => {
       },
     });
     let first = true;
+    // Hidden it draws nothing and the browser scrolls nowhere, so it finds its place again once it shows.
     createEffect(
-      on([calendar.measured, size, room], ([measured, next, height]) => {
+      on([calendar.measured, size, room, calendar.appeared], ([measured, next, height]) => {
         if (!measured) return;
         pages.resize(next, height, first);
         first = false;

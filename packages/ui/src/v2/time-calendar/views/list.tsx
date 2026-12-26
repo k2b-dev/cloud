@@ -40,6 +40,8 @@ const List = (props: ViewProps) => {
   onMount(() => {
     /** Draws and loads on for as long as less than a screen is left below. */
     const more = () => {
+      // Without a height there would never be enough.
+      if (calendar.isHidden()) return;
       while (scroller.scrollHeight < scroller.scrollTop + 2 * scroller.clientHeight + 200) {
         if (count() < days().size) setCount(count() + CHUNK);
         else {
@@ -48,11 +50,25 @@ const List = (props: ViewProps) => {
         }
       }
     };
-    createEffect(on([days, patience, calendar.loading, calendar.size, lastDay], more));
+    createEffect(on([days, patience, calendar.loading, calendar.size, lastDay, calendar.appeared], more));
+    /** Someone asked for the first day while the list was hidden and could not scroll. */
+    let toFirst = false;
+    createEffect(
+      on(
+        calendar.appeared,
+        () => {
+          if (calendar.isHidden()) return;
+          if (toFirst) scroller.scrollTo({ top: 0, behavior: "instant" });
+          toFirst = false;
+        },
+        { defer: true },
+      ),
+    );
     let cancel: (() => void) | undefined;
     const scrolled = () => {
       cancel ??= calendar.clock.frame(() => {
         cancel = undefined;
+        if (calendar.isHidden()) return;
         calendar.rolled();
         calendar.placeWindow();
         more();
@@ -61,7 +77,10 @@ const List = (props: ViewProps) => {
     scroller.addEventListener("scroll", scrolled, { passive: true });
     const sectionOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-list-day="${keyOfDay(day)}"]`) ?? undefined;
     props.ready({
-      show: (how) => scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" }),
+      show(how) {
+        toFirst = calendar.isHidden();
+        if (!toFirst) scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" });
+      },
       spotAt(at, exact) {
         const under = document.elementFromPoint(at.x, at.y)?.closest<HTMLElement>("[data-list-day]");
         if (under && scroller.contains(under)) return { day: dayOfKey(under.dataset.listDay!) };

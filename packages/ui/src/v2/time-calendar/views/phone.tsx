@@ -47,6 +47,8 @@ const Phone = (props: ViewProps) => {
   onMount(() => {
     let band: Band | undefined;
     let cancelStock = () => {};
+    /** Whether the calendar was hidden when the band last drew. Every row then reads as the first one of all. */
+    let hidden = false;
     /** What is in the picture at once, and the weeks around it in the next frame. */
     const fill = (stock: number) => {
       if (!band) return;
@@ -75,15 +77,19 @@ const Phone = (props: ViewProps) => {
         room: () => calendar.band().weeks * calendar.band().rowHeight,
         onBase: setBase,
         draw({ top, weeks: count }) {
+          cancelStock();
+          hidden = calendar.isHidden();
+          if (hidden) return;
           const from = band!.weekAt(top);
           batch(() => {
             setShown({ from, weeks: count });
             fill(1);
           });
-          cancelStock();
-          cancelStock = calendar.clock.frame(() => fill(STOCK));
+          cancelStock = calendar.clock.frame(() => calendar.isHidden() || fill(STOCK));
         },
-        arrive: calendar.arrive,
+        arrive(week, resting) {
+          if (resting ? !calendar.isHidden() : !hidden) calendar.arrive(week, resting);
+        },
         onMoved(rolled) {
           if (rolled) calendar.rolled();
           calendar.placeWindow();
@@ -91,8 +97,9 @@ const Phone = (props: ViewProps) => {
       });
       return band;
     };
+    // Hidden it draws nothing and the browser scrolls nowhere, so it finds its place again once it shows.
     createEffect(
-      on([calendar.measured, calendar.band], ([measured, size]) => {
+      on([calendar.measured, calendar.band, calendar.appeared], ([measured, size]) => {
         if (measured) (band ?? start()).resize(size, calendar.from());
       }),
     );
@@ -263,7 +270,19 @@ const DayEntries = (props: { calendar: Calendar }) => {
   const entries = createMemo(() => calendar.index().day(calendar.day()));
   const omitted = () => calendar.props.omitted?.[keyOfDay(calendar.day())] ?? 0;
   const loaded = () => calendar.isLoaded(calendar.day());
-  createEffect(on(calendar.day, () => list.scrollTo({ top: 0, behavior: "instant" }), { defer: true }));
+  /** The day whose list stands there. A hidden one cannot scroll, so another day begins at its top once it shows. */
+  let listed = calendar.day();
+  createEffect(
+    on(
+      [calendar.day, calendar.appeared],
+      ([day]) => {
+        if (day === listed || calendar.isHidden()) return;
+        listed = day;
+        list.scrollTo({ top: 0, behavior: "instant" });
+      },
+      { defer: true },
+    ),
+  );
   return (
     <section class="k2-tcal-chosen" aria-label={words().date(calendar.day(), { weekday: "long", year: false })}>
       <h3>{words().date(calendar.day(), { weekday: "long", year: false })}</h3>

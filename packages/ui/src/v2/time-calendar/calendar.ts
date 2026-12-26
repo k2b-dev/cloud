@@ -161,6 +161,17 @@ export type Calendar = CalendarWindows & {
   readonly rolled: Rolls["rolled"];
   readonly closeOnRoll: Rolls["closeOnRoll"];
 
+  /**
+   * Whether the page hides the calendar, such as in a closed tab of it, until `appeared` says that it shows again. Then
+   * nothing has a size, the browser scrolls nowhere, and every place that is read is 0: a view draws nothing and believes
+   * nothing it reads. Reads the layout, so ask before something is drawn. The frame knows and sets this.
+   */
+  isHidden: () => boolean;
+  /** Grows whenever the calendar shows again after it was hidden: a view then finds its place anew. */
+  readonly appeared: Accessor<number>;
+  /** The frame says with it that the calendar shows again. */
+  appear: () => void;
+
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
@@ -230,7 +241,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
 
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
+  const [appeared, setAppeared] = createSignal(0);
   const index = createMemo((last: EntryIndex | undefined) => {
+    // Nobody sees them, so they are read once when the calendar shows again and not with every change.
+    if (last && calendar.isHidden()) {
+      appeared();
+      return last;
+    }
     const instead = changed();
     let events = props.events;
     if (instead.size > 0) {
@@ -368,7 +385,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     if (beside) ask(beside);
   };
   const rest = () => {
-    if (holds > 0) return;
+    // Hidden it reports and asks for nothing. `appear` makes up for it.
+    if (holds > 0 || calendar.isHidden()) return;
     const place = placeNow();
     if (!samePlace(place, reported)) {
       const history = place.step === reported.step ? "replace" : "push";
@@ -563,6 +581,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     // The frame holds the wheel and sets this.
     cover: () => () => {},
     ...createRolls(clock),
+    // The frame holds the element and sets this.
+    isHidden: () => false,
+    appeared,
+    appear: () => {
+      setAppeared((count) => count + 1);
+      touch();
+    },
     changed,
     setChanged,
     isOpen: createSelector(() => props.open),
