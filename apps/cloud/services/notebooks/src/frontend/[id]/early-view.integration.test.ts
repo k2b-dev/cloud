@@ -146,8 +146,8 @@ suite("the first HTML of a note", () => {
           ...handler,
         ),
       );
-      const open = async (user: string, notebook: { shortId: string }, note: { shortId: string }) => {
-        const response = await app.request(`/app/notebooks/${notebook.shortId}/${note.shortId}?mode=write`, {
+      const open = async (user: string, notebook: { shortId: string }, note: { shortId: string }, mode: "write" | "readonly") => {
+        const response = await app.request(`/app/notebooks/${notebook.shortId}/${note.shortId}?mode=${mode}`, {
           headers: {
             cookie: `session_token=${await createTestSession(user)}`,
             "accept-language": "en",
@@ -169,18 +169,21 @@ suite("the first HTML of a note", () => {
         "Closed room",
       ];
 
-      const byReader = await open(reader, team, plan);
+      const byReader = await open(reader, team, plan, "readonly");
       expect(byReader.status).toBe(200);
       // What the reader may see stands there: the list of notes, the comment's passage, the image's own size.
       expect(byReader.rows).toContain("Stock list");
       expect(byReader.rows).toContain("Commented by Olga Owner");
       expect(byReader.rows).toContain("612");
       for (const secretText of [...hidden, "734"]) expect(byReader.html, secretText).not.toContain(secretText);
-      // Asking for write mode gives a reader nothing to write with.
       expect(byReader.html).toMatch(/id="notebook-note-preview"[^>]*data-readonly/);
+      // Asking for write mode gives a reader the page in Book, without an early view of the editor.
+      const asked = await open(reader, team, plan, "write");
+      expect(asked.html).not.toContain('id="notebook-note-preview"');
+      for (const secretText of hidden) expect(asked.html, secretText).not.toContain(secretText);
 
       // The owner may open both notebooks. A note still names nothing of the other one, in Edit as in Book.
-      const byOwner = await open(owner, team, plan);
+      const byOwner = await open(owner, team, plan, "write");
       expect(byOwner.status).toBe(200);
       expect(byOwner.rows).toContain("Commented by You");
       expect(byOwner.html).not.toMatch(/id="notebook-note-preview"[^>]*data-readonly/);
@@ -188,8 +191,8 @@ suite("the first HTML of a note", () => {
       expect(byOwner.rows).not.toContain("734");
 
       // The note of the other notebook opens for the owner only.
-      expect((await open(owner, closed, secret)).rows).toContain("Hidden sum");
-      const refused = await open(reader, closed, secret);
+      expect((await open(owner, closed, secret, "write")).rows).toContain("Hidden sum");
+      const refused = await open(reader, closed, secret, "readonly");
       expect(refused.status).not.toBe(200);
       for (const secretText of hidden) expect(refused.html, secretText).not.toContain(secretText);
       expect(await notebooksService.note.getByShortId({ shortId: secret.shortId })).not.toBeNull();

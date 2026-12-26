@@ -7,7 +7,6 @@ import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } fro
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import type { NoteView } from "./NoteWorkspace";
 import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
-import { titleMetaHtml } from "./title-meta";
 
 const domTest = isServer ? test.skip : test;
 const noteId = "N00000";
@@ -24,7 +23,7 @@ const noteView = (
   early: {
     parts: [
       `<div data-line="1" class="notebook-note-preview__line">${text}</div>`,
-      titleMetaHtml(editor.lastChange, { now: NOTES_NOW, timeZone: ctx.dateConfig.timeZone ?? "UTC", locale: "en" }) ?? "",
+      `<div class="nb-title-meta"><span>${editor.lastChange?.by?.displayName ?? ""} · last changed Nov 20, 13:00</span></div>`,
     ],
     lastNumber: "9",
   },
