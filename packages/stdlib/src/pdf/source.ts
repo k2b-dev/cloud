@@ -557,6 +557,9 @@ const TYPE = name("Type");
 const PARENT = name("Parent");
 const BOXES = ["MediaBox", "CropBox"].map(name);
 const PAGE_KEYS = ["Contents", "Resources", "MediaBox"].map(name);
+/** A page does not always say what it is. */
+const looksLikePage = (dict: PDFDict) =>
+  !dict.has(TYPE) && !dict.has(name("Subtype")) && dict.get(PARENT) instanceof PDFRef && PAGE_KEYS.some((key) => dict.has(key));
 /** Kinds of objects that make up the document around the content of its pages. */
 const FRAME = new Set(
   ["Catalog", "Pages", "Page", "Outlines", "StructTreeRoot", "StructElem", "DPart", "DPartRoot", "Thread", "Bead"].map(name),
@@ -569,8 +572,6 @@ const USED = ["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties"
  * lists stand under these names inside the entry. A font can have the name `SE` and a state of a button the name `P`. Such
  * a name never means what the same key means elsewhere, so all code asks `Source.named` before it looks at a key that can
  * stand anywhere. The old list of places, the data about the document and halftones for several colors are such lists too.
- * So is private data: `Private` of a program, `DPM` of a mailing, properties of marked content and attributes of tags, each
- * with the dictionaries that are written inside.
  */
 export const NAME_LISTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["Resources", USED],
@@ -592,21 +593,29 @@ export const NAME_LISTS: ReadonlyMap<string, readonly string[]> = new Map([
   ["I", []], // The data about an article.
   ["PTEX.InfoDict", []], // The data about a file that TeX took a picture from.
   ["DPM", []],
-  ["Private", []],
 ]);
 const LISTS = [...NAME_LISTS].map(([key, inside]) => [name(key), inside.map(name)] as const);
 const HALFTONE = name("HalftoneType");
-const PRIVATE = name("Private");
-const DPM = name("DPM");
+/** What these lists hold is private data: no part of the standard says what a key in it means, on any level. */
+export const DATA: ReadonlySet<PDFName> = new Set(["Properties", "ClassMap", "PieceInfo", "DPM", "Info", "I", "PTEX.InfoDict"].map(name));
+const INFO = name("Info");
 const [A, S, P] = [name("A"), name("S"), name("P")];
-/** The values of these lists are private data. Attributes of tags stand under `A` as well. */
-const OF_DATA = new Map([
-  [name("Properties"), PRIVATE],
-  [name("ClassMap"), A],
-]);
 const FILE_NAMES = ["F", "UF", "DOS", "Mac", "Unix"].map(name);
-/** Such a dictionary of the standard can stand where the code expects a list of names. Its keys keep their meaning. */
-const FIXED = new Set([...FRAME, ...["Filespec", "F", "Action", "Annot"].map(name)]);
+/** What each part of the document leads to. Private data can have a `Type` of the same name, such as `Page` for an artifact. */
+const LEADS = new Map(
+  Object.entries({
+    Catalog: "Pages",
+    Pages: "Kids",
+    Page: "Parent",
+    Outlines: "First",
+    StructTreeRoot: "K",
+    StructElem: "P",
+    DPart: "Parent",
+    DPartRoot: "DPartRootNode",
+    Thread: "F",
+    Bead: "N",
+  }).map(([kind, key]) => [name(kind), name(key)]),
+);
 
 /** One file, read on demand. Everything that is reached and does not fit ends with `DAMAGED`. */
 export class Source {
@@ -620,8 +629,14 @@ export class Source {
   readonly refs: () => Iterable<PDFRef>;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
-  /** Lists whose keys are names that somebody chose, each with the entry that leads to it. */
+  /** Lists whose keys are names that somebody chose, each with the entry that leads to it, and all private data. */
   readonly named = new Map<PDFDict, PDFName>();
+  /** Parts of an older state of the document that only private data leads to. */
+  readonly past = new Set<PDFRef>();
+  /** Objects that only private data leads to. */
+  readonly hidden = new Set<PDFRef>();
+  /** Descriptions of attached files. */
+  private readonly described = new Set<PDFDict>();
   /** The content of attached files, also of those that nothing describes. */
   readonly embedded = new Set<PDFRef>();
   private readonly trees = new Map<PDFDict, readonly [key: PDFObject, value: PDFObject][]>();
@@ -1008,89 +1023,118 @@ export class Source {
    * object that nothing uses may be damaged, so an error counts when something needs the object.
    */
   async load(pace: Pace) {
-    const untyped: [PDFRef, parent: PDFRef][] = [];
     const withFile: [PDFRef, PDFDict][] = [];
-    const data: [PDFObject | undefined, PDFName][] = [];
-    const lists: [PDFObject | undefined, PDFName][] = [
-      [this.catalog.get(name("Dests")), name("Dests")],
-      [this.trailer.get(name("Info")), name("Info")],
-    ];
     for (const ref of this.refs()) {
       const value = this.peek(ref);
-      if (value instanceof PDFDict) {
-        const type = value.get(TYPE);
-        const kind = type instanceof PDFRef ? this.peek(type) : type;
-        const parent = value.get(PARENT);
-        if (kind instanceof PDFName && FRAME.has(kind)) this.frame.set(ref, kind);
-        else if (!kind && parent instanceof PDFRef && !value.has(name("Subtype")) && PAGE_KEYS.some((key) => value.has(key)))
-          untyped.push([ref, parent]);
-      }
       eachPart(value, (part) => {
-        if (!(part instanceof PDFDict)) return;
-        if (part.has(EF)) withFile.push([ref, part]);
-        for (const [key, inside] of LISTS) {
-          if (!part.has(key)) continue;
-          if (inside.length === 0) lists.push([part.get(key), key]);
-          const above = inside.length > 0 && this.peekValue(part.get(key));
-          if (above instanceof PDFDict) for (const list of inside) lists.push([above.get(list), list]);
-        }
-        const halftone = part.has(HALFTONE) && this.peekValue(part.get(HALFTONE));
-        if (halftone instanceof PDFNumber && halftone.asNumber() === 5) lists.push([part, HALFTONE]);
-        // The attributes of a tag. A comment has no `S`, and an action has no `P`.
-        if (part.has(A) && part.has(P) && this.peekValue(part.get(S)) instanceof PDFName) data.push([part.get(A), A]);
+        if (part instanceof PDFDict && part.has(EF)) withFile.push([ref, part]);
       });
       if (value instanceof PDFRawStream && this.peekValue(value.dict.get(TYPE)) === name("EmbeddedFile")) this.embedded.add(ref);
       if (pace.due) await pace.pause();
     }
+    const judged = await this.findRoles(pace);
+    const untyped: [PDFRef, parent: PDFRef][] = [];
+    for (const ref of this.refs()) {
+      const value = this.peek(ref);
+      if (!(value instanceof PDFDict) || this.named.has(value)) continue;
+      const kind = this.peekValue(value.get(TYPE));
+      const parent = value.get(PARENT);
+      if (kind instanceof PDFName && FRAME.has(kind)) this.frame.set(ref, kind);
+      else if (parent instanceof PDFRef && looksLikePage(value)) untyped.push([ref, parent]);
+      if (pace.due) await pace.pause();
+    }
     // Readers also show a page that does not say what it is.
     for (const [ref, parent] of untyped) if (this.frame.get(parent) === name("Pages")) this.frame.set(ref, name("Page"));
-    for (const [value, key] of lists) {
-      if (key === PRIVATE || key === DPM) {
-        data.push([value, key]);
-        continue;
-      }
-      const list = this.peekValue(value);
-      if (!(list instanceof PDFDict) || (value instanceof PDFRef && this.frame.has(value))) continue;
-      // In a damaged file, a part of the document can stand where such a list belongs.
-      if (this.isFixed(list)) continue;
-      const inside = OF_DATA.get(key);
-      if (inside && this.named.get(list) !== key) for (const [, item] of this.entries(list)) data.push([item, inside]);
-      this.named.set(list, key);
-      if (pace.due) await pace.pause();
+    for (const [ref, part] of withFile) {
+      if (!judged.has(part) && this.describesFile(part)) this.described.add(part);
+      if (this.described.has(part) && this.carriers.at(-1) !== ref) this.carriers.push(ref);
     }
-    const looked = new Set<PDFObject>();
-    for (const [value, key] of data) {
-      const top = this.peekValue(value);
-      if (!top || looked.has(top) || (value instanceof PDFRef && this.frame.has(value))) continue;
-      if (top instanceof PDFArray) {
-        looked.add(top);
-        for (const item of top.asArray()) if (key !== PRIVATE || !(item instanceof PDFRef)) data.push([item, key]);
-      } else if (top instanceof PDFDict)
-        eachPart(top, (part) => {
-          // Private data can lead to any part of the document, such as a link. That of a mailing holds nothing else.
-          if (part instanceof PDFRef) {
-            if (key === DPM) data.push([part, key]);
-          } else if (!looked.has(part)) {
-            looked.add(part);
-            if (!this.named.has(part) && !this.isFixed(part)) this.named.set(part, key);
-          }
-        });
-      if (pace.due) await pace.pause();
-    }
-    for (const [ref, part] of withFile) if (this.hasFile(part) && this.carriers.at(-1) !== ref) this.carriers.push(ref);
   }
-  /** A dictionary whose keys the standard defines, whatever leads to it. */
-  private isFixed(dict: PDFDict): boolean {
-    const kind = this.peekValue(dict.get(TYPE));
-    if (kind instanceof PDFName && FIXED.has(kind)) return true;
-    // The description of an attached file does not always say what it is. It has the name of the file, too.
+  /**
+   * Goes from the catalog through everything that the standard gives a meaning. What only private data leads to after that is
+   * private as well, whether it stands inside the data or in objects of its own. A link on a page stays a link, although
+   * private data names it, too. Gives all dictionaries with files that it came by.
+   */
+  private async findRoles(pace: Pace): Promise<ReadonlySet<PDFDict>> {
+    const judged = new Set<PDFDict>();
+    const seen = new Set<PDFRef>();
+    const hidden: PDFObject[] = [];
+    const mark = (value: PDFObject | undefined, key: PDFName) => {
+      const list = this.peekValue(value);
+      // In a damaged file, a part of the document can stand where such a list belongs.
+      if (list instanceof PDFDict && !(value instanceof PDFRef && this.isPart(list))) this.named.set(list, key);
+    };
+    /** `inside`: everything here is private data. */
+    const walk = async (open: PDFObject[], inside: boolean) => {
+      for (let next = open.pop(); next; next = open.pop()) {
+        let value: PDFObject | undefined = next;
+        if (next instanceof PDFRef) {
+          if (seen.has(next)) continue;
+          seen.add(next);
+          if (pace.due) await pace.pause();
+          value = this.peekValue(next);
+          if (inside && value instanceof PDFDict && this.isPart(value)) {
+            this.past.add(next);
+            continue;
+          }
+          if (inside) this.hidden.add(next);
+        }
+        if (value instanceof PDFArray) for (const item of value.asArray()) open.push(item);
+        const dict = value instanceof PDFRawStream ? value.dict : value;
+        if (!(dict instanceof PDFDict)) continue;
+        if (inside) this.named.set(dict, name("PieceInfo"));
+        else if (!this.named.has(dict)) this.findLists(dict, mark);
+        const list = this.named.get(dict);
+        if (dict.has(EF)) {
+          judged.add(dict);
+          if (!list || this.describesFile(dict)) this.described.add(dict);
+        }
+        // A comment has no `S`, and an action has no `P`.
+        const isTag = !list && dict.has(A) && dict.has(P) && this.peekValue(dict.get(S)) instanceof PDFName;
+        for (const [key, part] of dict.entries())
+          (!inside && ((list && DATA.has(list)) || (isTag && key === A)) ? hidden : open).push(part);
+      }
+    };
+    mark(this.catalog.get(name("Dests")), name("Dests"));
+    mark(this.trailer.get(INFO), INFO);
+    await walk(
+      [this.trailer.get(name("Root")), this.trailer.get(INFO)].flatMap((value) => value ?? []),
+      false,
+    );
+    await walk(hidden, true);
+    return judged;
+  }
+  private findLists(dict: PDFDict, mark: (value: PDFObject | undefined, key: PDFName) => void) {
+    for (const [key, inside] of LISTS) {
+      if (!dict.has(key)) continue;
+      if (inside.length === 0) mark(dict.get(key), key);
+      const above = inside.length > 0 && this.peekValue(dict.get(key));
+      if (above instanceof PDFDict) for (const list of inside) mark(above.get(list), list);
+    }
+    const halftone = dict.has(HALFTONE) && this.peekValue(dict.get(HALFTONE));
+    if (halftone instanceof PDFNumber && halftone.asNumber() === 5) this.named.set(dict, HALFTONE);
+  }
+  /** A page or another part of the document. It leads to its neighbors, and private data of the same type does not. */
+  private isPart(dict: PDFDict): boolean {
+    const type = this.peekValue(dict.get(TYPE));
+    const kind = !type && looksLikePage(dict) ? name("Page") : type;
+    const key = kind instanceof PDFName ? LEADS.get(kind) : undefined;
+    const next = key && dict.get(key);
+    const found = this.peekValue(next);
+    if (kind === name("Page")) return next instanceof PDFRef && found instanceof PDFDict && found.has(name("Kids"));
+    if (found instanceof PDFArray) return found.asArray().some((item) => item instanceof PDFRef);
+    return next instanceof PDFRef && found instanceof PDFDict;
+  }
+  /** Tells an attached file from a list or private data with a key of the same name. */
+  private describesFile(dict: PDFDict): boolean {
     const files = this.peekValue(dict.get(EF));
-    if (!(files instanceof PDFDict) || !FILE_NAMES.some((key) => isText(this.peekValue(dict.get(key))))) return false;
+    const typed = this.peekValue(dict.get(TYPE)) === name("Filespec");
+    if (!(files instanceof PDFDict) || !(typed || FILE_NAMES.some((key) => isText(this.peekValue(dict.get(key)))))) return false;
     return this.entries(files).some(([, file]) => this.peekValue(file) instanceof PDFRawStream);
   }
   /** The dictionary describes an attached file. */
   hasFile(dict: PDFDict): boolean {
-    return dict.has(EF) && !this.named.has(dict);
+    return this.described.has(dict);
   }
   /** The object itself, or undefined when it is damaged. */
   peek(ref: PDFRef): PDFObject | undefined {

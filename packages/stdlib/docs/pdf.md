@@ -90,7 +90,7 @@ An empty list means that nothing in the table below happened.
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry of a page that the standard does not know is named like `Page.Example`. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry of a page that the standard does not know is named like `Page.Example`. `Private` means that data which a program stored for itself named a page or another part that the file no longer has. The rest of this data stays. |
 | `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
@@ -168,6 +168,12 @@ result does not have such a page. Links, bookmarks and named places that lead to
 reported. Tags of the first file that describe it stay, and so does everything else that
 the document still refers to. So a result may still tell something about a page that
 another program took out.
+
+Data that a program stored for itself (`PieceInfo`), properties of marked content, the
+attributes of tags and the data of a mailing stay as they are, whatever words they use. A
+page, link or tag that they name keeps its meaning. One thing goes: the content of an
+attached file that no description in the PDF names, because nobody could find it in the
+result. `attachments_removed` then has an empty name.
 
 ## Handle errors
 

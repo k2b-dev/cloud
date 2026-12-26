@@ -32,8 +32,8 @@ const withName = (key: string, apart: boolean): Uint8Array => {
   const data = (text: string, own = "", fixed: readonly string[] = []) =>
     list(
       "(mark)",
-      ["Below", "Items", ...fixed],
-      `${own} /Below << /${key} << /S /Mark >> /Beside << /S /Mark >> >> /Items [<< /${key} ${draft.file(`data ${text}.txt`, text)} 0 R /Beside (mark) >>]`,
+      ["Below", "Items", "Apart", ...fixed],
+      `${own} /Below << /${key} << /S /Mark >> /Beside << /S /Mark >> >> /Items [<< /${key} ${draft.file(`data ${text}.txt`, text)} 0 R /Beside (mark) >>] /Apart ${add(`/${key} (mark) /Beside (mark) /Mine [${add(`/${key} (deep) /Beside (deep)`)} ${stream(`/${key === "Length" ? "ZZZZZZ" : key} (mark) /Beside (mark)`, "data")}]`)}`,
     );
 
   const picture = (text: string) =>
@@ -197,6 +197,112 @@ describe("a name that somebody chose never means what the same key means elsewhe
         expect(compare(found)).toEqual(compare(expected));
       });
   }
+});
+
+const WORDS = KEYS.filter((key) => key !== "Type");
+/** These say how a stream is stored, whoever wrote it. */
+const IN_STREAMS = ["Length", "Filter", "DecodeParms", "F"];
+/**
+ * Private data whose `Type` is `type`, with every word of the code as a key, in each place for such data: inside the object
+ * that leads to it, as an object of its own, and two objects further. Gives the marks of the page and of the document.
+ */
+const withType = (type: string) => {
+  const draft = new Draft("types");
+  const { pdf } = draft;
+  const add = (entries: string) => `${pdf.add(`<< ${entries} >>`)} 0 R`;
+  const marks: Record<"page" | "mailing" | "document", string[]> = { page: [], mailing: [], document: [] };
+  const data = (place: keyof typeof marks, text: string) => {
+    const list = marks[place];
+    const entries = (level: string, own: readonly string[] = []) => {
+      list.push(`(kept ${text} ${level})`);
+      return `/Type /${type} /Kept (kept ${text} ${level}) ${WORDS.map((key) => (own.includes(key) ? "" : `/${key} (word)`)).join(" ")}`;
+    };
+    const stream = pdf.stream(entries("stream", IN_STREAMS), "data");
+    return `<< ${entries("inside")} /Below << ${entries("below")} >> /Apart ${add(`${entries("apart")} /Further [${add(entries("further"))} ${stream} 0 R]`)} >>`;
+  };
+  const both = (place: keyof typeof marks, text: string, write: (value: string) => string) =>
+    `${write(data(place, text))} ${write(`${pdf.add(data(place, `${text} object`))} 0 R`).replaceAll("/One", "/Two")}`;
+  const [root, article, bead, part] = [pdf.reserve(), pdf.reserve(), pdf.reserve(), pdf.reserve()];
+  const stored = (place: "page" | "document") =>
+    `/PieceInfo << ${both(place, `stored ${place}`, (value) => `/One << /Private ${value} >>`)} >>`;
+  const picture = pdf.stream(
+    `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /PTEX.InfoDict ${data("page", "picture")} /Resources << /Properties << ${both("page", "inner", (value) => `/One ${value}`)} >> >>`,
+    "/Artifact /One BDC EMC",
+  );
+  const page = draft.page({ entries: stored("page"), content: "/Artifact /One BDC EMC /Picture Do" });
+  const object = pdf.objects[page]!;
+  object.body = object.body.replace(
+    "/Font <<",
+    `/XObject << /Picture ${picture} 0 R >> /Properties << ${both("page", "marked", (value) => `/One ${value}`)} >> /Font <<`,
+  );
+  draft.page();
+  const parts = pdf.add(`<< /Type /DPartRoot /DPartRootNode ${part} 0 R >>`);
+  pdf.set(part, `<< /Type /DPart /Parent ${parts} 0 R /Start ${page} 0 R /DPM ${data("mailing", "mailing")} >>`);
+  const tag = (value: string) => `<< /S /P /P ${root} 0 R /Pg ${page} 0 R /A ${value} >>`;
+  const tags = both("document", "attribute", (value) => `${tag(value)} ${tag(`[${value} 0]`)}`);
+  pdf.set(root, `<< /Type /StructTreeRoot /K [${tags}] /ClassMap << ${both("document", "class", (value) => `/One ${value}`)} >> >>`);
+  pdf.set(article, `<< /Type /Thread /F ${bead} 0 R /I ${data("document", "article")} >>`);
+  pdf.set(bead, `<< /Type /Bead /T ${article} 0 R /N ${bead} 0 R /V ${bead} 0 R /P ${page} 0 R /R [0 0 9 9] >>`);
+  const info = pdf.add(data("document", "info"));
+  const catalog = `${stored("document")} /StructTreeRoot ${root} 0 R /DPartRoot ${parts} 0 R /Threads [${article} 0 R]`;
+  return { file: draft.build(catalog, { trailer: `/Info ${info} 0 R` }), marks };
+};
+describe("a type in private data is only a word", () => {
+  const usual = results(withType("Mark").file);
+  for (const type of ["Mark", ...KEYS])
+    test(type, async () => {
+      const { file, marks } = withType(type);
+      const { info, ...files } = await results(file);
+      const { info: usualInfo, ...others } = await usual;
+      expect(info).toEqual(usualInfo);
+      const { page, mailing, document } = marks;
+      const expected = {
+        first: [...page, ...mailing, ...document],
+        second: page,
+        twice: [...page, ...page, ...mailing, ...document],
+        moved: [...page, ...document],
+        turned: [...page, ...mailing, ...document],
+      };
+      for (const place of ["first", "second", "twice", "moved", "turned"] as const) {
+        const { written, notices } = files[place];
+        const lost = new Set(expected[place].filter((mark) => !written.includes(mark)));
+        if (type === "EmbeddedFile") {
+          // The content of an attached file that nothing describes. Nobody could see it in the result, so it goes with a notice.
+          expect([...lost]).toEqual([...new Set(expected[place].filter((mark) => mark.endsWith("stream)")))]);
+          const documents = { second: [1], twice: [0, 1] }[place as string] ?? [0];
+          const removed = notices.filter(({ code }) => code === "attachments_removed");
+          expect(removed).toEqual(documents.map((document) => ({ code: "attachments_removed", document, files: [""] })));
+          continue;
+        }
+        expect({ place, lost: [...lost], notices }).toEqual({ place, lost: [], notices: others[place].notices });
+        const count = (text: string, part: RegExp) => [...text.matchAll(part)].length;
+        const [all, streams] = [/\(kept [^)]*\)/g, /\(kept [^)]*stream\)/g].map((part) => count(written, part)) as [number, number];
+        const own = IN_STREAMS.filter((key) => WORDS.includes(key)).length;
+        expect({ place, all }).toEqual({ place, all: count(others[place].written, /\(kept [^)]*\)/g) });
+        expect({ place, words: count(written, /\(word\)/g) }).toEqual({ place, words: all * WORDS.length - streams * own });
+      }
+    });
+});
+
+test("private data that names a page which was taken out before says so", async () => {
+  for (const type of ["/Type /Page", ""])
+    for (const data of ["PAGE", "<< /Mine PAGE >>", "<< /Mine [PAGE] /Kept (kept) >>", "LIST", "<< /Mine LIST >>"])
+      for (const known of ["", "/Subtype /Text"]) {
+        const draft = new Draft("past");
+        const old = `${draft.pdf.add(`<< ${type} /Parent ${draft.tree} 0 R /MediaBox [0 0 9 9] /Secret (gone) >>`)} 0 R`;
+        const value = data.replace("PAGE", old).replace("LIST", `${draft.pdf.add(`[${old} (kept)]`)} 0 R`);
+        // Something else can name the old page as well.
+        const comment = known && `${draft.pdf.add(`<< /Type /Annot ${known} /Rect [0 0 9 9] /P ${old} >>`)} 0 R`;
+        draft.page({ entries: `/PieceInfo << /Mark << /Private ${value} >> >>`, annotations: comment ? [comment] : [] });
+        const { info: _, ...files } = await results(draft.build(), [1]);
+        for (const [place, { written, notices }] of Object.entries(files)) {
+          const notice = (document: number) => ({ code: "document_entry_removed" as const, document, entry: "Private" });
+          const documents = { first: [0], second: [1], twice: [0, 1] }[place] ?? [0];
+          expect({ place, data, notices }).toEqual({ place, data, notices: documents.map(notice) });
+          expect(written).not.toContain("gone");
+          if (/kept|LIST/.test(data)) expect(written).toContain("(kept)");
+        }
+      }
 });
 
 test("a file that private data describes stays a file", async () => {

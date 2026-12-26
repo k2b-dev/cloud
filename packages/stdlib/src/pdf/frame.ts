@@ -106,11 +106,17 @@ export const frameOf = async (
 
 /**
  * Checks the finished result once more: one catalog, only the pages that belong to it, and nothing that no part of the
- * file refers to. Gives all dictionaries that the result has.
+ * file refers to. Gives all dictionaries that the result has. A `Type` in one of the `free` ones is no part of the document.
  */
 export const checkFrame = async (
   out: PDFContext,
-  { root, info, pages, levels }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef> },
+  {
+    root,
+    info,
+    pages,
+    levels,
+    free,
+  }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef>; free: readonly ReadonlySet<PDFDict>[] },
   pace: Pace,
 ): Promise<ReadonlySet<PDFDict>> => {
   const own = new Set(pages);
@@ -127,6 +133,7 @@ export const checkFrame = async (
         return;
       }
       dicts.add(part);
+      if (free.some((set) => set.has(part))) return;
       const type = part.get(TYPE);
       const kind = type instanceof PDFRef ? out.lookup(type) : type;
       const at = part === top ? ref : undefined;

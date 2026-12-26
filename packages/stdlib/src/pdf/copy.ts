@@ -14,7 +14,7 @@ import {
 import { ACTIONS } from "./entries";
 import { type Files, streamsOf } from "./files";
 import type { FramePart } from "./frame";
-import { ByName, isText, type Key, name, type Pace, perSource, type Source, type SourcePage } from "./source";
+import { ByName, DATA, isText, type Key, name, type Pace, perSource, type Source, type SourcePage } from "./source";
 
 const DEST = name("Dest");
 const D = name("D");
@@ -120,6 +120,10 @@ const EVERYTHING: Loss = { kind: "all" };
  */
 export class Copier {
   readonly replaced = new Map<PDFDict, PDFDict>();
+  /** The copy is inside private data. Nothing else says that a page is missing there. */
+  private hidden = false;
+  /** Copies of lists with chosen names and of private data. A `Type` in them says nothing about the document. */
+  readonly free = new Set<PDFDict>();
   /** Copies of the descriptions of attached files, each with its original. */
   readonly files = new Map<PDFDict, PDFDict>();
   /** The old frame of the document. References to it lead to the new one, or nowhere. */
@@ -172,7 +176,9 @@ export class Copier {
   async drain(pace: Pace) {
     for (let ref = this.queue.pop(); ref; ref = this.queue.pop()) {
       const value = this.source.get(ref);
+      this.hidden = this.source.hidden.has(ref);
       if (value) this.out.assign(this.copies.get(ref)!, this.copy(value));
+      this.hidden = false;
       if (pace.due) await pace.pause();
     }
   }
@@ -185,7 +191,7 @@ export class Copier {
     }
     if (value instanceof PDFDict) return this.isFrame(value) || this.dropsFile(value) ? PDFNull : this.dictionary(value);
     if (value instanceof PDFRawStream) {
-      this.source.checkBox(value.dict.get(BBOX));
+      if (!this.source.named.has(value.dict)) this.source.checkBox(value.dict.get(BBOX));
       return PDFRawStream.of(this.dictionary(value.dict), value.contents);
     }
     if (value instanceof PDFArray) return this.list(this.source.itemsToCopy(value));
@@ -213,22 +219,28 @@ export class Copier {
     return true;
   }
   private isFrame(value: PDFDict) {
+    if (this.source.named.has(value)) return false;
     const kind = this.source.get(value.get(TYPE));
     return kind instanceof PDFName && FRAME.has(kind);
   }
   /**
-   * A list whose keys are names that somebody chose. All of them stay, and none has another meaning. `drawn`: a page draws
-   * with it. A page that uses another page as a font, for example, is damaged. Without it, the page would look different.
+   * A list whose keys are names that somebody chose, or private data. All of it stays, and nothing has another meaning.
+   * A page that uses another page as a font, for example, is damaged. Without it, the page would look different.
    */
-  private names(list: PDFDict, drawn: boolean): PDFDict {
+  private names(list: PDFDict, kind: PDFName): PDFDict {
+    const before = this.hidden;
+    this.hidden ||= DATA.has(kind);
     const out = PDFDict.withContext(this.out);
+    this.free.add(out);
+    if (this.source.hasFile(list)) this.files.set(out, list);
     for (const [key, value] of this.source.entriesToCopy(list)) {
       this.source.grow(key.asString().length);
-      if (drawn && value instanceof PDFRef && this.source.frame.has(value))
+      if (DRAWN.has(kind) && value instanceof PDFRef && this.source.frame.has(value))
         throw this.source.damaged("A page uses a part of the document in its content.");
       const copy = this.copy(value);
       if (copy !== PDFNull) out.set(key, copy);
     }
+    this.hidden = before;
     return out;
   }
   /** A value that many pages take from the level above them. A long one is written once. */
@@ -248,7 +260,7 @@ export class Copier {
   }
   dictionary(original: PDFDict, skip?: ReadonlySet<PDFName>): PDFDict {
     const list = this.source.named.get(original);
-    if (list) return this.names(original, DRAWN.has(list));
+    if (list) return this.names(original, list);
     const source = this.withBase(this.replaced.get(original) ?? original);
     const out = PDFDict.withContext(this.out);
     const goTo = this.source.get(source.get(S)) === name("GoTo");
@@ -295,6 +307,7 @@ export class Copier {
     const place = this.frame.get(ref);
     if (this.leadsNowhere(ref)) {
       this.reportStray(ref);
+      if (this.source.past.has(ref) || (this.hidden && this.lacksPage(ref))) this.lostEntries.add("Private");
       // The notice about the tags of an appended file says it already.
       if (place && !place.whole && !this.isGone(ref) && !(this.appended && place.part === TAGS)) this.lostEntries.add(place.part);
       return PDFNull;

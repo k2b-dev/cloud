@@ -379,7 +379,8 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   await drain();
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
-  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
+  const free = copiers.map((copier) => copier.free);
+  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels, free }, pace);
   // The copy leaves such files out. This looks at the result itself, in case one found another way.
   const seen = copiers.flatMap((copier) =>
     [...copier.files].filter(([copy]) => written.has(copy)).map(([, file]) => copier.isLostFile(file)),
