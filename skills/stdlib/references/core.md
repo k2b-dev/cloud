@@ -692,7 +692,14 @@ fuzzy.filter: <T>(query: string, items: readonly T[], opts?: { key?: (item: T) =
 fuzzy.segments: (target: string, ranges: ReadonlyArray<readonly [number, number]>) => FuzzySegment[]
 fuzzy.distance: (a: string, b: string) => number
 fuzzy.closest: (query: string, choices: readonly string[], opts?: { maxDistance?: number; caseSensitive?: boolean }) => ClosestMatch | null
+fuzzySearch: <T>(query: string, items: readonly T[], by: { name: (item: T) => string; text: (item: T) => string }) => T[]
 ```
+
+`fuzzySearch` is an export of its own, for a catalog of named things: every typed word stands in the name or the
+text, and items with the words in their name come first. Only when nothing fits, it
+allows small typing mistakes per word (none up to 3 letters, one from 4, two from 8, by the
+shorter of the typed and the found word; two swapped letters are one). `fuzzy.filter` matches letters scattered over the whole text, so
+use it for short names only.
 
 ```text
 type FuzzyMatch = {
