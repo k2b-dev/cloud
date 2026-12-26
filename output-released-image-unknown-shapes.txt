@@ -1,0 +1,213 @@
+SERVICE ACCOUNTS AND API KEYS OF THIS CLOUD
+
+This output contains names of people. Only administrators may see it. Nothing was changed.
+All times are UTC. Names stand in quotes, and unusual characters in them are written as \u{...}.
+The groups add up: each of the 28 service accounts and 58 keys is in exactly one group.
+
+1. PEOPLE AND SERVICE ACCOUNTS
+
+                                                         all   active   disabled   with a valid key   without one
+  People                                                   8        5          3                  4             4
+  Personal (user_delegated)                                6        5          1                  4             2
+  At an object (resource_bound): "" / ""                   1        1          0                  1             0
+  At an object (resource_bound): "od\u{a}d" / "ty\\pe"     1        1          0                  1             0
+  At an object (resource_bound): gateway-ops / metrics     1        1          0                  1             0
+  At an object (resource_bound): grids / base              1        0          1                  0             1
+  At an object (resource_bound): notebooks / notebook      1        1          0                  1             0
+  At an object (resource_bound): spaces / space            2        2          0                  1             1
+  Of an app (resource_bound at cloud.app)                  7        6          1                  6             1
+  Of the organization (standalone)                         1        1          0                  1             0
+  Of the organization (agent)                              2        1          1                  1             1
+  Of Code (code)                                           1        1          0                  1             0
+  Unknown                                                  4        3          1                  3             1
+  All service accounts                                    28       23          5                 21             7
+    of these, unknown with the kind "__proto__\u{a}": 1
+    of these, unknown with the kind agent: 1
+    of these, unknown with the kind robot: 1
+    of these, unknown with the kind standalone: 1
+
+  A person counts as disabled when locked, removed, or expired.
+  A key is valid when it is active, has not expired, and its account is active.
+
+2. KEYS
+
+  Keys of people
+                                  all   valid
+  Full access (no scopes)           2       1
+  Only AI models (ai:inference)     5       3
+  Any other scopes                  2       2
+
+  Keys of the organization (standalone and agent)
+                                          all   valid
+  Full access (read, write, and admin)      1       1
+  Only AI models (ai:inference)             1       1
+  admin without read and without write      2       1
+  admin with only one of read and write     2       2
+  Any other scopes                          5       5
+
+  Counted above: keys of the organization with admin but without read
+                                                       all   valid
+  All of them                                            3       2
+  At an account with entries in the shared directory     2       1
+
+  Keys of the organization with admin go on after the changeover and count as full access.
+  Today they can already do what a full key can do, because Cloud counts only the highest
+  level of a key. There is one exception: the search in the shared directory refuses a key
+  without read. It opens with the changeover, so only the keys in the last line above can do
+  more than today. Apps that are not part of Cloud were not checked.
+
+  Keys at objects, by app, type, and highest level
+                                                                  all   valid
+  "" / "", admin                                                    1       1
+  "od\u{a}d" / "ty\\pe", no level (scopes: admin, ai:inference)     1       1
+  "od\u{a}d" / "ty\\pe", no level (scopes: none)                    1       1
+  gateway-ops / metrics, no level (scopes: metrics:read)            1       1
+  grids / base, admin                                               1       0
+  notebooks / notebook, write                                       1       1
+  spaces / space, admin                                             1       1
+  spaces / space, read                                              1       1
+  spaces / space, write                                             1       0
+
+  Accounts at objects that two or more valid keys share: 3
+    of these, at "" / "": 1
+    of these, at "od\u{a}d" / "ty\\pe": 1
+    of these, at spaces / space: 1
+
+  Keys of apps (cloud.app)
+                                                           all   valid
+  Public app keys (app_key)                                  1       1
+  Runtime keys of running apps                               3       3
+  Issued by hand with a workload scope (identity:invoke)     1       1
+  Anything else                                              5       5
+    of these, at an account whose resource_id is not its app_id: 1
+    of these, with the scopes admin: 2
+    of these, with the scopes identity:oauth-issue: 1
+    of these, with the scopes none: 1
+
+  Total
+             all   valid
+  All keys    58      43
+  Unknown     19      10
+    of these, unknown with the kind api_token at an account of the kind "__proto__\u{a}": 2
+    of these, unknown with the kind api_token at an account of the kind agent: 2
+    of these, unknown with the kind api_token at an account of the kind code: 1
+    of these, unknown with the kind api_token at an account of the kind resource_bound: 3
+    of these, unknown with the kind api_token at an account of the kind robot: 2
+    of these, unknown with the kind api_token at an account of the kind standalone: 2
+    of these, unknown with the kind ssh at an account of the kind "__proto__\u{a}": 1
+    of these, unknown with the kind ssh at an account of the kind agent: 1
+    of these, unknown with the kind ssh at an account of the kind resource_bound: 3
+    of these, unknown with the kind ssh at an account of the kind robot: 1
+    of these, unknown with the kind ssh at an account of the kind standalone: 1
+
+3. KEYS THAT END WITH THE CHANGEOVER: 11
+
+  Valid keys of people and of the organization, the last used first.
+
+  "or"
+    of the organization, account "Bot"
+    created 2026-12-26 14:54, last used 2026-12-26 13:54, expires never
+    ends because it has only these scopes: read
+
+  "models"
+    of "Anna Test", user name "p1"
+    created 2026-12-26 14:54, last used 2026-12-25 14:54, expires 2026-12-26 15:54
+    ends because it is only for AI models
+
+  "k\u{1b}[2J\u{a}\"q\"\\"
+    of "Evil\u{1b}]0;title\u{7}\u{a}Line2\u{d}\u{2028}\u{200b}\u{202e}name", user name "p2"
+    created 2026-12-26 14:54, last used 2026-12-24 14:54, expires never
+    ends because it is only for AI models
+
+  "🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉🎉"…
+    of "ÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜÜ"…, user name "p7"
+    created 2026-12-26 14:54, last used 2026-12-23 14:54, expires never
+    ends because it has only these scopes: (empty), read
+
+  "mailadmin"
+    of the organization, account "Bot"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it has only these scopes: "ev\u{202e}il x", mail:admin
+
+  "rwa"
+    of "Anna Test", user name "p1"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it has only these scopes: admin, read, write
+
+  "locked owner models"
+    of "Locked Person", user name "p3"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it is only for AI models
+
+  "mix"
+    of the organization, account "Bot"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it has only these scopes: ai:inference, read
+
+  "onone"
+    of the organization, account "Bot"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it has only these scopes: none
+
+  "omod"
+    of the organization, account "Backup"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it is only for AI models
+
+  "orw"
+    of the organization, account "Bot"
+    created 2026-12-26 14:54, last used never, expires never
+    ends because it has only these scopes: read, write
+
+  Not in this number: valid keys of the organization with admin but without read or write: 3
+  They go on and count as full access.
+
+  "oadmin"
+    of the organization, account "Backup"
+    created 2026-12-26 14:54, last used 2026-12-26 14:54, expires never
+    its scopes: admin
+
+  "oar"
+    of the organization, account "Backup"
+    created 2026-12-26 14:54, last used never, expires never
+    its scopes: admin, read
+
+  "oaw"
+    of the organization, account "Bot"
+    created 2026-12-26 14:54, last used never, expires never
+    its scopes: admin, write
+
+4. APPS WITH TWO OR MORE ACTIVE ACCOUNTS OF THEIR OWN: 2
+
+  "": 2 accounts, the oldest first
+    bbbbbbbb-0000-4000-8000-000000000006, created 2026-12-26 14:54
+      valid keys: other key (1), unknown key (1); OAuth clients: 0
+    bbbbbbbb-0000-4000-8000-000000000007, created 2026-12-26 14:54
+      valid keys: other key (1), unknown key (1); OAuth clients: 0
+  mail: 2 accounts, the oldest first
+    aaaaaaaa-0000-4000-8000-000000000020, created 2025-01-02 19:30
+      valid keys: public app key (1), runtime key (2), workload key issued by hand (1); OAuth clients: 1
+    aaaaaaaa-0000-4000-8000-000000000021, created 2025-01-02 20:30
+      valid keys: other key (1); OAuth clients: 0
+      its resource_id is not its app_id
+
+5. OAUTH CLIENTS THAT USE A SERVICE ACCOUNT
+
+                                            clients   accounts
+  Personal (user_delegated)                       1          1
+  At an object (resource_bound)                   3          2
+  Of an app (resource_bound at cloud.app)         1          1
+  Of the organization (standalone)                1          1
+  Of the organization (agent)                     0          0
+  Of Code (code)                                  1          1
+  Unknown                                         0          0
+
+  Accounts at objects that an OAuth client shares with valid API keys: 1
+    of these, at gateway-ops / metrics: 1
+
+6. ACTIVE ACCOUNTS WITHOUT A VALID KEY AND WITHOUT AN OAUTH CLIENT: 0
+
+  The changeover disables them.
+                                  accounts
+  Personal (user_delegated)              0
+  At an object (resource_bound)          0
