@@ -75,6 +75,27 @@ const counted: Record<string, [source: string, lines: number[]]> = {
     "call(account.kind === 'resource_bound', ['standalone', 'agent'].includes(account.kind));",
     [1, 1],
   ],
+  "a value the lines above have narrowed": [
+    `declare const share: { by: "standalone" | "agent"; maybe?: "standalone" | "agent" };
+const narrowed = () => {
+  if (share.by === "standalone") return;
+  call(share.by === "agent", share["by"] === "agent", (share.by) === "agent");
+  const by = share.by;
+  const { by: taken } = share;
+  call(by === "agent", taken === "agent", ["agent"].includes(share.by));
+  switch (share.by) {
+    case "agent": call();
+  }
+  if (share.maybe && share.maybe !== "standalone") call(share.maybe === "agent");
+};
+declare const either: { kind: "agent"; a: 1 } | { kind: "code"; b: 1 };
+if (either.kind === "code") call(either.kind);`,
+    [3, 4, 4, 4, 7, 7, 7, 9, 11, 11, 14, 14],
+  ],
+  "a string that a type guard narrowed to the kinds": [
+    "declare const holds: (kind: string) => kind is Exclude<ServiceAccountKind, 'code'>;\ndeclare const loose: { kind: string };\nif (holds(loose.kind)) call(loose.kind === 'agent');",
+    [3],
+  ],
   "a choice by kind": [
     "call({ serviceAccountKind: 'agent' }, { kind: 'resource_bound' }, { serviceAccountKinds: ['code'] });\ncall({ kind: 'user_delegated' as const });\ncall('service_account_kinds');",
     [1, 1, 1, 2, 3],

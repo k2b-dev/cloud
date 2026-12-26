@@ -29,6 +29,8 @@
  *   the copy is made from the request actor, not where the copy is read (`delegatedUserId` on it still counts);
  * - a value typed `any` or `string` that holds an actor or a kind, except comparisons with `user_delegated` or
  *   `resource_bound`, which mean nothing else; `standalone`, `agent` and `code` also name other things;
+ * - a comparison with `standalone`, `agent` or `code` of a copy made after the lines above ruled the other kinds out
+ *   (`{ by: x }`, `x ?? y`): the copy has only what was left;
  * - questions that name no kind, such as `accessSubject.type` or testing `serviceAccount` for null;
  * - the callers of an app's own helper around the question: its body counts, once;
  * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known);
@@ -158,6 +160,11 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
   const aliases = serviceAccountAliases(sourceFile.text);
   const helpers = new Set(HELPERS);
 
+  const readName = (node: ts.Node): string | undefined => {
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
+    return undefined;
+  };
   const membersOf = (type: ts.Type): ts.Type[] => {
     const known = checker.getBaseConstraintOfType(type) ?? type;
     const present = checker.getNonNullableType(known);
@@ -221,14 +228,67 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
       return literalsOf(kind ?? member)?.some((value) => value !== "user" && value !== "service_account");
     });
   };
-  const isServiceAccount = (type: ts.Type, at: ts.Node): boolean =>
-    membersOf(type).some((member) => {
-      const kind = propertyType(member, "kind", at);
-      return Boolean(kind && isKindType(literalsOf(kind)));
-    });
+  /**
+   * The members of the type a value was declared with, not of what the lines above left of it: after
+   * `if (x === "standalone") return`, `x` still holds a kind of account. A value taken from another one without a type
+   * of its own (`const kind = share.createdByKind`) has the type that one was declared with. A type guard can also
+   * narrow a `string` to the kinds, so the type at the line counts as well.
+   */
+  const declaredMembers = (node: ts.Expression, seen = new Set<ts.Node>()): ts.Type[] => {
+    const here = () => membersOf(checker.getTypeAtLocation(node));
+    if (seen.has(node)) return here();
+    seen.add(node);
+    if (ts.isParenthesizedExpression(node) || ts.isNonNullExpression(node)) return declaredMembers(node.expression, seen);
+    const propertyOf = (owner: ts.Expression, name: string): ts.Type[] => {
+      const types = declaredMembers(owner, seen).flatMap((member) => propertyType(member, name, node) ?? []);
+      return types.length ? types.flatMap(membersOf) : here();
+    };
+    const name = readName(node);
+    if (name && (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node))) return propertyOf(node.expression, name);
+    const symbol = ts.isIdentifier(node) ? checker.getSymbolAtLocation(node) : undefined;
+    if (!symbol) return here();
+    const declaration = symbol.valueDeclaration;
+    if (declaration && ts.isVariableDeclaration(declaration) && !declaration.type && declaration.initializer)
+      return declaredMembers(declaration.initializer, seen);
+    if (declaration && ts.isBindingElement(declaration) && ts.isVariableDeclaration(declaration.parent.parent)) {
+      const source = declaration.parent.parent.initializer;
+      const key = declaration.propertyName ?? declaration.name;
+      if (source && ts.isIdentifier(key)) return propertyOf(source, key.text);
+    }
+    return membersOf(checker.getTypeOfSymbol(symbol));
+  };
+  /** The strings these members allow, or null where one of them is no string literal. */
+  const literalsOfAll = (members: ts.Type[]): string[] | null => {
+    const values = members.map(literalsOf);
+    return values.length && values.every((value) => value !== null) ? values.flat() : null;
+  };
+  /** Whether these strings are kinds of account, or one of them that the line's narrowing left over. */
+  const mayBeKinds = (values: string[] | null): boolean => values?.every((value) => KINDS.has(value)) ?? false;
+  const isServiceAccount = (node: ts.Expression): boolean => {
+    const kindsOf = (members: ts.Type[]) => members.map((member) => propertyType(member, "kind", node));
+    const here = kindsOf(membersOf(checker.getTypeAtLocation(node))).map((kind) => (kind ? literalsOf(kind) : null));
+    if (here.some(isKindType)) return true;
+    // most `.kind` reads end here, so the declared type is looked up for few
+    if (!here.some(mayBeKinds)) return false;
+    const kinds = kindsOf(declaredMembers(node));
+    // one member declared with kinds, or members that only hold them together (`{ kind: "agent" } | { kind: "code" }`)
+    if (kinds.some((kind) => kind && isKindType(literalsOf(kind)))) return true;
+    return kinds.every((kind) => kind !== undefined) && isKindType(literalsOfAll(kinds.filter((kind) => kind !== undefined)));
+  };
   /** Whether reading `name` of this value asks for the kind. */
-  const asks = (name: string, value: ts.Node): boolean =>
-    FACTS.has(name) || (name === "kind" && (isRequestActor(value) || isServiceAccount(checker.getTypeAtLocation(value), value)));
+  const asks = (name: string, value: ts.Expression): boolean =>
+    FACTS.has(name) || (name === "kind" && (isRequestActor(value) || isServiceAccount(value)));
+
+  /** The same for a key taken out of a value: `const { kind } = account`, `({ kind }: ServiceAccount) => …`. */
+  const asksOfPattern = (name: string, pattern: ts.ObjectBindingPattern): boolean => {
+    if (FACTS.has(name)) return true;
+    if (name !== "kind") return false;
+    const owner = pattern.parent;
+    if (ts.isVariableDeclaration(owner) && !owner.type && owner.initializer) return asks(name, owner.initializer);
+    const members = membersOf(checker.getTypeAtLocation(pattern));
+    const kinds = members.flatMap((member) => propertyType(member, "kind", pattern) ?? []);
+    return isRequestActor(pattern) || kinds.some((kind) => isKindType(literalsOf(kind)));
+  };
 
   /**
    * Whether `.kind` here is only held against names that neither a request actor nor a service account has
@@ -244,11 +304,6 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
     return parent.caseBlock.clauses.every((clause) => !ts.isCaseClause(clause) || foreign(clause.expression));
   };
 
-  const readName = (node: ts.Node): string | undefined => {
-    if (ts.isPropertyAccessExpression(node)) return node.name.text;
-    if (ts.isElementAccessExpression(node) && ts.isStringLiteralLike(node.argumentExpression)) return node.argumentExpression.text;
-    return undefined;
-  };
   const isCountedRead = (node: ts.Expression): boolean => {
     let inner = node;
     while (ts.isParenthesizedExpression(inner) || ts.isNonNullExpression(inner) || ts.isAsExpression(inner)) inner = inner.expression;
@@ -261,7 +316,9 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
   /** A kind written as a literal, compared with something that no read already counted. */
   const comparesKind = (literal: ts.Expression, other: ts.Expression): boolean => {
     if (!ts.isStringLiteralLike(literal) || !KINDS.has(literal.text) || isCountedRead(other)) return false;
-    return UNIQUE_KINDS.has(literal.text) || isKindType(literalsOf(checker.getTypeAtLocation(other)));
+    if (UNIQUE_KINDS.has(literal.text)) return true;
+    const here = literalsOf(checker.getTypeAtLocation(other));
+    return isKindType(here) || (mayBeKinds(here) && isKindType(literalsOfAll(declaredMembers(other))));
   };
 
   const sql = (node: ts.Node) => {
@@ -303,7 +360,7 @@ const fileFindings = (file: string, sourceFile: ts.SourceFile, checker: ts.TypeC
       else if (name && HELPERS.has(name)) report(node);
     } else if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
       const key = node.propertyName ?? node.name;
-      if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && asks(key.text, node.parent)) report(node);
+      if ((ts.isIdentifier(key) || ts.isStringLiteralLike(key)) && asksOfPattern(key.text, node.parent)) report(node);
     } else if (ts.isIdentifier(node) && helpers.has(node.text)) {
       const parent = node.parent;
       // a name that is declared or written is no use of the helper
