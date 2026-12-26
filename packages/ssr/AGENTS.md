@@ -99,6 +99,7 @@ bun run --cwd packages/ssr typecheck
   `fetch` and for `XMLHttpRequest`.
 - `state.shown` names the history entry of the visible column, also while a traversal
   loads and after a veto. Nav stores the scroll position of the column under that entry.
+  Without a marker, positions continue from `state.currentEntry`.
 - While `deferScrollRestore()` waits, `state.pendingScroll` replaces the measured scroll.
   Its completion and every newer navigation clear it.
 - A swap restores scroll once, right after the synchronous mount. Do not add a retry loop

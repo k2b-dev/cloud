@@ -2689,6 +2689,39 @@ test("a rejected push keeps the tracked position even when the current state is 
   expect(window.history.state[markerKey]).toEqual({ page: initial.page, position: initial.position + 1 });
 });
 
+test.each(["replace", "push", "swap"])("after a state without a marker, a %s counts on from the tracked entry", async (mode) => {
+  install();
+  const { page } = window.history.state[markerKey];
+  window.history.pushState(null, "", "/app/old?tab=1");
+  const tab = window.history.state;
+  window.history.pushState(null, "", "/app/old?tab=2");
+  const next = window.history.state;
+  let y = 700;
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  // The history stays one entry longer than the place of this one, so its length is no position.
+  arrive(tab, "/app/old?tab=1");
+  window.history.replaceState("filter", "");
+  expect(window.history.state).toBe("filter");
+  const { position } = tab[markerKey];
+  if (mode === "swap") {
+    spyOn(globalThis, "fetch").mockResolvedValue(response());
+    await swapPage("/app/new");
+    expect(window.history.state[markerKey]).toEqual({ page: expect.any(String), position: position + 1 });
+    return;
+  }
+  if (mode === "push") {
+    window.history.pushState(null, "", "/app/old?tab=3");
+    expect(window.history.state[markerKey]).toEqual({ page, position: position + 1 });
+    return;
+  }
+  window.history.replaceState({ island: 1 }, "");
+  expect(window.history.state[markerKey]).toEqual({ page, position });
+  // With the position of tab 2, this entry would take over its scroll.
+  y = 50;
+  arrive(next, "/app/old?tab=2");
+  expect(window.scrollTo).toHaveBeenLastCalledWith(0, 700);
+});
+
 test("an old uninstall cannot change scroll restoration after a new install", () => {
   window.history.scrollRestoration = "auto";
   install();
