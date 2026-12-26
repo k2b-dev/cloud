@@ -391,4 +391,6 @@
   .ui-preview__bar { column-gap: .125rem; padding-inline: .25rem 0; }
   .ui-preview__actions { gap: 0; }
   .ui-preview__tabs .k2-tabs { --k2-tabs-gap: .5rem; }
+  /* 42 px and the 2 px gap: a finger still gets 44 px, and the row holds tabs, devices and the link */
+  .ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"] { min-width: 0; width: 2.625rem; padding: 0; }
 }

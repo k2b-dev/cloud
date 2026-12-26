@@ -9243,7 +9243,7 @@
     width: 44px;
   }
   .k2-ui .k2-bar-end > .k2-tools[aria-label] > .k2-btn[aria-pressed][data-icon-only]::after {
-    inset: calc((100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
+    inset: min(-1 * var(--k2-seg-gap), (100% - 44px) / 2) calc(var(--k2-seg-gap) / -2);
   }
 }
 .k2-ui .k2-check,
@@ -23717,9 +23717,13 @@
    only enlarges the small buttons' hit areas (above); it does not turn a wide touch screen into a phone form.
    A folded search keeps its 36 px icon width; the field height does not set the head's folding geometry. */
 @media not all and (min-width: 1024px) {
-  /* A lazy field's reserved space uses the same height as the field it replaces, and a segmented control stands as high
-     as the field beside it. In a bar it keeps the bar's height, as the buttons there do. */
-  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space, .k2-seg:not(.k2-bar *)) {
+  /* A lazy field's reserved space uses the same height as the field it replaces. */
+  .k2-ui :is(.k2-input, .k2-code, .k2-emoji-search-space) {
+    --k2-h-control: 44px;
+  }
+  /* A segmented control stands as high as the field beside it. In a bar it keeps the bar's height, as the buttons there
+     do. A rule of its own: in the list above, its `:not()` would outweigh the 48 px of an amount field. */
+  .k2-ui .k2-seg:not(.k2-bar *) {
     --k2-h-control: 44px;
   }
   /* A field in a compact bar, a filter editor or the picker still takes a finger. Tags may wrap; a textarea
@@ -24492,6 +24496,16 @@
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-seg:not([data-compact]) > .k2-seg-item {
   min-width: 48px;
+}
+/* the track is as high as the buttons, so each value takes its finger through the track's edge, with any pointer */
+.k2-ui .k2-ws[data-k2-touch] .k2-seg-item::after {
+  content: "";
+  position: absolute;
+  inset: min(-1 * var(--k2-seg-gap), (100% - 48px) / 2) calc(var(--k2-seg-gap) / -2);
+}
+/* the strip of symbol groups scrolls and would cut that area: its values are higher themselves */
+.k2-ui .k2-ws[data-k2-touch] .k2-icons-groups .k2-seg-item {
+  min-height: 44px;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-tile-media > .k2-mk > .k2-mk-kind {
   border-radius: var(--k2-r-round);

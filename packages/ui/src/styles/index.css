@@ -7608,16 +7608,10 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   outline-offset: calc(var(--k2-seg-gap) - var(--k2b-focus-width));
 }
 
-/* 44 px for a finger: 40 px and the gap around it */
+/* The choices are menu items: on touch they are as high as the items above and below, with no tap area beyond them. */
 @media (any-pointer: coarse) {
   .k2b-ui .k2b-dropdown__row > .k2b-dropdown__item {
-    min-height: 2.5rem;
-  }
-
-  .k2b-ui .k2b-dropdown__row > .k2b-dropdown__item::after {
-    content: "";
-    position: absolute;
-    inset: calc(-1 * var(--k2-seg-gap)) calc(var(--k2-seg-gap) / -2);
+    min-height: 2.75rem;
   }
 }
 
