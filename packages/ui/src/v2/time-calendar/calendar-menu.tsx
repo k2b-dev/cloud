@@ -14,13 +14,18 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
   const t = () => editMessages(calendar.words().locale);
   let origin: (() => HTMLElement | undefined) | undefined;
   let marked: HTMLElement | undefined;
+  /** Rolling no longer closes the menu, because it is closed already. */
+  let stays = () => {};
 
   const mark = (element: HTMLElement | undefined) => {
     marked?.removeAttribute("data-menu-open");
     marked = element;
     marked?.setAttribute("data-menu-open", "");
   };
-  onCleanup(() => mark(undefined));
+  onCleanup(() => {
+    stays();
+    mark(undefined);
+  });
 
   /** The times below a point or at the element with the focus; nothing where there is no free time. */
   const timesAt = (target: Element, event: MouseEvent): Times | undefined => {
@@ -94,9 +99,12 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
       area={root}
       label={t().actions}
       entriesFor={entriesFor}
-      onOpenChange={(open) => {
-        if (open) calendar.closeWindow();
-        else mark(undefined);
+      onOpenChange={(open, close) => {
+        stays();
+        stays = () => {};
+        if (!open) return mark(undefined);
+        calendar.closeWindow();
+        stays = calendar.closeOnRoll(close);
       }}
       focusAfter={() => root.querySelector<HTMLElement>(".k2-tcal-new-title") ?? origin?.()}
     />

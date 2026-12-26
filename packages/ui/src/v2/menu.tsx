@@ -1399,13 +1399,14 @@ export const AreaMenu = (props: {
   area: HTMLElement;
   label: string;
   entriesFor: (event: MouseEvent) => readonly MenuEntry[] | undefined;
-  onOpenChange: (open: boolean) => void;
+  /** `close` closes the menu, for an area that rolls away below it. */
+  onOpenChange: (open: boolean, close: () => void) => void;
   /** Where the focus goes as the menu closes. */
   focusAfter: () => HTMLElement | undefined;
 }) => {
   const [entries, setEntries] = createSignal<readonly MenuEntry[]>([]);
   let ready = false;
-  const level = useMenuLevels(() => ({ onOpenChange: props.onOpenChange }));
+  const level = useMenuLevels(() => ({ onOpenChange: (open: boolean) => props.onOpenChange(open, level.close) }));
   const aim = (event: MouseEvent) => {
     ready = false;
     if (event.target instanceof Element && event.target.closest(fields)) return;
