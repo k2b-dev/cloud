@@ -107,13 +107,6 @@ export const watchClicks = (
         refocus();
       });
     }
-    const single = closest(target, "open-day");
-    if (single) {
-      return does(single, () => {
-        calendar.open("day", { day: dayOfKey(single.dataset.openDay!) });
-        refocus();
-      });
-    }
     const month = closest(target, "open-month");
     if (month) {
       return does(month, () => {
