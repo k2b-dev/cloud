@@ -5,8 +5,8 @@ import type { Browser } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 
 // A segmented control takes the width of its options: each option is as wide as its label plus its padding, so a long
-// label is never squeezed against the edge of its segment or cut. Only `stretch` fills the width and gives every option
-// the same share (#4165).
+// label is never squeezed against the edge of its segment or cut (#4165). Only `stretch` fills the width: every option keeps
+// the width of its label, and the options share the rest equally.
 const ui = resolve(import.meta.dir, "../..");
 const css = readFileSync(resolve(ui, "dist/styles.css"), "utf8");
 const entry = resolve(import.meta.dir, "segmented-widths.fixture.ts");
@@ -71,16 +71,15 @@ for (const width of [390, 1440])
       await settled(page);
       const found = await page.evaluate(measure);
       for (const control of found) {
-        // the label keeps the option's padding on both sides: at least 8 px, never the edge; stretch gives equal shares
-        // instead, so it is for labels that fit them
-        for (const option of control.name.endsWith("stretch") ? [] : control.options) {
+        // the label keeps the option's padding on both sides: at least 8 px, never the edge
+        for (const option of control.options) {
           expect({ control: control.name, whole: option.whole }).toEqual({ control: control.name, whole: true });
           expect(option.room, `${control.name} room`).toBeGreaterThanOrEqual(8);
         }
         if (control.name.endsWith("stretch")) {
           expect(Math.abs(control.width - control.place)).toBeLessThan(1);
-          const widths = control.options.map((option) => option.width);
-          expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(1);
+          const rooms = control.options.map((option) => option.room);
+          expect(Math.max(...rooms) - Math.min(...rooms)).toBeLessThan(1);
         } else {
           // as wide as its options and the track around them, not as its place
           expect(control.width - control.content).toBeLessThan(20);

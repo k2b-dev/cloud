@@ -13,11 +13,11 @@ import {
   ProgressBar,
   ReferenceChip,
   rememberEmoji,
-  SegmentedControl,
   Toolbar,
 } from "@k2b/ui";
 import { createSignal, For, type JSX, onCleanup } from "solid-js";
 import { DemoCard } from "../DemoCard";
+import { PreviewChoice } from "../showcase/Preview";
 import { DemoGrid, type DemoSection } from "./types";
 
 const initialItems = (): ChatTimelineItem[] => [
@@ -774,10 +774,10 @@ const DecisionFieldDemo = () => {
   outcome={<Chat.Outcome current="saved" lines={{ saved: { tone: "done", text: "Secret Parcel_API saved" } }} />}
 />`}
     >
-      <SegmentedControl
-        ariaLabel="Field state"
+      <PreviewChoice<FieldDemoState>
+        label="State"
         value={view()}
-        onValueChange={(next) => show(next as FieldDemoState)}
+        onChange={show}
         options={(Object.keys(fieldStates) as FieldDemoState[]).map((value) => ({
           value,
           label: value[0]!.toUpperCase() + value.slice(1),

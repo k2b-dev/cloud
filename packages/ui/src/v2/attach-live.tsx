@@ -1,5 +1,6 @@
-import { createRenderEffect, createRoot, createSignal, on, onCleanup, Show } from "solid-js";
+import { createEffect, createRenderEffect, createRoot, createSignal, on, onCleanup, Show } from "solid-js";
 import { render } from "solid-js/web";
+import { watchGone } from "../internal/watch-gone";
 import { useUiMessages } from "../intl/messages";
 import { useDialog, useDrawer } from "./behavior/overlays";
 import { type GripOptions, useGrip } from "./behavior/resize";
@@ -69,8 +70,13 @@ const Parts = (props: {
     sideFocus = document.activeElement;
     setSideOpen(false);
   };
-  // The split can grow without resizing the workspace. Its button disappears then. A hidden column has no scroll
-  // range, so keep its last visible position across moves, even when crossing from a sheet to a drawer.
+  // The split can grow without resizing the workspace. Its button disappears then, and the drawer closes.
+  createEffect(() => {
+    const current = side();
+    if (current && sideOpen()) onCleanup(watchGone(current.trigger, closeForResize));
+  });
+  // A hidden column has no scroll range, so keep its last visible position across moves, even when crossing from a sheet
+  // to a drawer.
   createRenderEffect(() => {
     const current = side();
     if (!current) return;
@@ -85,10 +91,8 @@ const Parts = (props: {
       if (!event.relatedTarget && !pane.getClientRects().length) trigger.focus({ preventScroll: true });
     };
     const sizes = new ResizeObserver(() => {
-      if (!trigger.getClientRects().length) closeForResize();
       if (top && scroll?.clientHeight && !scroll.scrollTop) scroll.scrollTop = top;
     });
-    sizes.observe(trigger);
     if (scroll) sizes.observe(scroll);
     scroll?.addEventListener("scroll", remember);
     pane.addEventListener("focusout", leave);
