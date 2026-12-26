@@ -307,24 +307,31 @@ test("while the page hides the calendar nothing typed gets lost, and an answer t
   });
 }, 30_000);
 
-test("a press that the page hides the calendar under creates nothing once it shows again", async () => {
-  await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
-    const at = await freePlace(page, "month");
-    await finger(page, "pointerdown", at);
-    await page.waitForTimeout(450);
-    expect(await marked(page)).toEqual([DAY.month]);
-    await page.evaluate(() => {
-      document.getElementById("root")!.style.display = "none";
+test("a finger that holds while the page hides the calendar creates nothing, whoever hears that it let go", async () => {
+  for (const heard of ["the calendar", "nobody"] as const) {
+    await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
+      const at = await freePlace(page, "month");
+      await finger(page, "pointerdown", at);
+      await page.waitForTimeout(450);
+      expect(await marked(page)).toEqual([DAY.month]);
+      const show = (display: string) =>
+        page.evaluate((display) => {
+          document.getElementById("root")!.style.display = display;
+        }, display);
+      await show("none");
+      await nextFrames(page);
+      if (heard === "the calendar") {
+        await page.locator(`.k2-tcal-area [data-day="${DAY.month}"]`).evaluate((cell, { x, y }) => {
+          const init = { pointerId: 7, pointerType: "touch", isPrimary: true, clientX: x, clientY: y, bubbles: true, cancelable: true };
+          cell.dispatchEvent(new PointerEvent("pointerup", init));
+        }, at);
+      }
+      await page.waitForTimeout(100);
+      await show("");
+      await atRest(page);
+      expect([heard, await newWindow(page), await leftovers(page)]).toEqual([heard, undefined, []]);
     });
-    await nextFrames(page);
-    await finger(page, "pointerup", at);
-    await page.waitForTimeout(100);
-    await page.evaluate(() => {
-      document.getElementById("root")!.style.display = "";
-    });
-    await atRest(page);
-    expect([await newWindow(page), await leftovers(page)]).toEqual([undefined, []]);
-  });
+  }
 }, 20_000);
 
 test("a calendar that left the page takes its window along, and a refusal that comes later still says so", async () => {
@@ -396,6 +403,15 @@ test("when the application takes the right to create away, every sign of it goes
     await answer(page, 0);
     await nextFrames(page);
     expect([await newWindow(page), await count(page, "Halb")]).toEqual([undefined, 1]);
+  });
+  // the page's own form creates too, so the way to it closes with the right
+  await pages.open(scene({ more: true }), WIDE, async (page) => {
+    await open(page, "month", "Halb");
+    const more = page.getByRole("button", { name: "Mehr Angaben" });
+    expect(await more.isEnabled()).toBe(true);
+    await creates(page, false);
+    await nextFrames(page);
+    expect(await more.isEnabled()).toBe(false);
   });
   await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
     const at = await freePlace(page, "month");
