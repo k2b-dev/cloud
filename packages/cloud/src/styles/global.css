@@ -964,9 +964,8 @@ solid-island {
   clip-path: inset(50%); white-space: nowrap;
 }
 .cloud-mobile-menu .k2b-panel-dialog__actions { flex: 1; min-width: 0; }
-.cloud-mobile-menu__switch { width: 100%; flex-wrap: nowrap; }
-.cloud-mobile-menu__switch button { flex: 1; min-width: 0; min-height: 3rem; white-space: nowrap; }
-.cloud-mobile-menu__switch button > span { min-width: 0; overflow: hidden; }
+/* as high as the sheet's close button beside it */
+.cloud-mobile-menu__switch { min-height: 2.75rem; }
 /* "All apps" keeps room for its news dot on both sides, so the dot fits inside its clipping label and the name stays
    centred and in place whether the dot shows or not. */
 .cloud-mobile-menu__apps { position: relative; display: inline-block; max-width: 100%; padding-inline: 0.75rem; vertical-align: middle; }

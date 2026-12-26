@@ -4,8 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 
-const { jobs } = z
+const { concurrency, jobs } = z
   .object({
+    concurrency: z.object({ group: z.string(), "cancel-in-progress": z.boolean() }),
     jobs: z.record(z.string(), z.object({ steps: z.array(z.object({ run: z.string().optional() })) })),
   })
   .parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8")));
@@ -14,8 +15,19 @@ const finding = "- unit shard 2/28: 930 s measured, 750 s planned (1.24x). `a` 5
 
 type Issue = { number: number; title: string; author: string };
 
+/** The latest green queue runs, newest first. The queues of a line and of a branch named like main do not count. */
+const queueRuns = [
+  [21, "line/next"],
+  [11, "main"],
+  [22, "line/main"],
+  [23, "maintenance"],
+  [12, "main"],
+  [13, "main"],
+  [14, "main"],
+].map(([id, branch]) => ({ id, head_branch: `gh-readonly-queue/${branch}/pr-7-0123abc` }));
+
 /**
- * Runs the job's script with a `bun` that reports `stale` and a `gh` that names three runs and records what it was
+ * Runs the job's script with a `bun` that reports `stale` and a `gh` that knows `queueRuns` and records what it was
  * asked to change. Its `issue list` answers like GitHub: the workflow token's issues only by their author, nothing
  * for `--app github-actions` (#6813), an error for any other lookup, or for every lookup when `open` is "error".
  */
@@ -29,7 +41,7 @@ const check = async (stale: string, open: Issue[] | "error", ref = "refs/heads/m
     };
     fake(
       "gh",
-      `if [[ "$1" == api ]]; then printf '11\\n12\\n13\\n'; exit; fi
+      `if [[ "$1" == api ]]; then jq "\${@: -1}" <<< "$RUNS"; exit; fi
 if [[ "$2" != list ]]; then printf '%s\\n' "$*" >> "$CALLS"; exit; fi
 if [[ "$OPEN" == error ]]; then echo "HTTP 502" >&2; exit 1; fi
 case "\${*:3:\$#-3}" in
@@ -50,6 +62,7 @@ jq "$found" <<< "$OPEN" | jq -r "\${@: -1}"`,
         CALLS: calls,
         IMPORT: imported,
         STALE: stale,
+        RUNS: JSON.stringify({ workflow_runs: queueRuns }),
         OPEN: open === "error" ? open : JSON.stringify(open),
         GITHUB_REF: ref,
         GH_REPO: "example/repo",
@@ -67,6 +80,10 @@ jq "$found" <<< "$OPEN" | jq -r "\${@: -1}"`,
     rmSync(directory, { recursive: true });
   }
 };
+
+test("runs of two branches do not share a place in the queue of GitHub, and none is cancelled", () => {
+  expect(concurrency).toEqual({ group: "nightly-${{ github.ref }}", "cancel-in-progress": false });
+});
 
 const bot = "github-actions[bot]";
 const other = { number: 3, title: "Another topic", author: bot };

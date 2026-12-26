@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { hoverInPlace, launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { splitV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-tips.client";
@@ -9,7 +9,7 @@ import type {} from "../../test/v2-tips.client";
 // A symbol says its name in the page's one tip, never in the browser's own hint (`title`): on hover after a moment, on a
 // neighbour at once, on the keyboard's focus at once. A press, Escape, a touch and an open menu keep it away
 // (test/v2-tips.client.tsx).
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 
 let browser: Browser;
 let server: ReturnType<typeof Bun.serve>;
@@ -297,6 +297,52 @@ test("an open tip follows its button's new name and goes with the button", async
     await page.waitForFunction(() => !document.querySelector(".k2-tip:not([hidden])"));
   });
 }, 30_000);
+
+// A tip that watched its button with a ResizeObserver missed a button that such a reaction took away: after a delivery the
+// browser goes on only with elements that lie deeper than the shallowest one it just reported. A removed button lies nowhere,
+// and a hidden one may lie higher. The tip then stood for one frame without its button, and the page reported "ResizeObserver
+// loop completed with undelivered notifications" (#6766).
+for (const [what, watched] of [
+  ["leaves the page", "main"],
+  ["is hidden", "#rows .k2-btn > *"],
+] as const)
+  test(`the tip is gone in the same frame when its button ${what} because something else got a new size`, async () => {
+    await withPage(async (page) => {
+      await button(page, "Abspielen").hover();
+      await tip(page).waitFor();
+      await settled(page);
+      const seen = await page.evaluate(
+        ([what, watched]) =>
+          new Promise<{ button: boolean; tip: boolean; loops: string[] }>((resolve) => {
+            const loops: string[] = [];
+            window.addEventListener("error", (event) => loops.push(event.message));
+            const isThere = (selector: string) => !!document.querySelector(selector)?.getClientRects().length;
+            const element = document.querySelector<HTMLElement>(watched)!;
+            let resized = false;
+            const sizes = new ResizeObserver(() => {
+              if (!resized) return;
+              sizes.disconnect();
+              if (what === "is hidden") document.querySelector<HTMLElement>("#bar")!.style.display = "none";
+              else window.__k2TipsRemove?.();
+              // The next frame begins with what this one has painted.
+              requestAnimationFrame(() =>
+                resolve({ button: isThere('[aria-label="Abspielen"]'), tip: isThere(".k2-tip:not([hidden])"), loops }),
+              );
+            });
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => {
+                resized = true;
+                element.style.cssText += "display: block; width: 7px";
+              }),
+            );
+            sizes.observe(element);
+          }),
+        [what, watched] as const,
+      );
+      expect(seen).toEqual({ button: false, tip: false, loops: [] });
+      await settled(page);
+    });
+  }, 30_000);
 
 test("a symbol a screen draws itself says its browser hint in the same tip; words on the screen keep the hint", async () => {
   await withPage(async (page) => {
