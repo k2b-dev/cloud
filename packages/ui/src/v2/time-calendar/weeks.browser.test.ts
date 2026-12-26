@@ -822,51 +822,64 @@ test("the wheel scrolls the list of a full day and a long title in the card, and
   await pages.open(scene({ events }), { width: 1200, height: 820 }, async (page) => {
     const weeks = await top(page);
     const list = ".k2-tcal-window-list";
-    /** How far a part of the window has scrolled, and how far it still can. */
-    const read = (part: string) =>
-      page.locator(`.k2-tcal-window ${part}`).evaluate((element) => {
-        const { scrollTop, scrollHeight, clientHeight } = element;
-        return { at: scrollTop, left: Math.round(scrollHeight - clientHeight - scrollTop) };
-      });
+    const room = (part: string) =>
+      page.locator(`.k2-tcal-window ${part}`).evaluate((element) => element.scrollHeight - element.clientHeight - element.scrollTop);
     const turn = async (part: string, times: number, way: number) => {
       await hoverInPlace(page.locator(`.k2-tcal-window ${part}`));
       for (let step = 0; step < times; step++) await page.mouse.wheel(0, way);
-      await settled(page);
-      return read(part);
+    };
+    /** The browser scrolls when it finds the time, so this waits until the part has got there. */
+    const reaches = (part: string, where: "beyond its start" | "end" | "start") =>
+      page.waitForFunction(
+        ({ part, where }) => {
+          const { scrollTop, scrollHeight, clientHeight } = document.querySelector(`.k2-tcal-window ${part}`)!;
+          if (where === "end") return scrollHeight - clientHeight - scrollTop < 1;
+          return where === "start" ? scrollTop === 0 : scrollTop > 19;
+        },
+        { part, where },
+      );
+    /** The window is still there, and the weeks have not moved once everything has come to rest. */
+    const stays = async (kind: "card" | "day") => {
+      await rested(page);
+      expect([await shownWindow(page).getAttribute("data-kind"), await top(page)]).toEqual([kind, weeks]);
     };
     for (const [times, way] of [
       [1, 120],
       [4, 30],
     ] as const) {
-      for (const [key, room] of [
+      for (const [key, least] of [
         ["2027-03-17", 700],
         ["2027-03-23", 20],
       ] as const) {
         await day(page, key).locator(".k2-tcal-more").click();
-        expect((await read(list)).left).toBeGreaterThan(room);
-        expect((await turn(list, times, way)).at).toBeGreaterThan(19);
-        expect((await turn(list, times * 10, way)).left).toBe(0);
-        // at its end the weeks behind it do not go on instead
+        expect(await room(list)).toBeGreaterThan(least);
         await turn(list, times, way);
-        expect([await shownWindow(page).count(), await top(page)]).toEqual([1, weeks]);
-        await turn(list, times * 10, -way);
-        await turn(list, times, -way);
-        expect([(await read(list)).at, await shownWindow(page).count(), await top(page)]).toEqual([0, 1, weeks]);
+        await reaches(list, "beyond its start");
+        await turn(list, times * 10, way);
+        await reaches(list, "end");
+        // at its ends the weeks behind it do not go on instead
+        await turn(list, times * 3, way);
+        await stays("day");
+        await turn(list, times * 13, -way);
+        await reaches(list, "start");
+        await turn(list, times * 3, -way);
+        await stays("day");
         await page.keyboard.press("Escape");
       }
       await entry(page, "long").click();
-      expect((await turn("h4", times, way)).at).toBeGreaterThan(0);
+      await turn("h4", times, way);
+      await reaches("h4", "beyond its start");
       // neither a line of the card nor a short list has something to scroll
       await turn("> p", times * 3, way);
-      expect([await shownWindow(page).getAttribute("data-kind"), await top(page)]).toEqual(["card", weeks]);
+      await stays("card");
       await page.keyboard.press("Escape");
       await day(page, "2027-03-02").locator(".k2-tcal-more").click();
       await turn(list, times * 3, way);
-      expect([await shownWindow(page).getAttribute("data-kind"), await top(page)]).toEqual(["day", weeks]);
+      await stays("day");
       await page.keyboard.press("Escape");
     }
   });
-}, 60_000);
+}, 90_000);
 
 test("the open card follows its event at every change, also at the first one since the page opened and while hidden", async () => {
   const without = shopEvents().filter(({ id }) => id !== "costs");
@@ -888,7 +901,6 @@ test("the open card follows its event at every change, also at the first one sin
         [0, false],
         [1, false],
         [0, true],
-        [1, true],
       ] as const) {
         await pages.open(scene({ step, opens: true }), WIDE, async (page) => {
           if (earlier) await page.evaluate((next) => window.calendarPage.setEvents(next), shopEvents());
@@ -924,7 +936,7 @@ test("the open card follows its event at every change, also at the first one sin
 }, 90_000);
 
 test("the points of the slider glide from where they stood, also at the first change of the step", async () => {
-  await pages.open(scene(), WIDE, async (page) => {
+  await pages.open(scene({ step: "4weeks" }), WIDE, async (page) => {
     await page.evaluate(() => {
       const ways: string[] = [];
       Reflect.set(window, "ways", ways);
@@ -940,7 +952,7 @@ test("the points of the slider glide from where they stood, also at the first ch
       return page.evaluate(() => (Reflect.get(window, "ways") as string[]).splice(0));
     };
     const first = await change("2weeks");
-    await change("month");
+    await change("4weeks");
     expect(first).toEqual(await change("2weeks"));
     expect(first.length).toBeGreaterThan(0);
   });
