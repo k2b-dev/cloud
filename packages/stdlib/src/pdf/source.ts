@@ -598,10 +598,13 @@ const LISTS = [...NAME_LISTS].map(([key, inside]) => [name(key), inside.map(name
 const HALFTONE = name("HalftoneType");
 const PRIVATE = name("Private");
 const DPM = name("DPM");
-/** The values of these lists are private data. */
-const OF_DATA = new Set(["Properties", "ClassMap"].map(name));
-const FILE_NAMES = ["F", "UF", "DOS", "Mac", "Unix"].map(name);
 const [A, S, P] = [name("A"), name("S"), name("P")];
+/** The values of these lists are private data. Attributes of tags stand under `A` as well. */
+const OF_DATA = new Map([
+  [name("Properties"), PRIVATE],
+  [name("ClassMap"), A],
+]);
+const FILE_NAMES = ["F", "UF", "DOS", "Mac", "Unix"].map(name);
 /** Such a dictionary of the standard can stand where the code expects a list of names. Its keys keep their meaning. */
 const FIXED = new Set([...FRAME, ...["Filespec", "F", "Action", "Annot"].map(name)]);
 
@@ -1034,7 +1037,7 @@ export class Source {
         const halftone = part.has(HALFTONE) && this.peekValue(part.get(HALFTONE));
         if (halftone instanceof PDFNumber && halftone.asNumber() === 5) lists.push([part, HALFTONE]);
         // The attributes of a tag. A comment has no `S`, and an action has no `P`.
-        if (part.has(A) && part.has(P) && this.peekValue(part.get(S)) instanceof PDFName) data.push([part.get(A), PRIVATE]);
+        if (part.has(A) && part.has(P) && this.peekValue(part.get(S)) instanceof PDFName) data.push([part.get(A), A]);
       });
       if (value instanceof PDFRawStream && this.peekValue(value.dict.get(TYPE)) === name("EmbeddedFile")) this.embedded.add(ref);
       if (pace.due) await pace.pause();
@@ -1050,7 +1053,8 @@ export class Source {
       if (!(list instanceof PDFDict) || (value instanceof PDFRef && this.frame.has(value))) continue;
       // In a damaged file, a part of the document can stand where such a list belongs.
       if (this.isFixed(list)) continue;
-      if (OF_DATA.has(key) && this.named.get(list) !== key) for (const [, item] of this.entries(list)) data.push([item, PRIVATE]);
+      const inside = OF_DATA.get(key);
+      if (inside && this.named.get(list) !== key) for (const [, item] of this.entries(list)) data.push([item, inside]);
       this.named.set(list, key);
       if (pace.due) await pace.pause();
     }
@@ -1060,10 +1064,10 @@ export class Source {
       if (!top || looked.has(top) || (value instanceof PDFRef && this.frame.has(value))) continue;
       if (top instanceof PDFArray) {
         looked.add(top);
-        for (const item of top.asArray()) data.push([item, key]);
+        for (const item of top.asArray()) if (key !== PRIVATE || !(item instanceof PDFRef)) data.push([item, key]);
       } else if (top instanceof PDFDict)
         eachPart(top, (part) => {
-          // Private data can lead to any part of the document, but that of a mailing holds nothing else.
+          // Private data can lead to any part of the document, such as a link. That of a mailing holds nothing else.
           if (part instanceof PDFRef) {
             if (key === DPM) data.push([part, key]);
           } else if (!looked.has(part)) {

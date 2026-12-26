@@ -212,6 +212,17 @@ test("a file that private data describes stays a file", async () => {
     }
 });
 
+test("a link that private data names still leads to its own page", async () => {
+  for (const data of ["[LINK]", "<< /Mine LINK >>", "<< /Mine [LINK] >>"]) {
+    const draft = new Draft("link");
+    const link = `${draft.pdf.add("<< /Subtype /Link /Rect [0 0 9 9] /Dest (place) >>")} 0 R`;
+    const page = draft.page({ annotations: [link], entries: `/PieceInfo << /Mark << /Private ${data.replace("LINK", link)} >> >>` });
+    const { second } = await results(draft.build(`/Names << /Dests << /Names [(place) [${page} 0 R /Fit]] >> >>`), [1]);
+    // The name could mean a place of the first file, so the link gets the place itself.
+    expect(second.written).toMatch(/\/Dest \[ ?\d+ 0 R \/Fit/);
+  }
+});
+
 test("a page that stands in a list of fonts is still damage, whatever names the list has", async () => {
   for (const key of ["Bad", "Type", "SE"]) {
     const draft = new Draft("damaged");
