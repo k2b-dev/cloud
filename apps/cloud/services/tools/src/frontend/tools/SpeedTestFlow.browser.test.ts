@@ -165,7 +165,9 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       const initial = await geometry(page);
       expect(await lead(page)).toBe("Bereit zur Messung");
       await page.getByRole("button", { name: "Test starten", exact: true }).click();
-      await page.clock.runFor(1_000);
+      // The download starts after nine pings of 12 ms. Its curve has a first line when it has two values, 1 s into the
+      // download, and its ramp-up lasts 1.5 s. 1.375 s after the start is between the two.
+      await page.clock.runFor(1_375);
       await settled(page);
       expect(await lead(page)).toMatch(/noch <\d+ s/);
       expect(await terminal(page).textContent()).toMatch(/noch <\d+ s/);
