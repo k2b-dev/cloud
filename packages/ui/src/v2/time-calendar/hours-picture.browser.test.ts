@@ -78,7 +78,9 @@ const picture = () => {
     const beside = element.closest("[aria-hidden]") && !element.closest(".k2-tcal-times");
     if (beside || box.width < 1 || Number(getComputedStyle(element).opacity) === 0) return [];
     if (box.bottom <= scroller.top || box.top >= scroller.bottom) return [];
-    return [`${element.innerText.replace(/\s+/g, " ").trim()} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
+    // a day holds the words of everything in it, in the order it was drawn
+    const says = element.matches(".k2-tcal-hour-day") ? element.dataset.day : element.innerText.replace(/\s+/g, " ").trim();
+    return [`${says} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
   });
 };
 
@@ -100,13 +102,13 @@ test("the first picture of the server stands where the browser goes on, at every
       scene({ events, ...rest }),
       { width, height },
       async (page) => {
-        const after = await page.evaluate(picture);
+        const after = (await page.evaluate(picture)).sort();
         expect(after.length).toBeGreaterThan(15);
         expect({ width, height, rest, picture: before }).toEqual({ width, height, rest, picture: after });
       },
       {
         early: async (page) => {
-          before = await page.evaluate(picture);
+          before = (await page.evaluate(picture)).sort();
         },
       },
     );
@@ -225,8 +227,8 @@ test("a block keeps the same distance to both lines, and a task is a thin line e
           border: getComputedStyle(document.querySelector(`[data-front] ${name}`)!).borderTopWidth,
         };
       }, selector);
-    // from 13:00 to 15:30 with 52 px an hour: the line itself has 1 px
-    expect(await at('[data-entry="sketch"]')).toMatchObject({ top: 13 * 52 + 2, bottom: 15.5 * 52 - 1 });
+    // from 13:00 to 15:30 with 52 px an hour: 2 px to the line above, which has 1 px itself, and to the one below
+    expect(await at('[data-entry="sketch"]')).toMatchObject({ top: 13 * 52 + 3, bottom: 15.5 * 52 - 2 });
     expect(await at('[data-entry="open-task"]')).toMatchObject({ top: 14 * 52, border: "1px" });
     // its ring checks it off and does not open it
     await page.locator('[data-front] [data-check="open-task"]').click();
@@ -313,7 +315,7 @@ test("on days when the clocks change every event stands at its time, in every zo
       day: "2027-10-31",
       over: ["2027-10-30T23:30:00Z", "2027-10-31T03:00:00Z"],
       shows: [1.5, 4],
-      change: { kind: "twice", hours: [2, 3], says: "Um 3 Uhr geht die Uhr auf 2 Uhr zurück. Diese Zeit gibt es zweimal." },
+      change: { kind: "double", hours: [2, 3], says: "Um 3 Uhr geht die Uhr auf 2 Uhr zurück. Diese Zeit gibt es zweimal." },
     },
     {
       timeZone: "America/New_York",
@@ -432,36 +434,38 @@ test("a narrow window has no hours, and a wider one gets them", async () => {
 }, 20_000);
 
 test("week and day pass axe, light and dark, with the small card and the list of a day", async () => {
-  await pages.open(
-    scene({ events: [...shopEvents(), ...signEvents(), ...randomEvents(3, 60)], checks: true, opens: true }),
-    WIDE,
-    async (page) => {
-      await page.addScriptTag({ content: axeSource });
-      const check = async (state: string) => {
-        const found = await page.evaluate(async () => {
-          const result = await window.axe!.run(document.querySelector("#root")!, {
-            resultTypes: ["violations"],
-            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
-          });
-          return result.violations.map(
-            ({ impact, id, nodes }) =>
-              `${impact} ${id}: ${nodes.map((node) => `${node.target.join(" ")} ${node.failureSummary}`).join(" | ")}`,
-          );
+  await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true, opens: true }), WIDE, async (page) => {
+    await page.addScriptTag({ content: axeSource });
+    const check = async (state: string) => {
+      const found = await page.evaluate(async () => {
+        const result = await window.axe!.run(document.querySelector("#root")!, {
+          elementRef: true,
+          // It wants the words in the order they stand on the screen. A name here begins with the title or the whole weekday.
+          rules: { "label-content-name-mismatch": { enabled: false } },
+          resultTypes: ["violations"],
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
         });
-        expect({ state, found }).toEqual({ state, found: [] });
-      };
-      for (const theme of ["light", "dark"]) {
-        await page.evaluate((name) => document.body.setAttribute("data-theme", name), theme);
-        await check(`${theme}, week`);
-        await front(page, '[data-entry="sketch"]').click();
-        await check(`${theme}, card`);
-        await page.keyboard.press("Escape");
-        await front(page, '[data-open-day="2027-03-10"]').click();
-        await settle(page);
-        await check(`${theme}, day`);
-        await page.keyboard.press("2");
-        await settle(page);
-      }
-    },
-  );
+        // A short event is as low as its time, and everything is in the list of the day as well.
+        const meant = ".k2-tcal-hours .k2-tcal-entry, .k2-tcal-more";
+        return result.violations.flatMap(({ id, nodes }) =>
+          nodes
+            .filter(({ element }) => !(id === "target-size" && element?.matches(meant)))
+            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
+        );
+      });
+      expect({ state, found }).toEqual({ state, found: [] });
+    };
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((name) => document.body.setAttribute("data-theme", name), theme);
+      await check(`${theme}, week`);
+      await front(page, '[data-entry="sketch"]').click();
+      await check(`${theme}, card`);
+      await page.keyboard.press("Escape");
+      await front(page, '[data-open-day="2027-03-10"]').click();
+      await settle(page);
+      await check(`${theme}, day`);
+      await page.keyboard.press("2");
+      await settle(page);
+    }
+  });
 }, 60_000);

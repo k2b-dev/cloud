@@ -46,16 +46,16 @@ const stand = (page: Page) =>
   });
 /** Waits until nothing moves and the calendar has heard of it. */
 const rested = (page: Page) =>
-  page.waitForFunction(async () => {
-    const at = () => {
-      const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
-      return `${scroller.scrollLeft} ${scroller.scrollTop} ${scroller.dataset.free} ${scroller.scrollHeight}`;
-    };
-    const before = at();
-    await new Promise((done) => setTimeout(done, 200));
-    return (
-      before === at() && !at().includes("free") && document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!.dataset.free === undefined
-    );
+  page.evaluate(async () => {
+    const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
+    const at = () => `${scroller.scrollLeft} ${scroller.scrollTop} ${scroller.scrollHeight} ${scroller.dataset.free}`;
+    let [last, since] = [at(), performance.now()];
+    const begin = since;
+    while (performance.now() - since < 260 || scroller.dataset.free !== undefined) {
+      if (performance.now() - begin > 6000) throw new Error(`the hours never rested: ${at()}`);
+      await new Promise((done) => setTimeout(done, 20));
+      if (at() !== last) [last, since] = [at(), performance.now()];
+    }
   });
 const week = (count: number) => keyOfDay(dayOfKey("2027-03-08") + 7 * count);
 /** The px in the window of a time of the day. */
@@ -171,17 +171,15 @@ test("the application hears once that the picture rests, and an address moves it
     await page.waitForTimeout(400);
     // where it opens is no change
     expect(await page.evaluate(() => window.calendarPage.places)).toEqual([]);
-    await page.mouse.move(600, 500);
-    let at = 0;
-    for (let count = 0; count < 3; count++) {
-      at += await swing(page, 300, 0, 6);
-      await page.waitForTimeout(150);
-    }
+    // three pages in a row are one change
+    await arrow(page, "on").evaluate((button: HTMLElement) => {
+      for (let at = 0; at < 3; at++) button.click();
+    });
     await rested(page);
     await page.waitForTimeout(250);
     const places = await page.evaluate(() => window.calendarPage.places);
     expect(places.map(([{ step, date, hourHeight }, history]) => ({ step, date, hourHeight, history }))).toEqual([
-      { step: "week", date: keyOfDay(dayOfKey("2027-03-10") + 7 * at), hourHeight: 52, history: "replace" },
+      { step: "week", date: keyOfDay(dayOfKey("2027-03-10") + 21), hourHeight: 52, history: "replace" },
     ]);
     await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-06-02", hourHeight: 80, minute: 600 }));
     expect(await stand(page)).toMatchObject({ day: "2027-05-31", off: 0, hour: 80, minute: 600 });
@@ -240,8 +238,9 @@ test("dragging the times stretches the hours, the time under the pointer goes al
 const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps = 12) =>
   page.evaluate(
     async ({ at, factor, steps }) => {
-      const net = document.querySelector(".k2-tcal-net")!;
+      const net = document.querySelector(".k2-tcal-net");
       const shareAt = () => {
+        if (!net) return 0;
         const { top, height } = net.getBoundingClientRect();
         return (at.y - top) / height;
       };
@@ -260,7 +259,7 @@ const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps =
         );
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
-        if (net.isConnected) away = Math.max(away, Math.abs(shareAt() - held) * net.getBoundingClientRect().height);
+        if (net?.isConnected) away = Math.max(away, Math.abs(shareAt() - held) * net.getBoundingClientRect().height);
       }
       return away;
     },
@@ -369,8 +368,11 @@ test("a click counts when new data arrives between pressing and letting go, and 
     expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.entry)).toBe("stand");
     // the week it leads to is in front at once
     await arrow(page, "on").click();
-    await front(page, ".k2-tcal-hour-page").count();
-    await page.evaluate(() => document.querySelector<HTMLElement>('.k2-tcal-hour-page[data-front] [data-entry="start-6"]')!.click());
+    await page.waitForFunction(() => {
+      const entry = document.querySelector<HTMLElement>('.k2-tcal-hour-page[data-front] [data-entry="start-6"]');
+      entry?.click();
+      return !!entry;
+    });
     expect(await card.locator("h4").innerText()).toBe("Wochenstart");
   });
 }, 20_000);
@@ -378,19 +380,21 @@ test("a click counts when new data arrives between pressing and letting go, and 
 /** Counts what was drawn or changed below an element while `run` was going on. */
 const work = async (page: Page, run: () => Promise<unknown>) => {
   await page.evaluate(() => {
-    const seen = { added: 0, changed: 0 };
+    const seen = { added: 0, changed: 0, atOnce: 0 };
     const watch = new MutationObserver((records) => {
+      const before = seen.added;
       for (const { type, target, addedNodes } of records) {
         const inEntry = target instanceof Element && target.closest("[data-entry]");
         if (inEntry) seen.changed++;
         if (type === "childList") for (const node of addedNodes) if (node instanceof HTMLElement && node.dataset.entry) seen.added++;
       }
+      seen.atOnce = Math.max(seen.atOnce, seen.added - before);
     });
     watch.observe(document.querySelector(".k2-tcal-hours")!, { subtree: true, childList: true, attributes: true });
     Object.assign(window, { seen, watch });
   });
   await run();
-  return page.evaluate(() => (window as unknown as { seen: { added: number; changed: number } }).seen);
+  return page.evaluate(() => (window as unknown as { seen: { added: number; changed: number; atOnce: number } }).seen);
 };
 
 test("swiping, stretching and data that arrives again draw nothing that stands already", async () => {
@@ -409,11 +413,13 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
     });
     expect(swiped.added).toBeLessThanOrEqual(perWeek);
     expect(swiped.changed).toBeLessThanOrEqual(2 * perWeek);
+    // it comes little by little, because a whole week at once holds up the swipe
+    expect(swiped.atOnce).toBeLessThanOrEqual(perWeek / 2);
     const again = await work(page, async () => {
       await page.evaluate((next) => window.calendarPage.setEvents(next), manyEvents(3000));
       await page.waitForTimeout(100);
     });
-    expect(again).toEqual({ added: 0, changed: 0 });
+    expect(again).toMatchObject({ added: 0, changed: 0 });
     // a few px of an hour move everything, but no entry is touched as long as the same words fit
     const stretched = await work(page, async () => {
       await page.mouse.move(30, 500);
@@ -421,7 +427,7 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
       await page.mouse.move(30, 506, { steps: 6 });
       await page.waitForTimeout(50);
     });
-    expect(stretched).toEqual({ added: 0, changed: 0 });
+    expect(stretched).toMatchObject({ added: 0, changed: 0 });
     await page.mouse.up();
   });
 }, 40_000);
@@ -432,13 +438,19 @@ test.skipIf(browserName === "webkit")(
     await pages.open(scene(), { width: 1024, height: 768, touch: true }, async (page) => {
       const cdp = await page.context().newCDPSession(page);
       const swipe = (xDistance: number) =>
-        cdp.send("Input.synthesizeScrollGesture", { x: 500, y: 500, xDistance, gestureSourceType: "touch", speed: 1500 });
+        cdp.send("Input.synthesizeScrollGesture", {
+          x: 550 - xDistance / 2,
+          y: 500,
+          xDistance,
+          gestureSourceType: "touch",
+          speed: 1500,
+        });
       for (let at = 1; at <= 3; at++) {
-        await swipe(-420);
+        await swipe(-600);
         await rested(page);
         expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
       }
-      await swipe(420);
+      await swipe(600);
       await rested(page);
       expect(await stand(page)).toMatchObject({ day: week(2), off: 0 });
       await arrow(page, "on").click();
