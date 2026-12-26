@@ -14,7 +14,11 @@ export type SaveFailure =
   /** The caller did not take the file. */
   | { code: "refused"; reason: string };
 
-/** Takes the finished file. The editor waits for it, and keeps the edits when it rejects. */
+/**
+ * Takes the finished file. The editor waits for it, and keeps the edits when it rejects. Resolve to `"started"` where
+ * nothing says whether the file arrived, as after a download: the editor then says that the download was started, never
+ * that the file was saved.
+ */
 export type SaveHandler = (saved: SavedPhoto, options: { signal: AbortSignal }) => unknown;
 
 type Try = { step: ReturnType<Session["step"]>; file: string };
@@ -31,11 +35,11 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
   const [underway, setUnderway] = createSignal(false);
   /** The try that failed last, with what it should have saved. */
   const [failed, setFailed] = createSignal<Try & { failure: SaveFailure }>();
-  const [saved, setSaved] = createSignal<Try>();
+  const [saved, setSaved] = createSignal<Try & { started: boolean }>();
   const stop = new AbortController();
   onCleanup(() => stop.abort());
 
-  const make = async (state: EditState, options: OutputSettings): Promise<SaveFailure | undefined> => {
+  const make = async (state: EditState, options: OutputSettings): Promise<SaveFailure | { started: boolean }> => {
     const { signal } = stop;
     let picture: SavedPhoto;
     try {
@@ -46,14 +50,16 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
       return { code: "unknown" };
     }
     try {
-      await onSave(picture, { signal });
-      return undefined;
+      return { started: (await onSave(picture, { signal })) === "started" };
     } catch (error) {
       return { code: "refused", reason: error instanceof Error ? error.message : "" };
     }
   };
   /** Whether the caller has the picture exactly as it is shown and with the present settings. */
-  const done = () => !output.edge.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
+  const done = () => !output.size.isWrong() && saved()?.step === session.step() && saved()?.file === output.file() && !session.moving();
+
+  /** Whether that picture was handed over without a word about its arrival. */
+  const started = () => done() && saved()?.started === true;
 
   /**
    * Whether nothing of a try that failed is left to save: the caller has the picture as it is shown, or the person went back
@@ -72,7 +78,8 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     if (!output.ready()) return;
     // Also when the caller has this file already, from before the save that failed.
     setFailed(undefined);
-    if (done()) return;
+    // A download that was only started may not have arrived, so another press makes it again.
+    if (done() && !started()) return;
     const step = session.step();
     const chosen = settings();
     const file = output.file();
@@ -81,13 +88,15 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     // WebKit holds the page while it reads a large photo. Without this, it would hold back the message as well.
     const start = performance.now();
     await painted();
-    const failure = await make(step.state, chosen);
+    const made = await make(step.state, chosen);
     if (stop.signal.aborted) return;
+    const failure = "code" in made ? made : undefined;
     batch(() => {
       setUnderway(false);
-      if (failure) return;
+      if ("code" in made) return;
+      // A started download counts as saved: nothing more can be learned about it.
       session.markSaved(step);
-      setSaved({ step, file });
+      setSaved({ step, file, started: made.started });
     });
     // A press from the time when the page was held arrives only now, and must still find the button busy.
     await Promise.all([painted(), wait(shownFor - (performance.now() - start))]);
@@ -106,6 +115,7 @@ export const createSaving = (photo: Photo, session: Session, output: Output, onS
     /** The person has read about the failure. Edits stay marked as unsaved. */
     dismiss: () => setFailed(undefined),
     done,
+    started,
   };
 };
 export type Saving = ReturnType<typeof createSaving>;

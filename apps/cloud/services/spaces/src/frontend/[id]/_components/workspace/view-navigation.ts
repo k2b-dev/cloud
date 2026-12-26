@@ -4,6 +4,7 @@ import { useLocale } from "@k2b/ui";
 import { useToast } from "@k2b/ui/v2";
 import { batch, createContext, createSignal, onCleanup, onMount } from "solid-js";
 import { useSpaceMessages } from "../../messages";
+import { nameDrawnCalendarView } from "../calendar/filter";
 import { isValidView } from "../settings/SpaceSettingsStore";
 import { loadSpacesViewSnapshot, SpacesViewUnavailableError } from "./view-query";
 import { reconcileSpacesDetailRoute, SPACES_DETAIL_STATE_EVENT } from "./workspace-events";
@@ -84,6 +85,7 @@ export function useViewNavigation(initial: WorkspaceState) {
     const href = url.pathname + url.search;
     const source = new URL(url);
     source.searchParams.set("view", target);
+    nameDrawnCalendarView(source);
     source.searchParams.delete("item");
     source.searchParams.delete("occurrence");
     let next: WorkspaceState;

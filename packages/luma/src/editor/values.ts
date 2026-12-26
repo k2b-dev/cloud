@@ -29,7 +29,7 @@ export const groups = [
 ] as const satisfies readonly { title: keyof EditorMessages; keys: readonly (keyof Adjustments)[] }[];
 
 const lookTexts = {
-  original: "lookNatural",
+  original: "lookNone",
   vivid: "lookVivid",
   soft: "lookSoft",
   mono: "lookMono",
@@ -53,5 +53,6 @@ const formatNames: Record<string, string> = {
   "image/heic": "HEIC",
   "image/heif": "HEIF",
   "image/bmp": "BMP",
+  "image/svg+xml": "SVG",
 };
 export const formatName = (type: string): string => formatNames[type] ?? type.replace(/^image\//, "").toUpperCase();

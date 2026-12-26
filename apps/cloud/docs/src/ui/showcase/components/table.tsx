@@ -1,5 +1,5 @@
-import { Dot, Table, Text } from "@k2b/ui/v2";
-import { createSignal } from "solid-js";
+import { Button, Dot, Input, Table, Text } from "@k2b/ui/v2";
+import { createSelector, createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
 type Invoice = { id: string; customer: string; due: string; status: "Open" | "Part paid" | "Paid"; amount: number; note: string };
@@ -51,6 +51,7 @@ export default showcase(Table<Invoice>, {
     menu: false,
     head: true,
     notes: false,
+    edit: false,
   },
   options: [
     { name: "content", values: { rows: "Rows", loading: "Loading", empty: "Empty" } },
@@ -63,6 +64,7 @@ export default showcase(Table<Invoice>, {
     { name: "menu", label: "Row menu" },
     { name: "head", label: "Column heads" },
     { name: "notes", label: "Notes that wrap on the phone" },
+    { name: "edit", label: "Amounts to type" },
   ],
   variants: {
     Standard: {},
@@ -71,6 +73,7 @@ export default showcase(Table<Invoice>, {
     "Groups as headings": { groups: true, groupsFold: false },
     Selection: { select: true },
     "Notes on the phone": { notes: true },
+    "Amounts to type": { edit: true },
     Loading: { content: "loading" },
     Empty: { content: "empty" },
   },
@@ -81,6 +84,22 @@ export default showcase(Table<Invoice>, {
     const [order, setOrder] = createSignal<"ascending" | "descending">("ascending");
     const [selected, setSelected] = createSignal<readonly string[]>(["IN-1839", "IN-1838"]);
     const [current, setCurrent] = createSignal<string>();
+    const [amounts, setAmounts] = createSignal<ReadonlyMap<string, number>>(new Map(invoices.map(({ id, amount }) => [id, amount])));
+    const [editing, setEditing] = createSignal<string>();
+    const isEditing = createSelector(editing);
+    // Reads the amount itself, once: new data neither replaces the input nor overwrites what the person types.
+    const AmountInput = (props: { id: string }) => {
+      const [draft, setDraft] = createSignal(String(amounts().get(props.id) ?? ""));
+      const save = () => {
+        if (draft()) setAmounts(new Map(amounts()).set(props.id, Number(draft())));
+        setEditing(undefined);
+      };
+      return (
+        <span onFocusOut={save}>
+          <Input ref={(field) => queueMicrotask(() => field.focus())} type="number" label="Amount" value={draft()} onInput={setDraft} />
+        </span>
+      );
+    };
     const turn = () => setOrder(order() === "ascending" ? "descending" : "ascending");
     const sorted = () => (order() === "ascending" ? invoices : invoices.toReversed());
     const byStatus = () => invoices.toSorted((a, b) => a.status.localeCompare(b.status));
@@ -107,7 +126,21 @@ export default showcase(Table<Invoice>, {
                 },
               ]
             : []),
-          { title: "Amount", align: "end", cell: (invoice) => euro(invoice.amount) },
+          {
+            title: "Amount",
+            align: "end",
+            // The callback reads only whether the input is shown.
+            cell: p.edit
+              ? (invoice) =>
+                  isEditing(invoice.id) ? (
+                    <AmountInput id={invoice.id} />
+                  ) : (
+                    <Button variant="ghost" onClick={() => setEditing(invoice.id)}>
+                      {euro(amounts().get(invoice.id) ?? 0)}
+                    </Button>
+                  )
+              : (invoice) => euro(invoice.amount),
+          },
         ]}
         rows={p.content === "rows" ? (p.groups ? byStatus() : p.sort ? sorted() : invoices) : []}
         rowKey={(invoice) => invoice.id}
@@ -140,7 +173,7 @@ export default showcase(Table<Invoice>, {
         phone={(invoice) => ({
           avatar: p.avatar ? person(invoice) : undefined,
           lines: [invoice.customer, p.notes ? invoice.note : `${invoice.id} · ${invoice.due}`],
-          time: euro(invoice.amount),
+          time: euro(p.edit ? (amounts().get(invoice.id) ?? 0) : invoice.amount),
           marks: p.status ? <Dot status={tones[invoice.status]} /> : undefined,
         })}
       />

@@ -191,6 +191,11 @@ limit keeps running while the next test starts. Take the whole list before the
 first `await`, so a late hook cannot delete the next test's folder.
 `createCleanups` in `apps/cloud/cli/test/fixtures/cleanups.ts` does this.
 
+A test that runs into its limit keeps running too. A suite that empties shared
+tables between tests waits for that end first, so it cannot fail the next test.
+`createTestBodies` in `apps/cloud/services/filesv2/test/test-bodies.ts` does
+this.
+
 A test file that runs the real Code checker sets a longer default instead.
 One check takes 1 to 3 s, so a test that checks twice and imports the bundle
 does not fit in 5 s on a loaded runner. Such a file imports its isolate from
