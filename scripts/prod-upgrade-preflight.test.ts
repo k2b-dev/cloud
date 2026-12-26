@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { chmod, cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -326,6 +326,21 @@ describe.skipIf(!composeCli)("the command beside a real Compose", () => {
     file?: string;
     args?: string[];
   };
+
+  // The first start loads Compose from the disk, which on a fresh runner can take longer than a test may.
+  beforeAll(async () => {
+    // `docker` waits for its plugin through a SIGTERM, so only SIGKILL ends a slow start in time for the message below.
+    const child = Bun.spawn(["docker", "compose", "version"], {
+      stdout: "ignore",
+      stderr: "inherit",
+      timeout: 30_000,
+      killSignal: "SIGKILL",
+    });
+    if ((await child.exited) !== 0)
+      throw new Error(
+        `The first start of \`docker compose\`, which loads the program from the disk, ${child.signalCode ? "took more than 30 s" : "failed, see above"}.`,
+      );
+  }, 35_000);
 
   /** Runs the command in a checkout that has these `.env` files, next to a copy of the installation in another folder. */
   const preflight = async (input: Case) => {

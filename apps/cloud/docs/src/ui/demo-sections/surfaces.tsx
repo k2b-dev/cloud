@@ -309,7 +309,7 @@ const ColorDemo = () => (
       { kind: "component", name: "FilterChip", from: "@k2b/ui" },
       { kind: "asset", name: "global.css", from: "@k2b/ui/global.css" },
     ]}
-    description="Two hosts set the selection hooks and the link accent from a teal and a yellow app color, as Cloud does. Selected rows, views, segments, and filters take that color with readable ink; buttons, toggles, focus, and status do not change. The theme follows this site."
+    description="Two hosts set the selection hooks and the link accent from a teal and a yellow app color, as Cloud does. Selected rows, views, and filters take that color with readable ink; segmented controls, buttons, toggles, focus, and status do not change. The theme follows this site."
     code={`/* CSS: the hooks for light and dark mode */
 .teal-app {
   --k2b-app-workspace-selected: #e8f8f6;

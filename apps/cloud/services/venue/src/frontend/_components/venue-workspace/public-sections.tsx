@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Check, DateInput, Field, ImageInput, Input, Section, SegmentedControl, Text } from "@k2b/ui/v2";
+import { Button, Check, DateInput, Field, ImageInput, Input, Section, Select, Text } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
 import { createStore } from "solid-js/store";
 import {
@@ -249,7 +249,7 @@ export function PublicSectionDialog(
     >
       <Show when={!props.initial}>
         <Field name="kind" label={t().sectionKindLabel}>
-          <SegmentedControl
+          <Select
             name="kind"
             options={(["markdown", "menu", "notice", "links"] as const).map((value) => ({
               value,

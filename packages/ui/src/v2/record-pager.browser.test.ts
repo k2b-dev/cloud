@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type {} from "../../test/v2-record-pager.client";
@@ -12,7 +12,7 @@ import { measureV2Layout } from "./testing";
 // with arrows of its own, not with a modifier and never on a held key; a first or last record keeps its step,
 // disabled, and nothing in the head moves from record to record. The line of a head that scrolled away carries it too.
 
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 

@@ -348,7 +348,12 @@ describe("navigation: real links that may open their page in place", () => {
               route.fulfill({ contentType: "text/html", body: '<!doctype html><img src="/popup-pending" alt="">' }),
             );
           // Each gesture has its own test budget; arm the real page event before delivering the click.
-          const [opened] = await Promise.all([page.context().waitForEvent("page"), target.click({ modifiers: [modifier] })]);
+          const [opened] = await Promise.all([
+            // Playwright reports the window once the browser has made it, which on a busy machine takes longer than
+            // this page's 2 s. That speed is not what this checks: only the test's own time limit bounds the wait.
+            page.context().waitForEvent("page", { timeout: 0 }),
+            target.click({ modifiers: [modifier] }),
+          ]);
           try {
             // Playwright's WebKit on Linux creates a native-link popup but never loads it (also on a bare anchor).
             // The row opens its address itself. Its commit proves navigation; waiting for load adds no evidence.

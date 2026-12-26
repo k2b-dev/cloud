@@ -1,3 +1,4 @@
+import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { phoneQuery } from "./phone";
 
 /**
@@ -31,6 +32,7 @@ export const watchPaneSheet = (pane: HTMLElement): (() => void) => {
     const tabIndex = pane.getAttribute("tabindex");
     pane.setAttribute("role", "dialog");
     pane.setAttribute("aria-modal", "true");
+    noteOpened(pane);
     // the focus goes into the sheet, so a keyboard and a screen reader are where the eye is
     if (!pane.contains(document.activeElement)) {
       pane.tabIndex = -1;
@@ -40,8 +42,15 @@ export const watchPaneSheet = (pane: HTMLElement): (() => void) => {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
-        event.preventDefault();
-        close();
+        // What the sheet holds decides first, also with a handler that Solid runs at the document. This listener comes
+        // after all of them there.
+        holdEscape(pane);
+        const last = (late: KeyboardEvent) => {
+          if (late !== event || !escapeLeft(event, pane)) return;
+          event.preventDefault();
+          close();
+        };
+        pane.ownerDocument.addEventListener("keydown", last, { once: true });
         return;
       }
       if (event.key !== "Tab") return;

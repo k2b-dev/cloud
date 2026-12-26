@@ -44,7 +44,7 @@ test("refreshes integration weights from both historical and sharded CI jobs", (
   expect(jobMode("integration extra")).toBeUndefined();
 });
 
-test("imports completed suites from failed and budget-aborted jobs instead of selecting only green measurements", () => {
+test("imports completed suites from failed and budget-aborted jobs instead of selecting only green measurements", async () => {
   const jobs = [
     { id: 1, name: "webkit (1)", conclusion: "success" },
     { id: 2, name: "webkit (4)", conclusion: "failure" },
@@ -68,7 +68,7 @@ test("imports completed suites from failed and budget-aborted jobs instead of se
     if (!(id in logs)) throw new Error(`unexpected log request: ${id}`);
     return logs[id]!;
   };
-  const times = collectJobTimes(jobs, read);
+  const times = await collectJobTimes(jobs, read);
   expect(times.browser).toEqual(
     new Map([
       ["live-turn", 244.5],
@@ -77,8 +77,10 @@ test("imports completed suites from failed and budget-aborted jobs instead of se
   );
   expect(times.integration).toEqual(new Map([["database", 23]]));
   expect(times.unit).toEqual(new Map([["package", 45]]));
-  expect(collectJobTimes(jobs, read, ["browser"]).unit.size).toBe(0);
-  expect(() => collectJobTimes([{ ...jobs[0], conclusion: null }], read)).toThrow("expected success, failure, timed_out, or cancelled");
+  expect((await collectJobTimes(jobs, read, ["browser"])).unit.size).toBe(0);
+  await expect(collectJobTimes([{ ...jobs[0], conclusion: null }], read)).rejects.toThrow(
+    "expected success, failure, timed_out, or cancelled",
+  );
 });
 
 test("retains the unexecuted tail after a failed job, prunes deleted suites, and replaces old measurements on refresh", () => {
@@ -125,7 +127,7 @@ test("a suite's weight is the median over the runs, so one slow runner cannot se
 
 // #4594: a suite that outgrew its stale weight was planned into a full shard and cut there every time; with only
 // completed times counting, its weight never moved. The time it ran before the cut is a lower bound of its weight.
-test("a suite the time budget cut raises its weight to the time it ran, never lowers it", () => {
+test("a suite the time budget cut raises its weight to the time it ran, never lowers it", async () => {
   const log = [
     "2026-11-28T12:53:37.8472033Z === @k2b/ui v2 ===",
     "2026-11-28T12:53:38.0000000Z (pass) a test [1.00ms]",
@@ -158,7 +160,7 @@ test("a suite the time budget cut raises its weight to the time it ran, never lo
   });
   // the job reader returns the lower bounds beside the times
   const jobs = [{ id: 1, name: "unit (12)", conclusion: "failure" }];
-  expect(collectJobTimes(jobs, () => log, ["unit"]).cut.unit.get("@k2b/ui v2")).toBeCloseTo(717.1, 0);
+  expect((await collectJobTimes(jobs, () => log, ["unit"])).cut.unit.get("@k2b/ui v2")).toBeCloseTo(717.1, 0);
 });
 
 test("recommends matrices beyond eight shards and refuses an indivisible oversized suite", () => {

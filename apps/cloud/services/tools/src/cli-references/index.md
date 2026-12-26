@@ -61,6 +61,18 @@ cld tools speedtest --server https://speedtest.example.com --mode accurate --jso
 cld tools speedtest --server https://speedtest.example.com --udp --udp-port 8080 --json
 ```
 
+Without `--json` the command prints short lines, the same as the standalone
+server's script:
+
+```text
+Ping:           12.3 ms (Jitter 1.5 ms)
+Download:       93.5 Mbit/s
+Upload:         8 Mbit/s (not stable)
+Loaded latency: 140.1 ms
+```
+
+Scripts need `--json`: only then does the command print JSON.
+
 Browser, Cloud CLI and the standalone server's Node/Bun script share one engine.
 Quick mode takes at most 14 seconds; accurate mode at most 29. A stable rate can
 finish early. Ping is the median after warmup, jitter is the mean consecutive

@@ -237,6 +237,9 @@ test("a standalone article sort keeps its focused heading", async () => {
   try {
     await page.goto(`${origin}${base}article-table?display=list&sort=consignment.desc`, { waitUntil: "domcontentloaded" });
     await ready(page);
+    // The end of the first page is within reach, so the table loads the next one shortly after it is ready. The rows
+    // stand once the first row of that page is drawn.
+    await page.locator('table a[href="#/items/A-8247"]').waitFor();
     const sort = page.getByRole("link", { name: "Consignment", exact: true });
     expect(await page.locator('th[aria-sort="descending"]').textContent()).toBe("Consignment");
     const current = await snapshot(page);

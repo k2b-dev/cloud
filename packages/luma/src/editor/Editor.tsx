@@ -35,7 +35,8 @@ export const Editor = (props: {
   let root!: HTMLDivElement;
   createShortcuts(() => root, model);
   onCleanup(() => {
-    // What is still on its way, such as a drag, counts as it is now.
+    // What is still on its way, such as a drag or words on the picture, counts as it is now.
+    model.marking.finish();
     session.settle();
     photo.close();
   });
@@ -48,7 +49,7 @@ export const Editor = (props: {
       if (!size.width || !size.height) return;
       const box = root.getBoundingClientRect();
       const bottom = box.bottom - part("luma-view").top + air;
-      const top = part("luma-top").bottom - box.top + air;
+      const top = part("luma-facts").bottom - box.top + air;
       const right = !view.narrow() ? box.right - part("luma-pane").left + air : air;
       const control = root.querySelector(".luma-view button")?.getBoundingClientRect().width ?? 0;
       view.measure(size, { top, right, bottom, left: air }, control);
