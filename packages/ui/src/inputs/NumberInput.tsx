@@ -328,7 +328,8 @@ export function NumberInput(props: NumberInputProps): JSX.Element {
       // The plain sizer sets the width; the smallest intrinsic size keeps the input from widening it.
       size={plain() ? 1 : rest.size}
       onFocus={() => setFocused(true)}
-      onKeyDown={onKeyDown}
+      // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+      on:keydown={onKeyDown}
       onInput={(event) => {
         const input = event.currentTarget;
         const current = input.value;
