@@ -189,8 +189,11 @@ export const createUserDelegated = async (params: {
 
 type ResourceBoundInput = { name: string; appId: string; resourceType: string; resourceId: string; createdBy?: string | null };
 
-/** `null`: the app already has the account that it looks after. */
-const insertResourceBound = async (params: ResourceBoundInput, byHand: boolean): Promise<Result<ServiceAccount> | null> => {
+/**
+ * An app looks after one account of its own, the oldest one. `claim` asks for that place also when another account may
+ * have appeared meanwhile. `null`: somebody else got the place first.
+ */
+const insertResourceBound = async (params: ResourceBoundInput, claim: boolean): Promise<Result<ServiceAccount> | null> => {
   const name = trimRequired(params.name);
   const appId = trimRequired(params.appId);
   const resourceType = trimRequired(params.resourceType);
@@ -198,11 +201,17 @@ const insertResourceBound = async (params: ResourceBoundInput, byHand: boolean):
   if (!name) return fail(err.badInput("Service account name is required"));
   if (!appId || !resourceType || !resourceId) return fail(err.badInput("Resource binding is required"));
 
-  // An app itself is `cloud.app/<appId>` and looks after one account. Every other account is one created by hand.
+  // An app itself is `cloud.app/<appId>`.
   const type = `${appId}.${resourceType}`;
   const atApp = resourceType === "cloud.app" || type === "cloud.app";
   const owner = atApp ? { type: "cloud.app", id: appId } : { type, id: resourceId };
-  const managedBy = !byHand && resourceType === "cloud.app" && resourceId === appId ? appId : null;
+  const ofApp = resourceType === "cloud.app" && resourceId === appId;
+  const managedBy = !ofApp
+    ? sql`NULL`
+    : claim
+      ? sql`${appId}`
+      : sql`CASE WHEN NOT EXISTS (SELECT 1 FROM auth.service_accounts other WHERE other.kind = 'resource_bound'
+          AND other.app_id = ${appId} AND other.resource_type = 'cloud.app' AND other.resource_id = ${appId}) THEN ${appId} END`;
 
   try {
     const [row] = await sql<DbServiceAccount[]>`
@@ -223,7 +232,8 @@ const insertResourceBound = async (params: ResourceBoundInput, byHand: boolean):
 /** Always adds an account. The first one at an app is the one that the app looks after. */
 export const createResourceBound = async (params: ResourceBoundInput): Promise<Result<ServiceAccount>> =>
   (await insertResourceBound(params, false)) ??
-  (await insertResourceBound(params, true)) ??
+  // Another first account of the app was faster. Now it is visible, so this one counts as created by hand.
+  (await insertResourceBound(params, false)) ??
   fail(err.internal("Failed to create service account"));
 
 export const createStandalone = async (params: {
@@ -285,7 +295,7 @@ export const getOrCreateResourceBound = async (params: ResourceBoundInput): Prom
   const existing = await getByResource(params);
   if (existing) return ok(existing);
 
-  const created = await insertResourceBound(params, false);
+  const created = await insertResourceBound(params, true);
   if (created) return created;
 
   const raced = await getByResource(params);

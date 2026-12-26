@@ -158,8 +158,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
           NEW.owner_id := ${row.ownerId};
           NEW.access := ${row.access};
           NEW.managed_by := CASE WHEN ${row.isAppAccount} AND NOT EXISTS (
-            SELECT 1 FROM auth.service_accounts other
-            WHERE other.id <> NEW.id AND other.owner_type = 'cloud.app' AND other.owner_id = NEW.app_id AND other.managed_by = NEW.app_id
+            SELECT 1 FROM auth.service_accounts other WHERE other.id <> NEW.id AND other.kind = 'resource_bound'
+              AND other.app_id = NEW.app_id AND other.resource_type = 'cloud.app' AND other.resource_id = NEW.app_id
           ) THEN NEW.app_id END;
         END IF;
         -- Rows from before may lack the owner in their name; a new one is refused instead of guessed.

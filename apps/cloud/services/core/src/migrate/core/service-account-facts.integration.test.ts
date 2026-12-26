@@ -517,6 +517,20 @@ databaseSuite()("the facts about a service account", () => {
     }
   });
 
+  test("without its own account an app keeps using the oldest one, for old and new writers", async () => {
+    const binding = { name: "Orphan", appId: "orphan", resourceType: "cloud.app", resourceId: "orphan" };
+    const [first, byHand, byBefore] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
+    const row: Before = { name: "Orphan", kind: "resource_bound", binding: ["orphan", "cloud.app", "orphan"] };
+    await insertBefore(first, row, at(50));
+    await insertBefore(byHand, row, at(51));
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${first}::uuid`;
+    await insertBefore(byBefore, row, at(52));
+    const created = await serviceAccounts.createResourceBound(binding);
+    if (!created.ok) throw new Error(created.error.message);
+    for (const accountId of [byHand, byBefore, created.data.id]) expect(await facts(accountId)).toEqual(own("cloud.app/orphan"));
+    expect(await serviceAccounts.getOrCreateResourceBound(binding)).toMatchObject({ ok: true, data: { id: byHand } });
+  });
+
   test("of two writers from before at the same app exactly one gets the account of the app", async () => {
     const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
     const row: Before = { name: "Old start", kind: "resource_bound", binding: ["oldstart", "cloud.app", "oldstart"] };
