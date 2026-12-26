@@ -795,6 +795,7 @@
     display: block;
   }
 }
+.k2-ui .k2-tcal-hours[data-days="1"] .k2-tcal-until,
 .k2-ui .k2-tcal-entry:is([data-days="4"], [data-days="5"], [data-days="6"], [data-days="7"]) > .k2-tcal-until {
   display: block;
 }
@@ -1168,7 +1169,7 @@
   container: k2-tcal-block / inline-size;
   display: block;
   overflow: hidden;
-  padding: 4px clamp(3px, calc((var(--tcal-wide) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px);
+  padding: 4px clamp(2.5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px) 0 clamp(5px, calc((var(--tcal-wide) - 69.5px) * 99), 7px);
   border-radius: 6px;
   background: var(--tcal-fill);
   line-height: 16px;
@@ -1210,7 +1211,8 @@
 }
 .k2-ui .k2-tcal-entry[data-flat] {
   display: flex;
-  padding-top: 0;
+  /* In the middle of an odd height the text goes down to the next whole px, and not up. */
+  padding-top: 0.2px;
 }
 .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
   overflow: visible;
@@ -1225,12 +1227,16 @@
   display: none;
 }
 @container k2-tcal-block (width < 98px) {
-  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs,
+  .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-signs {
+    display: none;
+  }
+}
+@container k2-tcal-block (width < 96.5px) {
   .k2-ui .k2-tcal-entry[data-flat] > .k2-tcal-time {
     display: none;
   }
 }
-@container k2-tcal-block (width < 78px) {
+@container k2-tcal-block (width < 77.5px) {
   .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-place,
   .k2-ui .k2-tcal-long {
     display: none;
@@ -1245,15 +1251,20 @@
 .k2-ui .k2-tcal-hour-more {
   position: absolute;
   z-index: 2;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
   overflow: hidden;
-  padding: 0 2px;
+  padding: 4px 2px 0;
   border-radius: 6px;
   background: var(--k2-secondary);
   font-size: 12px;
   line-height: 16px;
   font-weight: 500;
-  text-align: center;
   color: var(--k2-muted);
+}
+.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-hour-more {
+  padding-top: 0;
 }
 /* A task takes no time: a fine line exactly at its hour, with its ring and title below. */
 .k2-ui .k2-tcal-entry[data-look="due"] {
@@ -1285,6 +1296,9 @@
 @media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-entry[data-look="block"]:hover {
     background: var(--tcal-hover);
+  }
+  .k2-ui button.k2-tcal-name:hover > span:first-child {
+    color: var(--k2-muted);
   }
   .k2-ui button.k2-tcal-name:hover,
   .k2-ui .k2-tcal-entry[data-look="due"]:hover {

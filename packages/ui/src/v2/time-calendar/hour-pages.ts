@@ -13,6 +13,11 @@ const REST_MARGIN = 8;
 const TURN_MARGIN = 3;
 /** The scroller stands still once it has said nothing for this long. */
 const STILL = 160;
+/** A roll that begins after a pause like this closes the small window. One that opened while it rolls goes along. */
+const ROLL_PAUSE = 250;
+
+/** Little by little while something moves, at rest also the pages beside it, or everything in the picture at once. */
+export type DrawHow = "moving" | "resting" | "now";
 
 export type HourPagesOptions = {
   calendar: Calendar;
@@ -27,8 +32,8 @@ export type HourPagesOptions = {
   headHeight: () => number;
   /** The first day of page 0. */
   onBase: (base: Day) => void;
-  /** Fills the pages from one first day to another, both included. `resting` allows some beside them. */
-  draw: (from: Day, to: Day, resting: boolean) => void;
+  /** Fills the pages from one first day to another, both included. */
+  draw: (from: Day, to: Day, how: DrawHow) => void;
   /** The height of an hour changed. Called in every frame of a gesture. */
   onHour: (hourHeight: number) => void;
 };
@@ -61,6 +66,8 @@ export const createHourPages = (options: HourPagesOptions) => {
   let rolls = false;
   /** The scroller moved and has not rested since. */
   let moving = false;
+  /** When the browser last rolled something. */
+  let rolledAt = Number.NEGATIVE_INFINITY;
   let cancelStill = () => {};
   let cancelFrame: (() => void) | undefined;
 
@@ -89,9 +96,9 @@ export const createHourPages = (options: HourPagesOptions) => {
     head.style.height = `${to}px`;
     return true;
   };
-  const drawAt = (resting = false) => {
+  const drawAt = (how: DrawHow) => {
     const at = left / width;
-    options.draw(first(Math.max(0, Math.floor(at + 0.001))), first(Math.min(HOUR_PAGES - 1, Math.ceil(at - 0.001))), resting);
+    options.draw(first(Math.max(0, Math.floor(at + 0.001))), first(Math.min(HOUR_PAGES - 1, Math.ceil(at - 0.001))), how);
   };
   /** Puts a page into the middle, with everything beside it where it was. */
   const recentre = (page: number) => {
@@ -114,7 +121,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     const before = headNow;
     if (setHead(options.headHeight())) setTop(top + headNow - before);
     if (page < REST_MARGIN || page >= HOUR_PAGES - REST_MARGIN) recentre(page);
-    drawAt(true);
+    drawAt("resting");
     calendar.placeWindow();
     calendar.touch();
   };
@@ -133,7 +140,11 @@ export const createHourPages = (options: HourPagesOptions) => {
     // Never further than a page, however far away it is.
     if (Math.abs(target - left) > 2 * width) setLeft(target - Math.sign(target - left) * width);
     const [fromLeft, fromTop, at] = [left, top, left / width];
-    options.draw(first(Math.min(Math.floor(at + 0.001), page)), first(Math.max(Math.ceil(at - 0.001), page)), false);
+    options.draw(
+      first(Math.min(Math.floor(at + 0.001), page)),
+      first(Math.max(Math.ceil(at - 0.001), page)),
+      options.still() ? "now" : "moving",
+    );
     rolls = minute !== undefined;
     across.run(
       GLIDE.page,
@@ -163,7 +174,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     setHead(options.headHeight());
     setLeft(page * width);
     setTop(minute === undefined ? top + headNow - before : topOf(minute));
-    drawAt(true);
+    drawAt("now");
     calendar.placeWindow();
   };
 
@@ -172,7 +183,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     position: () => left,
     move(to) {
       setLeft(to);
-      drawAt();
+      drawAt("moving");
     },
     page: () => pageOf(calendar.from()),
     take() {
@@ -201,10 +212,13 @@ export const createHourPages = (options: HourPagesOptions) => {
     }
     if (sideways) {
       left = toLeft;
-      drawAt();
+      drawAt("moving");
       calendar.arrive(first(clamp(Math.round(left / width), 0, HOUR_PAGES - 1)));
     }
-    calendar.closeWindow();
+    const now = clock.now();
+    if (now - rolledAt > ROLL_PAUSE) calendar.closeWindow();
+    else calendar.placeWindow();
+    rolledAt = now;
   };
   const onScroll = () => {
     cancelFrame ??= clock.frame(scrolled);
@@ -250,7 +264,7 @@ export const createHourPages = (options: HourPagesOptions) => {
     stretchTo(wholeHour(hour, least()));
     held = undefined;
     calendar.setHourHeight(hour);
-    drawAt(true);
+    drawAt("resting");
     waitForRest();
   };
 
@@ -274,7 +288,8 @@ export const createHourPages = (options: HourPagesOptions) => {
     },
     /** The heads of the page in front want another height, because its entries changed. */
     settle() {
-      if (!moving) rest();
+      // On its way to another page it does so once that one rests, and not for the page it leaves.
+      if (!moving && Math.abs(pageOf(calendar.from()) * width - left) <= 1) rest();
     },
     finish: stretching.finish,
     hold,
