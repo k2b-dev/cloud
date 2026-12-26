@@ -116,8 +116,8 @@
   font-weight: 500;
   color: var(--k2-text);
 }
-/* Today is in the picture: quiet, but there. */
-.k2-ui .k2-tcal-nav > .k2-tcal-today[data-here] {
+/* Today is in the picture: quiet, but there. Until the width is known it can be so in the wide or the narrow one alone. */
+.k2-ui .k2-tcal-nav > .k2-tcal-today:is([data-here=""], [data-here="wide"]) {
   background: none;
   color: var(--k2-subtle);
 }
@@ -325,6 +325,8 @@
   }
   .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
     background: var(--k2-surface);
+    font-weight: 500;
+    color: var(--k2-text);
     /* shadow-tokens: allow the slider's face, as above */
     box-shadow: 0 1px 2px #0f172a24;
   }
@@ -357,6 +359,14 @@
   .k2-ui .k2-tcal-nav > button {
     height: 34px;
   }
+  .k2-ui .k2-tcal-nav > .k2-tcal-today[data-here="narrow"] {
+    background: none;
+    color: var(--k2-subtle);
+  }
+  .k2-ui .k2-tcal-nav > .k2-tcal-today[data-here="wide"] {
+    background: var(--k2-secondary);
+    color: var(--k2-text);
+  }
   .k2-ui .k2-tcal-nav > .k2-tcal-arrow {
     width: 34px;
     min-width: 34px;
@@ -371,6 +381,13 @@
   .k2-ui .k2-tcal-step {
     flex: 1 1 0;
     padding: 0;
+  }
+  .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-narrow-checked] {
+    background: var(--k2-surface);
+    font-weight: 500;
+    color: var(--k2-text);
+    /* shadow-tokens: allow the slider's face, as above */
+    box-shadow: 0 1px 2px #0f172a24;
   }
   .k2-ui .k2-tcal-face > i {
     transition: none;

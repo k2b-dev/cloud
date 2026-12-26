@@ -1,7 +1,8 @@
 import type { Calendar } from "./calendar";
 import { bandSize, columnsOf } from "./measures";
-import { firstDayFor, type Lens } from "./navigate";
+import { daysInView, type Lens, openingFirst } from "./navigate";
 import { offeredSteps, shownStep } from "./steps";
+import { readDay } from "./zone";
 
 /** The width the first picture of a phone counts with; CSS stretches it to the real one. */
 const PHONE = { width: 390, height: 700 };
@@ -19,6 +20,8 @@ export const asPhone = (calendar: Calendar): Calendar => {
   const step = () => shownStep(calendar.chosen(), offered());
   const band = () => bandSize(step(), PHONE.height, true);
   const lens = (): Lens => ({ ...calendar.lens(), view: "phone", step: step(), weeks: band().weeks });
+  const from = () =>
+    openingFirst(lens(), calendar.lens(), { from: calendar.from(), day: calendar.day() }, readDay(calendar.props.place.from) !== undefined);
   return {
     ...calendar,
     size: () => ({ ...PHONE, head: 0 }),
@@ -32,6 +35,7 @@ export const asPhone = (calendar: Calendar): Calendar => {
     weeks: () => band().weeks,
     wholeMonth: () => step() === "month",
     columns: () => columnsOf(PHONE.width, "phone"),
-    from: () => firstDayFor(lens(), calendar.day()),
+    from,
+    visible: () => ({ from: from(), to: from() + daysInView(lens(), from()) }),
   };
 };

@@ -52,6 +52,15 @@ export const firstDayFor = (lens: Lens, day: Day): Day => {
 export const properFirst = (lens: Lens, from: Day): Day =>
   lens.view === "weeks" || lens.view === "phone" ? startOfWeek(from, lens.weekStart) : firstDayFor(lens, from);
 
+/**
+ * The first day of the picture that a place opens with, when a phone or a narrow page shows it differently than `placed`,
+ * where nothing was measured yet. `named`: the place says itself where its picture begins, so it is not looked for.
+ */
+export const openingFirst = (lens: Lens, placed: Lens, stand: Stand, named: boolean): Day => {
+  if (!named) return firstDayFor(lens, stand.day);
+  return lens.step === placed.step ? properFirst(lens, stand.from) : firstDayFor(lens, dayLookedAt(placed, stand));
+};
+
 const shows = (lens: Lens, from: Day, day: Day) => day >= from && day < from + daysInView(lens, from);
 
 /** The day someone looks at. It stays in the picture when the step changes: the chosen one, else today, else the middle. */

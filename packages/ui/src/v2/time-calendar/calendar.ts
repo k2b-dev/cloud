@@ -28,7 +28,7 @@ import {
   PHONE_WEEKDAYS_HEIGHT,
   WEEKDAYS_HEIGHT,
 } from "./measures";
-import { along, dayLookedAt, daysInView, firstDayFor, isNear, type Lens, properFirst, showsMonth, turned } from "./navigate";
+import { along, dayLookedAt, daysInView, firstDayFor, isNear, type Lens, openingFirst, properFirst, showsMonth, turned } from "./navigate";
 import { createRolls, type Rolls } from "./rolls";
 import { offeredSteps, PHONE_WIDTH, type Room, SCALE, type ScaleStep, shownStep, type ViewName, viewOf, WEEKS_OF } from "./steps";
 import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
@@ -150,6 +150,14 @@ export type Calendar = {
   readonly rolled: Rolls["rolled"];
   readonly closeOnRoll: Rolls["closeOnRoll"];
 
+  /**
+   * Whether the page hides the calendar, such as in a closed tab of it. Then nothing has a size, and nothing is asked for,
+   * told or read out. Reads the layout. The frame knows and sets this.
+   */
+  isHidden: () => boolean;
+  /** The frame says with it that the calendar shows again: what it would have told and asked for meanwhile follows now. */
+  appear: () => void;
+
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
@@ -178,8 +186,7 @@ export const useCalendar = (): Calendar => {
 };
 
 const FIELDS = ["step", "date", "from", "hourHeight", "minute"] as const;
-const samePlace = (a: TimeCalendarPlace, b: TimeCalendarPlace, fields: readonly (typeof FIELDS)[number][] = FIELDS) =>
-  fields.every((field) => a[field] === b[field]);
+const samePlace = (a: TimeCalendarPlace, b: TimeCalendarPlace) => FIELDS.every((field) => a[field] === b[field]);
 
 export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar => {
   const locale = useLocale();
@@ -199,10 +206,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
 
   /* ---- Time ---- */
   // From the server's clock on, so that both draw the same first picture and a wrong clock of the device does not matter.
-  const givenNow = createMemo(() => props.now, undefined, {
-    equals: (a, b) => a === b || (a instanceof Date && b instanceof Date && +a === +b),
+  // The time itself and not the `Date`, because an application can change its own object in place.
+  const givenNow = createMemo(() => (props.now instanceof Date ? props.now.getTime() : props.now));
+  const serverNow = createMemo(() => {
+    const now = givenNow();
+    const read = readTime(typeof now === "number" ? new Date(now) : now, zone());
+    return read?.instant ?? zone().instantOf(read?.minute ?? 0);
   });
-  const serverNow = createMemo(() => readTime(givenNow(), zone())?.instant ?? zone().instantOf(readTime(givenNow(), zone())?.minute ?? 0));
   /** When that time came, so that a newer one does not count what passed before it. */
   const since = createMemo(() => {
     givenNow();
@@ -321,7 +331,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   let holds = 0;
   let cancelRest = () => {};
   let given = first;
-  let reported = first;
+  /** What the application knows of: the last place it was told or gave, and the first day of that picture. */
+  let told = { place: first, from: start.from };
   let shownRange = "";
   /** What the calendar asked for and has not got yet. `again` is a retry the application has not said anything about. */
   type Request = { readonly range: DayRange; readonly abort: AbortController; readonly again: boolean };
@@ -362,20 +373,26 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     if (left.length > 0) setRequests((before) => before.filter((request) => !left.includes(request)));
     for (const { abort } of left) abort.abort();
     const missing = missingIn(stateOf(), stock);
-    if (missing) return ask(missing);
+    for (const range of missing) ask(range);
+    if (missing.length > 0) return;
     // The years beside this one only once it is complete, because each of them is a lot.
     if (view() !== "year" || stateOfRange(stateOf(), shown) !== "loaded") return;
-    const beside = missingIn(stateOf(), { from: shown.to, to: kept.to }) ?? missingIn(stateOf(), { from: kept.from, to: shown.from });
-    if (beside) ask(beside);
+    for (const year of [
+      { from: shown.to, to: kept.to },
+      { from: kept.from, to: shown.from },
+    ]) {
+      const beside = missingIn(stateOf(), year);
+      for (const range of beside) ask(range);
+      if (beside.length > 0) return;
+    }
   };
   const rest = () => {
-    if (holds > 0) return;
+    // Hidden it tells and asks for nothing. `appear` makes up for it.
+    if (holds > 0 || calendar.isHidden()) return;
+    const last = told.place;
     const place = placeNow();
-    if (!samePlace(place, reported)) {
-      const history = place.step === reported.step ? "replace" : "push";
-      reported = place;
-      props.onPlaceChange?.(place, { history });
-    }
+    told = { place, from: from() };
+    if (!samePlace(place, last)) props.onPlaceChange?.(place, { history: place.step === last.step ? "replace" : "push" });
     const range = rangeKeys(visible());
     if (`${range.from} ${range.to}` !== shownRange) {
       shownRange = `${range.from} ${range.to}`;
@@ -551,6 +568,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     // The frame holds the wheel and sets this.
     cover: () => () => {},
     ...createRolls(clock),
+    // The frame holds the element and sets this.
+    isHidden: () => false,
+    appear: touch,
     changed,
     setChanged,
     handle,
@@ -565,8 +585,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     isLoaded: (at) => stateOf()(at) === "loaded",
     retry: () =>
       untrack(() => {
-        const missing = missingIn(stateOf(), visible(), true);
-        if (missing) ask(missing, true);
+        for (const range of missingIn(stateOf(), visible(), true)) ask(range, true);
       }),
   };
   let areaTop = () => 0;
@@ -587,10 +606,10 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
       batch(() => {
         setSizeSignal(next);
         if (!wasFirst) setFrom(refitted(oldLens));
-        else setFrom(readDay(first.from) === undefined ? firstDayFor(lens(), day()) : properFirst(lens(), from()));
+        else setFrom(openingFirst(lens(), oldLens, stand(), readDay(given.from) !== undefined));
       });
       // Where it opens is no change to tell the application about.
-      if (wasFirst) reported = placeNow();
+      if (wasFirst) told = { place: placeNow(), from: from() };
       touch();
     });
   };
@@ -608,14 +627,35 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
       { defer: true },
     ),
   );
+  /**
+   * Whether a place from outside wants another picture than the application knows of. An application may add what it
+   * remembers to every place, such as the height of an hour in a month: what the picture does not use, and a height or a
+   * time that it gives again and again, are no wish to go anywhere.
+   */
+  const wantsMove = (place: TimeCalendarPlace): boolean => {
+    const { place: last, from: first } = told;
+    if (place.step !== last.step || place.date !== last.date) return true;
+    if (place.step !== "list") {
+      if (place.from === undefined ? given.from !== undefined && last.from !== undefined : readDay(place.from) !== first) return true;
+    }
+    if (last.hourHeight === undefined) return false;
+    return (["hourHeight", "minute"] as const).some(
+      (field) => place[field] !== undefined && place[field] !== given[field] && place[field] !== last[field],
+    );
+  };
   createEffect(
     on(
       () => ({ place: { ...props.place }, shape: shapeOf() }),
       ({ place, shape: nextShape }) => {
         const old = lens();
-        const fields = FIELDS.filter((field) => place[field] !== undefined || given[field] !== undefined);
-        const moved = !samePlace(place, given) && !samePlace(place, reported, fields);
+        const moved = !samePlace(place, given) && wantsMove(place);
+        const before = given;
         given = place;
+        if (!moved && view() !== "hours") {
+          // Not seen yet, but the hours open with it.
+          if (place.hourHeight !== undefined && place.hourHeight !== before.hourHeight) setHourHeightSignal(place.hourHeight);
+          if (place.minute !== undefined && place.minute !== before.minute) calendar.minute = place.minute;
+        }
         if (!moved) {
           batch(() => {
             setShape(nextShape);
@@ -641,7 +681,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
         if (place.minute !== undefined) calendar.minute = place.minute;
         target = undefined;
         // It came from outside, so it is not reported back.
-        reported = placeNow();
+        told = { place: placeNow(), from: from() };
         handle()?.show("jump", place.minute);
         touch();
       },
