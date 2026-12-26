@@ -301,16 +301,13 @@ export const SmallWindows = () => {
     if (calendar.window()) onCleanup(calendar.closeOnRoll(() => calendar.closeWindow()));
   });
   // An entry that new data took away takes its card along. One from the list of a day was never in the calendar.
+  // Not deferred: `on` would then not know at the first change what stood there before.
   createEffect(
-    on(
-      calendar.index,
-      (index, before) => {
-        const shown = untrack(calendar.window);
-        if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
-        else calendar.placeWindow();
-      },
-      { defer: true },
-    ),
+    on(calendar.index, (index, before) => {
+      const shown = untrack(calendar.window);
+      if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
+      else calendar.placeWindow();
+    }),
   );
   return (
     <Show when={calendar.window()} keyed>
