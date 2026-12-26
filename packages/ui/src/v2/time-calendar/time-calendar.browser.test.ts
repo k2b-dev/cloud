@@ -19,21 +19,28 @@ const stepAt = async (page: Page, name: string) => {
   const box = (await page.locator(`.k2-tcal-step[data-step="${name}"]`).boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 };
-/** Waits until nothing glides and the application has heard of it. */
+/**
+ * Waits until nothing glides and the application has heard of it. The loop stands in the page, because `waitForFunction`
+ * takes the promise of an async condition for a yes and never asks again.
+ */
 const rested = async (page: Page) => {
-  await page.waitForFunction(async () => {
+  await page.evaluate(async () => {
     const at = () => {
-      const pages = document.querySelector(".trial-pages");
-      return [pages?.scrollLeft, pages?.scrollTop, document.querySelector<HTMLElement>(".trial-rows")?.style.cssText].join();
+      const pages = document.querySelector<HTMLElement>(".trial-pages");
+      const rows = document.querySelector<HTMLElement>(".trial-rows");
+      const animations = document.getAnimations().filter((animation) => animation.timeline === document.timeline).length;
+      const moving = pages?.dataset.gliding !== undefined || animations > 0;
+      return { moving, place: [pages?.scrollLeft, pages?.scrollTop, rows?.style.cssText].join() };
     };
-    const before = at();
-    await new Promise((done) => setTimeout(done, 200));
-    return (
-      before === at() &&
-      !document.querySelector("[data-gliding]") &&
-      !document.getAnimations().some((animation) => animation.timeline === document.timeline)
-    );
+    for (let tries = 0; tries < 40; tries++) {
+      const before = at();
+      await new Promise((done) => setTimeout(done, 200));
+      const now = at();
+      if (!before.moving && !now.moving && before.place === now.place) return;
+    }
+    throw new Error(`the calendar never rested: ${JSON.stringify(at())}`);
   });
+  await settled(page);
 };
 /** The page that shows, with how far it is from its place. */
 const shown = (page: Page) =>
@@ -108,8 +115,6 @@ test("every step of the slider can be clicked, moves nothing beside it and says 
     for (const name of ["3weeks", "day", "4weeks", "week", "2weeks", "year", "month", "day", "year", "2weeks", "month"]) {
       const { x, y } = await stepAt(page, name);
       await page.mouse.click(x, y);
-      // A busy browser can take longer for the click than `rested` looks at the picture.
-      await page.locator(`.k2-tcal[data-step="${name}"]`).waitFor();
       await rested(page);
       expect([name, await step(page), await places()]).toEqual([name, name, before]);
       if (titles[name]) expect(await title(page)).toBe(titles[name]);
