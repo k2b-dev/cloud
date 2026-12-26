@@ -379,7 +379,9 @@
   .k2-ui .k2-tcal-list-button {
     display: none;
   }
-  .k2-ui :is(.k2-tcal-heading [data-wide], .k2-tcal-picture[data-wide]) {
+  /* Only the calendar's own parts: a part of v2 in a small window may have a `data-wide` as well. */
+  .k2-ui .k2-tcal-heading [data-wide],
+  .k2-ui .k2-tcal-picture[data-wide] {
     display: none;
   }
   .k2-ui .k2-tcal-picture[data-narrow] {

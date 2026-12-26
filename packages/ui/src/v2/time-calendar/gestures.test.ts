@@ -195,6 +195,21 @@ test("a moment of hesitation loses no swipe, and neither does one that begins ri
   expect([target.page(), target.at()]).toEqual([33, 33]);
 });
 
+test("what still comes of a swipe that was dropped does nothing, whenever that was, and the next swipe counts", () => {
+  for (let after = 1; after < swing().length; after++) {
+    const target = pages();
+    target.clock.run(1000);
+    play(target, swing().slice(0, after));
+    target.swipe.drop();
+    const page = target.page();
+    play(target, swing().slice(after));
+    target.clock.run(400);
+    expect({ after, page: target.page() }).toEqual({ after, page });
+    play(target, swing());
+    expect({ after, page: target.page() }).toEqual({ after, page: page + 1 });
+  }
+});
+
 test("the first 4 px decide: a slanted scroll never moves the page, and a clear turn needs no pause", () => {
   const target = pages();
   target.clock.run(1000);
@@ -291,6 +306,26 @@ test("a notch of a wheel turns a page or a tall week, and a trackpad stays a tra
   expect(band.calls).toEqual(["row 1"]);
 });
 
+test("another view that opens while a swipe rolls out gets the rest of it, but does not turn", () => {
+  const [week, day] = [pages(), pages()];
+  let open = week;
+  const { send } = wheel(() => ({ pages: { axis: "x", swipe: open.swipe } }));
+  const steps = swing();
+  for (const [at, deltaX] of steps.entries()) {
+    if (at === 20) open = day;
+    for (const { clock } of [week, day]) clock.run(8);
+    expect(send(at ? 8 : 1000, { deltaX })).toBe(true);
+  }
+  day.clock.run(400);
+  expect([week.page(), day.page(), day.at()]).toEqual([31, 30, 30]);
+  for (const deltaX of steps) {
+    day.clock.run(8);
+    send(8, { deltaX });
+  }
+  day.clock.run(400);
+  expect([day.page(), day.at()]).toEqual([31, 31]);
+});
+
 test("a pinch never reaches the page, and typed text keeps the zoom and the pages of a year where they are", () => {
   const { calls, send, lock } = wheel(() => ({ tallRows: () => true }));
   expect(send(200, { deltaY: -7.5, ctrlKey: true })).toBe(true);
@@ -338,6 +373,7 @@ const zoomed = (start: ScaleStep) => {
     viewOf(at) === "weeks" ? room / band.find((other) => other.step === at)!.weeks : at === "year" ? 1 : 52;
   let size = sizeOf(start);
   const opened: string[] = [];
+  let holds = 0;
   const stretch: Stretch = {
     hold: () => {},
     size: () => size,
@@ -362,6 +398,10 @@ const zoomed = (start: ScaleStep) => {
     offered: () => SCALE,
     band: () => ({ steps: band, room }),
     rest: stretch.rest,
+    hold: () => {
+      holds++;
+      return () => void holds--;
+    },
     open: (next) => {
       opened.push(next);
       step = next;
@@ -374,7 +414,7 @@ const zoomed = (start: ScaleStep) => {
       clock.run(16);
     }
   };
-  return { clock, zoom, pinch, opened, step: () => step, size: () => size };
+  return { clock, zoom, pinch, opened, step: () => step, size: () => size, holds: () => holds };
 };
 
 test("a small pull goes one step on and never falls back, and a larger one to the closest step", () => {
@@ -401,6 +441,25 @@ test("a page that hangs in the middle of a pinch does not make two of it", () =>
   }
   clock.run(200);
   expect(step()).toBe("4weeks");
+});
+
+test("nothing is told while a gesture lasts, however calmly the wheel turns", () => {
+  const { zoom, clock, opened, holds } = zoomed("month");
+  const told: number[] = [];
+  for (let notch = 0; notch < 3; notch++) {
+    zoom.by(1.2, { x: 0, y: 0 }, true);
+    for (let time = 0; time < 250; time += 10) {
+      clock.run(10);
+      told.push(holds());
+    }
+  }
+  expect([opened, Math.min(...told)]).toEqual([["4weeks", "3weeks", "2weeks"], 1]);
+  clock.run(100);
+  expect(holds()).toBe(0);
+  // Something else begins: it ends at once, also when nothing changed.
+  zoom.by(1.01, { x: 0, y: 0 });
+  zoom.end();
+  expect(holds()).toBe(0);
 });
 
 test("one gesture changes the view at most once, however far it goes on", () => {
