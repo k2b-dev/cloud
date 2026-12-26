@@ -11,14 +11,18 @@ const KEYS = 20;
 const CLICKS = 5;
 const RUNS = 3;
 
+/** A stretch in which the page cannot answer for longer than this is one that a person notices. */
+const LONG_TASK = 50;
+
 /**
- * Medians in milliseconds that a long note may not exceed: what #6943 reached, measured with several browsers at once on
- * a shared machine. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for a key, 50 ms for everything else.
- * Whoever makes a value smaller lowers it here.
+ * What #6943 reached in a long note, with room for the spread between runs. A time is the median as a multiple of a key
+ * in bare CodeMirror of the same run: a busy machine slows both down, so only a slower editor exceeds it. `longTasks`
+ * counts the tasks over 50 ms while 120 keys are typed. The goals of #6942 are lower: 16 ms and twice bare CodeMirror
+ * for a key, 50 ms for everything else, and no long task. Whoever makes a value smaller lowers it here.
  */
 const REACHED = {
-  chromium: { textKey: 28, cellKey: 27, cellClick: 102, columnMenu: 131, slashMenu: 116, longestWhileTyping: 50 },
-  webkit: { textKey: 28, cellKey: 37, cellClick: 262, columnMenu: 262, slashMenu: 250, longestWhileTyping: 61 },
+  chromium: { textKey: 6, cellKey: 6, cellClick: 12, columnMenu: 24, slashMenu: 24, longTasks: 60 },
+  webkit: { textKey: 6, cellKey: 6, cellClick: 24, columnMenu: 24, slashMenu: 30, longTasks: 60 },
 };
 
 let browser: Browser;
@@ -40,18 +44,18 @@ const typeTimed = async (page: Page) => {
   await page.keyboard.type("warm ");
   await pause(page);
   const keys = await page.evaluateHandle(() => window.editorTimes.keys());
-  const task = await page.evaluateHandle(() => window.editorTimes.longestTask());
-  // First with a listener for the longest stretch without an answer, then alone for the time of a key.
+  const task = await page.evaluateHandle((limit) => window.editorTimes.watchTasks(limit), LONG_TASK);
+  // First with a listener for the stretches without an answer, then alone for the time of a key.
   await page.keyboard.type("a".repeat(KEYS), { delay: 40 });
   await pause(page);
-  const longest = await task.evaluate((stop) => stop());
+  const tasks = await task.evaluate((stop) => stop());
   const skipped = await keys.evaluate(({ times }) => times().length);
   for (let key = 0; key < KEYS; key++) {
     await page.keyboard.press("b");
     await page.waitForFunction((timer) => timer.idle(), keys);
   }
   const times = (await keys.evaluate(({ times, stop }) => (stop(), times()))).slice(skipped);
-  return { keys: times, longest };
+  return { keys: times, tasks };
 };
 
 const timed = async (page: Page, kind: "click" | "key", shown: string, act: () => Promise<void>) => {
@@ -112,7 +116,7 @@ const measureNote = async (note: string, part: number) => {
       cellClick: clicks,
       columnMenu: menus,
       slashMenu: slashes,
-      longestWhileTyping: [text.longest, inCell.longest],
+      tasks: [text.tasks, inCell.tasks],
     };
   } finally {
     await page.close();
@@ -123,39 +127,52 @@ const measureBare = async (note: string, part: number) => {
   const page = await openNote(browser, server.url, note, writingLine(part), VIEWPORT, { bare: true });
   try {
     await page.evaluate((text) => window.bareEditor!.placeCaret(text), writingLine(part));
-    return (await typeTimed(page)).keys;
+    return await typeTimed(page);
   } finally {
     await page.close();
   }
 };
 
-test("a key, a click and a menu in a long note stay within the times they reached", async () => {
+const rounded = (value: number) => Math.round(value * 10) / 10;
+
+test("a key, a click and a menu in a long note stay within what they reached", async () => {
   const results: Record<string, Record<string, number>> = {};
   for (const [name, note, part] of [
     ["short", shortNote, 1],
     ["long", longNote, 3],
   ] as const) {
     const runs: Record<string, number[]> = {};
+    const tasks: { longest: number; over: number }[] = [];
     for (let run = 0; run < RUNS; run++) {
       // Bare and full take turns, so a busy moment of the machine meets both.
-      const samples = { bareKey: await measureBare(note, part), ...(await measureNote(note, part)) };
-      for (const [key, values] of Object.entries(samples)) runs[key] = [...(runs[key] ?? []), ...values];
+      const bare = await measureBare(note, part);
+      const { tasks: found, ...times } = await measureNote(note, part);
+      tasks.push(...found);
+      for (const [key, values] of Object.entries({ bareKey: bare.keys, ...times })) runs[key] = [...(runs[key] ?? []), ...values];
     }
-    results[name] = Object.fromEntries(Object.entries(runs).map(([key, values]) => [key, Math.round(median(values) * 10) / 10]));
-    console.info(`[${browserName}] ${name}: ${JSON.stringify(results[name])}`);
+    results[name] = {
+      ...Object.fromEntries(Object.entries(runs).map(([key, values]) => [key, rounded(median(values))])),
+      longTasks: tasks.reduce((sum, { over }) => sum + over, 0),
+      longestTask: rounded(Math.max(...tasks.map(({ longest }) => longest))),
+    };
   }
+  const long = results.long!;
+  const { longTasks, ...times } = REACHED[browserName === "webkit" ? "webkit" : "chromium"];
+  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / long.bareKey!)]));
   console.info(
     `notebook-typing ${JSON.stringify({
       commit: process.env.GITHUB_SHA ?? "local",
       runner: process.env.RUNNER_NAME ?? "local",
       browser: `${browserName} ${browser.version()}`,
-      medians: results,
+      results,
+      multiples,
     })}`,
   );
-  const long = results.long!;
-  const limits = REACHED[browserName === "webkit" ? "webkit" : "chromium"];
-  const exceeded = Object.entries(limits).flatMap(([key, limit]) =>
-    long[key]! > limit ? [`${key}: ${long[key]} ms, limit ${limit} ms`] : [],
+  const exceeded = Object.entries(times).flatMap(([key, limit]) =>
+    multiples[key]! > limit
+      ? [`${key}: ${long[key]} ms is ${multiples[key]} times a key in bare CodeMirror (${long.bareKey} ms), limit ${limit} times`]
+      : [],
   );
+  if (long.longTasks! > longTasks) exceeded.push(`longTasks: ${long.longTasks} over ${LONG_TASK} ms, limit ${longTasks}`);
   expect(exceeded).toEqual([]);
 }, 900_000);

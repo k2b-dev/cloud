@@ -36,7 +36,7 @@ import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } 
 import { notebookWorkspaceMessages } from "../../messages";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
 import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
-import { countEditorWork, type EditorWork, longestTask, mountBareEditor, timeKeys, timeUntil } from "./editor-work.browser-harness";
+import { countEditorWork, type EditorWork, mountBareEditor, timeKeys, timeUntil, watchTasks } from "./editor-work.browser-harness";
 import { keepReadingPosition } from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createNotebookTableStructure, NOTE_EDITOR_MAX_LENGTH, type UnknownTableAction } from "./table-structure";
@@ -450,12 +450,12 @@ declare global {
     noteText?: string;
     /** Set with `?bare` instead of the Notebook editor. */
     bareEditor?: { placeCaret: (text: string) => void };
-    editorTimes: { keys: typeof timeKeys; until: typeof timeUntil; longestTask: typeof longestTask };
+    editorTimes: { keys: typeof timeKeys; until: typeof timeUntil; watchTasks: typeof watchTasks };
     noteHarness: NoteHarness;
   }
 }
 
-window.editorTimes = { keys: timeKeys, until: timeUntil, longestTask };
+window.editorTimes = { keys: timeKeys, until: timeUntil, watchTasks };
 
 let editorMounts = 0;
 const [navigationHidden, setNavigationHidden] = createSignal(false);
