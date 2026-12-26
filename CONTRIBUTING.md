@@ -121,9 +121,10 @@ for the remaining cases. That page also says
   `git diff --check origin/main...HEAD`, which finds stray spaces and conflict markers.
 - Say what you saw that shows the change works, and what you could not check. For a
   visible change, add pictures in light mode.
-- For a fix, answer "How do we prevent this next time?" with a check, a test, or a
-  convention, or say why there is none, and
-  [add a lesson](apps/cloud/docs/docs/en/contributing/lessons-learned.md#add-a-lesson).
+- For a fix, name the kind of mistake, so that the next person finds it in other places
+  too. Add a test that fails without the fix; if no test is possible, say why. Then
+  answer "How do we prevent this next time?" with that test, a check, or a convention
+  that reviews apply, or say why nothing can.
 - Everything here is public. Use demo data in pictures and examples, and leave out
   names of people and customers, host names, local paths, and passwords.
 
