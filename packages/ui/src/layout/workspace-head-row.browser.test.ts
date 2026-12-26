@@ -638,12 +638,14 @@ for (const theme of ["light", "dark"])
             };
           });
         const probe = document.createElement("i");
-        probe.style.background = "var(--k2b-tray)";
+        probe.style.background = "var(--k2-seg-track)";
+        probe.style.boxShadow = "var(--k2-seg-shadow)";
         document.body.append(probe);
-        const tray = getComputedStyle(probe).backgroundColor;
+        const { backgroundColor: tray, boxShadow: raised } = getComputedStyle(probe);
         probe.remove();
         return {
           tray,
+          raised,
           lists: read(".k2b-tabs__list,.k2b-view-tabs__list"),
           tabs: read('[role="tab"],.k2b-view-tabs__item > a'),
           chips: read(".k2b-filter-chip"),
@@ -672,9 +674,9 @@ for (const theme of ["light", "dark"])
       }
       expect(new Set(styles.tabs.map((tab) => tab.weight)).size).toBe(1);
       for (const chip of styles.chips) expect(chip.borders).toEqual(["0px", "0px", "0px", "0px"]);
-      // Segments sit on the grey track; the selected thumb has an inset edge and no shadow.
+      // Segments sit on the grey track; only the chosen one is raised, by the one shadow a control casts.
       for (const segment of styles.segments) expect(segment.background).toBe(styles.tray);
-      for (const segment of styles.selectedSegment) expect(insetOnly(segment.shadow), segment.shadow).toBe(true);
+      for (const segment of styles.selectedSegment) expect(segment.shadow).toBe(styles.raised);
       for (const separator of styles.separators)
         expect(separator.content === "none" || separator.content === "normal" || separator.display === "none").toBe(true);
     } finally {

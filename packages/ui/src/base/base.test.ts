@@ -6,6 +6,7 @@ import { type CssRule, cssDeclarations, parseCssRules, splitTopLevel } from "../
 const read = (path: string) => readFileSync(resolve(import.meta.dir, path), "utf8");
 const base = parseCssRules("base.css", read("base.css"));
 const components = [...parseCssRules("index.css", read("../styles/index.css")), ...parseCssRules("onest.css", read("../fonts/onest.css"))];
+const segmented = parseCssRules("segmented-tokens.css", read("../styles/segmented-tokens.css"));
 
 const normalize = (value: string) => value.replace(/\s+/g, " ").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")").trim().toLowerCase();
 
@@ -31,8 +32,12 @@ describe("@k2b/ui base stylesheet", () => {
   });
 
   test("carries the tokens of the .k2b-ui scope with the same values in light and dark", () => {
-    const light = tokens(components, ".k2b-ui", "");
-    const dark = tokens(components, '.k2b-ui[data-theme="dark"]', "");
+    const segmentedDark = segmented.filter((rule) => rule.context === "@media screen").flatMap((rule) => [...cssDeclarations(rule.body)]);
+    const light = new Map([...tokens(components, ".k2b-ui", ""), ...tokens(segmented, ":is(.k2b-ui, .k2-ui)", "")]);
+    const dark = new Map([
+      ...tokens(components, '.k2b-ui[data-theme="dark"]', ""),
+      ...segmentedDark.map(([name, values]) => [name, values.at(-1)!] as const),
+    ]);
     const baseRoot = tokens(base, ":root", "@layer k2b-base");
     const baseDark = tokens(base, ':root[data-theme="dark"]', "@layer k2b-base");
     expect(baseRoot.size).toBeGreaterThan(40);
