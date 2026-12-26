@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   addSource,
+  arrive,
   emptyHistory,
   emptyLayout,
   heldForms,
@@ -60,6 +61,19 @@ describe("the pages of the new PDF", () => {
     expect(once.pages[0]!.turn).toBe(270);
     expect(rotatePages(once, keys("a1"), 90).pages[0]!.turn).toBe(0);
     expect(once.pages[1]!.turn).toBe(0);
+  });
+
+  test("a file that is read after later steps goes beneath them, so undo takes back the steps first", () => {
+    const one = addSource(emptyLayout, file("a", 2));
+    const first = step(emptyHistory, one);
+    const moved = step(first, movePages(first.now, keys("a2"), 0));
+    const late = arrive(moved, file("b", 1), 1);
+    const order = (layout: typeof one) => layout.pages.map((page) => page.key.replace(":", "")).join(" ");
+    expect(order(late.now)).toBe("a2 a1 b1");
+    expect(order(undo(late).now)).toBe("a1 a2 b1");
+    expect(order(undo(undo(late)).now)).toBe("a1 a2");
+    // nothing happened meanwhile: the file is the last step
+    expect(order(undo(arrive(moved, file("b", 1), 0)).now)).toBe("a2 a1");
   });
 
   test("undo takes back the last step, and a step that changed nothing is none", () => {

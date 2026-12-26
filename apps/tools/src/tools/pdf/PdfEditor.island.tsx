@@ -30,6 +30,7 @@ import type { Site } from "../../site";
 import type { ComposeNotice } from "./compose";
 import {
   addSource,
+  arrive,
   emptyHistory,
   type History,
   heldForms,
@@ -129,20 +130,24 @@ export default function PdfEditor(props: { site: Site }) {
 
   let nextId = 0;
   let intake = new AbortController();
-  const queue: File[] = [];
+  /** A chosen file that is not read yet; `since` counts the steps that the person took after choosing it. */
+  type Chosen = { file: File; since: number };
+  const queue: Chosen[] = [];
+  let current: Chosen | undefined;
   let working = false;
   const refuse = (id: string, fileName: string, text: () => string) => setRefused((all) => [...all, { id, name: fileName, text }]);
   const totalBytes = () => [...files(), ...forms().waiting].reduce((sum, file) => sum + file.size, 0);
 
   /** A file with form fields can only be the first one; the page says so before the person arranges anything. */
-  const take = (file: Opened) => {
+  const take = (file: Opened, since: number) => {
     setOpened((all) => new Map(all).set(file.id, file));
     loadPreviews();
     if (mustWait(files(), file)) return setHeld((all) => [...all, file]);
-    setHistory((current) => step(current, addSource(current.now, file)));
+    setHistory((history) => arrive(history, file, since));
   };
 
-  const read = async (file: File, signal: AbortSignal) => {
+  const read = async (chosen: Chosen, signal: AbortSignal) => {
+    const { file } = chosen;
     const id = `f${++nextId}`;
     const say = (code: keyof (typeof errorTexts)["en"]) => () => errorTexts[language()][code](file.name);
     if (totalBytes() + file.size > MAX_BYTES) return refuse(id, file.name, say("TOO_LARGE"));
@@ -160,7 +165,7 @@ export default function PdfEditor(props: { site: Site }) {
       if (info.dynamicForm) return refuse(id, file.name, say("UNSUPPORTED"));
       const count = [...files(), ...forms().waiting].reduce((sum, each) => sum + each.pages.length, 0);
       if (count + info.pages.length > MAX_PAGES) return refuse(id, file.name, say("TOO_MANY_PAGES"));
-      take({ id, name: file.name, size: file.size, pages: info.pages, form: info.fields.length > 0, bytes });
+      take({ id, name: file.name, size: file.size, pages: info.pages, form: info.fields.length > 0, bytes }, chosen.since);
     } catch {
       if (!signal.aborted) refuse(id, file.name, () => t().workerFailed);
     }
@@ -173,7 +178,9 @@ export default function PdfEditor(props: { site: Site }) {
     let done = 0;
     while (queue.length > 0 && !signal.aborted) {
       setReading({ done: done + 1, total: done + queue.length });
-      await read(queue.shift()!, signal);
+      current = queue.shift()!;
+      await read(current, signal);
+      current = undefined;
       done += 1;
     }
     working = false;
@@ -182,7 +189,7 @@ export default function PdfEditor(props: { site: Site }) {
     if (queue.length > 0) void pump();
   };
   const addFiles = (list: File[]) => {
-    queue.push(...list);
+    queue.push(...list.map((file) => ({ file, since: 0 })));
     void pump();
   };
   const refuseDropped = (list: File[]) => {
@@ -202,12 +209,19 @@ export default function PdfEditor(props: { site: Site }) {
     }
   };
 
-  const putFirst = (file: Opened) => setHistory((current) => step(current, addSource(current.now, file, true)));
+  /** A step of the person, or a step back. Files that are still being read go beneath it. */
+  const act = (next: (history: History) => History, steps: 1 | -1 = 1) => {
+    const before = history();
+    const after = setHistory(next);
+    if (after === before) return;
+    for (const chosen of current ? [current, ...queue] : queue) chosen.since = Math.max(0, chosen.since + steps);
+  };
+  const putFirst = (file: Opened) => act((history) => step(history, addSource(history.now, file, true)));
   const leaveOut = (file: Opened) => setHeld((all) => all.filter((each) => each.id !== file.id));
 
   // ---- changing pages ----
 
-  const change = (next: (current: Layout) => Layout) => setHistory((current) => step(current, next(current.now)));
+  const change = (next: (current: Layout) => Layout) => act((history) => step(history, next(history.now)));
   const move = (keys: ReadonlySet<string>, index: number) => {
     change((current) => movePages(current, keys, index));
     announce(t().moved({ count: keys.size, position: pages().findIndex((page) => keys.has(page.key)) + 1 }));
@@ -221,7 +235,7 @@ export default function PdfEditor(props: { site: Site }) {
     change((current) => rotatePages(current, keys, by));
     announce(t().turned({ count: keys.size }));
   };
-  const back = () => setHistory(undo);
+  const back = () => act(undo, -1);
   // The key belongs to the pages. A registered shortcut takes it from text fields too, so there is none while the save
   // dialog is open: there it takes back typing, and the PDF is made from the pages as they stand.
   const dialogOpen = createMemo(() => saving() !== undefined);

@@ -88,6 +88,17 @@ export const step = (history: History, next: Layout): History =>
 export const undo = (history: History): History =>
   history.before.length === 0 ? history : { now: history.before.at(-1)!, before: history.before.slice(0, -1) };
 
+/**
+ * Adds a file that has been read. It belongs where the person chose it: beneath the `since` steps that they took while it
+ * was being read. So a step back takes back those steps first, and the file stays.
+ */
+export const arrive = (history: History, source: Source, since: number): History => {
+  const states = [...history.before, history.now];
+  const at = Math.max(1, states.length - since);
+  const all = [...states.slice(0, at), ...states.slice(at - 1).map((each) => addSource(each, source))];
+  return { now: all.at(-1)!, before: all.slice(-1 - UNDO_STEPS, -1) };
+};
+
 /** What a save asks of the PDF functions: the files in their order, then the pages of the new PDF. */
 export type Plan = { files: readonly string[]; pages: readonly { file: number; page: number; turn: Turn }[] };
 

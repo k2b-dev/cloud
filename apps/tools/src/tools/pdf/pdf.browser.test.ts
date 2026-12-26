@@ -147,11 +147,17 @@ const letters = async (): Promise<[string, Uint8Array][]> => [
   ["b.pdf", await fixtures.words(["B1", "B2"], [[842, 595]])],
 ];
 
+/** Both files of `letters` stand: the second one is still being read when the pages of the first are there. */
+const addLetters = async (page: Page, add: Visit["add"]) => {
+  await add(await letters());
+  await tile(page, "Page 5: page 2 of b.pdf").waitFor();
+};
+
 test("pages are chosen, moved, turned and taken back, and the saved PDF has them so", async () => {
   await visit({}, async ({ page, add, loaded }) => {
     expect(loaded.filter((path) => path.endsWith(".js")).length).toBeGreaterThan(0);
     const before = loaded.length;
-    await add(await letters());
+    await addLetters(page, add);
     await drawn(page, 5);
     console.log(`${browserName} loads for the first file: ${loaded.slice(before).join(", ")}`);
     expect(await order(page)).toBe("a1 a2 a3 b1 b2");
@@ -200,7 +206,7 @@ test("pages are chosen, moved, turned and taken back, and the saved PDF has them
 
 test("a changed arrangement is asked about before the page is left through a link", async () => {
   await visit({}, async ({ page, add }) => {
-    await add(await letters());
+    await addLetters(page, add);
     await tile(page, "Page 1: page 1 of a.pdf").focus();
     await page.keyboard.press("r");
     const link = page.getByRole("link", { name: "Speed test" }).first();
@@ -217,7 +223,7 @@ test("a changed arrangement is asked about before the page is left through a lin
 
 test("the undo key takes back a step on the pages, and typing in the name of the new PDF", async () => {
   await visit({}, async ({ page, add }) => {
-    await add(await letters());
+    await addLetters(page, add);
     // as the shortcut itself decides between the two keys
     const key = `${await page.evaluate(() => (/mac/i.test(navigator.userAgent) ? "Meta" : "Control"))}+z`;
     await tile(page, "Page 1: page 1 of a.pdf").focus();
@@ -246,9 +252,34 @@ test("the undo key takes back a step on the pages, and typing in the name of the
   });
 }, 90_000);
 
+test("undo takes back a step taken while a file was read, not that file", async () => {
+  // the second file is read only when the test says so
+  const init = () => {
+    const read = Blob.prototype.arrayBuffer;
+    File.prototype.arrayBuffer = async function () {
+      if (this.name === "b.pdf") await new Promise((release) => Reflect.set(globalThis, "release", release));
+      return read.call(this);
+    };
+  };
+  await visit({ init }, async ({ page, add }) => {
+    await add(await letters());
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    expect(await order(page)).toBe("a2 a1 a3");
+    await page.evaluate(() => Reflect.get(globalThis, "release")());
+    await tile(page, "Page 5: page 2 of b.pdf").waitFor();
+    expect(await order(page)).toBe("a2 a1 a3 b1 b2");
+    const back = page.getByRole("button", { name: "Undo" });
+    await back.click();
+    expect(await order(page)).toBe("a1 a2 a3 b1 b2");
+    await back.click();
+    expect(await order(page)).toBe("a1 a2 a3");
+  });
+}, 90_000);
+
 test("what was downloaded is not called lost, until the pages change again", async () => {
   await visit({}, async ({ page, add }) => {
-    await add(await letters());
+    await addLetters(page, add);
     await save(page);
     await download(page);
     await page.getByText("PDF downloaded").waitFor();
@@ -289,7 +320,7 @@ test("a dropped file that is not a PDF is named, and the PDFs beside it are adde
 
 test("a finger drags a page after a short rest and only chooses it with a tap", async () => {
   await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, add }) => {
-    await add(await letters());
+    await addLetters(page, add);
     await drawn(page, 3);
     await tile(page, "Page 2: page 2 of a.pdf").tap();
     expect(await tile(page, "Page 2: page 2 of a.pdf").getAttribute("aria-selected")).toBe("true");
@@ -446,7 +477,7 @@ test("an embedded font and a picture are painted in the painting worker", async 
 test("a browser that cannot paint in a worker shows no preview and never paints on the page", async () => {
   const init = () => Reflect.deleteProperty(globalThis, "OffscreenCanvas");
   await visit({ init }, async ({ page, add }) => {
-    await add(await letters());
+    await addLetters(page, add);
     await page.getByText("No preview").first().waitFor();
     expect(await page.locator(".pdf-grid img").count()).toBe(0);
     await tile(page, "Page 1: page 1 of a.pdf").click();
@@ -608,7 +639,7 @@ test("nothing is cut off and the grid starts and ends where the other parts do",
   for (const width of [1440, 390])
     for (const colorScheme of ["light", "dark"] as const)
       await visit({ viewport: { width, height: 900 }, colorScheme, hasTouch: width === 390 }, async ({ page, add }) => {
-        await add(await letters());
+        await addLetters(page, add);
         await drawn(page, 3);
         await tiles(page).nth(1).click();
         await settled(page);
