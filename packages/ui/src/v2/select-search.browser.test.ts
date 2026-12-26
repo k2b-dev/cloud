@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled, touchTargetMin } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs, pageErrors, settled, touchTargetMin } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Scene } from "../../test/v2-select-search.fixture";
 import { measureV2Layout, visibleCount } from "./testing";
@@ -38,22 +38,32 @@ afterAll(async () => {
   rmSync(temp, { recursive: true, force: true });
 });
 
-type Options = { scene?: Scene; width?: number; dark?: boolean; asleep?: (page: Page) => Promise<void>; touch?: boolean };
-const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch }: Options, run: (page: Page) => Promise<void>) => {
+type Options = {
+  scene?: Scene;
+  width?: number;
+  dark?: boolean;
+  asleep?: (page: Page) => Promise<void>;
+  touch?: boolean;
+  /** The browser is never idle until the test says so (`idle`). */
+  busy?: boolean;
+};
+/** Keeps what waits for an idle browser until `idle` runs it. */
+const held = "<script>window.__k2Idle=[];window.requestIdleCallback=(run)=>window.__k2Idle.push(run)</script>";
+const withPage = async ({ scene = "form", width = 1440, dark, asleep, touch, busy }: Options, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: 900 }, deviceScaleFactor: 2, hasTouch: touch });
   page.setDefaultTimeout(3000);
   const errors = pageErrors(page);
   try {
     const { html, script } = server(scene);
     await page.setContent(
-      `<!doctype html><html lang="de"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-scene="${scene}">${html}</div></body></html>`,
+      `<!doctype html><html lang="de"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">${script}${busy ? held : ""}<style>${fonts}\n${css}</style><style>body{margin:0}#root{display:flex;height:100vh}</style></head><body class="k2-ui"><div id="root" data-scene="${scene}">${html}</div></body></html>`,
     );
     await settled(page);
     await asleep?.(page);
     await page.addScriptTag({ content: client });
     if (scene === "entered") await page.getByRole("button", { name: "Neue Aufgabe" }).click();
     // the behaviour takes over once the browser is idle
-    if (scene !== "picker")
+    if (scene !== "picker" && !busy)
       await page.waitForFunction(
         (count) => document.querySelectorAll("[data-search-select] input[id^=ui-sdk]").length >= count,
         scene === "entered" ? 3 : 7,
@@ -780,5 +790,213 @@ test("Picker retries in a phone sheet that keeps its height", async () => {
     await panel.getByRole("combobox").fill("missing");
     await panel.getByText("Niemand gefunden").waitFor();
     expect((await panel.boundingBox())!.height).toBe(height);
+  });
+}, 30_000);
+
+// Once the browser is idle the field's behaviour takes over, as a new element: between the start of a press and its end
+// that would leave the `click` to nobody (#6872).
+declare global {
+  interface Window {
+    __k2Idle?: (() => void)[];
+  }
+}
+/** The browser is idle now: what waited for it runs. */
+const idle = async (page: Page) => {
+  await page.evaluate(() => {
+    for (const run of window.__k2Idle!.splice(0)) run();
+  });
+  await settled(page);
+};
+const woken = (page: Page, name: string) => box(page, name).locator("input[id^=ui-sdk]");
+const focused = (page: Page, name: string) => field(page, name).evaluate((input) => input === document.activeElement);
+/** A point of the field beside its chips, where a press belongs to its text. */
+const point = async (page: Page, name: string) => {
+  const { x, y, height } = (await field(page, name).boundingBox())!;
+  return { x: x + 5, y: y + height / 2 };
+};
+const down = async (page: Page, name: string, button: "left" | "right" = "left") => {
+  const { x, y } = await point(page, name);
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button });
+};
+
+test("a press that begins before the field wakes opens its list once it ends, however long it was held", async () => {
+  await withPage({ busy: true }, async (page) => {
+    await down(page, "Themen");
+    await idle(page);
+    // the others woke; the pressed one waits
+    await woken(page, "Zuständig").waitFor();
+    expect(await woken(page, "Themen").count()).toBe(0);
+    await page.mouse.up();
+    await opened(page);
+    expect(await woken(page, "Themen").count()).toBe(1);
+    expect(await focused(page, "Themen")).toBe(true);
+    expect(await list(page).count()).toBe(1);
+  });
+});
+
+test("text typed while the button is down stays, and the list answers it", async () => {
+  await withPage({ busy: true }, async (page) => {
+    await down(page, "Themen");
+    await page.keyboard.type("caf");
+    await idle(page);
+    await page.mouse.up();
+    await opened(page);
+    await woken(page, "Themen").waitFor();
+    expect(await field(page, "Themen").inputValue()).toBe("caf");
+    expect(await rows(page)).toEqual(["Café im Erdgeschoss"]);
+    expect(await focused(page, "Themen")).toBe(true);
+  });
+});
+
+test("a press that ends outside the field opens nothing, and the field wakes", async () => {
+  await withPage({ busy: true }, async (page) => {
+    await down(page, "Themen");
+    await idle(page);
+    await page.mouse.move(5, 5);
+    await page.mouse.up();
+    await woken(page, "Themen").waitFor();
+    await settled(page);
+    expect(await list(page).count()).toBe(0);
+    expect(await focused(page, "Themen")).toBe(true);
+  });
+});
+
+test("a press whose end never reaches the page does not keep the field asleep, and another button holds nothing", async () => {
+  // a finger that scrolls, another window that takes the pointer, a context menu
+  for (const end of ["pointercancel", "blur", "contextmenu"] as const)
+    await withPage({ busy: true }, async (page) => {
+      await down(page, "Themen");
+      await idle(page);
+      expect(await woken(page, "Themen").count()).toBe(0);
+      await page.evaluate((type) => {
+        window.dispatchEvent(type === "blur" ? new FocusEvent(type) : new PointerEvent(type, { pointerId: 1 }));
+      }, end);
+      await woken(page, "Themen").waitFor();
+    });
+  await withPage({ busy: true }, async (page) => {
+    await down(page, "Themen", "right");
+    await idle(page);
+    await woken(page, "Themen").waitFor();
+  });
+}, 30_000);
+
+// The browser finds the target of a tap when the finger leaves, so it reaches the woken field.
+test("a tap during which the field wakes opens the list", async () => {
+  await withPage({ busy: true, touch: true }, async (page) => {
+    await page.evaluate(() =>
+      addEventListener(
+        "touchstart",
+        () => {
+          for (const run of window.__k2Idle!.splice(0)) run();
+        },
+        true,
+      ),
+    );
+    await field(page, "Themen").tap();
+    await opened(page);
+    await woken(page, "Themen").waitFor();
+    expect(await focused(page, "Themen")).toBe(true);
+    expect(await list(page).count()).toBe(1);
+  });
+});
+
+// Only Chromium can hold a finger down from a test.
+test.if(browserName === "chromium")("a finger that rests on the field while it wakes opens the list when it leaves", async () => {
+  await withPage({ busy: true, touch: true }, async (page) => {
+    const finger = await page.context().newCDPSession(page);
+    await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await point(page, "Themen")] });
+    await idle(page);
+    await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await opened(page);
+    await woken(page, "Themen").waitFor();
+    expect(await focused(page, "Themen")).toBe(true);
+    expect(await list(page).count()).toBe(1);
+  });
+});
+
+type Moment = "pointerdown" | "touchstart" | "pointerup" | "touchend";
+/** The dialog with its one field, not woken yet, and `when` of a touch as the moment the browser turns idle. */
+const openTopics = async (page: Page, when: Moment | "held") => {
+  await page.getByRole("button", { name: "Themen zuweisen" }).click();
+  await field(page, "Themen").waitFor();
+  await settled(page);
+  if (when !== "held")
+    await page.evaluate(
+      (type) =>
+        addEventListener(
+          type,
+          () => {
+            for (const run of window.__k2Idle!.splice(0)) run();
+          },
+          true,
+        ),
+      when,
+    );
+};
+const stillOpen = async (page: Page) => {
+  await opened(page);
+  await woken(page, "Themen").waitFor();
+  expect(await page.getByRole("dialog").count()).toBe(1);
+  expect(await focused(page, "Themen")).toBe(true);
+  expect(await list(page).count()).toBe(1);
+};
+
+// A tap's `click` comes after the finger left. A field replaced before it takes the click with it, and a dialog around
+// the field reads that as a press beside itself.
+for (const width of [1440, 390])
+  for (const when of ["pointerdown", "touchstart", "pointerup", "touchend"] as const)
+    test(`${width} px: a tap on a field in a dialog that wakes at ${when} opens the list and keeps the dialog`, async () => {
+      await withPage({ scene: "dialog", width, busy: true, touch: true }, async (page) => {
+        await openTopics(page, when);
+        await field(page, "Themen").tap();
+        await stillOpen(page);
+      });
+    });
+
+for (const width of [1440, 390])
+  test.if(browserName === "chromium")(
+    `${width} px: a finger that rests on a field in a dialog while it wakes keeps the dialog`,
+    async () => {
+      await withPage({ scene: "dialog", width, busy: true, touch: true }, async (page) => {
+        await openTopics(page, "held");
+        const finger = await page.context().newCDPSession(page);
+        await finger.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await point(page, "Themen")] });
+        await idle(page);
+        await finger.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await stillOpen(page);
+      });
+    },
+  );
+
+// A finger that rested or moved a little may send no `click`.
+test("a touch press that ends without a click still lets the field wake", async () => {
+  await withPage({ busy: true }, async (page) => {
+    const finger = { pointerId: 7, pointerType: "touch", button: 0, bubbles: true };
+    await field(page, "Themen").dispatchEvent("pointerdown", finger);
+    await idle(page);
+    expect(await woken(page, "Themen").count()).toBe(0);
+    await field(page, "Themen").dispatchEvent("pointerup", finger);
+    await woken(page, "Themen").waitFor();
+  });
+});
+
+// These two keep their element when the browser is idle; only what stands in the list is loaded then.
+test("a press on a plain Select or a Picker while the browser turns idle opens its list", async () => {
+  await withPage({ busy: true }, async (page) => {
+    const priority = page.getByRole("combobox", { name: "Priorität" });
+    const { x, y } = (await priority.boundingBox())!;
+    await page.mouse.move(x + 20, y + 10);
+    await page.mouse.down();
+    await idle(page);
+    await page.mouse.up();
+    await page.getByRole("option", { name: "Niedrig" }).waitFor();
+  });
+  await withPage({ scene: "picker", busy: true }, async (page) => {
+    await page.getByRole("button", { name: /Team/ }).hover();
+    await page.mouse.down();
+    await idle(page);
+    await page.mouse.up();
+    await page.getByRole("option", { name: "Ada Alt" }).waitFor();
   });
 }, 30_000);

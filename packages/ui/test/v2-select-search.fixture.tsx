@@ -86,8 +86,23 @@ const priorities: SelectOption[] = [
   { value: "low", label: "Niedrig", icon: "arrow-down", color: "#2563eb" },
 ];
 
+/** Topics to choose in a dialog, as a bulk action asks for them. */
+const TopicDialog = () => {
+  const [open, setOpen] = createSignal(false);
+  return (
+    <>
+      <Button onClick={() => setOpen(true)}>Themen zuweisen</Button>
+      <Dialog title="Themen zuweisen" open={open()} onOpenChange={setOpen} foot={<Button variant="primary">Zuweisen</Button>}>
+        <Field label="Themen">
+          <Select multiple search placeholder="Themen suchen" options={topics} />
+        </Field>
+      </Dialog>
+    </>
+  );
+};
+
 /** `long`: the form with sixty topics to look through; `entered`: fields whose list opens with the focus. */
-export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered";
+export type Scene = "picker" | "form" | "empty" | "many" | "long" | "entered" | "dialog";
 const sixty: SelectOption[] = Array.from({ length: 60 }, (_, index) => ({ value: `t${index}`, label: `Thema ${index + 1}` }));
 
 const Form = (props: { scene: Scene }) => {
@@ -252,7 +267,9 @@ export const SelectSearchFixture = (props: { scene: Scene }) => (
   <LocaleProvider locale="de">
     <Workspace>
       <Pane label="Eintrag bearbeiten">
-        {props.scene === "picker" ? (
+        {props.scene === "dialog" ? (
+          <TopicDialog />
+        ) : props.scene === "picker" ? (
           <Pick />
         ) : props.scene === "entered" ? (
           <Entered />
