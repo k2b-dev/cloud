@@ -655,9 +655,16 @@ The nightly `gateway-load` job compares the latest Cloud release recorded in
 `apps/cloud/package.json` with the exact main commit selected by the
 workflow. It pulls immutable `vX.Y.Z` and `sha-<12>` gateway and Core images
 and records their resolved image identities in `.local/gateway-load-report.json`.
-Image pulls have five attempts with five- to twenty-second backoffs and a
-one-minute limit per attempt. An unavailable image then fails clearly; the
-job never substitutes an older main image.
+Every pull has a one-minute limit, and the job never substitutes another image.
+
+The workflow "Main" publishes the images of a commit some minutes after it
+lands. The job therefore waits up to 25 minutes for the images of its own
+commit, says in its log what it waits for, and asks GitHub how "Main" stands.
+It fails at once when that workflow failed or was cancelled, and after five
+pulls when it succeeded and the image still does not arrive. While GitHub does
+not answer, the job keeps waiting. The release images exist already and have
+five attempts with five- to twenty-second backoffs. The time to wait comes on
+top of the 25 minutes of the comparison, within the job's 70 minutes.
 
 Five pairs run in alternating order against separate, disposable stacks.
 Each round sends 80 requests to Core's login page through the gateway with one
@@ -829,11 +836,14 @@ that stack. It runs independently of the Assistant browser suites, so a failure
 in one does not hide the other's result. A smoke that fails prints what its pages
 show, because the stack is gone when someone reads the log.
 
-The last job, `report`, keeps one issue titled "Nightly is red". A run on `main`
-with a failed or cancelled job opens the issue with the labels `new` and `bug`, or
-adds a comment to the open one, with the red jobs and a link to the run. A job that reaches its time limit counts
-as cancelled. The next run in which every job passes closes the issue. A run on
-another branch only prints its red jobs.
+The last job, `report`, keeps at most one open issue titled "Nightly is red"
+with `.github/nightly-report.sh`. A run on `main` with a failed or cancelled job
+opens the issue with the labels `new` and `bug`, or adds a comment to the open
+one, with the red jobs and a link to the run. A job that reaches its time limit
+counts as cancelled. The next run in which every job passes closes every open
+issue of the job. An issue a person wrote under the same title stays as it is.
+When GitHub does not answer the lookup, the job fails and writes nothing. A run
+on another branch only prints its red jobs.
 
 Timing budgets run nightly, not in the pull request gate, which checks
 deterministic work. The `mail-v2-boot` job boots Mail v2 nine times per state

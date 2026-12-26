@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { z } from "zod";
+import { TEST_TIMEOUT_MS } from "./gateway-load";
 
 const step = z.object({
   run: z.string().optional(),
@@ -14,6 +15,7 @@ test("the nightly comparison has explicit test targets and retains failed measur
       jobs: z.object({
         "gateway-load": z.object({
           if: z.string(),
+          "timeout-minutes": z.number(),
           env: z.record(z.string(), z.string()),
           steps: z.array(step),
         }),
@@ -22,6 +24,8 @@ test("the nightly comparison has explicit test targets and retains failed measur
     .parse(Bun.YAML.parse(readFileSync(new URL("../.github/workflows/nightly.yml", import.meta.url), "utf8")));
   const job = workflow.jobs["gateway-load"];
   expect(job.if).toBe("github.ref == 'refs/heads/main'");
+  // Waiting for images and the comparison fit, with ten minutes for the setup and the upload around them.
+  expect(job["timeout-minutes"] * 60_000).toBeGreaterThanOrEqual(TEST_TIMEOUT_MS + 10 * 60_000);
   expect(Object.keys(job.env).sort()).toEqual(["CLOUD_TEST_DATABASE_URL", "CLOUD_TEST_NATS_SERVERS", "CLOUD_TEST_VALKEY_URL"]);
   expect(job.env.CLOUD_TEST_DATABASE_URL).toEndWith("_test");
   const run = job.steps.findIndex((value) => value.run?.includes("test ./scripts/gateway-load.test-fixture.ts"));

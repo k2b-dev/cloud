@@ -491,7 +491,8 @@ jobs:
     name: Release versus main under load
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Up to 25 minutes of it wait for the images of a fresh landing, see scripts/gateway-load.ts.
+    timeout-minutes: 70
     env:
       CLOUD_TEST_DATABASE_URL: postgres://test:test@127.0.0.1:5432/gateway_load_gate_test
       CLOUD_TEST_NATS_SERVERS: nats://127.0.0.1:4222
@@ -518,6 +519,9 @@ jobs:
             ghcr.io/k2b-dev/mirror/valkey/valkey:8-alpine@sha256:081c2f5cb575efc901aa80ff9cdbd1ec6a301682fd35e1ebb4b0990a4a4a8507
           .github/psql.sh gateway-load-gate-pg test gateway_load_gate_test -c 'SELECT 1'
       - name: Compare immutable release and main images, including five replica swaps
+        env:
+          # Reads how the workflow "Main" stands while its images are missing.
+          GH_TOKEN: ${{ github.token }}
         run: bun --no-env-file test ./scripts/gateway-load.test-fixture.ts
       - if: always()
         timeout-minutes: 1
@@ -623,23 +627,11 @@ jobs:
     permissions:
       issues: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Report the result of this run
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           NEEDS: ${{ toJSON(needs) }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          TITLE: Nightly is red
-        run: |
-          set -euo pipefail
-          # A job that hits its time limit counts as cancelled, and only gateway-load may skip, away from main.
-          red=$(jq -r 'to_entries[] | select(.value.result | IN("success", "skipped") | not) | "- `\(.key)`: \(.value.result)"' <<< "$NEEDS")
-          echo "${red:-Every job passed.}"
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then echo "Only a run on main changes the issue."; exit 0; fi
-          issue=$(gh issue list --state open --app github-actions --json number,title --jq "map(select(.title == \"$TITLE\"))[0].number // empty")
-          if [[ -n "$red" ]]; then
-            body=$(printf 'These jobs failed in the [nightly run](%s) of %s:\n\n%s\n' "$RUN" "${GITHUB_SHA:0:12}" "$red")
-            if [[ -n "$issue" ]]; then gh issue comment "$issue" --body "$body"; else gh issue create --title "$TITLE" --label new --label bug --body "$body"; fi
-          elif [[ -n "$issue" ]]; then
-            gh issue close "$issue" --comment "Every job passed in the [nightly run]($RUN)."
-          fi
+        run: .github/nightly-report.sh
