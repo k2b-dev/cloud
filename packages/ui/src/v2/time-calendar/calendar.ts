@@ -566,7 +566,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     changed,
     setChanged,
     isOpen: createSelector(() => props.open),
-    ...createWindows(),
+    ...createWindows(() => calendar.endZoom()),
     draws,
     handle,
     attach: setHandle,

@@ -533,13 +533,15 @@ const pressAnyEntry = async (page: Page, share: number, ms: number): Promise<str
   await page.mouse.click(at.x, at.y, { delay: ms });
   return page.evaluate(() => (window as unknown as { pressed?: string }).pressed);
 };
-/** Twenty after the arrows and twenty after the wheel, for each of the two steps. */
+/** Twenty after the arrows, twenty after the wheel and twenty after a pinch, for each of the two steps. */
 const CLICKS = 20;
 for (const [name, how, seed] of [
   ["month", "the arrows", 7],
   ["month", "the wheel", 11],
   ["3weeks", "the arrows", 13],
   ["3weeks", "the wheel", 17],
+  ["month", "a pinch", 19],
+  ["3weeks", "a pinch", 23],
 ] as const) {
   test(`every click on an entry counts while the band still rolls: ${name}, after ${how}`, async () => {
     const events = Array.from({ length: 720 }, (_, at): TimeCalendarEvent => {
@@ -568,7 +570,10 @@ for (const [name, how, seed] of [
       for (let round = 0; clicks < CLICKS && round < 4 * CLICKS; round++) {
         const on = round % 2 === 0;
         if (how === "the wheel") await wheel(on ? 46 : -46);
-        else await (on ? next : back).click();
+        else if (how === "a pinch") {
+          // settled: the fingers take whatever lies below them, also while the last pinch still comes to rest
+          await pinch(page, { x: 400, y: 420 }, on ? 1.25 : 1 / 1.25, 6);
+        } else await (on ? next : back).click();
         const wait = Math.round(random() * 260);
         await page.waitForTimeout(wait);
         // Every second press lasts as long as a person's, while the picture goes on below the pointer.
@@ -585,7 +590,8 @@ for (const [name, how, seed] of [
         // Now and then until everything stands, which takes the browser far longer than the roll itself.
         const waits = clicks % 10 === 0;
         if (waits) await rested(page);
-        else await page.waitForTimeout(90);
+        // A pinch comes to rest at its step only a moment after the fingers let go, and the card has to outlast that.
+        else await page.waitForTimeout(how === "a pinch" ? 400 : 90);
         const shown = await card.locator("h4").allInnerTexts();
         if (shown.join() !== `Termin ${id.slice(1)}`) lost.push({ round, wait, hold, id, shown });
         if (waits) {
