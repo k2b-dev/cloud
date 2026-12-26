@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, expect, expectTypeOf, spyOn, test } from "bun:test";
+import { once } from "node:events";
+import { type AddressInfo, connect, createServer } from "node:net";
 import type { DecisionQuestions } from "@k2b/nessi/ai";
 import { type TraceContext, trace } from "../services/logging";
 import { AiModelInputSchema, AiProviderSchema, aiModelSupportsSlot } from "../shared/ai-models";
@@ -316,7 +318,16 @@ test("decision transport forwards one report through nested observers without ch
 });
 
 test("a refused connection is sanitized, marks the provider unreachable and books zero usage", async () => {
-  server.stop(true);
+  // The number of a caller's own open connection: nobody listens there, and no other program can start to.
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const caller = connect((listener.address() as AddressInfo).port, "127.0.0.1");
+  await once(caller, "connect");
+  restore.push(() => {
+    caller.destroy();
+    listener.close();
+  });
+  profile.baseURL = `http://127.0.0.1:${caller.localPort}/v1`;
   await expect(runAiDecision({ task: "test", state: "test", questions })).rejects.toMatchObject({ code: "provider_error" });
   expect(finish.mock.calls[0]?.[1]).toMatchObject({ input: 0, output: 0 });
   expect(connection.recordAiProviderStatus).toHaveBeenCalledWith(profile.providerId, expect.objectContaining({ status: "unreachable" }));
