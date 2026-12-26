@@ -9,10 +9,19 @@ import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
 import Calendar, { countOfRoute, startsBusy } from "../calendar/Calendar.port";
 import CalendarToolbar from "../calendar/CalendarToolbar.port";
-import { type CalendarFilter, defaultCalendarFilter, narrowsCalendar, parseCalendarRoute, sameCalendarEntries } from "../calendar/filter";
+import {
+  type CalendarFilter,
+  defaultCalendarFilter,
+  drawnCalendarView,
+  narrowsCalendar,
+  parseCalendarRoute,
+  parseCalendarView,
+  sameCalendarEntries,
+} from "../calendar/filter";
 import { buildCalendarHref, calendarCheckable } from "../calendar/links";
 import PhoneAgenda from "../calendar/PhoneAgenda.port";
 import {
+  type BlockLoadingCalendarView,
   type CalendarRange,
   calendarBlock,
   calendarBlockDays,
@@ -24,7 +33,7 @@ import {
 } from "../calendar/range";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
 import type { CalendarProps, CalendarView } from "../calendar/types";
-import { writeSpaceSettings } from "../settings/SpaceSettingsStore";
+import { readSpaceSettings, writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import type { SpaceSign } from "../shared/item-form/types";
 import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
@@ -45,13 +54,13 @@ type CalendarState = {
 };
 
 /**
- * The days a day, week, or month view holds: the first window of its snapshot plus every block loaded since while the reader
+ * The days a view that loads in blocks holds: the first window of its snapshot plus every block loaded since while the reader
  * scrolled. The tray and the overdue line come with each snapshot, so a refresh or another filter renews them; the weeks
  * loaded while scrolling leave them as they are.
  */
 type StreamState = CalendarRange & {
   source: string;
-  view: "day" | "week" | "month";
+  view: BlockLoadingCalendarView;
   anchor: string;
   filter: CalendarFilter;
   items: CalendarItem[];
@@ -117,12 +126,21 @@ export default function SpacesCalendarRoute(props: Props) {
     },
   });
   const state = navigation.current;
+  const drawnView = () => drawnCalendarView(state().view);
   // The Space opens its calendar in the view it was left in (#1177): the view of the days on screen, once they loaded,
-  // so a switch that failed leaves the remembered view as it was.
+  // so a switch that failed leaves the remembered view as it was. A month that only stands in for a step this calendar
+  // does not draw is not a choice: what is remembered stays until the person picks another view.
+  let standsIn = false;
   createEffect(
     on(
       () => navigation.loaded()?.snapshot.view,
-      (view) => view && writeSpaceSettings(props.space.id, { calendarView: view }),
+      (view) => {
+        if (!view) return;
+        const named = new URL(window.location.href).searchParams.get("cv");
+        const asked = named === null ? readSpaceSettings(props.space.id).calendarView : parseCalendarView(named);
+        standsIn = view === "month" && (standsIn || (asked !== undefined && drawnCalendarView(asked) !== asked));
+        if (!standsIn) writeSpaceSettings(props.space.id, { calendarView: view });
+      },
     ),
   );
   const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
@@ -318,7 +336,7 @@ export default function SpacesCalendarRoute(props: Props) {
     items: shown().items,
     columns: props.columns,
     baseUrl: props.baseUrl,
-    view: state().view,
+    view: drawnView(),
     date: new Date(state().date),
     filter: state().filter,
     dateConfig: props.dateConfig,
@@ -346,7 +364,7 @@ export default function SpacesCalendarRoute(props: Props) {
       props.dateConfig,
     );
   const phoneView = (): "month" | "week" | null => {
-    const view = state().view;
+    const view = drawnView();
     return view === "month" || view === "week" ? view : null;
   };
 
@@ -366,7 +384,7 @@ export default function SpacesCalendarRoute(props: Props) {
           class="sp-cal"
           data-port
           data-compact={compact() ? "" : undefined}
-          data-view={state().view}
+          data-view={drawnView()}
           data-k2-accent={accent() ? "" : undefined}
           style={accent()}
         >
@@ -381,7 +399,7 @@ export default function SpacesCalendarRoute(props: Props) {
             templates={props.templates}
             filter={state().filter}
             selectedItemId={selectedItemId()}
-            view={state().view}
+            view={drawnView()}
             date={new Date(state().date)}
             baseUrl={props.baseUrl}
             dateConfig={props.dateConfig}
@@ -404,7 +422,7 @@ export default function SpacesCalendarRoute(props: Props) {
               <CalendarToolbar
                 compact={compact()}
                 weekLabel={toolbar.weekLabel}
-                view={state().view}
+                view={drawnView()}
                 date={new Date(state().date)}
                 filter={state().filter}
                 columns={props.columns}

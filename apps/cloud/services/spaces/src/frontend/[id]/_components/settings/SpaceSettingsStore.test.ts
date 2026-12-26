@@ -67,3 +67,9 @@ test("recent Spaces come back from the cookie only as well-formed short IDs, eac
   expect(parseRecentSpaceIds(header)).toEqual(ids.slice(0, MAX_RECENT_SPACES));
   expect(parseRecentSpaceIds("theme=light")).toEqual([]);
 });
+
+test("a remembered calendar step stays in the cookie, and an unknown one opens the default", () => {
+  for (const calendarView of ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"])
+    expect(parseSpaceSettings(cookie({ Space1: { view: "calendar", calendarView } }), "Space1")).toMatchObject({ calendarView });
+  expect(parseSpaceSettings(cookie({ Space1: { view: "calendar", calendarView: "decade" } }), "Space1")).not.toHaveProperty("calendarView");
+});

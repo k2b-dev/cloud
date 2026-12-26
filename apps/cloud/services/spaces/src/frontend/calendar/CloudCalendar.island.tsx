@@ -32,11 +32,12 @@ import {
   type CalendarSourceView,
   CLOUD_CALENDAR_PATH,
   type CloudCalendarRoute,
-  type CloudCalendarView,
   calendarKey,
   calendarLookup,
   calendarStatus,
   cloudCalendarHref,
+  type DrawnCloudCalendarRoute,
+  type DrawnCloudCalendarView,
   defaultSelection,
   extendRange,
   hasDetail,
@@ -64,7 +65,7 @@ import { useCalendarViewMessages } from "./messages";
 
 export type CloudCalendarProps = {
   sidebar: SpacesSidebarData;
-  route: CloudCalendarRoute;
+  route: DrawnCloudCalendarRoute;
   /** `null` when Cloud could not ask the apps which calendars they offer. */
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
@@ -480,8 +481,8 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     todayKey() < shownDays().first || todayKey() > shownDays().last ? { label: t.goToday, href: viewHref("list", todayKey()) } : undefined;
 
   // ---------------------------------------------------------------- navigation
-  const viewHref = (next: CloudCalendarView, day = date()) => cloudCalendarHref(route({ view: next, date: day }));
-  const asView = (value: string): CloudCalendarView =>
+  const viewHref = (next: DrawnCloudCalendarView, day = date()) => cloudCalendarHref(route({ view: next, date: day }));
+  const asView = (value: string): DrawnCloudCalendarView =>
     value === "day" || value === "week" || value === "month" || value === "list" ? value : "week";
   const dateHref = (target: Date, next: string) => viewHref(asView(next), dates.formatDateKey(target, props.dateConfig));
   const nav = useSpacesNav({ ...props.sidebar, current: { kind: "calendar" }, canCreate: props.canCreateSpace });

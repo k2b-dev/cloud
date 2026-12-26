@@ -685,12 +685,12 @@ units.
 
 ## fuzzy
 
-Subsequence fuzzy match for UI search and Levenshtein distance for "did you
-mean?" lookups. Case-insensitive by default; pass `caseSensitive: true` to
+Subsequence fuzzy match for UI search, Levenshtein distance for "did you
+mean?" lookups and a word search over named things. Case-insensitive by default; pass `caseSensitive: true` to
 opt into strict matching.
 
 ```ts
-import { fuzzy } from "@k2b/stdlib";
+import { fuzzy, fuzzySearch } from "@k2b/stdlib";
 
 // ─── Subsequence fuzzy match (UI search, command palette) ───────────────
 
@@ -721,7 +721,26 @@ fuzzy.closest("hellp", ["hello", "help", "world"]);
 // { value: "hello", distance: 1, similarity: 0.8 }
 
 fuzzy.closest("zzz", ["alpha", "beta"], { maxDistance: 2 }); // null
+
+// ─── Word search over a name and a text (a catalog) ─────────────────────
+
+const tools = [
+  { name: "Photo", about: "Crop and compass" },
+  { name: "Password", about: "Random or memorable" },
+];
+const by = { name: (tool) => tool.name, text: (tool) => tool.about };
+fuzzySearch("pass", tools, by);    // Password (in the name), then Photo
+fuzzySearch("pasword", tools, by); // Password
+fuzzySearch("asas", tools, by);    // []
 ```
+
+`fuzzy.match` and `fuzzy.filter` find letters in their order, also when they are scattered
+over a long text. Use them for short names and abbreviations. `fuzzySearch` compares
+whole words: every typed word has to stand in the name or the text, and items
+with the words in their name come first. Only when nothing fits, it allows small
+typing mistakes: none up to 3 letters, one from 4 on and two from 8 on. The shorter
+of the typed and the found word counts, so "hand" does not find "and". Two
+swapped letters are one mistake. A whole name that is mistyped like this always counts.
 
 The `match` algorithm uses a fzf-inspired scoring heuristic that rewards
 prefix matches, word boundaries (kebab/snake/space/dot/camelCase), contiguous

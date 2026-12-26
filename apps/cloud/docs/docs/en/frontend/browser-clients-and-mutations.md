@@ -5,7 +5,7 @@ section: Frontend
 order: 850
 description: Call typed application APIs and handle user-initiated writes consistently.
 tags: [browser, api, mutations]
-updated: 2026-12-12
+updated: 2026-12-26
 ---
 
 # Browser clients and mutations
@@ -236,6 +236,41 @@ error reaches the island's boundary
 ([When an island fails](/en/docs/frontend/islands-and-hydration#when-an-island-fails)),
 and `mutate()` and `retry()` reject with the remaining ones. Await `mutate()`
 in `try`/`catch` only when the caller must react to such an error.
+
+### Save a text when the person leaves it
+
+A field that saves on blur has three more ways out. The part of the page that
+holds it can close while the focus is still inside. A link can take the page
+away right after the blur. A reload, a closed tab, and the browser's Back
+button take it away without a blur. Handle all of them:
+
+- **Keep the change as plain data** from the first key, together with
+  everything the save needs. A component that is closing can no longer read its
+  props.
+- **End the change when the person takes it back.** The browser fires no
+  `change` event for words that are the same again when the focus leaves. A
+  change that is still kept would later replace newer words of someone else.
+  Compare with the words the change started from, not with the ones that stand
+  there now.
+- **Never save during the clean-up of a component.** An editor that is removed
+  fires `focusout` in the middle of the clean-up. A save changes signals, and
+  that breaks the clean-up: the closed part then stays on the screen. Start the
+  save in `queueMicrotask`.
+- **Listen to `pagehide`** for the ways out without a blur, and send the change
+  there at once.
+- **Send the request with `keepalive: true`.** The browser cancels any other
+  request when its page goes. It accepts at most 64 KiB for all such requests
+  of a page together and rejects one beyond that, so count the bytes and send
+  the rest as ordinary requests.
+- **Send a text that waits behind an earlier save on `pagehide` too.** A queue
+  in the page ends with the page, so a text that is only in it is lost.
+- **Tell the person about a refusal** as long as the page is there, also when the
+  part that sent the save is closed by then. Name the text and keep it
+  available. Nobody reads the answer to a page that is gone, so a refusal after
+  that is not told.
+
+Save each change once, whichever way out comes first. The open item in Spaces
+does this in `createTypedChange` and `sendPastPage`.
 
 ## Add optimistic state carefully
 

@@ -36,7 +36,7 @@ type MarkBase = {
 };
 /** `pen` and `highlighter` follow all points; the others span from the first to the last. */
 export type DrawnMark = MarkBase & { tool: (typeof drawingTools)[number] };
-/** Text hangs from its first point, which is the top left corner. */
+/** Text hangs from its first point, its top left corner in the picture. It is level and never mirrored, however the photo lies. */
 export type TextMark = MarkBase & { tool: "text"; text: string };
 export type Mark = DrawnMark | TextMark;
 

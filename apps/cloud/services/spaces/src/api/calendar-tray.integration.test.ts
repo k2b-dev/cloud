@@ -133,6 +133,31 @@ suite("Spaces calendar day view", () => {
         tray: null,
         range: { from: "2030-03-14T00:00:00.000Z", to: "2030-05-09T00:00:00.000Z" },
       });
+      // The steps between a week and a month and the list answer with their own days, chosen or not.
+      for (const cv of ["2weeks", "3weeks", "4weeks", "list"]) {
+        const chosen = await block(cv, "2030-03-14", "2030-05-09");
+        expect((await chosen.json()) as Snapshot).toMatchObject({
+          kind: "calendar",
+          view: cv,
+          tray: null,
+          range: { from: "2030-03-14T00:00:00.000Z", to: "2030-05-09T00:00:00.000Z" },
+        });
+        // Thursday, March 14, stands in the week of Monday the 11th.
+        const opened = (await (await member(`href=${href(cv)}`)).json()) as Snapshot;
+        expect(opened).toMatchObject({
+          view: cv,
+          range:
+            cv === "list"
+              ? { from: "2030-03-14T00:00:00.000Z", to: "2030-05-09T00:00:00.000Z" }
+              : { from: "2030-02-04T00:00:00.000Z", to: "2030-05-27T00:00:00.000Z" },
+        });
+        const found = opened.items.map((entry) => entry.id);
+        expect(found).toContain(invoice);
+        expect(found).toContain(retro);
+        // the event of the day before stands in the weeks, not in the list that starts a day later
+        expect(found.includes(planning)).toBe(cv !== "list");
+        expect((await block(cv, "2030-01-01", "2031-01-03")).status).toBe(400);
+      }
       // A URL without a view opens the month, and its weeks load the same way.
       const plain = encodeURIComponent(`/app/spaces/${team.short_id}?view=calendar&cd=2030-03-14`);
       const defaultMonth = await member(`href=${plain}&from=2030-05-09T00:00:00.000Z&to=2030-07-04T00:00:00.000Z&includeTray=false`);

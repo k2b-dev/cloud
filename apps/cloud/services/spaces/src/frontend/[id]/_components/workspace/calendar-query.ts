@@ -5,7 +5,7 @@ import { useLocale } from "@k2b/ui";
 import { createEffect, createMemo, createSignal, onCleanup, onMount, untrack, useContext } from "solid-js";
 import type { RetryToast } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import { CALENDAR_COLOR_PARAM, parseCalendarColorBy, parseCalendarRoute } from "../calendar/filter";
+import { CALENDAR_COLOR_PARAM, nameDrawnCalendarView, parseCalendarColorBy, parseCalendarRoute } from "../calendar/filter";
 import type { CalendarRange } from "../calendar/range";
 import { ActiveView } from "./view-navigation";
 import { loadSpacesViewSnapshot, SpacesViewUnavailableError } from "./view-query";
@@ -41,6 +41,7 @@ export const calendarViewSource = (href: string) => {
   url.searchParams.delete("item");
   url.searchParams.delete("occurrence");
   url.searchParams.delete(CALENDAR_COLOR_PARAM);
+  nameDrawnCalendarView(url);
   url.searchParams.set("view", "calendar");
   url.searchParams.sort();
   return pathWithQuery(url);
@@ -241,7 +242,7 @@ export const useSpacesCalendarQuery = (params: {
       return;
     }
     const route = parseCalendarRoute(new URL(nextSource, window.location.origin), params.dateConfig);
-    const committedRoute = parseCalendarRoute(new URL(committedHref, window.location.origin), params.dateConfig);
+    const committedRoute = parseCalendarRoute(new URL(calendarViewSource(committedHref), window.location.origin), params.dateConfig);
     // The tray comes with the snapshot like the items, so the row waits empty for it: tasks of the old filter may not
     // answer the new one, and their links would name a route the page has not reached, so opening one would load the
     // whole page instead of its detail.

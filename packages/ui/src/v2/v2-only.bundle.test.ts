@@ -70,6 +70,7 @@ const islandModules = async (source: string, lazyFrom?: string): Promise<Record<
       outdir: join(directory, "out"),
       target: "browser",
       conditions: ["browser", "production"],
+      define: { "process.env.NODE_ENV": '"production"' }, // as `@k2b/ssr` builds for production
       minify: true,
       splitting: true,
       metafile: true,
@@ -147,6 +148,16 @@ test("an island of v2 alone (every export, and useLocale) bundles no v1 module",
   console.info("v2 island: modules outside v2 and intl", outside);
   expect(Object.keys(outside).sort()).toEqual(Object.keys(allowed).sort());
   for (const [module, bytes] of Object.entries(outside)) expect(bytes, module).toBeLessThanOrEqual(allowed[module] ?? 0);
+}, 60_000);
+
+test("a production island with a table carries neither the watch of its inputs nor its warning", async () => {
+  const tables = await Promise.all([
+    islandModules(`import { Table } from ${v2Index};\nconsole.log(Table);\n`),
+    islandModules(`import { DataTable } from ${JSON.stringify(join(src, "index.ts"))};\nconsole.log(DataTable);\n`),
+  ]);
+  expect(tables[0]["v2/content.tsx"]).toBeGreaterThan(0);
+  expect(tables[1]["content/DataTable.tsx"]).toBeGreaterThan(0);
+  for (const modules of tables) expect(modules["internal/cell-input-watch.ts"]).toBeUndefined();
 }, 60_000);
 
 test("v1 illustrations, inline actions and announcements load the shared parts without v2", async () => {

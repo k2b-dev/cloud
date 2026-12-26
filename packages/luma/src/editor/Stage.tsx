@@ -5,6 +5,7 @@ import { neutralAdjustments } from "../state";
 import { CropFrame } from "./CropFrame";
 import { Divider } from "./Divider";
 import { createGestures } from "./gestures";
+import { MarkStage } from "./MarkStage";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 import { Picture } from "./Picture";
@@ -60,13 +61,11 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
   const box = () => {
     const { x, y, zoom } = view.view();
     const { width, height } = model.picture();
-    // On whole pixels of the screen, because the browser would mix neighboring ones otherwise.
-    const place = (at: number) => Math.round(at * view.screen()) / view.screen();
-    return { width: `${width * zoom}px`, height: `${height * zoom}px`, transform: `translate(${place(x)}px, ${place(y)}px)` };
+    return { width: `${width * zoom}px`, height: `${height * zoom}px`, transform: `translate(${view.onPixel(x)}px, ${view.onPixel(y)}px)` };
   };
   /** Both halves of a comparison ask for the same pixels, so that they differ only in what the person changed. */
   const sharpen = () => model.area() !== "crop";
-  const photoBefore = () => ({ ...model.shown(), adjustments: neutralAdjustments, look: "original" as const });
+  const photoBefore = () => ({ ...model.shown(), adjustments: neutralAdjustments, look: "original" as const, marks: [] });
 
   const keys = (event: KeyboardEvent) => {
     if (event.target !== stage || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -78,7 +77,14 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
   };
 
   return (
-    <div ref={stage} class="luma-stage" role="group" aria-label={t().canvas} tabindex="0" onKeyDown={keys}>
+    <div
+      ref={stage}
+      class="luma-stage"
+      role="group"
+      aria-label={model.area() === "mark" ? t().canvasForMarks : t().canvas}
+      tabindex="0"
+      onKeyDown={keys}
+    >
       <Show when={view.measured()}>
         <div class="luma-picture" role="img" aria-label={t().preview} style={box()}>
           <Picture
@@ -105,9 +111,6 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
             </div>
           </Show>
         </div>
-        <Show when={model.split() !== undefined && !model.before()}>
-          <Divider />
-        </Show>
         <Show when={model.before()}>
           <span class="luma-tag luma-tag-before" style={{ transform: box().transform }}>
             {t().before}
@@ -115,6 +118,13 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
         </Show>
         <Show when={model.area() === "crop"}>
           <CropFrame />
+        </Show>
+        <Show when={model.area() === "mark"}>
+          <MarkStage stage={() => stage} />
+        </Show>
+        {/* Above the place to draw, which would take every drag from the grip of the line. */}
+        <Show when={model.split() !== undefined && !model.before()}>
+          <Divider />
         </Show>
       </Show>
     </div>

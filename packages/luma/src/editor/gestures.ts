@@ -74,6 +74,8 @@ export const createGestures = (stage: () => HTMLElement, { view }: EditorModel) 
     };
     const key = (event: KeyboardEvent) => {
       if (event.key !== " ") return;
+      // In the field for text, it writes.
+      if (event.target instanceof HTMLInputElement) return;
       const onStage = event.target instanceof Node && (element.contains(event.target) || event.target === document.body);
       space = event.type === "keydown" && onStage;
       if (space) event.preventDefault();
