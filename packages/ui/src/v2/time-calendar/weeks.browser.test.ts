@@ -796,6 +796,52 @@ test("the keyboard goes from day to day, over the edge, and into the entries of 
   });
 }, 30_000);
 
+test("the focus goes along with every jump of the keyboard, however far, and rolling away never loses it", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const press = async (keys: string) => {
+      for (const key of keys.split(" ")) await page.keyboard.press(key);
+    };
+    await day(page, "2027-03-17").focus();
+    // ten quick months are 43 weeks, and h comes back over all of them
+    await press("j j j j j j j j j j");
+    expect([await title(page), await focused(page)]).toEqual(["Januar 2028", "2028-01-01"]);
+    await press("h");
+    expect([await title(page), await focused(page)]).toEqual(["März 2027", "2027-03-10"]);
+    await press("k k k k k k k k k k");
+    expect([await title(page), await focused(page)]).toEqual(["Mai 2026", "2026-05-01"]);
+    await press("h PageDown PageDown PageDown PageDown PageDown PageDown PageDown PageDown");
+    expect([await title(page), await focused(page)]).toEqual(["November 2027", "2027-11-10"]);
+    await press("h j j");
+    expect(await title(page)).toBe("Mai 2027");
+    await press("h PageUp PageUp PageUp PageUp PageUp PageUp PageUp PageUp");
+    expect([await title(page), await focused(page)]).toEqual(["Juli 2026", "2026-07-10"]);
+    // the same one by one, when the band rests in between
+    await press("h");
+    for (const name of ["April 2027", "Mai 2027", "Juni 2027", "Juli 2027", "August 2027"]) {
+      await press("j");
+      await rested(page);
+      expect(await title(page)).toBe(name);
+    }
+    await press("ArrowRight");
+    expect(await focused(page)).toBe("2027-08-02");
+    // the wheel takes the week with the focus out of the band, and the next key still counts
+    const box = (await page.locator(".k2-tcal-band").boundingBox())!;
+    await page.mouse.move(box.x + 300, box.y + 300);
+    for (let at = 0; at < 24; at++) {
+      await page.mouse.wheel(0, 240);
+      await page.waitForTimeout(40);
+    }
+    await rested(page);
+    expect(await day(page, "2027-08-02").count()).toBe(0);
+    await press("h");
+    expect([await title(page), await focused(page)]).toEqual(["März 2027", "2027-03-10"]);
+    // the address leads far away while the focus is in the band
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2028-06-15" }));
+    await press("j");
+    expect([await title(page), await focused(page)]).toEqual(["Juli 2028", "2028-07-01"]);
+  });
+}, 40_000);
+
 test("a week number opens its week only where there is a picture of a week, and days know what they are", async () => {
   await pages.open(scene({ open: "fair", weekStart: 0 }), WIDE, async (page) => {
     expect(await page.locator(".k2-tcal-week-number button").count()).toBe(0);
