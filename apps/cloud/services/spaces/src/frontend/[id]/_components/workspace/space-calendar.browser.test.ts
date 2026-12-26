@@ -586,7 +586,8 @@ describe("where it stands", () => {
       await tab.locator('[data-entry="Item14"][data-open]').first().waitFor();
       const narrow = await entry(tab, "Item14");
       expect(narrow.box.y).toBeCloseTo(box.y, 0);
-      expect(await tab.locator(".k2-tcal-head h2").textContent()).toContain("October 12");
+      // the title gets shorter beside the details
+      expect(await tab.locator(".k2-tcal-head h2").textContent()).toMatch(/Oct(ober)? 12/);
       expect(errors).toEqual([]);
     } finally {
       await context.close();

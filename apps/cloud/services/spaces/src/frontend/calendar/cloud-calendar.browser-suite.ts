@@ -509,8 +509,15 @@ describe("calendar of all Spaces and apps", () => {
       gate: held.gate,
       onEvents: held.onEvents,
     });
+    // The rows of the picture. The calendar keeps more of them ready above and below it, and may add one at any time.
     const rows = () =>
-      page.locator(`${AREA} [data-day]:visible`).evaluateAll((days) => days.map((day) => Math.round(day.getBoundingClientRect().y)));
+      page.locator(AREA).evaluate((area) => {
+        const { top, bottom } = area.getBoundingClientRect();
+        return [...area.querySelectorAll("[data-day]")]
+          .map((day) => day.getBoundingClientRect())
+          .filter((day) => day.height > 0 && day.bottom > top + 1 && day.top < bottom - 1)
+          .map((day) => Math.round(day.y));
+      });
     try {
       await settled(page);
       // the server's +N already counts what it left out of the day
