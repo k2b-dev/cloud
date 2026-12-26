@@ -2399,14 +2399,15 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const toggleDetail = (rowKey: string) => setOpenKey(openKey() === rowKey ? undefined : rowKey);
   /**
    * Escape in the open row or in its details closes them, and the focus goes back to the row's chevron. A control in
-   * the details that takes Escape itself (an open menu, a field that clears) keeps it.
+   * the details that takes Escape itself (an open menu, a field that clears) keeps it; a part of `@k2b/ui` with an open
+   * list or menu answers only at the document, after this.
    */
   const closeOnEscape = (event: KeyboardEvent, phone = false) => {
     const open = openKey();
     if (event.key !== "Escape" || open === undefined || event.defaultPrevented || !(event.target instanceof Element)) return;
     const inDetail = event.target.closest(".k2-row-detail") !== null;
     const chevron = event.target.closest("tr, .k2-row")?.querySelector<HTMLElement>(".k2-row-expand[aria-expanded='true']");
-    if (!inDetail && !chevron) return;
+    if ((!inDetail && !chevron) || event.target.closest(".k2-row-detail")?.querySelector(":popover-open")) return;
     event.preventDefault();
     setOpenKey(undefined);
     focusStayingRow(open, phone);
@@ -3706,10 +3707,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 }
               });
             }}
-            onKeyDown={(event) => {
-              closeOnEscape(event);
-              virtualKey(event);
-            }}
+            // Escape on the element itself, not delegated: an overlay hears it on its own element, before the document
+            on:keydown={closeOnEscape}
+            onKeyDown={virtualKey}
           >
             <Show when={windowed.previousFailed()}>
               <tr>
@@ -3996,10 +3996,8 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
             class={retainingRows() ? "k2-table-phone k2-loading" : "k2-table-phone"}
-            onKeyDown={(event) => {
-              closeOnEscape(event, true);
-              virtualKey(event, true);
-            }}
+            on:keydown={(event) => closeOnEscape(event, true)}
+            onKeyDown={(event) => virtualKey(event, true)}
             onClick={unfoldPhoneRow}
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}

@@ -115,7 +115,9 @@ The title control supports arrow-key movement. The lower-right resize control su
 
 Minimize, Maximize or Restore size, and Close are icon buttons with names and tooltips; with `sizeControl="text"` the size control shows its current name as text. When a window minimizes, the focus moves to its bar.
 
-Escape acts on the window that holds the focus: a maximized window returns to its normal size, any other open window closes. A nested widget that handles Escape itself calls `preventDefault()` first. Escape never closes a minimized bar.
+Escape closes a menu, picker, or popover that is open in the window first, also after a press on its edge or on a disabled entry. The window and its text stay, and the focus returns to the control that opened it. The next Escape acts on the window that holds the focus: a maximized window returns to its normal size, any other open window closes. Escape never closes a minimized bar, and an Escape that ends the composition of an input method does nothing to the window.
+
+An element of yours that uses Escape itself calls `preventDefault()`. Listen with `on:keydown` on the element, see [Escape in an element of your own](/en/ui/v2/dialogs-and-overlays#escape-in-an-element-of-your-own).
 
 ## Runtime
 

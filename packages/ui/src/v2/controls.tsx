@@ -724,7 +724,8 @@ export const Input = (incoming: InputProps) => {
             max={props.max}
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
             onChange={(event) => props.onCommit?.(event.currentTarget.value)}
-            onKeyDown={(event) => {
+            // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
+            on:keydown={(event) => {
               props.onKeyDown?.(event);
               const input = event.currentTarget;
               if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && input.value && send()?.clearOnEscape) {
@@ -752,7 +753,7 @@ export const Input = (incoming: InputProps) => {
           }}
           onInput={(event) => props.onInput?.(event.currentTarget.value)}
           onChange={(event) => props.onCommit?.(event.currentTarget.value)}
-          onKeyDown={(event) => props.onKeyDown?.(event)}
+          on:keydown={(event) => props.onKeyDown?.(event)}
         >
           {isServer ? `\n${props.value ?? ""}` : undefined}
         </textarea>

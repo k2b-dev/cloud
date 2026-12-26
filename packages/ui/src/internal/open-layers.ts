@@ -116,10 +116,15 @@ export const belowModal = (el: Element): boolean => {
   return own >= 0 && stack.slice(own + 1).some((layer) => layer.active() && (layer.modal === true || !!layer.el?.matches(":modal")));
 };
 
-/** Whether a popover is open in front of `el`. One that is a layer below it, such as the panel it was opened from, is not. */
-export const popoverInFront = (el: Element): boolean => {
+/**
+ * Whether a popover is open in front of `el`. One that is a layer below it, such as the panel it was opened from, is not.
+ * With `closedByBrowser` only one counts that is not `manual`: the browser itself closes it on Escape, once the page has
+ * heard the key and without marking it, so what stands below must leave that Escape alone.
+ */
+export const popoverInFront = (el: Element, closedByBrowser = false): boolean => {
   const stack = openLayers() ?? [];
   const own = stack.findIndex((layer) => layer.el === el);
   const below = stack.slice(0, Math.max(own, 0)).map((layer) => layer.el);
-  return [...document.querySelectorAll(":popover-open")].some((popover) => !below.includes(popover));
+  const open = document.querySelectorAll(`:popover-open${closedByBrowser ? ':not([popover="manual" i])' : ""}`);
+  return [...open].some((popover) => !below.includes(popover));
 };

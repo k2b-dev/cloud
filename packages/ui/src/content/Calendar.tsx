@@ -2696,6 +2696,7 @@ const MonthView = (props: {
             const bars = createMemo(() => plan().bars.filter((bar) => bar.startColumn === column()));
             const cell = () => plan().cells[column()] ?? { singles: [], more: null };
             return (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the day hears its keys with `on:keydown`, which this rule does not know
               <div
                 ref={(element) => {
                   cells.set(key, element);
@@ -2725,7 +2726,8 @@ const MonthView = (props: {
                   menuKey = pressedKey(event, key);
                   if (hasMenu()) focusCell(menuKey);
                 }}
-                onKeyDown={(event) => onCellKeyDown(event, key)}
+                // on the day itself: a dialog around it hears Escape before Solid's delegated handlers
+                on:keydown={(event) => onCellKeyDown(event, key)}
               >
                 <div class="k2b-calendar-month__day-header">
                   <span
