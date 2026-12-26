@@ -499,7 +499,6 @@ export const startCommentsServer = async () => {
       } satisfies ComponentProps<typeof NoteEditor>;
       const preview = renderToString(() =>
         createComponent(NotePreview, {
-          noteId: props.noteId,
           view: earlyViewOf(text, { mode, locale: "de", editable: !readOnly, annotations: initial, me: ME.id }),
           mode,
           readOnly,

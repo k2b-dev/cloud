@@ -412,7 +412,6 @@ beforeAll(async () => {
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
       const previewProps = {
-        noteId: openedId,
         view,
         blocks: blocks?.blocks,
         mode,
@@ -1234,12 +1233,9 @@ for (const height of [600, 2160])
     try {
       const { preview, release } = await openEarly(page, "print&anew=alone");
       const old = await preview.elementHandle();
-      const rows = await preview.locator(".notebook-note-preview__rows").elementHandle();
       release();
       await page.waitForFunction((old) => !old?.isConnected, old);
       await settle(page);
-      // The rows are the server's own, not a second drawing of them.
-      expect(await rows!.evaluate((rows) => rows.isConnected)).toBe(true);
       // A row that is not laid out has no text on the screen.
       const seen = () =>
         page.evaluate(() => {

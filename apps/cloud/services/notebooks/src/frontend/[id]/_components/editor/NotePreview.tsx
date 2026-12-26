@@ -2,15 +2,13 @@ import type { BlockPreviewResult } from "@k2b/editor/markdown";
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onMount, Show } from "solid-js";
-import { isServer } from "solid-js/web";
 import { notebookWorkspaceMessages } from "../../messages";
 import { patchHead } from "../head/patch-head";
-import { earlyInputScript, keepEarlyPlace, startEarlyInput, takeEarlyRows } from "./early-input";
+import { earlyInputScript, keepEarlyPlace, startEarlyInput } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
-  noteId: string;
   view: EarlyView;
   /** The drawings of the note's blocks the view stands on, as the editor gets them. */
   blocks?: BlockPreviewResult["blocks"];
@@ -38,8 +36,6 @@ export default function NotePreview(props: Props) {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   let view: HTMLDivElement | undefined;
-  const servedView = props.view;
-  const served = isServer ? null : takeEarlyRows(props.noteId);
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
     if (view) keepEarlyPlace(view);
@@ -90,11 +86,7 @@ export default function NotePreview(props: Props) {
                   </button>
                 </div>
               </Show>
-              {served && props.view === servedView ? (
-                served
-              ) : (
-                <div class="notebook-note-preview__rows" data-note={props.noteId} innerHTML={earlyViewHtml(props.view, props.blocks)} />
-              )}
+              <div class="notebook-note-preview__rows" innerHTML={earlyViewHtml(props.view, props.blocks)} />
             </div>
           </div>
         </ScrollArea>
