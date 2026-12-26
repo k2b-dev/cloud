@@ -28,13 +28,20 @@ const GAP = 6;
 /** Something higher than this gets its card at its side. */
 const TALL = 150;
 
+type Own = { width: number; height: number };
+const pageEnd = () => ({ right: document.documentElement.clientWidth - EDGE, bottom: window.innerHeight - EDGE });
+/** The nearest place inside of the page. */
+export const insidePage = ({ left, top }: { left: number; top: number }, own: Own) => {
+  const { right, bottom } = pageEnd();
+  return {
+    left: Math.round(clamp(left, EDGE, Math.max(EDGE, right - own.width))),
+    top: Math.round(clamp(top, EDGE, Math.max(EDGE, bottom - own.height))),
+  };
+};
+
 /** Below what it belongs to, else above it, and at the side of something high; always inside of the page. */
-export const placeOf = (
-  shown: { kind?: SmallWindow["kind"]; beside?: boolean; x?: number },
-  anchor: DOMRect,
-  own: { width: number; height: number },
-) => {
-  const [right, bottom] = [document.documentElement.clientWidth - EDGE, window.innerHeight - EDGE];
+export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x?: number }, anchor: DOMRect, own: Own) => {
+  const { right, bottom } = pageEnd();
   const beside = () => (anchor.right + GAP + own.width <= right ? anchor.right + GAP : anchor.left - GAP - own.width);
   let left = anchor.left;
   let top: number;
@@ -54,10 +61,7 @@ export const placeOf = (
       left = beside();
     }
   }
-  return {
-    left: Math.round(clamp(left, EDGE, Math.max(EDGE, right - own.width))),
-    top: Math.round(clamp(top, EDGE, Math.max(EDGE, bottom - own.height))),
-  };
+  return insidePage({ left, top }, own);
 };
 
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
