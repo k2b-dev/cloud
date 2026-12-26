@@ -3,7 +3,7 @@ import { openEnd } from "./content";
 import type { PdfFile, PdfPicturePlace } from "./contracts";
 import { assemble, checkSize, type Limits, type Opened, open, turnOf, visibleBox, visibleSize } from "./engine";
 import { type Picture, readPicture } from "./picture-file";
-import { name, Pace, Refusal, type Source, type SourcePage } from "./source";
+import { MAX_DECODED, name, Pace, Refusal, type Source, type SourcePage } from "./source";
 
 /** `inspect` rounds the size of a page, so a picture up to its edge may be this much larger. In points. */
 const SLACK = 0.001;
@@ -56,10 +56,19 @@ const checkPlaces = (places: readonly PdfPicturePlace[], picture: Picture, { sou
 /** What ends everything that the content of a page leaves open, and the content itself if readers skip a part of it. */
 const readContent = async (source: Source, page: SourcePage, pace: Pace): Promise<{ end: string; cleaned?: Uint8Array }> => {
   const value = source.get(page.dict.get(CONTENTS));
-  const parts = (value instanceof PDFArray ? source.array(value).map((item) => source.get(item)) : [value]).flatMap((stream) =>
-    stream instanceof PDFRawStream ? [source.unpack(stream)] : [],
-  );
-  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length + 1, 0)).fill(NEW_LINE);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  for (const item of value instanceof PDFArray ? source.array(value) : [value]) {
+    const stream = source.get(item);
+    if (!(stream instanceof PDFRawStream)) continue;
+    const part = source.unpack(stream, MAX_DECODED - size);
+    size += part.length + 1;
+    // A list can name one long part many times.
+    if (size > MAX_DECODED) throw new Refusal("TOO_LARGE", `The content of a page unpacks to more than ${MAX_DECODED} bytes.`);
+    parts.push(part);
+    if (pace.due) await pace.pause();
+  }
+  const bytes = new Uint8Array(size).fill(NEW_LINE);
   // Many pages can share one long content.
   source.spend(bytes.length >> 6);
   let at = 0;

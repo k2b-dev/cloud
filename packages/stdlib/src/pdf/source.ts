@@ -452,7 +452,7 @@ export class Source {
   private readonly lookup: (ref: PDFRef) => PDFObject | undefined;
   readonly refs: () => Iterable<PDFRef>;
   /** What a stream holds without its filters. It may be a part of the input, so nobody writes into it. */
-  readonly unpack: (stream: PDFRawStream) => Uint8Array;
+  readonly unpack: (stream: PDFRawStream, limit: number) => Uint8Array;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
   /** The content of attached files, also of those that nothing describes. */
@@ -475,7 +475,7 @@ export class Source {
     packed: boolean;
     lookup: (ref: PDFRef) => PDFObject | undefined;
     refs: () => Iterable<PDFRef>;
-    unpack: (stream: PDFRawStream) => Uint8Array;
+    unpack: (stream: PDFRawStream, limit: number) => Uint8Array;
     size: () => number;
   }) {
     this.size = parts.size;
@@ -594,7 +594,7 @@ export class Source {
       }
     };
     const direct = (value: PDFObject | undefined) => (value instanceof PDFRef ? lookup(value) : value);
-    const unpack = (stream: PDFRawStream, limit = MAX_DECODED): Uint8Array => {
+    const unpack = (stream: PDFRawStream, limit: number): Uint8Array => {
       const list = (key: string) => {
         const value = direct(stream.dict.get(name(key)));
         return value instanceof PDFArray ? value.asArray().map(direct) : [value];

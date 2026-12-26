@@ -166,6 +166,20 @@ describe("whatever the content of the page leaves behind", () => {
         document: 0,
       });
   });
+  test("a list that names one long part many times", async () => {
+    for (const deflate of [false, true]) {
+      const draft = new RawPdf();
+      const [catalog, tree] = [draft.reserve(), draft.reserve()];
+      const part = draft.stream("", " ".repeat(1024 * 1024), deflate);
+      const page = (count: number) =>
+        draft.add(`<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 300 200] /Contents [${`${part} 0 R `.repeat(count)}] >>`);
+      draft.set(tree, `<< /Type /Pages /Count 2 /Kids [${page(4)} 0 R ${page(20_000)} 0 R] >>`);
+      draft.set(catalog, `<< /Type /Catalog /Pages ${tree} 0 R >>`);
+      const bytes = draft.build(catalog);
+      expect((await pdf.placePicture(bytes, png(), [PLACE])).ok).toBe(true);
+      expect(refused(await pdf.placePicture(bytes, png(), [{ ...PLACE, page: 2 }]))).toMatchObject({ code: "TOO_LARGE", document: 0 });
+    }
+  });
   test("a long row of one letter: the time grows with its length, and the work can be cancelled", async () => {
     for (const start of ["", "BI /F", "BI /F /A85 ID "])
       for (const letters of [" ", "0", "(", "[", "<", "<<", "/", "/F ", "q ", "Q ", "BT ", "BI ID ", "E", "EI ", "%", "a"]) {
