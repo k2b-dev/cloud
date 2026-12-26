@@ -18,7 +18,7 @@ const share = (speed: number | null) => (speed === null ? 0 : Math.min(1, Math.l
  * A semicircle from the left to the right end, filled up to `share`, with the reading inside it. The reading is an
  * output that is not announced: the statement above says what happens, and the number moves too often to be read out.
  */
-const Gauge = (props: { share: number; text: string; name: string; label: string }) => {
+const Gauge = (props: { share: number; text: string; unit?: string; name: string; label: string }) => {
   const end = () => {
     const angle = Math.PI * (1 - props.share);
     return `${(120 + 90 * Math.cos(angle)).toFixed(2)} ${(130 - 90 * Math.sin(angle)).toFixed(2)}`;
@@ -30,9 +30,24 @@ const Gauge = (props: { share: number; text: string; name: string; label: string
         <Show when={props.share > 0}>
           <path class="spd-arc" d={`M30 130 A90 90 0 0 1 ${end()}`} />
         </Show>
-        <text class="spd-value" x="120" y="112" text-anchor="middle">
-          {props.text}
-        </text>
+        <Show
+          when={props.unit}
+          fallback={
+            <text class="spd-value" x="120" y="112" text-anchor="middle">
+              {props.text}
+            </text>
+          }
+        >
+          {(unit) => (
+            // a figure with its unit keeps one width, so more or fewer digits move nothing
+            <foreignObject x="0" y="72" width="240" height="52">
+              <div class="spd-reading">
+                <span class="spd-value">{props.text}</span>
+                <span class="spd-ms">{unit()}</span>
+              </div>
+            </foreignObject>
+          )}
+        </Show>
         <text class="spd-unit" x="120" y="134" text-anchor="middle">
           {props.label}
         </text>
@@ -124,8 +139,11 @@ export const SpeedtestView = (props: {
   note: string;
   /** The start, where the host has no head of its own for it. */
   start?: JSX.Element;
-  /** `speed` is the gauge's Mbit/s, `null` while it shows the ping or nothing: the arc stays empty then. */
-  gauge: { speed: number | null; text: string; label: string };
+  /**
+   * `speed` is the gauge's Mbit/s, `null` while it shows the ping or nothing: the arc stays empty then. A `unit`
+   * stands beside the figure.
+   */
+  gauge: { speed: number | null; text: string; label: string; unit?: string };
   /** A speed on its way to the next one. */
   running: (value: number) => string;
   /** Whether the arc, the number and the course glide to new values; otherwise they stand at once. */
@@ -199,8 +217,9 @@ export const SpeedtestView = (props: {
               <Gauge
                 share={motion.share()}
                 text={moving() === null ? props.gauge.text : props.running(moving()!)}
+                unit={moving() === null ? props.gauge.unit : undefined}
                 // the name says where the number is heading, not every step on the way
-                name={`${props.gauge.text} ${props.gauge.label}`}
+                name={[props.gauge.text, props.gauge.unit, props.gauge.label].filter(Boolean).join(" ")}
                 label={props.gauge.label}
               />
               {props.mode}

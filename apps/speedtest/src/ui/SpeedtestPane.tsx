@@ -116,7 +116,7 @@ export default function SpeedtestPane(
           server={s.server()}
           note={t().atMost({ mode: modeLabel() })}
           start={props.speedtest ? undefined : <SpeedtestStart speedtest={s} />}
-          gauge={{ speed: s.speed(), text: s.reading(), label: s.readingLabel() }}
+          gauge={s.gauge()}
           running={(value) => formatRunningReading(value, s.locale())}
           // only a running or finished measurement moves; what a stop, a failure or a new start shows stands at once
           glide={s.running() ? s.state() !== "ping" : s.state() === "done"}

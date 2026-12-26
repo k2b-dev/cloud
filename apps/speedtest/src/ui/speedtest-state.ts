@@ -15,10 +15,12 @@ export type SpeedtestProps = { server?: string; enabled?: boolean; initialCliVar
 const PING_MS = 500;
 /** Three significant figures and their point. */
 const PING_CHARS = 4;
+/** How long the finished ping stays in the gauge at least, before the speed of the download takes its place. */
+const PING_HOLD_MS = 1_000;
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 export function speedtestSnippet(variant: CliVariant, server: string, mode: Mode) {
   if (variant === "cloud") return `cld tools speedtest --server ${shellQuote(server)} --mode ${mode}`;
-  return `curl -fsS ${shellQuote(`${server}/cli`)} -o speedtest.mjs\n${variant === "bun" ? "bun" : "node"} speedtest.mjs --server ${shellQuote(server)} --mode ${mode}`;
+  return `curl -fsS ${shellQuote(`${server}/cli`)} -o speedtest.mjs && ${variant === "bun" ? "bun" : "node"} speedtest.mjs --server ${shellQuote(server)} --mode ${mode}`;
 }
 
 /**
@@ -36,6 +38,9 @@ export function createSpeedtest(props: SpeedtestProps) {
   /** The ping the page shows: while it is measured, the median so far, changed at most twice a second. */
   const [ping, setPing] = createSignal<number | null>(null);
   let pingAt = 0;
+  /** The finished ping still stands in the gauge: the download has no speed yet, or the ping has not stood long enough. */
+  const [pingHeld, setPingHeld] = createSignal(false);
+  let pingDoneAt = 0;
   const [download, setDownload] = createSignal<number | null>(null);
   const [upload, setUpload] = createSignal<number | null>(null);
   const [downloadHistory, setDownloadHistory] = createSignal<Sample[]>([]);
@@ -116,22 +121,24 @@ export function createSpeedtest(props: SpeedtestProps) {
                     ? t().quickDescription
                     : t().accurateDescription;
   /**
-   * The hero reading: the speed of the phase being measured. Every phase starts at zero, the ping stays there, and a
-   * finished test returns to it; the results stand in the tiles. A stopped or failed test leaves no figure.
+   * The hero reading. While the ping is measured it is the ping, and the finished ping stays until the download has a
+   * speed. Then it is the speed of the phase being measured: every phase starts at zero and a finished test returns to
+   * it; the results stand in the tiles. A stopped or failed test leaves no figure. `speed` is `null` whenever the arc
+   * stays empty and `text` stands as it is.
    */
-  const gauge = (): { speed: number | null; label: string } => {
-    if (state() === "done") return { speed: 0, label: t().phaseDone };
-    if (!running()) return { speed: null, label: t().pending };
-    if (state() === "download" && download() !== null) return { speed: download(), label: "Download · Mbit/s" };
-    if (state() === "upload" && upload() !== null) return { speed: upload(), label: "Upload · Mbit/s" };
-    return { speed: 0, label: phaseLabel() };
+  const gauge = (): { speed: number | null; text: string; label: string; unit?: string } => {
+    const still = (value: number | null, label: string) => ({ speed: value, text: figure(value), label });
+    if (state() === "done") return still(0, t().phaseDone);
+    if (!running()) return still(null, t().pending);
+    if (state() === "ping" || pingHeld())
+      return { speed: null, text: formatSpeedTestReading(ping(), locale()), label: pingHeld() ? t().ping : phaseLabel(), unit: "ms" };
+    if (state() === "download" && download() !== null) return still(download(), "Download · Mbit/s");
+    if (state() === "upload" && upload() !== null) return still(upload(), "Upload · Mbit/s");
+    return still(0, phaseLabel());
   };
-  const speed = () => gauge().speed;
   /** A speed in the one form it keeps while the test runs; the final form once nothing moves anymore. */
   const figure = (value: number | null) =>
     value !== null && running() ? formatRunningReading(value, locale()) : formatSpeedTestReading(value, locale());
-  const reading = () => figure(speed());
-  const readingLabel = () => gauge().label;
   // Throughput starts at zero; the top is the next round step above every plotted window, so the axis never cuts data.
   const chartCeiling = createMemo(() => {
     const top = Math.max(0, ...[...downloadHistory(), ...uploadHistory()].map((sample) => sample.y));
@@ -190,7 +197,16 @@ export function createSpeedtest(props: SpeedtestProps) {
         setPing(event.ping_ms);
         pingAt = event.elapsed_ms;
       }
-      if (event.phase === "ping" || event.phase === "verify" || event.display_mbps === null) return;
+      if (event.phase === "ping") {
+        if (!event.phase_complete) return;
+        setPingHeld(true);
+        pingDoneAt = event.elapsed_ms;
+        return;
+      }
+      // the measurement does not wait for the gauge: it is the ping that leaves late, when the download has a speed
+      const shown = event.phase === "download" && (event.display_mbps === null || event.elapsed_ms - pingDoneAt < PING_HOLD_MS);
+      if (!shown) setPingHeld(false);
+      if (event.phase === "verify" || event.display_mbps === null) return;
       const phase = event.phase;
       (phase === "download" ? setDownload : setUpload)(event.display_mbps);
       // The completing event carries the result, not a point of the course; plotting it would end the line in a cliff.
@@ -214,6 +230,7 @@ export function createSpeedtest(props: SpeedtestProps) {
       setResult(undefined);
       setProgress(undefined);
       setPing(null);
+      setPingHeld(false);
       setDownload(null);
       setUpload(null);
       setDownloadHistory([]);
@@ -322,9 +339,7 @@ export function createSpeedtest(props: SpeedtestProps) {
     remaining,
     phaseLabel,
     status,
-    speed,
-    reading,
-    readingLabel,
+    gauge,
     chartCeiling,
     snippet,
     finalJson,

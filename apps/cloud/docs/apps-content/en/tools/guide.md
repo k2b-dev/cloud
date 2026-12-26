@@ -119,7 +119,8 @@ Choose **Quick · 14 s** to use less data or **Accurate · 29 s** for a variable
 connection. Choose **Start test**. A steady rate can finish early. **Stop**
 cancels the run. After completion, **Copy result** copies JSON.
 
-While a test runs, the gauge and the chart show the speed averaged over about a
+The gauge first shows the ping, until the download has a speed. While a test
+runs, the gauge and the chart then show the speed averaged over about a
 second. An upload that your browser sends in large blocks therefore reads as one
 steady speed. The result is measured on its own and can differ a little. Each
 phase starts at zero. When the test is done, the gauge goes back to zero, and

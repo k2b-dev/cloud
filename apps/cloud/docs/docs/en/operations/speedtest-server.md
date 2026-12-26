@@ -34,8 +34,7 @@ returns `ok`. Then run the bundled CLI from a local build, or download the
 script from your chosen server:
 
 ```bash
-curl -fsS https://speedtest.example.com/cli -o speedtest.mjs
-node speedtest.mjs --server https://speedtest.example.com --mode quick --json
+curl -fsS https://speedtest.example.com/cli -o speedtest.mjs && node speedtest.mjs --server https://speedtest.example.com --mode quick --json
 ```
 
 The script requires Node 24 or Bun. Inspect a downloaded script before running
@@ -252,8 +251,8 @@ Without a Cloud profile URL it uses the default measurement server. An explicit
 independent measurement target. The global `cld --server …` still selects Cloud.
 No Cloud credentials enter either HTTP or UDP measurement transports.
 
-Download `https://speedtest.example.com/cli` to `speedtest.mjs`, then run it with
-Node or Bun using `--server https://speedtest.example.com`. Python measurement
+Download the script and run it with Node or Bun in one line:
+`curl -fsS https://speedtest.example.com/cli -o speedtest.mjs && node speedtest.mjs --server https://speedtest.example.com`. Python measurement
 scripts have been removed. Check your automation's HTTP status handling:
 `curl -f` fails on 410 rather than executing the comment-only migration notice.
 
