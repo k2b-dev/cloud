@@ -207,6 +207,7 @@ export default function NoteWorkspace(props: NoteWorkspaceProps) {
                         }}
                       </Show>
                       <NotePreview
+                        noteId={view().editor.noteId}
                         view={view().early}
                         blocks={view().editor.early?.blocks?.blocks}
                         mode={view().editor.initialRichMode}

@@ -417,7 +417,9 @@ beforeAll(async () => {
         blocks: blocks ?? undefined,
         imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
       });
-      const previewProps = { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<typeof NotePreview>;
+      const previewProps = { noteId: openedId, view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete } satisfies ComponentProps<
+        typeof NotePreview
+      >;
       const serialize = (value: object) => JSON.stringify(toJSON(value)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       const rows = renderToString(() => createComponent(NotePreview, previewProps));
       // The page's code draws the early view anew before the editor comes, as NoteWorkspace does.
@@ -1233,9 +1235,12 @@ for (const height of [600, 2160])
     try {
       const { preview, release } = await openEarly(page, "print&anew=alone");
       const old = await preview.elementHandle();
+      const rows = await preview.locator(".notebook-note-preview__rows").elementHandle();
       release();
       await page.waitForFunction((old) => !old?.isConnected, old);
       await settle(page);
+      // The rows are the server's own, not a second drawing of them.
+      expect(await rows!.evaluate((rows) => rows.isConnected)).toBe(true);
       // A row that is not laid out has no text on the screen.
       const seen = () =>
         page.evaluate(() => {
