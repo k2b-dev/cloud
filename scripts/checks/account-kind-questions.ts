@@ -15,8 +15,9 @@
  * - a comparison or `case` with one of the five kinds, when the value compared is not already counted as a read;
  * - a choice by kind, as a filter or an option writes it: `serviceAccountKind` or `serviceAccountKinds` set to kinds,
  *   `kind` set to `user_delegated` or `resource_bound`, and `service_account_kinds` in an address;
- * - in SQL (strings and templates): `delegated_user_id`, the `kind` column of `auth.service_accounts`, and a `kind`
- *   column compared with the kinds.
+ * - in SQL (strings and templates): `delegated_user_id`, and the `kind` column of `auth.service_accounts` where it is
+ *   read or compared. A statement that names that table anywhere, such as a trigger or a constraint of it, also counts
+ *   `kind`, `NEW.kind` or a row variable's `kind` compared with a kind.
  *
  * What does not count, because it stays: `principal.type` of a share's recipient, stored columns of old entries
  * (`actor_kind`, `author_kind`), the kind of a credential (`api_token`, `app_key`), any other `kind` (its type says so),
@@ -31,6 +32,8 @@
  * - questions that name no kind, such as `accessSubject.type` or testing `serviceAccount` for null;
  * - the callers of an app's own helper around the question: its body counts, once;
  * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known);
+ * - a statement that does not name `auth.service_accounts` and compares a `kind` with `standalone`, `agent` or `code`
+ *   alone, such as a fragment or the body of a trigger created apart from it;
  * - a type that adds other sorts to the request actor (`RequestActor | { kind: "system" }`);
  * - a destructuring assignment into existing variables (`({ kind } = actor)`).
  *
@@ -88,6 +91,15 @@ const appFolders = (root: string): string[] => {
   return folders.sort();
 };
 
+/** A `kind` column, with or without prefixes. */
+const COLUMN = String.raw`(?<![\w.])(?<qualifier>(?:[a-z_]\w*\.)*)kind\b(?:::\w+)?`;
+/** The ways SQL holds such a column against values: written out, or a parameter (no `values`). */
+const COMPARISONS = [
+  String.raw`${COLUMN}\s*(?:=|<>|!=|IS\s+(?:NOT\s+)?DISTINCT\s+FROM\b|(?:NOT\s+)?IN\b)\s*(?:ANY\s*)?\(?\s*(?:ARRAY\s*\[)?\s*(?<values>(?:'\w+'(?:::\w+)?\s*,?\s*)*)`,
+  String.raw`(?<values>'\w+')(?:::\w+)?\s*(?:=|<>|!=)\s*${COLUMN}`,
+  String.raw`\bCASE\s+${COLUMN}\s+WHEN\s+(?<values>'\w+')`,
+].map((source) => new RegExp(source, "gi"));
+
 const sqlFindings = (text: string, fileAliases: ReadonlySet<string>): number[] => {
   const offsets = new Set<number>();
   const add = (pattern: RegExp) => {
@@ -100,14 +112,23 @@ const sqlFindings = (text: string, fileAliases: ReadonlySet<string>): number[] =
   for (const statement of text.matchAll(/\bSELECT\b((?:(?!\b(?:SELECT|FROM)\b)[\s\S])*)\bFROM\s+auth\.service_accounts\b/gi))
     for (const column of statement[1]!.matchAll(/(?<![\w.'"]|\bAS\s)kind\b(?!['"])/gi))
       offsets.add(statement.index + "SELECT".length + column.index);
-  const ownTable = /\b(?:FROM|JOIN|UPDATE|INTO)\s+auth\.service_accounts\b/i.test(text);
-  for (const match of text.matchAll(/(?<!\w)kind\s*(?:=|<>|!=|(?:NOT\s+)?IN\b)\s*(?:ANY\s*)?\(?\s*((?:'\w+'\s*,?\s*)*)/gi)) {
-    const values = [...match[1]!.matchAll(/'(\w+)'/g)].map((value) => value[1]!);
-    if (!values.every((value) => KINDS.has(value))) continue;
-    // without the table, only the kinds themselves say whose column this is
-    const ownColumn = ownTable && text[match.index - 1] !== ".";
-    if (ownColumn || values.length > 1 || UNIQUE_KINDS.has(values[0] ?? "")) offsets.add(match.index);
-  }
+  // a statement that names the table anywhere (`FROM`, `ON`, `ALTER TABLE`, `%ROWTYPE`) may reach the column without
+  // an alias, through a variable or through `NEW` and `OLD`; only a name it gives another table is not this column
+  const ownTable = /\bauth\.service_accounts\b/i.test(text);
+  const others = new Set(
+    [...text.matchAll(/\b(?:FROM|JOIN|UPDATE|INTO)\s+(?!auth\.service_accounts\b)[\w.]+\s+(?:AS\s+)?([a-z_]\w*)/gi)].map((match) =>
+      match[1]!.toLowerCase(),
+    ),
+  );
+  for (const comparison of COMPARISONS)
+    for (const match of text.matchAll(comparison)) {
+      const { qualifier = "", values: written = "" } = match.groups!;
+      const values = [...written.matchAll(/'(\w+)'/g)].map((value) => value[1]!);
+      if (!values.every((value) => KINDS.has(value))) continue;
+      const ownColumn = ownTable && !others.has(qualifier.split(".").at(-2)?.toLowerCase() ?? "");
+      // without the table, only the kinds themselves say whose column this is
+      if (ownColumn || values.length > 1 || UNIQUE_KINDS.has(values[0] ?? "")) offsets.add(match.index + match[0].search(/\bkind\b/i));
+    }
   return [...offsets].sort((a, b) => a - b);
 };
 

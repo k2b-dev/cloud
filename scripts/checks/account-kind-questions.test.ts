@@ -83,6 +83,10 @@ const counted: Record<string, [source: string, lines: number[]]> = {
     "sql`SELECT kind FROM auth.service_accounts WHERE id = ${1}`;\nsql`SELECT sa.name FROM auth.service_accounts sa\n  WHERE sa.kind IN ('standalone', 'agent') AND sa.delegated_user_id IS NULL`;\nsql`UPDATE auth.service_accounts SET name = ''\n  WHERE kind = 'code'`;\nsql`AND service_account.kind = ${1}`;\nsql`AND kind IN ('standalone', 'agent')`;\nsql`AND NEW.kind = 'resource_bound'`;",
     [1, 3, 3, 5, 6, 7, 8],
   ],
+  "SQL of triggers, constraints and row variables of the accounts": [
+    "sql`DECLARE account auth.service_accounts%ROWTYPE;\n  IF account.kind = 'code' THEN\n  IF NEW.kind = 'code' OR OLD.kind <> 'agent' THEN`;\nsql`ALTER TABLE auth.service_accounts ADD CONSTRAINT x CHECK (kind='code')`;\nsql`CREATE TRIGGER t BEFORE UPDATE OF kind ON auth.service_accounts;\n  IF 'code' = NEW.kind OR NEW.kind IS DISTINCT FROM 'agent' THEN\n  CASE NEW.kind WHEN 'code' THEN\n  IF NEW.kind::text = ANY(ARRAY['standalone']) THEN`;\nsql`SELECT 1 FROM auth.service_accounts WHERE auth.service_accounts.kind = 'code'`;",
+    [2, 3, 3, 4, 6, 6, 7, 8, 9],
+  ],
   "SQL under another alias": ["sql`FROM auth.service_accounts account`;\nsql`AND account.kind = ${1}`;", [2]],
 };
 
@@ -109,7 +113,8 @@ declare const z: { enum: (values: string[]) => unknown };
 call(built, z.enum(["standalone", "resource_bound"]));`,
   "another table's kind": `sql\`SELECT kind, name FROM mail.people UNION SELECT 'x' AS kind, name FROM auth.service_accounts\`;
 sql\`INSERT INTO auth.service_accounts (name, kind) VALUES ('a', 'x')\`;
-sql\`SELECT m.kind FROM mail.commands m JOIN auth.service_accounts sa ON sa.id = m.actor_id WHERE m.kind = 'agent'\`;`,
+sql\`SELECT m.kind FROM mail.commands m JOIN auth.service_accounts sa ON sa.id = m.actor_id WHERE m.kind = 'agent'\`;
+sql\`SELECT 1 FROM mail.commands AS m JOIN auth.service_accounts sa ON 'code' = m.kind OR CASE m.kind WHEN 'code' THEN true END\`;`,
 };
 
 let root: string;
