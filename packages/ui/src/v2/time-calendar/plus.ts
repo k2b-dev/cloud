@@ -1,6 +1,6 @@
 import { createEffect, on, onCleanup } from "solid-js";
 import type { Calendar } from "./calendar";
-import { type Creating, canCreate } from "./creating";
+import type { Creating } from "./creating";
 import { DAY_MINUTES } from "./days";
 import { halfHour, oneHour, type Times, wholeDay } from "./target";
 import type { Spot } from "./view";
@@ -20,8 +20,12 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
   plus.className = "k2-tcal-plus";
   plus.tabIndex = -1;
   plus.setAttribute("aria-hidden", "true");
+  plus.dataset.plus = "";
   let pointer: Point | undefined;
   let times: Times | undefined;
+  /** What it offered when it was pressed. That counts, and it keeps still until the button is let go. */
+  let taken: Times | undefined;
+  let held = false;
   let cancelFrame: (() => void) | undefined;
 
   const spotBelow = (at: Point): Spot | undefined => {
@@ -40,7 +44,8 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
     plus.remove();
   };
   const show = () => {
-    const free = canCreate(calendar) && !calendar.kept() && !calendar.window() && !creating.draft();
+    if (held && creating.allowed()) return;
+    const free = creating.allowed() && !calendar.kept() && !calendar.window() && !creating.draft();
     if (!pointer || !free) return hide();
     const spot = spotBelow(pointer);
     const handle = calendar.handle();
@@ -76,6 +81,8 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
     });
   };
   const moved = (event: PointerEvent) => {
+    // Let go outside of the window, where nobody told us.
+    if (!(event.buttons & 1)) held = false;
     pointer = event.pointerType === "mouse" ? { x: event.clientX, y: event.clientY } : undefined;
     later();
   };
@@ -84,11 +91,18 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
     later();
   };
   const pressed = (event: PointerEvent) => {
+    held = event.target === plus && event.button === 0;
+    taken = held ? times : undefined;
     if (event.target !== plus) hide();
+  };
+  const released = () => {
+    held = false;
+    later();
   };
   const clicked = (event: MouseEvent) => {
     event.stopPropagation();
-    const wanted = times;
+    const wanted = taken ?? times;
+    taken = undefined;
     if (!wanted) return;
     hide();
     creating.open(wanted);
@@ -96,16 +110,23 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
   plus.addEventListener("click", clicked);
   root.addEventListener("pointermove", moved, { passive: true });
   root.addEventListener("pointerdown", pressed);
-  root.addEventListener("pointerup", later);
+  root.addEventListener("pointerup", released);
+  root.addEventListener("pointercancel", released);
   root.addEventListener("pointerleave", left);
   area.addEventListener("scroll", later, { capture: true, passive: true });
-  createEffect(on([calendar.kept, calendar.window, creating.draft, calendar.handle, calendar.from, calendar.index, calendar.weeks], later));
+  createEffect(
+    on(
+      [creating.allowed, calendar.kept, calendar.window, creating.draft, calendar.handle, calendar.from, calendar.index, calendar.weeks],
+      later,
+    ),
+  );
   const dispose = () => {
     cancelFrame?.();
     hide();
     root.removeEventListener("pointermove", moved);
     root.removeEventListener("pointerdown", pressed);
-    root.removeEventListener("pointerup", later);
+    root.removeEventListener("pointerup", released);
+    root.removeEventListener("pointercancel", released);
     root.removeEventListener("pointerleave", left);
     area.removeEventListener("scroll", later, { capture: true });
   };

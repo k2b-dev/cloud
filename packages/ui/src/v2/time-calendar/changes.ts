@@ -98,8 +98,10 @@ export const createChanges = (calendar: Calendar): SaveChange => {
       return readEntry(event, zone) ?? [];
     });
     for (const fits of [isSameEntry, isLikeEntry]) {
-      for (const [id, { next, known, own: named }] of made) {
-        const entry = named !== undefined || own.has(id) ? undefined : readEntry(next, zone);
+      for (const [id, { next, known, own: named, state }] of made) {
+        // Before the answer it can still be someone else's with a similar title, and the new one would vanish.
+        const early = fits === isLikeEntry && state !== "saved";
+        const entry = early || named !== undefined || own.has(id) ? undefined : readEntry(next, zone);
         const found = entry && fresh.find((given) => !used.has(given.id) && !known.has(given.id) && fits(entry, given));
         if (!found) continue;
         own.set(id, found.id);
@@ -122,6 +124,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     if (latest.size === 0 && untrack(calendar.changed).size === 0) return;
     const shown = new Map<string, TimeCalendarEvent>();
     const owns = ownEvents();
+    calendar.setOwnEvents(owns);
     for (const [id, change] of [...latest]) {
       const event = find(events(), id);
       const own = owns.get(id);
@@ -140,11 +143,15 @@ export const createChanges = (calendar: Calendar): SaveChange => {
   };
   createEffect(on([() => calendar.props.events, calendar.window], draw, { defer: true }));
   const waits = new Set<() => void>();
+  let gone = false;
   onCleanup(() => {
+    gone = true;
     for (const stop of waits) stop();
   });
   /** Looks again when a new entry has waited long enough, because no more events may come. */
   const drawLater = () => {
+    // The answer can come after the calendar has left the page.
+    if (gone) return;
     const stop = calendar.clock.after(OWN_EVENT, () => {
       waits.delete(stop);
       draw();

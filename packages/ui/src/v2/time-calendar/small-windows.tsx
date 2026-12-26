@@ -137,7 +137,7 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
   const calendar = useCalendar();
   let button: HTMLDivElement | undefined;
   // New data can change the entry while its card is open, or take it away.
-  const entry = createMemo((last: Entry) => calendar.index().get(props.shown.entry.id) ?? last, props.shown.entry);
+  const entry = createMemo((last: Entry) => calendar.entry(props.shown.entry.id) ?? last, props.shown.entry);
   const event = () => entry().event;
   const title = () => entry().title || calendar.words().messages.untitled;
   const saving = () => calendar.isMade(entry().id);
@@ -322,7 +322,7 @@ export const SmallWindows = () => {
       calendar.index,
       (index, before) => {
         const shown = untrack(calendar.window);
-        if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
+        if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) calendar.closeWindow(true);
         else calendar.placeWindow();
       },
       { defer: true },

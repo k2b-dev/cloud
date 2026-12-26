@@ -125,7 +125,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     };
     listen(area, false);
     calendar.cover = (window) => listen(window, true);
-    const clicks = watchClicks(root, calendar, save);
+    const clicks = watchClicks(root, calendar, save, editing);
     const unwatchKeys = watchKeys(root, calendar, clicks, editing);
     const controller = editing.attach(root, area, clicks);
     props.controller?.({

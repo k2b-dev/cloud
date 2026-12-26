@@ -24,7 +24,8 @@ export type Pressed = {
 
 const MOUSE_WAY = 4;
 const FINGER_HOLD = 380;
-const FINGER_WOBBLE = 9;
+/** A finger that holds still moves up to this many px. */
+export const FINGER_WOBBLE = 9;
 
 export type Press = {
   /** Something is carried right now. */
@@ -52,6 +53,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   let state: State | undefined;
   let swallow = false;
+  /** A finger lifted something, so the browser must not make a tap of its press as well, which would move the focus. */
+  let lifted = false;
   /** Stops waiting for the click that the browser owes for the last press. */
   let owed: (() => void) | undefined;
   const settle = () => {
@@ -82,6 +85,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     current.stop();
     const carried = take(current.start, { finger: current.finger });
     swallow = true;
+    lifted = current.finger;
     if (!carried) {
       state = undefined;
       return;
@@ -101,6 +105,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     cancel();
     settle();
     swallow = false;
+    lifted = false;
     // Ctrl and a click is the menu on a Mac and a new tab elsewhere
     if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
     const pressed = begin(event);
@@ -171,6 +176,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   const held = (event: Event) => {
     if (state?.carried && event.cancelable) event.preventDefault();
   };
+  const untouched = (event: Event) => {
+    if (lifted && event.cancelable) event.preventDefault();
+  };
   const menu = (event: Event) => {
     if (state?.finger) event.preventDefault();
   };
@@ -183,6 +191,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   root.addEventListener("dragstart", native);
   root.addEventListener("contextmenu", menu);
   root.addEventListener("touchmove", held, { passive: false });
+  root.addEventListener("touchend", untouched, { passive: false });
   window.addEventListener("keydown", escape, true);
   return {
     carrying: () => state?.carried !== undefined,
@@ -198,6 +207,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       root.removeEventListener("dragstart", native);
       root.removeEventListener("contextmenu", menu);
       root.removeEventListener("touchmove", held);
+      root.removeEventListener("touchend", untouched);
       window.removeEventListener("keydown", escape, true);
     },
   };

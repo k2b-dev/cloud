@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
@@ -16,6 +16,7 @@ import type {
 } from "../src/v2/time-calendar/types";
 import type { ViewEntry } from "../src/v2/time-calendar/view";
 import { views } from "../src/v2/time-calendar/views";
+import { Toasts } from "../src/v2/toast";
 import { type ManualClock, manualClock } from "./manual-clock";
 import { trialViews } from "./v2-time-calendar.trial";
 
@@ -97,6 +98,10 @@ export type CalendarPage = {
   setOpen: (id: string | undefined) => void;
   setWeekStart: (day: 0 | 1) => void;
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
+  /** Gives or takes the right to create. */
+  setCreates: (allowed: boolean) => void;
+  /** Takes the calendar out of the page. */
+  leave: () => void;
 };
 
 declare global {
@@ -129,6 +134,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [steps, setSteps] = createSignal(scene.steps);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
+  const [creates, setCreates] = createSignal(true);
+  const [there, setThere] = createSignal(true);
   const page: CalendarPage = {
     places: [],
     known: place(),
@@ -149,6 +156,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     setOpen,
     setWeekStart,
     setSteps,
+    setCreates,
+    leave: () => setThere(false),
   };
   if (!isServer) window.calendarPage = page;
   const plain = ({ start, end, allDay }: TimeCalendarTimes) => ({ start: start.toISOString(), end: end.toISOString(), allDay });
@@ -180,60 +189,66 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   };
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
-      <TimeCalendarFrame
-        clock={clock}
-        views={scene.views === "real" ? real : trial}
-        events={events()}
-        timeZone={scene.timeZone ?? "Europe/Berlin"}
-        now={scene.now ?? "2027-03-10T09:24:00Z"}
-        weekStart={weekStart()}
-        steps={steps()}
-        times={scene.times}
-        place={place()}
-        load={load()}
-        omitted={scene.omitted}
-        loadDay={(date, signal) =>
-          new Promise((answer, refuse) =>
-            page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
-          )
-        }
-        open={open()}
-        card={scene.card}
-        onOpen={scene.opens ? (event) => page.opened.push(event.id) : undefined}
-        onCheck={
-          scene.checks
-            ? (event, done) =>
-                new Promise((answer, refuse) =>
-                  page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }),
-                )
-            : undefined
-        }
-        {...edits}
-        createKinds={scene.createKinds}
-        onCreateMore={
-          scene.more ? ({ title, kind, ...times }) => page.heard.push(`more ${title} ${kind} ${plain(times).start}`) : undefined
-        }
-        eventMenu={
-          scene.menus
-            ? (event) => [
-                { label: "Duplizieren", onClick: () => page.heard.push(`duplicate ${event.id}`) },
-                { label: "Löschen", danger: true, onClick: () => page.heard.push(`delete ${event.id}`) },
-              ]
-            : undefined
-        }
-        freeMenu={
-          scene.menus ? (times) => [{ label: "Raum buchen", onClick: () => page.heard.push(`room ${plain(times).start}`) }] : undefined
-        }
-        controller={(controller) => {
-          page.controller = controller;
-        }}
-        onPlaceChange={(next, { history }) => {
-          page.known = next;
-          page.places.push([next, history]);
-        }}
-        onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
-        onNeed={need}
-      />
+      <Show when={there()}>
+        <TimeCalendarFrame
+          clock={clock}
+          views={scene.views === "real" ? real : trial}
+          events={events()}
+          timeZone={scene.timeZone ?? "Europe/Berlin"}
+          now={scene.now ?? "2027-03-10T09:24:00Z"}
+          weekStart={weekStart()}
+          steps={steps()}
+          times={scene.times}
+          place={place()}
+          load={load()}
+          omitted={scene.omitted}
+          loadDay={(date, signal) =>
+            new Promise((answer, refuse) =>
+              page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
+            )
+          }
+          open={open()}
+          card={scene.card}
+          onOpen={scene.opens ? (event) => page.opened.push(event.id) : undefined}
+          onCheck={
+            scene.checks
+              ? (event, done) =>
+                  new Promise((answer, refuse) =>
+                    page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }),
+                  )
+              : undefined
+          }
+          onCreate={creates() ? edits.onCreate : undefined}
+          createKinds={scene.createKinds}
+          onCreateMore={
+            scene.more ? ({ title, kind, ...times }) => page.heard.push(`more ${title} ${kind} ${plain(times).start}`) : undefined
+          }
+          eventMenu={
+            scene.menus
+              ? (event) => [
+                  { label: "Duplizieren", onClick: () => page.heard.push(`duplicate ${event.id}`) },
+                  { label: "Löschen", danger: true, onClick: () => page.heard.push(`delete ${event.id}`) },
+                ]
+              : undefined
+          }
+          freeMenu={
+            scene.menus ? (times) => [{ label: "Raum buchen", onClick: () => page.heard.push(`room ${plain(times).start}`) }] : undefined
+          }
+          controller={(controller) => {
+            page.controller = controller;
+          }}
+          onPlaceChange={(next, { history }) => {
+            page.known = next;
+            page.places.push([next, history]);
+          }}
+          onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
+          onNeed={need}
+        />
+      </Show>
+      {/* The next page has the messages of its own frame. */}
+      <Show when={!there()}>
+        <Toasts />
+      </Show>
     </LocaleProvider>
   );
 };

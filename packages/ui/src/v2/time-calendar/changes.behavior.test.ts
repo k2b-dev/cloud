@@ -165,6 +165,17 @@ test("the application's event is known also when it changed the title or the tim
   expect(shown()).toEqual(["own", "tour", "x", "y"]);
 });
 
+test("someone else's event with a similar title does not take the place of a new one that is still being saved", async () => {
+  const { make, give, shown } = calendarWith([]);
+  const { yes } = make(at(18));
+  give({ ...at(18), id: "guests", title: "Rundgang mit Gästen", start: "2027-03-18T14:00", end: "2027-03-18T15:00" });
+  expect(shown()).toEqual(["guests", "made"]);
+  await yes("own");
+  expect(shown()).toEqual(["guests", "made"]);
+  give({ ...at(18), id: "own" });
+  expect(shown()).toEqual(["guests", "own"]);
+});
+
 test("a new entry that the application never shows goes after a while, but only once other events have come", async () => {
   const { clock, make, give, shown } = calendarWith([TOUR]);
   await make(at(18)).yes();

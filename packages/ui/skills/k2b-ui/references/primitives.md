@@ -633,9 +633,10 @@ server's clock) and `place` (`{ step, date }`).
   rejected one takes the ring back and shows the error, `false` takes it back
   in silence. A saved change stays until `events` shows it.
 - `onCreate({ title, kind, start, end, allDay })` turns creating on: with a
-  double click, the "+" of a day, the menu and the keyboard. Without it
-  nothing on the screen offers it. A rejected promise keeps the small window
-  open with the error, `false` keeps it open in silence.
+  double click, the "+" of a day, a held finger, the menu and the keyboard.
+  Without it nothing on the screen offers it, also when you take it away
+  later; typed text then stays with a reason. A rejected promise keeps the
+  small window open with the error, `false` keeps it open in silence.
 - Resolve `onCreate` with the event you made, or `{ id }`. What the calendar
   shows stays until `events` holds that ID. Without one it can only look for a
   new event with the same title and time. If `events` never holds it, such as
@@ -647,7 +648,7 @@ server's clock) and `place` (`{ step, date }`).
   adds entries to the menu of a free day or hour.
 - `controller` gives you `create()` for your own button and `createTimes()` for
   your own form.
-- Nothing can be held and pulled yet: no drawing of a new event, no moving, no
+- Nothing can be pulled yet: no drawing of a new event, no moving, no
   other length, no copy with Alt. `onMove`, `onResize` and `onCopy` do nothing
   yet, and `dragIn` of the controller throws. Do not build your own dragging
   over the calendar.

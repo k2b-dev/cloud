@@ -65,7 +65,7 @@ export default showcase(TimeCalendar, {
     const remove = (id: string) => setEvents(events().filter((event) => event.id !== id));
     return (
       <TimeCalendar
-        events={p.content === "none" ? [] : events()}
+        events={p.content === "none" ? events().filter((event) => event.id.startsWith("new")) : events()}
         timeZone="Europe/Berlin"
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}

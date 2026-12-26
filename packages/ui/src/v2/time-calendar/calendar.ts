@@ -15,7 +15,7 @@ import {
 import { useLocale } from "../../intl/locale";
 import type { Clock } from "./clock";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, startOfWeek, type WallMinute, type WeekStart } from "./days";
-import { createIndex, type EntryIndex } from "./entries";
+import { createIndex, type Entry, type EntryIndex } from "./entries";
 import { type DayRange, isSettled, keptAround, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
 import {
   type BandSize,
@@ -186,6 +186,13 @@ export type Calendar = CalendarWindows & {
    * or open it until the application's own one is there.
    */
   isMade: (id: string) => boolean;
+  /**
+   * The entry with this id. Where the application's own event took the place of one that the calendar made up, that is the
+   * one: a card, a press or the focus that began on the made-up one goes on with it.
+   */
+  entry: (id: string) => Entry | undefined;
+  /** Says which of the application's events stand for made-up ones now. */
+  setOwnEvents: (own: ReadonlyMap<string, string>) => void;
 
   /** Whether there is a picture of this kind. */
   readonly draws: (view: ViewName) => boolean;
@@ -455,6 +462,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   };
 
   const made = new Set<string>();
+  const ownOf = new Map<string, string>();
   const calendar: Calendar = {
     props,
     clock,
@@ -636,6 +644,10 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
       return id;
     },
     isMade: (id) => made.has(id),
+    entry: (id) => index().get(id) ?? index().get(ownOf.get(id) ?? id),
+    setOwnEvents: (own) => {
+      for (const [id, event] of own) ownOf.set(id, event);
+    },
     ...createWindows(() => calendar.endZoom()),
     draws,
     handle,

@@ -1,8 +1,8 @@
-import { onCleanup } from "solid-js";
+import { createEffect, on, onCleanup } from "solid-js";
 import { AreaMenu, type MenuEntry } from "../menu";
 import { useCalendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { type Creating, canCreate } from "./creating";
+import type { Creating } from "./creating";
 import { DAY_MINUTES, dayOfKey, dayOfMinute } from "./days";
 import { editMessages } from "./edit-messages";
 import { halfHour, oneHour, type Times, wholeDay } from "./target";
@@ -14,6 +14,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
   const t = () => editMessages(calendar.words().locale);
   let origin: (() => HTMLElement | undefined) | undefined;
   let marked: HTMLElement | undefined;
+  let close = () => {};
   /** Rolling no longer closes the menu, because it is closed already. */
   let stays = () => {};
 
@@ -26,6 +27,8 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     stays();
     mark(undefined);
   });
+  // It would go on offering something new to someone who may not create any more.
+  createEffect(on(creating.allowed, () => close(), { defer: true }));
 
   /** The times below a point or at the element with the focus; nothing where there is no free time. */
   const timesAt = (target: Element, event: MouseEvent): Times | undefined => {
@@ -43,7 +46,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     const words = calendar.words();
     const day = dayOfMinute(times.from);
     const entries: MenuEntry[] = [];
-    if (canCreate(calendar)) {
+    if (creating.allowed()) {
       for (const kind of creating.kinds()) {
         const name = kind === "task" ? words.messages.newTask : words.messages.newEvent;
         entries.push({
@@ -99,7 +102,8 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
       area={root}
       label={t().actions}
       entriesFor={entriesFor}
-      onOpenChange={(open, close) => {
+      onOpenChange={(open, shut) => {
+        close = shut;
         stays();
         stays = () => {};
         if (!open) return mark(undefined);
