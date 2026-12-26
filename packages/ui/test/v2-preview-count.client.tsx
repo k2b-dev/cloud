@@ -28,7 +28,10 @@ const fill = (color: string) =>
   });
 const busy = draw((context) => {
   let seed = 7;
-  const next = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  const next = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
   const sky = context.createLinearGradient(0, 0, 0, 300);
   sky.addColorStop(0, "#4f86c6");
   sky.addColorStop(1, "#f4e3c1");
@@ -63,8 +66,13 @@ const cases: Record<string, PreviewProps> = {
   busy: { ...photo, image: busy },
   "busy-kind": { ...photo, image: busy, kind: "JPG" },
   "no-colour": { ...photo, color: undefined, image: busy, kind: "JPG" },
-  "long-count": { ...photo, image: busy, kind: "JPG", count: "1,284 photos of the whole workshop and its garden" },
-  "long-kind": { ...photo, image: busy, kind: "Panorama of the whole workshop and its garden" },
+  "long-count": {
+    ...photo,
+    image: busy,
+    kind: "JPG",
+    count: "1,284 photos of the whole workshop, its garden and the street in front of it",
+  },
+  "long-kind": { ...photo, image: busy, kind: "Panorama of the whole workshop, its garden and the street in front of it" },
   "long-both": { ...photo, image: busy, kind: "Panorama of the whole workshop", count: "1,284 photos of the whole workshop" },
   none: { ...photo, kind: "JPG" },
   loading: { ...photo, image: slow, kind: "JPG" },

@@ -32,7 +32,7 @@ const withPage = async (width: number, cases: string[], run: (page: Page) => Pro
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
-    await waitInPage(page, () =>
+    await waitInPage(page, "every picture arrived or failed", () =>
       [...document.querySelectorAll(".k2-preview")].every(
         (preview) => preview.getAttribute("data-image") !== "" || preview.querySelector("img")?.getAttribute("src")?.endsWith("/slow.png"),
       ),
@@ -78,13 +78,21 @@ for (const width of [320, 120]) {
         expect(count!.top, name).toBeGreaterThanOrEqual(picture.top);
         if (!kind) continue;
         expect(kind.left - picture.left, name).toBeCloseTo(8, 0);
-        expect(picture.bottom - kind.bottom, name).toBeCloseTo(8, 0);
-        expect(count!.left - kind.right, name).toBeGreaterThanOrEqual(8 - 0.5);
-        // the shorter one is not pushed out: only the longer one is cut
-        if (name === "long-count") expect([kind.cut, count!.cut], name).toEqual([false, true]);
-        if (name === "long-kind" && width === 320) expect([kind.cut, count!.cut], name).toEqual([true, false]);
-        if (name === "long-kind") expect(kind.right - kind.left, name).toBeGreaterThan(0);
-        if (name === "busy-kind" && width === 320) expect([kind.cut, count!.cut], name).toEqual([false, false]);
+        // side by side, or the type on a line of its own above the count
+        const beside = kind.bottom > count!.top;
+        if (beside) {
+          expect(picture.bottom - kind.bottom, name).toBeCloseTo(8, 0);
+          expect(count!.left - kind.right, name).toBeGreaterThanOrEqual(8 - 0.5);
+        } else expect(count!.top - kind.bottom, name).toBeGreaterThanOrEqual(4 - 0.5);
+        expect(kind.right, name).toBeLessThanOrEqual(picture.right - 8 + 0.5);
+        expect(kind.top, name).toBeGreaterThanOrEqual(picture.top);
+        // only words wider than the picture are cut, never the shorter ones beside them
+        const wider =
+          width === 320
+            ? { kind: ["long-kind"], count: ["long-count"] }
+            : { kind: ["long-kind", "long-both"], count: ["long-count", "long-both"] };
+        expect([kind.cut, count!.cut], name).toEqual([wider.kind.includes(name), wider.count.includes(name)]);
+        if (name === "busy-kind") expect(beside, name).toBe(width === 320);
       }
     });
   });
