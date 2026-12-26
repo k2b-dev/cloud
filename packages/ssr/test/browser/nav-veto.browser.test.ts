@@ -194,9 +194,10 @@ test("rollback absorbs intermediate pops without checks, listeners, scroll, or a
   const stop = register(check);
   const helper = mock(() => {});
   const raw = mock(() => {});
-  disposers.push(listenPopState(helper));
+  // The raw listener comes first: a listener from listenPopState() would hide the event from it as well.
   window.addEventListener("popstate", raw);
   window.addEventListener("ssr:nav-popstate", raw);
+  disposers.push(listenPopState(helper));
   disposers.push(() => {
     window.removeEventListener("popstate", raw);
     window.removeEventListener("ssr:nav-popstate", raw);

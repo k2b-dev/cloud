@@ -232,6 +232,7 @@ describe("buildIslands()", () => {
     const outdir = join(workspaceRoot, "_ssr");
     const islandPath = join(workspaceRoot, "cloud-core", "src", "Counter.island.tsx");
     writeTempFile(join(outdir, "chunk-stale.js"), "stale");
+    writeTempFile(join(outdir, "chunk-stale.js.map"), "stale");
     writeTempFile(join(outdir, "keep.txt"), "unmanaged");
 
     // Simulate monorepo layout where entrypoint package differs from island package.
@@ -260,6 +261,7 @@ describe("buildIslands()", () => {
     expect(existsSync(entryChunk)).toBe(true);
     expect(existsSync(sourceMap)).toBe(true);
     expect(existsSync(join(outdir, "chunk-stale.js"))).toBe(false);
+    expect(existsSync(join(outdir, "chunk-stale.js.map"))).toBe(false);
     expect(existsSync(join(outdir, "keep.txt"))).toBe(true);
     const entrySource = readFileSync(entryChunk, "utf8");
     expect(entrySource).toContain(`//# sourceMappingURL=${id}.js.map`);

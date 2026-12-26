@@ -176,6 +176,9 @@ describe("SSR dev reload client", () => {
       // The last poll has no answer yet, so no other one starts.
       jest.advanceTimersByTime(10_000);
       expect(fetchMock).toHaveBeenCalledTimes(6);
+      setVisibility("visible");
+      await flushPromises();
+      expect(FakeEventSource.instances).toHaveLength(2);
 
       setVisibility("hidden");
       expect(pendingSignal?.aborted).toBe(true);

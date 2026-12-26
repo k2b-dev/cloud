@@ -34,14 +34,16 @@ let changingField = true;
 const wrapper = (name: string, props: unknown, body = "") =>
   `<solid-island data-id="${ids[name]}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${body}</solid-island>`;
 const record = (key: string, body: string) => (keyed ? `<div data-key="${key}">${body}</div>` : `<div>${body}</div>`);
-const html = (path: string) => `<!doctype html><html lang="en"><head><title>${path} r${revision}</title></head><body>
+const html = (
+  path: string,
+) => `<!doctype html><html lang="en"><head><title>${path} r${revision}</title><meta name="description" content="r${revision}"></head><body>
   <script>${TYPED_INPUT_SCRIPT}</script>
   <div data-nav-shell="sig" data-nav-scope="/app">${wrapper("Rail", {})}
-  <main data-nav-root><h1>List</h1>
-    ${replaced ? "<h2>Replaced</h2>" : `<p id="static">revision ${revision}</p>`}
+  <main data-nav-root data-revision="${revision}"><h1>List</h1>
+    ${replaced ? "<h2>Replaced</h2>" : `<p id="static" ${revision ? "data-new" : "data-old"}>revision ${revision}</p>`}
     ${notice ? '<p data-key="notice">New</p>' : ""}<input id="static-field" aria-label="Static note">
     <div id="region" data-scroll-preserve="region" style="height:80px;overflow:auto"><div style="height:800px">tall</div></div>
-    ${record("changing", wrapper("Changing", { revision, field: changingField }))}
+    ${record("changing", wrapper("Changing", { revision, field: changingField }).replace("<solid-island", `<solid-island class="r${revision}"`))}
     ${wrapper(replaced ? "Replacement" : "Stable", { label: "stable" })}
     ${record("guarded", wrapper("Guarded", { revision }))}
     <ul id="rows">${rows.map((row) => `<li${keyed ? ` data-key="${row}"` : ""}><b>${row}</b><div><input name="note" aria-label="Note"></div></li>`).join("")}</ul>
@@ -169,12 +171,28 @@ test(`${browserName}: a soft refresh shows the server's new data in place, witho
   try {
     const page = await context.newPage();
     await open(page);
-    const length = await page.evaluate(() => history.length);
+    const length = await page.evaluate(() => {
+      window.addEventListener("ssr:nav-swapped", (event) => {
+        const { root } = (event as CustomEvent<{ root: Element }>).detail;
+        root.setAttribute("data-swapped", `${Number(root.getAttribute("data-swapped")) + 1}`);
+      });
+      return history.length;
+    });
     revision = 1;
     await refresh(page);
     expect(await page.locator("#static").textContent()).toBe("revision 1");
     expect(await page.locator("#changing").textContent()).toBe("r1");
     expect(await page.title()).toBe("/app/list r1");
+    expect(await page.locator("main").getAttribute("data-swapped")).toBe("1");
+    // The attributes follow too: on the column, on an element in it and on an island's wrapper, and the description.
+    expect(
+      await page.evaluate(() => [
+        document.querySelector("main")!.dataset.revision,
+        Object.keys(document.querySelector<HTMLElement>("#static")!.dataset).join(),
+        document.querySelector("#changing")!.closest("solid-island")!.className,
+        document.querySelector('meta[name="description"]')!.getAttribute("content"),
+      ]),
+    ).toEqual(["1", "new", "r1", "r1"]);
     expect(await page.evaluate(() => history.length)).toBe(length);
     expect(requests).toEqual(["fetch /app/list"]);
   } finally {

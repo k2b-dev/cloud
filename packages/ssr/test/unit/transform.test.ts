@@ -262,6 +262,17 @@ describe("transform() - Edge cases", () => {
     expect(result).toContain("solid-island");
   });
 
+  test("does not wrap a named import from an island file", async () => {
+    const input = `
+      import { Legend } from "./components/MyIsland.island";
+      export default () => <Legend />;
+    `;
+
+    const result = await transform(input, "/test/Page.tsx", "ssr");
+
+    expect(result).not.toContain("solid-island");
+  });
+
   test("should handle relative paths with ../", async () => {
     const input = `
       import Counter from "../shared/Counter.island";

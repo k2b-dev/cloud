@@ -479,6 +479,20 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
   }
 });
 
+test("a swap does not ask beforeunload handlers", async () => {
+  install();
+  const unload = mock(() => {});
+  window.addEventListener("beforeunload", unload);
+  try {
+    spyOn(globalThis, "fetch").mockResolvedValue(response());
+    await swapPage("/app/new");
+    expect(document.title).toBe("new");
+    expect(unload).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("beforeunload", unload);
+  }
+});
+
 test("a swap adds, changes and removes the page description", async () => {
   install();
   const shown = () => [...document.querySelectorAll('meta[name="description"]')].map((meta) => meta.getAttribute("content"));
@@ -1763,17 +1777,20 @@ test("the pageshow of a normal load leaves a pending swap alone", async () => {
   expect(document.title).toBe("new");
 });
 
-test("persisted pageshow on a foreign entry starts a traversal swap", async () => {
+test.each([
+  ["a foreign", { [markerKey]: { page: "cached", position: 3 } }],
+  ["an unmarked", null],
+])("persisted pageshow on %s entry starts a traversal swap", async (_kind, state) => {
   install();
+  const shown = window.history.state[markerKey].page;
   const fetch = spyOn(globalThis, "fetch").mockResolvedValue(response());
-  History.prototype.replaceState.call(window.history, { [markerKey]: { page: "cached", position: 3 } }, "", "/app/new");
+  History.prototype.replaceState.call(window.history, state, "", "/app/new");
   const done = swapped("new");
-  const event = new Event("pageshow");
-  Object.defineProperty(event, "persisted", { value: true });
-  window.dispatchEvent(event);
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
   await done;
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(window.history.state[markerKey]).toEqual({ page: "cached", position: 3 });
+  if (state) expect(window.history.state).toEqual(state);
+  else expect(window.history.state[markerKey].page).not.toBe(shown);
 });
 
 test("an unpatched unmarked push swaps on popstate and gains a new page id", async () => {
@@ -2450,7 +2467,10 @@ test("a cross-page traversal is reported as ssr:nav-popstate before nav hides it
   install();
   const reported: unknown[] = [];
   const report = (event: Event) => reported.push("detail" in event ? event.detail : undefined);
+  const raw: Event[] = [];
+  const hear = (event: Event) => raw.push(event);
   window.addEventListener("ssr:nav-popstate", report);
+  window.addEventListener("popstate", hear);
   try {
     const page = window.history.state;
     window.history.pushState(null, "", "/app/old?tab=1");
@@ -2465,9 +2485,11 @@ test("a cross-page traversal is reported as ssr:nav-popstate before nav hides it
     const cross = new PopStateEvent("popstate", { state: foreign });
     window.dispatchEvent(cross);
     expect(reported).toEqual([cross]);
+    expect(raw).toEqual([same]);
     await done;
   } finally {
     window.removeEventListener("ssr:nav-popstate", report);
+    window.removeEventListener("popstate", hear);
   }
 });
 
