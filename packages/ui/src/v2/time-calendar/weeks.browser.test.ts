@@ -4,6 +4,7 @@ import type axeCore from "axe-core";
 import type { Page } from "playwright";
 import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { soon } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { dayOfKey, keyOfDay } from "./days";
@@ -49,18 +50,27 @@ const top = (page: Page) =>
     const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
     return { week: inside[0]!.row.dataset.week, off: Math.round((inside[0]!.box.top - top) * 64) / 64, weeks: inside.length };
   });
-/** Waits until the band stands on a whole week, nothing glides any more, and the application has heard of it. */
+/**
+ * Waits until the band stands on a whole week, the calendar names the same one, nothing glides any more, and the
+ * application has heard of it. A band that stays at another week than the calendar never rests.
+ */
 const rested = async (page: Page) => {
   await page.evaluate(async () => {
     const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
-    const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
+    const first = () => {
+      const edge = band.getBoundingClientRect().top + 1;
+      return [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].find((row) => row.getBoundingClientRect().bottom > edge)?.dataset
+        .week;
+    };
+    const named = () => new Date(window.calendarPage.calendar!.from() * 86_400_000).toISOString().slice(0, 10);
+    const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free} ${first()} ${named()}`;
     for (let tries = 0; tries < 20; tries++) {
       const before = at();
       await new Promise((done) => setTimeout(done, 400));
       const row = Number.parseFloat(band.style.gridAutoRows);
       const off = band.scrollTop - Math.round(band.scrollTop / row) * row;
       const moving = document.getAnimations().some((animation) => animation.timeline === document.timeline);
-      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && !moving) return;
+      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && !moving && first() === named()) return;
     }
     throw new Error(`the band never rested: ${at()}`);
   });
@@ -246,6 +256,45 @@ test("quick clicks all count, Today comes back, and there is no end in either di
     expect(await day(page, "2027-03-10").getAttribute("aria-current")).toBe("date");
     expect((await top(page)).week).toBe("2027-03-08");
   });
+}, 30_000);
+
+test("Today counts when a zoom follows at once, also where there is no closer step", async () => {
+  for (const [from, to] of [
+    ["2weeks", "2weeks"],
+    ["4weeks", "3weeks"],
+  ] as const) {
+    await pages.open(scene({ step: from, date: "2027-04-14", steps: ["2weeks", "3weeks", "4weeks", "month"] }), WIDE, async (page) => {
+      await rested(page);
+      // Both in one task, so the glide has not gone anywhere yet, however fast the machine is.
+      const seen = await page.evaluate(() => {
+        const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+        const { left, top } = band.getBoundingClientRect();
+        document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
+        const [clientX, clientY] = [left + 300, top + 20];
+        const notch = { ctrlKey: true, deltaY: -120, clientX, clientY, bubbles: true, cancelable: true };
+        document.elementFromPoint(clientX, clientY)!.dispatchEvent(new WheelEvent("wheel", notch));
+        const day = document.elementsFromPoint(clientX, clientY).map((element) => element.closest<HTMLElement>(".k2-tcal-week"));
+        return day.find(Boolean)?.dataset.week;
+      });
+      expect(seen).toBe("2027-03-08");
+      await rested(page);
+      expect(await top(page)).toMatchObject({ week: "2027-03-08", off: 0 });
+      expect(await step(page)).toBe(to);
+    });
+    // The same with a real hand and wheel, which may break the browser's glide off in the middle.
+    await pages.open(scene({ step: from, date: "2027-04-14", steps: ["2weeks", "3weeks", "4weeks", "month"] }), WIDE, async (page) => {
+      await rested(page);
+      const box = (await page.locator(".k2-tcal-band").boundingBox())!;
+      await page.locator(".k2-tcal-today").click();
+      await page.mouse.move(box.x + 300, box.y + 20);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, -120);
+      await page.keyboard.up("Control");
+      await rested(page);
+      expect(await top(page)).toMatchObject({ week: "2027-03-08", off: 0 });
+      expect(await step(page)).toBe(to);
+    });
+  }
 }, 30_000);
 
 /** Two fingers on a trackpad that go apart or together, in steps of one frame. */
@@ -882,6 +931,13 @@ test("a long and random series of input always ends on whole weeks that show and
         await page.waitForTimeout(next(120));
       }
       await rested(page);
+      // A notch of the wheel holds back what the application hears for up to 320 ms, longer than the picture needs to rest.
+      const told = () =>
+        page.evaluate(() => {
+          const { calendar, places } = window.calendarPage;
+          return (places.at(-1)?.[0].step ?? "month") === calendar!.step();
+        });
+      expect(await soon(told, true)).toBe(true);
       const seen = await top(page);
       const found = await page.evaluate(counted);
       const state = await page.evaluate(() => {
