@@ -1,5 +1,5 @@
 import { type PDFContext, type PDFHeader, type PDFObject, PDFObjectStream, type PDFRef, PDFStream } from "@cantoo/pdf-lib";
-import type { Pace } from "./source";
+import { type Pace, Refusal } from "./source";
 
 type Writable = { sizeInBytes(): number; copyBytesInto(buffer: Uint8Array, offset: number): number };
 const bytesOf = (part: Writable) => {
@@ -12,8 +12,17 @@ const PACK = 50;
 /**
  * Writes all objects of `out`. The library has writers too, but the one for packed files searches its whole list for
  * each object, and neither of them can be stopped.
+ *
+ * `limit` is for the size of all objects before they are packed. The copy of each file counts what it takes over and stops
+ * earlier. This holds for everything, wherever it comes from.
  */
-export const writeFile = async (out: PDFContext, header: PDFHeader, packed: boolean, pace: Pace): Promise<Uint8Array<ArrayBuffer>> => {
+export const writeFile = async (
+  out: PDFContext,
+  header: PDFHeader,
+  packed: boolean,
+  limit: number,
+  pace: Pace,
+): Promise<Uint8Array<ArrayBuffer>> => {
   const pieces: Uint8Array[] = [];
   let size = 0;
   const push = (piece: Uint8Array | string) => {
@@ -33,8 +42,11 @@ export const writeFile = async (out: PDFContext, header: PDFHeader, packed: bool
   push(bytesOf(header));
   push("\n");
   const small: [PDFRef, PDFObject][] = [];
+  let written = 0;
   for (const entry of out.enumerateIndirectObjects()) {
     const [ref, object] = entry;
+    written += object.sizeInBytes();
+    if (written > limit) throw new Refusal("TOO_LARGE", "The result would be too large.");
     if (packed && !(object instanceof PDFStream)) small.push(entry);
     else put(ref.objectNumber, object);
     if (pace.due) await pace.pause();

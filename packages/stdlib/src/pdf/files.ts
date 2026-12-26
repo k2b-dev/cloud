@@ -110,6 +110,8 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
       if (value instanceof PDFRef) {
         if (!near.has(value) || stops.has(value) || seen.has(value) || (inside && source.frame.has(value))) continue;
         seen.add(value);
+        // Thousands of pages can share one list of files. A visit costs far more than a look at a part of a list.
+        source.spend(50);
         value = source.peek(value);
       }
       const dict = value instanceof PDFRawStream ? value.dict : value;

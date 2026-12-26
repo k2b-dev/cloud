@@ -10,7 +10,7 @@ import {
   PDFRawStream,
   type PDFRef,
 } from "@cantoo/pdf-lib";
-import type { PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
+import type { PdfAttachmentInfo, PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
 import { countsForAll, decisionOf, entriesOf, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
@@ -130,16 +130,21 @@ export const inspect = async (file: Uint8Array, limits: Limits): Promise<PdfInfo
       pages: [],
       fields: fields.map(({ name, kind }) => ({ name, kind })),
       signatures: fields.filter((field) => field.signed).map((field) => field.name),
-      attachments: [...files.document.values()].map((name) => ({ name })),
+      attachments: [],
       dynamicForm: isDynamicForm(source),
     };
+    /** Thousands of pages can share one list of files, and each entry gets a place in the answer. */
+    const attach = (file: PdfAttachmentInfo) => {
+      source.grow(64 + file.name.length);
+      info.attachments.push(file);
+    };
+    for (const name of files.document.values()) attach({ name });
     for (const [index, page] of pages.entries()) {
       const rotation = turnOf(source, page);
       const { width, height } = visibleSize(source, page);
       const sideways = rotation === 90 || rotation === 270;
       info.pages.push({ number: index + 1, width: sideways ? height : width, height: sideways ? width : height, rotation });
-      for (const [file, name] of files.pages.get(page.ref) ?? [])
-        if (!files.document.has(file)) info.attachments.push({ name, page: index + 1 });
+      for (const [file, name] of files.pages.get(page.ref) ?? []) if (!files.document.has(file)) attach({ name, page: index + 1 });
       if (pace.due) await pace.pause();
     }
     return info;
@@ -245,7 +250,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     const tags = tagTree && first.dictionary(tagTree);
     // The rest of what is for each file follows below.
     const skipped = base.entries(base.catalog).flatMap(([key]) => {
-      const entry = key.decodeText();
+      const entry = base.nameOf(key);
       const decision = decisionOf(entry, strict);
       const own = ["StructTreeRoot", "OpenAction"].includes(entry) || (entry === "URI" ? several : ["each", "gone"].includes(decision));
       return own ? [key] : [];
@@ -297,23 +302,19 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const appended = pick.document > 0;
       const byTags = source.get(page.dict.get(name("Tabs"))) === name("S");
       // Nobody knows whether another entry fits the page in its new place.
-      const unknown = source.entries(appended || moved ? page.dict : undefined).flatMap(([key]) => {
-        const entry = key.decodeText();
-        return PAGE_ENTRIES.has(entry) ? [] : [entry];
-      });
-      for (const entry of unknown) copier.lostEntries.add(`Page.${entry}`);
+      const unknown = source
+        .entries(appended || moved ? page.dict : undefined)
+        .flatMap(([key]) => (PAGE_ENTRIES.has(source.nameOf(key)) ? [] : [key]));
+      for (const key of unknown) copier.lostEntries.add(`Page.${source.nameOf(key)}`);
       const dict = copier.dictionary(
         page.dict,
-        new Set(
-          [
-            ...unknown,
-            "Parent",
-            "Annots",
-            ...(appended ? ["B"] : []),
-            ...(appended || moved ? ["DPart"] : []),
-            ...(appended && byTags ? ["Tabs"] : []),
-          ].map(name),
-        ),
+        new Set([
+          ...unknown,
+          ...["Parent", "Annots"].map(name),
+          ...(appended ? [name("B")] : []),
+          ...(appended || moved ? [name("DPart")] : []),
+          ...(appended && byTags ? [name("Tabs")] : []),
+        ]),
       );
       for (const [key, value] of page.inherited) if (!source.get(page.dict.get(key))) dict.set(key, copier.inherited(value));
       if (page.dict.has(name("Annots"))) dict.set(name("Annots"), copier.list(source.array(page.dict.get(name("Annots"))), true));
@@ -393,6 +394,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
       const { files } = opened[document]!;
       const kept = new Set([...copier.files].flatMap(([copy, file]) => (written.has(copy) ? [file] : [])));
       const lost = [...[...files.all].flatMap(([file, name]) => (kept.has(file) ? [] : [name])), ...copier.strayFiles];
+      for (const file of lost) source.grow(file.length);
       if (lost.length > 0) notify({ code: "attachments_removed", document, files: lost });
       const said = new Set<string>();
       const dropped = (entry: string) => {
@@ -445,5 +447,6 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   const [major, minor] = opened.map(({ source }) => source.version).reduce((a, b) => (b[0] * 10 + b[1] > a[0] * 10 + a[1] ? b : a));
   const header = PDFHeader.forVersion(major, major === 1 && packed ? Math.max(5, minor) : minor);
   out.trailerInfo.ID = await step(0, () => fileId(base, picks, out.largestObjectNumber, out));
-  return { bytes: await writeFile(out, header, packed, pace), notices };
+  const limit = opened.reduce((sum, { source }) => sum + source.room, 0);
+  return { bytes: await writeFile(out, header, packed, limit, pace), notices };
 };

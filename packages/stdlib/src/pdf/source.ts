@@ -71,7 +71,11 @@ export const cancellable = async <T>(signal: AbortSignal | undefined, work: Prom
 export const name = (text: string) => PDFName.of(text);
 export const isText = (value: unknown): value is PDFString | PDFHexString => value instanceof PDFString || value instanceof PDFHexString;
 
+export type Key = PDFName | PDFString | PDFHexString;
+
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
+/** Gives each byte a letter of its own. */
+const LATIN1 = new TextDecoder("latin1");
 /** The only way here to read a text, so that two files with the same name in different encodings mean the same name. */
 export const textOf = (value: PDFString | PDFHexString): string => {
   const bytes = value.asBytes();
@@ -82,9 +86,39 @@ export const textOf = (value: PDFString | PDFHexString): string => {
     } catch {
       // Readers then take the bytes one by one.
     }
+  if (text === undefined) {
+    text = value.decodeText();
+    // Three bytes have no letter in the old encoding, and the library shows one sign for all of them. Names in plain UTF-8
+    // hold such bytes, and readers keep them apart.
+    const utf16 = (bytes[0] === 0xfe && bytes[1] === 0xff) || (bytes[0] === 0xff && bytes[1] === 0xfe);
+    if (!utf16) text = text.replace(/\ufffd/g, (_, at: number) => String.fromCharCode(bytes[at]!));
+  }
   // A mark of the language may stand between two escape characters. It is no part of the text.
-  return (text ?? value.decodeText()).replace(/\x1b[^\x1b]*(?:\x1b|$)/g, "");
+  return text.replace(/\x1b[^\x1b]*(?:\x1b|$)/g, "");
 };
+
+/**
+ * The values of a list of names, the first one for each name. The bytes decide. A text in another encoding finds its name
+ * only if no name has its bytes, because some programs write a name and its use in different ways.
+ */
+export class ByName<T> {
+  private readonly bytes = new Map<string, T>();
+  private readonly texts = new Map<string, T>();
+  constructor(private readonly source: Source) {}
+  /** Gives the value that the name has already, if there is one. */
+  add(key: Key, value: T): T | undefined {
+    const bytes = this.source.bytes(key);
+    const known = this.bytes.get(bytes);
+    if (known !== undefined) return known;
+    this.bytes.set(bytes, value);
+    const text = this.source.shown(key);
+    if (!this.texts.has(text)) this.texts.set(text, value);
+    return undefined;
+  }
+  get(key: Key): T | undefined {
+    return this.bytes.get(this.source.bytes(key)) ?? this.texts.get(this.source.shown(key));
+  }
+}
 
 /** Unpacked size of all packed objects and cross-reference tables of a file. An honest file stays far below. */
 const MAX_DECODED = 128 * 1024 * 1024;
@@ -93,6 +127,8 @@ const MAX_ROWS = 10_000_000;
 const MAX_STEPS = 20_000_000;
 /** Letters and values that a result may have on top of twice the size of its file. Links can share one long text. */
 const MAX_GROWTH = 32 * 1024 * 1024;
+/** Places of the page tree that one page may have. Each of them would copy or list everything that hangs on the page. */
+const MAX_REPEATS = 100;
 const PIECE = 256 * 1024;
 const SLASH = 47;
 const isSpace = (byte: number | undefined) => byte === 0 || byte === 9 || byte === 10 || byte === 12 || byte === 13 || byte === 32;
@@ -434,6 +470,7 @@ export class Source {
   private readonly contents = new Set<PDFObject>();
   private readonly texts = new Map<PDFObject, string>();
   private readonly addresses = new Map<PDFObject, string>();
+  private readonly raw = new Map<PDFObject, string>();
   private steps = 0;
   private growth = 0;
   /** Bytes of the file and of what it unpacked to so far. */
@@ -836,11 +873,14 @@ export class Source {
     if (this.steps > MAX_STEPS) throw new Refusal("TOO_LARGE", "The file repeats its parts too often.", this.document);
   }
 
+  /** Bytes that the result may get from this file. */
+  get room() {
+    return MAX_GROWTH + 2 * this.size();
+  }
   /** Counts what goes into the result. A small file can have thousands of links that all get the same long text. */
   grow(size: number) {
     this.growth += size;
-    if (this.growth > MAX_GROWTH + 2 * this.size())
-      throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.", this.document);
+    if (this.growth > this.room) throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.", this.document);
   }
 
   damaged(message: string) {
@@ -896,21 +936,33 @@ export class Source {
   /** The same for a copy. It counts against the size of the result, because a large file has many parts to copy. */
   entriesToCopy(dict: PDFDict): [PDFName, PDFObject][] {
     const entries = dict.entries();
-    this.grow(entries.length);
+    // The brackets and what stands between the parts. The parts count when they are copied.
+    this.grow(5 + 2 * entries.length);
     return entries;
   }
   itemsToCopy(list: PDFArray): PDFObject[] {
-    this.grow(list.size());
+    this.grow(3 + list.size());
     return list.asArray();
   }
   text(value: PDFObject | undefined): string | undefined {
     const found = this.get(value);
-    return isText(found) ? this.once(this.texts, found, textOf) : undefined;
+    return isText(found) ? this.shown(found) : undefined;
   }
   /** A name as the characters that its bytes stand for. */
   word(value: PDFObject | undefined): string | undefined {
     const found = this.get(value);
-    return found instanceof PDFName ? this.once(this.texts, found, (word) => word.decodeText()) : undefined;
+    return found instanceof PDFName ? this.nameOf(found) : undefined;
+  }
+  nameOf(key: PDFName): string {
+    return this.once(this.texts, key, (word) => word.decodeText());
+  }
+  /** A name or a text as a person sees it. */
+  shown(value: Key): string {
+    return value instanceof PDFName ? this.nameOf(value) : this.once(this.texts, value, textOf);
+  }
+  /** The bytes of a name or a text, one letter for each. Inside a file, two names are the same only if their bytes are. */
+  bytes(value: Key): string {
+    return this.once(this.raw, value, (word) => LATIN1.decode(word.asBytes()));
   }
   /** The address of a link, which is no text for people. */
   address(value: PDFObject | undefined): string | undefined {
@@ -918,7 +970,7 @@ export class Source {
     return isText(found) ? this.once(this.addresses, found, (text) => new TextDecoder().decode(text.asBytes())) : undefined;
   }
   /** Decoding is slow, and thousands of entries can refer to one long text. So each text is decoded once, and each use counts. */
-  private once<T extends PDFName | PDFString | PDFHexString>(known: Map<PDFObject, string>, value: T, decode: (value: T) => string) {
+  private once<T extends Key>(known: Map<PDFObject, string>, value: T, decode: (value: T) => string) {
     this.spend(value.asString().length >> 3);
     const text = known.get(value) ?? decode(value);
     known.set(value, text);
@@ -931,6 +983,7 @@ export class Source {
 
   pages(limit: number): SourcePage[] {
     const pages: SourcePage[] = [];
+    const places = new Map<PDFDict, number>();
     const visited = new Set<PDFDict>();
     const walk = (value: PDFObject, above: Map<PDFName, PDFObject>, top: boolean, parent?: PDFObject): number => {
       const dict = this.dict(value);
@@ -959,6 +1012,9 @@ export class Source {
       }
       if (top || !(value instanceof PDFRef) || (type && type !== name("Page"))) throw damaged("The page tree is damaged.");
       if (pages.length >= limit) throw new Refusal("TOO_MANY_PAGES", "The files have more pages than allowed.");
+      const count = (places.get(dict) ?? 0) + 1;
+      if (count > MAX_REPEATS) throw new Refusal("TOO_LARGE", `The file shows one page in more than ${MAX_REPEATS} places.`);
+      places.set(dict, count);
       this.checkContent(dict.get(name("Contents")));
       pages.push({ ref: value, dict, inherited: above });
       return 1;

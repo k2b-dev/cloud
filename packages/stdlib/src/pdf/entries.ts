@@ -157,7 +157,7 @@ export const entriesOf = (source: Source): Map<string, PDFObject> => {
   const add = (dict: PDFDict | undefined, path = "") => {
     for (const [key, entry] of source.entries(dict)) {
       const value = source.get(entry);
-      if (value) found.set(path + key.decodeText(), value);
+      if (value) found.set(path + source.nameOf(key), value);
     }
   };
   add(source.catalog);
@@ -185,7 +185,7 @@ const WINDOW = new Set([
 export const countsForAll = (source: Source, entry: string, value: PDFObject): boolean => {
   const dict = value instanceof PDFDict ? value : undefined;
   if (entry === "MarkInfo") return String(source.get(dict?.get(name("Marked")))) === "true";
-  if (entry === "ViewerPreferences") return source.entries(dict).some(([key]) => !WINDOW.has(key.decodeText()));
+  if (entry === "ViewerPreferences") return source.entries(dict).some(([key]) => !WINDOW.has(source.nameOf(key)));
   // The place where the document opens.
   if (entry === "OpenAction")
     return !(value instanceof PDFArray || (source.get(dict?.get(name("S"))) === name("GoTo") && !dict?.has(name("Next"))));

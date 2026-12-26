@@ -11,10 +11,10 @@ import {
   type PDFString,
 } from "@cantoo/pdf-lib";
 import type { PdfFieldInfo, PdfNotice } from "./contracts";
-import { allPages, type Copier, pageOf } from "./copy";
+import { allPages, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
 import { pageOfTag } from "./files";
-import { isText, name, type Pace, partsOf, perSource, type Source, type SourcePage } from "./source";
+import { ByName, isText, type Key, name, type Pace, partsOf, perSource, type Source, type SourcePage } from "./source";
 
 /** The parts of a document that lie beside its pages. Each function writes its part of the result from all files. */
 
@@ -169,7 +169,9 @@ export const writeForm = async (copier: Copier, out: PDFContext, notify: Notify,
     }
   }
   if (!from) return undefined;
-  const gone = source.entries(from).flatMap(([key]) => (decisionOf(`AcroForm.${key.decodeText()}`, copier.strict) === "gone" ? [key] : []));
+  const gone = source
+    .entries(from)
+    .flatMap(([key]) => (decisionOf(`AcroForm.${source.nameOf(key)}`, copier.strict) === "gone" ? [key] : []));
   const form = copier.dictionary(from, new Set([...["Fields", "CO", "SigFlags"].map(name), ...gone]));
   const list = async (values: readonly PDFObject[]) => {
     const copies = PDFArray.withContext(out);
@@ -322,7 +324,7 @@ export const nameFiles = async (copiers: readonly Copier[], pace: Pace) => {
   };
   for (const copier of copiers) {
     const { source } = copier;
-    const keys = new Map<string, string>();
+    const keys: Copier["fileKeys"] = new ByName(source);
     copier.attached = [];
     for (const [key, value] of source.tree(namesOf(source)?.get(name("EmbeddedFiles")), "Names")) {
       if (pace.due) await pace.pause();
@@ -330,23 +332,15 @@ export const nameFiles = async (copiers: readonly Copier[], pace: Pace) => {
       if (!isText(key) || text === undefined) continue;
       const unique = used.has(text) ? free(text) : text;
       used.add(unique);
-      if (!keys.has(text)) keys.set(text, unique);
-      const own = unique === text ? key : PDFHexString.fromText(unique);
+      const renamed = unique !== text;
+      const own = renamed ? PDFHexString.fromText(unique) : key;
+      keys.add(key, { key: own, renamed });
       source.grow(own.asString().length);
       copier.attached.push({ key: own, value });
     }
     copier.fileKeys = keys;
   }
 };
-
-type Place = { key: PDFString | PDFHexString | PDFName; text: string; value: PDFObject };
-/** Named places of a file, first those of the old kind of list. */
-const placesOf = (source: Source): Place[] => [
-  ...source.entries(source.dict(source.catalog.get(name("Dests")))).map(([key, value]) => ({ key, text: key.decodeText(), value })),
-  ...source
-    .tree(namesOf(source)?.get(name("Dests")), "Names")
-    .flatMap(([key, value]) => (isText(key) ? [{ key, text: source.text(key) ?? "", value }] : [])),
-];
 
 /** Attached files, named places and what else the first file keeps under names. */
 export const writeNames = async (
@@ -358,7 +352,8 @@ export const writeNames = async (
   const attached: [PDFString | PDFHexString, PDFObject][] = [];
   const places: [PDFString | PDFHexString, PDFObject][] = [];
   const old = PDFDict.withContext(out);
-  const usedPlaces = new Set<string>();
+  /** Names of the files before this one. Some readers compare the bytes and some the text, and look into both lists. */
+  const used = { bytes: new Set<string>(), texts: new Set<string>() };
   const associated = PDFArray.withContext(out);
   let names: PDFDict | undefined;
   for (const [document, copier] of copiers.entries()) {
@@ -367,7 +362,7 @@ export const writeNames = async (
     if (from && document === 0) {
       const skipped = source
         .entries(from)
-        .flatMap(([key]) => (["each", "gone"].includes(decisionOf(`Names.${key.decodeText()}`, copier.strict)) ? [key] : []));
+        .flatMap(([key]) => (["each", "gone"].includes(decisionOf(`Names.${source.nameOf(key)}`, copier.strict)) ? [key] : []));
       names = copier.dictionary(from, new Set(skipped));
     }
     for (const { key, value } of copier.attached) {
@@ -381,19 +376,30 @@ export const writeNames = async (
       if (copy !== PDFNull) associated.push(copy);
     }
     let count = 0;
-    const before = new Set(usedPlaces);
-    for (const { key, text, value } of placesOf(source)) {
-      if (pace.due) await pace.pause();
-      // One file may list the same name in both lists.
-      if (isText(key) && usedPlaces.has(text) && !before.has(text)) continue;
-      const place = usedPlaces.has(text) ? undefined : copier.place(value);
-      if (!place) {
-        count++;
-        continue;
+    const kept: Key[] = [];
+    const lists = placesOf(source);
+    for (const list of [lists.old, lists.texts]) {
+      const seen = new ByName<PDFObject>(source);
+      for (const [key, value] of list) {
+        if (pace.due) await pace.pause();
+        const twin = seen.add(key, value);
+        // The same name once more in one list. Readers find only one of the two places.
+        if (twin && pageOf(source, copier.all, twin) === pageOf(source, copier.all, value)) continue;
+        const taken = twin || used.bytes.has(source.bytes(key)) || used.texts.has(source.shown(key));
+        const place = taken ? undefined : copier.place(value);
+        if (!place) {
+          count++;
+          continue;
+        }
+        kept.push(key);
+        source.grow(key.sizeInBytes());
+        if (key instanceof PDFName) old.set(key, copier.copy(place));
+        else places.push([key, copier.copy(place)]);
       }
-      usedPlaces.add(text);
-      if (isText(key)) places.push([key, copier.copy(place)]);
-      else old.set(key, copier.copy(place));
+    }
+    for (const key of kept) {
+      used.bytes.add(source.bytes(key));
+      used.texts.add(source.shown(key));
     }
     if (count > 0) notify({ code: "destinations_removed", document, count });
   }

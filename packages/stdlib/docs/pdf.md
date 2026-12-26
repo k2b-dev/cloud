@@ -85,7 +85,7 @@ An empty list means that nothing in the table below happened.
 | `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
 | `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. When you append, this is also for actions that could act on another file: one that resets, sends, fills or hides form fields and stands in an appended file, one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
-| `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
+| `destinations_removed` | `count` | These named places lost their page, another file uses the same name, or one list of the file has the name twice for different pages. Links and bookmarks of the file still work. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
@@ -179,7 +179,7 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a list, a dictionary or a text far more often than a real document does |
+| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a page, a list, a dictionary or a value far more often than a real document does |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
 | `SEVERAL_FORMS` | 422 | More than one file has form fields, and only one can. `document` is the second of them. |
@@ -211,7 +211,8 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Size of all files of a call | 100 MiB | `maxBytes` |
 | Pages of all files of a call | 5000 | `maxPages` |
 | Unpacked structure of one file with the metadata of the document, without page content and pictures | 128 MiB | Fixed. If a part is packed several times, each time counts. |
-| Texts and values that the result gets from one file | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose links all get the same long address. |
+| Everything that the result gets from one file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose links all get the same long address. |
+| Places in which a file shows one and the same page | 100 | Fixed. A file that shows it more often is `TOO_LARGE`. Copies of a page count as pages of their own. |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
 ```ts
@@ -290,7 +291,9 @@ functions must give the same bytes as in Bun.
 One test makes long lists of eight kinds in two sizes. Another one puts long rows of zeros,
 digits, spaces and open brackets into different places of a file. The time may only grow
 with the size, and an `AbortSignal` must stop the work in between. Small files that use one
-long text in thousands of places must end with `TOO_LARGE`. For long lists and dictionaries that
+long text in thousands of places must end with `TOO_LARGE`. A table puts twelve kinds of long
+values into eleven kinds of places and runs every function on each file. The result must stay
+small, and each value may be decoded only a few times. For long lists and dictionaries that
 many links, files, pages or fields share, a test counts how many parts the functions look at. A list in the test names
 every regular expression that repeats something, so a new one needs a test of its time.
 
