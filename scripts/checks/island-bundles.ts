@@ -32,7 +32,10 @@ const budgets = [
   // 2,457,104 B (2,455,144 B before it, +1,960 B in the shared surfaces); three more KiB, 1,520 B headroom.
   // Measured 2026-12-26 on the test VM after `List` marks the results of a search field (#6905): 2,460,749 B (2,458,620 B
   // before it with 4 B headroom left, +2,129 B in the shared rows); three more KiB, 947 B headroom.
-  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2404 },
+  // Measured 2026-12-26 on the test VM after table formulas know cell addresses and 15 more functions (#6946): 2,475,730 B
+  // (2,460,749 B before it, +14,981 B: one parser for names and addresses, and the functions). Chat Markdown evaluates
+  // formulas on its first frame; the code that moves addresses stays out. Fifteen more KiB, 1,326 B headroom.
+  { file: "apps/cloud/services/assistant/src/pwa/AssistantPwa.island.tsx", kib: 2419 },
   // The web Assistant renders chat Markdown; KaTeX loads only for math, so it stays out of the static closure.
   // Measured 2026-11-07 with first-use table controls: 3,058,884 B (KaTeX remains on demand).
   // Measured 2026-11-07 with the model trigger's level indicator and its load-error card: 3,062,712 B.
@@ -70,7 +73,9 @@ const budgets = [
   // 3,459,123 B; two more KiB cover the shared contract and frame, with 973 B headroom.
   // Measured 2026-12-23 after app forms in chat (#6524): 3,455,471 B, and the searchable dropdown (#6529): 3,470,921 B;
   // about 0.9 % headroom for what lands with them. Making it smaller again is #6572.
-  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3420 },
+  // Measured 2026-12-26 on the test VM after table formulas know cell addresses and 15 more functions (#6946): 3,510,504 B,
+  // the same growth as in the Assistant part above; nine more KiB, 792 B headroom.
+  { file: "apps/cloud/services/assistant/src/frontend/AssistantWorkspace.island.tsx", kib: 3429 },
   // The panel's own island: the same workspace in v2's panel frame (`PanelLayout ui="v2"`), with Waiting for you and Code.
   // Measured 2026-12-02 on the test VM: 2,830,303 B (the page's island 3,303,135 B); about 12 % headroom.
   { file: "apps/cloud/services/assistant/src/frontend/AssistantPanel.island.tsx", kib: 3150 },

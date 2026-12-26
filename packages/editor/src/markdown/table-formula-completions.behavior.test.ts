@@ -3,7 +3,11 @@ import { CompletionContext } from "@codemirror/autocomplete";
 import { EditorState } from "@codemirror/state";
 import { createDomTestHarness } from "../../../ui/test/dom";
 import { evaluateFormula } from "../formula";
-import { tableFormulaCompletionSource } from "./table-formulas";
+
+// The controls behind the completions need a document when they load.
+const bootstrap = createDomTestHarness();
+const { tableFormulaCompletionSource } = await import("./table-formulas");
+bootstrap.cleanup();
 
 const suggestions = (locale: string) => {
   const dom = createDomTestHarness();

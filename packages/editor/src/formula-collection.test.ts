@@ -1,6 +1,7 @@
 /**
  * A large generated collection of formulas in the spelling that existed before cell addresses. The stored results were
- * calculated by the engine of that time; a formula that somebody wrote back then must never show another result.
+ * calculated by the engine of that time, one line for each table; a formula that somebody wrote back then must never
+ * show another result.
  *
  * `UPDATE_FORMULA_COLLECTION=1 bun test src/formula-collection.test.ts` writes the results again. Do that only when the
  * collection itself changes, with an engine that is known to be right.
@@ -9,7 +10,7 @@ import { afterAll, beforeAll, expect, setSystemTime, test } from "bun:test";
 import { evaluateFormula, evaluateTableCell, formatValue } from "./formula";
 import { formulaCollection } from "./formula-collection.fixture";
 
-const stored = new URL("./formula-collection.results.json", import.meta.url);
+const stored = new URL("./formula-collection.results.txt", import.meta.url);
 
 beforeAll(() => {
   setSystemTime(new Date(2026, 9, 5, 12, 30, 15));
@@ -33,8 +34,11 @@ const results = () =>
 
 test("every formula of the collection calculates what it calculated before cell addresses", async () => {
   const actual = results();
-  if (Bun.env.UPDATE_FORMULA_COLLECTION) await Bun.write(stored, `[\n${actual.map((table) => JSON.stringify(table)).join(",\n")}\n]\n`);
-  const expected: string[][] = await Bun.file(stored).json();
+  if (Bun.env.UPDATE_FORMULA_COLLECTION) await Bun.write(stored, `${actual.map((table) => JSON.stringify(table)).join("\n")}\n`);
+  const expected: string[][] = (await Bun.file(stored).text())
+    .trimEnd()
+    .split("\n")
+    .map((table) => JSON.parse(table));
   expect(actual.length).toBe(expected.length);
   expect(actual.flat().length).toBeGreaterThan(9_000);
   const tables = formulaCollection();
