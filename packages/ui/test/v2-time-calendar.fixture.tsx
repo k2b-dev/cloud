@@ -127,42 +127,45 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     signal.addEventListener("abort", () => setLoad(without));
     setTimeout(() => signal.aborted || setLoad((load) => [...without(load), { from, to, state: "loaded" }]), scene.answers);
   };
+  const loadDay: TimeCalendarProps["loadDay"] = (date, signal) =>
+    new Promise((answer, refuse) =>
+      page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
+    );
+  const check: TimeCalendarProps["onCheck"] = (event, done) =>
+    new Promise((answer, refuse) => page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }));
+  // Every prop is a condition with a call in it, as applications write them: Solid makes a memo on each read of one, and
+  // the guard of the test browser fails a test in which the calendar reads one outside any owner.
+  const given = () => true;
+  const own = <T,>(value: T) => value;
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
       <TimeCalendarFrame
         clock={clock}
         views={scene.views === "real" ? real : trial}
-        events={events()}
-        timeZone={scene.timeZone ?? "Europe/Berlin"}
-        now={scene.now ?? "2027-03-10T09:24:00Z"}
-        weekStart={weekStart()}
-        steps={steps()}
-        times={scene.times}
-        place={place()}
-        load={load()}
-        omitted={scene.omitted}
-        loadDay={(date, signal) =>
-          new Promise((answer, refuse) =>
-            page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
-          )
-        }
-        open={open()}
-        card={scene.card}
-        onOpen={scene.opens ? (event) => page.opened.push(event.id) : undefined}
-        onCheck={
-          scene.checks
-            ? (event, done) =>
-                new Promise((answer, refuse) =>
-                  page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }),
-                )
+        events={given() ? events() : []}
+        timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
+        now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
+        weekStart={given() ? weekStart() : undefined}
+        steps={given() ? steps() : undefined}
+        times={given() ? own(scene.times) : undefined}
+        place={given() ? place() : own(page.known)}
+        load={given() ? load() : undefined}
+        omitted={given() ? own(scene.omitted) : undefined}
+        loadDay={given() ? own(loadDay) : undefined}
+        open={given() ? open() : undefined}
+        card={given() ? own(scene.card) : undefined}
+        onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
+        onCheck={scene.checks ? own(check) : undefined}
+        onPlaceChange={
+          given()
+            ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
+                page.known = next;
+                page.places.push([next, history]);
+              })
             : undefined
         }
-        onPlaceChange={(next, { history }) => {
-          page.known = next;
-          page.places.push([next, history]);
-        }}
-        onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
-        onNeed={need}
+        onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
+        onNeed={given() ? own(need) : undefined}
       />
     </LocaleProvider>
   );
