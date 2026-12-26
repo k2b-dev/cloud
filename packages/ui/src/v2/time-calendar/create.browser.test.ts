@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import type axeCore from "axe-core";
 import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
@@ -9,6 +11,7 @@ import {
   drag,
   finger,
   inDay,
+  inside,
   leftovers,
   marked,
   newWindow,
@@ -19,6 +22,14 @@ import {
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
 
 /** Creating an entry, in every way there is, and that nothing typed gets lost. */
 
@@ -366,3 +377,48 @@ test("a finger creates by holding, and rolls when it moves on before", async () 
     expect((await newWindow(page))?.when).toBe("23.–24. März · 2 Tage");
   });
 }, 20_000);
+
+test("the window for something new, the menu and a movement pass axe, light and dark", async () => {
+  await pages.open(week({ createKinds: ["event", "task"] }), WIDE, async (page) => {
+    await page.addScriptTag({ content: axeSource });
+    const check = async (state: string) => {
+      await nextFrames(page);
+      await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState !== "running"));
+      const found = await page.evaluate(async () => {
+        const result = await window.axe!.run(document.body, {
+          elementRef: true,
+          rules: { "label-content-name-mismatch": { enabled: false } },
+          resultTypes: ["violations"],
+          runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+        });
+        // The entry in the hand stands back on purpose, and a short event is as low as its time.
+        const meant = "[data-carried], .k2-tcal-hours .k2-tcal-entry";
+        return result.violations.flatMap(({ id, nodes }) =>
+          nodes
+            .filter(({ element }) => !element?.closest(meant))
+            .map(({ html, failureSummary }) => `${id}: ${html.slice(0, 160)} ${failureSummary}`),
+        );
+      });
+      expect({ state, found }).toEqual({ state, found: [] });
+    };
+    for (const theme of ["light", "dark"]) {
+      await page.evaluate((name) => {
+        document.body.setAttribute("data-theme", name);
+        document.body.style.background = "var(--k2-surface)";
+      }, theme);
+      const free = await atTime(page, "2027-03-12", 9);
+      await page.mouse.dblclick(free.x, free.y);
+      expect(await typed(page)).toBe("");
+      await check(`${theme}, window`);
+      await page.keyboard.press("Escape");
+      await page.mouse.click(free.x, free.y, { button: "right" });
+      await page.getByRole("menu").waitFor();
+      await check(`${theme}, menu`);
+      await page.keyboard.press("Escape");
+      await pull(page, await inside(page, "costs"), await atTime(page, "2027-03-12", 14));
+      await check(`${theme}, moving`);
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+    }
+  });
+}, 60_000);

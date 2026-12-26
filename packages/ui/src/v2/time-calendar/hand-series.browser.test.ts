@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { launchHookMs, settled } from "../../../test/browser";
 import { type At, changes, leftovers, newWindow, nextFrames, pinchAt } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -52,6 +52,14 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
   const scene: CalendarScene = { views: "real", step, date: "2027-03-10", events, edits: "apply", opens: true };
   await pages.open(scene, WIDE, async (page) => {
     const somewhere = (): At => ({ x: 70 + next(1040), y: 110 + next(690) });
+    /** A place without an entry or a button, so that a press there draws something new. */
+    const freePlace = async (): Promise<At> => {
+      for (let tries = 0; tries < 50; tries++) {
+        const at = somewhere();
+        if (await page.evaluate(({ x, y }) => !document.elementFromPoint(x, y)?.closest("a, button"), at)) return at;
+      }
+      throw new Error("there is no free place in the picture");
+    };
     const anEntry = async (): Promise<At> => {
       const all = await page.locator(".k2-tcal-area [data-entry]").evaluateAll((links) =>
         links.flatMap((link) => {
@@ -99,7 +107,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await page.mouse.click(x, y);
       },
       "draw and Escape": async () => {
-        await hold(somewhere(), somewhere());
+        await hold(await freePlace(), somewhere());
         await page.mouse.up();
         await page.waitForTimeout(20);
         await page.keyboard.press("Escape");
@@ -135,28 +143,33 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       done.push(name);
       await deeds[name]!();
       if (next(3)) await page.waitForTimeout(next(200));
+      // what was drawn opens its window a moment after the pointer let go
+      await nextFrames(page);
       if (await newWindow(page)) await page.keyboard.press("Escape");
       await page.waitForFunction(() => document.getAnimations().length === 0);
       await nextFrames(page);
       const now = await held(page);
-      const heard = (await changes(page)).slice(told).map((change) => change.split(" "));
+      const heard = await page.evaluate(
+        (from) => window.calendarPage.changes.slice(from).map(({ what, name }) => ({ what, id: name })),
+        told,
+      );
       const last = done.slice(-6);
       // Nothing of a movement stays behind, and no picture is empty.
       expect({ seed, last, left: await leftovers(page) }).toEqual({ seed, last, left: [] });
       expect(await page.locator(".k2-tcal-area [data-day]").count()).toBeGreaterThan(0);
       // Only what the application was told of has changed, and moving keeps the length.
       const changed = Object.keys(now).filter((id) => before[id] !== undefined && before[id] !== now[id]);
-      const meant = new Set(heard.map(([, id]) => id));
+      const meant = new Set(heard.map(({ id }) => id));
       expect({ seed, last, changed: changed.filter((id) => !meant.has(id)) }).toEqual({ seed, last, changed: [] });
-      for (const [what, id] of heard) {
+      for (const { what, id } of heard) {
         if (what !== "move") continue;
-        const [length, day] = now[id!]!.split(" ").slice(1);
+        const [length, day] = now[id]!.split(" ").slice(1);
         expect({ seed, last, id, length, day }).toEqual({
           seed,
           last,
           id,
-          length: before[id!]!.split(" ")[1],
-          day: before[id!]!.split(" ")[2],
+          length: before[id]!.split(" ")[1],
+          day: before[id]!.split(" ")[2],
         });
       }
       // One movement is one change, and one click is none.
@@ -168,6 +181,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-11" }));
     await page.waitForTimeout(700);
+    await settled(page);
     const { x, y } = await anEntry();
     await page.mouse.click(x, y);
     expect(await page.locator(".k2-tcal-window").count()).toBe(1);

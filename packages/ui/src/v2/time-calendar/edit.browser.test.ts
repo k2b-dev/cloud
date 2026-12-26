@@ -345,7 +345,8 @@ test("the menu shows what the application offers on an entry, and what a free pl
     await page.mouse.click(tour.x, tour.y);
     await page.getByRole("menu").waitFor({ state: "detached" });
     expect(await page.locator(".k2-tcal-window").count()).toBe(0);
-    await page.mouse.click(free.x, free.y, { button: "right" });
+    const rolled = await inDay(page, "2027-03-16");
+    await page.mouse.click(rolled.x, rolled.y, { button: "right" });
     await page.getByRole("menuitem").first().click();
     await page.locator(".k2-tcal-window").waitFor();
     expect(await newWindow(page)).toEqual({ text: "", when: "Di, 16. März", ready: false, typing: true });
@@ -378,6 +379,7 @@ test("an entry can be pulled out of the list of a day", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await page.locator('[data-more="2027-03-09"]').first().click();
     const row = page.locator(".k2-tcal-window [data-entry='pallets']");
+    await row.waitFor();
     const box = (await row.boundingBox())!;
     await pull(page, { x: box.x + 30, y: box.y + box.height / 2 }, await inDay(page, "2027-03-25"));
     expect([await page.locator(".k2-tcal-window").count(), await marked(page)]).toEqual([0, ["2027-03-25"]]);

@@ -16,7 +16,8 @@
   -webkit-user-select: none;
   -webkit-touch-callout: none;
 }
-.k2-ui .k2-tcal :where(button) {
+/* The buttons of the calendar itself. A part of v2 in it, such as a `Button`, keeps its own look. */
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)) {
   margin: 0;
   padding: 0;
   border: 0;
@@ -26,7 +27,7 @@
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
 }
-.k2-ui .k2-tcal :where(button):focus-visible {
+.k2-ui .k2-tcal :where(button:not(.k2-btn, .k2-seg-item)):focus-visible {
   outline: 2px solid var(--k2-blue);
   outline-offset: -2px;
 }
@@ -1525,12 +1526,16 @@
   z-index: 3;
   pointer-events: none;
 }
+.k2-ui .k2-tcal-entry[data-look="bar"][data-drawn] {
+  background: var(--tcal-hover);
+  box-shadow: var(--k2-float);
+}
 .k2-ui .k2-tcal-entry[data-look="block"][data-drawn] {
   z-index: 4;
   background: var(--tcal-hover);
   box-shadow:
     0 0 0 1px var(--k2-surface),
-    0 6px 16px -4px rgb(15 23 42 / 0.3);
+    var(--k2-float);
 }
 /* Above everything on the page, so that no edge cuts it off. */
 .k2-ui .k2-tcal-float {
@@ -1549,9 +1554,7 @@
   padding: 5px 10px 6px 9px;
   border-radius: 7px;
   background: var(--tcal-fill);
-  box-shadow:
-    0 0 0 1px rgb(15 23 42 / 0.05),
-    0 12px 26px -8px rgb(15 23 42 / 0.35);
+  box-shadow: var(--k2-float);
   font-size: 12px;
   line-height: 17px;
   color: var(--tcal-ink);
@@ -1567,9 +1570,7 @@
 }
 .k2-ui .k2-tcal-ghost[data-look="block"] {
   position: fixed;
-  box-shadow:
-    0 0 0 1px rgb(15 23 42 / 0.05),
-    0 14px 28px -8px rgb(15 23 42 / 0.4);
+  box-shadow: var(--k2-float);
 }
 .k2-ui .k2-tcal-note {
   height: 24px;
@@ -1632,7 +1633,7 @@
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"]::after {
   inset: auto auto 2px 50%;
 }
-@media (hover: hover) {
+@media (hover: hover) and (pointer: fine) {
   .k2-ui .k2-tcal-entry:hover > .k2-tcal-grip::after {
     opacity: 0.5;
   }
@@ -1640,11 +1641,9 @@
     opacity: 0.95;
   }
 }
-.k2-ui .k2-tcal-entry[data-look="bar"]:focus-visible > .k2-tcal-grip::after {
+/* Who works with the keyboard sees them at the focus. */
+.k2-ui .k2-tcal:not([data-pointer]) .k2-tcal-entry[data-look="bar"]:focus-visible > .k2-tcal-grip::after {
   opacity: 0.5;
-}
-.k2-ui .k2-tcal[data-pointer] .k2-tcal-entry:focus-visible:not(:hover) > .k2-tcal-grip::after {
-  opacity: 0;
 }
 
 .k2-ui .k2-tcal .k2-tcal-plus {
@@ -1670,8 +1669,10 @@
 .k2-ui .k2-tcal-plus::after {
   transform: rotate(90deg);
 }
-.k2-ui .k2-tcal .k2-tcal-plus:hover {
-  color: var(--k2-blue);
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tcal .k2-tcal-plus:hover {
+    color: var(--k2-blue);
+  }
 }
 
 .k2-ui .k2-tcal-entry[data-menu-open]:not([data-look="line"], [data-look="due"]) {
