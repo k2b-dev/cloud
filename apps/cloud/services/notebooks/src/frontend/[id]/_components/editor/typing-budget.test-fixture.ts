@@ -22,17 +22,17 @@ const LONG_TASK = 50;
  */
 const REACHED = {
   /**
-   * Multiples of bare CodeMirror in the same run: a busy machine slows both down, so only a slower editor exceeds them.
-   * A key counts with its work, because the wait for a frame would hide a loss. `slowTask` is the stretch without an
-   * answer that every tenth key exceeds.
+   * Multiples of the work of a key in bare CodeMirror in the same run: a busy machine slows both down, so only a slower
+   * editor exceeds them. `slowTask` is the stretch without an answer that every tenth key exceeds. It is compared with
+   * the work too: the same stretch in bare CodeMirror lasts about one frame in Chromium, also on a fast machine.
    */
   times: {
-    chromium: { textWork: 5.2, cellWork: 5.4, slowTask: 6 },
-    webkit: { textWork: 4.3, cellWork: 6, slowTask: 8 },
+    chromium: { textWork: 5.2, cellWork: 5.4, slowTask: 8 },
+    webkit: { textWork: 4.3, cellWork: 6, slowTask: 14 },
   },
   /**
    * What the editor does for one click or menu. The styles and the script of the browser take most of its time, so the
-   * time of the old editor and of this one overlap between two machines. The steps are the same on each machine.
+   * time of the old editor and of this one overlap between two machines. The steps are nearly the same on each machine.
    */
   steps: { cellClick: 12, columnMenu: 20, slashMenu: 15 },
 };
@@ -226,8 +226,8 @@ test("a key, a click and a menu in a long note stay within what they reached", a
   }
   const long = results.long!;
   const times = REACHED.times[browserName === "webkit" ? "webkit" : "chromium"];
-  const bare = (key: string) => long[key === "slowTask" ? "bareSlowTask" : "bareWork"]!;
-  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / bare(key))]));
+  const bare = long.bareWork!;
+  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / bare)]));
   console.info(
     `notebook-typing ${JSON.stringify({
       commit: process.env.GITHUB_SHA ?? "local",
@@ -240,7 +240,7 @@ test("a key, a click and a menu in a long note stay within what they reached", a
   const exceeded = [
     ...Object.entries(times).flatMap(([key, limit]) =>
       multiples[key]! > limit
-        ? [`${key}: ${long[key]} ms is ${multiples[key]} times bare CodeMirror (${bare(key)} ms), limit ${limit} times`]
+        ? [`${key}: ${long[key]} ms is ${multiples[key]} times bare CodeMirror (${bare} ms), limit ${limit} times`]
         : [],
     ),
     ...Object.entries(REACHED.steps).flatMap(([use, limit]) =>

@@ -893,16 +893,18 @@ and of the menu after `/`, and the tasks over 50 ms while typing. The limits at 
 top of `typing-budget.test-fixture.ts` hold two kinds of values:
 
 - The work of a key, and the time without an answer that every tenth key exceeds.
-  Both are multiples of bare CodeMirror, which types the same keys in the same run. A
-  busy machine slows both down, so only a slower editor changes the ratio.
+  Both are multiples of the work of a key in bare CodeMirror, which types the same keys
+  in the same run. A busy machine slows both down, so only a slower editor changes the
+  ratio.
 - The steps of a click and of each menu: changes to the editor, carets set, whole
   notes read, blocks drawn, and controls measured. Their times are printed only,
   because a slower machine changes them as much as a slower editor does.
 
 A new limit must let the current editor pass and the older, slower one fail. Measure
-both in the same run, under load, and set the limit between them. The gate holds the
-work of a key: `typing-work.browser.test.ts` counts its changes, whole reads, and
-redrawn blocks, also in lines that start with a sign or hold a pipe or code.
+both in the same run, on a quiet and on a busy machine, and set the limit between all
+values of the two. The gate holds the work of a key: `typing-work.browser.test.ts`
+counts its changes, whole reads, and redrawn blocks, also in lines that start with a
+sign or hold a pipe or code.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
