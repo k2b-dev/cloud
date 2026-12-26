@@ -1,0 +1,467 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import type axeCore from "axe-core";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../../test/browser";
+import { shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+import { dayOfKey, keyOfDay } from "./days";
+import type { TimeCalendarEvent } from "./types";
+
+/** Day and week with their hours: what they show, and how the keyboard goes through it. How they move is in `hours`. */
+
+declare global {
+  interface Window {
+    axe?: typeof axeCore;
+  }
+}
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+
+let pages: CalendarPages;
+beforeAll(async () => {
+  pages = await calendarPages();
+}, launchHookMs);
+afterAll(() => pages?.close());
+
+const WIDE = { width: 1126, height: 820 };
+const scene = (rest: CalendarScene = {}): CalendarScene => ({
+  views: "real",
+  step: "week",
+  date: "2027-03-10",
+  events: shopEvents(),
+  ...rest,
+});
+const front = (page: Page, rest: string) => page.locator(`[data-front] ${rest}`);
+const step = (page: Page) => page.locator(".k2-tcal").getAttribute("data-step");
+const settle = (page: Page) => page.waitForTimeout(260);
+/** The minute at the upper edge of the hours. */
+const minuteAbove = (page: Page) =>
+  page.evaluate(() => {
+    const net = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+    const head = document.querySelector(".k2-tcal-hours-head")!.getBoundingClientRect();
+    return Math.round(((head.bottom - net.top) / net.height) * 1440);
+  });
+
+/** Made-up events from a fixed seed: many short ones that overlap, long ones, tasks, some over midnight. */
+const randomEvents = (seed: number, count: number): TimeCalendarEvent[] => {
+  let state = seed;
+  const next = (most: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % most;
+  };
+  const two = (value: number) => String(value).padStart(2, "0");
+  const first = dayOfKey("2027-03-08");
+  return Array.from({ length: count }, (_, at): TimeCalendarEvent => {
+    const on = first + next(7);
+    const from = next(4) ? 480 + 5 * next(100) : 15 * next(96);
+    const base = {
+      id: `r${at}`,
+      title: ["Runde", "Gespräch mit der Werkstatt", "Ein ziemlich langer Titel für zwei Zeilen"][next(3)]!,
+      lines: next(2) ? ["Halle 4"] : [],
+      tone: (["blue", "amber", "red", "emerald"] as const)[next(4)],
+    };
+    const start = `${keyOfDay(on)}T${two(Math.floor(from / 60))}:${two(from % 60)}`;
+    if (next(6) === 0) return { ...base, start, kind: "task" };
+    const until = from + [5, 15, 30, 45, 60, 90, 240, 500][next(8)]!;
+    return { ...base, start, end: `${keyOfDay(on + Math.floor(until / 1440))}T${two(Math.floor(until / 60) % 24)}:${two(until % 60)}` };
+  });
+};
+
+/** What someone sees: names, entries, "+n", labels and the time it is, with their places. */
+const picture = () => {
+  const scroller = document.querySelector(".k2-tcal-hours-scroll")!.getBoundingClientRect();
+  const parts =
+    ".k2-tcal-names > div, .k2-tcal-entry, .k2-tcal-more, .k2-tcal-hour-more, .k2-tcal-times > *, .k2-tcal-now, .k2-tcal-hour-day";
+  return [...document.querySelectorAll<HTMLElement>(parts)].flatMap((element) => {
+    const box = element.getBoundingClientRect();
+    const beside = element.closest("[aria-hidden]") && !element.closest(".k2-tcal-times");
+    if (beside || box.width < 1 || Number(getComputedStyle(element).opacity) === 0) return [];
+    if (box.bottom <= scroller.top || box.top >= scroller.bottom) return [];
+    return [`${element.innerText.replace(/\s+/g, " ").trim()} ${[box.left, box.top, box.width, box.height].map(Math.round).join(" ")}`];
+  });
+};
+
+test("the first picture of the server stands where the browser goes on, at every size", async () => {
+  const events = [...shopEvents(), ...signEvents(), ...randomEvents(5, 90)];
+  for (const [width, height, rest] of [
+    [1440, 900, {}],
+    [1126, 820, { step: "day" }],
+    [1024, 768, { locale: "en" }],
+    [700, 600, {}],
+    [640, 1000, { step: "day" }],
+    [2100, 1300, {}],
+    [1126, 820, { now: "2027-03-10T20:40:00Z" }],
+    [1126, 500, { now: "2027-03-10T20:40:00Z", step: "day" }],
+    [1126, 820, { date: "2027-03-28" }],
+  ] as const) {
+    let before: string[] = [];
+    await pages.open(
+      scene({ events, ...rest }),
+      { width, height },
+      async (page) => {
+        const after = await page.evaluate(picture);
+        expect(after.length).toBeGreaterThan(15);
+        expect({ width, height, rest, picture: before }).toEqual({ width, height, rest, picture: after });
+      },
+      {
+        early: async (page) => {
+          before = await page.evaluate(picture);
+        },
+      },
+    );
+  }
+}, 60_000);
+
+test("the hours open at seven, or so that the time it is shows, and never move by themselves", async () => {
+  for (const [rest, expected] of [
+    [{}, 406],
+    [{ date: "2027-05-10", now: "2027-03-10T21:30:00Z" }, 406],
+    [{ now: "2027-03-10T02:00:00Z" }, 406],
+  ] as const) {
+    await pages.open(scene(rest), WIDE, async (page) => {
+      expect(await minuteAbove(page)).toBeCloseTo(expected, -0.5);
+      const seven = page.locator(".k2-tcal-times > span").filter({ hasText: "07:00" });
+      const head = (await page.locator(".k2-tcal-hours-head").boundingBox())!;
+      expect((await seven.boundingBox())!.y).toBeGreaterThanOrEqual(head.y + head.height);
+      await settle(page);
+      expect(await page.evaluate(() => window.calendarPage.places)).toEqual([]);
+    });
+  }
+  // late in the evening of today the time it is stands above the lower edge
+  await pages.open(scene({ now: "2027-03-10T20:40:00Z" }), WIDE, async (page) => {
+    const now = (await front(page, ".k2-tcal-now").boundingBox())!;
+    expect(WIDE.height - now.y).toBeGreaterThanOrEqual(80);
+    expect(WIDE.height - now.y).toBeLessThanOrEqual(100);
+  });
+}, 30_000);
+
+/** Everything that lies wrong among the entries of the days in front, and how many of each day's entries show. */
+const faults = () => {
+  const found: string[] = [];
+  const net = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+  for (const day of document.querySelectorAll<HTMLElement>("[data-front] > .k2-tcal-hour-day")) {
+    const { left, right } = day.getBoundingClientRect();
+    const drawn = [...day.querySelectorAll<HTMLElement>(".k2-tcal-entry, .k2-tcal-hour-more")].map((element) => ({
+      name: `${day.dataset.day} ${element.dataset.entry ?? element.innerText}`,
+      due: element.dataset.look === "due",
+      element,
+      box: element.getBoundingClientRect(),
+    }));
+    for (const { name, box, element, due } of drawn) {
+      if (box.left < left - 0.6 || box.right > right + 0.6 || box.top < net.top - 0.6 || box.bottom > net.bottom + 0.6)
+        found.push(`${name} sticks out`);
+      if (box.width < 20 || box.height < 12.5) found.push(`${name} is ${box.width} x ${box.height}`);
+      // the title begins inside, and no line of it is cut in half
+      const title = element.querySelector<HTMLElement>(".k2-tcal-title")?.getBoundingClientRect();
+      if (title && !due && element.dataset.flat === undefined && title.bottom > box.bottom + 1.5) found.push(`${name} cuts its title`);
+      for (const part of element.querySelectorAll<HTMLElement>(".k2-tcal-time, .k2-tcal-place")) {
+        const line = part.getBoundingClientRect();
+        if (line.height > 0 && element.dataset.flat === undefined && line.bottom > box.bottom + 1.5)
+          found.push(`${name} cuts ${part.innerText}`);
+      }
+    }
+    for (const [at, a] of drawn.entries()) {
+      for (const b of drawn.slice(at + 1)) {
+        const [across, down] = [
+          Math.min(a.box.right, b.box.right) - Math.max(a.box.left, b.box.left),
+          Math.min(a.box.bottom, b.box.bottom) - Math.max(a.box.top, b.box.top),
+        ];
+        if (across > 0.6 && down > 0.6) found.push(`${a.name} covers ${b.name} by ${across} x ${down}`);
+      }
+    }
+  }
+  return found;
+};
+
+test("events side by side never cover one another, at any width and height of an hour, and nothing gets lost", async () => {
+  for (const [seed, width, hourHeight, stepName] of [
+    [1, 1440, 52, "week"],
+    [2, 1126, 30, "week"],
+    [3, 700, 52, "week"],
+    [4, 600, 168, "week"],
+    [5, 1126, 16, "week"],
+    [6, 2000, 90, "week"],
+    [7, 1126, 52, "day"],
+    [8, 660, 24, "day"],
+  ] as const) {
+    const events = randomEvents(seed, 130);
+    await pages.open(scene({ events, step: stepName }), { width, height: 700 }, async (page) => {
+      await page.evaluate(([step, hourHeight]) => window.calendarPage.setPlace({ step, date: "2027-03-10", hourHeight }), [
+        stepName,
+        hourHeight,
+      ] as const);
+      await settle(page);
+      expect({ seed, faults: await page.evaluate(faults) }).toEqual({ seed, faults: [] });
+      const count = await page.evaluate(
+        () =>
+          document.querySelectorAll("[data-front] > .k2-tcal-hour-day > .k2-tcal-entry").length +
+          [...document.querySelectorAll<HTMLElement>("[data-front] .k2-tcal-hour-more")].reduce(
+            (sum, one) => sum + Number(one.innerText),
+            0,
+          ),
+      );
+      const inside = (day: string) => (stepName === "day" ? day === "2027-03-10" : day >= "2027-03-08" && day <= "2027-03-14");
+      const pieces = events.flatMap(({ start, end }) => {
+        const [first, last] = [String(start).slice(0, 10), String(end ?? start)];
+        const over = last.slice(0, 10) !== first && last.slice(11) !== "00:00" ? [last.slice(0, 10)] : [];
+        return [first, ...over].filter(inside);
+      });
+      expect({ seed, count }).toEqual({ seed, count: pieces.length });
+    });
+  }
+}, 60_000);
+
+test("a block keeps the same distance to both lines, and a task is a thin line exactly at its time", async () => {
+  await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), WIDE, async (page) => {
+    const at = (selector: string) =>
+      page.evaluate((name) => {
+        const net = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+        const box = document.querySelector(`[data-front] ${name}`)!.getBoundingClientRect();
+        const px = (value: number) => Math.round((value - net.top) * 10) / 10;
+        return {
+          top: px(box.top),
+          bottom: px(box.bottom),
+          border: getComputedStyle(document.querySelector(`[data-front] ${name}`)!).borderTopWidth,
+        };
+      }, selector);
+    // from 13:00 to 15:30 with 52 px an hour: the line itself has 1 px
+    expect(await at('[data-entry="sketch"]')).toMatchObject({ top: 13 * 52 + 2, bottom: 15.5 * 52 - 1 });
+    expect(await at('[data-entry="open-task"]')).toMatchObject({ top: 14 * 52, border: "1px" });
+    // its ring checks it off and does not open it
+    await page.locator('[data-front] [data-check="open-task"]').click();
+    expect(await page.evaluate(() => window.calendarPage.checks.map(({ id, done }) => ({ id, done })))).toEqual([
+      { id: "open-task", done: true },
+    ]);
+    expect(await page.locator(".k2-tcal-window").count()).toBe(0);
+  });
+}, 20_000);
+
+test("the time it is: a strong line today, a fine one over the week, and the label beside it gives way", async () => {
+  const labels = (page: Page) =>
+    page.evaluate(() => {
+      const shown = (element: Element) => getComputedStyle(element).display !== "none" && !element.hasAttribute("data-yields");
+      const now = document.querySelector<HTMLElement>(".k2-tcal-times > b")!;
+      const box = now.getBoundingClientRect();
+      const covered = [...document.querySelectorAll<HTMLElement>(".k2-tcal-times > span")].filter((label) => {
+        const other = label.getBoundingClientRect();
+        return shown(label) && other.top < box.bottom - 2 && other.bottom > box.top + 2;
+      });
+      return {
+        now: now.hasAttribute("data-shown") ? now.innerText : "",
+        gives: [...document.querySelectorAll<HTMLElement>("[data-yields]")].map((one) => one.textContent),
+        covered: covered.map((one) => one.textContent),
+        inside: now.scrollWidth <= document.querySelector(".k2-tcal-times")!.clientWidth,
+      };
+    });
+  for (const [locale, now, gives, shows] of [
+    ["de", "2027-03-10T09:24:00Z", [], "10:24"],
+    ["de", "2027-03-10T09:05:00Z", ["10:00"], "10:05"],
+    ["en", "2027-03-10T11:58:00Z", ["12:00 PM"], "12:58"],
+  ] as const) {
+    await pages.open(scene({ locale, now }), WIDE, async (page) => {
+      const found = await labels(page);
+      expect({ now: found.now.slice(0, 5), covered: found.covered, inside: found.inside }).toEqual({
+        now: shows,
+        covered: [],
+        inside: true,
+      });
+      if (locale === "de") expect(found.gives as string[]).toEqual([...gives]);
+      const [strong, fine] = await Promise.all([front(page, ".k2-tcal-now").boundingBox(), front(page, ".k2-tcal-now-week").boundingBox()]);
+      expect(Math.round(fine!.width / strong!.width)).toBe(7);
+      expect(Math.abs(fine!.y - strong!.y)).toBeLessThanOrEqual(1);
+      const today = (await front(page, '.k2-tcal-hour-day[data-day="2027-03-10"]').boundingBox())!;
+      expect(Math.abs(strong!.x - today.x)).toBeLessThanOrEqual(1);
+      // another week has no time of its own
+      await page.mouse.move(600, 500);
+      await swing(page, 340);
+      await settle(page);
+      await settle(page);
+      expect(await labels(page)).toMatchObject({ now: "", gives: [] });
+      expect(await front(page, ".k2-tcal-now").count()).toBe(0);
+    });
+  }
+}, 30_000);
+
+test("on days when the clocks change every event stands at its time, in every zone", async () => {
+  const place = (page: Page, day: string) =>
+    page.evaluate((key) => {
+      const column = document.querySelector<HTMLElement>(`[data-front] > .k2-tcal-hour-day[data-day="${key}"]`)!;
+      const net = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+      const hours = (element: Element) => {
+        const box = element.getBoundingClientRect();
+        return [box.top, box.bottom].map((y) => Math.round((((y - net.top) / net.height) * 24 + Number.EPSILON) * 4) / 4);
+      };
+      const change = column.querySelector<HTMLElement>(".k2-tcal-clock-change");
+      return {
+        change: change && { kind: change.dataset.kind, hours: hours(change), says: change.title },
+        entries: Object.fromEntries(
+          [...column.querySelectorAll<HTMLElement>("[data-entry]")].map((one) => [one.dataset.entry, hours(one)]),
+        ),
+      };
+    }, day);
+  const cases = [
+    {
+      timeZone: "Europe/Berlin",
+      day: "2027-03-28",
+      over: ["2027-03-28T00:30:00Z", "2027-03-28T02:00:00Z"],
+      shows: [1.5, 4],
+      change: { kind: "missing", hours: [2, 3], says: "Um 2 Uhr springt die Uhr auf 3 Uhr." },
+    },
+    {
+      timeZone: "Europe/Berlin",
+      day: "2027-10-31",
+      over: ["2027-10-30T23:30:00Z", "2027-10-31T03:00:00Z"],
+      shows: [1.5, 4],
+      change: { kind: "twice", hours: [2, 3], says: "Um 3 Uhr geht die Uhr auf 2 Uhr zurück. Diese Zeit gibt es zweimal." },
+    },
+    {
+      timeZone: "America/New_York",
+      day: "2027-03-14",
+      over: ["2027-03-14T06:30:00Z", "2027-03-14T08:00:00Z"],
+      shows: [1.5, 4],
+      change: { kind: "missing", hours: [2, 3], says: "Um 2 Uhr springt die Uhr auf 3 Uhr." },
+    },
+    {
+      timeZone: "Australia/Lord_Howe",
+      day: "2027-10-03",
+      over: ["2027-10-02T15:00:00Z", "2027-10-02T17:00:00Z"],
+      shows: [1.5, 4],
+      change: { kind: "missing", hours: [2, 2.5], says: "Um 2 Uhr springt die Uhr auf 2:30 Uhr." },
+    },
+  ];
+  for (const { timeZone, day, over, shows, change } of cases) {
+    const events: TimeCalendarEvent[] = [
+      { id: "over", title: "Fahrt in der Nacht", start: over[0]!, end: over[1]! },
+      { id: "noon", title: "Mittag", start: `${day}T12:00`, end: `${day}T13:00` },
+    ];
+    await pages.open(scene({ timeZone, date: day, events }), WIDE, async (page) => {
+      expect({ timeZone, day, ...(await place(page, day)) }).toEqual({ timeZone, day, change, entries: { over: shows, noon: [12, 13] } });
+    });
+  }
+}, 30_000);
+
+test("days name themselves, the head opens a day, and the keys go through days and hours", async () => {
+  await pages.open(scene({ opens: true }), WIDE, async (page) => {
+    const now = () =>
+      page.evaluate(() => {
+        const { entry, hour, day } = (document.activeElement as HTMLElement).dataset;
+        return entry ?? (hour === undefined ? document.activeElement!.className : `${day} ${hour}`);
+      });
+    const cursor = page.locator(".k2-tcal-cursor");
+    expect(await cursor.getAttribute("aria-label")).toBe("Mittwoch, 10. März 2027, 09:00");
+    expect(await page.getByRole("grid").count()).toBe(1);
+    expect(await page.getByRole("columnheader").count()).toBe(7);
+    expect(await front(page, '.k2-tcal-hour-day[data-day="2027-03-10"]').getAttribute("aria-current")).toBe("date");
+    await cursor.focus();
+    await page.keyboard.press("ArrowDown");
+    expect(await now()).toBe("2027-03-10 10");
+    // over the edge of the week, and back
+    for (let at = 0; at < 5; at++) await page.keyboard.press("ArrowRight");
+    expect(await now()).toBe("2027-03-15 10");
+    await settle(page);
+    expect(await page.locator(".k2-tcal-heading h2").innerText()).toBe("15.–21. März 2027");
+    await page.keyboard.press("PageUp");
+    expect(await now()).toBe("2027-03-08 10");
+    // an hour outside the picture comes into it
+    for (let at = 0; at < 9; at++) await page.keyboard.press("ArrowUp");
+    await settle(page);
+    const [box, head] = [(await cursor.boundingBox())!, (await page.locator(".k2-tcal-hours-head").boundingBox())!];
+    expect(box.y).toBeGreaterThanOrEqual(head.y + head.height);
+    // Tab goes on to the entries of the chosen day
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    await page.evaluate(() => document.querySelector<HTMLElement>('[data-front] [data-entry="costs"]')!.focus());
+    expect(await front(page, '[data-entry="costs"]').getAttribute("tabindex")).toBe("0");
+    expect(await front(page, '[data-entry="stand"]').getAttribute("tabindex")).toBe("-1");
+    await page.keyboard.press("ArrowDown");
+    expect(await now()).toBe("2027-03-10 2");
+    await page.keyboard.press("Space");
+    expect(await page.locator(".k2-tcal-window").innerText()).toContain("Kalkulation für den Herbst");
+    await page.keyboard.press("Escape");
+    expect(await now()).toBe("2027-03-10 2");
+    // the name of a day opens it, and the keys go on there
+    await front(page, '[data-open-day="2027-03-12"]').click();
+    await settle(page);
+    expect(await step(page)).toBe("day");
+    expect(await now()).toStartWith("2027-03-12 ");
+    await page.keyboard.press("ArrowRight");
+    await settle(page);
+    expect(await now()).toStartWith("2027-03-13 ");
+    // the letters change the step and leave the focus in the calendar
+    await page.keyboard.press("2");
+    await settle(page);
+    expect(await step(page)).toBe("week");
+    expect(await now()).toStartWith("2027-03-13 ");
+  });
+}, 30_000);
+
+test('"+n" beside events and below the heads lists the whole day', async () => {
+  const crowd = Array.from({ length: 9 }, (_, at) => ({
+    id: `c${at}`,
+    title: `Runde ${at}`,
+    start: "2027-03-09T10:00",
+    end: "2027-03-09T11:30",
+  }));
+  const whole = Array.from({ length: 7 }, (_, at) => ({ id: `w${at}`, title: `Ganzer Tag ${at}`, start: "2027-03-11", end: "2027-03-12" }));
+  await pages.open(scene({ events: [...crowd, ...whole] }), WIDE, async (page) => {
+    const list = page.locator(".k2-tcal-window");
+    for (const [selector, count, total] of [
+      [".k2-tcal-hour-more", 7, 9],
+      [".k2-tcal-more", 4, 7],
+    ] as const) {
+      const more = front(page, selector);
+      expect(await more.count()).toBe(1);
+      expect(await more.getAttribute("aria-label")).toContain(String(count));
+      await more.click();
+      expect(await list.locator("[data-entry]").count()).toBe(total);
+      await page.keyboard.press("Escape");
+      expect(await list.count()).toBe(0);
+    }
+  });
+}, 20_000);
+
+test("a narrow window has no hours, and a wider one gets them", async () => {
+  await pages.open(scene(), { width: 540, height: 800 }, async (page) => {
+    expect(await page.locator(".k2-tcal-hours").count()).toBe(0);
+  });
+  await pages.open(scene(), { width: 580, height: 800 }, async (page) => {
+    expect(await page.locator(".k2-tcal-hours").count()).toBe(1);
+    expect(await page.evaluate(faults)).toEqual([]);
+  });
+}, 20_000);
+
+test("week and day pass axe, light and dark, with the small card and the list of a day", async () => {
+  await pages.open(
+    scene({ events: [...shopEvents(), ...signEvents(), ...randomEvents(3, 60)], checks: true, opens: true }),
+    WIDE,
+    async (page) => {
+      await page.addScriptTag({ content: axeSource });
+      const check = async (state: string) => {
+        const found = await page.evaluate(async () => {
+          const result = await window.axe!.run(document.querySelector("#root")!, {
+            resultTypes: ["violations"],
+            runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+          });
+          return result.violations.map(
+            ({ impact, id, nodes }) =>
+              `${impact} ${id}: ${nodes.map((node) => `${node.target.join(" ")} ${node.failureSummary}`).join(" | ")}`,
+          );
+        });
+        expect({ state, found }).toEqual({ state, found: [] });
+      };
+      for (const theme of ["light", "dark"]) {
+        await page.evaluate((name) => document.body.setAttribute("data-theme", name), theme);
+        await check(`${theme}, week`);
+        await front(page, '[data-entry="sketch"]').click();
+        await check(`${theme}, card`);
+        await page.keyboard.press("Escape");
+        await front(page, '[data-open-day="2027-03-10"]').click();
+        await settle(page);
+        await check(`${theme}, day`);
+        await page.keyboard.press("2");
+        await settle(page);
+      }
+    },
+  );
+}, 60_000);

@@ -273,10 +273,6 @@ test("zooming keeps the day below the pointer and rests on a step, with fingers,
     await rested(page);
     expect(await step(page)).toBe("2weeks");
     expect(await under(page, at)).toBe("2027-03-17");
-    // there is no picture for less than two weeks yet, so the end holds
-    await pinch(page, at, 2);
-    await rested(page);
-    expect(await step(page)).toBe("2weeks");
     await day(page, "2027-03-17").focus();
     await page.keyboard.press("-");
     await rested(page);
@@ -302,7 +298,7 @@ test("zooming keeps the day below the pointer and rests on a step, with fingers,
 test("the slider offers only what can be drawn, and dragging it stretches the band until it rests on a step", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const offered = await page.locator(".k2-tcal-step").evaluateAll((steps) => steps.map((step) => (step as HTMLElement).dataset.step));
-    expect(offered).toEqual(["2weeks", "3weeks", "4weeks", "month"]);
+    expect(offered).toEqual(["day", "week", "2weeks", "3weeks", "4weeks", "month"]);
     expect(await page.locator(".k2-tcal-list-button").count()).toBe(0);
     const month = (await page.locator('.k2-tcal-step[data-step="month"]').boundingBox())!;
     const few = (await page.locator('.k2-tcal-step[data-step="2weeks"]').boundingBox())!;
@@ -605,9 +601,11 @@ test("the keyboard goes from day to day, over the edge, and into the entries of 
   });
 }, 30_000);
 
-test("a week number opens its week only where there is a picture of a week, and days know what they are", async () => {
-  await pages.open(scene({ open: "fair", weekStart: 0 }), WIDE, async (page) => {
+test("a week number opens its week where the application offers one, and days know what they are", async () => {
+  await pages.open(scene({ steps: ["2weeks", "month"] }), WIDE, async (page) => {
     expect(await page.locator(".k2-tcal-week-number button").count()).toBe(0);
+  });
+  await pages.open(scene({ open: "fair", weekStart: 0 }), WIDE, async (page) => {
     expect(await page.locator('[data-week="2027-03-07"] .k2-tcal-week-number').innerText()).toBe("10");
     expect(await page.locator(".k2-tcal-weekdays > span").allInnerTexts()).toEqual(["KW", "So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]);
     expect(await day(page, "2027-04-01").innerText()).toStartWith("1. April");
@@ -626,6 +624,9 @@ test("a week number opens its week only where there is a picture of a week, and 
     const [box, band] = [await entry(page, "fair").boundingBox(), await page.locator(".k2-tcal-band").boundingBox()];
     expect(box!.y).toBeGreaterThanOrEqual(band!.y);
     expect(box!.y + box!.height).toBeLessThanOrEqual(band!.y + band!.height + 1);
+    await page.locator('[data-open-week="2027-03-21"]').click();
+    expect(await step(page)).toBe("week");
+    expect(await title(page)).toBe("21.–27. März 2027");
   });
 }, 20_000);
 

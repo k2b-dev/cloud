@@ -100,6 +100,8 @@ export type Calendar = CalendarWindows & {
   readonly hourHeight: Accessor<number>;
   /** The time at the upper edge of the hours; nothing before they were ever shown. Not a signal, it changes in every frame. */
   minute: number | undefined;
+  /** The hours show for the first time and begin at this minute. Where they open is no change to tell the application about. */
+  openAt: (minute: number) => void;
 
   /** One page on or back. Quick clicks add up. */
   turn: (by: number) => void;
@@ -421,6 +423,10 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     lookedAt: () => dayLookedAt(lens(), stand()),
     hourHeight,
     minute: first.minute === undefined ? undefined : clamp(first.minute, 0, DAY_MINUTES),
+    openAt: (minute) => {
+      calendar.minute = minute;
+      if (reported.step === untrack(chosen)) reported = { ...reported, minute: Math.round(minute) };
+    },
     turn: (by) =>
       untrack(() => {
         if (keeps() > 0 && view() !== "hours") return;

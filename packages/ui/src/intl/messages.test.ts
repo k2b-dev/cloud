@@ -102,6 +102,7 @@ const catalogs = {
   V2Reveal: (await import("../v2/reveal-messages")).checkRevealMessages,
   V2TimeCalendar: (await import("../v2/time-calendar/messages")).checkTimeCalendarMessages,
   TimeCalendarEntry: (await import("../v2/time-calendar/entry-messages")).checkEntryMessages,
+  TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

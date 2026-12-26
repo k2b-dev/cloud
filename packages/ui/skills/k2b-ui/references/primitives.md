@@ -612,14 +612,16 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 
 ### TimeCalendar
 
-Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning over 2, 3 or 4
-weeks and the month: people zoom with two fingers, the slider or `+` and `-`,
-and roll without pages. For a plain month use [`Calendar`](#calendar).
+Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning a day, a week
+with its hours, 2, 3 or 4 weeks and the month: people zoom with two fingers,
+the slider or `+` and `-`. For a plain month use [`Calendar`](#calendar).
 It fills the height of its place. Required: `events`, `timeZone`, `now` (the
 server's clock) and `place` (`{ step, date }`).
 
 - Write `onPlaceChange(place, { history })` into the address with that
   `history` (`push` or `replace`). A changed `place` moves the calendar.
+- `hourHeight` in that place is the height of an hour that the person chose.
+  Keep it per device, not in the address, and pass it back in `place`.
 - An event has `id`, `title`, `start` and an exclusive `end`. Give it an
   `href`; the first of its `lines` is the place. A click shows a small card,
   and "Open" calls `onOpen(event)` or follows `href`. `card={false}` opens at

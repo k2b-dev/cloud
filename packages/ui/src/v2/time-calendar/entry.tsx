@@ -31,7 +31,7 @@ export const entryName = (calendar: Calendar, entry: Entry): string => {
     .join(", ");
 };
 
-export type EntryLook = "bar" | "line" | "card" | "flat";
+export type EntryLook = "bar" | "line" | "card" | "flat" | "block" | "due";
 
 export type EntryLinkProps = {
   entry: Entry;
@@ -39,6 +39,9 @@ export type EntryLinkProps = {
   /** Lines of a card's title, and whether its place shows. */
   lines?: number;
   place?: boolean;
+  /** A block without room for the usual letters, and the widths a first picture shows it for (`HourSpot`). */
+  tiny?: boolean;
+  fits?: string;
   /** Days it covers here, and whether it goes on outside. */
   days?: number;
   before?: boolean;
@@ -64,6 +67,8 @@ export const EntryLink = (props: EntryLinkProps) => {
     const words = calendar.words();
     return card() && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
   };
+  // A block has its title, time and place below each other as well, and one row for all of them with 0 lines.
+  const block = () => props.look === "block";
   const tone = () => toneStyle(eventTone(event()));
   const title = () => props.entry.title || calendar.words().messages.untitled;
   const day = () => `${calendar.words().shortDate(props.entry.last)}`;
@@ -76,6 +81,9 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-look={props.look}
         data-before={props.before ? "" : undefined}
         data-after={props.after ? "" : undefined}
+        data-flat={block() && !props.lines ? "" : undefined}
+        data-tiny={props.tiny ? "" : undefined}
+        data-fits={props.fits}
         data-all-day={props.entry.allDay ? "" : undefined}
         data-days={props.after ? props.days : undefined}
         data-done={event().done ? "" : undefined}
@@ -98,7 +106,7 @@ export const EntryLink = (props: EntryLinkProps) => {
           <Icon name="lock" />
         </Show>
         <Show when={!event().busy && event().icon}>{(icon) => <Icon name={icon()} />}</Show>
-        <span class="k2-tcal-title" data-lines={card() ? props.lines : undefined}>
+        <span class="k2-tcal-title" data-lines={card() || block() ? props.lines : undefined}>
           {title()}
         </span>
         <Show when={event().repeats || (!event().busy && (event().dots?.length || event().flag))}>
@@ -120,6 +128,10 @@ export const EntryLink = (props: EntryLinkProps) => {
           <span class="k2-tcal-time">{time()}</span>
           <Show when={props.place && !event().busy && event().lines?.[0]}>{(place) => <span class="k2-tcal-place">{place()}</span>}</Show>
         </Show>
+        <Show when={block()}>
+          <BlockTime entry={props.entry} flat={!props.lines} />
+          <Show when={props.place && event().lines?.[0]}>{(place) => <span class="k2-tcal-place">{place()}</span>}</Show>
+        </Show>
         <Show when={props.look === "bar" && props.after}>
           <span class="k2-tcal-until">{calendar.words().messages.until({ day: day() })}</span>
         </Show>
@@ -130,6 +142,7 @@ export const EntryLink = (props: EntryLinkProps) => {
           class="k2-tcal-check"
           role="checkbox"
           data-check={props.entry.id}
+          data-fits={props.fits}
           aria-checked={event().done ? "true" : "false"}
           aria-label={entryMessages(calendar.words().locale).check({ title: title() })}
           tabindex="-1"
@@ -137,5 +150,18 @@ export const EntryLink = (props: EntryLinkProps) => {
         />
       </Show>
     </>
+  );
+};
+
+/** Both ends, or only the beginning where that is too wide. The style sheet knows the width. */
+const BlockTime = (props: { entry: Entry; flat: boolean }) => {
+  const calendar = useCalendar();
+  const from = () => calendar.words().time(props.entry.from);
+  const both = () => (props.entry.clockEnd === undefined ? from() : calendar.words().times(props.entry.from, props.entry.clockEnd));
+  return (
+    <span class="k2-tcal-time">
+      <span class="k2-tcal-long">{props.flat ? from() : both()}</span>
+      <span class="k2-tcal-short">{calendar.words().narrowTime(props.entry.from)}</span>
+    </span>
   );
 };
