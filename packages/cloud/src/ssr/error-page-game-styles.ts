@@ -11,32 +11,32 @@ import { INVITATION_CSS } from "../maintenance-game/invitation";
  */
 export const ERROR_PAGE_GAME_CSS = `${INVITATION_CSS}
 .k2-ui .k2-errorscreen { --lauf-up: 24px; --lauf-small: 0.56; padding-bottom: 168px; }
-.k2-ui .k2-es-foot { position: static; margin: 0; }
+.k2-ui [data-slot="screen-foot"] { position: static; margin: 0; }
 .k2-ui .k2-errorscreen[data-compact] { --lauf-small: 0.85; position: static; padding-bottom: 0; }
 main.minimal-layout-main { position: relative; }
 main.minimal-layout-main[data-reception] { padding-bottom: 168px; }
-.k2-es-title { transform-origin: 50% 0; }
-.k2-es-title, .k2-es-code, .k2-es-text, .k2-es-actions, .minimal-reception-plate { transition: opacity 0.3s, visibility 0s, color 0.6s, transform 0.55s cubic-bezier(0.3, 0.8, 0.3, 1); }
+[data-slot="screen-title"] { transform-origin: 50% 0; }
+[data-slot="screen-title"], [data-slot="screen-code"], [data-slot="screen-text"], [data-slot="screen-actions"], .minimal-reception-plate { transition: opacity 0.3s, visibility 0s, color 0.6s, transform 0.55s cubic-bezier(0.3, 0.8, 0.3, 1); }
 [data-lauf="run"] .k2-ui .k2-errorscreen:not([data-compact]) { height: 100%; min-height: 0; overflow: hidden; }
 [data-lauf="run"] .minimal-layout { height: 100vh; height: 100dvh; }
 [data-lauf="run"] main.minimal-layout-main { overflow: hidden; }
-[data-lauf="run"] .k2-es-stack { pointer-events: none; }
-[data-lauf="run"] :is(.k2-es-code, .k2-es-text, .k2-es-actions, .minimal-reception-plate) { opacity: 0; visibility: hidden; transition: opacity 0.22s, visibility 0s 0.22s; }
-[data-lauf="run"] .k2-ui .k2-es-title { transform: translateY(calc(var(--lauf-up) - var(--lauf-title, 0px))) scale(var(--lauf-small)); color: #04060c; }
-[data-lauf="run"][data-lauf-sky="dark"] .k2-ui .k2-es-title { color: #fff; }
+[data-lauf="run"] [data-slot="screen-words"] { pointer-events: none; }
+[data-lauf="run"] :is([data-slot="screen-code"], [data-slot="screen-text"], [data-slot="screen-actions"], .minimal-reception-plate) { opacity: 0; visibility: hidden; transition: opacity 0.22s, visibility 0s 0.22s; }
+[data-lauf="run"] .k2-ui [data-slot="screen-title"] { transform: translateY(calc(var(--lauf-up) - var(--lauf-title, 0px))) scale(var(--lauf-small)); color: #04060c; }
+[data-lauf="run"][data-lauf-sky="dark"] .k2-ui [data-slot="screen-title"] { color: #fff; }
 /* A title that changes its line breaks or its alignment appears at its place instead of moving there. */
-[data-lauf="run"] .k2-errorscreen[data-compact] .k2-es-title { margin-inline: -100px; text-align: center; white-space: nowrap; transition: color 0.6s; animation: lauf-appear 0.5s ease-out; }
+[data-lauf="run"] .k2-errorscreen[data-compact] [data-slot="screen-title"] { margin-inline: -100px; text-align: center; white-space: nowrap; transition: color 0.6s; animation: lauf-appear 0.5s ease-out; }
 @media (max-width: 640px) {
   .k2-ui .k2-errorscreen { --lauf-up: 66px; --lauf-small: 0.64; }
-  [data-lauf="run"] .k2-es-title { margin-inline: -100px; white-space: nowrap; transition: color 0.6s; animation: lauf-appear 0.5s ease-out; }
+  [data-lauf="run"] [data-slot="screen-title"] { margin-inline: -100px; white-space: nowrap; transition: color 0.6s; animation: lauf-appear 0.5s ease-out; }
 }
 @media (max-height: 480px) {
   .k2-ui .k2-errorscreen:not([data-compact]) { padding-top: 12px; }
-  .k2-ui .k2-errorscreen:not([data-compact]) .k2-es-code { font-size: 60px; }
-  .k2-ui .k2-errorscreen:not([data-compact]) .k2-es-actions { flex-direction: row; width: auto; margin-top: 14px; }
+  .k2-ui .k2-errorscreen:not([data-compact]) [data-slot="screen-code"] { font-size: 60px; }
+  .k2-ui .k2-errorscreen:not([data-compact]) [data-slot="screen-actions"] { flex-direction: row; width: auto; margin-top: 14px; }
 }
 @keyframes lauf-appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
-  .k2-es-title, .k2-es-code, .k2-es-text, .k2-es-actions, .minimal-reception-plate { transition: none !important; animation: none !important; }
+  [data-slot="screen-title"], [data-slot="screen-code"], [data-slot="screen-text"], [data-slot="screen-actions"], .minimal-reception-plate { transition: none !important; animation: none !important; }
 }
 `;
