@@ -99,7 +99,13 @@ export default function NotePreview(props: Props) {
                   </button>
                 </div>
               </Show>
-              <div class="notebook-note-preview__rows" innerHTML={earlyViewHtml(props.view, props.blocks)} />
+              {props.mode === "source" ? (
+                // Its text is code, and a page with code gets the font for it before its first frame. `font-sans`: a line
+                // names its own font, and what stands in it, such as the result of a formula, has the page's.
+                <pre class="notebook-note-preview__rows font-sans" innerHTML={earlyViewHtml(props.view, props.blocks)} />
+              ) : (
+                <div class="notebook-note-preview__rows" innerHTML={earlyViewHtml(props.view, props.blocks)} />
+              )}
             </div>
           </div>
         </ScrollArea>
