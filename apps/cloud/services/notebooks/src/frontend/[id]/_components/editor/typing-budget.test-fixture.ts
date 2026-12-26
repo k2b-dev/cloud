@@ -11,6 +11,11 @@ const KEYS = 20;
 const CLICKS = 5;
 const RUNS = 3;
 
+/** Milliseconds that a long note may take (#6943): a key within one frame, a click or a menu within 50 ms. */
+const LIMITS = { textKey: 16, cellKey: 16, cellClick: 50, columnMenu: 50, slashMenu: 50, longestWhileTyping: 50 };
+/** A key in a long note takes at most twice as long as in bare CodeMirror in the same run. */
+const TIMES_BARE = 2;
+
 let browser: Browser;
 let server: Awaited<ReturnType<typeof startNotebookEditorFixture>>;
 beforeAll(async () => {
@@ -77,7 +82,10 @@ const measureNote = async (note: string, part: number) => {
       await target.hover(words);
       clicks.push(await timed(page, "click", '.k2b-ste-cell[data-editing="1"]:focus', () => page.mouse.down().then(() => page.mouse.up())));
       await pause(page);
-      const grip = page.locator(".k2b-ste-table").first().locator('.k2b-ste-columnMenu[data-c="1"]');
+      const table = page.locator(".k2b-ste-table").first();
+      const grip = table.locator('.k2b-ste-columnMenu[data-c="1"]');
+      // The grip shows once the pointer is over its column.
+      await table.locator('.k2b-ste-cell[data-r="1"][data-c="1"]').hover();
       await grip.hover();
       menus.push(await timed(page, "click", '[role="menu"]', () => page.mouse.down().then(() => page.mouse.up())));
       await page.keyboard.press("Escape");
@@ -139,5 +147,14 @@ test("a long note answers a key within one frame and a click within 50 ms", asyn
       medians: results,
     })}`,
   );
-  expect(results.long).toBeDefined();
+  const long = results.long!;
+  const limits = {
+    ...LIMITS,
+    textKey: Math.min(LIMITS.textKey, TIMES_BARE * long.bareKey!),
+    cellKey: Math.min(LIMITS.cellKey, TIMES_BARE * long.bareKey!),
+  };
+  const exceeded = Object.entries(limits).flatMap(([key, limit]) =>
+    long[key]! > limit ? [`${key}: ${long[key]} ms, limit ${limit} ms`] : [],
+  );
+  expect(exceeded).toEqual([]);
 }, 900_000);

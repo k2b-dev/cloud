@@ -68,7 +68,8 @@ test.each([1, 2])(
       move: () => page.keyboard.press(pick(["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "End", "Home"])),
       menu: async () => {
         const grip = page.locator('.k2b-ste-columnMenu[data-c="1"]').first();
-        await grip.hover();
+        // The grip shows once the pointer is over its column.
+        await page.locator('.k2b-ste-cell[data-r="1"][data-c="1"]').first().hover();
         await grip.click();
         await page.getByRole("menu").first().waitFor();
         await page.keyboard.press("Escape");
