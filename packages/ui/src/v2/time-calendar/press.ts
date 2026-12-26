@@ -15,8 +15,9 @@ export type Pressed = {
   /** The pointer went far enough, or a finger held long enough. */
   lift: (at: Point, how: { finger: boolean }) => Carried | undefined;
   /**
-   * The element under the pointer, with what its click does. New data can draw it again between pressing and letting go;
-   * the browser sends no click then, and this runs instead.
+   * The element under the pointer, with what its click does. Between pressing and letting go new data can draw it again,
+   * or the picture rolls on and something else lies there. The browser then sends its click to neither of them, or to
+   * what is around both, and this runs instead: what lay under the pointer when it was pressed counts, and only once.
    */
   on?: { element: Element; click: () => void };
 };
@@ -120,12 +121,14 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
-    const { carried, pressed } = finish()!;
-    if (carried) return carried.drop({ x: event.clientX, y: event.clientY }, { alt: event.altKey });
-    if (pressed.on && !pressed.on.element.isConnected) {
-      swallow = true;
-      pressed.on.click();
-    }
+    const { carried, pressed, start, finger } = finish()!;
+    const at = { x: event.clientX, y: event.clientY };
+    if (carried) return carried.drop(at, { alt: event.altKey });
+    if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
+    // Asked of the document, because a finger's events keep the element where it was set down.
+    if (pressed.on.element.contains(document.elementFromPoint(at.x, at.y))) return;
+    swallow = true;
+    pressed.on.click();
   };
   const lost = (event: PointerEvent) => {
     if (state && event.pointerId === state.id) cancel();
