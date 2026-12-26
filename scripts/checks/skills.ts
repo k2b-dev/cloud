@@ -85,6 +85,12 @@ const publishedSkillSet = [
   },
 ] as const;
 
+/**
+ * Skills for work on this repository only. `metadata: internal: true` keeps them out of `bunx skills add` and
+ * `scripts/install-skills.sh`, and `scripts/check-changeset.ts` asks for no release entry. No other skill may carry it.
+ */
+const internalSkills = ["verify-cloud"] as const;
+
 /** Keep repository skills as compact routers to their bundled references. */
 const MAX_SKILL_LINES = 260;
 const MAX_PUBLISHED_SKILL_LINES = 180;
@@ -230,7 +236,7 @@ export const rule: Rule = {
     }
 
     for (const actual of actualSkills) {
-      if (![...expectedSkills, ...publishedSkillSet.map(({ name }) => name)].some((name) => name === actual)) {
+      if (![...expectedSkills, ...publishedSkillSet.map(({ name }) => name), ...internalSkills].some((name) => name === actual)) {
         violations.push({
           file: join(skillsRoot, actual),
           message: "Unexpected skill folder found (skill set is strict).",
@@ -438,6 +444,28 @@ export const rule: Rule = {
           violations.push({ file: skillMd, message: `Names '${match[0]}', which ${dir} does not ship.` });
         }
       }
+    }
+
+    for (const name of internalSkills) {
+      const skillMd = join(skillsRoot, name, "SKILL.md");
+      if (!existsSync(skillMd)) {
+        violations.push({ file: skillMd, message: "Expected internal skill is missing." });
+        continue;
+      }
+      const source = readFileSync(skillMd, "utf8");
+      const fields = parseFrontmatter(source);
+      if (fields?.name !== name || !fields.description || fields.description.length < 20)
+        violations.push({ file: skillMd, message: `Internal skill needs the name '${name}' and a useful description.` });
+      if (!/^---\n(?:(?!---\n).*\n)*metadata:\n {2}internal: true\n/.test(source))
+        violations.push({
+          file: skillMd,
+          message: "Internal skill needs `metadata: internal: true`, or it is offered to everyone who installs the skills.",
+        });
+      const lineCount = source.split("\n").length;
+      if (lineCount > MAX_PUBLISHED_SKILL_LINES)
+        violations.push({ file: skillMd, message: `Internal skill is ${lineCount} lines (max ${MAX_PUBLISHED_SKILL_LINES}).` });
+      for (const cited of new Set([...citedRepoPaths(source), ...(source.match(new RegExp(`skills/${name}/[\\w./-]+`, "g")) ?? [])]))
+        if (!existsSync(join(workspaceRoot, cited))) violations.push({ file: skillMd, message: `Cites '${cited}', which does not exist.` });
     }
 
     for (const { name } of publishedSkillSet) validateEvals(violations, join(publishedEvalsRoot, name, "evals.json"), name, true);

@@ -44,7 +44,7 @@ beforeAll(async () => {
   bundle = await build.outputs[0].text();
   // Cloud pages link the app stylesheet before Core's global stylesheet, which carries the Tailwind reset and @k2b/ui.
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(ui, "../cloud")))).default;
-  const global = await Bun.build({ entrypoints: [resolve(ui, "../../styles.css")], plugins: [tailwind] });
+  const global = await Bun.build({ entrypoints: [resolve(ui, "../cloud/src/styles/global.css")], plugins: [tailwind] });
   if (!global.success || !global.outputs[0]) throw new AggregateError(global.logs, "Global stylesheet build failed");
   const globalCss = await global.outputs[0].text();
   const fonts = await Bun.file(resolve(ui, "dist/onest.css")).text();

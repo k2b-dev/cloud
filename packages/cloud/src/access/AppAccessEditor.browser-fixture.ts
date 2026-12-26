@@ -226,7 +226,7 @@ export async function appAccessBrowserFixture() {
   });
   if (!bundle.success) throw new AggregateError(bundle.logs, "App-access browser harness build failed");
   const script = await bundle.outputs[0]!.text();
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "App-access stylesheet build failed");
   const css = await styles.outputs[0]!.text();
   // Serve the standalone UI presets directly, as the MinimalLayout browser fixture does.

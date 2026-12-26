@@ -129,7 +129,7 @@ jobs:
           changed=$(git diff --name-only --no-renames "$BASE" "$TARGET") || { all; exit 0; }
           printf '%s\n' "$changed"
           match() { grep -qE "$1" <<<"$changed" && echo true || echo false; }
-          shared='^(packages/cloud/|apps/cloud/services/core/|apps/cloud/services/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|styles\.css|apps/cloud/Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
+          shared='^(packages/cloud/|apps/cloud/services/core/|apps/cloud/services/gateway/|packages/ssr/|packages/editor/|packages/stdlib/|scripts/|patches/|package\.json|bun\.lock|bunfig\.toml|tsconfig|apps/cloud/Dockerfile|\.dockerignore|\.github/(workflows/|actions/|Dockerfile|nats-ci\.conf|pull-images\.sh|retry\.sh|psql\.sh|start-playwright\.sh|process-crashes\.sh|poppler\.sh|mirror-images\.(txt|sh)))'
           # An application's production bundle depends on its package, the shared inputs, and the
           # non-application packages: @k2b/ui, and apps/cloud/cli, whose install script core bundles.
           bundles=()
@@ -141,7 +141,7 @@ jobs:
             echo "grids=$(match '^apps/cloud/services/grids/')"
             echo "mail=$(match "$shared|^apps/cloud/services/mail/")"
             echo "stdlib=$(match '^packages/stdlib/')"
-            echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|fixtures/ui-ssr/)')"
+            echo "ui=$(match '^(packages/ui/|packages/ssr/|packages/stdlib/|tests/fixtures/ui-ssr/)')"
             echo "docs=$(match '^(apps/cloud/docs/|skills/)')"
             echo "images=$(match '^(apps/speedtest/|apps/cloud/Dockerfile|\.dockerignore|apps/cloud/docs/Dockerfile|apps/cloud/services/runner/|apps/cloud/pwas/|apps/notes/|apps/cloud/deploy/|apps/cloud/compose[^/]*\.yml|scripts/fixtures/compose[^/]*\.yml)')"
             echo "runner=$(match "$shared|^apps/cloud/services/runner/|^apps/cloud/deploy/|^apps/cloud/compose[^/]*\.yml$")"

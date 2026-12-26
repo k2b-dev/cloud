@@ -198,6 +198,7 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
   // pages. Bun's 5 s is too short for both on a slow runner.
   const slowTimeout = ["--timeout", "30000"];
   const suites: TestSuite[] = [];
+  const workspaces = workspacePackages(workspaceRoot);
 
   const behaviorCommand = (paths: string[]) => ["bun", "--no-env-file", `--cwd=${workspaceRoot}`, "test", ...preload, ...browser, ...paths];
 
@@ -209,8 +210,11 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
     parts: string[] = [],
     listsIntegrationFiles = false,
   ) => {
+    // A workspace inside this folder, such as `tests/fixtures/ui-ssr`, has suites of its own.
+    const inner = workspaces.map((dir) => relative(cwd, join(workspaceRoot, dir))).filter((dir) => dir && !dir.startsWith(".."));
+    const own = (paths: string[]) => paths.filter((path) => !inner.some((dir) => path.startsWith(`${dir}/`)));
     if (options.browser) {
-      for (const file of await listBrowserFiles(cwd)) {
+      for (const file of own(await listBrowserFiles(cwd))) {
         const command = behaviorTest.test(file)
           ? behaviorCommand([...slowTimeout, join(cwd, file)])
           : ["bun", "test", ...preload, ...slowTimeout, file];
@@ -233,24 +237,27 @@ export const discoverTestSuites = async (workspaceRoot: string, options: Options
       }
       // Bun's default sql/redis handles and the process-wide Sync binding are shared by every file in
       // one process, so each integration file runs in a process of its own.
-      for (const file of await listIntegrationFiles(cwd)) {
+      for (const file of own(await listIntegrationFiles(cwd))) {
         suites.push({ name: `${name} ${file}`, cwd, command: ["bun", "test", ...preload, ...slowTimeout, file] });
       }
       return;
     }
-    const files = await listTestFiles(cwd);
+    const files = own(await listTestFiles(cwd));
     const behavior = files.filter((path) => behaviorTest.test(path));
     // A package too slow for one shard names its parts; together they run what its `test` script runs.
     if (parts.length > 0) {
       for (const part of parts) suites.push({ name: `${name} ${part.slice(testPartPrefix.length)}`, cwd, command: ["bun", "run", part] });
     } else if (packageCommand) suites.push({ name, cwd, command: packageCommand });
-    else if (files.length > behavior.length) suites.push({ name, cwd, command: ["bun", "test", ...preload, behaviorIgnore] });
+    else if (files.length > behavior.length) {
+      const innerIgnore = inner.map((dir) => `--path-ignore-patterns=${dir}/**`);
+      suites.push({ name, cwd, command: ["bun", "test", ...preload, behaviorIgnore, ...innerIgnore] });
+    }
     if (behavior.length > 0) {
       suites.push({ name: `${name} behavior`, cwd, command: behaviorCommand(behavior.map((path) => join(cwd, path))) });
     }
   };
 
-  for (const workspace of workspacePackages(workspaceRoot)) {
+  for (const workspace of workspaces) {
     const cwd = join(workspaceRoot, workspace);
     const pkg = readPackageJson(join(cwd, "package.json"));
     await add(

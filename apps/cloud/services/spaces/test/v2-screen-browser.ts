@@ -67,7 +67,10 @@ export const createScreenBrowser = (entry: string) => {
     const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
     if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
     icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-    const styles = [resolve(import.meta.dir, "../src/styles/app.css"), resolve(import.meta.dir, "../../../../../styles.css")];
+    const styles = [
+      resolve(import.meta.dir, "../src/styles/app.css"),
+      resolve(import.meta.dir, "../../../../../packages/cloud/src/styles/global.css"),
+    ];
     const built = await Promise.all(styles.map((path) => Bun.build({ entrypoints: [path], plugins: [tailwind] })));
     for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
     const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
