@@ -1,10 +1,14 @@
-import { getDocument, PDFWorker } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { GlobalWorkerOptions, getDocument, PDFWorker } from "pdfjs-dist/legacy/build/pdf.mjs";
+import pdfRendererSource from "pdfjs-dist/legacy/build/pdf.renderer.min.mjs" with { type: "text" };
 import pdfWorkerSource from "pdfjs-dist/legacy/build/pdf.worker.min.mjs" with { type: "text" };
 import { decoders } from "./bundle" with { type: "macro" };
 
 /**
  * The pictures of the pages, drawn by pdf.js. Only the pages the grid asks for are drawn, one after another, and only a
  * limited number of pictures is kept, so the memory does not grow with the length of a document or with scrolling.
+ *
+ * pdf.js reads a file in one worker and paints its pages in a second one, both per file. The page's own thread never
+ * paints: a drawing made to cause harm cannot freeze it, and ending the two workers ends the drawing.
  */
 
 const wasm: Record<string, string> = decoders();
@@ -18,10 +22,28 @@ export type Wanted = { key: string; source: string; page: number };
 
 type Opened = { close: () => Promise<void>; draw: (page: number, width: number) => Promise<Blob> };
 
-const open = async (bytes: Uint8Array<ArrayBuffer>): Promise<Opened> => {
-  const address = URL.createObjectURL(new Blob([pdfWorkerSource], { type: "text/javascript" }));
+/** How long pdf.js may take to tidy up before its workers are ended anyway. */
+const CLOSE_TIMEOUT_MS = 1_000;
+
+/** A worker from a `blob:` address, which keeps the content security policy of the page. */
+const startWorker = (source: string) => {
+  const address = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
   const port = new Worker(address, { type: "module" });
-  const worker = PDFWorker.create({ port });
+  return {
+    port,
+    stop: () => {
+      port.terminate();
+      URL.revokeObjectURL(address);
+    },
+  };
+};
+
+const open = (bytes: Uint8Array<ArrayBuffer>): Opened => {
+  const reader = startWorker(pdfWorkerSource);
+  const painter = startWorker(pdfRendererSource);
+  const worker = PDFWorker.create({ port: reader.port });
+  // taken by the call of `getDocument` below, before another document can be opened
+  GlobalWorkerOptions.rendererPorts = [painter.port];
   const task = getDocument({
     data: bytes.slice(),
     worker,
@@ -36,42 +58,42 @@ const open = async (bytes: Uint8Array<ArrayBuffer>): Promise<Opened> => {
       }
     },
   });
+  // a worker that hangs never answers, so it is ended without its answer
   const close = async () => {
-    await task.destroy().catch(() => {});
+    await Promise.race([task.destroy().catch(() => {}), new Promise((done) => setTimeout(done, CLOSE_TIMEOUT_MS))]);
     worker.destroy();
-    port.terminate();
-    URL.revokeObjectURL(address);
+    reader.stop();
+    painter.stop();
   };
-  try {
-    const document = await task.promise;
-    return {
-      close,
-      draw: async (number, width) => {
-        const page = await document.getPage(number);
-        const natural = page.getViewport({ scale: 1 });
-        const scale = Math.min(
-          width / Math.max(natural.width, natural.height),
-          Math.sqrt(MAX_CANVAS_PIXELS / (natural.width * natural.height)),
+  // a file pdf.js cannot open holds no workers
+  task.promise.catch(close);
+  return {
+    close,
+    draw: async (number, width) => {
+      const page = await (await task.promise).getPage(number);
+      const natural = page.getViewport({ scale: 1 });
+      const scale = Math.min(
+        width / Math.max(natural.width, natural.height),
+        Math.sqrt(MAX_CANVAS_PIXELS / (natural.width * natural.height)),
+      );
+      const viewport = page.getViewport({ scale });
+      const canvas = globalThis.document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(viewport.width));
+      canvas.height = Math.max(1, Math.round(viewport.height));
+      try {
+        const render = page.render({ canvas, viewport });
+        // never on the page's own thread: where the painting worker cannot be used, pdf.js would paint here
+        render.onContinue = (next: () => void) => (render.isWorkerRendering ? next() : render.cancel());
+        await render.promise;
+        return await new Promise<Blob>((resolve, reject) =>
+          canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("not drawn"))), "image/jpeg", 0.88),
         );
-        const viewport = page.getViewport({ scale });
-        const canvas = globalThis.document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(viewport.width));
-        canvas.height = Math.max(1, Math.round(viewport.height));
-        try {
-          await page.render({ canvas, viewport }).promise;
-          return await new Promise<Blob>((resolve, reject) =>
-            canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("not drawn"))), "image/jpeg", 0.88),
-          );
-        } finally {
-          canvas.width = canvas.height = 0;
-          page.cleanup();
-        }
-      },
-    };
-  } catch (error) {
-    await close();
-    throw error;
-  }
+      } finally {
+        canvas.width = canvas.height = 0;
+        page.cleanup();
+      }
+    },
+  };
 };
 
 export type Picture = { url: string } | { failed: true };
@@ -82,7 +104,7 @@ export const createPreviews = (options: {
   width: () => number;
   onChange: (pictures: ReadonlyMap<string, Picture>) => void;
 }) => {
-  const documents = new Map<string, Promise<Opened>>();
+  const documents = new Map<string, Opened>();
   const broken = new Set<string>();
   const pictures = new Map<string, Picture>();
   let wanted: readonly Wanted[] = [];
@@ -92,10 +114,7 @@ export const createPreviews = (options: {
 
   const forget = (source: string) => {
     broken.add(source);
-    void documents.get(source)?.then(
-      (document) => document.close(),
-      () => {},
-    );
+    void documents.get(source)?.close();
     documents.delete(source);
   };
 
@@ -125,7 +144,7 @@ export const createPreviews = (options: {
           reject(new Error("too slow"));
         }, DRAW_TIMEOUT_MS);
       });
-      const blob = await Promise.race([document.then((opened) => opened.draw(next.page, options.width())), slow]);
+      const blob = await Promise.race([document.draw(next.page, options.width()), slow]);
       return { url: URL.createObjectURL(blob) };
     } catch {
       return { failed: true };
@@ -173,11 +192,7 @@ export const createPreviews = (options: {
       disposed = true;
       for (const picture of pictures.values()) if ("url" in picture) URL.revokeObjectURL(picture.url);
       pictures.clear();
-      for (const document of documents.values())
-        void document.then(
-          (opened) => opened.close(),
-          () => {},
-        );
+      for (const document of documents.values()) void document.close();
       documents.clear();
       changed();
     },

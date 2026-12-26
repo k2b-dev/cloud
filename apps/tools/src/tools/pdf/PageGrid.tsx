@@ -341,7 +341,11 @@ export default function PageGrid(props: PageGridProps) {
       </div>
       <Show when={drag()}>
         {(current) => (
-          <span class="pdf-ghost" style={{ left: `${current().x}px`, top: `${current().y}px` }}>
+          <span
+            class="pdf-ghost"
+            data-before={current().x > innerWidth / 2 ? "" : undefined}
+            style={{ left: `${current().x}px`, top: `${current().y}px` }}
+          >
             {props.dragLabel(current().keys.size)}
           </span>
         )}

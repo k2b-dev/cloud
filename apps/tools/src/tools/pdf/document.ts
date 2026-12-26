@@ -25,6 +25,23 @@ export const addSource = (layout: Layout, source: Source, first = false): Layout
     : { sources: [...layout.sources, source.id], pages: [...layout.pages, ...pages] };
 };
 
+// ---- files with form fields ----
+// A file with form fields can only be the first one. What the page says about such files follows from the files of the
+// new PDF and the held ones as they stand, so it holds after every change, also after a step back.
+
+/** A file that cannot simply follow the others: it is held until it can stand first. */
+export const mustWait = (arranged: readonly Source[], file: Source) => file.form && arranged.length > 0;
+
+/**
+ * The held files that are not in the new PDF. While `blocker`, a file with form fields, is in it, none of them can be
+ * added. Without one, any of them can be put first, and `only` says that the others then cannot.
+ */
+export const heldForms = <File extends Source>(arranged: readonly Source[], held: readonly File[]) => {
+  const waiting = held.filter((file) => !arranged.some((each) => each.id === file.id));
+  const blocker = arranged.find((each) => each.form);
+  return { waiting, blocker, only: !blocker && waiting.length > 1 };
+};
+
 /**
  * Puts the chosen pages together before the page that stands at `index` now (`pages.length`: at the end). They keep their
  * order. The same layout comes back when nothing moves.

@@ -3,8 +3,10 @@ import {
   addSource,
   emptyHistory,
   emptyLayout,
+  heldForms,
   type Layout,
   movePages,
+  mustWait,
   planOf,
   rotatePages,
   type Source,
@@ -90,5 +92,56 @@ describe("the pages of the new PDF", () => {
     expect(suggestedName("Report.PDF", "edited")).toBe("Report-edited.pdf");
     for (const name of ["a.pdf", " Ein Bericht.PDF "]) expect(validName(name)).toBe(true);
     for (const name of ["", ".pdf", "a", "a/b.pdf", "a\\b.pdf"]) expect(validName(name)).toBe(false);
+  });
+});
+
+describe("files with form fields", () => {
+  const source = (id: string): Source => ({ ...file(id, 1), form: id.startsWith("form") });
+  type State = { history: typeof emptyHistory; held: readonly Source[]; added: number; forms: number };
+  const empty: State = { history: emptyHistory, held: [], added: 0, forms: 0 };
+  const arranged = (state: State) => state.history.now.sources.map(source);
+  const add = (state: State, form: boolean): State => {
+    const next = source(`${form ? "form" : "plain"}${state.added}`);
+    const now = { ...state, added: state.added + 1, forms: state.forms + (form ? 1 : 0) };
+    return mustWait(arranged(state), next)
+      ? { ...now, held: [...state.held, next] }
+      : { ...now, history: step(state.history, addSource(state.history.now, next)) };
+  };
+  const forms = (state: State) => heldForms(arranged(state), state.held);
+  /** Everything a person can do in one state, with up to three form files. */
+  const moves = (state: State): State[] => [
+    ...(state.added < 5 ? [add(state, false)] : []),
+    ...(state.added < 5 && state.forms < 3 ? [add(state, true)] : []),
+    ...(state.history.before.length > 0 ? [{ ...state, history: undo(state.history) }] : []),
+    ...forms(state).waiting.flatMap((waits) => [
+      { ...state, held: state.held.filter((each) => each !== waits) },
+      ...(forms(state).blocker ? [] : [{ ...state, history: step(state.history, addSource(state.history.now, waits, true)) }]),
+    ]),
+  ];
+
+  test("in every order of adding, undoing, leaving out and putting first, only a first file has form fields", () => {
+    let states = [empty];
+    for (let depth = 0; depth < 7; depth++) {
+      states = states.flatMap(moves);
+      for (const state of states) {
+        const sources = state.history.now.sources;
+        const { waiting, blocker, only } = forms(state);
+        // no form file behind another file, so also never two of them
+        expect(sources.slice(1).filter((id) => id.startsWith("form"))).toEqual([]);
+        // offered to be put first only while no file of the new PDF has fields
+        expect(blocker?.id).toBe(sources.find((id) => id.startsWith("form")));
+        expect(only).toBe(!blocker && waiting.length > 1);
+        expect(waiting.some((each) => sources.includes(each.id))).toBe(false);
+      }
+    }
+    expect(states.length).toBeGreaterThan(1000);
+  });
+
+  test("a file that waited is offered again when the form file in front is taken back", () => {
+    const state = add(add(empty, true), true);
+    expect(forms(state).blocker?.id).toBe("form0");
+    const back = { ...state, history: undo(state.history) };
+    expect(forms(back).blocker).toBeUndefined();
+    expect(forms(back).waiting.map((each) => each.id)).toEqual(["form1"]);
   });
 });

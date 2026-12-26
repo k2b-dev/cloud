@@ -31,8 +31,10 @@ import {
   addSource,
   emptyHistory,
   type History,
+  heldForms,
   type Layout,
   movePages,
+  mustWait,
   type PageRef,
   planOf,
   rotatePages,
@@ -73,8 +75,9 @@ export default function PdfEditor(props: { site: Site }) {
   const source = (id: string) => opened().get(id);
   const files = createMemo(() => layout().sources.map((id) => source(id)!));
   const [refused, setRefused] = createSignal<readonly Refused[]>([]);
-  /** Files with form fields that wait for the person to put them first. */
-  const [waiting, setWaiting] = createSignal<readonly Opened[]>([]);
+  /** Files with form fields that could not simply follow the others. One put first stays here for a step back. */
+  const [held, setHeld] = createSignal<readonly Opened[]>([]);
+  const forms = createMemo(() => heldForms(files(), held()));
   const [reading, setReading] = createSignal<{ done: number; total: number }>();
   const [pictures, setPictures] = createSignal<ReadonlyMap<string, Picture>>(new Map());
   const [saving, setSaving] = createSignal<Saving>();
@@ -128,16 +131,14 @@ export default function PdfEditor(props: { site: Site }) {
   const queue: File[] = [];
   let working = false;
   const refuse = (id: string, fileName: string, text: () => string) => setRefused((all) => [...all, { id, name: fileName, text }]);
-  const totalBytes = () => [...files(), ...waiting()].reduce((sum, file) => sum + file.size, 0);
+  const totalBytes = () => [...files(), ...forms().waiting].reduce((sum, file) => sum + file.size, 0);
 
   /** A file with form fields can only be the first one; the page says so before the person arranges anything. */
   const take = (file: Opened) => {
     setOpened((all) => new Map(all).set(file.id, file));
     loadPreviews();
-    if (!file.form || files().length === 0) return setHistory((current) => step(current, addSource(current.now, file)));
-    const first = files()[0]!;
-    if (first.form) return refuse(file.id, file.name, () => t().twoForms({ file: file.name, first: first.name }));
-    setWaiting((all) => [...all, file]);
+    if (mustWait(files(), file)) return setHeld((all) => [...all, file]);
+    setHistory((current) => step(current, addSource(current.now, file)));
   };
 
   const read = async (file: File, signal: AbortSignal) => {
@@ -156,7 +157,7 @@ export default function PdfEditor(props: { site: Site }) {
       if (info.protection !== "none")
         return refuse(id, file.name, say(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED"));
       if (info.dynamicForm) return refuse(id, file.name, say("UNSUPPORTED"));
-      const count = [...files(), ...waiting()].reduce((sum, each) => sum + each.pages.length, 0);
+      const count = [...files(), ...forms().waiting].reduce((sum, each) => sum + each.pages.length, 0);
       if (count + info.pages.length > MAX_PAGES) return refuse(id, file.name, say("TOO_MANY_PAGES"));
       take({ id, name: file.name, size: file.size, pages: info.pages, form: info.fields.length > 0, bytes });
     } catch {
@@ -197,12 +198,8 @@ export default function PdfEditor(props: { site: Site }) {
     }
   };
 
-  const putFirst = (file: Opened) => {
-    setWaiting((all) => all.filter((each) => each.id !== file.id));
-    setHistory((current) => step(current, addSource(current.now, file, true)));
-    for (const other of waiting()) refuse(other.id, other.name, () => t().twoForms({ file: other.name, first: file.name }));
-    setWaiting([]);
-  };
+  const putFirst = (file: Opened) => setHistory((current) => step(current, addSource(current.now, file, true)));
+  const leaveOut = (file: Opened) => setHeld((all) => all.filter((each) => each.id !== file.id));
 
   // ---- changing pages ----
 
@@ -239,7 +236,7 @@ export default function PdfEditor(props: { site: Site }) {
     selection.clear();
     setHistory(emptyHistory);
     setOpened(new Map());
-    setWaiting([]);
+    setHeld([]);
     setRefused([]);
   };
 
@@ -395,16 +392,33 @@ export default function PdfEditor(props: { site: Site }) {
             />
           )}
         </Show>
-        <For each={waiting()}>
+        <For each={forms().waiting}>
           {(file) => (
-            <Notice
-              tone="warn"
-              title={t().formTitle({ file: file.name })}
-              actions={[{ label: t().leaveOut, onClick: () => setWaiting((all) => all.filter((each) => each.id !== file.id)) }]}
-              primary={{ label: t().putFirst, onClick: () => putFirst(file) }}
+            <Show
+              when={forms().blocker}
+              fallback={
+                <Notice
+                  tone="warn"
+                  title={t().formTitle({ file: file.name })}
+                  actions={[{ label: t().leaveOut, onClick: () => leaveOut(file) }]}
+                  primary={{ label: t().putFirst, onClick: () => putFirst(file) }}
+                >
+                  {forms().only
+                    ? `${t().formText} ${t().formOnlyOne({
+                        files: forms()
+                          .waiting.map((each) => each.name)
+                          .join(", "),
+                      })}`
+                    : t().formText}
+                </Notice>
+              }
             >
-              {t().formText}
-            </Notice>
+              {(blocker) => (
+                <Notice tone="bad" title={t().notAdded} actions={[{ label: t().close, onClick: () => leaveOut(file) }]}>
+                  {t().twoForms({ file: file.name, first: blocker().name })}
+                </Notice>
+              )}
+            </Show>
           )}
         </For>
         <For each={refused()}>
@@ -422,7 +436,7 @@ export default function PdfEditor(props: { site: Site }) {
           when={pages().length > 0}
           fallback={
             <Empty
-              fill={!waiting().length && !refused().length}
+              fill={!forms().waiting.length && !refused().length}
               illustration={<Illustration name="upload" />}
               text={`${t().dropHint} ${t().staysLocal}.`}
             />

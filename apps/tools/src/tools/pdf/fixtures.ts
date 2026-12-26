@@ -1,5 +1,5 @@
 import { deflateSync } from "node:zlib";
-import { PDFDocument, PDFName, rgb, StandardFonts } from "@cantoo/pdf-lib";
+import { PDFDocument, PDFName, PDFString, rgb, StandardFonts } from "@cantoo/pdf-lib";
 
 /**
  * The PDF files the tests open. They are made here from nothing but made-up words and drawn shapes, so no file of
@@ -87,6 +87,49 @@ function png(width: number, height: number, seed: number) {
   ]);
 }
 
+/**
+ * A page whose upper half is text in an embedded font (four glyphs of the icon font in `ttf`, taken by number) and whose
+ * lower half is a picture.
+ */
+export async function embedded(ttf: Uint8Array) {
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const { context } = doc;
+  const fontFile = context.register(context.flateStream(ttf, { Length1: ttf.length }));
+  const descriptor = context.register(
+    context.obj({
+      Type: "FontDescriptor",
+      FontName: "Icons",
+      Flags: 4,
+      FontBBox: [0, -200, 1000, 1000],
+      ItalicAngle: 0,
+      Ascent: 1000,
+      Descent: -200,
+      CapHeight: 1000,
+      StemV: 80,
+      FontFile2: fontFile,
+    }),
+  );
+  const descendant = context.register(
+    context.obj({
+      Type: "Font",
+      Subtype: "CIDFontType2",
+      BaseFont: "Icons",
+      CIDSystemInfo: { Registry: PDFString.of("Adobe"), Ordering: PDFString.of("Identity"), Supplement: 0 },
+      FontDescriptor: descriptor,
+      DW: 1000,
+      CIDToGIDMap: "Identity",
+    }),
+  );
+  const font = context.register(
+    context.obj({ Type: "Font", Subtype: "Type0", BaseFont: "Icons", Encoding: "Identity-H", DescendantFonts: [descendant] }),
+  );
+  const page = doc.addPage([300, 300]);
+  page.drawImage(await doc.embedPng(png(300, 150, 1)), { x: 0, y: 0, width: 300, height: 150 });
+  page.node.setFontDictionary(PDFName.of("Icons"), font);
+  page.node.addContentStream(context.register(context.stream("0 g BT /Icons 70 Tf 10 190 Td <0064006500660067> Tj ET")));
+  return doc.save();
+}
+
 /** A long document as a scanner makes it: a picture on every page. */
 export async function pictures(count: number) {
   const doc = await PDFDocument.create({ updateMetadata: false });
@@ -134,6 +177,23 @@ export async function scanned() {
   const page = doc.addPage([300, 300]);
   page.node.setXObject(PDFName.of("Scan"), image);
   page.node.addContentStream(doc.context.register(doc.context.stream("q 300 0 0 300 0 0 cm /Scan Do Q")));
+  return doc.save();
+}
+
+/**
+ * A page that is quick to read and takes minutes to paint: one stroked path of very many wide curves. The numbers come
+ * from a fixed seed, so the file is the same every time.
+ */
+export async function endlessDrawing(curves = 300_000) {
+  let seed = 1;
+  const next = () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed % 600;
+  };
+  const path = Array.from({ length: curves }, () => `${next()} ${next()} ${next()} ${next()} ${next()} ${next()} c`);
+  const doc = await PDFDocument.create({ updateMetadata: false });
+  const page = doc.addPage([600, 600]);
+  page.node.addContentStream(doc.context.register(doc.context.flateStream(`20 w 0 0 m\n${path.join("\n")}\nS`)));
   return doc.save();
 }
 

@@ -46,6 +46,7 @@ export const pdfMessages = i18n.define({
       readingProgress: ({ done, total }: { done: number; total: number }) => `Reading file ${done} of ${total}`,
       formTitle: ({ file }: { file: string }) => `${file} has form fields`,
       formText: "A PDF with form fields can only be the first file.",
+      formOnlyOne: ({ files }: { files: string }) => `Only one of these files can be used: ${files}.`,
       putFirst: "Put it first",
       leaveOut: "Leave it out",
       twoForms: ({ file, first }: { file: string; first: string }) =>
@@ -110,6 +111,7 @@ export const pdfMessages = i18n.define({
       readingProgress: ({ done, total }) => `Datei ${done} von ${total} wird gelesen`,
       formTitle: ({ file }) => `${file} hat Formularfelder`,
       formText: "Ein PDF mit Formularfeldern kann nur die erste Datei sein.",
+      formOnlyOne: ({ files }) => `Nur eine dieser Dateien kann verwendet werden: ${files}.`,
       putFirst: "An den Anfang stellen",
       leaveOut: "Weglassen",
       twoForms: ({ file, first }) =>

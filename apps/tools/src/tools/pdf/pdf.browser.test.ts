@@ -218,6 +218,13 @@ test("a finger drags a page after a short rest and only chooses it with a tap", 
         );
       fire("pointerdown", at(third!, 0.5));
       await new Promise((done) => setTimeout(done, 450));
+      // the label that follows the finger stays whole on the screen, also at its right edge
+      for (const x of [20, innerWidth / 2 + 1, innerWidth - 20]) {
+        fire("pointermove", { clientX: x, clientY: at(first!, 0.5).clientY });
+        const box = document.querySelector(".pdf-ghost")!.getBoundingClientRect();
+        if (box.left < 0 || box.right > innerWidth || box.height > 30)
+          throw new Error(`label cut at ${x}: ${box.left} ${box.right} ${box.height}`);
+      }
       fire("pointermove", at(first!, 0.1));
       fire("pointerup", at(first!, 0.1));
     });
@@ -249,6 +256,34 @@ test("a form file comes first or not at all, and a protected or broken file is n
     expect((await readBack(saved.bytes)).pages.map(({ text }) => text)).toEqual(["PLAIN", "FIRST"]);
     const fields = (await PDFDocument.load(saved.bytes)).getForm().getFields();
     expect(fields.map((field) => field.getName())).toEqual(["FIRST.name"]);
+  });
+}, 120_000);
+
+test("of two form files only one can be used, and the page says so before the choice", async () => {
+  await visit({}, async ({ page, add }) => {
+    const only = page.getByText("Only one of these files can be used: form.pdf, other.pdf.");
+    await add([
+      ["plain.pdf", await fixtures.words(["PLAIN"])],
+      ["form.pdf", await fixtures.form("FIRST")],
+      ["other.pdf", await fixtures.form("SECOND")],
+    ]);
+    await page.getByText("other.pdf has form fields", { exact: true }).waitFor();
+    expect(await only.count()).toBe(2);
+    await page.getByRole("button", { name: "Leave it out" }).first().click();
+    expect(await only.count()).toBe(0);
+  });
+
+  // the file in front was taken back while a form file waited: the next form file stands first, and no other can
+  await visit({}, async ({ page, add }) => {
+    await add([["plain.pdf", await fixtures.words(["PLAIN"])]]);
+    await tiles(page).first().waitFor();
+    await add([["form.pdf", await fixtures.form("FIRST")]]);
+    await page.getByText("form.pdf has form fields", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "Undo" }).click();
+    await add([["other.pdf", await fixtures.form("SECOND")]]);
+    await page.getByText("form.pdf and other.pdf both have form fields, so they cannot be put into one PDF.").waitFor();
+    expect(await page.getByRole("button", { name: "Put it first" }).count()).toBe(0);
+    expect(await order(page)).toBe("other1");
   });
 }, 120_000);
 
@@ -290,6 +325,43 @@ test("a scanned JBIG2 page is drawn, which needs WebAssembly in the worker", asy
     });
     expect(middle[1]).toBeLessThan(60);
     expect(Math.min(middle[0]!, middle[2]!)).toBeGreaterThan(200);
+  });
+}, 90_000);
+
+test("an embedded font and a picture are painted in the painting worker", async () => {
+  const ui = resolve(import.meta.dir, "../../../../../packages/ui");
+  const ttf = await Bun.file(Bun.resolveSync("@tabler/icons-webfont/dist/fonts/tabler-icons.ttf", ui)).bytes();
+  await visit({}, async ({ page, add }) => {
+    await add([["embedded.pdf", await fixtures.embedded(ttf)]]);
+    await drawn(page, 1);
+    const shares = await page.evaluate(async () => {
+      const image = document.querySelector<HTMLImageElement>(".pdf-grid img")!;
+      await image.decode();
+      const { naturalWidth: width, naturalHeight: height } = image;
+      const context = Object.assign(document.createElement("canvas"), { width, height }).getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      /** The part of a band of the page that is not white paper. */
+      const inked = (from: number, to: number) => {
+        const data = context.getImageData(0, Math.round(height * from), width, Math.round(height * (to - from))).data;
+        let count = 0;
+        for (let at = 0; at < data.length; at += 4) if (data[at]! + data[at + 1]! + data[at + 2]! < 720) count++;
+        return count / (data.length / 4);
+      };
+      return { text: inked(0.1, 0.4), picture: inked(0.55, 0.95) };
+    });
+    expect(shares.text).toBeGreaterThan(0.03);
+    expect(shares.picture).toBeGreaterThan(0.9);
+  });
+}, 90_000);
+
+test("a browser that cannot paint in a worker shows no preview and never paints on the page", async () => {
+  const init = () => Reflect.deleteProperty(globalThis, "OffscreenCanvas");
+  await visit({ init }, async ({ page, add }) => {
+    await add(await letters());
+    await page.getByText("No preview").first().waitFor();
+    expect(await page.locator(".pdf-grid img").count()).toBe(0);
+    await tile(page, "Page 1: page 1 of a.pdf").click();
+    await save(page);
   });
 }, 90_000);
 
@@ -353,6 +425,40 @@ test("a file made to cause harm leaves the page reacting and is cancelled at onc
     expect(await order(page)).toBe("a1");
   });
 }, 120_000);
+
+test("a page that takes forever to paint freezes nothing, and the next file still gets its picture", async () => {
+  const bytes = await fixtures.endlessDrawing();
+  await visit({}, async ({ page, add }) => {
+    await add([["plain.pdf", await fixtures.words(["PLAIN"])]]);
+    await drawn(page, 1);
+    await page.evaluate(() => {
+      let last = performance.now();
+      const frame = () => {
+        const gap = performance.now() - last;
+        last += gap;
+        Reflect.set(globalThis, "longestFrame", Math.max(Reflect.get(globalThis, "longestFrame") ?? 0, gap));
+        requestAnimationFrame(frame);
+      };
+      requestAnimationFrame(frame);
+    });
+    const started = performance.now();
+    await add([["drawing.pdf", bytes]]);
+    const drawing = tile(page, "Page 2: page 1 of drawing.pdf");
+    await drawing.waitFor();
+    await drawing.click();
+    expect(await drawing.getAttribute("aria-selected")).toBe("true");
+    // painted after all, or given up after the time a picture may take
+    await drawing.locator("img").or(drawing.getByText("No preview")).waitFor({ timeout: 90_000 });
+    const longest = await page.evaluate(() => Reflect.get(globalThis, "longestFrame") as number);
+    console.log(
+      `${browserName}: ${Math.round(bytes.length / 1e6)} MB drawing, longest frame ${Math.round(longest)} ms, ` +
+        `${(await drawing.locator("img").count()) ? "painted" : "given up"} after ${Math.round(performance.now() - started)} ms`,
+    );
+    expect(longest).toBeLessThan(1000);
+    await add([["after.pdf", await fixtures.words(["AFTER"])]]);
+    await tile(page, "Page 3: page 1 of after.pdf").locator("img").waitFor({ timeout: 30_000 });
+  });
+}, 180_000);
 
 test("200 pages with pictures on a phone: only the pages near the view are drawn and kept", async () => {
   const bytes = await fixtures.pictures(200);

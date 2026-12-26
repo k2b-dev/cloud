@@ -12,5 +12,7 @@
 .k2-ui .pdf-check { position: absolute; top: 4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; display: none; place-items: center; background: var(--k2-blue); color: #fff; font-size: 13px; }
 .k2-ui .pdf-tile[aria-selected="true"] .pdf-check { display: grid; }
 .k2-ui .pdf-insert { position: absolute; width: 4px; margin-left: -2px; border-radius: 2px; background: var(--k2-blue); pointer-events: none; }
-.k2-ui .pdf-ghost { position: fixed; z-index: 60; padding: 4px 10px; border-radius: 999px; background: var(--k2-blue); color: #fff; font-size: 12px; pointer-events: none; transform: translate(12px, -50%); }
+.k2-ui .pdf-ghost { position: fixed; z-index: 60; padding: 4px 10px; border-radius: 999px; background: var(--k2-blue); color: #fff; font-size: 12px; pointer-events: none; white-space: nowrap; transform: translate(12px, -50%); }
+/* beside the finger, on the side where there is room */
+.k2-ui .pdf-ghost[data-before] { transform: translate(calc(-100% - 12px), -50%); }
 @media (forced-colors: active) { .k2-ui .pdf-tile[aria-selected="true"] { border-color: Highlight; } }
