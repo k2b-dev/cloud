@@ -19,7 +19,7 @@ const readManifest = () =>
       // Asked again next time, so a kit built after start is found; said once.
       if (!warned)
         logger("core:code-page-kit").warn("Code page kit is missing; pages render without it", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
       warned = true;
       manifest = undefined;

@@ -138,6 +138,34 @@ integration(
 );
 
 integration(
+  "a repeated ready() provisions the primitives that failed before instead of skipping them",
+  async () => {
+    const connection = await connectTestNats({ ignoreClusterUpdates: true });
+    const namespace = testSyncNamespace("budget-ready");
+    const current = openSync(connection, namespace);
+    try {
+      await current.ready();
+      const locks = current.mutex({ id: "locks" });
+      const presence = current.ephemeral<string>({ id: "presence", ttlMs: 60_000 });
+      // The two requests that look for the buckets get no answer.
+      const request = connection.request.bind(connection);
+      const unanswered = spyOn(connection, "request").mockImplementation((subject, ...rest) =>
+        subject.includes("STREAM.") ? Promise.reject(new Error("timeout")) : request(subject, ...rest),
+      );
+      await expect(current.ready()).rejects.toThrow("sync.ready() failed: timeout | timeout");
+      unanswered.mockRestore();
+      await current.ready();
+      expect(current.health()).toMatchObject({ state: "ready", driftedResources: 0, pendingResources: 0 });
+      expect(await locks.withLock({ resource: "one" }, async () => "held")).toBe("held");
+      expect((await presence.snapshot()).entries).toEqual([]);
+    } finally {
+      await connection.drain();
+    }
+  },
+  30_000,
+);
+
+integration(
   "a job or queue whose first use failed is used again with the limits it declared first",
   async () => {
     const connection = await connectTestNats({ ignoreClusterUpdates: true });

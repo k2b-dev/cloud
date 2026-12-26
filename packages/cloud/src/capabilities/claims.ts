@@ -151,7 +151,7 @@ export const resolveCapabilityClaim = async (resolve: Promise<void>, scope: Capa
   resolve.catch((error: unknown) => {
     log.error("Capability idempotency claim could not be resolved", {
       capability: scope.capability,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   });
 

@@ -1700,7 +1700,7 @@ export function createFilesService(
       signal?.throwIfAborted();
       listingLog.warn("The authors and links of a listing could not be read; it shows without them", {
         baseId: current.inspection.summary.id,
-        error: String(error),
+        error,
       });
       return null;
     });
@@ -2351,7 +2351,7 @@ export function createFilesService(
             basesLog.warn("A storage root could not list its bases; they are hidden for this request", {
               area,
               root: item.root,
-              error: String(error),
+              error,
             });
             failed.add(failureKey);
             if (!unavailable) output.issues.push({ area, code: "unavailable" });

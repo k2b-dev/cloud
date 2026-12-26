@@ -122,7 +122,7 @@ export const notifyGatewayDomainsChanged = (): void => {
   void Promise.resolve()
     .then(() => domainChanges().publish({ tenantId: "default", data: null }))
     .catch((error) => {
-      log.warn("Gateway domain notification failed; periodic reconciliation will repair it", { error: String(error) });
+      log.warn("Gateway domain notification failed; periodic reconciliation will repair it", { error });
     });
 };
 
@@ -219,7 +219,7 @@ export const publishRequestTelemetry = (event: Omit<GatewayTelemetryEvent, "v" |
       log.warn("Dropped gateway telemetry event", {
         appId: payload.appId,
         routePrefix: payload.routePrefix,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     });
 };

@@ -40,7 +40,7 @@ export const createAdminAppDomainRoutes = (
           void service.check({ ...input, host: result.data.host }).catch((error: unknown) => {
             logger("core:app-domains").error("Initial domain check failed; retry through the domain check endpoint", {
               host: result.data.host,
-              error: error instanceof Error ? error.message : String(error),
+              error,
             });
           });
         return respond(c, result, 201);

@@ -57,7 +57,7 @@ export async function submitTransfer(id?: string, background = false): Promise<v
       WHERE id=${row.id}::uuid AND status='queued' AND attempt=${row.attempt}`;
     log.warn("Transfer could not be queued; recovery retries", {
       id: row.id,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 }
@@ -145,7 +145,7 @@ export async function runTransfer(id: string, attempt: number, context: Context,
       id,
       code,
       cause,
-      error: error instanceof Error ? error.message : String(error),
+      error,
       ...(error instanceof TransferRebuildError ? error.diagnostics : {}),
     });
   } finally {
@@ -348,9 +348,7 @@ export async function reconcileTransfers(signal = new AbortController().signal, 
 let worker: SyncWorker | undefined;
 let interval: ReturnType<typeof startRuntimeInterval> | undefined;
 async function sweepScratch(): Promise<void> {
-  await sweepTransferFiles().catch((error) =>
-    log.warn("Transfer scratch sweep failed; the next tick retries", { error: error instanceof Error ? error.message : String(error) }),
-  );
+  await sweepTransferFiles().catch((error) => log.warn("Transfer scratch sweep failed; the next tick retries", { error }));
 }
 export async function startV2Transfers(): Promise<void> {
   if (worker) return;
@@ -369,17 +367,14 @@ export async function startV2Transfers(): Promise<void> {
       },
       async (context) => {
         await runTransfer(context.input.id, context.input.attempt, context);
-        await submitTransfer(undefined, true).catch((error) =>
-          log.warn("Next transfer dispatch failed; recovery retries", { error: error instanceof Error ? error.message : String(error) }),
-        );
+        await submitTransfer(undefined, true).catch((error) => log.warn("Next transfer dispatch failed; recovery retries", { error }));
       },
     );
     interval = startRuntimeInterval({
       intervalMs: 60_000,
       run: reconcileTransfers,
       runNow: false,
-      onError: (error) =>
-        log.warn("Transfer recovery failed; the next tick retries", { error: error instanceof Error ? error.message : String(error) }),
+      onError: (error) => log.warn("Transfer recovery failed; the next tick retries", { error }),
     });
     await reconcileTransfers();
   } catch (error) {

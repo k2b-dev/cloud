@@ -168,12 +168,9 @@ export const withFrozenDraftSends = async <T>(
         }
         log.error("Shared draft preparation failed before command creation", {
           draftId: input.draftId,
-          error: error instanceof Error ? error.message : String(error),
-          cause: error instanceof Error && error.cause instanceof Error ? error.cause.message : undefined,
-          errors:
-            error instanceof AggregateError
-              ? error.errors.map((cause) => (cause instanceof Error ? cause.message : String(cause)))
-              : undefined,
+          error,
+          cause: error instanceof Error ? error.cause : undefined,
+          errors: error instanceof AggregateError ? error.errors : undefined,
         });
         throw Object.assign(
           new Error(

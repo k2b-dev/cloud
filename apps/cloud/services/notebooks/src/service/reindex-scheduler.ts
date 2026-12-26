@@ -69,7 +69,7 @@ const runReindex = async (params: { trigger: "scheduler"; onProgress?: () => Pro
     log.error("Notebook derived-data reindex crashed", {
       trigger: params.trigger,
       durationMs: Date.now() - startedAt,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     throw error;
   }
@@ -195,7 +195,7 @@ const registerSchedule = async (cron?: string): Promise<void> => {
         configuredCron: resolvedCron,
         fallbackCron: DEFAULT_REINDEX_CRON,
         timezone: tz,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       await createSchedule(DEFAULT_REINDEX_CRON, tz);
       registered = true;

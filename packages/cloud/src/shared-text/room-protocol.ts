@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { SharedTextUpdateSourceSchema } from "./source";
 
 export const SHARED_TEXT_ROOM_ERROR_CODE = {
   busy: "BUSY",
@@ -63,6 +64,8 @@ export const createSharedTextRoomSchemas = (protocol: Pick<SharedTextRoomProtoco
       baseCursor: z.string().max(256).nullable().optional(),
       /** Identifies a full-state retry, rather than deltas already queued before BUSY. */
       retry: z.literal(true).optional(),
+      /** Diagnosis only: a source this server does not know never refuses the person's input. */
+      source: SharedTextUpdateSourceSchema.optional().catch(undefined),
       restoreRevision: SharedTextRestoreRevisionSchema,
     }),
   });

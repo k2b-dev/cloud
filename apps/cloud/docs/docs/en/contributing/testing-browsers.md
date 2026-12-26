@@ -5,7 +5,7 @@ section: Contributing
 order: 1307
 description: Run Chromium and WebKit suites, diagnose browser failures, and verify page swaps.
 tags: [contributing, testing, ci]
-updated: 2026-12-12
+updated: 2026-12-26
 ---
 
 # Browser testing
@@ -212,6 +212,10 @@ have arrived before the step, wait for the request it causes, and compare that
 one. See `requests.next` in
 `apps/cloud/services/dashboard/src/frontend/dashboard-home.browser.test.ts`. An assertion
 that no request was sent can only cover what has already arrived.
+
+When a click opens a document that the test holds back, cancels, or answers with
+`204`, pass `noWaitAfter: true` to the click. Otherwise the click can wait for
+that navigation until the test's time limit.
 
 Use `keptThrough(locator, change)` from `packages/ui/test/browser.ts` to check
 that a mutation keeps an element and its height. Never read `boundingBox()`
@@ -542,10 +546,13 @@ branch:
   stall, a test that checks playback waits for `ended`. A test also lets each
   seek end before it starts the next one: seeks that overlap can end at the
   first one's point instead of the last one's. After a renewal, `VideoPlayer`
-  plays on by itself once the metadata has loaded, in WebKit during its seek;
-  moving that `play()` to the end of the seek did not measurably make it stall
-  less often. Renewed playback can therefore stall in Linux WebKit, so its test
-  waits for `ended` in Chromium and only for `playing` in WebKit.
+  and the video of the `Lightbox` play on by themselves once the seek has ended.
+  If the time then stands still although the video is there, they pause it and
+  start it again. That freed every stall that a loaded machine produced, so
+  their tests wait for playback in both engines. `recordVideos` from
+  `packages/ui/test/video-events.ts` notes what a video does, and `explained`
+  puts it in the message of a wait that fails. `recordVideos` can also force a
+  refused `play()` or a stall.
 
 ### Test an application's page swaps
 

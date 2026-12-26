@@ -67,7 +67,6 @@ const qualifiedTable = (table: string) => {
 const validIndex = (index: ConcurrentIndex) =>
   IDENTIFIER.test(index.name) && qualifiedTable(index.table) && !index.definition.includes(";");
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const transientLockError = (error: unknown): boolean => {
   if (!error || typeof error !== "object") return false;
   // Bun uses errno for SQLSTATE; other drivers use code. Never infer retryability from the error's message.
@@ -120,7 +119,7 @@ const buildIndex = async (
         : "queries run without it until the next attempt";
     options.log.warn(`The ${options.purpose} index was not built; ${next}`, {
       index: index.name,
-      error: message(error),
+      error,
       ...(retry ? { retryInMs } : {}),
     });
     // Clean up before waiting: a different build may occupy this table on the next attempt, which must then
@@ -132,7 +131,7 @@ const buildIndex = async (
         if (!retry || !transientLockError(cleanupError)) throw cleanupError;
         options.log.warn(`The ${options.purpose} invalid index cleanup waits for the next attempt`, {
           index: index.name,
-          error: message(cleanupError),
+          error: cleanupError,
           retryInMs,
         });
       }
@@ -196,7 +195,7 @@ export const ensureConcurrentIndexes = async (
     return outcome;
   } catch (error) {
     options.log.warn(`The ${options.purpose} indexes are unavailable; queries run without them until the next attempt`, {
-      error: message(error),
+      error,
     });
     return "failed";
   }

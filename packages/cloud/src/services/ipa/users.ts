@@ -458,7 +458,7 @@ export const addIpa = async (params: {
           log.error("FreeIPA access rollback failed. Keep the request pending and retry reactivation.", {
             uid,
             userId: local?.id,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           });
         }
       };
@@ -552,7 +552,7 @@ export const addIpa = async (params: {
         userId: existingLocalRows.length > 0 ? (existingLocalRows[0]!.id as string) : null,
         uidNumber,
         targetProfile,
-        error: dbError instanceof Error ? dbError.message : String(dbError),
+        error: dbError,
       });
       throw dbError;
     }

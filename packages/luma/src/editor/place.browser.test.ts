@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
+import { logo, photo } from "../../test/files";
 
 setDefaultTimeout(120_000);
 let browser: Browser;
@@ -52,7 +53,7 @@ const faults = (page: Page) =>
     };
 
     // The parts over the photo stay inside the editor and clear of each other.
-    const parts = all(".luma-top > *, .luma-view, .luma-pane");
+    const parts = all(".luma-top > *, .luma-view, .luma-pane, .luma-strip-beside");
     for (const part of parts) {
       const box = part.getBoundingClientRect();
       if (!inside(box, place) || box.top < place.top - slack || box.bottom > place.bottom + slack)
@@ -77,8 +78,10 @@ const faults = (page: Page) =>
       const disabled = control.matches(":disabled, :has(:disabled)");
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
-      // The scale of a ruler runs on, a busy button has a word for screen readers only, and the button of a row has none.
-      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && !inside(text(control), box))
+      // The scale of a ruler runs on, a busy button has a word for screen readers only, and the button of a row has none. The name of a picture ends with
+      // "…", so its box counts. A small picture that is still being made has nothing in it.
+      const words = control.querySelector(".luma-names")?.getBoundingClientRect() ?? text(control);
+      if (!control.matches("input, .luma-ruler, [aria-busy], .k2-row-open") && words.width > 0 && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
         if (other !== control && other.matches("button") && meet(box, other.getBoundingClientRect()))
@@ -131,11 +134,12 @@ describe(`the place of the editor (${browserName})`, () => {
    * The place is the window of a phone, or a box that the caller has in a wide window, where only the box says how much room
    * there is. Not every phone has the font of this machine, so the phone writes a sixth wider.
    */
-  const open = async (lang: "en" | "de", by: "phone" | "box") => {
+  const open = async (lang: "en" | "de", by: "phone" | "box", files: Record<string, Uint8Array> = { photo }) => {
+    const query = { file: Object.keys(files).join() };
     const { page, errors } = await host.open(
       browser,
-      by === "box" ? { file: "photo", place: "1200x800" } : { file: "photo" },
-      by === "box" ? { lang, viewport: { width: 1600, height: 1000 } } : { lang, isMobile: true, hasTouch: true },
+      by === "box" ? { ...query, place: "1200x800" } : query,
+      by === "box" ? { files, lang, viewport: { width: 1600, height: 1000 } } : { files, lang, isMobile: true, hasTouch: true },
     );
     await page.locator(".luma-picture canvas").first().waitFor();
     if (by === "phone") await page.addStyleTag({ content: "* { letter-spacing: 0.1em !important; }" });
@@ -149,6 +153,9 @@ describe(`the place of the editor (${browserName})`, () => {
       await page.keyboard.press("Escape");
     }
     await page.getByRole("button", { name: words[lang].hide }).click();
+    // A tooltip that opens in the frame of the first new size would be reported as a "ResizeObserver loop" in WebKit.
+    await page.mouse.move(0, 0);
+    await settled(page);
     const resize = async ([width, height]: readonly [number, number]) => {
       if (by === "phone") return page.setViewportSize({ width, height });
       await page
@@ -189,6 +196,38 @@ describe(`the place of the editor (${browserName})`, () => {
         expect((await Promise.all(lanes)).flat()).toEqual([]);
       });
     }
+
+  for (const by of ["phone", "box"] as const)
+    test(`with several pictures, their names and the strip leave room for everything else (${by})`, async () => {
+      const long = "A walk through the garden in the early summer 2026.jpg";
+      const files = { [long]: photo, ...Object.fromEntries(Array.from({ length: 24 }, (_, at) => [`${at}.png`, logo])) };
+      const lanes = [0, 1, 2].map(async (lane) => {
+        const { page, errors, found, resize, look } = await open("de", by, files);
+        for (const place of places.filter((_, index) => index % 3 === lane)) {
+          await resize(place);
+          await look(place, "strip");
+          const name = page.getByRole("button", { name: /1 von 25/ });
+          // Either the strip is there, or the name opens it. Never both, and never none.
+          const ways = [await page.locator(".luma-strip-beside").count(), await name.count()];
+          if (ways.join() !== "1,0" && ways.join() !== "0,1") found.push(`${place.join(" × ")}: ${ways.join()} ways to the pictures`);
+          if (!ways[1]) continue;
+          // The name gives way, but never so far that nobody can read which picture is open.
+          const [shown, position] = [
+            await page.locator(".luma-name").boundingBox(),
+            await page.getByText("1/25", { exact: true }).boundingBox(),
+          ];
+          if (!shown || shown.width < 40 || !position) found.push(`${place.join(" × ")}: the name has ${shown?.width} px`);
+          await name.click();
+          await page.getByRole("navigation", { name: "Bilder" }).waitFor();
+          await look(place, "panel");
+          await page.keyboard.press("Escape");
+          await page.getByRole("navigation", { name: "Bilder" }).waitFor({ state: "detached" });
+        }
+        await page.close();
+        return [...found, ...errors];
+      });
+      expect((await Promise.all(lanes)).flat()).toEqual([]);
+    });
 
   // Only WebKit shows its scrollbars in a test. Chromium hides them, and then nothing takes width.
   test.if(browserName === "webkit")("the tools end where the button below them ends, with a scrollbar and without one", async () => {

@@ -113,7 +113,6 @@ type Subscription = {
 
 const log = logger("events:live");
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Rejects when `run` has not settled within `LIVE_LIMITS.checkMs`. */
 const bounded = async <T>(what: string, run: Promise<T>): Promise<T> => {
@@ -231,7 +230,7 @@ export const createLiveEngine = (input: {
       close(conn, 1011, "unavailable", "Live updates are briefly unavailable.");
       closed++;
     }
-    if (closed > 0) log.warn(`Live sockets closed: ${what} failed`, { appId, sockets: closed, error: message(error) });
+    if (closed > 0) log.warn(`Live sockets closed: ${what} failed`, { appId, sockets: closed, error });
   };
 
   const violation = (conn: Connection, code: string) => close(conn, 1008, code, "The live socket received an invalid message.");
@@ -666,7 +665,7 @@ export const createLiveEngine = (input: {
           await deliverBatch(batch);
         } catch (error) {
           // Never skip silently: every socket resumes from its cursor.
-          log.error("Live delivery failed", { appId, error: message(error) });
+          log.error("Live delivery failed", { appId, error });
           head = batch.at(-1)?.seq ?? head;
           fail([...connections], error, "delivery");
         }
@@ -697,7 +696,7 @@ export const createLiveEngine = (input: {
         }
         // Transport retries retain the admitted state; a retention gap rechecks access.
         // Core/NATS liveness monitoring is tracked in #3284.
-        log.warn("Live follower failed; it resumes", { appId, error: message(error) });
+        log.warn("Live follower failed; it resumes", { appId, error });
         await sleep(1_000);
       }
     }
@@ -982,7 +981,7 @@ export const createLiveEngine = (input: {
       await eachLimited([...index.keys()], LIVE_LIMITS.sweepInFlight, (key) => reauthorize(key, selected, true));
       if (round % LIVE_LIMITS.keysEveryRounds === 0) await refreshCollections(selected, true);
     } catch (error) {
-      log.error("Live sweep failed", { appId, error: message(error) });
+      log.error("Live sweep failed", { appId, error });
     } finally {
       sweeping = false;
     }
@@ -998,7 +997,7 @@ export const createLiveEngine = (input: {
       }
     } catch (error) {
       // A timer callback must not throw: the next round tries again.
-      log.error("Live progress failed", { appId, error: message(error) });
+      log.error("Live progress failed", { appId, error });
     }
   };
 
@@ -1029,7 +1028,7 @@ export const createLiveEngine = (input: {
       // A stopped engine starts no follower or timers again: the socket reconnects to a running replica.
       if (stopping.signal.aborted) close(conn, 1012, "restart");
       else {
-        start().catch((error) => log.warn("Live follower could not start", { appId, error: message(error) }));
+        start().catch((error) => log.warn("Live follower could not start", { appId, error }));
         const open = [...connections].filter((other) => other.viewer.id === viewer.id).length;
         connections.add(conn);
         stopAccess ??= input.subscribeAccess?.((subject) => void invalidateAccess(subject));

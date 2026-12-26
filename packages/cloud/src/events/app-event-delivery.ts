@@ -93,9 +93,7 @@ export const startAppEventDelivery = async (appId: string): Promise<(() => Promi
       .then(([row]) => {
         if (row && row.count > 0) log.warn("App events wait to be published", { appId, count: row.count });
       })
-      .catch((error: unknown) =>
-        log.warn("App event outbox check failed", { appId, error: error instanceof Error ? error.message : String(error) }),
-      );
+      .catch((error: unknown) => log.warn("App event outbox check failed", { appId, error }));
   }, 60_000);
   staleCheck.unref();
   return async () => {

@@ -36,7 +36,7 @@ export default ssr<AuthContext>(async (c) => {
   } catch (error) {
     const { code, status } = apiError(error);
     if (status < 500) return ssr.error(c, status);
-    log.error("Files execution record could not be loaded", { code, status, error: describeError(error) });
+    log.error("Files execution record could not be loaded", { code, status, error });
     return ssr.error(c, status, {
       title: t.failedTitle,
       description: t.failedText,

@@ -142,7 +142,7 @@ const fetchCurrentFromApi = async (lat: string, lon: string): Promise<CurrentWea
     };
   } catch (error) {
     log.error("Failed to fetch from Brightsky", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
       timeoutMs: BRIGHTSKY_TIMEOUT_MS,
     });
     return null;
@@ -281,7 +281,7 @@ const fetchForecastFromApi = async (lat: string, lon: string): Promise<{ hourly:
     return { hourly, daily };
   } catch (error) {
     log.error("Failed to fetch forecast", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
       timeoutMs: BRIGHTSKY_TIMEOUT_MS,
     });
     return null;

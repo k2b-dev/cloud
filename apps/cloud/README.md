@@ -4,170 +4,107 @@
 
 <h1 align="center">Cloud</h1>
 
-<p align="center">
-  <em>Open-source application platform for your infrastructure.</em>
-</p>
+Cloud is a set of web apps that an organization runs on its own servers. It is
+for organizations that want to decide where their data is kept. People use it in
+the browser to answer email together, share files, write notes, plan tasks and
+appointments, and keep records. They sign in once and see what they have access
+to. Cloud is open source, and you can add apps of your own.
 
-Cloud bundles a set of apps that cover the common operational needs of an organisation — accounts, settings, observability, notifications, files, notebooks, calendars, OAuth — and is built around the custom apps you write yourself. Custom apps get the same session, UI kit, search hooks, and admin pages as the apps in the box.
+![The start page of Cloud after sign-in, with made-up data. A bar on the left and a row of shortcuts open the apps. Below, one box lists today's appointments and open tasks, and another the latest notes.](readme/start-page.png)
 
-Cloud is part of the [k2b monorepo](../../README.md). The documentation for users, operators, and app authors is at [cloud.k2b.dev](https://cloud.k2b.dev/en/docs). The pages in [`docs`](docs/docs/en) describe the current state of `main`.
+Read on if you want to [run Cloud](#run-cloud-for-your-organization),
+[build an app for it](#build-an-app-for-cloud), or
+[work on its code](#work-on-the-code).
 
-## Highlights
+## Apps
 
-- **Built around your own apps.** Adding an app is one config file plus a Dockerfile. The platform picks it up at runtime.
-- **Per-app deployment.** Every feature is a separate Bun container, started, updated and scaled on its own.
-- **Horizontal scaling.** Apps are stateless and discovered through a NATS-backed registry — `docker compose up --scale notebooks=3` and the gateway routes across all instances.
-- **Bun + Hono + SolidJS + Postgres + NATS + Valkey.** End-to-end TypeScript.
-- **Admin surface for everything.** Per-app admin pages, settings managed in the UI, requests route-traced through the gateway.
+The links lead to the documentation on [cloud.k2b.dev](https://cloud.k2b.dev/en/apps).
 
-## What ships
+### Daily work
 
-Every release publishes one image per application. The list is derived from
-the workspace with `bun scripts/workspace.ts apps`.
+- [Mail](https://cloud.k2b.dev/en/apps/mail): answer email together, assign conversations, and follow up on replies.
+- [Files](https://cloud.k2b.dev/en/apps/filesv2): keep personal and shared files, and exchange files with people outside Cloud.
+- [Notebooks](https://cloud.k2b.dev/en/apps/notebooks): write shared notes and handbooks.
+- [Spaces](https://cloud.k2b.dev/en/apps/spaces): plan tasks on a board and appointments in a shared calendar.
+- [Grids](https://cloud.k2b.dev/en/apps/grids): keep records, such as invoices or inventory, in tables.
+- [Contacts](https://cloud.k2b.dev/en/apps/contacts): keep address books and choose who can see them.
+- [Assistant](https://cloud.k2b.dev/en/apps/assistant): ask Gustav, the AI assistant, to draft a reply or compare documents. It needs an AI model that the operator connects.
+- [Code](docs/code-content/en/index.md): automate work with short TypeScript programs.
 
-| Group | Apps |
-|---|---|
-| **Platform** | [`gateway`](services/gateway) — routing and app registry &nbsp;•&nbsp; [`core`](services/core) — auth, profile, settings, legal pages, transactional email &nbsp;•&nbsp; [`dashboard`](services/dashboard) — personal start page with app widgets |
-| **Identity & access** | [`accounts`](services/accounts) — users and groups, FreeIPA and local &nbsp;•&nbsp; [`oauth`](services/oauth) — OAuth2 issuer &nbsp;•&nbsp; [`proxy-auth`](services/proxy-auth) — Traefik forward-auth &nbsp;•&nbsp; [`ipa-hosts`](services/ipa-hosts) — FreeIPA host management |
-| **Operations** | [`gateway-ops`](services/gateway-ops) — app registry, routes, logs, webhooks, notifications &nbsp;•&nbsp; [`pulse`](services/pulse) — metrics, events, states, and dashboards &nbsp;•&nbsp; [`runner`](services/runner) — runs automations written in Code |
-| **Productivity** | [`assistant`](services/assistant) — AI chat with code mode &nbsp;•&nbsp; [`mail`](services/mail) — collaborative email &nbsp;•&nbsp; [`notebooks`](services/notebooks) — collaborative notes &nbsp;•&nbsp; [`spaces`](services/spaces) — kanban, list, and calendar with iCal &nbsp;•&nbsp; [`grids`](services/grids) — structured data with bases, views, forms, documents, and workflows &nbsp;•&nbsp; [`filesv2`](services/filesv2) — Cloud and FreeIPA storage through Filegate &nbsp;•&nbsp; [`contacts`](services/contacts) — directory views |
-| **Content & misc** | [`venue`](services/venue) &nbsp;•&nbsp; [`weather`](services/weather) &nbsp;•&nbsp; [`quotes`](services/quotes) &nbsp;•&nbsp; [`tools`](services/tools) |
-| **Not yet released** | [`chat`](services/chat) — chats and channels &nbsp;•&nbsp; [`pwa`](services/pwa) — Cloud as an app on a phone or tablet |
-| **Development** | [`api-docs`](services/api-docs) — Scalar UI aggregating every running app's OpenAPI spec |
+### Everyday tools
 
-The release also contains the [`cld` CLI](cli/README.md), the image of the
-[Cloud website](docs/README.md) (`cloud-website`), and the image of
-[Cloud Login](./pwas/pwa-auth/README.md) (`cloud-pwa-auth`), the web app for approving
-sign-ins. The images of [Notes](../notes/README.md) (`cloud-notes`) and
-[Speedtest](../speedtest/README.md) (`cloud-speedtest`) have the same version and
-run without Cloud.
+- [Dashboard](https://cloud.k2b.dev/en/apps/dashboard): put shortcuts and summaries on your start page.
+- [Venues](https://cloud.k2b.dev/en/apps/venue): plan shifts for a staffed place and publish its opening hours.
+- [Weather](https://cloud.k2b.dev/en/apps/weather): save German cities and check their forecasts.
+- [Tools](https://cloud.k2b.dev/en/apps/tools): convert images and documents, generate codes, and check a connection.
+- [Quotes](https://cloud.k2b.dev/en/apps/quotes): show a quote on your dashboard.
 
-## Build your own app
+### Accounts and administration
 
-Build an independent application with `@k2b/cloud` from npm. Your application
-owns its repository and image and connects to the shared Cloud deployment.
+- [Core](https://cloud.k2b.dev/en/apps/core): sign in and manage your profile. Administrators manage settings for the whole Cloud.
+- [Accounts](https://cloud.k2b.dev/en/apps/accounts): see your groups, manage members, and review account requests.
+- [OAuth](https://cloud.k2b.dev/en/apps/oauth): let other applications sign people in with their Cloud account.
+- [Proxy Auth](https://cloud.k2b.dev/en/apps/proxy-auth): use Cloud groups to control who can open another web service behind Traefik.
+- [Hosts](https://cloud.k2b.dev/en/apps/ipa-hosts): administrators manage the machines registered in FreeIPA, a directory for accounts and machines.
+- [Gateway](https://cloud.k2b.dev/en/apps/gateway-ops): check which app serves an address, and look into errors.
+- [Pulse](https://cloud.k2b.dev/en/apps/pulse): collect measurements and get alerts.
+- [API Docs](https://cloud.k2b.dev/en/apps/api-docs): look up the HTTP interface of each app.
 
-Start with the [Cloud app starter](https://github.com/k2b-dev/cloud-app-starter),
-a to-do app with SSR, live updates, permissions, and a `@k2b/ui` workspace.
-Choose **Use this template** on GitHub and follow its README to connect it to
-your development stack.
+### Separate programs
 
-Follow [Create the first application](docs/docs/en/build/getting-started.md)
-for the package setup, application declaration, and first verified endpoint.
-Then use [Standalone development](docs/docs/en/operations/standalone-development.md)
-to connect it to the gateway and shared services.
+- [Cloud Login](https://cloud.k2b.dev/en/apps/cloud-login): approve sign-ins on your phone.
+- [`cld`](cli/README.md): work with Cloud from a terminal.
 
-## How it works
+### Not released yet
 
-```
-                          HTTPS
-                            │
-                            ▼
-                    ┌───────────────┐
-                    │    Gateway    │   routes /app/<id>/* by URL prefix
-                    └───┬───┬───┬───┘
-                        │   │   │
-            ┌───────────┘   │   └───────────┐
-            ▼               ▼               ▼
-       ┌─────────┐     ┌─────────┐     ┌─────────┐
-       │  core   │     │  files  │     │   ...   │   each app:
-       │         │     │         │     │         │   Bun + Hono + SolidJS SSR
-       └────┬────┘     └────┬────┘     └────┬────┘   one container per app
-            └───────────────┴────────────────┘
-                            │
-            ┌───────────────┼───────────────┐
-            ▼               ▼               ▼
-       ┌─────────┐     ┌─────────┐     ┌──────────┐
-       │  NATS   │     │ Valkey  │     │ Postgres │
-       │JetStream│     │         │     │          │
-       └─────────┘     └─────────┘     └──────────┘
-       registry, jobs,  caches,         per-app
-       schedules, live  rate limits     schemas
-```
+A normal installation does not start these two apps.
 
-Each app boots, registers itself with the gateway through NATS, and starts handling requests at its declared URL prefix. The gateway holds no per-app code — adding an app touches only that app's own files and the compose files.
+- Chat: chats and channels.
+- Cloud app: Cloud as an app on a phone or tablet.
 
-Apps share Postgres (each owns its own schema), NATS JetStream (registry, jobs, schedules and live events), and Valkey (rate limits, caches and short-lived authentication flows). Browser sessions use JWTs. Per-app traffic, latency and route-trace data live in the gateway and are visible in the admin UI.
+## Run Cloud for your organization
 
-## Quick start
+You install Cloud as containers, one for each app, and you choose the apps.
+Cloud needs Postgres, Valkey, and NATS JetStream. Some features need more, such
+as a mail server for Mail, object storage or a Filegate server for Files, or an
+AI provider for Assistant. Accounts can be kept in Cloud or come from FreeIPA. People can choose
+English or German. The version is still below 1.0, so read the
+[release notes](https://github.com/k2b-dev/cloud/releases?q=cloud-v) before you
+update.
 
-```bash
-bun install --frozen-lockfile
-bun run dev        # infrastructure + core services
-open http://localhost:3000
-```
+Start with the [deployment requirements](docs/docs/en/operations/deployment-requirements.md).
+They say how to
+[bring up a new installation](docs/docs/en/operations/deployment-requirements.md#bring-up-a-fresh-installation).
+[What each app needs](docs/docs/en/operations/deployment-services.md) is listed
+separately. Then see
+[how to roll out a release](docs/docs/en/operations/build-and-deploy.md#roll-out-a-release).
 
-Run these commands in the root of the repository. Development requires Bun 1.4.4
-or newer, Docker, and Docker Compose v2. The development
-stack gets its local database, Valkey, app-secret, and admin-token values from
-[`compose.dev.yml`](compose.dev.yml); no `.env` file is required.
-[`.env.example`](.env.example) is a per-process reference for running directly on the
-host. The files for a production installation are in [`deploy/`](deploy), see
-[Roll out a release](docs/docs/en/operations/build-and-deploy.md#roll-out-a-release).
+## Build an app for Cloud
 
-Dev admin login: open `/auth/login?method=admin` and paste `dev-admin` into the
-token field.
+Your app has its own repository and container image. It uses the
+[`@k2b/cloud`](../../packages/cloud/README.md) package from npm and runs with
+Bun. Cloud gives it sign-in, settings, search, email, and admin pages.
 
-| Command | What it does |
-|---|---|
-| `bun run dev` | Start infrastructure and the core services |
-| `bun run dev:full` | Start infrastructure, core, and every optional app |
-| `bun run dev:down` | Remove the app stack, keep infrastructure running |
-| `bun run dev:start <app...>` | Add apps to the running stack |
-| `bun run dev:stop <app...>` | Stop apps |
-| `bun run dev:restart <app...>` | Reload mounted source without rebuilding images |
-| `bun run dev:rebuild <app...>` | Rebuild images and restart |
-| `bun run dev:logs <app>` | Follow one app's logs |
-| `bun run dev:status` | Inventory of all apps |
-| `bun run dev:help` | Catalog of every dev command |
-| `bun run dev:cld -- <args>` | Run the checkout's CLI against the local server |
-| `bun run release:preflight` | Check a running fleet against a release |
+Open the [Cloud app starter](https://github.com/k2b-dev/cloud-app-starter), a
+to-do app, and choose **Use this template**, or follow
+[Your first Cloud application](docs/docs/en/build/getting-started.md) from an
+empty folder. If you work with a coding agent,
+[install the Cloud skills](docs/docs/en/build/getting-started.md#work-with-a-coding-agent).
 
-See [Monorepo development](docs/docs/en/operations/monorepo-development.md).
-[CONTRIBUTING.md](../../CONTRIBUTING.md) describes checks, tests, and pull requests.
+<a name="quick-start"></a>
 
-## Deploy
+## Work on the code
 
-Releases publish `ghcr.io/k2b-dev/cloud-<image>:vX.Y.Z` for every app plus a
-`release.json` with digests. See
-[Deployment requirements](docs/docs/en/operations/deployment-requirements.md),
-[Build and deploy](docs/docs/en/operations/build-and-deploy.md), and the
-[Release process](docs/docs/en/contributing/release-process.md).
+Cloud is part of the [k2b monorepo](../../README.md). The apps are in
+[`services`](services). Each runs in its own container, and a gateway forwards
+every request to the app that owns its address. The
+[platform model](docs/docs/en/overview.md) explains this.
 
-## Agent-assisted development
-
-Start the documentation site from the checkout:
-
-```bash
-docker compose -f apps/cloud/docs/compose.yml up --build -d --wait --renew-anon-volumes
-```
-
-Agents search and read it by HTTP; `http://localhost:4187/llms.txt` names the
-routes. To use MCP tools instead, connect the same site as an MCP server named
-`cloud-dev-mcp`:
-
-```bash
-# Codex
-codex mcp add cloud-dev-mcp --url http://localhost:4187/_fibel/mcp
-
-# Claude Code
-claude mcp add --transport http cloud-dev-mcp http://localhost:4187/_fibel/mcp
-```
-
-If port `4187` is occupied, set `FIBEL_PORT=4199` for the Compose command and
-replace the port in the URLs. See
-[Document Cloud core changes](docs/docs/en/contributing/document-cloud-core-changes.md)
-for the full setup.
-
-Install the agent skills from the repository:
-
-```bash
-bunx skills add github.com/k2b-dev/cloud
-```
-
-- [`cloud-dev`](../../skills/cloud-dev/SKILL.md) — public server contract for standalone and built-in Cloud apps
-- [`cloud-ui`](../../skills/cloud-ui/SKILL.md) — the public UI skill for standalone and built-in Cloud apps: screens, pages, and browser code
-- [`cloud-cli`](../../skills/cloud-cli/SKILL.md) — using a Cloud instance from the terminal with `cld`
+Start with [CONTRIBUTING.md](../../CONTRIBUTING.md) for setup, checks, and pull
+requests. [Monorepo development](docs/docs/en/operations/monorepo-development.md)
+lists the commands for single apps. On a development stack, sign in at
+`/auth/login?method=admin` with the token `dev-admin`. Coding agents can
+[read the documentation of your checkout](docs/docs/en/contributing/document-cloud-core-changes.md#use-the-local-documentation).
 
 ## License
 

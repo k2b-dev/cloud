@@ -53,7 +53,7 @@ export const renderAiGlobalInstructions = (template: string, context: Record<str
     return renderLiquidTemplate(trimmed, context, { escapeOutput: false }).trim();
   } catch (error) {
     log.warn("AI global instructions failed to render; using raw template", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return trimmed;
   }
@@ -160,7 +160,7 @@ export const composeAiSystemPrompt = (input: AiSystemPromptInput): string => {
     platform = aiPlatformSections(contextInput);
   } catch (error) {
     log.error("AI platform prompt failed to render; using fallback", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     platform = { rules: platformFallbackPrompt(String(aiPromptContext(contextInput).locale), localSkills), guidance: "", runtime: "" };
   }

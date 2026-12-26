@@ -1,3 +1,4 @@
+import type { SharedTextUpdateSource } from "./source";
 import type { SharedTextStructuralHistory } from "./structural-history";
 export type SharedTextActor = { kind: "user" | "service_account"; id: string };
 
@@ -10,6 +11,8 @@ export type SharedTextEvent = {
   originNodeId: string;
   originPeerId: string | null;
   actor?: SharedTextActor;
+  /** A browser's own account of its update, kept for diagnosis and never sent to other browsers. */
+  source?: SharedTextUpdateSource;
   /** Echoed only by authorized server actions, for the initiating browser's undo history. */
   actionId?: string;
   /** Authored only by the server structural writer/admission boundary; retained with the event. */

@@ -112,7 +112,7 @@ const refreshRegisteredAppsOnce = async (): Promise<void> => {
     await refreshRegisteredApps();
   } catch (error) {
     log.error("Registered app refresh failed", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
   }
 };
@@ -127,7 +127,7 @@ const startRegistryWatcher = (): void => {
     run: (signal) => watchAppRegistry({ signal, onChange: refreshRegisteredAppsOnce }),
     onError: ({ error, failureCount, retryInMs }) =>
       log.error("Registry watcher failed; restarting", {
-        error: error instanceof Error ? error.message : String(error),
+        error,
         failureCount,
         retryInMs,
       }),
@@ -274,7 +274,7 @@ const startTelemetryConsumer = (): void => {
       } catch (error) {
         if (isAbortError(error) || signal.aborted) return;
         log.error("Gateway telemetry consumer failed", {
-          error: error instanceof Error ? error.message : String(error),
+          error,
         });
         await delay(5_000, signal);
       }

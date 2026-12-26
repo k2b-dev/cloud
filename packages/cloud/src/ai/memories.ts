@@ -107,7 +107,7 @@ const detectSearchBackend = async (): Promise<SearchBackend> => {
 export const getAiMemorySearchBackend = (): Promise<SearchBackend> => {
   backendPromise ??= withoutRequestSql(detectSearchBackend).catch((error) => {
     log.warn("Memory search backend detection failed; using native PostgreSQL FTS", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return "native";
   });
@@ -234,7 +234,7 @@ const search = async (input: { userId: string; query?: string; limit?: number; o
   } catch (error) {
     if (backend !== "bm25" || !isAiMemoryBm25CapabilityError(error)) throw error;
     log.warn("Memory BM25 query failed; falling back to native PostgreSQL FTS", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     backendPromise = Promise.resolve("native");
     return searchRows({ userId: input.userId, query, limit, offset, backend: "native" });

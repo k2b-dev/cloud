@@ -69,7 +69,7 @@ const notifyAssignee = async (params: {
       log.warn("Failed to send Mail assignment notification", {
         mailboxId: change.mailbox.shortId,
         conversations: change.conversationIds.length,
-        error: error instanceof Error ? error.message : "Notification send failed",
+        error,
       });
     }
   }

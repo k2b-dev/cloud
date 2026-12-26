@@ -295,7 +295,7 @@ export function createSharedTextRoom<
         docId: request.docId,
         cursor: queuedCursor,
         reason,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
       if (reason === "unload") throw error;
     }
@@ -340,7 +340,7 @@ export function createSharedTextRoom<
   const failLiveStream = async (ctx: Context, docId: string, publicDocId: string, stream: "sync" | "awareness", error: unknown) => {
     log.error(stream === "sync" ? "Yjs live stream failed" : "Yjs awareness stream failed", {
       docId,
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     const resync = stream === "sync" && (error instanceof RetentionGapError || error instanceof CursorMismatchError);
     if (isStorageExhausted(error)) {
@@ -753,6 +753,7 @@ export function createSharedTextRoom<
       originNodeId: NODE_ID,
       originPeerId: ctx.peerId,
       actor: adapter.actor(ctx.user!),
+      source: payload.source,
       signal: streamAbort?.signal,
       maxLength: config.maxLength,
       validateState: config.validateState ? (state) => config.validateState!(state, ctx) : undefined,
@@ -875,7 +876,7 @@ export function createSharedTextRoom<
                 data: { kind: "awareness", payload: toBase64(removal), originNodeId: NODE_ID, originPeerId: ctx.peerId },
               });
             } catch (error) {
-              log.warn("Failed to leave cursor presence", { docId: ctx.docId, error: String(error) });
+              log.warn("Failed to leave cursor presence", { docId: ctx.docId, error });
             }
           }
         } finally {
@@ -970,7 +971,7 @@ export function createSharedTextRoom<
       );
     } catch (error) {
       if (!current()) return false;
-      log.error("Access invalidation failed", { docId, error: String(error) });
+      log.error("Access invalidation failed", { docId, error });
       await fatal(ctx, ERROR_CODE.internalError, ctx.messages.accessRefreshFailed, ctx.publicDocId ?? undefined);
     }
     return false;
@@ -1005,7 +1006,7 @@ export function createSharedTextRoom<
         }
       } catch (error) {
         if (!abort.signal.aborted) {
-          log.error("Access invalidation stream failed", { docId: ctx.docId, error: String(error) });
+          log.error("Access invalidation stream failed", { docId: ctx.docId, error });
           await fatal(ctx, ERROR_CODE.streamFailed, ctx.messages.liveSyncStreamFailed, ctx.publicDocId ?? undefined);
         }
       }
@@ -1062,7 +1063,7 @@ export function createSharedTextRoom<
       return closing;
     };
     const fail = async (error: unknown) => {
-      log.error("Websocket message handling failed", { docId: ctx.docId, error: String(error) });
+      log.error("Websocket message handling failed", { docId: ctx.docId, error });
       if (isStorageExhausted(error))
         await fatal(ctx, ERROR_CODE.storageExhausted, ctx.messages.liveSyncStorageExhausted, ctx.publicDocId ?? undefined);
       else if (error instanceof ConflictError) warn(ctx, ERROR_CODE.busy, ctx.messages.busy, ctx.publicDocId ?? undefined);

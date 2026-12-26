@@ -478,7 +478,7 @@ export const learnAiMemoriesFromPrivateChats = async (
     resolved = await (input.deps?.resolveModel ?? resolveAiBackgroundModel)({ class: "balanced" });
   } catch (error) {
     log.info("Memory learning skipped: no background model available", {
-      error: error instanceof Error ? error.message : String(error),
+      error,
     });
     return summary;
   }
@@ -650,7 +650,7 @@ export const learnAiMemoriesFromPrivateChats = async (
         conversationId: candidate.conversationId,
         turnId: candidate.turnId,
         failCount: candidate.failCount + 1,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
     await input.heartbeat?.();
@@ -787,7 +787,7 @@ export const learnAiMemoriesFromPrivateChats = async (
       log.warn("Memory workflow learning failed", {
         capabilityId: pattern.capabilityId,
         resourceType: pattern.resourceRef.type,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       });
     }
     await input.heartbeat?.();

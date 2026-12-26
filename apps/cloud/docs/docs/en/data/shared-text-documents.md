@@ -5,7 +5,7 @@ section: Data
 order: 430
 description: Let people and agents edit the same text through a retained log and application-owned snapshots.
 tags: [data, text, collaboration, sync, yjs]
-updated: 2026-12-24
+updated: 2026-12-25
 ---
 
 # Shared text documents
@@ -388,6 +388,18 @@ history through `undo`, `redo`, `canUndo`, and `canRedo`; use `canStructure`,
 their independent cursor only after `onEvent` completes. Call `dispose()` on
 close; the application still owns destruction of the document and awareness.
 
+### Record where a change came from
+
+Pass `updateSource(origin)` to name the source of each local update by its Yjs
+transaction origin: `typing`, `undo` or `page`. The provider then adds `source`
+to `syncPublish`, and uses `replay` for input it sends after connecting or
+reconnecting. Without the option it sends no source, and `encode` can leave the
+field out.
+
+The room stores a known `source` on the log event and drops an unknown one, so
+it never refuses input. Other browsers do not receive it. The browser reports it
+about itself: use it to diagnose a change, never to decide about access.
+
 ### Retain local input until a durable snapshot covers it
 
 Use `onLocalUpdate(pending)` to persist `SharedTextProviderPendingState` before
@@ -584,7 +596,8 @@ unreadable history, not an empty backlog.
 `actor` is `{ kind: "user" | "service_account", id }`, or null for an
 unattributed server edit. Published events retain `{ kind: "sync", payload,
 originNodeId, originPeerId: null }` and include `actor` when supplied. Events
-retained from older deployments without an actor remain readable.
+retained from older deployments without an actor remain readable. An event
+from a browser can also hold [where the change came from](#record-where-a-change-came-from).
 
 Contributors are keyed by kind and ID. Replay credits the last event's
 `publishedAt`. Before saving an edit, its actor replaces any earlier entry

@@ -32,6 +32,7 @@ export {
 } from "./room-protocol";
 export type { SharedTextSnapshotBacklog, SharedTextSnapshotRepair, SharedTextSnapshotRequest, SharedTextSnapshotStore } from "./snapshots";
 export { sharedTextSnapshotJobConfig } from "./snapshots";
+export { type SharedTextUpdateSource, SharedTextUpdateSourceSchema } from "./source";
 export { planStructuralInverse, type SharedTextStructuralHistory, validateStructuralIngress } from "./structural-history";
 export {
   captureTableAction,

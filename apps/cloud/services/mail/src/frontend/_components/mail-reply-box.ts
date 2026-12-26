@@ -46,6 +46,30 @@ export type MailReplyBoxPart = "note" | "pending" | "meanwhile";
 export const mailReplyBoxKey = (mailboxId: string, conversationId: string, part: MailReplyBoxPart): string =>
   `reply-box:${mailboxId}:${conversationId}:${part}`;
 
+/**
+ * Replies whose box closed before the server had their draft, by conversation. The box that opens there next waits for
+ * that draft; without it, it would start an empty reply beside the text that is still on its way.
+ */
+const closingReplies = new Map<string, Promise<string | null>>();
+const closingReplyKey = (mailboxId: string, conversationId: string) => `${mailboxId}:${conversationId}`;
+export const closingReply = (mailboxId: string, conversationId: string) => closingReplies.get(closingReplyKey(mailboxId, conversationId));
+/** A save without an answer must not keep the next box closed: after this time it opens without that draft. */
+const CLOSING_REPLY_WAIT_MS = 10_000;
+export const keepClosingReply = (mailboxId: string, conversationId: string, saved: Promise<string | null>): void => {
+  const key = closingReplyKey(mailboxId, conversationId);
+  const waited = new Promise<string | null>((resolve) => {
+    const limit = setTimeout(() => resolve(null), CLOSING_REPLY_WAIT_MS);
+    void saved.then((id) => {
+      clearTimeout(limit);
+      resolve(id);
+    });
+  });
+  closingReplies.set(key, waited);
+  void waited.then(() => {
+    if (closingReplies.get(key) === waited) closingReplies.delete(key);
+  });
+};
+
 export const readMailReplyNote = (storage: Pick<Storage, "getItem"> | null, key: string): string => {
   try {
     return storage?.getItem(key) ?? "";

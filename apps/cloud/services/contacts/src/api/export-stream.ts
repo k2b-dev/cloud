@@ -47,7 +47,7 @@ export const exportBody = (
             logError("Contacts export failed", {
               bookId: config.bookId,
               format: config.format,
-              error: error instanceof Error ? error.message : String(error),
+              error,
             });
           }
           if (!cancelled) {
