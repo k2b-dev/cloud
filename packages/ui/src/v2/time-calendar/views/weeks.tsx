@@ -311,8 +311,11 @@ const Weeks = (props: ViewProps) => {
         if (by) calendar.roll(by);
         return by !== 0;
       },
-      reveal: ({ day }) => reveal(day),
-      finish: () => band?.finish(),
+      reveal({ day }) {
+        calendar.begin();
+        reveal(day);
+      },
+      finish: (there) => band?.finish(there),
       wheel: { tallRows: () => (band?.rowHeight() ?? 0) >= 170 },
       stretch: {
         hold(at) {

@@ -63,6 +63,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
         slider?.lean(weeks === undefined ? undefined : placeOfWeeks(weeks, calendar.bandSteps()));
       },
     });
+    calendar.endZoom = zoom.end;
     const wheel = createWheel({
       use: () => calendar.handle()?.wheel,
       zoom,

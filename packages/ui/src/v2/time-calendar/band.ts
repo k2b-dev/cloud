@@ -218,6 +218,12 @@ export const createBand = (options: BandOptions) => {
     takes();
     options.onMoved(true);
   };
+  /** Still on its way to a week that was asked for: it counts, so the band stands there before anything takes hold of it. */
+  const getThere = () => {
+    if (target === undefined) return;
+    place(weekOf(target));
+    options.onMoved(true);
+  };
   const position = () => scroller.scrollTop / height;
   const box = () => scroller.getBoundingClientRect();
   const edges = createEdgeSteps(WEEK_PACE);
@@ -245,7 +251,10 @@ export const createBand = (options: BandOptions) => {
     },
     /** The end of a stretch still glides, and sets its size itself. */
     gliding: glide.running,
-    finish: glide.finish,
+    finish(there = false) {
+      glide.finish();
+      if (there) getThere();
+    },
     /** Someone takes the band over in the middle of a glide of its own. */
     take() {
       const taken = target !== undefined;
@@ -265,6 +274,7 @@ export const createBand = (options: BandOptions) => {
 
     hold(at: Point | { offsetOf: Day }) {
       glide.finish();
+      getThere();
       if ("offsetOf" in at) {
         const row = Math.floor((at.offsetOf - base) / 7) + 0.5;
         anchor = { row, offset: clamp((row - position()) * height, 0, options.room()), pointer: false };

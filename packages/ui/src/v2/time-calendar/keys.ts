@@ -31,6 +31,8 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
 
   const dayCell = (day: Day) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(day)}"]`);
   const zoom = (by: 1 | -1) => {
+    // The step beside the one that open zooming comes to rest at.
+    calendar.endZoom();
     const next = stepBeside(calendar.step(), calendar.offered(), by);
     if (next) calendar.open(next, pointer && { at: pointer });
   };
