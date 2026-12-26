@@ -4,14 +4,15 @@ import { Button, Dialog, Notice, Pane, Text, Workspace } from "../src/v2";
 
 // The buttons of messages a finger meets (test of src/v2/notice-touch.browser.test.ts): one deed at the end, two, four
 // under the words, a sentence that is itself a button, a long text with a link, and a message in a dialog that scrolls.
-// "content" shows a button among the words together with deeds, and a framed one.
+// "content" shows a button among the words together with deeds, and a framed one. "all" shows every combination of the
+// parts of a message: sign, title, words as text or as one button, short or long, and deeds none, at the end or below.
 // `window.__k2Taken` holds every button and link taken, in order.
 
 declare global {
   interface Window {
     __k2Mounted?: boolean;
     __k2Taken: string[];
-    __k2NoticeTouch?: "page" | "dialog" | "content";
+    __k2NoticeTouch?: "page" | "dialog" | "content" | "all";
   }
 }
 
@@ -33,12 +34,50 @@ const sentence = (label: string) => (
     {label}
   </Button>
 );
+const long =
+  "A demo sentence that goes on for long enough to wrap onto a second line beside its deeds, also in a wide pane, " +
+  "so it takes many words to get there, here are a few more of them for good measure, and then some more again.";
+const deedsOf = {
+  none: {},
+  "one at the end": { actions: [take("Later")] as const },
+  "two at the end": { actions: [take("Later")] as const, primary: take("Choose") },
+  "one below": { deeds: [take("Retry")] as const },
+  "two below": { deeds: [take("Retry"), take("Drop")] as const },
+};
+const all = () =>
+  [true, false].flatMap((sign) =>
+    [true, false].flatMap((title) =>
+      [true, false].flatMap((button) =>
+        ["Demo words", long].flatMap((words) =>
+          Object.entries(deedsOf).map(([where, deeds]) => (
+            <div
+              data-combo={[
+                sign ? "sign" : "no sign",
+                title ? "title" : "no title",
+                button ? "button" : "text",
+                words === long ? "long" : "short",
+                where,
+              ].join(", ")}
+            >
+              <Notice tone="note" icon={sign ? "bell" : false} title={title ? "Demo title" : undefined} {...deeds}>
+                {button ? sentence(words) : words}
+              </Notice>
+            </div>
+          )),
+        ),
+      ),
+    ),
+  );
 const root = document.getElementById("root");
 if (!root) throw new Error("notice touch: #root is missing");
 render(
   () => (
     <LocaleProvider locale="en">
-      {window.__k2NoticeTouch === "content" ? (
+      {window.__k2NoticeTouch === "all" ? (
+        <Workspace>
+          <Pane label="Demo">{all()}</Pane>
+        </Workspace>
+      ) : window.__k2NoticeTouch === "content" ? (
         <Workspace>
           <Pane label="Demo">
             <Notice tone="note" icon="bell" actions={[take("Not now")]}>

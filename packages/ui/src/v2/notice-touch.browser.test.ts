@@ -25,7 +25,7 @@ const withPage = async (
   width: number,
   touch: boolean,
   run: (page: Page) => Promise<void>,
-  which: "page" | "dialog" | "content" = "page",
+  which: "page" | "dialog" | "content" | "all" = "page",
 ) => {
   const context = await browser.newContext({ viewport: { width, height: 844 }, isMobile: touch && width < 1024, hasTouch: touch });
   const page = await context.newPage();
@@ -249,6 +249,93 @@ for (const width of [320, 390, 820, 1440])
       "content",
     );
   });
+
+/**
+ * Every combination of a message's parts, measured in one go: where each part stands in its message, and for a finger the
+ * area around each button (its `::after`), whether two of them overlap and whether a press in it reaches that button.
+ */
+const combinations = async (width: number, touch: boolean) => {
+  let found = { sideways: 0, messages: [] as { combo: string; height: number; parts: number[][]; wrong: string[] }[] };
+  await withPage(
+    width,
+    touch,
+    async (page) => {
+      found = await page.evaluate((pressed) => {
+        const messages = [...document.querySelectorAll<HTMLElement>("[data-combo]")].map((host) => {
+          const notice = host.querySelector<HTMLElement>(".k2-notice")!;
+          notice.scrollIntoView({ block: "center" });
+          const band = notice.getBoundingClientRect();
+          const wrong: string[] = [];
+          const parts = [...notice.querySelectorAll<HTMLElement>(":scope > *, .k2-btn")].map((part) => {
+            const box = part.getBoundingClientRect();
+            return [box.left - band.left, box.top - band.top];
+          });
+          const areas = [...notice.querySelectorAll<HTMLElement>(".k2-btn")].map((button) => {
+            const box = button.getBoundingClientRect();
+            const name = (button.textContent?.trim() ?? "").slice(0, 12);
+            const area = { button, name, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+            if (!pressed) return area;
+            const own = getComputedStyle(button);
+            const after = getComputedStyle(button, "::after");
+            const edge = (side: string) =>
+              Number.parseFloat(own.getPropertyValue(`border-${side}-width`)) + Number.parseFloat(after.getPropertyValue(side));
+            area.left += edge("left");
+            area.right -= edge("right");
+            area.top += edge("top");
+            area.bottom -= edge("bottom");
+            return area;
+          });
+          if (pressed)
+            areas.forEach(({ button, name, left, right, top, bottom }, index) => {
+              if (!(bottom - top >= 43.5)) wrong.push(`${name}: ${bottom - top} px high`);
+              if (top < band.top - 0.5 || bottom > band.bottom + 0.5)
+                wrong.push(`${name}: leaves its message by ${Math.max(band.top - top, bottom - band.bottom)} px`);
+              for (const other of areas.slice(index + 1))
+                if (left < other.right - 0.5 && other.left < right - 0.5 && top < other.bottom - 0.5 && other.top < bottom - 0.5)
+                  wrong.push(`${name} overlaps ${other.name}`);
+              for (const y of [top + 1.5, (top + bottom) / 2, bottom - 1.5])
+                if (document.elementFromPoint((left + right) / 2, y)?.closest(".k2-btn") !== button)
+                  wrong.push(`${name}: a press ${Math.round(y - top)} px down its area misses it`);
+            });
+          return { combo: host.dataset.combo!, height: band.height, parts, wrong };
+        });
+        const sideways = Math.max(
+          0,
+          ...[...document.querySelectorAll<HTMLElement>("*")]
+            .filter((element) => ["auto", "scroll"].includes(getComputedStyle(element).overflowX))
+            .map((element) => element.scrollWidth - element.clientWidth),
+        );
+        return { sideways, messages };
+      }, touch);
+    },
+    "all",
+  );
+  return found;
+};
+
+for (const width of [320, 390, 1024, 1440])
+  test(`${browserName}, ${width} px: in every combination a finger gets its room and no part leaves its place`, async () => {
+    const mouse = await combinations(width, false);
+    const touch = await combinations(width, true);
+    expect(touch.messages.length).toBe(80);
+    expect(touch.sideways).toBe(0);
+    const wrong = touch.messages.flatMap((message, index) => {
+      const before = mouse.messages[index]!;
+      // the room given on purpose: a message only grows, and what stands below that room moves down by no more. At most
+      // 4 px above and 12 px below a sentence, 8 px between two lines of deeds, and one more line of 20 px where a long
+      // sentence wraps before the deeds at the end.
+      const room = message.height - before.height;
+      const moved = message.parts.flatMap(([left, top], part) => {
+        const [x, y] = before.parts[part]!;
+        const dx = left! - x!;
+        const dy = top! - y!;
+        return Math.abs(dx) > 0.5 || dy < -0.5 || dy > room + 0.5 ? [`part ${part} moves by ${dx}, ${dy} (room ${room})`] : [];
+      });
+      if (room < -0.5 || room > 44.5) moved.push(`grows by ${room}`);
+      return [...message.wrong, ...moved].map((what) => `${message.combo}: ${what}`);
+    });
+    expect(wrong).toEqual([]);
+  }, 15_000);
 
 test(`${browserName}, 390 px touch: in a dialog that scrolls the message takes a finger and nothing scrolls sideways`, async () => {
   await withPage(
