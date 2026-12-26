@@ -14,7 +14,7 @@ import {
 import { ACTIONS } from "./entries";
 import { type Files, streamsOf } from "./files";
 import type { FramePart } from "./frame";
-import { isText, name, type Pace, perSource, type Source, type SourcePage } from "./source";
+import { ByName, isText, type Key, name, type Pace, perSource, type Source, type SourcePage } from "./source";
 
 const DEST = name("Dest");
 const D = name("D");
@@ -57,16 +57,21 @@ export const allPages = perSource((source: Source, pages: readonly SourcePage[])
   for (const [ref, kind] of source.frame) if (kind === PAGE) all.add(ref);
   return all;
 });
-/** Named places of a file, from both the old and the new kind of list. */
+/** Named places of a file. They stand in two lists that know nothing of each other: links use the old one with a name, the new one with a text. */
+export const placesOf = (source: Source): { old: [PDFName, PDFObject][]; texts: [PDFString | PDFHexString, PDFObject][] } => ({
+  old: source.entries(source.dict(source.catalog.get(name("Dests")))),
+  texts: source
+    .tree(source.dict(source.catalog.get(name("Names")))?.get(name("Dests")), "Names")
+    .flatMap(([key, value]): [PDFString | PDFHexString, PDFObject][] => (isText(key) ? [[key, value]] : [])),
+});
 const namedPlaces = perSource((source: Source) => {
-  const places = new Map<string, PDFObject>();
-  for (const [key, value] of source.entries(source.dict(source.catalog.get(name("Dests"))))) places.set(key.decodeText(), value);
-  const names = source.dict(source.catalog.get(name("Names")));
-  for (const [key, value] of source.tree(names?.get(name("Dests")), "Names")) {
-    const text = source.text(key);
-    if (text !== undefined) places.set(text, value);
-  }
-  return places;
+  const { old, texts } = placesOf(source);
+  const index = (list: readonly [Key, PDFObject][]) => {
+    const places = new ByName<PDFObject>(source);
+    for (const [key, value] of list) places.add(key, value);
+    return places;
+  };
+  return { old: index(old), texts: index(texts) };
 });
 
 /** The same dictionary with other values. `undefined` takes a value away. */
@@ -81,8 +86,12 @@ export const altered = (source: Source, dict: PDFDict, changes: readonly [PDFNam
 const resolve = (source: Source, value: PDFObject) => {
   let found = source.get(value);
   const named = isText(found) || found instanceof PDFName;
-  if (isText(found)) found = source.get(namedPlaces(source).get(source.text(found) ?? ""));
-  else if (found instanceof PDFName) found = source.get(namedPlaces(source).get(source.word(found) ?? ""));
+  if (isText(found) || found instanceof PDFName) {
+    const { old, texts } = namedPlaces(source);
+    // Some files have only one of the lists and use it in both ways.
+    const [own, other] = found instanceof PDFName ? [old, texts] : [texts, old];
+    found = source.get(own.get(found) ?? other.get(found));
+  }
   if (found instanceof PDFDict) found = source.get(found.get(D));
   return { found, named };
 };
@@ -124,8 +133,8 @@ export class Copier {
   strict = false;
   /** Attached files of the document with their keys in the result. */
   attached: { key: PDFString | PDFHexString; value: PDFObject }[] = [];
-  /** New keys of attached files, which actions name by text. */
-  fileKeys: ReadonlyMap<string, string> = new Map();
+  /** The keys of attached files in the result, by their keys in the file. Actions name them. */
+  fileKeys?: ByName<{ key: PDFString | PDFHexString; renamed: boolean }>;
   lostLinks = 0;
   /** Entries and actions of this file that act on the other files as well. */
   readonly widened = new Set<string>();
@@ -170,14 +179,19 @@ export class Copier {
   }
 
   copy(value: PDFObject): PDFObject {
-    if (value instanceof PDFRef) return this.reference(value);
+    if (value instanceof PDFRef) {
+      const copy = this.reference(value);
+      this.source.grow(copy.sizeInBytes());
+      return copy;
+    }
     if (value instanceof PDFDict) return this.isFrame(value) || this.dropsFile(value) ? PDFNull : this.dictionary(value);
     if (value instanceof PDFRawStream) {
       this.source.checkBox(value.dict.get(BBOX));
       return PDFRawStream.of(this.dictionary(value.dict), value.contents);
     }
     if (value instanceof PDFArray) return this.list(this.source.itemsToCopy(value));
-    if (value instanceof PDFName || isText(value)) this.source.grow(value.asString().length);
+    // Every other kind of value stands in the result as it is, and can be as long as a text. A number keeps all its digits.
+    this.source.grow(value.sizeInBytes());
     return value;
   }
   /** The object belongs to something that is not in the result. */
@@ -339,11 +353,11 @@ export class Copier {
     const target = this.source.dict(action.get(T));
     if (action.has(name("F")) || !target || this.source.get(target.get(name("R"))) !== name("C")) return true;
     if (this.replaced.has(target)) return true;
-    const key = this.source.text(target.get(N));
-    if (key !== undefined) {
-      const next = this.fileKeys.get(key);
-      if (next === undefined) return !this.shared;
-      if (next !== key) this.replaced.set(target, altered(this.source, target, [[N, PDFHexString.fromText(next)]]));
+    const key = this.source.get(target.get(N));
+    if (isText(key)) {
+      const next = this.fileKeys?.get(key);
+      if (!next) return !this.shared;
+      if (next.renamed) this.replaced.set(target, altered(this.source, target, [[N, next.key]]));
       return true;
     }
     // The file lies on a page, which the action names by its position or by a named place.

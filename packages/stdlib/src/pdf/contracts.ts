@@ -62,7 +62,10 @@ export type PdfNotice = { document: number } & (
       code: "links_removed";
       count: number;
     }
-  | /** Named places that another file already uses, or whose page is not in the result. */ { code: "destinations_removed"; count: number }
+  | /** Named places that another file already uses, that one list has twice, or whose page is not in the result. */ {
+      code: "destinations_removed";
+      count: number;
+    }
   | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
   | /** Screen readers still follow the order before the pages moved. */ { code: "reading_order_unchanged" }
   | /** Title, author and other data about an appended file. */ { code: "metadata_removed" }
