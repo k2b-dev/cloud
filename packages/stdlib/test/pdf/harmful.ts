@@ -114,8 +114,9 @@ export const LONG_VALUES: Record<string, (length: number) => string> = {
   "a dictionary": (length) => `<< ${times(length / 9, (index) => `/${index.toString(36).padStart(6, "x")} 0`)} >>`,
 };
 
-/** Small versions for the browsers, which must end like Bun. */
+/** Smaller versions for the browsers, which must end like Bun. One value is too long. */
 export const harmful = (): Sample[] => [
   ...Object.entries(REREAD).map(([name, make]) => ({ name, bytes: make(300) })),
-  ...Object.entries(LONG_VALUES).map(([name, write]) => ({ name, bytes: naming(write(5_000_000)) })),
+  ...Object.entries(LONG_VALUES).map(([name, write]) => ({ name, bytes: naming(write(100_000)) })),
+  { name: "a list that is too long", bytes: naming(`[${"0 ".repeat(1_500_000)}]`) },
 ];

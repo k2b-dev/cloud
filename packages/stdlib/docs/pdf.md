@@ -148,8 +148,8 @@ then removes these parts, also if they would still fit, and reports `document_en
 `DPartRoot`.
 
 A setting or an entry of a page that the PDF standard does not know could name pages by their
-old number. When a page moves, it is removed and reported as `document_entry_removed`. `append`
-does this for all files, also for the first one.
+old number. When a page moves, it is removed and reported as `document_entry_removed`. When you
+append several files, this happens in all of them, also in the first one.
 
 A link or a bookmark can name its page by a number that is larger than the number of pages, for
 example because another program took pages out. It then leads nowhere. `append` removes such a
@@ -250,7 +250,7 @@ helps, but it promises no time and no memory. An `AbortSignal` does not help eit
 one step blocks the thread. In our tests, files of 4 KB to 4 MB with one very long value blocked
 their thread for up to 2 seconds and used up to 0.8 GB of memory. A larger file can cost more.
 
-So read files from strangers in a process or a worker of its own, and end it from outside
+So read files from strangers in a process or a worker of their own, and end it from outside
 when it takes too long or too much memory.
 
 On a server, start a process with a limit for both. This example is for Bun on Linux:
