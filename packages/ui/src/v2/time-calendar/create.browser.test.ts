@@ -5,6 +5,7 @@ import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
+  type At,
   atRest,
   atTime,
   boxes,
@@ -17,9 +18,11 @@ import {
   marked,
   newWindow,
   nextFrames,
+  pageOfHours,
   pieces,
   pinchAt,
   pull,
+  runClock,
   soon,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
@@ -185,6 +188,39 @@ test("the hours offer a time by drawing, with a double click, with the + and on 
     await nextFrames(page);
     expect((await changes(page)).at(-1)).toBe("create Ganzer Tag 2027-03-07T23:00 2027-03-08T23:00 all day");
     expect(await leftovers(page)).toEqual([]);
+  });
+}, 30_000);
+
+test("drawing over the edges of the hours stays in its week, and that week is what gets saved", async () => {
+  // The pages only turn when the clock runs, so what goes sideways here is the browser's own scrolling of a selection.
+  await pages.open(week({ manual: true }), WIDE, async (page) => {
+    const before = await pageOfHours(page);
+    const draw = async (from: At, to: At, when: string, title: string) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 12 });
+      await runClock(page, 50);
+      await page.waitForTimeout(400);
+      await runClock(page, 50);
+      expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
+      await page.mouse.up();
+      await runClock(page, 50);
+      expect((await newWindow(page))?.when).toBe(when);
+      await page.keyboard.type(title);
+      await page.keyboard.press("Enter");
+      await nextFrames(page);
+      expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
+    };
+    const free = await atTime(page, "2027-03-11", 14);
+    const times = await atTime(page, "2027-03-11", 16);
+    await draw(free, { x: 40, y: times.y }, "Do, 11. März, 14:00–16:00", "Über die Leiste");
+    const [head] = await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-08"]');
+    const y = head!.bottom - 8;
+    await draw({ x: head!.left + 60, y }, { x: WIDE.width + 60, y }, "8.–14. März · 7 Tage", "Über den Rand");
+    expect(await changes(page)).toEqual([
+      "create Über die Leiste 2027-03-11T13:00 2027-03-11T15:00",
+      "create Über den Rand 2027-03-07T23:00 2027-03-14T23:00 all day",
+    ]);
   });
 }, 30_000);
 

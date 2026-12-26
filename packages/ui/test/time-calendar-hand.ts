@@ -92,6 +92,15 @@ export const soon = async <T>(read: () => Promise<T>, expected: T): Promise<T> =
   }
 };
 
+/** The first day of the hours and how far their pages went sideways, which nothing but a turned page may change. */
+export const pageOfHours = (page: Page) =>
+  page.evaluate(() => {
+    const { left } = document.querySelector(".k2-tcal-heads[data-front]")!.getBoundingClientRect();
+    return { from: window.calendarPage.calendar!.from(), left, scrolled: document.querySelector(".k2-tcal-hours-scroll")!.scrollLeft };
+  });
+/** Lets the time of a scene with `manual` run. */
+export const runClock = (page: Page, ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
+
 /** The changes the page heard of: what, which one, from when and to when. */
 export const changes = (page: Page): Promise<string[]> =>
   page.evaluate(() =>

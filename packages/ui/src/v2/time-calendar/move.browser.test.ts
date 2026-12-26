@@ -11,8 +11,10 @@ import {
   inside,
   leftovers,
   nextFrames,
+  pageOfHours,
   pieces,
   pull,
+  runClock,
   soon,
   toast,
 } from "../../../test/time-calendar-hand";
@@ -147,6 +149,33 @@ test("Escape and a lost pointer put it back, and letting go afterwards does noth
     expect(await page.locator(".k2-tcal-window h4").innerText()).toBe("Rundgang durch das Lager");
   });
 }, 30_000);
+
+test("over the edge of the hours an event lands in the week that shows, and that is what gets saved", async () => {
+  await pages.open(week({ manual: true }), WIDE, async (page) => {
+    const before = await pageOfHours(page);
+    const block = (await pieces(page, "costs"))[0]!;
+    const from = { x: block.left + 30, y: block.top + 12 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(WIDE.width + 60, from.y, { steps: 12 });
+    await runClock(page, 50);
+    await page.waitForTimeout(400);
+    // nothing turns before its time has come, and then exactly one page
+    expect(await pageOfHours(page)).toEqual(before);
+    await runClock(page, 850);
+    await page.mouse.move(from.x, from.y, { steps: 4 });
+    await runClock(page, 700);
+    expect(await pageOfHours(page)).toEqual({ ...before, from: before.from + 7 });
+    await page.mouse.up();
+    await runClock(page, 50);
+    expect(await changes(page)).toEqual(["move costs 2027-03-17T08:30 2027-03-17T10:00"]);
+    expect([await dayOf(page, "costs"), await leftovers(page), (await pageOfHours(page)).from]).toEqual([
+      "2027-03-17",
+      [],
+      before.from + 7,
+    ]);
+  });
+}, 20_000);
 
 test("the ends of a bar and of a block can be pulled, never past the shortest length", async () => {
   await pages.open(scene(), WIDE, async (page) => {
