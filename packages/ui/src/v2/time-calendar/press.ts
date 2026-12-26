@@ -1,0 +1,183 @@
+import type { Clock } from "./clock";
+import type { Point } from "./zoom";
+
+/** Something the pointer lifted and now carries. */
+export type Carried = {
+  /** In every frame, also while the pointer keeps still, so that it goes on while the picture rolls below it. */
+  move: (at: Point, frame: { time: number; ms: number }) => void;
+  drop: (at: Point, keys: { alt: boolean }) => void;
+  /** Escape, a lost pointer, or a button that was let go outside of the window. Nothing has happened then. */
+  cancel: () => void;
+};
+
+/** What a press could become. Ask for nothing (`undefined`) where only the browser's own click counts. */
+export type Pressed = {
+  /** The pointer went far enough, or a finger held long enough. Leave it out where nothing can be carried. */
+  lift?: (at: Point, how: { finger: boolean }) => Carried | undefined;
+  /**
+   * The element under the pointer, with what its click does. New data can draw it again between pressing and letting go;
+   * the browser sends no click then, and this runs instead.
+   */
+  on?: { element: Element; click: () => void };
+};
+
+const MOUSE_WAY = 4;
+const FINGER_HOLD = 380;
+const FINGER_WOBBLE = 9;
+
+export type Press = {
+  /** Something is carried right now. */
+  carrying: () => boolean;
+  cancel: () => void;
+  dispose: () => void;
+};
+
+/**
+ * Presses inside `root`: a click stays a click, a mouse drags from 4 px on, and a finger lifts after holding still for a
+ * moment, because one that moves on wants to scroll. The click after a drag is swallowed.
+ */
+export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: PointerEvent) => Pressed | undefined): Press => {
+  type State = {
+    id: number;
+    finger: boolean;
+    start: Point;
+    at: Point;
+    pressed: Pressed;
+    carried?: Carried;
+    time: number;
+    stop: () => void;
+  };
+  let state: State | undefined;
+  let swallow = false;
+
+  const finish = () => {
+    const ended = state;
+    state = undefined;
+    ended?.stop();
+    if (ended && root.hasPointerCapture(ended.id)) root.releasePointerCapture(ended.id);
+    return ended;
+  };
+  const cancel = () => finish()?.carried?.cancel();
+
+  const frame = (current: State) => {
+    current.stop = clock.frame((time) => {
+      if (state !== current) return;
+      const ms = time - current.time;
+      current.time = time;
+      // first, so that a carried thing that cancels itself is not asked again
+      frame(current);
+      current.carried?.move(current.at, { time, ms });
+    });
+  };
+  const lift = (current: State, take: NonNullable<Pressed["lift"]>) => {
+    current.stop();
+    const carried = take(current.start, { finger: current.finger });
+    swallow = true;
+    if (!carried) {
+      state = undefined;
+      return;
+    }
+    current.carried = carried;
+    current.time = clock.now();
+    try {
+      root.setPointerCapture(current.id);
+    } catch {
+      // the pointer is gone already; its cancel follows
+    }
+    carried.move(current.at, { time: current.time, ms: 0 });
+    if (state === current) frame(current);
+  };
+
+  const down = (event: PointerEvent) => {
+    cancel();
+    swallow = false;
+    // Ctrl and a click is the menu on a Mac and a new tab elsewhere
+    if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
+    const pressed = begin(event);
+    if (!pressed) return;
+    const at = { x: event.clientX, y: event.clientY };
+    const finger = event.pointerType === "touch";
+    const current: State = { id: event.pointerId, finger, start: at, at, pressed, time: 0, stop: () => {} };
+    state = current;
+    const { lift: take } = pressed;
+    if (finger && take) {
+      current.stop = clock.after(FINGER_HOLD, () => {
+        if (state !== current) return;
+        navigator.vibrate?.(8);
+        lift(current, take);
+      });
+    }
+  };
+  const move = (event: PointerEvent) => {
+    if (!state || event.pointerId !== state.id) return;
+    // Let go outside of the window, where nobody told us.
+    if (!state.finger && !(event.buttons & 1)) return cancel();
+    state.at = { x: event.clientX, y: event.clientY };
+    if (state.carried) return;
+    const way = Math.hypot(state.at.x - state.start.x, state.at.y - state.start.y);
+    if (state.finger) {
+      if (way > FINGER_WOBBLE) finish();
+    } else if (way >= MOUSE_WAY && state.pressed.lift) lift(state, state.pressed.lift);
+  };
+  const up = (event: PointerEvent) => {
+    if (!state || event.pointerId !== state.id) return;
+    const { carried, pressed } = finish()!;
+    if (carried) return carried.drop({ x: event.clientX, y: event.clientY }, { alt: event.altKey });
+    if (pressed.on && !pressed.on.element.isConnected) {
+      swallow = true;
+      pressed.on.click();
+    }
+  };
+  const lost = (event: PointerEvent) => {
+    if (state && event.pointerId === state.id) cancel();
+  };
+  const click = (event: MouseEvent) => {
+    // A click of the keyboard has no count and always means what it says.
+    if (!swallow || event.detail === 0) return;
+    swallow = false;
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  const escape = (event: KeyboardEvent) => {
+    if (event.key !== "Escape" || !state?.carried) return;
+    event.preventDefault();
+    event.stopPropagation();
+    cancel();
+  };
+  // A link would begin the browser's own drag, and a held finger its menu or scrolling.
+  const native = (event: Event) => {
+    if (state) event.preventDefault();
+  };
+  const held = (event: Event) => {
+    if (state?.carried && event.cancelable) event.preventDefault();
+  };
+  const menu = (event: Event) => {
+    if (state?.finger) event.preventDefault();
+  };
+
+  root.addEventListener("pointerdown", down);
+  root.addEventListener("pointermove", move);
+  root.addEventListener("pointerup", up);
+  root.addEventListener("pointercancel", lost);
+  root.addEventListener("click", click, true);
+  root.addEventListener("dragstart", native);
+  root.addEventListener("contextmenu", menu);
+  root.addEventListener("touchmove", held, { passive: false });
+  window.addEventListener("keydown", escape, true);
+  return {
+    carrying: () => state?.carried !== undefined,
+    cancel,
+    dispose() {
+      cancel();
+      root.removeEventListener("pointerdown", down);
+      root.removeEventListener("pointermove", move);
+      root.removeEventListener("pointerup", up);
+      root.removeEventListener("pointercancel", lost);
+      root.removeEventListener("click", click, true);
+      root.removeEventListener("dragstart", native);
+      root.removeEventListener("contextmenu", menu);
+      root.removeEventListener("touchmove", held);
+      window.removeEventListener("keydown", escape, true);
+    },
+  };
+};

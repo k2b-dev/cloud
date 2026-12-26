@@ -1,0 +1,121 @@
+import type { Calendar } from "./calendar";
+import type { SaveChange } from "./changes";
+import { dayOfKey, keyOfDay } from "./days";
+import type { Entry } from "./entries";
+import { canCheck } from "./entry";
+import { watchPress } from "./press";
+
+const closest = (target: EventTarget | null, name: string): HTMLElement | undefined =>
+  (target instanceof Element && target.closest<HTMLElement>(`[data-${name}]`)) || undefined;
+
+/**
+ * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
+ * its day, a week opens, and a free day is chosen. Elements only say in `data-*` what they are.
+ */
+export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
+  const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
+  const find = (id: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-entry="${CSS.escape(id)}"]`) ?? undefined;
+  const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
+  const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
+
+  const check = (id: string) => {
+    const entry = entryOf(id);
+    const onCheck = calendar.props.onCheck;
+    if (!entry || !onCheck || !canCheck(calendar, entry)) return;
+    const done = !entry.event.done;
+    void save({ ...entry.event, done }, async () => onCheck(entry.event, done));
+  };
+  /** True when the calendar does it itself, instead of the browser following the link. */
+  const open = (id: string, element: HTMLElement, x?: number): boolean => {
+    const entry = entryOf(id);
+    if (!entry) return true;
+    if (calendar.props.card === false) {
+      if (entry.event.busy) return true;
+      calendar.closeWindow();
+      if (!calendar.props.onOpen) return entry.event.href === undefined;
+      calendar.props.onOpen(entry.event);
+      return true;
+    }
+    const list = calendar.window();
+    if (list?.kind === "day" && element.closest(".k2-tcal-window")) {
+      const { left } = element.getBoundingClientRect();
+      calendar.openWindow({ kind: "card", entry, anchor: list.anchor, x: left + 24 });
+      return true;
+    }
+    const beside = element.dataset.look === "block";
+    const now = () => (element.isConnected ? element : find(id));
+    calendar.openWindow(
+      { kind: "card", entry, anchor: () => now()?.getBoundingClientRect(), beside, ...(x !== undefined && { x }) },
+      () => now() ?? anyDay(),
+    );
+    return true;
+  };
+  const listDay = (key: string, back?: HTMLElement) => {
+    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() }, () =>
+      back?.isConnected ? back : (dayCell(key) ?? anyDay()),
+    );
+  };
+
+  const press = watchPress(root, calendar.clock, (event) => {
+    const element = closest(event.target, "check") ?? closest(event.target, "entry");
+    if (!element) return undefined;
+    const { check: ring, entry } = element.dataset;
+    const x = event.clientX;
+    return {
+      on: {
+        element,
+        click: () => {
+          if (ring !== undefined) check(ring);
+          else if (entry !== undefined && !open(entry, element, x)) find(entry)?.click();
+        },
+      },
+    };
+  });
+
+  const click = (event: MouseEvent) => {
+    const { target } = event;
+    const ring = closest(target, "check");
+    if (ring) return check(ring.dataset.check!);
+    const entry = closest(target, "entry");
+    if (entry) {
+      // A new tab or window is the browser's.
+      if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (open(entry.dataset.entry!, entry, event.detail ? event.clientX : undefined)) event.preventDefault();
+      return;
+    }
+    const more = closest(target, "more");
+    if (more) return listDay(more.dataset.more!, more);
+    const week = closest(target, "open-week");
+    if (week) {
+      const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
+      return calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+    }
+    const day = closest(target, "day");
+    if (day) calendar.choose(dayOfKey(day.dataset.day!));
+  };
+  /** The whole title for the pointer where the picture cuts it. */
+  const hover = (event: PointerEvent) => {
+    const entry = closest(event.target, "entry");
+    const title = entry?.querySelector<HTMLElement>(".k2-tcal-title");
+    if (!entry || !title) return;
+    const cut = title.scrollWidth > title.clientWidth || title.scrollHeight > title.clientHeight + 2;
+    if (cut) entry.title = title.textContent?.trim() ?? "";
+    else entry.removeAttribute("title");
+  };
+  root.addEventListener("click", click);
+  root.addEventListener("pointerover", hover);
+  return {
+    check,
+    listDay: (key: string) => listDay(key, dayCell(key)),
+    entryOf,
+    find,
+    anyDay,
+    keyOf: keyOfDay,
+    dispose() {
+      press.dispose();
+      root.removeEventListener("click", click);
+      root.removeEventListener("pointerover", hover);
+    },
+  };
+};
+export type Clicks = ReturnType<typeof watchClicks>;
