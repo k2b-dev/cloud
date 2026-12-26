@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, type PDFObject, PDFRawStream, PDFRef, PDFString } from "@cantoo/pdf-lib";
 import { Draft, readable } from "../../test/pdf/collection";
+import { readPdfjs } from "../../test/pdf/readers";
 import { type PdfFile, type PdfNotice, pdf } from ".";
 import { ACTIONS, ENTRIES, PAGE_ENTRIES } from "./entries";
 
@@ -419,7 +420,8 @@ describe("only the first file can have form fields", () => {
  * them. Every other entry refers to the page itself. That is so for articles too: a part of one names its page and the part
  * after it. `/Trans` and `/Dur` say how their own page appears, and `/StructParents` is a number in the list of tags.
  *
- * - Numbers in links, bookmarks, named places, jumps into attached files and `OpenAction`: they follow their page.
+ * - Numbers in links, bookmarks, named places, jumps into attached files and `OpenAction`: they follow their page. One that is
+ *   behind the last page of its file goes when files are appended, with a notice. It would count on into the next file.
  * - `PageLabels`: written anew.
  * - `ViewerPreferences.PrintPageRange`, and `DPartRoot` with `DPart` of a page: gone when a page moves, with a notice.
  * - `StructTreeRoot`: names pages, but its order is the order for reading. A notice says that it stays.
@@ -535,6 +537,65 @@ describe("positions of pages", () => {
       if (first) goals.push(value(catalog, "OpenAction"));
       expect(goals.map(goal)).toEqual(goals.map(() => page));
       expect(String(value(three!, "A", "T", "P"))).toBe(String(position));
+    }
+  });
+  test("a number behind the last page leads nowhere, and never to a page of another file", async () => {
+    const make = (start: string) => {
+      const draft = new Draft("old");
+      const { pdf: raw } = draft;
+      const [behind, inside] = [raw.add("3"), raw.add("1")];
+      const link = (target: string) => `<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] ${target} >>`;
+      const lost = ["/Dest [3 /Fit]", "/A << /S /GoTo /D [4 /Fit] >>", "/Dest (gone)", "/Dest /older", `/Dest [${behind} 0 R /Fit]`];
+      draft.page({
+        annotations: [...lost, "/Dest [-1 /Fit]", "/Dest [0.5 /Fit]", "/Dest [1 /Fit]", `/Dest [${inside} 0 R /Fit]`, "/Dest (here)"].map(
+          link,
+        ),
+      });
+      draft.page();
+      const root = raw.reserve();
+      const items = ["/Dest [3 /Fit]", "/A << /S /GoTo /D [3 /Fit] >>", "/Dest (gone)", "/Dest [1 /Fit]"].map((target) => ({
+        target,
+        ref: raw.reserve(),
+      }));
+      for (const [index, { target, ref }] of items.entries()) {
+        const [before, after] = [items[index - 1], items[index + 1]];
+        const chain = `${before ? `/Prev ${before.ref} 0 R` : ""} ${after ? `/Next ${after.ref} 0 R` : ""}`;
+        raw.set(ref, `<< /Title (chapter ${index}) /Parent ${root} 0 R ${target} ${chain} >>`);
+      }
+      raw.set(root, `<< /First ${items[0]!.ref} 0 R /Last ${items[3]!.ref} 0 R /Count 4 >>`);
+      const names = "/Names << /Dests << /Names [(gone) [5 /Fit] (here) << /D [1 /Fit] >>] >> >> /Dests << /older [4 /Fit] >>";
+      return draft.build(`/OpenAction ${start} /Outlines ${root} 0 R ${names}`);
+    };
+    const other = (() => {
+      const draft = new Draft("other");
+      for (let page = 0; page < 5; page++) draft.page();
+      return draft.build();
+    })();
+    const none = Array.from({ length: 7 }, () => undefined);
+    const lost = (document: number, links: number): PdfNotice[] => [
+      { code: "bookmarks_removed", document, count: 3 },
+      { code: "destinations_removed", document, count: 2 },
+      { code: "links_removed", document, count: links },
+    ];
+    for (const start of ["[3 /Fit]", "<< /S /GoTo /D [3 /Fit] >>"]) {
+      const bytes = make(start);
+      const front = await append(bytes, other);
+      expect(front.notices).toEqual(lost(0, 8));
+      expect((await read(front.bytes, "OpenAction")).value).toBeUndefined();
+      const first = await readPdfjs(front.bytes);
+      expect(first.bookmarks).toEqual(["0 chapter 3 -> 2"]);
+      expect(first.pages[0]!.annotations.map(({ target }) => target)).toEqual([...none, 2, 2, 2]);
+      const behind = await append(other, bytes);
+      expect(behind.notices).toEqual([...lost(1, 7), { code: "document_entry_removed", document: 1, entry: "OpenAction" }]);
+      const second = await readPdfjs(behind.bytes);
+      expect(second.bookmarks).toEqual(["0 chapter 3 -> 7"]);
+      expect(second.pages[5]!.annotations.map(({ target }) => target)).toEqual([...none, 7, 7, 7]);
+      // Alone, the file has as many pages as before, so such a number still leads nowhere.
+      const swapped = await swap(bytes);
+      expect(swapped.notices).toEqual([]);
+      const alone = await readPdfjs(swapped.bytes);
+      expect(alone.bookmarks.at(-1)).toBe("0 chapter 3 -> 1");
+      expect(alone.pages[1]!.annotations.map(({ target }) => target).slice(-3)).toEqual([1, 1, 1]);
     }
   });
   test("page labels stay with their pages, and the mark for fast viewing in the web goes", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, setDefaultTimeout, test } from "bun:test";
-import { inflateSync } from "node:zlib";
+import { deflateSync, inflateSync } from "node:zlib";
 import { invoice as invoiceInput } from "../../examples/einvoice";
 import {
   ACTION_PLACES,
@@ -11,6 +11,7 @@ import {
   damaged,
   encodedNames,
   invoice,
+  invoiceXmp,
   LONG_LISTS,
   large,
   longList,
@@ -24,7 +25,7 @@ import {
   withValue,
 } from "../../test/pdf/collection";
 import { appending, changes, expected } from "../../test/pdf/compare";
-import { latin1, RawPdf } from "../../test/pdf/raw-pdf";
+import { concat, latin1, RawPdf } from "../../test/pdf/raw-pdf";
 import { type ReadPdf, readPdfjs } from "../../test/pdf/readers";
 import { einvoice } from "../finance";
 import { type PdfError, type PdfResult, pdf } from ".";
@@ -530,6 +531,100 @@ describe("limits, page numbers and cancelling", () => {
       expect(bytes.length).toBeLessThan(1024 * 1024);
       expect(refused(await pdf.inspect(bytes)).code).toBe("TOO_LARGE");
     }
+  });
+  /** Zeros in one single packed block. With `damaged`, a second block follows that nobody can read. */
+  const oneBlock = (size: number, damaged = false) => {
+    const copies = Math.ceil(size / 258);
+    const out = new Uint8Array(16 + Math.ceil((copies * 13) / 8));
+    out.set([0x78, 0x9c]);
+    let at = 16;
+    const put = (bits: string) => {
+      for (const bit of bits) {
+        if (bit === "1") out[at >> 3]! |= 1 << (at & 7);
+        at++;
+      }
+    };
+    put(damaged ? "010" : "110");
+    put("00110000");
+    // The 258 bytes that stand one byte before.
+    for (let copy = 0; copy < copies; copy++) put("1100010100000");
+    put(damaged ? "0000000011" : "0000000");
+    return out;
+  };
+  const MB = 1024 * 1024;
+  test("metadata that unpack to 140 MB", async () => {
+    const withMetadata = (filters: string, content: Uint8Array) => {
+      const draft = new Draft("metadata");
+      draft.page();
+      return draft.build(`/Metadata ${draft.pdf.stream(`/Type /Metadata /Subtype /XML /Filter ${filters}`, content)} 0 R`);
+    };
+    const [xmp, block] = [new Uint8Array(deflateSync(latin1(invoiceXmp))), oneBlock(140 * MB)];
+    const [once, twice] = ["/FlateDecode", "[/FlateDecode /FlateDecode]"];
+    for (const bytes of [withMetadata(once, xmp), withMetadata(twice, new Uint8Array(deflateSync(xmp)))])
+      expect(data(await pdf.append([bytes, file("plain")])).notices).toEqual([
+        { code: "standard_unverified", document: 0, standard: "PDF/A-3B" },
+      ]);
+    const small = withMetadata(twice, new Uint8Array(deflateSync(block)));
+    expect(small.length).toBeLessThan(20_000);
+    for (const bytes of [withMetadata(once, block), small])
+      expect(refused(await pdf.append([bytes, file("plain")]))).toMatchObject({ code: "TOO_LARGE", document: 0 });
+  });
+  test("packed objects: each step of unpacking counts, and also what comes out before an error", async () => {
+    /** Each pack stands for one object that nothing uses. */
+    const withPacks = (filters: string, pack: Uint8Array, count: number) => {
+      const parts: Uint8Array[] = [];
+      const [starts, first] = [[] as number[], 100];
+      let length = 0;
+      const write = (part: string | Uint8Array) => {
+        const bytes = typeof part === "string" ? latin1(part) : part;
+        parts.push(bytes);
+        length += bytes.length;
+      };
+      const object = (dictionary: string, content?: Uint8Array) => {
+        starts.push(length);
+        write(`${starts.length} 0 obj\n<< ${dictionary} ${content ? `/Length ${content.length} ` : ""}>>`);
+        if (content) for (const part of ["\nstream\n", content, "\nendstream"]) write(part);
+        write("\nendobj\n");
+      };
+      write("%PDF-1.7\n");
+      object("/Type /Catalog /Pages 2 0 R");
+      object("/Type /Pages /Count 1 /Kids [3 0 R]");
+      object("/Type /Page /Parent 2 0 R /MediaBox [0 0 9 9]");
+      for (let index = 0; index < count; index++) object(`/Type /ObjStm /N 0 /First 0 /Filter ${filters}`, pack);
+      const table = length;
+      const row = (kind: number, value: number) => {
+        const bytes = Buffer.alloc(6);
+        bytes.writeUInt8(kind);
+        bytes.writeUInt32BE(value, 1);
+        return bytes;
+      };
+      const plain = [row(0, 0), ...[...starts, table].map((start) => row(1, start))];
+      const packed = Array.from({ length: count }, (_, index) => row(2, 4 + index));
+      const index = `[0 ${plain.length} ${first} ${count}]`;
+      object(`/Type /XRef /Root 1 0 R /Size ${first + count} /W [1 4 1] /Index ${index}`, concat([...plain, ...packed]));
+      write(`startxref\n${table}\n%%EOF\n`);
+      return concat(parts);
+    };
+    const inside = concat([deflateSync(latin1(" ")), new Uint8Array(90 * MB)]);
+    const cases = [
+      ["[/FlateDecode /FlateDecode]", new Uint8Array(deflateSync(inside))],
+      ["/FlateDecode", oneBlock(90 * MB, true)],
+    ] as const;
+    for (const [filters, pack] of cases) {
+      expect(data(await pdf.inspect(withPacks(filters, pack, 1)))).toMatchObject({ pages: [{ width: 9 }] });
+      expect(refused(await pdf.inspect(withPacks(filters, pack, 2))).code).toBe("TOO_LARGE");
+    }
+  });
+  test("only one place unpacks", async () => {
+    // The library has no limit. `decode` in `source.ts` adds one, so everything that a file packs is read with it.
+    const places: string[] = [];
+    for (const path of new Bun.Glob("*.ts").scanSync(import.meta.dir)) {
+      if (path.endsWith(".test.ts")) continue;
+      const code = await Bun.file(`${import.meta.dir}/${path}`).text();
+      for (const [use] of code.matchAll(/\bdecodePDFRawStream\(|\.getBytes\(|\bunzlibSync\(|\binflate\w*\(|\bDecompressionStream\b/g))
+        places.push(`${path} ${use}`);
+    }
+    expect([...new Set(places)].sort()).toEqual(["source.ts .getBytes(", "source.ts decodePDFRawStream("]);
   });
   test("90,000 packed objects", async () => {
     // Every step must grow with the number of objects. When one grew with its square, this took minutes.

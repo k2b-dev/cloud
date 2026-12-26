@@ -150,6 +150,11 @@ then removes these parts, also if they would still fit, and reports `document_en
 A setting or an entry of a page that the PDF standard does not know could name pages by their
 old number. When a page moves, it is removed and reported as `document_entry_removed`.
 
+A link or a bookmark can name its page by a number that is larger than the number of pages, for
+example because another program took pages out. It then leads nowhere. `append` removes such a
+target, because the number could now mean a page of another file. The notices are the same as
+for a page that is gone: `links_removed`, `bookmarks_removed` and `destinations_removed`.
+
 ### What is not copied
 
 A result has one catalog and one list of pages, both new. Some objects refer to the old ones.
@@ -205,7 +210,7 @@ report a wrong file ID or a wrong position of an object that the result does not
 |---|---|---|
 | Size of all files of a call | 100 MiB | `maxBytes` |
 | Pages of all files of a call | 5000 | `maxPages` |
-| Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
+| Unpacked structure of one file with the metadata of the document, without page content and pictures | 128 MiB | Fixed. If a part is packed several times, each time counts. |
 | Texts and values that the result gets from one file | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose links all get the same long address. |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
