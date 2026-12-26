@@ -627,3 +627,22 @@ test("the year stands from the server, marks the days with entries, and a day op
     await context.close();
   }
 }, 60_000);
+
+test("the list shows what comes next, and opens a day; Back returns to it", async () => {
+  const { tab, context, errors } = await open(wide, "cv=list&cd=2026-10-15");
+  try {
+    await settled(tab);
+    const day = tab.getByRole("button", { name: /^Thursday, October 22/ });
+    await day.waitFor();
+    await tab.locator(".k2-tcal-area").getByText("Inventory days").waitFor();
+    await day.click();
+    await tab.waitForURL(/cv=day/);
+    await tab.waitForURL(/cd=2026-10-22/);
+    await tab.goBack();
+    await tab.waitForURL(/cv=list/);
+    await day.waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);

@@ -42,10 +42,11 @@ describe("the days of a Space's calendar", () => {
   // The parts of @k2b/ui expect a page as soon as they load.
   let dom: ReturnType<typeof createDomTestHarness>;
   let createCalendarDays: typeof import("../src/frontend/[id]/_components/workspace/calendar-days").createCalendarDays;
+  let heldDays: typeof import("../src/frontend/[id]/_components/workspace/calendar-days").heldDays;
   let refreshedDays: typeof import("../src/frontend/[id]/_components/workspace/calendar-days").refreshedDays;
   beforeAll(async () => {
     dom = createDomTestHarness();
-    ({ createCalendarDays, refreshedDays } = await import("../src/frontend/[id]/_components/workspace/calendar-days"));
+    ({ createCalendarDays, heldDays, refreshedDays } = await import("../src/frontend/[id]/_components/workspace/calendar-days"));
   });
   afterAll(() => dom.cleanup());
   let dispose = () => {};
@@ -176,5 +177,13 @@ describe("the days of a Space's calendar", () => {
   test("a refresh covers the picture and what the calendar keeps ready, never more than a year", () => {
     expect(refreshedDays({ from: "2026-10-05", to: "2026-10-12" })).toEqual({ from: "2026-08-31", to: "2026-12-21" });
     expect(refreshedDays({ from: "2028-01-01", to: "2029-01-01" })).toEqual({ from: "2028-01-01", to: "2029-01-01" });
+    // a list that was read on for two years asks for the second one after the refresh
+    expect(refreshedDays({ from: "2027-01-01", to: "2029-01-01" })).toEqual({ from: "2027-01-01", to: "2028-01-02" });
+  });
+
+  test("a list over more than a year keeps its first days while it reads on", () => {
+    const read = { from: "2028-01-01", to: "2028-02-26" };
+    expect(heldDays(read, { from: "2026-10-05", to: "2028-02-26" }, 366)).toEqual({ from: "2025-10-04", to: "2029-02-26" });
+    expect(heldDays(read, { from: "2028-01-01", to: "2028-01-08" }, 366)).toEqual({ from: "2026-12-31", to: "2029-02-26" });
   });
 });

@@ -9,6 +9,8 @@ const HELD_DAYS = 550;
 /** The days a refresh reads at least from the first day in view on, and before it: what the calendar keeps ready. */
 const AHEAD = 77;
 const BEFORE = 35;
+/** The most days the server gives at once. */
+const AT_ONCE = 366;
 
 export const addDaysToKey = (key: string, days: number): string =>
   new Date(Date.parse(`${key}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
@@ -19,9 +21,10 @@ export const daysOfRange = (range: CalendarRange, dateConfig?: DateContext): Tim
   to: dates.formatDateKey(new Date(range.to), dateConfig),
 });
 
-/** The days a refresh reads for the ones in view, never more than the server gives at once. */
+/** The days a refresh reads for the ones in view. A list can show more than the server gives at once; it asks for the rest. */
 export const refreshedDays = ({ from, to }: TimeCalendarRange): TimeCalendarRange => {
-  if (addDaysToKey(from, AHEAD) <= to) return { from, to };
+  const most = addDaysToKey(from, AT_ONCE);
+  if (addDaysToKey(from, AHEAD) <= to) return { from, to: to < most ? to : most };
   return { from: addDaysToKey(from, -BEFORE), to: addDaysToKey(from, AHEAD) };
 };
 
@@ -42,6 +45,12 @@ export const clippedDays = (ranges: readonly TimeCalendarRange[], held: TimeCale
     const part = { from: from > held.from ? from : held.from, to: to < held.to ? to : held.to };
     return part.from < part.to ? [part] : [];
   });
+
+/** The days to keep around the ones just read. The ones in view always stay: a list can show more than a year. */
+export const heldDays = (read: TimeCalendarRange, visible: TimeCalendarRange, around: number): TimeCalendarRange => ({
+  from: addDaysToKey(read.from < visible.from ? read.from : visible.from, -around),
+  to: addDaysToKey(read.to > visible.to ? read.to : visible.to, around),
+});
 
 /** The days of `range` that are not in `loaded`, which are in order and do not touch. */
 export const missingDays = (range: TimeCalendarRange, loaded: readonly TimeCalendarRange[]): TimeCalendarRange[] => {

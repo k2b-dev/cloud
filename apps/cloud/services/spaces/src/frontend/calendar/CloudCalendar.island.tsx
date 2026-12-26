@@ -25,7 +25,7 @@ import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
 import { createCalendarCommands } from "../[id]/_components/calendar/commands";
 import { rememberCalendarHourHeight } from "../[id]/_components/settings/SpaceSettingsStore";
 import type { SpacesSidebarData } from "../[id]/_components/sidebar/spaces-navigation";
-import { addDaysToKey, clippedDays, daysOfRange, joinedDays, refreshedDays } from "../[id]/_components/workspace/calendar-days";
+import { addDaysToKey, clippedDays, daysOfRange, heldDays, joinedDays, refreshedDays } from "../[id]/_components/workspace/calendar-days";
 import { fetchCalendarEvents, fetchCalendarSources } from "./calendar-client";
 import {
   CALENDAR_REFRESH_MS,
@@ -330,7 +330,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
         batch(() => {
           settle(part, failed ? [{ from: part.from, to: part.to, state: "failed" }] : []);
           if (failed) return;
-          const held = { from: addDaysToKey(part.from, -HELD_DAYS), to: addDaysToKey(part.to, HELD_DAYS) };
+          const held = heldDays(part, visible(), HELD_DAYS);
           setLoaded((current) => clippedDays(joinedDays([...current, part]), held));
           const near = instantsOf(held, props.dateConfig);
           setItems((current) =>
