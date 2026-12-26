@@ -180,7 +180,9 @@ describe(`saving a photo (${browserName})`, () => {
       const state = {
         ...initialState(),
         look: "vintage" as const,
-        marks: [{ id: 1, tool: "text" as const, text: "kept", color: "red", width: 40, points: [{ x: 0.1, y: 0.1 }] }],
+        marks: [
+          { id: 1, tool: "text" as const, font: "plain" as const, text: "kept", color: "red", width: 40, points: [{ x: 0.1, y: 0.1 }] },
+        ],
       };
       const before = JSON.stringify(state);
 
