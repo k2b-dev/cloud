@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { createRoot, createSignal, mergeProps } from "solid-js";
+import { createMemo, createRoot, createSignal, mergeProps } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
@@ -359,6 +359,44 @@ test("copies of the events in a store, and its loaded days and place themselves,
   expect([first(), heard]).toEqual(["2027-05-03", ["shows 2027-05-03 2027-05-10"]]);
 });
 
+test("everything given again as new objects with the same contents asks for nothing, tells nothing and draws nothing", () => {
+  for (const step of ["day", "week", "3weeks", "month", "year", "list"] as const) {
+    const events = (): TimeCalendarEvent[] => [{ id: "a", title: "A", start: new Date("2027-03-10T09:00Z"), lines: ["Hall 2"] }];
+    // Some days are missing, so there are requests that could start again.
+    const load = (): TimeCalendarLoad[] => [{ from: "2027-03-08", to: "2027-03-12", state: "loaded" }];
+    const place = (): TimeCalendarPlace => ({ step, date: "2027-03-10" });
+    const page = calendarAt(place(), { events: events(), load: load() });
+    page.setNow(new Date("2027-03-10T09:24:00Z"));
+    page.clock.run(3_600_000);
+    // As a view does it: it reads its week again after every change, and only another array draws it again.
+    const [week, end] = createRoot((end) => [createMemo(() => page.calendar.index().week(dayOfKey("2027-03-10"))), end] as const);
+    const seen = () => {
+      const { calendar } = page;
+      const picture = [week(), calendar.lens(), calendar.words(), calendar.offered(), calendar.visible()];
+      return [...picture, calendar.now(), page.asked.length, page.heard.length, page.shown.length];
+    };
+    const before = seen();
+    expect(page.asked.length).toBeGreaterThan(0);
+    for (let time = 0; time < 5; time++) {
+      page.setNow(new Date("2027-03-10T09:24:00Z"));
+      page.setPlace(place());
+      page.setEvents(events());
+      page.setLoad(load());
+      page.setInputs({
+        steps: ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"],
+        timeZone: "Europe/Berlin",
+        weekStart: 1,
+        times: true,
+      });
+      page.clock.run(1000);
+    }
+    expect({ step, same: seen().map((value, at) => value === before[at]) }).toEqual({ step, same: before.map(() => true) });
+    expect(page.asked.map(({ signal }) => signal.aborted)).not.toContain(true);
+    end();
+    dispose();
+  }
+});
+
 test("another start of the week, other steps and days without times keep the day in the picture and load what it needs", () => {
   const steps = ["week", "month", "year"] as const;
   const at = (step: TimeCalendarStep, date: string, inputs: Partial<TimeCalendarProps>) => {
@@ -444,6 +482,13 @@ test("the list begins with the new day after midnight, tells its days and loads 
     ["shows 2027-03-11 2027-05-06"],
     "2027-05-05 2027-05-06",
   ]);
+});
+
+test("a list that came from outside goes back to the step before it as well", () => {
+  const { calendar, setPlace } = calendarAt({ step: "month", date: "2027-04-14" });
+  setPlace({ step: "3weeks", date: "2027-04-14" });
+  setPlace({ step: "list", date: "2027-04-14" });
+  expect([calendar.view(), calendar.before()]).toEqual(["list", "3weeks"]);
 });
 
 test("new data draws only the weeks that changed", () => {

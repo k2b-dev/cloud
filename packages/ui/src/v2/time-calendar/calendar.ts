@@ -184,7 +184,9 @@ const samePlace = (a: TimeCalendarPlace, b: TimeCalendarPlace, fields: readonly 
 export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar => {
   const locale = useLocale();
   const words = createMemo(() => wordsFor(locale()));
-  const zone = createMemo(() => createZone(props.timeZone));
+  // By its name, because every new zone makes all events be read again.
+  const zoneName = createMemo(() => props.timeZone);
+  const zone = createMemo(() => createZone(zoneName()));
   /** What the application says about the picture. It changes together with the first day, so that no view is built between the two. */
   const shapeOf = () => ({
     weekStart: (props.weekStart ?? 1) as WeekStart,
