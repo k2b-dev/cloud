@@ -82,6 +82,8 @@ bun run --cwd packages/ssr typecheck
   and then throw or drop the write.
 - A helper that moves history or loads a document calls `cancelIntent()` and
   `cancelPageSwap()` before it does so. Otherwise an older navigation could still win.
+- Back and Forward are newer navigations too. They stop a `navigate()` or a `Link`
+  handler that still waits.
 - Nav listens to `popstate` in the capture phase. When it takes or absorbs one, it
   marks the event in `decisions`, stops it for later listeners, and forgets the
   departure. A second guard covers most of this, so tests stay green when one is missing.
