@@ -207,7 +207,7 @@ domTest("what was typed into a note survives a failed editor, its retry and the 
     notice()!.click();
     await failed("Reload");
     expect(typing()?.field.value).toBe("early ");
-    const leaves = () => dom.window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const leaves = () => dom.window.dispatchEvent(new dom.window.Event("beforeunload", { cancelable: true }));
     expect(leaves()).toBe(false);
     notice()!.click();
     expect(reload).toHaveBeenCalledTimes(1);
