@@ -342,6 +342,7 @@ const writes: Record<string, (editor: Waiting) => Promise<void>> = {
     await answer(font, false);
     await page.getByText("The font is loading").waitFor({ state: "hidden" });
     await page.keyboard.type("s");
+    await settled(page);
     expect(await field.inputValue()).toBe("Map 1 Tors 2 R");
     expect(await field.evaluate((field) => getComputedStyle(field).fontFamily)).toContain(`Luma ${font}`);
     expect(await page.getByRole("radio", { name: "Text", exact: true }).isChecked()).toBe(true);
