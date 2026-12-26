@@ -8,8 +8,7 @@ const blockPrefix = /^[ \t]*(?:(?:(?:[-+*]|\d{1,9}[.)])[ \t]+|#{1,6}[ \t]+|>[ \t
  * angle brackets; an anchor; the target of a link beside a pipe. Markdown knows no others, so every other line is words,
  * whatever it starts with.
  */
-const blockSyntax =
-  /^(?:[\s|:=*_+.-]*$|(?:\d{1,9}[.)]|#{1,6})(?:\s|$)|```|~~~|:::|<(?:[a-z][\w-]*(?:[\s/>]|$)|[/!?]|$)|@[\w-]+\s*$|\[[^\]]*\]:.*\|)/i;
+const blockSyntax = /^(?:[\s|:=*_+.-]*$|(?:\d{1,9}[.)]|#{1,6})(?:\s|$)|```|~~~|:::|<(?![\s\d]|[\w.+-]*[:@])|@[\w-]+\s*$|\[[^\]]*\]:.*\|)/;
 const row = /^ {0,3}\|/;
 /** The second line of a table, or a row that holds nothing yet. */
 const delimiter = /^[\s>|:-]*$/;
@@ -17,7 +16,7 @@ const delimiter = /^[\s>|:-]*$/;
 const nested = /^ {0,3}[>*+-]/;
 const pipe = /^(?:\\.|[^\\|])*\|/;
 /** What can end an HTML block, whose lines are literal. */
-const htmlEnds = /-->|\?>|]]>|<\/[a-z]+>|>/gi;
+const htmlEnds = /(?:--|\?|]]|<\/\w+)?>/g;
 
 const ROW = "row";
 /**
@@ -35,13 +34,15 @@ const startOf = (text: string, next = ""): string | null => {
   return prefix + /^[#<]?/.exec(rest)![0] + (pipes ? "|" : "");
 };
 
+const textOf = (doc: Text, line: number) => (line > 0 && line <= doc.lines ? doc.line(line).text : "");
+
 /**
  * Whether words on this line are a paragraph that touches no block: a plain paragraph or the start of the note above, an
  * empty line below, and nothing indented after it, which could belong to a list item above. An anchor does not count as
  * a plain paragraph, because it names the next line that is not empty.
  */
 const standsAlone = (doc: Text, { number }: Line): boolean => {
-  const at = (line: number) => (line > 0 && line <= doc.lines ? doc.line(line).text : "");
+  const at = (line: number) => textOf(doc, line);
   if (at(number + 1)) return false;
   let below = number + 2;
   while (below <= doc.lines && !at(below)) below++;
@@ -78,7 +79,7 @@ export const lineEdit = (changes: ChangeSet, before: Text, after: Text): LineEdi
   const old = before.lineAt(only.fromA);
   const line = after.lineAt(only.fromB);
   if (only.toA > old.to || only.toB > line.to) return null;
-  const next = line.number < after.lines ? after.line(line.number + 1).text : "";
+  const next = textOf(after, line.number + 1);
   const start = startOf(line.text || old.text, next);
   if (start === null) return null;
   if (!old.text !== !line.text ? start || !standsAlone(after, line) : startOf(old.text, next) !== start) return null;

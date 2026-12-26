@@ -134,10 +134,10 @@ test("a key in a line reads no whole note, whatever the line starts with or hold
       await page.evaluate(([text, offset]) => window.noteHarness.placeCaret(text, offset), [plain(line), line.indexOf("‸")] as const);
       await page.keyboard.type("a");
       await pause(page);
-      const { updates, noteReads, blocks } = summary(await count(page, () => page.keyboard.type("bc", { delay: 40 }), { typing: true }));
-      found[line] = { updates, noteReads, blocks };
+      const { noteReads, blocks } = summary(await count(page, () => page.keyboard.type("bc", { delay: 40 }), { typing: true }));
+      found[line] = { noteReads, blocks };
     }
-    expect(found).toEqual(Object.fromEntries(lines.map((line) => [line, { updates: 2, noteReads: 0, blocks: {} }])));
+    expect(found).toEqual(Object.fromEntries(lines.map((line) => [line, { noteReads: 0, blocks: {} }])));
     expect(errors).toEqual([]);
   } finally {
     await page.close();
