@@ -392,7 +392,8 @@ function EmojiPickerPanel(props: EmojiPickerProps): JSX.Element {
               setQuery(event.currentTarget.value);
               setGridEntered(false);
             }}
-            onKeyDown={onSearchKeyDown}
+            // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+            on:keydown={onSearchKeyDown}
           />
         </div>
         <Show when={props.onSkinToneChange}>
@@ -416,7 +417,7 @@ function EmojiPickerPanel(props: EmojiPickerProps): JSX.Element {
               class="k2b-emoji-picker__tones"
               role="radiogroup"
               aria-label={text().emojiSkinTone}
-              onKeyDown={onTonesKeyDown}
+              on:keydown={onTonesKeyDown}
               onFocusOut={(event) => {
                 if (!tonesRef?.contains(event.relatedTarget as Node | null)) closeTones(false);
               }}
@@ -713,6 +714,8 @@ function EmojiPickerPopover(props: EmojiPickerPopoverProps): JSX.Element {
     <div
       ref={surface}
       popover="auto"
+      // A press beside the emoji focuses the picker, so closing it brings the focus back.
+      tabIndex={-1}
       class="k2b-emoji-picker-popover"
       onToggle={(event) => {
         if ((event as ToggleEvent).newState === "open") return;

@@ -27,7 +27,8 @@ export const markAction = (marking: Marking, event: KeyboardEvent): (() => void)
   if (mark && (key === "Delete" || key === "Backspace")) return () => marking.remove(mark.id);
   if (key === "Enter" && placesHere(event.target)) {
     const held = marking.held();
-    return held?.tool === "text" ? () => marking.write(held) : marking.place;
+    if (held?.tool === "text") return () => marking.write(held);
+    return marking.tool() === "hand" ? undefined : marking.place;
   }
   const face = markTools.find((face) => face.key === key.toLowerCase());
   if (!face) return undefined;

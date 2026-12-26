@@ -469,6 +469,8 @@ export function PeriodPicker(props: PeriodPickerProps): JSX.Element {
         id={popoverId}
         class="k2b-period-picker__popover"
         popover="auto"
+        // A press on its edge or on a disabled day focuses the panel, so Escape stays its own.
+        tabIndex={-1}
         role="dialog"
         aria-label={props["aria-label"] ?? (typeof props.label === "string" ? props.label : t().period)}
         onKeyDown={(event) => {
