@@ -27,27 +27,20 @@ export const followTables = (scan: TableScan, changes: ChangeSet, before: Text, 
   const old = scan.tables[index];
   if (old) {
     const text = after.sliceString(old.from, old.to + delta);
-    const tables = scanTables(text).tables;
-    if (tables.length !== 1 || tables[0]!.from !== 0 || tables[0]!.to !== text.length || tables[0]!.lines.length !== old.lines.length)
-      return null;
-    edited = moved(tables[0]!, old.from);
+    const [table, ...more] = scanTables(text).tables;
+    if (!table || more.length || table.from || table.to !== text.length || table.lines.length !== old.lines.length) return null;
+    edited = moved(table, old.from);
     // The slice ends without the line break that its last line has in the text.
     edited.lines.at(-1)!.lineBreak = old.lines.at(-1)!.lineBreak;
   }
   return {
     missingSeparator: scan.missingSeparator,
-    tables: scan.tables.map((table, at) => (at === index ? edited! : delta && table.from > line.from ? moved(table, delta) : table)),
+    tables: scan.tables.map((table, at) => (at === index ? edited! : table.from > line.from ? moved(table, delta) : table)),
   };
 };
 
+const shown = ({ columns, align, lines }: Table) =>
+  JSON.stringify([columns, align, lines.map((line) => line.cells.map((cell) => cell.text))]);
+
 /** Whether two tables show the same, wherever they stand in the text. */
-export const sameTable = (a: Table, b: Table): boolean =>
-  a === b ||
-  (a.columns === b.columns &&
-    a.lines.length === b.lines.length &&
-    a.align.length === b.align.length &&
-    a.align.every((align, column) => align === b.align[column]) &&
-    a.lines.every((line, row) => {
-      const other = b.lines[row]!;
-      return line.cells.length === other.cells.length && line.cells.every((cell, column) => cell.text === other.cells[column]!.text);
-    }));
+export const sameTable = (a: Table, b: Table): boolean => a === b || shown(a) === shown(b);

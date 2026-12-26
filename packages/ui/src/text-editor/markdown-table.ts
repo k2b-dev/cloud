@@ -79,21 +79,12 @@ const parseNote = (doc: string) => {
     from += match[0].length;
     normalizedFrom += text.length + (lineBreak ? 1 : 0);
   }
-  const normalized = lines.map((line) => line.text + (line.lineBreak ? "\n" : "")).join("");
+  const normalized = doc.replace(/\r\n?/g, "\n");
   return { lines, normalized, tree: gfm.parse(normalized) };
 };
 
 const tablesOf = ({ lines, tree }: ReturnType<typeof parseNote>): Table[] => {
-  const lineAt = (pos: number) => {
-    let low = 0,
-      high = lines.length;
-    while (low + 1 < high) {
-      const mid = (low + high) >>> 1;
-      if (lines[mid]!.normalizedFrom <= pos) low = mid;
-      else high = mid;
-    }
-    return low;
-  };
+  const lineAt = (pos: number) => lines.findLastIndex((line) => line.normalizedFrom <= pos);
   const tables: Table[] = [];
   for (let node = tree.topNode.firstChild; node; node = node.nextSibling) {
     if (node.name !== "Table") continue;

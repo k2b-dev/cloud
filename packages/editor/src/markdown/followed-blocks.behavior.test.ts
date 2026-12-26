@@ -172,4 +172,29 @@ describe("blocks followed through edits", () => {
     },
     60_000,
   );
+
+  test("show the same as in a newly opened note when a paragraph begins or ends on an empty line anywhere", async () => {
+    using editor = await setup();
+    const lines = note.split("\n");
+    for (let at = 0; at <= lines.length; at++) {
+      const gap = at % 2 ? ["", "", ""] : ["words", "", ""];
+      const doc = [...lines.slice(0, at), ...gap, ...lines.slice(at)].join("\n");
+      const from = [...lines.slice(0, at), gap[0]!, ""].join("\n").length;
+      let state = editor.create(doc, from);
+      for (const change of [
+        { from, insert: "/" },
+        { from: from + 1, insert: "t" },
+        { from, to: from + 2 },
+        { from, insert: "w" },
+      ]) {
+        state = state.update({ changes: change, selection: { anchor: from + (change.insert?.length ?? 0) } }).state;
+        ensureSyntaxTree(state, state.doc.length, 1000);
+        state = state.update({}).state;
+        const fresh = editor.create(state.doc.toString(), state.selection.main.head);
+        const context = JSON.stringify({ doc, at, change });
+        expect(places(state), context).toEqual(places(fresh));
+        expect(RangeSet.eq(drawn(state), drawn(fresh)), context).toBe(true);
+      }
+    }
+  }, 60_000);
 });
