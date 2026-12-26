@@ -24,7 +24,7 @@ import {
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
-import { watchCellInputs } from "../internal/cell-input-watch";
+import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -2550,18 +2550,10 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     lastGroups = keptGroups;
     return out;
   });
-  const cellInputs =
-    process.env.NODE_ENV !== "production" &&
-    DEV &&
-    watchCellInputs(
-      "Table",
-      () => props.label,
-      () => props.rowKey !== undefined,
-    );
   const cellsFor = (row: () => T) => {
     const cells = mapArray(columns, (column) =>
       createMemo(() => {
-        if (process.env.NODE_ENV !== "production" && cellInputs) cellInputs.renders();
+        if (process.env.NODE_ENV !== "production" && DEV) cellRenders();
         return column.cell(row());
       }),
     );
@@ -3343,8 +3335,17 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           {content()}
         </span>
       );
-      if (process.env.NODE_ENV !== "production" && cellInputs)
-        untrack(() => cellInputs.holds(shown, column.title, props.rowKey?.(row()) ?? row()));
+      if (process.env.NODE_ENV !== "production" && DEV)
+        untrack(() =>
+          holdsCell(shown, {
+            table: props,
+            name: "Table",
+            label: props.label,
+            column: column.title,
+            keyed: props.rowKey !== undefined,
+            row: props.rowKey?.(row()) ?? row(),
+          }),
+        );
       return shown;
     };
     const first = (content: () => JSX.Element) =>

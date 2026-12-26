@@ -18,7 +18,7 @@ import {
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
 import { announce } from "../feedback/announce";
-import { watchCellInputs } from "../internal/cell-input-watch";
+import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { suppressTextSelection } from "../internal/text-selection";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
@@ -274,6 +274,16 @@ const scrollbarMetrics = (viewportSize: number, contentSize: number, scrollOffse
   const offset = (scrollOffset / (contentSize - viewportSize)) * (viewportSize - size);
   return { overflow: true, offset, size };
 };
+
+/** What `cell-input-watch.ts` knows of a cell, in development only. */
+const placeOf = <T,>(props: DataTableProps<T>, col: DataTableColumn<T>, row: unknown) => ({
+  table: props,
+  name: "DataTable" as const,
+  label: props.ariaLabel,
+  column: typeof col.header === "string" ? col.header : col.id,
+  keyed: props.getRowId !== undefined,
+  row,
+});
 
 function DataTableRoot<T>(props: DataTableProps<T>) {
   const messages = useUiMessages();
@@ -589,16 +599,8 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
       : typeof col.header === "string" || typeof col.header === "number"
         ? col.header
         : col.id;
-  const cellInputs =
-    process.env.NODE_ENV !== "production" &&
-    DEV &&
-    watchCellInputs(
-      "DataTable",
-      () => props.ariaLabel,
-      () => props.getRowId !== undefined,
-    );
   const cellContent = (row: T, col: DataTableColumn<T>, value: unknown) => {
-    if (process.env.NODE_ENV !== "production" && cellInputs) cellInputs.renders();
+    if (process.env.NODE_ENV !== "production" && DEV) cellRenders();
     return props.renderCell ? props.renderCell({ row, col, value, render: (v) => renderTypedValue(col, v) }) : renderTypedValue(col, value);
   };
 
@@ -652,8 +654,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
                   <div class={cellContentClass()}>{cellContent(content(), col, value())}</div>
                 </td>
               );
-              if (process.env.NODE_ENV !== "production" && cellInputs)
-                cellInputs.holds(cell, typeof col.header === "string" ? col.header : col.id, rowKey(row()));
+              if (process.env.NODE_ENV !== "production" && DEV) holdsCell(cell, placeOf(props, col, rowKey(row())));
               return cell;
             }}
           </For>
@@ -685,8 +686,7 @@ function DataTableRoot<T>(props: DataTableProps<T>) {
                         <dd>{cellContent(content(), col, valueOf(content(), col))}</dd>
                       </div>
                     );
-                    if (process.env.NODE_ENV !== "production" && cellInputs)
-                      cellInputs.holds(cell, typeof col.header === "string" ? col.header : col.id, rowKey(row()));
+                    if (process.env.NODE_ENV !== "production" && DEV) holdsCell(cell, placeOf(props, col, rowKey(row())));
                     return cell;
                   }}
                 </For>
