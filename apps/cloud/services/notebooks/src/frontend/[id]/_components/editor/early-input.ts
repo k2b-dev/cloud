@@ -12,8 +12,6 @@ type Selected = { anchor: Place & { offset: number }; head: Place & { offset: nu
 /** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
 type Scrolled = { row: number; below: number };
 type EarlyInput = {
-  /** The server's rows, until the page's code takes them into its own drawing of the early view. */
-  rows: Element | null;
   /** Where the reader scrolled the server's rows, until the page draws them anew. */
   scrolled: Scrolled | null;
   drawnAnew: boolean;
@@ -38,7 +36,6 @@ declare global {
 export const watchEarlyInput = (viewId: string, changed: string) => {
   if (window.notebookEarlyInput) return;
   const input: NonNullable<Window["notebookEarlyInput"]> = {
-    rows: document.querySelector(`#${viewId} .notebook-note-preview__rows`),
     scrolled: null,
     drawnAnew: false,
     press: null,
@@ -179,17 +176,6 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
 export const earlyInputScript = (viewId: string) => `(${watchEarlyInput})("${viewId}","${EARLY_INPUT}")`;
 /** The same after a page swap, which runs no script of the page it brings. */
 export const startEarlyInput = (viewId: string) => watchEarlyInput(viewId, EARLY_INPUT);
-
-/**
- * The rows the server drew for this note, once: the page's code keeps them instead of drawing the same ones again. A page
- * swap can bring another note before the page's code took them.
- */
-export const takeEarlyRows = (noteId: string): Element | null => {
-  const input = window.notebookEarlyInput;
-  const rows = input?.rows ?? null;
-  if (input) input.rows = null;
-  return rows?.getAttribute("data-note") === noteId ? rows : null;
-};
 
 /** Runs `then` once no pointer is held down in the early view, so a press ends where it began. */
 export const afterEarlyPress = (then: () => void) => {
