@@ -255,8 +255,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     (event) => {
       down = null;
       const action = event.button === 0 ? actionOf(event.target) : null;
-      // A finger's click comes later and always. Until then the browser takes the focus away again.
-      into = action || event.pointerType !== "mouse" ? null : clickOf(event);
+      into = action ? null : clickOf(event);
       const inside = event.target instanceof Node && rowOf(event.target);
       if (!inside) return;
       input.held = true;
@@ -269,7 +268,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     "click",
     (event) => {
       const action = actionOf(event.target);
-      // In the click itself, or a phone does not show its keyboard.
+      // In the click itself, or a phone does not show its keyboard. After a tap, the mouse events between its end and
+      // its click have taken the focus away again.
       const write = into ?? (action ? null : clickOf(event));
       into = null;
       write?.();
@@ -284,7 +284,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   document.addEventListener(
     "pointerup",
     (event) => {
-      // The click comes after this event. It never comes when the pressed element was drawn anew in between.
+      // The click comes after this event. It never comes when the pressed element was drawn anew in between, and Safari
+      // may send none for a tap on plain text.
       setTimeout(() => {
         const pressed = down;
         down = null;
