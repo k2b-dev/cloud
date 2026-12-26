@@ -13,8 +13,6 @@ const REST_MARGIN = 8;
 const TURN_MARGIN = 3;
 /** The scroller stands still once it has said nothing for this long. */
 const STILL = 160;
-/** A roll that begins after a pause like this closes the small window. One that opened while it rolls goes along. */
-const ROLL_PAUSE = 250;
 
 /** Little by little while something moves, at rest also the pages beside it, or everything in the picture at once. */
 export type DrawHow = "moving" | "resting" | "now";
@@ -66,8 +64,6 @@ export const createHourPages = (options: HourPagesOptions) => {
   let rolls = false;
   /** The scroller moved and has not rested since. */
   let moving = false;
-  /** When the browser last rolled something. */
-  let rolledAt = Number.NEGATIVE_INFINITY;
   let cancelStill = () => {};
   let cancelFrame: (() => void) | undefined;
 
@@ -107,6 +103,12 @@ export const createHourPages = (options: HourPagesOptions) => {
     options.onBase(base);
     setLeft(left + by * width);
     return MIDDLE;
+  };
+
+  /** The picture is somewhere else: a small window goes along, or closes. */
+  const moved = () => {
+    calendar.rolled();
+    calendar.placeWindow();
   };
 
   const rest = () => {
@@ -151,7 +153,7 @@ export const createHourPages = (options: HourPagesOptions) => {
       (share) => {
         setLeft(share === 1 ? target : fromLeft + (target - fromLeft) * share);
         if (rolls) setTop(fromTop + (topOf(minute!) - fromTop) * share);
-        calendar.placeWindow();
+        moved();
         // The application hears of it once the page stands, not on its way.
         calendar.touch();
       },
@@ -184,12 +186,12 @@ export const createHourPages = (options: HourPagesOptions) => {
     move(to) {
       setLeft(to);
       drawAt("moving");
+      moved();
     },
     page: () => pageOf(calendar.from()),
     take() {
       across.stop();
       calendar.take();
-      calendar.closeWindow();
       scroller.dataset.free = "";
     },
     turnTo(page) {
@@ -215,10 +217,7 @@ export const createHourPages = (options: HourPagesOptions) => {
       drawAt("moving");
       calendar.arrive(first(clamp(Math.round(left / width), 0, HOUR_PAGES - 1)));
     }
-    const now = clock.now();
-    if (now - rolledAt > ROLL_PAUSE) calendar.closeWindow();
-    else calendar.placeWindow();
-    rolledAt = now;
+    moved();
   };
   const onScroll = () => {
     cancelFrame ??= clock.frame(scrolled);
