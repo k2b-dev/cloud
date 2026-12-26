@@ -204,53 +204,50 @@ const MonthOfYear = (props: { calendar: Calendar; month: Month }) => {
         </button>
       </h3>
       <div class="k2-tcal-dates">
-        <For each={COLUMNS}>
-          {(column) => {
-            const weekday = () => words().shortWeekdays[(column + calendar.weekStart()) % 7]!;
-            // "Wed" is as wide as a narrow day, where only its first letter stays.
+        {/* They never change, and a loop that watches them would be work for 1,300 elements when the year comes and goes. */}
+        {COLUMNS.map((column) => {
+          const weekday = () => words().shortWeekdays[(column + calendar.weekStart()) % 7]!;
+          // "Wed" is as wide as a narrow day, where only its first letter stays.
+          return (
+            <span aria-hidden="true">
+              {weekday().length > 2 ? weekday()[0] : weekday()}
+              {weekday().length > 2 && <i>{weekday().slice(1)}</i>}
+            </span>
+          );
+        })}
+        {dates.map((at) => {
+          const day = first + at;
+          const key = keyOfDay(day);
+          const mark = () => marks()[at];
+          const label = () => {
+            const count = mark()?.count;
             return (
-              <span aria-hidden="true">
-                {weekday().length > 2 ? weekday()[0] : weekday()}
-                {weekday().length > 2 && <i>{weekday().slice(1)}</i>}
-              </span>
+              words().date(day, { weekday: "long" }) +
+              (today() === day ? `, ${words().messages.today.toLowerCase()}` : "") +
+              (count ? `, ${words().messages.events({ count })}` : "")
             );
-          }}
-        </For>
-        <For each={dates}>
-          {(at) => {
-            const day = first + at;
-            const key = keyOfDay(day);
-            const mark = () => marks()[at];
-            const label = () => {
-              const count = mark()?.count;
-              return (
-                words().date(day, { weekday: "long" }) +
-                (today() === day ? `, ${words().messages.today.toLowerCase()}` : "") +
-                (count ? `, ${words().messages.events({ count })}` : "")
-              );
-            };
-            return (
-              <button
-                type="button"
-                class="k2-tcal-date k2-tcal-tone"
-                data-day={key}
-                data-date={at + 1}
-                data-open-month={key}
-                data-busy={mark() ? "" : undefined}
-                data-weekend={weekdayOf(day) % 6 === 0 ? "" : undefined}
-                aria-current={today() === day ? "date" : undefined}
-                aria-label={label()}
-                tabindex={chosen() === day ? 0 : -1}
-                style={{
-                  ...(at === 0 && { "grid-column": String(columnOf(day, calendar.weekStart()) + 1) }),
-                  ...(mark() && toneStyle(mark()!.tone)),
-                }}
-              >
-                {at + 1}
-              </button>
-            );
-          }}
-        </For>
+          };
+          return (
+            <button
+              type="button"
+              class="k2-tcal-date k2-tcal-tone"
+              data-day={key}
+              data-date={at + 1}
+              data-open-month={key}
+              data-busy={mark() ? "" : undefined}
+              data-weekend={weekdayOf(day) % 6 === 0 ? "" : undefined}
+              aria-current={today() === day ? "date" : undefined}
+              aria-label={label()}
+              tabindex={chosen() === day ? 0 : -1}
+              style={{
+                ...(at === 0 && { "grid-column": String(columnOf(day, calendar.weekStart()) + 1) }),
+                ...(mark() && toneStyle(mark()!.tone)),
+              }}
+            >
+              {at + 1}
+            </button>
+          );
+        })}
       </div>
     </section>
   );
