@@ -1,7 +1,7 @@
 export { type SuggestedAdjustments, suggestAdjustments } from "./auto";
 export { type Aspect, type Corner, type Crop, type CropHandle, largestCrop, moveCrop, resizeCrop } from "./crop";
 export { LumaError, type LumaErrorCode } from "./error";
-export { isFontReady, loadFont, loadFonts } from "./fonts";
+export { loadFont, loadFonts } from "./fonts";
 export {
   flip,
   type Matrix,
