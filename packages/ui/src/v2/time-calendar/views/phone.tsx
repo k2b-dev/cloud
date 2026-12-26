@@ -1,6 +1,6 @@
 import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { Icon } from "../../icon";
-import { BAND_ROWS, type Band, createBand } from "../band";
+import { BAND_ROWS, type Band, createBand, MIDDLE_ROW } from "../band";
 import type { Calendar } from "../calendar";
 import { canCreate } from "../creating";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
@@ -9,6 +9,7 @@ import { entryMessages } from "../entry-messages";
 import { EntryRows } from "../entry-rows";
 import { isStill } from "../glide";
 import { focusMonth, PHONE_WEEKDAYS_HEIGHT } from "../measures";
+import { createPlaces } from "../places";
 import { eventTone, toneStyle } from "../tones";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
@@ -24,14 +25,8 @@ const Phone = (props: ViewProps) => {
   const { calendar } = props;
   let head!: HTMLDivElement;
   let scroller!: HTMLDivElement;
-  let snaps!: HTMLDivElement;
-  const first = () => Array.from({ length: calendar.weeks() }, (_, row) => calendar.from() + 7 * row);
   /** The first days of the weeks that are drawn. */
-  const [weeks, setWeeks] = createSignal<readonly Day[]>(calendar.measured() ? [] : first(), {
-    equals: (a, b) => a.length === b.length && a.every((week, at) => week === b[at]),
-  });
-  /** The first row's week; nothing before the band stands. */
-  const [base, setBase] = createSignal<Day>();
+  let weeks: readonly Day[] = calendar.measured() ? [] : Array.from({ length: calendar.weeks() }, (_, row) => calendar.from() + 7 * row);
   /** What is in the picture right now, also while the band glides past it on the way to `calendar.from()`. */
   const [shown, setShown] = createSignal(
     { from: calendar.from(), weeks: calendar.weeks() },
@@ -45,28 +40,34 @@ const Phone = (props: ViewProps) => {
     if (day >= from && day < from + 7 * count) return day;
     return inFocus === undefined ? from : Math.max(from, firstOfMonth(inFocus));
   });
+  const places = createPlaces<Day>({
+    class: "k2-tcal-slot",
+    count: BAND_ROWS,
+    before: MIDDLE_ROW,
+    first: weeks,
+    numberOf: (week) => week,
+    apart: 7,
+    draw: (week) => <SmallWeek calendar={calendar} start={week} month={month()} tabDay={tabDay()} />,
+  });
 
   onMount(() => {
     let band: Band | undefined;
+    /** The first row's week. */
+    let base = 0;
     let cancelStock = () => {};
     /** What is in the picture at once, and the weeks around it in the next frame. */
     const fill = (stock: number) => {
       if (!band) return;
       const { from, weeks: count } = shown();
       const [least, most] = [from - 7 * stock, from + 7 * (count + stock)];
-      const near = weeks().filter((week) => week >= from - 7 * KEEP && week <= from + 7 * (count + KEEP));
+      const near = weeks.filter((week) => week >= from - 7 * KEEP && week <= from + 7 * (count + KEEP));
       const all = new Set(near);
       for (let week = least; week < most; week += 7) all.add(week);
-      setWeeks([...all].sort((a, b) => a - b));
+      weeks = [...all];
+      places.lay(base, weeks);
     };
     const start = () => {
-      const rows = document.createDocumentFragment();
-      for (let row = 1; row <= BAND_ROWS; row++) {
-        const snap = document.createElement("div");
-        snap.style.gridRow = String(row);
-        rows.append(snap);
-      }
-      snaps.replaceChildren(rows);
+      places.stand(scroller);
       band = createBand({
         clock: calendar.clock,
         still: isStill,
@@ -75,7 +76,9 @@ const Phone = (props: ViewProps) => {
         headHeight: PHONE_WEEKDAYS_HEIGHT,
         // The rows keep their height, and what is left over belongs to the list below them.
         room: () => calendar.band().weeks * calendar.band().rowHeight,
-        onBase: setBase,
+        onBase(next) {
+          base = next;
+        },
         draw({ top, weeks: count }) {
           const from = band!.weekAt(top);
           batch(() => {
@@ -171,18 +174,7 @@ const Phone = (props: ViewProps) => {
           </For>
         </div>
         <div ref={scroller} class="k2-tcal-band" role="rowgroup">
-          <div ref={snaps} class="k2-tcal-snaps" role="presentation" />
-          <For each={weeks()}>
-            {(week) => (
-              <SmallWeek
-                calendar={calendar}
-                start={week}
-                row={base() === undefined ? undefined : (week - base()!) / 7 + 1}
-                month={month()}
-                tabDay={tabDay()}
-              />
-            )}
-          </For>
+          {places.first()}
         </div>
       </div>
       <DayEntries calendar={calendar} />
@@ -190,7 +182,7 @@ const Phone = (props: ViewProps) => {
   );
 };
 
-type SmallWeekProps = { calendar: Calendar; start: Day; row: number | undefined; month: number | undefined; tabDay: Day };
+type SmallWeekProps = { calendar: Calendar; start: Day; month: number | undefined; tabDay: Day };
 
 /** The days that an entry has a dot on: those of its bar, or the one it begins on. */
 const isOn = (entry: Entry, day: Day) => entry.first <= day && entry.last >= day;
@@ -201,12 +193,7 @@ const SmallWeek = (props: SmallWeekProps) => {
   const entries = createMemo(() => calendar.index().week(start));
   const words = () => calendar.words();
   return (
-    <div
-      class="k2-tcal-week"
-      role="row"
-      data-week={keyOfDay(start)}
-      style={props.row === undefined ? undefined : { "grid-row": String(props.row) }}
-    >
+    <div class="k2-tcal-week" role="row" data-week={keyOfDay(start)}>
       <For each={COLUMNS}>
         {(column) => {
           const day = start + column;

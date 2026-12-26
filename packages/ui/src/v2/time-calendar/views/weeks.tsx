@@ -14,7 +14,7 @@ import {
   untrack,
 } from "solid-js";
 import { tipText } from "../../tips";
-import { BAND_ROWS, type Band, createBand } from "../band";
+import { BAND_ROWS, type Band, createBand, MIDDLE_ROW } from "../band";
 import { useCalendar } from "../calendar";
 import { rowsIn } from "../cards";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf, weekNumberOf } from "../days";
@@ -22,6 +22,7 @@ import { EntryLink } from "../entry";
 import { entryMessages } from "../entry-messages";
 import { isStill } from "../glide";
 import { bandSize, focusMonth, showsCards, topWeekFor, WEEKDAYS_HEIGHT } from "../measures";
+import { createPlaces } from "../places";
 import { createTextWidth, guessWidth, type TextWidth } from "../text-width";
 import type { ViewEntry, ViewProps } from "../view";
 import {
@@ -74,7 +75,6 @@ const Weeks = (props: ViewProps) => {
   let root!: HTMLDivElement;
   let head!: HTMLDivElement;
   let scroller!: HTMLDivElement;
-  let snaps!: HTMLDivElement;
   let text: TextWidth | undefined;
   const words = () => entryMessages(calendar.words().locale);
 
@@ -84,11 +84,9 @@ const Weeks = (props: ViewProps) => {
   };
   // Before the size is known only the weeks of the picture are drawn, and the style sheet gives them their height.
   const firstForm = () => anyForm(showsCards(calendar.band().rowHeight, calendar.bandRoom()));
-  const [weeks, setWeeks] = createSignal<readonly Week[]>(
-    calendar.measured() ? [] : Array.from({ length: calendar.weeks() }, (_, row) => createWeek(calendar.from() + 7 * row, firstForm())),
-  );
-  /** The first row's week; nothing before the band stands. */
-  const [base, setBase] = createSignal<Day>();
+  const firstWeeks = calendar.measured()
+    ? []
+    : Array.from({ length: calendar.weeks() }, (_, row) => createWeek(calendar.from() + 7 * row, firstForm()));
   /** What is in the picture right now, also while the band glides past it on the way to `calendar.from()`. */
   const [shown, setShown] = createSignal(
     { from: calendar.from(), weeks: calendar.weeks() },
@@ -104,6 +102,23 @@ const Weeks = (props: ViewProps) => {
     if (day >= from && day < from + 7 * count) return day;
     return inFocus === undefined ? from : Math.max(from, firstOfMonth(inFocus));
   });
+  const places = createPlaces<Week>({
+    class: "k2-tcal-slot",
+    count: BAND_ROWS,
+    before: MIDDLE_ROW,
+    first: firstWeeks,
+    numberOf: (week) => week.start,
+    apart: 7,
+    draw: (week) => (
+      <WeekRow
+        week={week}
+        month={month()}
+        tabDay={tabDay()}
+        measure={(words) => (fonts() >= 0 && text ? text.measure(words) : guessWidth(words))}
+        fonts={fonts()}
+      />
+    ),
+  });
 
   onMount(() => {
     text = createTextWidth(root, "500 12px");
@@ -114,7 +129,7 @@ const Weeks = (props: ViewProps) => {
     document.fonts?.addEventListener("loadingdone", arrived);
 
     const standing = new Map<Day, Week>();
-    for (const week of weeks()) standing.set(week.start, week);
+    for (const week of firstWeeks) standing.set(week.start, week);
     let view = { top: 0, at: 0, weeks: 0, rowHeight: 0, stretching: false };
     let getsLower = false;
     /** What this frame has done already, because a gesture and the stock can both come in it. */
@@ -122,11 +137,16 @@ const Weeks = (props: ViewProps) => {
     let left = false;
     let nextFrame: (() => void) | undefined;
     let band: Band | undefined;
+    /** The first row's week, and whether the weeks have moved there. */
+    let base = 0;
+    let moved = false;
+    /** Counts the pictures in which a week came or went. */
+    const [drawn, setDrawn] = createSignal(0);
     /** The week that has the focus leaves the band, and the calendar would hear no key any more. */
     let focusLost = false;
     createEffect(
       on(
-        weeks,
+        drawn,
         () => {
           if (!focusLost) return;
           focusLost = false;
@@ -153,7 +173,8 @@ const Weeks = (props: ViewProps) => {
       // Cards that soon have no room any more become rows before that, one week after the other.
       const goal = getsLower && form.kind === "cards" && !showsCards(view.rowHeight / SOON, room) ? rowsForm(rowsIn(view.rowHeight)) : form;
       const [first, last] = [band.weekAt(Math.floor(view.at + 0.01)), band.weekAt(Math.ceil(view.at + room / view.rowHeight - 0.01) - 1)];
-      let changed = false;
+      let changed = moved;
+      moved = false;
       const stand = (start: Day, next: WeekForm) => {
         const week = standing.get(start);
         if (!week) {
@@ -211,18 +232,14 @@ const Weeks = (props: ViewProps) => {
           changed = true;
         }
         setShown({ from, weeks: view.weeks });
-        if (changed) setWeeks([...standing.values()].sort((a, b) => a.start - b.start));
+        if (!changed) return;
+        places.lay(base, standing.values());
+        setDrawn((count) => count + 1);
       });
     };
 
     const start = () => {
-      const rows = document.createDocumentFragment();
-      for (let row = 1; row <= BAND_ROWS; row++) {
-        const snap = document.createElement("div");
-        snap.style.gridRow = String(row);
-        rows.append(snap);
-      }
-      snaps.replaceChildren(rows);
+      places.stand(scroller);
       band = createBand({
         clock: calendar.clock,
         still: isStill,
@@ -230,7 +247,10 @@ const Weeks = (props: ViewProps) => {
         head,
         headHeight: WEEKDAYS_HEIGHT,
         room: calendar.bandRoom,
-        onBase: setBase,
+        onBase(next) {
+          base = next;
+          moved = true;
+        },
         draw(next) {
           getsLower = next.stretching && next.rowHeight <= view.rowHeight;
           view = next;
@@ -372,19 +392,7 @@ const Weeks = (props: ViewProps) => {
         </For>
       </div>
       <div ref={scroller} class="k2-tcal-band" role="rowgroup">
-        <div ref={snaps} class="k2-tcal-snaps" role="presentation" />
-        <For each={weeks()}>
-          {(week) => (
-            <WeekRow
-              week={week}
-              row={base() === undefined ? undefined : (week.start - base()!) / 7 + 1}
-              month={month()}
-              tabDay={tabDay()}
-              measure={(words) => (fonts() >= 0 && text ? text.measure(words) : guessWidth(words))}
-              fonts={fonts()}
-            />
-          )}
-        </For>
+        {places.first()}
       </div>
     </div>
   );
@@ -392,8 +400,6 @@ const Weeks = (props: ViewProps) => {
 
 type RowProps = {
   week: Week;
-  /** Its row in the band, or nothing while only the first picture stands. */
-  row: number | undefined;
   month: number | undefined;
   tabDay: Day;
   measure: (text: string) => number;
@@ -424,7 +430,7 @@ const WeekRow = (props: RowProps) => {
   const name = () => entryMessages(calendar.words().locale).openWeek({ week: weekNumberOf(start, calendar.weekStart()) });
   const outside = (day: Day) => (props.month !== undefined && monthOfDay(day) !== props.month ? "" : undefined);
   return (
-    <div class="k2-tcal-week" role="row" data-week={keys[0]} style={{ "grid-row": props.row }}>
+    <div class="k2-tcal-week" role="row" data-week={keys[0]}>
       <div class="k2-tcal-week-number" role="rowheader" data-outside={outside(start)}>
         <Show when={calendar.offered().includes("week")} fallback={<span>{weekNumberOf(start, calendar.weekStart())}</span>}>
           <button type="button" tabindex="-1" data-open-week={keys[0]} aria-label={name()} data-k2-tip={tipText()}>

@@ -402,6 +402,12 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
     expect(rolled.years.filter((year) => year === "2028" || year === "2027")).toEqual([]);
     expect(rolled.changed).toEqual([]);
     await rested(page);
+    // Each stands alone in its place, and its months are there from the start: the browser styles everything beside
+    // what comes or goes again.
+    const beside = await page
+      .locator(".k2-tcal-year-page")
+      .evaluateAll((all) => all.map((one) => [one.parentElement!.childElementCount - 1, one.childElementCount]));
+    expect(beside).toEqual(beside.map(() => [0, 12]));
     const again = await work(async () => {
       await page.evaluate((events) => window.calendarPage.setEvents(events), manyEvents(600));
       await page.waitForTimeout(100);

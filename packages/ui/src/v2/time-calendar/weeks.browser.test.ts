@@ -456,6 +456,9 @@ test("rolling and data that arrives again draw nothing that stands already", asy
     const passed = (dayOfKey((await top(page)).week!) - start) / 7;
     expect(passed).toBeGreaterThan(0);
     expect(rolled.added).toBeLessThanOrEqual(passed + 2);
+    // Each stands alone in its place: the browser styles everything beside one that comes or goes again.
+    const beside = await page.locator(".k2-tcal-week").evaluateAll((all) => all.map((one) => one.parentElement!.childElementCount - 1));
+    expect(beside).toEqual(beside.map(() => 0));
     const again = await work(page, async () => {
       await page.evaluate((events) => window.calendarPage.setEvents(events), manyEvents(600));
       await page.waitForTimeout(100);

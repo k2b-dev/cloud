@@ -462,24 +462,26 @@
 .k2-ui .k2-tcal-band[data-free] {
   scroll-snap-type: none;
 }
-.k2-ui .k2-tcal-snaps {
-  display: contents;
+/* A row for every week the browser can snap to. The few weeks that are drawn stand alone in theirs, so that one that comes
+   or goes changes nothing beside it. */
+.k2-ui .k2-tcal-slot {
+  contain: size layout style;
+  grid-column: 1;
+  display: grid;
+  grid-template: 100% / 100%;
+  min-height: 0;
+  scroll-snap-align: start;
+}
+.k2-ui .k2-tcal-slot[data-empty] {
+  border-top: 1px solid var(--k2-line);
 }
 /* Nothing snaps while the rows stretch, and laying out all of these in every frame is what takes longest then. */
-.k2-ui .k2-tcal-band[data-free] > .k2-tcal-snaps {
+.k2-ui .k2-tcal-band[data-free] > .k2-tcal-slot[data-empty] {
   display: none;
-}
-/* A row for every week the browser can snap to. The few that are drawn stand on top of theirs. */
-.k2-ui .k2-tcal-snaps > div {
-  grid-column: 1;
-  min-height: 0;
-  border-top: 1px solid var(--k2-line);
-  scroll-snap-align: start;
 }
 .k2-ui .k2-tcal-week {
   position: relative;
   isolation: isolate;
-  grid-column: 1;
   display: grid;
   grid-template-columns: var(--tcal-columns);
   min-height: 0;
@@ -967,7 +969,7 @@
   font-size: 12px;
   font-weight: 500;
 }
-.k2-ui .k2-tcal-phone :is(.k2-tcal-week, .k2-tcal-snaps > div) {
+.k2-ui .k2-tcal-phone :is(.k2-tcal-week, .k2-tcal-slot) {
   border-top-color: transparent;
 }
 .k2-ui .k2-tcal-phone .k2-tcal-day {
@@ -1208,8 +1210,11 @@
   grid-column: 1;
   min-height: 0;
 }
-/* A place for every year the browser can snap to. The few that are drawn stand on top of theirs. */
-.k2-ui .k2-tcal-year > :not(.k2-tcal-year-page) {
+/* A place for every year the browser can snap to. The few that are drawn stand alone in theirs. */
+.k2-ui .k2-tcal-year-place {
+  contain: size layout style;
+  display: grid;
+  grid-template: 100% / 100%;
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
@@ -1227,7 +1232,7 @@
   box-sizing: border-box;
   padding: 4px 20px 16px;
 }
-.k2-ui .k2-tcal-year[data-loose] > .k2-tcal-year-page {
+.k2-ui .k2-tcal-year[data-loose] .k2-tcal-year-page {
   row-gap: 22px;
   padding-bottom: 22px;
 }

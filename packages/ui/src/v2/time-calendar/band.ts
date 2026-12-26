@@ -7,7 +7,7 @@ import type { Point } from "./zoom";
 
 /** Rows of the band, each a week. Only a few hold one; the others are there because the browser snaps only to real ones. */
 export const BAND_ROWS = 521;
-const MIDDLE = 260;
+export const MIDDLE_ROW = 260;
 /** Closer to an end than this the band moves its rows to the middle again, but only while it rests. */
 const LEAST_ROW = 40;
 const MOST_ROW = BAND_ROWS - 60;
@@ -59,8 +59,8 @@ export const createBand = (options: BandOptions) => {
   let rest = 0;
   /** Stretching: the first row is worked out, because reading it back would lay out the page in every frame. */
   let free = false;
-  let top = MIDDLE;
-  let at = MIDDLE;
+  let top = MIDDLE_ROW;
+  let at = MIDDLE_ROW;
   /** The row the browser glides to. */
   let target: number | undefined;
   /** A row that was set while the page may be hidden, where the browser ignores it until the next frame that shows. */
@@ -112,8 +112,8 @@ export const createBand = (options: BandOptions) => {
   const place = (week: Day) => {
     let row = (week - base) / 7;
     if (!Number.isInteger(row) || row < LEAST_ROW || row > MOST_ROW) {
-      base = week - 7 * MIDDLE;
-      row = MIDDLE;
+      base = week - 7 * MIDDLE_ROW;
+      row = MIDDLE_ROW;
       options.onBase(base);
     }
     target = undefined;
