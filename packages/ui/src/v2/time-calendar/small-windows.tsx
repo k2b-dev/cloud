@@ -137,7 +137,7 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
   const calendar = useCalendar();
   let button: HTMLDivElement | undefined;
   // New data can change the entry while its card is open, or take it away.
-  const entry = createMemo((last: Entry) => calendar.index().get(props.shown.entry.id) ?? last, props.shown.entry);
+  const entry = createMemo((last: Entry) => calendar.entry(props.shown.entry.id) ?? last, props.shown.entry);
   const event = () => entry().event;
   const title = () => entry().title || calendar.words().messages.untitled;
   const saving = () => calendar.isMade(entry().id);
@@ -188,6 +188,8 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const [answer, setAnswer] = createSignal<readonly Entry[]>();
   const [state, setState] = createSignal<"ready" | "loading" | "failed">("ready");
   let list!: HTMLDivElement;
+  const surface = () => list.closest<HTMLElement>(".k2-tcal-window")!;
+  const firstEntry = () => list.querySelector<HTMLElement>("[data-entry]") ?? undefined;
   let request: AbortController | undefined;
   const load = () => {
     const from = calendar.props.loadDay;
@@ -210,9 +212,18 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   };
   onMount(() => {
     load();
-    list.addEventListener("keydown", keys);
+    surface().addEventListener("keydown", keys);
+    list.addEventListener("focusin", ({ target }) => {
+      focused = (target as HTMLElement).dataset.entry;
+    });
   });
   onCleanup(() => request?.abort());
+  const retry = () => {
+    // The button goes away while it loads, and the focus would go with it.
+    (firstEntry() ?? surface()).focus({ preventScroll: true });
+    if (state() === "failed") load();
+    else calendar.retry();
+  };
   const entries = createMemo(() => {
     const known = calendar.index().day(day);
     const more = answer()?.filter((entry) => entry.first <= day && entry.until >= day);
@@ -231,6 +242,19 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   calendar.lendEntries((id) => entries().find((entry) => entry.id === id));
   onCleanup(() => calendar.lendEntries(undefined));
   const ids = createMemo(() => entries().map((entry) => entry.id));
+  // New entries can take the focused one out for a moment and put it back at its place, and the browser forgets the focus.
+  let focused: string | undefined;
+  createEffect(
+    on(
+      ids,
+      () => {
+        if (document.activeElement !== document.body) return;
+        const same = [...list.querySelectorAll<HTMLElement>("[data-entry]")].find((one) => one.dataset.entry === focused);
+        (same ?? surface()).focus({ preventScroll: true });
+      },
+      { defer: true },
+    ),
+  );
   const title = () => calendar.words().date(day, { weekday: "long", year: false });
   const missing = () => !calendar.isLoaded(day);
   const keys = (event: KeyboardEvent) => {
@@ -247,7 +271,7 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
     all[to]?.focus();
   };
   return (
-    <Surface shown={props.shown} label={title()} focus={() => list.querySelector<HTMLElement>("[data-entry]") ?? undefined}>
+    <Surface shown={props.shown} label={title()} focus={firstEntry}>
       <h4>{title()}</h4>
       <div ref={list} class="k2-tcal-window-list">
         <For each={ids()}>
@@ -274,7 +298,7 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
       <Show when={state() === "failed" || (state() === "ready" && missing() && calendar.loading() === "failed")}>
         <p role="alert">
           {entryMessages(calendar.words().locale).dayNotLoaded}{" "}
-          <button type="button" onClick={() => (state() === "failed" ? load() : calendar.retry())}>
+          <button type="button" onClick={retry}>
             {t().retry}
           </button>
         </p>
@@ -298,7 +322,7 @@ export const SmallWindows = () => {
       calendar.index,
       (index, before) => {
         const shown = untrack(calendar.window);
-        if (shown?.kind === "card" && before?.get(shown.entry.id) && !index.get(shown.entry.id)) calendar.closeWindow(true);
+        if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) calendar.closeWindow(true);
         else calendar.placeWindow();
       },
       { defer: true },

@@ -109,7 +109,8 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
     for (const type of ["mousedown", "click", "dblclick", "contextmenu"])
       document.addEventListener(type, blocked, { capture: true, signal });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
+      // While the page hides the calendar, the key means what shows instead.
+      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event) || calendar.isHidden()) return;
       event.preventDefault();
       creating.close(true);
     };
@@ -162,6 +163,7 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
           wide
           label={t().kind}
           value={creating.kind()}
+          disabled={creating.busy()}
           options={creating.kinds().map((kind) => ({ value: kind, label: t()[kind] }))}
           onChange={(value) => {
             const kind = creating.kinds().find((one) => one === value);
@@ -181,11 +183,11 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
       </Show>
       <div class="k2-tcal-window-foot">
         <Show when={calendar.props.onCreateMore} fallback={<span>{creating.when()}</span>}>
-          <Button variant="text" onClick={creating.more}>
+          <Button variant="text" disabled={creating.busy()} onClick={creating.more}>
             {t().moreDetails}
           </Button>
         </Show>
-        <Button variant="primary" type="submit" disabled={!creating.typed()} busy={creating.busy()}>
+        <Button variant="primary" type="submit" disabled={!creating.typed() || !creating.allowed()} busy={creating.busy()}>
           {t().create}
         </Button>
       </div>

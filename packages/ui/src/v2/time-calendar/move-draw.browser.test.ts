@@ -164,6 +164,32 @@ test("a finger creates by holding, and rolls when it moves on before", async () 
   });
 }, 20_000);
 
+test("a finger that only trembles while it holds changes neither what it marks nor the event below it", async () => {
+  await pages.open(week(), { ...WIDE, touch: true }, async (page) => {
+    // px before the next quarter of an hour, where the smallest way would already count
+    const from = await atTime(page, "2027-03-11", 17.22);
+    const near = { x: from.x + 3, y: from.y + 8 };
+    await finger(page, "pointerdown", from);
+    await page.waitForTimeout(450);
+    await finger(page, "pointermove", near);
+    await nextFrames(page);
+    expect(await marked(page)).toEqual(["17:00–17:15"]);
+    await finger(page, "pointerup", near);
+    await page.locator(".k2-tcal-window").waitFor();
+    expect((await newWindow(page))?.when).toBe("Do, 11. März, 17:00–17:15");
+    await page.keyboard.press("Escape");
+    const event = await inside(page, "costs", 30);
+    await finger(page, "pointerdown", event);
+    await page.waitForTimeout(450);
+    await finger(page, "pointermove", { x: event.x, y: event.y + 8 });
+    await nextFrames(page);
+    expect(await page.locator(".k2-tcal-ghost").innerText()).toContain("09:30–11:00");
+    await finger(page, "pointerup", { x: event.x, y: event.y + 8 });
+    await nextFrames(page);
+    expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
+  });
+}, 20_000);
+
 test("the calendar passes axe while something moves, light and dark", async () => {
   await pages.open(week(), WIDE, async (page) => {
     await page.addScriptTag({ content: axeSource });

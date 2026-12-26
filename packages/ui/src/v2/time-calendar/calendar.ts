@@ -15,7 +15,7 @@ import {
 import { useLocale } from "../../intl/locale";
 import type { Clock } from "./clock";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, startOfWeek, type WallMinute, type WeekStart } from "./days";
-import { createIndex, type EntryIndex } from "./entries";
+import { createIndex, type Entry, type EntryIndex } from "./entries";
 import { type DayRange, isSettled, keptAround, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
 import {
   type BandSize,
@@ -163,6 +163,17 @@ export type Calendar = CalendarWindows & {
   readonly rolled: Rolls["rolled"];
   readonly closeOnRoll: Rolls["closeOnRoll"];
 
+  /**
+   * Whether the page hides the calendar, such as in a closed tab of it, until `appeared` says that it shows again. Then
+   * nothing has a size, the browser scrolls nowhere, and every place that is read is 0: a view draws nothing and believes
+   * nothing it reads. Reads the layout, so ask before something is drawn. The frame knows and sets this.
+   */
+  isHidden: () => boolean;
+  /** Grows whenever the calendar shows again after it was hidden: a view then finds its place anew. */
+  readonly appeared: Accessor<number>;
+  /** The frame says with it that the calendar shows again. */
+  appear: () => void;
+
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
@@ -178,6 +189,13 @@ export type Calendar = CalendarWindows & {
    * or open it until the application's own one is there.
    */
   isMade: (id: string) => boolean;
+  /**
+   * The entry with this id. Where the application's own event took the place of one that the calendar made up, that is the
+   * one: a card, a press or the focus that began on the made-up one goes on with it.
+   */
+  entry: (id: string) => Entry | undefined;
+  /** Says which of the application's events stand for made-up ones now. */
+  setOwnEvents: (own: ReadonlyMap<string, string>) => void;
 
   /** Whether there is a picture of this kind. */
   readonly draws: (view: ViewName) => boolean;
@@ -212,7 +230,9 @@ const samePlace = (a: TimeCalendarPlace, b: TimeCalendarPlace, fields: readonly 
 export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (view: ViewName) => boolean = () => true): Calendar => {
   const locale = useLocale();
   const words = createMemo(() => wordsFor(locale()));
-  const zone = createMemo(() => createZone(props.timeZone));
+  // By its name, because every new zone makes all events be read again.
+  const zoneName = createMemo(() => props.timeZone);
+  const zone = createMemo(() => createZone(zoneName()));
   /** What the application says about the picture. It changes together with the first day, so that no view is built between the two. */
   const shapeOf = () => ({
     weekStart: (props.weekStart ?? 1) as WeekStart,
@@ -258,7 +278,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
 
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
+  const [appeared, setAppeared] = createSignal(0);
   const index = createMemo((last: EntryIndex | undefined) => {
+    // Nobody sees them, so they are read once when the calendar shows again and not with every change.
+    if (last && calendar.isHidden()) {
+      appeared();
+      return last;
+    }
     const instead = changed();
     let events = props.events;
     if (instead.size > 0) {
@@ -404,7 +430,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     if (beside) ask(beside);
   };
   const rest = () => {
-    if (holds > 0) return;
+    // Hidden it reports and asks for nothing. `appear` makes up for it.
+    if (holds > 0 || calendar.isHidden()) return;
     const place = placeNow();
     if (!samePlace(place, reported)) {
       const history = place.step === reported.step ? "replace" : "push";
@@ -440,6 +467,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   };
 
   const made = new Set<string>();
+  const ownOf = new Map<string, string>();
   const calendar: Calendar = {
     props,
     clock,
@@ -604,6 +632,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     // The frame holds the wheel and sets this.
     cover: () => () => {},
     ...createRolls(clock),
+    // The frame holds the element and sets this.
+    isHidden: () => false,
+    appeared,
+    appear: () => {
+      setAppeared((count) => count + 1);
+      touch();
+    },
     changed,
     setChanged,
     setCarried,
@@ -616,6 +651,10 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
       return id;
     },
     isMade: (id) => made.has(id),
+    entry: (id) => index().get(id) ?? index().get(ownOf.get(id) ?? id),
+    setOwnEvents: (own) => {
+      for (const [id, event] of own) ownOf.set(id, event);
+    },
     ...createWindows(() => calendar.endZoom()),
     draws,
     handle,
@@ -688,8 +727,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
           const old = lens();
           batch(() => {
             setShape(nextShape);
-            if (lens() !== old) setFrom(refitted(old));
+            setFrom(refitted(old));
           });
+          // The same shape again: a glide goes on to its target, and what is told does not wait any longer.
           if (lens() === old) return;
           target = undefined;
           return touch();

@@ -55,7 +55,11 @@ export type HourItem = HourSpot & {
   readonly tiny: boolean;
 };
 
-export type HourMore = HourSpot & { readonly count: number };
+export type HourMore = HourSpot & {
+  readonly count: number;
+  /** Its number stands in the middle, as the title of an entry of this height does. */
+  readonly flat: boolean;
+};
 export type HourDay = { readonly items: readonly HourItem[]; readonly more: readonly HourMore[] };
 
 /** Below this height of an hour everything moves closer together. */
@@ -87,12 +91,19 @@ const meet = (a: Omit<Part, "entry" | "lane">, b: Omit<Part, "entry" | "lane">):
 /** The line of the hour in which a time lies, which a short entry must not cover. */
 const hourEnd = (minute: number) => Math.max(1, Math.ceil(minute / 60)) * 60;
 
+/** Below this height an entry has one row for everything, in its middle. */
+const isFlat = (height: number) => height < 36;
+
+/** The height of a block of this time in whole px, as `spotStyle` draws it. */
+const heightOf = ({ from, to }: { from: number; to: number }, hourHeight: number) =>
+  Math.max(leastAt(hourHeight), Math.round((to * hourHeight) / 60) - Math.round((from * hourHeight) / 60) - 1 - 2 * gapAt(hourHeight));
+
 /** What a block of this height has room for. */
 export const contentOf = (
   entry: { task: boolean; event: { busy?: boolean; lines?: readonly string[] } },
   height: number,
 ): Pick<HourItem, "lines" | "narrowLines" | "place" | "tiny"> => {
-  if (entry.task || height < 36) return { lines: 0, narrowLines: 0, place: false, tiny: !entry.task && height < 18 };
+  if (entry.task || isFlat(height)) return { lines: 0, narrowLines: 0, place: false, tiny: !entry.task && height < 18 };
   const lines = Math.floor((height - 6) / 16);
   const place = lines >= 4 && !entry.event.busy && !!entry.event.lines?.[0];
   return { lines: Math.max(1, lines - (place ? 2 : 1)), narrowLines: Math.max(1, lines - 1), place, tiny: false };
@@ -117,11 +128,14 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
   }
   const crowded = lanes.length > room ? group.filter((part) => part.lane >= room - 1) : [];
   const columns = Math.min(lanes.length, room);
+  const from = Math.min(...crowded.map((part) => part.from));
+  // A task has no length, but it is as high as its line of text.
+  const to = Math.min(DAY_MINUTES, Math.max(...crowded.map((part) => (part.entry.task ? part.bottom : part.to))));
   const more = crowded.length > 0 && {
     count: crowded.length,
-    from: Math.min(...crowded.map((part) => part.from)),
-    // A task has no length, but it is as high as its line of text.
-    to: Math.min(DAY_MINUTES, Math.max(...crowded.map((part) => (part.entry.task ? part.bottom : part.to)))),
+    flat: isFlat(heightOf({ from, to }, hourHeight)),
+    from,
+    to,
     column: room - 1,
     span: 1,
     columns,
@@ -134,7 +148,6 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
     let span = 1;
     while (part.lane + span < columns && !taken(part.lane + span)) span++;
     const { entry, from, to } = part;
-    const height = Math.round((to * hourHeight) / 60) - Math.round((from * hourHeight) / 60) - 1 - 2 * gapAt(hourHeight);
     return [
       {
         entry,
@@ -145,7 +158,7 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
         columns,
         before: entry.from < day * DAY_MINUTES,
         after: entry.to > (day + 1) * DAY_MINUTES,
-        ...contentOf(entry, Math.max(leastAt(hourHeight), height)),
+        ...contentOf(entry, heightOf(part, hourHeight)),
       },
     ];
   });
@@ -215,7 +228,8 @@ const SPOT = ["from", "to", "column", "span", "columns", "fits"] as const;
 const ITEM = [...SPOT, "entry", "before", "after", "lines", "narrowLines", "place", "tiny"] as const;
 /** Whether two items look alike, so that nothing is drawn again. */
 export const sameHourItem = (a: HourItem, b: HourItem): boolean => ITEM.every((field) => a[field] === b[field]);
-export const sameHourMore = (a: HourMore, b: HourMore): boolean => a.count === b.count && SPOT.every((field) => a[field] === b[field]);
+export const sameHourMore = (a: HourMore, b: HourMore): boolean =>
+  a.count === b.count && a.flat === b.flat && SPOT.every((field) => a[field] === b[field]);
 
 /**
  * The place of an item in its day, in shares of the day's height and width, so that the browser moves all of them when

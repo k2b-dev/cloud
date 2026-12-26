@@ -2,6 +2,7 @@ import { batch, createEffect, createMemo, createSignal, on, onCleanup, untrack }
 import { useToast } from "../toast";
 import type { Calendar } from "./calendar";
 import { DAY_MINUTES, dayOfMinute } from "./days";
+import { editMessages } from "./edit-messages";
 import { spanDays, timesOf } from "./entries";
 import type { Marks } from "./marks";
 import type { Saving } from "./saving";
@@ -18,7 +19,6 @@ export type Draft = {
   readonly back?: () => HTMLElement | undefined;
 };
 
-export const canCreate = (calendar: Calendar): boolean => calendar.props.onCreate !== undefined;
 const kindsOf = (calendar: Calendar): readonly NewKind[] => calendar.props.createKinds ?? ["event"];
 
 /**
@@ -30,17 +30,34 @@ export const createCreating = (
   options: { marks: Marks; saving: () => Saving; focusDay: () => HTMLElement | undefined },
 ) => {
   const toast = useToast();
+  const allowed = createMemo(() => calendar.props.onCreate !== undefined);
   const [draft, setDraft] = createSignal<Draft>();
   const [title, setTitle] = createSignal("");
-  const [kind, setKind] = createSignal<NewKind>("event");
+  const [wish, setKind] = createSignal<NewKind>("event");
+  /** The application can take a kind back while the window is open. */
+  const kind = createMemo((): NewKind => (kindsOf(calendar).includes(wish()) ? wish() : (kindsOf(calendar)[0] ?? "event")));
   const [busy, setBusy] = createSignal(false);
-  const [error, setError] = createSignal<string>();
+  const [refused, setError] = createSignal<string>();
+  /** Why it cannot be created as it stands. */
+  const error = () => {
+    if (busy()) return undefined;
+    return allowed() ? refused() : editMessages(calendar.words().locale).notAllowed;
+  };
   const typed = createMemo(() => draft() !== undefined && title().trim() !== "");
 
   // Nothing that would take the text away works while there is some.
   createEffect(on(typed, (now) => now && onCleanup(calendar.keep())));
+  // Whoever may not create any more needs no window for it, but keeps what is typed already.
+  createEffect(on([allowed, typed], ([can, text]) => !can && !text && close(true), { defer: true }));
+  let gone = false;
+  onCleanup(() => {
+    gone = true;
+  });
 
+  /** Something new was asked for while the last one is still on its way to the application. */
+  let next: (() => void) | undefined;
   const close = (back = false) => {
+    next = undefined;
     const closed = untrack(draft);
     if (!closed) return;
     options.marks.clear();
@@ -82,6 +99,8 @@ export const createCreating = (
     kinds: () => kindsOf(calendar),
     busy,
     error,
+    /** Whether the application lets anyone create here. */
+    allowed,
     typed,
     close,
     /** Marks the times in the picture again, after something below them moved. */
@@ -89,8 +108,14 @@ export const createCreating = (
       const marked = shown();
       if (marked && !untrack(busy)) options.marks.show(marked);
     },
-    open(times: Times, { kind: wanted, near }: { kind?: NewKind; near?: DOMRect } = {}) {
-      if (!untrack(() => canCreate(calendar))) return;
+    open(times: Times, how: { kind?: NewKind; near?: DOMRect } = {}) {
+      if (!untrack(allowed)) return;
+      // The window still needs its text, because the application can refuse it.
+      if (untrack(busy)) {
+        next = () => this.open(times, how);
+        return;
+      }
+      const { kind: wanted, near } = how;
       const before = document.activeElement;
       const back = () => (before instanceof HTMLElement && before.isConnected && before !== document.body ? before : undefined);
       calendar.closeWindow();
@@ -98,8 +123,7 @@ export const createCreating = (
         // What was typed into another one stays, and only its time changes.
         if (!untrack(typed)) {
           setTitle("");
-          const kinds = untrack(() => kindsOf(calendar));
-          setKind(wanted && kinds.includes(wanted) ? wanted : (kinds[0] ?? "event"));
+          setKind(wanted ?? untrack(() => kindsOf(calendar))[0] ?? "event");
         }
         setError(undefined);
         setBusy(false);
@@ -120,17 +144,22 @@ export const createCreating = (
       const outcome = await options
         .saving()
         .create({ ...sent, ...(task && { end: undefined }), id: calendar.makeId("new") }, () => onCreate(sent));
-      const mine = untrack(draft) === now;
+      const mine = !gone && untrack(draft) === now;
       if (typeof outcome === "object" && !mine) {
         const { failed: reason } = outcome;
-        return void toast(reason, { status: "bad" });
+        return void toast(editMessages(untrack(calendar.words).locale).refused({ title: sent.title, reason }), { status: "bad" });
       }
       if (!mine) return;
+      const after = next;
+      next = undefined;
       if (outcome === "saved") {
-        calendar.choose(dayOfMinute(now.times.from));
+        const day = dayOfMinute(now.times.from);
+        const { from, to } = untrack(calendar.visible);
+        // Someone can have gone on to other weeks meanwhile, and works in another field of the page.
+        if (day >= from && day < to) calendar.choose(day);
         close();
-        options.focusDay()?.focus({ preventScroll: true });
-        return;
+        if (!document.activeElement || document.activeElement === document.body) options.focusDay()?.focus({ preventScroll: true });
+        return after?.();
       }
       batch(() => {
         setBusy(false);
@@ -140,7 +169,8 @@ export const createCreating = (
     /** The page goes on with what was typed. */
     more() {
       const sent = current();
-      if (!sent) return;
+      // One that is on its way would be there twice.
+      if (!sent || untrack(busy)) return;
       close();
       calendar.props.onCreateMore?.(sent);
     },

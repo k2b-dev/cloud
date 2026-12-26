@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type axeCore from "axe-core";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { browserName, launchHookMs } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
   atRest,
@@ -332,6 +332,75 @@ test("the keyboard creates on the chosen day and hour, and gets the focus back",
     expect(await focused(page)).toBe(`${day} ${Number(hour) + 1}`);
   });
 }, 30_000);
+
+test("a finger that holds still marks a day or a time and creates there, and one that moves on before creates nothing", async () => {
+  for (const step of ["month", "week"] as const) {
+    await pages.open(scene({ step }), { ...WIDE, touch: true }, async (page) => {
+      const from = step === "month" ? await inDay(page, "2027-03-23") : await atTime(page, "2027-03-10", 12.3);
+      const nothing = async (what: string) =>
+        expect({ step, what, open: await newWindow(page), left: await leftovers(page), changes: await changes(page) }).toEqual({
+          step,
+          what,
+          open: undefined,
+          left: [],
+          changes: [],
+        });
+      await finger(page, "pointerdown", from);
+      await finger(page, "pointermove", { x: from.x + 12, y: from.y });
+      await page.waitForTimeout(450);
+      await finger(page, "pointerup", from);
+      await nextFrames(page);
+      await nothing("it rolled");
+      await finger(page, "pointerdown", from);
+      await page.waitForTimeout(450);
+      const times = step === "month" ? "2027-03-23" : "12:15";
+      expect([await marked(page), await newWindow(page)]).toEqual([[times], undefined]);
+      await finger(page, "pointercancel", from);
+      await nextFrames(page);
+      await nothing("the browser took it");
+      await finger(page, "pointerdown", from);
+      await page.waitForTimeout(450);
+      await finger(page, "pointermove", { x: from.x + 5, y: from.y + 5 });
+      await finger(page, "pointerup", { x: from.x + 5, y: from.y + 5 });
+      await page.locator(".k2-tcal-window").waitFor();
+      const when = step === "month" ? "Di, 23. März" : "Mi, 10. März, 12:15–12:30";
+      expect([await newWindow(page), await marked(page)]).toEqual([{ text: "", when, ready: false, typing: true }, [times]]);
+      await page.keyboard.type("Gehalten");
+      await page.keyboard.press("Enter");
+      await nextFrames(page);
+      const saved = step === "month" ? "2027-03-22T23:00 2027-03-23T23:00 all day" : "2027-03-10T11:15 2027-03-10T11:30";
+      expect([await changes(page), await leftovers(page)]).toEqual([[`create Gehalten ${saved}`], []]);
+    });
+  }
+}, 40_000);
+
+test.skipIf(browserName === "webkit")(
+  "a held finger leaves the focus in the window, also when the browser takes it for a tap",
+  async () => {
+    await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
+      const { x, y } = await inDay(page, "2027-03-23");
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+      await page.locator(".k2-tcal-mark").waitFor();
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await page.locator(".k2-tcal-window").waitFor();
+      await page.waitForTimeout(400);
+      expect(await newWindow(page)).toEqual({ text: "", when: "Di, 23. März", ready: false, typing: true });
+    });
+  },
+  20_000,
+);
+
+test("the page creates on the day someone tapped, also when no click of the browser follows the tap", async () => {
+  await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
+    const at = await inDay(page, "2027-03-23");
+    await finger(page, "pointerdown", at);
+    await finger(page, "pointerup", at);
+    await page.locator('[data-day="2027-03-23"][aria-selected="true"]').waitFor();
+    await page.evaluate(() => window.calendarPage.controller!.create());
+    expect((await newWindow(page))?.when).toBe("Di, 23. März");
+  });
+}, 20_000);
 
 test("the window for something new and the menu pass axe, light and dark", async () => {
   await pages.open(week({ createKinds: ["event", "task"] }), WIDE, async (page) => {

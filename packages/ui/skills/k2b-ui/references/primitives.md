@@ -633,16 +633,21 @@ server's clock) and `place` (`{ step, date }`).
   rejected one takes the ring back and shows the error, `false` takes it back
   in silence. A saved change stays until `events` shows it.
 - Each callback turns one thing on, and without it nothing on the screen
-  offers it: `onMove(event, times)` and `onResize(event, times)` for dragging
-  an event and its ends, `onCopy(event, times)` for a copy with Alt, and
-  `onCreate({ title, kind, start, end, allDay })` for new ones. Return a
-  promise as for `onCheck`, and pass the changed `events`. `can` on an event
-  takes single rights away.
+  offers it, also when you take it away later. `onMove(event, times)` and
+  `onResize(event, times)` are for dragging an event and its ends, and
+  `onCopy(event, times)` for a copy with Alt. Return a promise as for
+  `onCheck`, and pass the changed `events`. `can` on an event takes single
+  rights away.
+- `onCreate({ title, kind, start, end, allDay })` turns creating on: by
+  drawing over free days or hours, with a double click, the "+" of a day, a
+  held finger, the menu and the keyboard. When you take it away, typed text
+  stays with a reason. A rejected promise keeps the small window open with the
+  error, `false` keeps it open in silence.
 - Resolve `onCreate` and `onCopy` with the event you made, or `{ id }`. What
   the calendar shows stays until `events` holds that ID. Without one it can
-  only look for a new event with the same title and time. If `events`
-  never holds it, such as behind a filter, it goes 30 seconds after the
-  answer, once other events have come.
+  only look for a new event with the same title and time. If `events` never
+  holds it, such as behind a filter, it goes 30 seconds after the answer, once
+  other events have come.
 - `createKinds={["event", "task"]}` offers tasks in the small window for new
   ones, and `onCreateMore(draft)` leads to your own form.
 - `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`

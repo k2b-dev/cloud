@@ -11,9 +11,11 @@ import {
   inDay,
   inside,
   leftovers,
+  newWindow,
   nextFrames,
   pageOfHours,
   pieces,
+  pinchAt,
   pull,
   runClock,
   soon,
@@ -261,12 +263,69 @@ test("an event keeps its time when the application takes the hours away during t
     const there = await inDay(page, "2027-03-18");
     await page.mouse.move(there.x, there.y, { steps: 3 });
     await nextFrames(page);
-    expect(await ghost(page).innerText()).toContain("09:30");
+    expect(await ghost(page).innerText()).toContain("Do, 18. März, 09:30");
     await page.mouse.up();
     await nextFrames(page);
     expect([await changes(page), await leftovers(page)]).toEqual([["move call 2027-03-18T08:30 2027-03-18T09:30"], []]);
   });
-});
+  // the same for its length and for something new: what was reached last stays
+  await pages.open(week({ events }), WIDE, async (page) => {
+    const box = (await pieces(page, "call"))[0]!;
+    const goes = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
+      await page.evaluate(() => window.calendarPage.setSteps(undefined));
+      await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-03-10" }));
+      await atRest(page);
+      await pull(page, from, to);
+      await page.evaluate(() => window.calendarPage.setSteps(["month"]));
+      await page.locator(".k2-tcal-band").waitFor();
+      await nextFrames(page);
+      await page.mouse.up();
+      await nextFrames(page);
+    };
+    await goes(await atTime(page, "2027-03-12", 14.1), await atTime(page, "2027-03-12", 16));
+    expect((await newWindow(page))?.when).toBe("Fr, 12. März, 14:00–16:00");
+    await page.keyboard.press("Escape");
+    await goes({ x: box.left + 40, y: box.bottom - 3 }, await atTime(page, "2027-03-10", 12));
+    // a length is what the person saw last, and without hours it is the one it had
+    expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
+  });
+}, 30_000);
+
+test("an event can be taken again at once, while it still glides back or two fingers have just zoomed", async () => {
+  await pages.open(week(), WIDE, async (page) => {
+    const [from, to] = [await inside(page, "tour", 30), await inside(page, "lunch", 30)];
+    await pull(page, from, { x: from.x - 300, y: from.y + 200 });
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    // right away, so it is still on its way back
+    await page.mouse.move(to.x, to.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y + 90, { steps: 4 });
+    await page.waitForTimeout(300);
+    expect([await ghost(page).count(), await page.locator('[data-entry="lunch"][data-carried="move"]').count()]).toEqual([1, 1]);
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([(await changes(page)).length, await leftovers(page)]).toEqual([1, []]);
+  });
+  await pages.open(scene(), WIDE, async (page) => {
+    const at = await inDay(page, "2027-03-17");
+    await page.mouse.move(at.x, at.y);
+    await pinchAt(page, at, 1.4, 4);
+    const from = await inside(page, "tour");
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 12, from.y + 6, { steps: 3 });
+    await atRest(page);
+    const said = await ghost(page).innerText();
+    await page.mouse.move(from.x + 14, from.y + 6);
+    await nextFrames(page);
+    // the picture does not turn below what is held, so it says the same for as long as the hand keeps still
+    expect(await ghost(page).innerText()).toBe(said);
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
+  });
+}, 30_000);
 
 test("who may not change anything sees no sign of it", async () => {
   await pages.open(scene({ edits: undefined, events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {

@@ -94,6 +94,12 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
     });
   });
 
+  const retry = (event: MouseEvent & { currentTarget: HTMLElement }) => {
+    // The button goes away while it loads. Its focus goes to the day where the Tab key stops.
+    if (document.activeElement === event.currentTarget)
+      heading.closest(".k2-tcal")?.querySelector<HTMLElement>('.k2-tcal-area [tabindex="0"]')?.focus({ preventScroll: true });
+    calendar.retry();
+  };
   const arrow = (by: 1 | -1) => {
     const name = () => (by < 0 ? title().previous : title().next);
     return (
@@ -125,7 +131,7 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
         >
           <small data-failed="">
             {t().notLoaded} ·{" "}
-            <button type="button" onClick={() => calendar.retry()}>
+            <button type="button" onClick={retry}>
               {t().retry}
             </button>
           </small>

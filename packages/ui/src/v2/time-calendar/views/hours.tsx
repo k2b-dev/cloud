@@ -174,8 +174,9 @@ const Hours = (props: ViewProps) => {
 
     let opened = false;
     createEffect(
-      on([calendar.measured, calendar.columns, calendar.size], ([measured, { left, column }], before) => {
-        if (!measured) return;
+      on([calendar.measured, calendar.columns, calendar.size, calendar.appeared], ([measured, { left, column }], before) => {
+        // Hidden nothing has a size and the browser scrolls nowhere, so it finds its place again once it shows.
+        if (!measured || calendar.isHidden()) return;
         root.style.setProperty("--tcal-left", `${left}px`);
         root.style.setProperty("--tcal-column", `${column}px`);
         const height = scroller.clientHeight;
@@ -274,7 +275,8 @@ const Hours = (props: ViewProps) => {
 
     const edge = createEdgeSteps(PAGE_PACE);
     props.ready({
-      show: (how, minute) => engine.show(how, minute),
+      // Before it was ever seen it has no place yet, and finds the one of the calendar then.
+      show: (how, minute) => opened && engine.show(how, minute),
       spotAt({ x, y }, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
@@ -647,6 +649,7 @@ const HourDay = (props: { day: Day; hourHeight: number; front: boolean }) => {
             class="k2-tcal-hour-more"
             data-more={key}
             data-fits={item().fits}
+            data-flat={item().flat ? "" : undefined}
             aria-label={moreName(calendar, item().count, day)}
             tabindex={tab() ? 0 : -1}
             style={spotStyle(item(), false)}

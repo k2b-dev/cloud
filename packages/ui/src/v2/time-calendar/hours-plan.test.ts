@@ -78,7 +78,7 @@ test("what has no room is counted in the last column", () => {
   const four = read([at("a", "09:00", "12:00"), at("b", "09:15", "12:00"), at("c", "09:30", "10:00"), at("d", "09:45", "11:00")]);
   const plan = planHours(four, DAY, { hourHeight: 52, room: 2 });
   expect(spots(plan)).toEqual({ a: "0+1/2" });
-  expect(plan.more).toEqual([{ count: 3, from: 555, to: 720, column: 1, span: 1, columns: 2 }]);
+  expect(plan.more).toEqual([{ count: 3, flat: false, from: 555, to: 720, column: 1, span: 1, columns: 2 }]);
   expect([73, 74, 141, 142, 186].map(besideIn)).toEqual([1, 2, 2, 3, 4]);
 });
 

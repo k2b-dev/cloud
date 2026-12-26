@@ -1,4 +1,4 @@
-import { createSignal, onMount } from "solid-js";
+import { createSignal, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
 import { LocaleProvider } from "../src/intl/locale";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
@@ -16,6 +16,7 @@ import type {
 } from "../src/v2/time-calendar/types";
 import type { ViewEntry } from "../src/v2/time-calendar/view";
 import { views } from "../src/v2/time-calendar/views";
+import { Toasts } from "../src/v2/toast";
 import { type ManualClock, manualClock } from "./manual-clock";
 import { trialViews } from "./v2-time-calendar.trial";
 
@@ -99,6 +100,10 @@ export type CalendarPage = {
   setSteps: (steps: TimeCalendarProps["steps"]) => void;
   /** `false`: from now on this person may not change anything any more. */
   setWrites: (writes: boolean) => void;
+  /** Gives or takes the right to create. */
+  setCreates: (allowed: boolean) => void;
+  /** Takes the calendar out of the page. */
+  leave: () => void;
 };
 
 declare global {
@@ -132,6 +137,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [writes, setWrites] = createSignal(true);
   const clock = scene.manual ? manualClock() : undefined;
   const [open, setOpen] = createSignal(scene.open);
+  const [creates, setCreates] = createSignal(true);
+  const [there, setThere] = createSignal(true);
   const page: CalendarPage = {
     places: [],
     known: place(),
@@ -153,6 +160,8 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     setWeekStart,
     setSteps,
     setWrites,
+    setCreates,
+    leave: () => setThere(false),
   };
   if (!isServer) window.calendarPage = page;
   const plain = ({ start, end, allDay }: TimeCalendarTimes) => ({ start: start.toISOString(), end: end.toISOString(), allDay });
@@ -189,62 +198,76 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     signal.addEventListener("abort", () => setLoad(without));
     setTimeout(() => signal.aborted || setLoad((load) => [...without(load), { from, to, state: "loaded" }]), scene.answers);
   };
+  const loadDay: TimeCalendarProps["loadDay"] = (date, signal) =>
+    new Promise((answer, refuse) =>
+      page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
+    );
+  const check: TimeCalendarProps["onCheck"] = (event, done) =>
+    new Promise((answer, refuse) => page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }));
+  const more: TimeCalendarProps["onCreateMore"] = ({ title, kind, ...times }) =>
+    page.heard.push(`more ${title} ${kind} ${plain(times).start}`);
+  const eventMenu: TimeCalendarProps["eventMenu"] = (event) => [
+    { label: "Duplizieren", onClick: () => page.heard.push(`duplicate ${event.id}`) },
+    { label: "Löschen", danger: true, onClick: () => page.heard.push(`delete ${event.id}`) },
+  ];
+  const freeMenu: TimeCalendarProps["freeMenu"] = (times) => [
+    { label: "Raum buchen", onClick: () => page.heard.push(`room ${plain(times).start}`) },
+  ];
+  // Every prop is a condition with a call in it, as applications write them: Solid makes a memo on each read of one, and
+  // the guard of the test browser fails a test in which the calendar reads one outside any owner.
+  const given = () => true;
+  const own = <T,>(value: T) => value;
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
-      <TimeCalendarFrame
-        clock={clock}
-        views={scene.views === "real" ? real : trial}
-        events={events()}
-        timeZone={scene.timeZone ?? "Europe/Berlin"}
-        now={scene.now ?? "2027-03-10T09:24:00Z"}
-        weekStart={weekStart()}
-        steps={steps()}
-        times={scene.times}
-        place={place()}
-        load={load()}
-        omitted={scene.omitted}
-        loadDay={(date, signal) =>
-          new Promise((answer, refuse) =>
-            page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
-          )
-        }
-        open={open()}
-        card={scene.card}
-        onOpen={scene.opens ? (event) => page.opened.push(event.id) : undefined}
-        onCheck={
-          scene.checks
-            ? (event, done) =>
-                new Promise((answer, refuse) =>
-                  page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }),
-                )
-            : undefined
-        }
-        {...(writes() ? edits : {})}
-        createKinds={scene.createKinds}
-        onCreateMore={
-          scene.more ? ({ title, kind, ...times }) => page.heard.push(`more ${title} ${kind} ${plain(times).start}`) : undefined
-        }
-        eventMenu={
-          scene.menus
-            ? (event) => [
-                { label: "Duplizieren", onClick: () => page.heard.push(`duplicate ${event.id}`) },
-                { label: "Löschen", danger: true, onClick: () => page.heard.push(`delete ${event.id}`) },
-              ]
-            : undefined
-        }
-        freeMenu={
-          scene.menus ? (times) => [{ label: "Raum buchen", onClick: () => page.heard.push(`room ${plain(times).start}`) }] : undefined
-        }
-        controller={(controller) => {
-          page.controller = controller;
-        }}
-        onPlaceChange={(next, { history }) => {
-          page.known = next;
-          page.places.push([next, history]);
-        }}
-        onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
-        onNeed={need}
-      />
+      <Show when={there()}>
+        <TimeCalendarFrame
+          clock={clock}
+          views={scene.views === "real" ? real : trial}
+          events={given() ? events() : []}
+          timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
+          now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
+          weekStart={given() ? weekStart() : undefined}
+          steps={given() ? steps() : undefined}
+          times={given() ? own(scene.times) : undefined}
+          place={given() ? place() : own(page.known)}
+          load={given() ? load() : undefined}
+          omitted={given() ? own(scene.omitted) : undefined}
+          loadDay={given() ? own(loadDay) : undefined}
+          open={given() ? open() : undefined}
+          card={given() ? own(scene.card) : undefined}
+          onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
+          onCheck={scene.checks ? own(check) : undefined}
+          onCreate={creates() && writes() ? own(edits.onCreate) : undefined}
+          onMove={writes() ? own(edits.onMove) : undefined}
+          onResize={writes() ? own(edits.onResize) : undefined}
+          onCopy={writes() ? own(edits.onCopy) : undefined}
+          createKinds={given() ? own(scene.createKinds) : undefined}
+          onCreateMore={scene.more ? own(more) : undefined}
+          eventMenu={scene.menus ? own(eventMenu) : undefined}
+          freeMenu={scene.menus ? own(freeMenu) : undefined}
+          controller={
+            given()
+              ? own((controller: TimeCalendarController) => {
+                  page.controller = controller;
+                })
+              : undefined
+          }
+          onPlaceChange={
+            given()
+              ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
+                  page.known = next;
+                  page.places.push([next, history]);
+                })
+              : undefined
+          }
+          onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
+          onNeed={given() ? own(need) : undefined}
+        />
+      </Show>
+      {/* The next page has the messages of its own frame. */}
+      <Show when={!there()}>
+        <Toasts />
+      </Show>
     </LocaleProvider>
   );
 };

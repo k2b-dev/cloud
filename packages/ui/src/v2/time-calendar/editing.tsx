@@ -5,8 +5,9 @@ import { type Carry, createCarry } from "./carry";
 import type { SaveChange } from "./changes";
 import type { Clicks } from "./clicks";
 import { CreateWindow } from "./create-window";
-import { canCreate, createCreating, nextTimes } from "./creating";
+import { createCreating, nextTimes } from "./creating";
 import { DAY_MINUTES, dayOfKey, dayOfMinute } from "./days";
+import { watchDoubleClicks } from "./double-click";
 import { canMove, canResize } from "./entry";
 import { createMarks } from "./marks";
 import { createPlus } from "./plus";
@@ -14,6 +15,8 @@ import { type Press, watchPress } from "./press";
 import { createSaving, type Saving } from "./saving";
 import { halfHour, nudged, oneHour, wholeDay } from "./target";
 import type { TimeCalendarController } from "./types";
+import type { Spot } from "./view";
+import type { Point } from "./zoom";
 
 /** What the calendar's other parts need of everything that changes an entry. */
 export type Editing = ReturnType<typeof createEditing>;
@@ -38,18 +41,15 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
     const cursor = attached()?.root.querySelector<HTMLElement>(".k2-tcal-area [data-hour]");
     return { day: calendar.day(), ...(cursor && { hour: Number(cursor.dataset.hour) }) };
   };
-  const createAt = (event: MouseEvent) => {
-    const { target } = event;
-    if (!(target instanceof Element) || creating.draft() || calendar.phone() || !["weeks", "hours"].includes(calendar.view())) return;
-    if (target.closest("a, button, .k2-tcal-times, .k2-tcal-corner")) return;
-    const spot = calendar.handle()?.spotAt({ x: event.clientX, y: event.clientY }, true);
-    if (!spot) return;
-    creating.open(
-      spot.minute === undefined ? wholeDay(spot.day) : oneHour(spot.day * DAY_MINUTES + halfHour(spot.minute), calendar.zone()),
-    );
+  /** The free day or time below a point, where something new can go. */
+  const freeAt = (target: EventTarget | null, at: Point): Spot | undefined => {
+    if (!(target instanceof Element) || creating.draft() || !creating.allowed() || calendar.kept()) return undefined;
+    if (!attached()?.area.contains(target) || target.closest("a, button, .k2-tcal-times, .k2-tcal-corner")) return undefined;
+    if (!["weeks", "hours", "phone"].includes(calendar.view())) return undefined;
+    return calendar.handle()?.spotAt(at, true);
   };
 
-  const attach = (root: HTMLElement, area: HTMLElement, clicks: Clicks, press: Press) => {
+  const attach = (root: HTMLElement, area: HTMLElement, clicks: Clicks) => {
     setAttached({ root, area, clicks });
     carry = createCarry({
       root,
@@ -59,25 +59,43 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       saving,
       entryOf: clicks.entryOf,
       find,
+      freeAt,
+      mayCreate: creating.allowed,
       stop: () => {
-        press.cancel();
+        clicks.press.cancel();
         outside?.cancel();
       },
       drawn(times) {
         // The times stay marked, and the window opens once the browser is done with letting go: it would close one that
         // opens before that.
         marks.show({ times, title: calendar.words().messages.newEvent, as: "drawn" });
-        cancelOpen = calendar.clock.after(0, () => creating.open(times));
+        cancelOpen = calendar.clock.after(0, () => {
+          // The page can hide the calendar meanwhile. A window that nobody sees would wait there.
+          if (!calendar.isHidden()) creating.open(times);
+          if (!creating.draft()) marks.clear();
+        });
       },
     });
     let cancelOpen = () => {};
     let outside: Press | undefined;
     createPlus(root, area, calendar, creating);
+    const unwatch = watchDoubleClicks(
+      area,
+      calendar.clock,
+      (target, at) => {
+        const spot = calendar.phone() ? undefined : freeAt(target, at);
+        if (!spot) return undefined;
+        return spot.minute === undefined ? wholeDay(spot.day) : oneHour(spot.day * DAY_MINUTES + halfHour(spot.minute), calendar.zone());
+      },
+      (times) => creating.open(times),
+    );
+    // A slow page answers a tap itself and swallows the click that comes after it, so letting go counts as well.
     const touch = (event: Event) => {
+      if (event instanceof PointerEvent && event.button !== 0) return;
       if (event.target instanceof Element && event.target.closest(".k2-tcal-area [data-day]")) touched = true;
     };
-    area.addEventListener("dblclick", createAt);
     area.addEventListener("click", touch);
+    area.addEventListener("pointerup", touch);
     area.addEventListener("keydown", touch, true);
     const controller: Pick<TimeCalendarController, "create" | "createTimes" | "dragIn"> = {
       create: (kind) => creating.open(nextTimes(calendar, chosen()), kind && { kind }),
@@ -93,8 +111,9 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
     onCleanup(() => {
       cancelOpen();
       outside?.dispose();
-      area.removeEventListener("dblclick", createAt);
+      unwatch();
       area.removeEventListener("click", touch);
+      area.removeEventListener("pointerup", touch);
       area.removeEventListener("keydown", touch, true);
       marks.clear();
     });
@@ -112,7 +131,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       const entry = clicks.entryOf(id);
       const end = event.shiftKey;
       // With the arrows sideways the browser would leave the page, and what is being saved with it.
-      if (calendar.isMade(id)) return true;
+      if (entry && calendar.isMade(entry.id)) return true;
       if (!entry || !(end ? canResize(calendar, entry) : canMove(calendar, entry))) return false;
       const next = nudged(entry, event.key, { hours, end }, calendar.zone());
       if (!next) return true;
@@ -123,7 +142,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       clicks.find(id)?.focus({ preventScroll: true });
       return true;
     }
-    if ((event.key !== "Enter" && event.key !== "n") || event.shiftKey || event.repeat || !canCreate(calendar)) return false;
+    if ((event.key !== "Enter" && event.key !== "n") || event.shiftKey || event.repeat || !creating.allowed()) return false;
     const { day, hour } = target.dataset;
     if (day === undefined || id !== undefined || !["weeks", "hours", "phone"].includes(calendar.view())) return false;
     creating.open(nextTimes(calendar, { day: dayOfKey(day), ...(hour !== undefined && { hour: Number(hour) }) }));

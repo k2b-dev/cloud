@@ -1,16 +1,16 @@
 import type { Calendar } from "./calendar";
-import { canCreate } from "./creating";
 import { clamp, DAY_MINUTES, dayOfKey } from "./days";
 import { editMessages } from "./edit-messages";
 import { type Entry, STEP_MINUTES, spanDays } from "./entries";
 import { canMove, canResize } from "./entry";
 import { GLIDE, isStill } from "./glide";
 import { blockOf, element, type Marks } from "./marks";
-import type { Carried, Pressed } from "./press";
+import { type Carried, FINGER_WOBBLE, type Pressed } from "./press";
 import type { Saving } from "./saving";
 import { type Aim, type Hold, offsetIn, sameTimes, type Times, targetOf } from "./target";
 import { eventTone, toneStyle } from "./tones";
 import type { TimeCalendarIncoming } from "./types";
+import type { Spot } from "./view";
 import type { Point } from "./zoom";
 
 /** Px between what the pointer holds and the edges around it. */
@@ -42,6 +42,9 @@ export type CarryOptions = {
   saving: Saving;
   entryOf: (id: string) => Entry | undefined;
   find: (id: string) => HTMLElement | undefined;
+  /** The free day or time below a point, where something new can go. */
+  freeAt: (target: EventTarget | null, at: Point) => Spot | undefined;
+  mayCreate: () => boolean;
   /** Something new was drawn from one time to another, and the pointer let go. */
   drawn: (times: Times) => void;
   /** Ends what the pointer holds, because it is no longer there. */
@@ -105,6 +108,8 @@ export const createCarry = (options: CarryOptions) => {
     const byMinutes = hold.kind !== "incoming" && hold.by === "minutes";
     /** What is held is there and open to this person. The newest times count, because others may have changed them. */
     const stillHeld = (): boolean => {
+      // Nobody holds anything in a calendar that the page hides, and there nothing has a place.
+      if (calendar.isHidden()) return false;
       const now = entry && known ? calendar.index().get(entry.id) : entry;
       if ((entry && !now) || !held.may(now)) return false;
       if (!entry || !now || now === entry) return true;
@@ -118,6 +123,12 @@ export const createCarry = (options: CarryOptions) => {
     const release = calendar.keep();
     const stop = new AbortController();
     let alt = altHeld && copies();
+    /** A finger that holds still trembles. Until it goes further, what it holds is where it was taken. */
+    let still = finger;
+    const aimed = (at: Point): Point => {
+      if (still && Math.hypot(at.x - held.start.x, at.y - held.start.y) > FINGER_WOBBLE) still = false;
+      return still ? held.start : at;
+    };
     let target: Times | undefined;
     let ghost: HTMLElement | undefined;
     let ghostText: HTMLElement | undefined;
@@ -230,6 +241,8 @@ export const createCarry = (options: CarryOptions) => {
 
     const targetAt = (at: Point): Times | undefined => {
       if (!CARRIES.has(calendar.view())) return undefined;
+      // Free time that a finger only holds stays what it was when it was pressed, also when the picture goes on.
+      if (still && hold.kind === "new") return targetOf(hold, { day: hold.by === "days" ? hold.day : 0 }, calendar.zone());
       const inside = area.getBoundingClientRect();
       const outside = at.x < inside.left || at.x > inside.right || at.y < inside.top || at.y > inside.bottom;
       if (held.item && outside) return undefined;
@@ -259,7 +272,7 @@ export const createCarry = (options: CarryOptions) => {
         gone?.remove();
         calendar.setCarried(undefined);
       };
-      if (!gone || !rect || isStill()) return finish();
+      if (!gone || !rect || isStill() || calendar.isHidden()) return finish();
       // Where it stood may have rolled on meanwhile.
       const to = (entry && options.find(entry.id)?.getBoundingClientRect()) ?? rect;
       const glide = gone.animate(
@@ -275,9 +288,10 @@ export const createCarry = (options: CarryOptions) => {
     };
 
     return {
-      move(at, { time, ms }) {
+      move(to, { time, ms }) {
         if (!stillHeld()) return options.stop();
-        roll(at, byMinutes, moving, { time, ms });
+        const at = aimed(to);
+        if (!still || hold.kind !== "new") roll(at, byMinutes, moving, { time, ms });
         target = targetAt(at);
         if (target) {
           marks.show({
@@ -297,7 +311,7 @@ export const createCarry = (options: CarryOptions) => {
           end();
           return putBack();
         }
-        target = targetAt(at);
+        target = targetAt(aimed(at));
         const goal = target;
         end();
         if (!goal || (entry && hold.kind !== "new" && sameTimes(entry, goal) && !(keys.alt && calendar.props.onCopy))) {
@@ -341,16 +355,13 @@ export const createCarry = (options: CarryOptions) => {
     const at = { x: event.clientX, y: event.clientY };
     const link = event.target.closest<HTMLElement>("[data-entry]");
     if (link) return pressedEntry(link, event.target.closest<HTMLElement>("[data-grip]")?.dataset.grip, at);
-    if (!canCreate(calendar) || !area.contains(event.target) || event.target.closest("button, a, .k2-tcal-times, .k2-tcal-corner"))
-      return undefined;
-    const spot = calendar.handle()?.spotAt(at, true);
+    const spot = options.freeAt(event.target, at);
     if (!spot) return undefined;
     const hold: Hold =
       spot.minute === undefined
         ? { kind: "new", by: "days", day: spot.day }
         : { kind: "new", by: "minutes", from: spot.day * DAY_MINUTES + Math.floor(spot.minute / STEP_MINUTES) * STEP_MINUTES };
-    return (start, how) =>
-      canCreate(calendar) ? carry({ hold, start, may: () => canCreate(calendar), drop: options.drawn }, how) : undefined;
+    return (start, how) => (options.mayCreate() ? carry({ hold, start, may: options.mayCreate, drop: options.drawn }, how) : undefined);
   };
   const pressedEntry = (link: HTMLElement, grip: string | undefined, at: Point): Pressed["lift"] => {
     const id = link.dataset.entry!;

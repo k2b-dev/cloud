@@ -1,4 +1,5 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { safeProps } from "../safe-props";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
@@ -24,7 +25,9 @@ type PinchEvent = UIEvent & { readonly scale: number; readonly clientX: number; 
 export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {...props} views={views} />;
 
 /** The frame around the views: it draws the head, holds one view at a time and hands the wheel to it. */
-export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
+export const TimeCalendarFrame = (incoming: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
+  // read anywhere: a handler, an observer or a timer reads them outside any owner (safe-props.ts)
+  const props = safeProps(incoming);
   const clock = props.clock ?? browserClock;
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   const save = createChanges(calendar);
@@ -36,15 +39,31 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
 
   onMount(() => {
     const touch = matchMedia("(pointer: coarse)");
+    /** The calendar was hidden since its views last found their place. */
+    let missed = false;
     const measure = () => {
       const [width, height] = [root.clientWidth, root.clientHeight];
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
-      if (width && height) {
-        measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
+      if (!width || !height) {
+        missed = true;
+        return;
       }
+      measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
+      if (!missed) return;
+      missed = false;
+      calendar.appear();
+    };
+    const watch = new ResizeObserver(measure);
+    // Also true for the moment in which it shows already and Safari reports scrolling, but no view has its place back.
+    calendar.isHidden = () => {
+      if (missed || (root.clientWidth && root.clientHeight)) return missed;
+      missed = true;
+      // Watched anew it tells of the next size in any case, also when the page shows it again within the same frame.
+      watch.unobserve(root);
+      watch.observe(root);
+      return true;
     };
     measure();
-    const watch = new ResizeObserver(measure);
     watch.observe(root);
     watch.observe(head);
     touch.addEventListener("change", measure);
@@ -111,7 +130,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     calendar.cover = (window) => listen(window, true);
     const clicks = watchClicks(root, calendar, save, editing);
     const unwatchKeys = watchKeys(root, calendar, clicks, editing);
-    const controller = editing.attach(root, area, clicks, clicks.press);
+    const controller = editing.attach(root, area, clicks);
     props.controller?.({
       ...controller,
       // The help comes with the calendar's commands (`onCommandsChange`).

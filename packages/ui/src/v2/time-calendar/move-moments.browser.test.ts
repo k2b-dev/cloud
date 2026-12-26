@@ -201,12 +201,38 @@ const MOMENTS: Record<string, Moment> = {
     run: (page, kind) => setEvents(page, withEntry((event) => [{ ...event, can: { move: false, resize: false } }])(kind)),
     ends: anEntry,
   },
+  "the page hides the calendar and shows it again": {
+    async run(page) {
+      await show(page, "none");
+      await nextFrames(page);
+      await show(page, "");
+      await atRest(page);
+    },
+    ends: always,
+  },
+  "the page hides the calendar in the very moment it is let go": {
+    run: (page) =>
+      page.evaluate(() => {
+        const root = document.getElementById("root")!;
+        const hide = () => {
+          root.style.display = "none";
+          requestAnimationFrame(() => requestAnimationFrame(() => root.style.removeProperty("display")));
+        };
+        window.addEventListener("pointerup", hide, { capture: true, once: true });
+      }),
+    ends: always,
+  },
   "the person may not write any more": {
     run: (page) => page.evaluate(() => window.calendarPage.setWrites(false)),
     // What comes from outside is the application's own.
     ends: (kind) => kind.from !== KINDS["comes from outside"]!.from,
   },
 };
+
+const show = (page: Page, display: string) =>
+  page.evaluate((display) => {
+    document.getElementById("root")!.style.display = display;
+  }, display);
 
 for (const [name, kind] of Object.entries(KINDS)) {
   test(`whatever happens while something ${name}, what shows is what happens, and nothing stays behind`, async () => {
@@ -281,3 +307,34 @@ for (const [name, kind] of Object.entries(KINDS)) {
     });
   }, 90_000);
 }
+
+test("a calendar that leaves the page takes along whatever is held", async () => {
+  for (const [name, kind] of Object.entries(KINDS)) {
+    const scene = { views: "real", step: kind.step, date: "2027-03-10", events: shopEvents(), edits: "apply" } as const;
+    await pages.open(scene, WIDE, async (page) => {
+      if (kind.from === KINDS["comes from outside"]!.from) {
+        await page.evaluate(() =>
+          document.addEventListener(
+            "pointerdown",
+            (event) => window.calendarPage.controller!.dragIn(event, { title: "Lieferschein" }, () => window.calendarPage.heard.push("in")),
+            { once: true },
+          ),
+        );
+      }
+      await pull(page, await kind.from(page), await kind.to(page));
+      const held = (await page.locator(".k2-tcal-float, .k2-tcal-entry[data-drawn]").count()) > 0;
+      expect({ name, held }).toEqual({ name, held: true });
+      await page.evaluate(() => window.calendarPage.leave());
+      await nextFrames(page);
+      await page.mouse.up();
+      await nextFrames(page);
+      const heard = await page.evaluate(() => window.calendarPage.heard);
+      expect({ name, left: await page.locator("[class*='k2-tcal']").count(), changes: await changes(page), heard }).toEqual({
+        name,
+        left: 0,
+        changes: [],
+        heard: [],
+      });
+    });
+  }
+}, 60_000);
