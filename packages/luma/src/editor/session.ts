@@ -1,18 +1,22 @@
 import { batch, createMemo, createSignal, onCleanup } from "solid-js";
 import { suggestAdjustments } from "../auto";
 import { canRedo, canUndo, commit, currentStep, hasUnsavedEdits, markSaved, redo, startHistory, undo } from "../history";
+import { keepTexts } from "../layers";
 import type { Photo } from "../photo";
 import { type Adjustments, type EditState, neutralAdjustments } from "../state";
 
 const reducedMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 /** How long "Auto" moves the sliders. */
 const autoTime = 450;
+/** Arrow keys that follow each other within this time are one step to undo. */
+const keysRest = 700;
 
 export type Change = (state: EditState) => EditState;
 
 /**
  * The edits of one photo. `edit` makes a change one step to undo. While a person still drags, `follow` shows the state
- * on its way, and the `edit` at the end makes one step of all of it.
+ * on its way, and `settle` at the end makes one step of all of it. Every change goes through one of them, so this is where
+ * texts are kept in the picture.
  */
 export const createSession = (photo: Photo) => {
   const [history, setHistory] = createSignal(startHistory());
@@ -22,9 +26,11 @@ export const createSession = (photo: Photo) => {
   const committed = createMemo(() => currentStep(history()).state);
   const state = () => draft() ?? committed();
   let animation: { frame: number; end: EditState } | undefined;
+  let rest: ReturnType<typeof setTimeout> | undefined;
 
   const finish = (next: EditState) =>
     batch(() => {
+      clearTimeout(rest);
       setDraft(undefined);
       // A drag that came back to its start is no edit.
       if (JSON.stringify(next) !== JSON.stringify(committed())) setHistory((history) => commit(history, next));
@@ -44,12 +50,14 @@ export const createSession = (photo: Photo) => {
     if (now) finish(now);
   };
   const edit = (change: Change) => {
-    arrive();
-    finish(change(state()));
+    settle();
+    finish(keepTexts(committed(), change(committed()), photo));
   };
-  const follow = (change: Change) => {
+  /** A drag starts again from the last edit with each step, and an arrow key goes on from where the one before ended. */
+  const follow = (change: Change, from = committed) => {
     arrive();
-    setDraft(change(state()));
+    clearTimeout(rest);
+    setDraft(keepTexts(from(), change(state()), photo));
   };
   const go = (step: typeof undo) => () =>
     batch(() => {
@@ -84,7 +92,10 @@ export const createSession = (photo: Photo) => {
     };
     animation = { frame: requestAnimationFrame(move), end };
   };
-  onCleanup(() => animation && cancelAnimationFrame(animation.frame));
+  onCleanup(() => {
+    if (animation) cancelAnimationFrame(animation.frame);
+    clearTimeout(rest);
+  });
 
   return {
     /** What the person sees: a drag on its way, or the last edit. */
@@ -94,10 +105,18 @@ export const createSession = (photo: Photo) => {
     /** Whether a drag or an animation is on its way. */
     moving: () => draft() !== undefined,
     edit,
-    follow,
+    follow: (change: Change) => follow(change),
+    /** Follows an arrow key. All the keys until the person rests, or does something else, are one step. */
+    followKeys: (change: Change) => {
+      follow(change, state);
+      rest = setTimeout(settle, keysRest);
+    },
     settle,
     /** Forgets a drag that is on its way. */
-    cancel: () => setDraft(undefined),
+    cancel: () => {
+      clearTimeout(rest);
+      setDraft(undefined);
+    },
     auto,
     /** Whether "Auto" chose the present value. Once "Auto" is undone, the same value is one that the person chose. */
     isAuto: (key: keyof Adjustments) => {

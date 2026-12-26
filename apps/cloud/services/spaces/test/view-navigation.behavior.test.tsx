@@ -68,3 +68,45 @@ test.skipIf(isServer)("a late filter change cannot take history back from a tab 
     mock.restore();
   }
 });
+
+test.skipIf(isServer)("Back from the list to a step the calendar cannot draw reads the month", async () => {
+  const dom = createDomTestHarness();
+  const here = "/app/spaces/Space1?view=list";
+  dom.window.history.replaceState(null, "", here);
+  const reads: string[] = [];
+  const { spaceScreenProps } = await import("../src/frontend/[id]/_components/workspace/space-screen.fixture");
+  mock.module("../src/frontend/[id]/_components/workspace/view-query", () => ({
+    SpacesViewUnavailableError: class extends Error {},
+    loadSpacesViewSnapshot: async (href: string): Promise<SpacesViewSnapshot> => {
+      reads.push(href);
+      const state = spaceScreenProps(href).state;
+      return {
+        kind: "calendar",
+        view: state.calendarView,
+        date: state.calendarDate,
+        filter: state.calendarFilter,
+        range: state.calendarRange,
+        items: [],
+        tray: null,
+      };
+    },
+  }));
+  const { useViewNavigation } = await import("../src/frontend/[id]/_components/workspace/view-navigation");
+  let views!: ReturnType<typeof useViewNavigation>;
+  const dispose = render(() => {
+    views = useViewNavigation(spaceScreenProps(here).state);
+    return dom.document.createTextNode("");
+  }, dom.root);
+  try {
+    const link = new URL("/app/spaces/Space1?view=calendar&cv=3weeks&cd=2026-10-15", dom.window.location.origin);
+    await views.open(link);
+    expect(reads).toEqual(["/app/spaces/Space1?view=calendar&cv=month&cd=2026-10-15"]);
+    expect(views.shown().calendarView).toBe("month");
+    // the address keeps the step, so the link still means it once the calendar draws it
+    expect(dom.window.location.href).toBe(link.href);
+  } finally {
+    dispose();
+    await dom.cleanup();
+    mock.restore();
+  }
+});

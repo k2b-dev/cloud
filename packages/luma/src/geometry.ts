@@ -39,6 +39,19 @@ export const outputSize = (photo: Size, state: Pick<EditState, "rotation" | "cro
   return { width: Math.max(1, Math.round(width * factor)), height: Math.max(1, Math.round(height * factor)) };
 };
 
+/** The largest lengths that a picture may have, in pixels. A length that is missing sets no limit. */
+export type SizeLimit = Partial<Size> & { edge?: number };
+/**
+ * The `maxEdge` with which a picture stays inside all limits. It keeps its shape and is never enlarged, and the length
+ * that limits it comes out exactly: the short side is never longer than the edge, so its rounding cannot be off by a pixel.
+ */
+export const fitEdge = (picture: Size, limit: SizeLimit): number => {
+  const edge = Math.max(picture.width, picture.height);
+  const { width = picture.width, height = picture.height } = limit;
+  const factor = Math.min(1, (limit.edge ?? edge) / edge, width / picture.width, height / picture.height);
+  return Math.max(1, Math.round(edge * factor));
+};
+
 /** The one way from pixels of the photo to pixels of the picture, for the photo itself, its marks and the pointer. */
 export const pictureMatrix = (photo: Size, state: EditState, output: Size): Matrix => {
   const turned = turnedSize(photo, state);

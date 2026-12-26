@@ -104,6 +104,33 @@ const focusShadowMisuses = (source: string): { line: number; owner: string }[] =
   });
 };
 
+/**
+ * Bun's CSS bundler rewrites some logical properties for older browsers, such as `inset-inline-start`, and drops their
+ * `!important` on the way. The page then looks right in a test that uses the stylesheet as written, and wrong once built.
+ * So every `!important` declaration of the repository is bundled alone, and must come out with its `!important`.
+ */
+const checkImportantSurvivesBundling = async (files: string[], report: (file: string, line: number, message: string) => void) => {
+  const found = files.flatMap((file) => {
+    const source = blankComments(readFileSync(file, "utf8"));
+    return [...source.matchAll(/(?<=[;{}]\s*)[\w-]+\s*:[^;{}]*!important/g)].map((match) => ({
+      file,
+      line: source.slice(0, match.index).split("\n").length,
+      declaration: match[0],
+    }));
+  });
+  const sheet = found.map(({ declaration }, at) => `.i${at}{${declaration}}`).join("\n");
+  const built = await Bun.build({ entrypoints: ["/important.css"], files: { "/important.css": sheet }, minify: true });
+  const lost = new Set<number>();
+  for (const [, selector, body] of (await built.outputs[0]!.text()).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    if (body!.split(";").every((declaration) => !declaration || declaration.endsWith("!important"))) continue;
+    for (const [, at] of selector!.matchAll(/\.i(\d+)/g)) lost.add(Number(at));
+  }
+  for (const at of lost) {
+    const { file, line, declaration } = found[at]!;
+    report(file, line, `the bundler drops this !important, so write it without this logical property: ${declaration}`);
+  }
+};
+
 const checkEmbeddableUiStyles = (packagesRoot: string, report: Report) => {
   const uiStylesheet = join(packagesRoot, "ui", "src", "styles", "index.css");
   const uiFontPresets = ["plex.css", "onest.css"].map((file) => join(packagesRoot, "ui", "src", "fonts", file));
@@ -155,6 +182,10 @@ export const rule: Rule = {
 
     checkEmbeddableUiStyles(packagesRoot, report);
     checkDetailPanelMigration(workspaceRoot, packageNames, report);
+    await checkImportantSurvivesBundling(
+      packageNames.flatMap((name) => listFiles(join(workspaceRoot, packageDir(name), "src"), /\.css$/)),
+      (file, line, message) => findings.push({ file, line, message }),
+    );
 
     const sharedStylesheets = readCssFiles(sharedStylesRoot);
     const appStylesheets = packageNames

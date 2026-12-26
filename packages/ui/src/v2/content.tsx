@@ -24,6 +24,7 @@ import {
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
+import { cellRenders, holdsCell } from "../internal/cell-input-watch";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -589,6 +590,8 @@ type ListScope = {
     selection: () => CollectionSelection | undefined;
     /** The row's level opens or closes (its arrow, → and ←). */
     expand: (value: string, now: boolean) => void;
+    /** The rows are the results of a field that keeps the focus: each has an id for it, and one of them is marked. */
+    result?: { id: (value: string) => string; marked: (value: string) => boolean };
   };
 };
 const ListContext = createContext<ListScope | undefined>();
@@ -666,6 +669,14 @@ export type ListProps = {
    * keyboard walks the rows as with `keys`.
    */
   selection?: CollectionSelection;
+  /**
+   * The rows are what a search found, and the focus stays in its field (`SearchHead`), which moves the mark: `marked` is
+   * the `value` of the marked row. It takes the blue tint, comes into view and is the one assistive technology hears.
+   * `id` names the list and each row `<id>-<value>`, for `results` of the field. The rows are no stops of the Tab key,
+   * and a press on one leaves the focus in the field; a row with `href` stays a link that opens in a new tab too. Not with
+   * `keys`, `onExpandedChange` or `selection`; the rows hold no controls of their own, as with `keys`.
+   */
+  results?: { id: string; marked?: string };
 };
 
 /**
@@ -746,27 +757,32 @@ export const List = (props: ListProps) => {
   let pressed = false;
   // whether the keyboard walks the rows is the list's kind: it is read once
   const walks = untrack(() => props.keys !== undefined || props.onExpandedChange !== undefined || props.selection !== undefined);
+  const finds = untrack(() => props.results !== undefined);
   const [stop, setStop] = createSignal<string>();
   let first: string | undefined;
   const rows = () => (list ? [...list.querySelectorAll<HTMLElement>(":scope > .k2-row[data-value]")] : []);
   const rowOf = (value: string) => list?.querySelector<HTMLElement>(`:scope > .k2-row[data-value="${CSS.escape(value)}"]`);
-  const scope: ListScope = walks
-    ? {
-        walk: {
-          role: () => (props.onExpandedChange ? "treeitem" : "option"),
-          tabStop: (value) => (props.selection?.focused() ?? stop() ?? first) === value,
-          made: (value) => {
-            first ??= value;
+  const scope: ListScope =
+    walks || finds
+      ? {
+          walk: {
+            role: () => (props.onExpandedChange ? "treeitem" : "option"),
+            tabStop: (value) => !finds && (props.selection?.focused() ?? stop() ?? first) === value,
+            made: (value) => {
+              first ??= value;
+            },
+            focused: (value) => {
+              setStop(value);
+              props.selection?.markFocused(value);
+            },
+            selection: () => props.selection,
+            expand: (value, now) => props.onExpandedChange?.(value, now),
+            result: finds
+              ? { id: (value) => `${props.results?.id}-${value}`, marked: (value) => props.results?.marked === value }
+              : undefined,
           },
-          focused: (value) => {
-            setStop(value);
-            props.selection?.markFocused(value);
-          },
-          selection: () => props.selection,
-          expand: (value, now) => props.onExpandedChange?.(value, now),
-        },
-      }
-    : {};
+        }
+      : {};
   const messages = untrack(() => props.messages);
   const focusRow = (value: string) => {
     const row = rowOf(value);
@@ -794,6 +810,18 @@ export const List = (props: ListProps) => {
   const left = useRowFocusLeft();
   onMount(() => {
     if (!list) return;
+    if (finds) {
+      // the marked row is the place someone works on: it stays in view, also when the rows around it change
+      const reveal = () => {
+        const marked = props.results?.marked;
+        if (marked !== undefined) rowOf(marked)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+      };
+      createEffect(on(() => props.results?.marked, reveal));
+      const changed = new MutationObserver(reveal);
+      changed.observe(list, { childList: true });
+      onCleanup(() => changed.disconnect());
+      return;
+    }
     keepPlace(list);
     // a table's phone rows are the table's to hand on: it knows its data and its empty state
     const element = list;
@@ -820,13 +848,15 @@ export const List = (props: ListProps) => {
       ref={list}
       class="k2-list"
       data-k2-part="List"
+      id={props.results?.id}
+      data-results={finds ? "" : undefined}
       data-messages={messages ? "" : undefined}
       data-k2-owner={props.color ? "" : undefined}
       data-tree-lines={props.treeLines ? "" : undefined}
       data-flush={props.flush ? "" : undefined}
       data-cut={props.cut ? "" : undefined}
       style={custom({ "--k2-app": props.color })}
-      role={walks ? (props.onExpandedChange ? "tree" : "listbox") : "list"}
+      role={props.onExpandedChange ? "tree" : walks || finds ? "listbox" : "list"}
       aria-multiselectable={walks && props.selection?.multiple ? "true" : undefined}
       aria-label={props.label}
       // The list itself takes the focus too, out of the order of the Tab key, and hands it on to its stop: a script's
@@ -842,7 +872,10 @@ export const List = (props: ListProps) => {
                 pressed = false;
               });
             }
-          : undefined
+          : finds
+            ? // the field keeps the focus; the press still follows the row's link
+              (event: MouseEvent) => event.preventDefault()
+            : undefined
       }
       onFocus={
         walks
@@ -1094,6 +1127,7 @@ export const Row = (incoming: RowProps) => {
   });
   const listChoice = () => {
     const key = value();
+    if (walk?.result) return key !== undefined && walk.result.marked(key);
     const chosen = walk?.selection();
     return chosen && key !== undefined ? chosen.selected().has(key) : undefined;
   };
@@ -1173,6 +1207,7 @@ export const Row = (incoming: RowProps) => {
     <div
       class="k2-row"
       data-k2-part="Row"
+      id={value() !== undefined ? walk?.result?.id(value()!) : undefined}
       role={value() !== undefined ? walk?.role() : inList ? "listitem" : undefined}
       data-value={value()}
       // a row the keyboard walks is a stop of the walk; a row with deeds that opens nothing takes the focus itself, so the
@@ -1234,6 +1269,9 @@ export const Row = (incoming: RowProps) => {
         const key = value();
         const chooses = walk?.selection();
         if (chooses && key !== undefined) chooses.select(key, event);
+        // assistive technology presses the result itself, not the link that lies over it
+        if (walk?.result && event.target === event.currentTarget)
+          (event.currentTarget as HTMLElement).querySelector<HTMLElement>(":scope > .k2-row-open")?.click();
       }}
       // a drag starts only from the mouse (a long press on a touch screen opens the row's menu), and only while the row
       // has `drag` now (it may come and go)
@@ -1306,6 +1344,8 @@ export const Row = (incoming: RowProps) => {
             draggable={props.drag ? false : undefined}
             tabindex={value() !== undefined ? -1 : undefined}
             href={props.href ?? ""}
+            // a result is one option: its words name it, and the link over them would say its title twice
+            aria-hidden={walk?.result ? "true" : undefined}
             aria-labelledby={message() ? `${title()} ${ownTitle}-subject ${ownTitle}-state` : title()}
             aria-describedby={whyNot()}
             aria-keyshortcuts={deeds ? "Shift+F10" : undefined}
@@ -2550,7 +2590,12 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     return out;
   });
   const cellsFor = (row: () => T) => {
-    const cells = mapArray(columns, (column) => createMemo(() => column.cell(row())));
+    const cells = mapArray(columns, (column) =>
+      createMemo(() => {
+        if (process.env.NODE_ENV !== "production" && DEV) cellRenders();
+        return column.cell(row());
+      }),
+    );
     return createMemo(() => cells().map((cell) => cell()));
   };
   // Non-virtual tables inspect every cell to determine their line count. Keep those same cells for rendering;
@@ -3286,7 +3331,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const lines = cellLines(column, value, target, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
+    const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
@@ -3312,21 +3357,36 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     column: Column<T>,
     value: () => CellValue,
     target: () => OpenTarget | undefined,
+    row: () => T,
     inTree = false,
     nameId?: () => string | undefined,
     deeds?: string,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
-    const line = (content: () => JSX.Element, second = false) => (
-      <span
-        class="k2-cell-line"
-        id={second ? undefined : nameId?.()}
-        data-wrap={!second && column.wrap ? "" : undefined}
-        data-second={second ? "" : undefined}
-      >
-        {content()}
-      </span>
-    );
+    const line = (content: () => JSX.Element, second = false) => {
+      const shown = (
+        <span
+          class="k2-cell-line"
+          id={second ? undefined : nameId?.()}
+          data-wrap={!second && column.wrap ? "" : undefined}
+          data-second={second ? "" : undefined}
+        >
+          {content()}
+        </span>
+      );
+      if (process.env.NODE_ENV !== "production" && DEV)
+        untrack(() =>
+          holdsCell(shown, {
+            table: props,
+            name: "Table",
+            label: props.label,
+            column: column.title,
+            keyed: props.rowKey !== undefined,
+            row: props.rowKey?.(row()) ?? row(),
+          }),
+        );
+      return shown;
+    };
     const first = (content: () => JSX.Element) =>
       line(() => (
         <Show when={target() !== undefined} fallback={content()}>

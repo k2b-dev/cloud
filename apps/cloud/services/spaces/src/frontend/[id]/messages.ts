@@ -552,6 +552,8 @@ export const spaceMessages = i18n.define({
       commentPlaceholder: "Comment…",
       commentNotSent: ({ title, message }: { title: string; message: string }) => `Your comment on “${title}” was not sent: ${message}`,
       textNotSaved: ({ title, message }: { title: string; message: string }) => `Your text in “${title}” was not saved: ${message}`,
+      subtaskNotSaved: ({ label, title, message }: { label: string; title: string; message: string }) =>
+        `The subtask “${label}” in “${title}” was not saved: ${message}`,
       postComment: "Post comment",
       loadingComments: "Loading comments",
       loadEarlierComments: "Load earlier comments",
@@ -1468,6 +1470,7 @@ export const spaceMessages = i18n.define({
       commentPlaceholder: "Kommentieren …",
       commentNotSent: ({ title, message }) => `Dein Kommentar zu „${title}“ wurde nicht gesendet: ${message}`,
       textNotSaved: ({ title, message }) => `Dein Text in „${title}“ wurde nicht gespeichert: ${message}`,
+      subtaskNotSaved: ({ label, title, message }) => `Die Teilaufgabe „${label}“ in „${title}“ wurde nicht gespeichert: ${message}`,
       postComment: "Kommentar veröffentlichen",
       loadingComments: "Kommentare werden geladen",
       loadEarlierComments: "Frühere Kommentare laden",

@@ -20,6 +20,7 @@ import { entryRefId, parseStableEntryRefId } from "../src/resource-ref";
 import { createFilesService } from "../src/service";
 import { connectFilegate } from "../src/service/filegate-facade";
 import { testCall } from "./files-call";
+import { createMemoryVolume, holdMemoryVolume } from "./memory-volume";
 import { assertPrivateDatabase } from "./private-database";
 
 // A private Filegate container with one root that offers stable IDs and one indexed root that does not.
@@ -141,16 +142,12 @@ roots:
     index: true
 `,
       );
-      await docker("volume", "create", volume);
+      await docker(...createMemoryVolume(volume));
       ownsVolume = true;
+      await docker(...holdMemoryVolume(`${name}-holder`, volume));
       await docker(
-        "run",
-        "--rm",
-        "--network",
-        "none",
-        "-v",
-        `${volume}:/data`,
-        "debian:13-slim",
+        "exec",
+        `${name}-holder`,
         "sh",
         "-eu",
         "-c",
@@ -291,7 +288,10 @@ roots:
     afterAll(async () => {
       await processSync?.stop();
       if (ownsContainer) await docker("rm", "-f", name);
-      if (ownsVolume) await docker("volume", "rm", volume);
+      if (ownsVolume) {
+        await docker("rm", "-f", `${name}-holder`);
+        await docker("volume", "rm", volume);
+      }
       if (directory) await rm(directory, { recursive: true, force: true });
     });
 
