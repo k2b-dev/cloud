@@ -488,6 +488,42 @@ test("a click right after a page turned or while the hours roll opens the card o
   }
 }, 60_000);
 
+for (const [what, step, key] of [
+  ["open-day", "week", "2027-03-11"],
+  ["more", "week", "2027-03-11"],
+  ["open-week", "month", "2027-03-08"],
+] as const) {
+  test(`a press on [data-${what}] counts for the day it began on, although the page moves on before it is let go`, async () => {
+    const events = Array.from({ length: 120 * 6 }, (_, at) => {
+      const day = keyOfDay(dayOfKey("2027-01-04") + Math.floor(at / 6));
+      return { id: `whole-${at}`, title: `Ganzer Tag ${at}`, start: day, end: keyOfDay(dayOfKey(day) + 1) };
+    });
+    for (const way of ["on", "back"] as const) {
+      await pages.open(scene({ step, events }), WIDE, async (page) => {
+        const box = (await page.locator(`.k2-tcal-area [data-${what}="${key}"]`).boundingBox())!;
+        const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await arrow(page, way).evaluate((button: HTMLElement) => button.click());
+        await page.waitForFunction(({ x, y, what, key }) => document.elementFromPoint(x, y)?.closest(`[data-${what}="${key}"]`) === null, {
+          ...at,
+          what,
+          key,
+        });
+        await page.mouse.up();
+        if (what === "more") {
+          const name = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+          expect(await page.locator(".k2-tcal-window h4").allInnerTexts()).toEqual([name.format(new Date(key))]);
+          return;
+        }
+        expect(await page.locator(".k2-tcal").getAttribute("data-step")).toBe(what === "open-day" ? "day" : "week");
+        await rested(page);
+        expect((await stand(page)).day).toBe(key);
+      });
+    }
+  }, 40_000);
+}
+
 /** Counts what was drawn or changed below an element while `run` was going on. */
 const work = async (page: Page, run: () => Promise<unknown>) => {
   await page.evaluate(() => {

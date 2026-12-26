@@ -422,8 +422,6 @@ test("a click shows the small card: title, time, place and Open, and only Open o
     // rolling, another page and another step close it, but not a roll in the same moment
     await page.waitForTimeout(300);
     await hoverInPlace(day(page, "2027-03-24"));
-    // what rolls right after a click takes the card along
-    await page.waitForTimeout(300);
     await swing(page, 0, 260, 10);
     expect(await card.count()).toBe(0);
     await rested(page);
