@@ -371,17 +371,15 @@ export const timeUntil = (event: "pointerdown" | "keydown", shown: () => boolean
     );
   });
 
-/** Every stretch longer than `limit` milliseconds in which the page could not answer, and the longest of all. */
-export const watchTasks = (limit: number) => {
-  let longest = 0;
-  let over = 0;
+/** Every stretch in which the page could not answer, in milliseconds. */
+export const watchTasks = () => {
+  const stretches: number[] = [];
   let last = performance.now();
   let running = true;
   const channel = new MessageChannel();
   channel.port1.onmessage = () => {
     const now = performance.now();
-    longest = Math.max(longest, now - last);
-    if (now - last > limit) over++;
+    if (now - last > 1) stretches.push(now - last);
     last = now;
     if (running) channel.port2.postMessage(null);
     else channel.port1.close();
@@ -389,7 +387,7 @@ export const watchTasks = (limit: number) => {
   channel.port2.postMessage(null);
   return () => {
     running = false;
-    return { longest, over };
+    return stretches;
   };
 };
 

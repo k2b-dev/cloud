@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { browserName, launchBrowser } from "../../../../../../../../../packages/ui/test/browser";
+import type { EditorWork } from "./editor-work.browser-harness";
 import { openNote } from "./long-note.browser";
 import { longNote, shortNote, writingLine } from "./long-note.fixture";
 import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
@@ -15,15 +16,25 @@ const RUNS = 3;
 const LONG_TASK = 50;
 
 /**
- * What #6943 reached in a long note: the largest value of five runs on a busy machine and of the nightly run, times 1.3,
- * and 1.5 for the count. A time is a multiple of the work of one key in bare CodeMirror in the same run: a busy machine
- * slows both down, so only a slower editor exceeds it. A key counts with its work too, because the wait for a frame would
- * hide a loss. `longTasks` counts the tasks over 50 ms while 120 keys are typed. The goals of #6942 are lower: 16 ms and
- * twice bare CodeMirror for a key, 50 ms for everything else, and no long task. Whoever makes a value smaller lowers it here.
+ * What #6943 reached in a long note, with a margin. The editor from before it exceeds each of these limits in both
+ * browsers. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for a key, 50 ms for everything else, and no
+ * task over 50 ms. Whoever makes a value smaller lowers it here.
  */
 const REACHED = {
-  chromium: { textWork: 5.2, cellWork: 5.4, cellClick: 14.5, columnMenu: 23.4, slashMenu: 32.8, longTasks: 27 },
-  webkit: { textWork: 4.3, cellWork: 6, cellClick: 27.7, columnMenu: 33.8, slashMenu: 26.5, longTasks: 72 },
+  /**
+   * Multiples of bare CodeMirror in the same run: a busy machine slows both down, so only a slower editor exceeds them.
+   * A key counts with its work, because the wait for a frame would hide a loss. `slowTask` is the stretch without an
+   * answer that every tenth key exceeds.
+   */
+  times: {
+    chromium: { textWork: 5.2, cellWork: 5.4, slowTask: 5 },
+    webkit: { textWork: 4.3, cellWork: 6, slowTask: 5 },
+  },
+  /**
+   * What the editor does for one click or menu. The styles and the script of the browser take most of its time, so the
+   * time of the old editor and of this one overlap between two machines. The steps are the same on each machine.
+   */
+  steps: { cellClick: 12, columnMenu: 20, slashMenu: 15 },
 };
 
 let browser: Browser;
@@ -58,14 +69,16 @@ const middle = (values: number[]) => {
   const half = [...values].sort((a, b) => a - b).slice(Math.floor(values.length / 4), Math.ceil((values.length * 3) / 4));
   return half.reduce((sum, value) => sum + value, 0) / half.length;
 };
-const pause = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 400)));
+/** Longer than the pause after which the previews read the note once more. */
+const PREVIEWS = 700;
+const pause = (page: Page, time = 400) => page.evaluate((time) => new Promise<void>((resolve) => setTimeout(resolve, time)), time);
 
 /** Types into the place that has the caret, one key after the other, each once the page is done with the last. */
 const typeTimed = async (page: Page) => {
   await page.keyboard.type("warm ");
   await pause(page);
   const keys = await page.evaluateHandle(() => window.editorTimes.keys());
-  const task = await page.evaluateHandle((limit) => window.editorTimes.watchTasks(limit), LONG_TASK);
+  const task = await page.evaluateHandle(() => window.editorTimes.watchTasks());
   // First with a listener for the stretches without an answer, then alone for the time of a key.
   await page.keyboard.type("a".repeat(KEYS), { delay: 40 });
   await pause(page);
@@ -94,6 +107,12 @@ const timed = async (page: Page, kind: "click" | "key", shown: string, act: () =
   return time.evaluate(({ done }) => done);
 };
 
+type Use = "cellClick" | "columnMenu" | "slashMenu";
+
+/** Changes to the editor, carets set, whole notes read, blocks drawn and controls measured. */
+const steps = ({ updates, selections, cellCarets, noteReads, surface, toolbarBoxes, otherBlocks }: EditorWork) =>
+  updates + selections + cellCarets + noteReads + surface + toolbarBoxes + otherBlocks.length;
+
 const measureNote = async (note: string, part: number) => {
   const page = await openNote(browser, server.url, note, writingLine(part), VIEWPORT);
   try {
@@ -101,47 +120,56 @@ const measureNote = async (note: string, part: number) => {
     const caret = () => page.evaluate((text) => window.noteHarness.placeCaret(text, text.length), line);
     await caret();
     const text = await typeTimed(page);
-    const clicks: number[] = [];
-    const menus: number[] = [];
-    const slashes: number[] = [];
     const cell = (column: number) => page.locator(`.k2b-ste-cell[data-r="${(column % 5) + 1}"][data-c="${column % 3}"]`).first();
     // The start of a cell: its middle can hold a tag, which opens on a click.
     const words = { position: { x: 14, y: 12 } };
-    for (let click = 0; click < CLICKS; click++) {
+    const press = () => page.mouse.down().then(() => page.mouse.up());
+    const uses = async (column: number, measure: (use: Use, shown: string, act: () => Promise<void>) => Promise<void>) => {
       await caret();
       await pause(page);
-      const target = cell(click);
-      await target.hover(words);
-      clicks.push(await timed(page, "click", '.k2b-ste-cell[data-editing="1"]:focus', () => page.mouse.down().then(() => page.mouse.up())));
+      await cell(column).hover(words);
+      await measure("cellClick", '.k2b-ste-cell[data-editing="1"]:focus', press);
       await pause(page);
       const table = page.locator(".k2b-ste-table").first();
       const grip = table.locator('.k2b-ste-columnMenu[data-c="1"]');
       // The grip shows once the pointer is over its column.
       await table.locator('.k2b-ste-cell[data-r="1"][data-c="1"]').hover();
       await grip.hover();
-      menus.push(await timed(page, "click", '[role="menu"]', () => page.mouse.down().then(() => page.mouse.up())));
+      await measure("columnMenu", '[role="menu"]', press);
       await page.keyboard.press("Escape");
       await pause(page);
       await caret();
       await page.keyboard.press("Enter");
       await pause(page);
-      slashes.push(await timed(page, "key", ".cm-tooltip-autocomplete li", () => page.keyboard.press("/")));
+      await measure("slashMenu", ".cm-tooltip-autocomplete li", () => page.keyboard.press("/"));
       await page.keyboard.press("Escape");
       await page.keyboard.press("Backspace");
       await page.keyboard.press("Backspace");
-    }
+    };
+    const times: Record<Use, number[]> = { cellClick: [], columnMenu: [], slashMenu: [] };
+    for (let click = 0; click < CLICKS; click++)
+      await uses(click, async (use, shown, act) => {
+        times[use].push(await timed(page, use === "slashMenu" ? "key" : "click", shown, act));
+      });
+    const counted: Record<Use, number> = { cellClick: 0, columnMenu: 0, slashMenu: 0 };
+    // Counting takes time of its own, so it has a round for itself. What follows a pause belongs to the action.
+    await uses(0, async (use, shown, act) => {
+      await pause(page, PREVIEWS);
+      const running = await page.evaluateHandle(() => window.noteHarness.countWork(false));
+      await act();
+      await page.locator(shown).first().waitFor();
+      await pause(page, PREVIEWS);
+      counted[use] = steps(await running.evaluate((stop) => stop()));
+    });
+    await caret();
+    await pause(page);
     await cell(3).click(words);
     await page.keyboard.press("End");
     const inCell = await typeTimed(page);
     return {
-      textKey: text.keys,
-      textWork: text.work,
-      cellKey: inCell.keys,
-      cellWork: inCell.work,
-      cellClick: clicks,
-      columnMenu: menus,
-      slashMenu: slashes,
-      tasks: [text.tasks, inCell.tasks],
+      times: { ...times, textKey: text.keys, textWork: text.work, cellKey: inCell.keys, cellWork: inCell.work },
+      tasks: [...text.tasks, ...inCell.tasks],
+      steps: counted,
     };
   } finally {
     await page.close();
@@ -159,6 +187,9 @@ const measureBare = async (note: string, part: number) => {
 };
 
 const rounded = (value: number) => Math.round(value * 10) / 10;
+/** What every tenth of the timed keys exceeds; each key is one stretch. */
+const everyTenth = (tasks: number[]) => [...tasks].sort((a, b) => b - a)[Math.floor((RUNS * 2 * KEYS) / 10)]!;
+const overLimit = (tasks: number[]) => tasks.filter((task) => task > LONG_TASK).length;
 
 test("a key, a click and a menu in a long note stay within what they reached", async () => {
   const results: Record<string, Record<string, number>> = {};
@@ -167,27 +198,36 @@ test("a key, a click and a menu in a long note stay within what they reached", a
     ["long", longNote, 3],
   ] as const) {
     const runs: Record<string, number[]> = {};
-    const tasks: { longest: number; over: number }[] = [];
+    const tasks: number[] = [];
+    const bareTasks: number[] = [];
+    const counted: Record<string, number> = {};
     const add = (samples: Record<string, number[]>) => {
       for (const [key, values] of Object.entries(samples)) runs[key] = [...(runs[key] ?? []), ...values];
     };
     for (let run = 0; run < RUNS; run++) {
       // Bare CodeMirror types before and after, so a busy moment of the machine meets both.
       const before = await measureBare(note, part);
-      const { tasks: found, ...times } = await measureNote(note, part);
+      const found = await measureNote(note, part);
       const after = await measureBare(note, part);
-      add({ ...times, bareKey: [...before.keys, ...after.keys], bareWork: [...before.work, ...after.work] });
-      tasks.push(...found);
+      add({ ...found.times, bareKey: [...before.keys, ...after.keys], bareWork: [...before.work, ...after.work] });
+      tasks.push(...found.tasks);
+      bareTasks.push(...before.tasks, ...after.tasks);
+      for (const [use, count] of Object.entries(found.steps)) counted[`${use}Steps`] = Math.max(counted[`${use}Steps`] ?? 0, count);
     }
     results[name] = {
       ...Object.fromEntries(Object.entries(runs).map(([key, values]) => [key, rounded(median(values))])),
-      longTasks: tasks.reduce((sum, { over }) => sum + over, 0),
-      longestTask: rounded(Math.max(...tasks.map(({ longest }) => longest))),
+      ...counted,
+      slowTask: rounded(everyTenth(tasks)),
+      bareSlowTask: rounded(everyTenth(bareTasks)),
+      longTasks: overLimit(tasks),
+      bareLongTasks: overLimit(bareTasks),
+      longestTask: rounded(Math.max(...tasks)),
     };
   }
   const long = results.long!;
-  const { longTasks, ...times } = REACHED[browserName === "webkit" ? "webkit" : "chromium"];
-  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / long.bareWork!)]));
+  const times = REACHED.times[browserName === "webkit" ? "webkit" : "chromium"];
+  const bare = (key: string) => long[key === "slowTask" ? "bareSlowTask" : "bareWork"]!;
+  const multiples = Object.fromEntries(Object.keys(times).map((key) => [key, rounded(long[key]! / bare(key))]));
   console.info(
     `notebook-typing ${JSON.stringify({
       commit: process.env.GITHUB_SHA ?? "local",
@@ -197,13 +237,15 @@ test("a key, a click and a menu in a long note stay within what they reached", a
       multiples,
     })}`,
   );
-  const exceeded = Object.entries(times).flatMap(([key, limit]) =>
-    multiples[key]! > limit
-      ? [
-          `${key}: ${long[key]} ms is ${multiples[key]} times the work of a key in bare CodeMirror (${long.bareWork} ms), limit ${limit} times`,
-        ]
-      : [],
-  );
-  if (long.longTasks! > longTasks) exceeded.push(`longTasks: ${long.longTasks} over ${LONG_TASK} ms, limit ${longTasks}`);
+  const exceeded = [
+    ...Object.entries(times).flatMap(([key, limit]) =>
+      multiples[key]! > limit
+        ? [`${key}: ${long[key]} ms is ${multiples[key]} times bare CodeMirror (${bare(key)} ms), limit ${limit} times`]
+        : [],
+    ),
+    ...Object.entries(REACHED.steps).flatMap(([use, limit]) =>
+      long[`${use}Steps`]! > limit ? [`${use}: ${long[`${use}Steps`]} steps, limit ${limit}`] : [],
+    ),
+  ];
   expect(exceeded).toEqual([]);
 }, 900_000);

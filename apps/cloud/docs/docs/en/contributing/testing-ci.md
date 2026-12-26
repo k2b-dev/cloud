@@ -844,14 +844,20 @@ at least five of these nightly runs: their largest median times 1.1.
 The `notebook-typing` job types and clicks in a short and a long made-up note, in
 the minified editor in Chromium and WebKit. It prints the median of a key in the
 text, a key in a table cell, a click into a cell, and the opening of a column menu
-and of the menu after `/`, and it counts the tasks over 50 ms while typing. Bare
-CodeMirror types the same keys in the same run. The limits at the top of
-`typing-budget.test-fixture.ts` are multiples of the work of its key, because a
-busy machine slows both down and only a slower editor changes the ratio. Take a new
-limit from at least five runs under load and one nightly run: the largest value
-times 1.3, and times 1.5 for the count of tasks. The gate holds the work behind these times:
-`typing-work.browser.test.ts` counts the changes, whole reads and redrawn blocks of
-a key.
+and of the menu after `/`, and the tasks over 50 ms while typing. The limits at the
+top of `typing-budget.test-fixture.ts` hold two kinds of values:
+
+- The work of a key, and the time without an answer that every tenth key exceeds.
+  Both are multiples of bare CodeMirror, which types the same keys in the same run. A
+  busy machine slows both down, so only a slower editor changes the ratio.
+- The steps of a click and of each menu: changes to the editor, carets set, whole
+  notes read, blocks drawn, and controls measured. Their times are printed only,
+  because a slower machine changes them as much as a slower editor does.
+
+A new limit must let the current editor pass and the older, slower one fail. Measure
+both in the same run, under load, and set the limit between them. The gate holds the
+work of a key: `typing-work.browser.test.ts` counts its changes, whole reads, and
+redrawn blocks, also in lines that start with a sign or hold a pipe or code.
 
 The Nightly `grids` job retains complete phase logs, JUnit reports, and
 verification environment metadata in a `nightly-grids-certification-*` artifact
