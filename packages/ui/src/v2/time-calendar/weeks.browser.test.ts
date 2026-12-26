@@ -55,6 +55,7 @@ const top = (page: Page) =>
  * application has heard of it. A band that stays at another week than the calendar never rests.
  */
 const rested = async (page: Page) => {
+  // settled: this is the wait itself, and what it measures counts only once it no longer changes
   await page.evaluate(async () => {
     const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
     const first = () => {
