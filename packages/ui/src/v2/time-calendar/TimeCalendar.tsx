@@ -36,15 +36,31 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
 
   onMount(() => {
     const touch = matchMedia("(pointer: coarse)");
+    /** The calendar was hidden since its views last found their place. */
+    let missed = false;
     const measure = () => {
       const [width, height] = [root.clientWidth, root.clientHeight];
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
-      if (width && height) {
-        measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
+      if (!width || !height) {
+        missed = true;
+        return;
       }
+      measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
+      if (!missed) return;
+      missed = false;
+      calendar.appear();
+    };
+    const watch = new ResizeObserver(measure);
+    // Also true for the moment in which it shows already and Safari reports scrolling, but no view has its place back.
+    calendar.isHidden = () => {
+      if (missed || (root.clientWidth && root.clientHeight)) return missed;
+      missed = true;
+      // Watched anew it tells of the next size in any case, also when the page shows it again within the same frame.
+      watch.unobserve(root);
+      watch.observe(root);
+      return true;
     };
     measure();
-    const watch = new ResizeObserver(measure);
     watch.observe(root);
     watch.observe(head);
     touch.addEventListener("change", measure);

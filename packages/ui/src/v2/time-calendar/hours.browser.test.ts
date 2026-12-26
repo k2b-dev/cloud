@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
+import { browserName, launchHookMs, pressAcrossRebuild, settled, waitInPage } from "../../../test/browser";
 import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, swing, swingUnevenly, swingWithHangs } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -252,9 +252,16 @@ test("dragging the times stretches the hours, the time under the pointer goes al
   });
 }, 30_000);
 
+/** Waits until zooming, turning and stretching that go on are over. A gesture ends with the first frame after its timer. */
+const gestureOver = (page: Page) =>
+  page.evaluate(async () => {
+    await new Promise((done) => setTimeout(done, 340));
+    await new Promise(requestAnimationFrame);
+  });
 /** Two fingers on a trackpad that go apart or together, in steps of one frame; the px that the held hour is away. */
-const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps = 12) =>
-  page.evaluate(
+const pinch = async (page: Page, at: { x: number; y: number }, factor: number, steps = 12) => {
+  await gestureOver(page);
+  return page.evaluate(
     async ({ at, factor, steps }) => {
       const net = document.querySelector(".k2-tcal-net");
       const shareAt = () => {
@@ -262,8 +269,6 @@ const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps =
         const { top, height } = net.getBoundingClientRect();
         return (at.y - top) / height;
       };
-      // whatever turned or stretched before is over once this timer has its turn
-      await new Promise((done) => setTimeout(done, 340));
       const held = shareAt();
       let away = 0;
       for (let step = 0; step < steps; step++) {
@@ -277,7 +282,8 @@ const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps =
             cancelable: true,
           }),
         );
-        await new Promise(requestAnimationFrame);
+        // One frame and no more: the next step then comes before the calendar can take a page that hangs for fingers that
+        // let go. With two frames a slow machine made two gestures of one.
         await new Promise(requestAnimationFrame);
         if (net?.isConnected) away = Math.max(away, Math.abs(shareAt() - held) * net.getBoundingClientRect().height);
       }
@@ -285,6 +291,7 @@ const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps =
     },
     { at, factor, steps },
   );
+};
 
 test("dragging from the times, a free hour or the row for whole days never rolls the week away, and a press sets the focus", async () => {
   await pages.open(scene(), WIDE, async (page) => {
@@ -376,7 +383,7 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
     await page.mouse.move(at.x, at.y);
     await settled(page);
     await pinch(page, at, 1.8);
-    await page.waitForTimeout(300);
+    await gestureOver(page);
     await settled(page);
     expect([await step(page), (await stand(page)).day]).toEqual(["week", "2027-03-15"]);
     // further in: first to the tallest hours, then into the day
@@ -384,7 +391,7 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
     await rested(page);
     expect((await stand(page)).hour).toBe(168);
     await pinch(page, at, 1.3);
-    await page.waitForTimeout(300);
+    await gestureOver(page);
     expect([await step(page), (await stand(page)).day]).toEqual(["day", "2027-03-18"]);
     await page.locator(".k2-tcal-cursor").focus();
     await page.keyboard.press("2");
@@ -393,7 +400,7 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
     await pinch(page, at, 0.16);
     await rested(page);
     await pinch(page, at, 0.8);
-    await page.waitForTimeout(300);
+    await gestureOver(page);
     expect(await step(page)).toBe("2weeks");
     expect(await page.locator('.k2-tcal-week [data-day="2027-03-18"]').count()).toBe(1);
   });
@@ -655,14 +662,21 @@ test.skipIf(browserName === "webkit")(
         }
         await touch("touchEnd");
       };
+      // On a machine that is short of time the browser snaps late, after the calendar has come to rest by itself.
+      const snapped = async () => {
+        await rested(page);
+        await waitInPage(page, "the browser to snap to a page", () => {
+          const shown = document.querySelector(".k2-tcal-hour-page[data-front]")!.getBoundingClientRect().left;
+          return Math.abs(shown - document.querySelector(".k2-tcal-times")!.getBoundingClientRect().right) < 0.05;
+        });
+        return (await stand(page)).day;
+      };
       for (let at = 1; at <= 3; at++) {
         await swipe(-600);
-        await rested(page);
-        expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
+        expect(await snapped()).toBe(week(at));
       }
       await swipe(600);
-      await rested(page);
-      expect(await stand(page)).toMatchObject({ day: week(2), off: 0 });
+      expect(await snapped()).toBe(week(2));
       await arrow(page, "on").click();
       await rested(page);
       expect(await stand(page)).toMatchObject({ day: week(3), off: 0 });

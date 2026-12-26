@@ -88,7 +88,10 @@ export type TimeCalendarPlaceChange = {
   history: "push" | "replace";
 };
 
-/** The state of loading for some days. Days that no entry names were not asked for yet. */
+/**
+ * The state of loading for some days. Days that no entry names were not asked for yet. Days that are asked for again after
+ * a failure become `loading` in place of `failed`: whoever still names them as failed says that they failed again.
+ */
 export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading" | "failed" };
 
 /**

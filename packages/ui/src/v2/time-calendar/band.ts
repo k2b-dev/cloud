@@ -63,8 +63,10 @@ export const createBand = (options: BandOptions) => {
   let at = MIDDLE;
   /** The row the browser glides to. */
   let target: number | undefined;
-  /** A row that was set while the page may be hidden, where the browser ignores it until the next frame that shows. */
+  /** A row that was set and that the browser may not have taken yet: it does so in a frame that shows, and only with a size. */
   let held: number | undefined;
+  /** The upper edge in rows, as the browser named it last. */
+  let last = MIDDLE;
   /** Someone moves the band. What follows without a longer pause still belongs to it. */
   let rolling = false;
   let input = Number.NEGATIVE_INFINITY;
@@ -81,12 +83,22 @@ export const createBand = (options: BandOptions) => {
   let anchor = { row: 0, offset: 0, pointer: false };
 
   const weeksNow = () => (free ? Math.max(1, Math.round(options.room() / height)) : size.weeks);
-  const topRow = () => (free ? top : (held ?? Math.round(scroller.scrollTop / height)));
+  /**
+   * Below `display: none` the band has no size. The browser then ignores every scroll position and answers 0, so whoever
+   * reads or sets one asks here first.
+   */
+  const isHidden = () => scroller.clientHeight === 0;
+  const position = () => {
+    if (held !== undefined) return held;
+    if (!isHidden()) last = scroller.scrollTop / height;
+    return last;
+  };
+  const topRow = () => (free ? top : Math.round(position()));
   const weekOf = (row: number): Day => base + 7 * row;
   const draw = () =>
     options.draw({
       top: topRow(),
-      at: free ? at : (held ?? scroller.scrollTop / height),
+      at: free ? at : position(),
       weeks: weeksNow(),
       rowHeight: height,
       stretching: free,
@@ -111,8 +123,10 @@ export const createBand = (options: BandOptions) => {
   };
   const settleHeld = () => {
     if (held === undefined) return;
+    if (isHidden()) return waitForSize();
     const y = held * height;
     if (Math.abs(scroller.scrollTop - y) >= 1) scrollTo(y);
+    last = held;
     held = undefined;
   };
 
@@ -132,7 +146,7 @@ export const createBand = (options: BandOptions) => {
     cancelHeld = clock.frame(settleHeld);
   };
   /** Between two weeks, or at another one than it glides to: a busy Safari drops the glide on its way. */
-  const isAway = () => held === undefined && Math.abs(scroller.scrollTop - (target ?? topRow()) * height) >= 1;
+  const isAway = () => held === undefined && Math.abs(position() - (target ?? topRow())) * height >= 1;
   const settle = () => {
     if (free || touched) return;
     if (isAway()) {
@@ -153,10 +167,11 @@ export const createBand = (options: BandOptions) => {
     const row = (week - base) / 7;
     if (
       options.still() ||
+      isHidden() ||
       !Number.isInteger(row) ||
       row < NEAR ||
       row > BAND_ROWS - NEAR - size.weeks ||
-      Math.abs(row - scroller.scrollTop / height) > NEAR
+      Math.abs(row - position()) > NEAR
     ) {
       return place(week);
     }
@@ -176,6 +191,33 @@ export const createBand = (options: BandOptions) => {
     else place(weekOf(target));
     restAfter(GLIDE_REST);
   };
+
+  /** It lost its size or got it back. What was on its way when it went ends where it led to, and stands there afterwards. */
+  let waits = false;
+  const watch = new ResizeObserver(() => {
+    if (isHidden()) {
+      waits = true;
+      touched = false;
+      if (free) return;
+      held ??= target ?? topRow();
+      target = undefined;
+      draw();
+      options.arrive(weekOf(held), true);
+      return;
+    }
+    if (!waits) return;
+    waits = false;
+    if (free) scrollTo(at * height);
+    else settleHeld();
+    restAfter(REST);
+  });
+  /** Watching anew makes the browser answer as soon as there is a size, also when it never told that there was none. */
+  const waitForSize = () => {
+    waits = true;
+    watch.unobserve(scroller);
+    watch.observe(scroller);
+  };
+  watch.observe(scroller);
 
   const scrolled = () => {
     if (free) return;
@@ -233,7 +275,6 @@ export const createBand = (options: BandOptions) => {
     place(weekOf(target));
     options.onMoved(true);
   };
-  const position = () => scroller.scrollTop / height;
   const box = () => scroller.getBoundingClientRect();
   const edges = createEdgeSteps(WEEK_PACE);
 
@@ -343,6 +384,7 @@ export const createBand = (options: BandOptions) => {
       cancelHeld();
       cancelFrame?.();
       listening.abort();
+      watch.disconnect();
     },
   };
 };

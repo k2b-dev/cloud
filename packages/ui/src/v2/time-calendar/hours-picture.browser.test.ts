@@ -217,6 +217,48 @@ test("events side by side never cover one another, at any width and height of an
   }
 }, 60_000);
 
+test('"+n" stands in one line with the titles beside it, however high its box and an hour are', async () => {
+  const events = [
+    ["08:00", "08:15"],
+    ["10:00", "10:30"],
+    ["12:00", "12:45"],
+    ["14:00", "15:30"],
+    ["17:00", "20:00"],
+  ].flatMap(([from, to]) =>
+    Array.from({ length: 12 }, (_, at) => ({ id: `${from}-${at}`, title: "Runde", start: `2027-03-09T${from}`, end: `2027-03-09T${to}` })),
+  );
+  await pages.open(scene({ events }), { width: 1126, height: 700 }, async (page) => {
+    for (const hourHeight of [26, 40, 52, 100]) {
+      await page.evaluate((hourHeight) => window.calendarPage.setPlace({ step: "week", date: "2027-03-10", hourHeight }), hourHeight);
+      await settle(page);
+      const seen = await page.evaluate(() => {
+        const middle = (element: Element) => {
+          const words = document.createRange();
+          words.selectNodeContents(element);
+          const { top, bottom } = words.getClientRects()[0]!;
+          return (top + bottom) / 2;
+        };
+        const all = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-front] ${name}`)];
+        const titles = all(".k2-tcal-entry").map((entry) => ({
+          top: entry.getBoundingClientRect().top,
+          middle: middle(entry.querySelector(".k2-tcal-title")!),
+        }));
+        return {
+          hour: document.querySelector(".k2-tcal-net")!.getBoundingClientRect().height / 24,
+          away: all(".k2-tcal-hour-more").map((more) => {
+            const { top, height } = more.getBoundingClientRect();
+            const beside = titles.filter((title) => Math.abs(title.top - top) < 1).map((title) => Math.abs(title.middle - middle(more)));
+            return { height: Math.round(height), titles: beside.length > 0, inLine: Math.max(...beside) <= 1 };
+          }),
+        };
+      });
+      expect(seen.hour).toBe(hourHeight);
+      expect({ hourHeight, count: seen.away.length }).toEqual({ hourHeight, count: 5 });
+      expect({ hourHeight, wrong: seen.away.filter(({ titles, inLine }) => !titles || !inLine) }).toEqual({ hourHeight, wrong: [] });
+    }
+  });
+}, 20_000);
+
 test("a block keeps the same distance to both lines, and a task is a thin line exactly at its time", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), WIDE, async (page) => {
     const at = (selector: string) =>
@@ -284,6 +326,57 @@ test("the time it is: a strong line today, a fine one over the week, and the lab
       await settle(page);
       expect(await labels(page)).toMatchObject({ now: "", gives: [] });
       expect(await front(page, ".k2-tcal-now").count()).toBe(0);
+    });
+  }
+}, 30_000);
+
+test("at midnight the time it is goes on in the next day, and the picture stays where it is", async () => {
+  const seen = (page: Page) =>
+    page.evaluate(() => {
+      const shown = document.querySelector(".k2-tcal-hour-page[data-front]")!;
+      const line = shown.querySelector<HTMLElement>(".k2-tcal-now");
+      return {
+        first: shown.querySelector<HTMLElement>("[data-day]")!.dataset.day,
+        today: shown.querySelector<HTMLElement>('[aria-current="date"]')?.dataset.day,
+        minute: line && Math.round((Number.parseFloat(line.style.top) / 100) * 1440),
+        label: document.querySelector(".k2-tcal-times > b")!.hasAttribute("data-shown"),
+      };
+    });
+  for (const { step, now, before, after, next } of [
+    {
+      step: "week",
+      now: "2027-03-10T22:50:00Z",
+      before: { first: "2027-03-08", today: "2027-03-10", minute: 1430, label: true },
+      after: { first: "2027-03-08", today: "2027-03-11", minute: 10, label: true },
+    },
+    {
+      step: "week",
+      now: "2027-03-14T22:50:00Z",
+      before: { first: "2027-03-08", today: "2027-03-14", minute: 1430, label: true },
+      after: { first: "2027-03-08", today: undefined, minute: null, label: false },
+      next: { first: "2027-03-15", today: "2027-03-15", minute: 10, label: true },
+    },
+    {
+      step: "day",
+      now: "2027-03-14T22:50:00Z",
+      before: { first: "2027-03-14", today: "2027-03-14", minute: 1430, label: true },
+      after: { first: "2027-03-14", today: undefined, minute: null, label: false },
+      next: { first: "2027-03-15", today: "2027-03-15", minute: 10, label: true },
+    },
+  ] as const) {
+    await pages.open(scene({ step, now, date: before.today, manual: true }), WIDE, async (page) => {
+      const run = (ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
+      await run(1000);
+      // settled: the time of the calendar only runs when the test says so
+      expect(await seen(page)).toEqual(before);
+      await run(1_200_000);
+      // settled: as above
+      expect(await seen(page)).toEqual(after);
+      if (!next) return;
+      await page.locator(".k2-tcal-arrow").last().click();
+      await run(1000);
+      // settled: as above
+      expect(await seen(page)).toEqual(next);
     });
   }
 }, 30_000);
