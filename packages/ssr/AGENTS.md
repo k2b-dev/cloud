@@ -58,8 +58,11 @@ bun run --cwd packages/ssr typecheck
 - Rewrite the exports of emitted chunks in production only, because it can change
   the evaluation order of cyclic modules. Compute the manifest after it, so the
   version describes the files that are served.
+- The manifest lists for each entry every module that it imports statically, also
+  through other chunks. The loader takes its preloads from this list.
 - An adapter answers asset requests only through `createAssetResponse()`. It holds
-  the path check, caching, and compression for all adapters.
+  the path check, caching, and compression for all adapters. It answers `304` before
+  it reads the file.
 
 ### Page swaps
 
@@ -74,6 +77,15 @@ bun run --cwd packages/ssr typecheck
   fail gets a `SwapFallbackReason` of its own.
 - A swap writes history at most once. Browsers limit how often a page may write
   and then throw or drop the write.
+- A helper that moves history or loads a document calls `cancelIntent()` and
+  `cancelPageSwap()` before it does so. Otherwise an older navigation could still win.
+- Nav listens to `popstate` in the capture phase. When it takes or absorbs one, it
+  marks the event in `decisions`, stops it for later listeners, and forgets the
+  departure. A second guard covers most of this, so tests stay green when one is missing.
+- A write makes a request that started at the press stale twice, when the write starts
+  and when it ends. This holds for `fetch` and for `XMLHttpRequest`.
+- `state.shown` names the history entry of the visible column, also while a traversal
+  loads and after a veto. Nav stores the scroll position of the column under that entry.
 - A swap restores scroll once, right after the synchronous mount. Do not add a retry loop
   for content that loads later. Nothing says when that content is complete, and the
   loop would work against the person's own scrolling.
