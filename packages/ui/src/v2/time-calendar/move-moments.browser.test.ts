@@ -121,8 +121,8 @@ const KINDS: Record<string, Kind> = {
   },
 };
 
-/** What happens while it is held. `ends` tells whether it is put back, for a kind. */
-type Moment = { run: (page: Page, kind: Kind) => Promise<unknown>; ends: (kind: Kind) => boolean };
+/** What happens while it is held. `ends` tells whether it is put back, for a kind, and `moves` that the picture moves on its own. */
+type Moment = { run: (page: Page, kind: Kind) => Promise<unknown>; ends: (kind: Kind) => boolean; moves?: boolean };
 const setEvents = (page: Page, events: TimeCalendarEvent[]) => page.evaluate((events) => window.calendarPage.setEvents(events), events);
 const withEntry = (change: (event: TimeCalendarEvent) => TimeCalendarEvent[]) => (kind: Kind) =>
   shopEvents().flatMap((event) => (event.id === kind.entry ? change(event) : [event]));
@@ -166,7 +166,7 @@ const MOMENTS: Record<string, Moment> = {
     },
     ends: never,
   },
-  "two fingers zoom": { run: async (page, { to }) => pinchAt(page, await to(page), 1.8, 3), ends: never },
+  "two fingers zoom": { run: async (page, { to }) => pinchAt(page, await to(page), 1.8, 3), ends: never, moves: true },
   "the same events arrive again": { run: (page) => setEvents(page, shopEvents()), ends: never },
   "other events arrive": {
     run: (page) =>
@@ -209,6 +209,7 @@ const MOMENTS: Record<string, Moment> = {
       await atRest(page);
     },
     ends: always,
+    moves: true,
   },
   "the page hides the calendar in the very moment it is let go": {
     run: (page) =>
@@ -221,6 +222,7 @@ const MOMENTS: Record<string, Moment> = {
         window.addEventListener("pointerup", hide, { capture: true, once: true });
       }),
     ends: always,
+    moves: true,
   },
   "the person may not write any more": {
     run: (page) => page.evaluate(() => window.calendarPage.setWrites(false)),
@@ -259,7 +261,7 @@ for (const [name, kind] of Object.entries(KINDS)) {
       await page.mouse.up();
       await nextFrames(page);
       const [from, to] = [await kind.from(page), await kind.to(page)];
-      for (const [moment, { run, ends }] of Object.entries(MOMENTS)) {
+      for (const [moment, { run, ends, moves }] of Object.entries(MOMENTS)) {
         await setEvents(page, shopEvents());
         await page.evaluate(() => window.calendarPage.setWrites(true));
         const told = (await changes(page)).length;
@@ -297,7 +299,7 @@ for (const [name, kind] of Object.entries(KINDS)) {
         expect({ moment, left: await soon(() => leftovers(page), []), place: await place() }).toEqual({ moment, left: [], place: before });
         // The next click counts.
         await setEvents(page, shopEvents());
-        await atRest(page);
+        await (moves ? atRest : nextFrames)(page);
         const at = await inside(page, "lunch", 10);
         await page.mouse.click(at.x, at.y);
         const card = () => page.locator(".k2-tcal-window h4").allInnerTexts();
@@ -316,7 +318,10 @@ test("a calendar that leaves the page takes along whatever is held", async () =>
         await page.evaluate(() =>
           document.addEventListener(
             "pointerdown",
-            (event) => window.calendarPage.controller!.dragIn(event, { title: "Lieferschein" }, () => window.calendarPage.heard.push("in")),
+            (event) =>
+              window.calendarPage.controller!.dragIn(event, { title: "Lieferschein", minutes: 45 }, () =>
+                window.calendarPage.heard.push("in"),
+              ),
             { once: true },
           ),
         );

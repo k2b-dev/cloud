@@ -173,7 +173,8 @@ test("a finger that only trembles while it holds changes neither what it marks n
     await page.waitForTimeout(450);
     await finger(page, "pointermove", near);
     await nextFrames(page);
-    expect(await marked(page)).toEqual(["17:00–17:15"]);
+    // so short that it only names its beginning
+    expect(await marked(page)).toEqual(["17:00"]);
     await finger(page, "pointerup", near);
     await page.locator(".k2-tcal-window").waitFor();
     expect((await newWindow(page))?.when).toBe("Do, 11. März, 17:00–17:15");

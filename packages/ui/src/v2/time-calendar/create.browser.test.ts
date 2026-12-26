@@ -10,6 +10,7 @@ import {
   boxes,
   changes,
   drag,
+  finger,
   inDay,
   leftovers,
   marked,

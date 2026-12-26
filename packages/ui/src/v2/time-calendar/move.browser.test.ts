@@ -271,6 +271,11 @@ test("an event keeps its time when the application takes the hours away during t
   // the same for its length and for something new: what was reached last stays
   await pages.open(week({ events }), WIDE, async (page) => {
     const box = (await pieces(page, "call"))[0]!;
+    const [free, until, end] = [
+      await atTime(page, "2027-03-12", 14.1),
+      await atTime(page, "2027-03-12", 16),
+      await atTime(page, "2027-03-10", 12),
+    ];
     const goes = async (from: { x: number; y: number }, to: { x: number; y: number }) => {
       await page.evaluate(() => window.calendarPage.setSteps(undefined));
       await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-03-10" }));
@@ -282,10 +287,10 @@ test("an event keeps its time when the application takes the hours away during t
       await page.mouse.up();
       await nextFrames(page);
     };
-    await goes(await atTime(page, "2027-03-12", 14.1), await atTime(page, "2027-03-12", 16));
+    await goes(free, until);
     expect((await newWindow(page))?.when).toBe("Fr, 12. März, 14:00–16:00");
     await page.keyboard.press("Escape");
-    await goes({ x: box.left + 40, y: box.bottom - 3 }, await atTime(page, "2027-03-10", 12));
+    await goes({ x: box.left + 40, y: box.bottom - 3 }, end);
     // a length is what the person saw last, and without hours it is the one it had
     expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
   });
@@ -326,6 +331,23 @@ test("an event can be taken again at once, while it still glides back or two fin
     expect([await changes(page), await soon(() => leftovers(page), [])]).toEqual([[], []]);
   });
 }, 30_000);
+
+test("the ring of a task checks it off and never drags it, and the task itself moves", async () => {
+  await pages.open(scene({ events: signEvents(), checks: true }), WIDE, async (page) => {
+    const [ring] = await boxes(page, '.k2-tcal-area [data-check="open-task"]');
+    const at = { x: ring!.left + ring!.width / 2, y: ring!.top + ring!.height / 2 };
+    const asked = () => page.evaluate(() => window.calendarPage.checks.map(({ id }) => id));
+    await pull(page, at, await inDay(page, "2027-03-18"));
+    expect(await leftovers(page)).toEqual([]);
+    await page.mouse.up();
+    await nextFrames(page);
+    expect([await changes(page), await asked(), await newWindow(page)]).toEqual([[], [], undefined]);
+    await page.mouse.click(at.x, at.y);
+    expect(await soon(asked, ["open-task"])).toEqual(["open-task"]);
+    await drag(page, await inside(page, "open-task"), await inDay(page, "2027-03-18"));
+    expect(await changes(page)).toEqual(["move open-task 2027-03-18T13:00 2027-03-18T13:00"]);
+  });
+}, 20_000);
 
 test("who may not change anything sees no sign of it", async () => {
   await pages.open(scene({ edits: undefined, events: [...shopEvents(), ...signEvents()] }), WIDE, async (page) => {
