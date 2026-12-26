@@ -38,6 +38,8 @@ export type CalendarScene = {
 /** What the page heard from the calendar, and how a test changes what it gives. */
 export type CalendarPage = {
   places: [TimeCalendarPlace, string][];
+  /** Where it takes the calendar to be: the place it gave or heard last. */
+  known: TimeCalendarPlace;
   ranges: string[];
   needs: { range: string; aborted: () => boolean }[];
   /** Ids of what was opened, and the days and checks that wait for an answer of the test. */
@@ -83,13 +85,17 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [open, setOpen] = createSignal(scene.open);
   const page: CalendarPage = {
     places: [],
+    known: place(),
     ranges: [],
     needs: [],
     clock,
     opened: [],
     days: [],
     checks: [],
-    setPlace,
+    setPlace: (next) => {
+      page.known = next;
+      setPlace(next);
+    },
     setLoad,
     setEvents,
     setOpen,
@@ -125,7 +131,10 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
                 )
             : undefined
         }
-        onPlaceChange={(next, { history }) => page.places.push([next, history])}
+        onPlaceChange={(next, { history }) => {
+          page.known = next;
+          page.places.push([next, history]);
+        }}
         onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
         onNeed={({ from, to }, signal) => page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted })}
       />

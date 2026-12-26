@@ -51,7 +51,8 @@ const top = (page: Page) =>
   });
 /**
  * Waits until the band stands on a whole week, the calendar names the same one, nothing glides any more, and the
- * application has heard of it. A band that stays at another week than the calendar never rests.
+ * application has heard of it. A band that stays at another week than the calendar never rests, and neither does a
+ * calendar that keeps to itself where it stands: a notch of the wheel is told only about half a second later.
  */
 const rested = async (page: Page) => {
   // settled: this is the wait itself, and what it measures counts only once it no longer changes
@@ -62,7 +63,13 @@ const rested = async (page: Page) => {
       return [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].find((row) => row.getBoundingClientRect().bottom > edge)?.dataset
         .week;
     };
-    const named = () => new Date(window.calendarPage.calendar!.from() * 86_400_000).toISOString().slice(0, 10);
+    const key = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+    const named = () => key(window.calendarPage.calendar!.from());
+    const stands = () => {
+      const { from, to } = window.calendarPage.calendar!.visible();
+      return `${window.calendarPage.calendar!.chosen()} ${key(window.calendarPage.calendar!.day())} ${key(from)} ${key(to)}`;
+    };
+    const heard = () => `${window.calendarPage.known.step} ${window.calendarPage.known.date} ${window.calendarPage.ranges.at(-1)}`;
     const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free} ${first()} ${named()}`;
     for (let tries = 0; tries < 20; tries++) {
       const before = at();
@@ -70,9 +77,10 @@ const rested = async (page: Page) => {
       const row = Number.parseFloat(band.style.gridAutoRows);
       const off = band.scrollTop - Math.round(band.scrollTop / row) * row;
       const moving = document.getAnimations().some((animation) => animation.timeline === document.timeline);
-      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && !moving && first() === named()) return;
+      const whole = band.dataset.free === undefined && Math.abs(off) < 1 && first() === named();
+      if (before === at() && whole && !moving && heard() === stands()) return;
     }
-    throw new Error(`the band never rested: ${at()}`);
+    throw new Error(`the band never rested: ${at()}, it stands at ${stands()}, the application heard ${heard()}`);
   });
   await settled(page);
 };
