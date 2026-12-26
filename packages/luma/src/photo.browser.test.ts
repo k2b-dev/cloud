@@ -213,4 +213,100 @@ describe(`opening a photo (${browserName})`, () => {
     expect(result).toEqual({ size: [8000, 6000], held: [2048, 1536], drawn: [1536, 2048], closed: [0, undefined] });
     await page.close();
   });
+
+  test("a closed photo can still be saved, and opens again as the same one with the same picture", async () => {
+    const { page } = await openPage(browser);
+    const result = await page.evaluate(async () => {
+      const { difference, draw, errorOf, initialState, open, readBack, reopenPhoto, savePhoto } = window.luma;
+      const photo = await open("photo");
+      const state = { ...initialState(), rotation: 90 as const, look: "vintage" as const };
+      const before = draw(photo, state, { maxEdge: 400 });
+      photo.close();
+      const saved = await readBack((await savePhoto(photo, state, { maxEdge: 400 })).blob, before);
+      const read = window.createImageBitmap;
+      window.createImageBitmap = () => Promise.reject(new DOMException("made up"));
+      const failure = await errorOf(() => reopenPhoto(photo));
+      const held = photo.preview.image.width;
+      window.createImageBitmap = read;
+      const stop = new AbortController();
+      const stopped = reopenPhoto(photo, stop.signal).then(
+        () => "open",
+        () => "stopped",
+      );
+      stop.abort();
+      await stopped;
+      await reopenPhoto(photo);
+      return {
+        saved: difference(before, saved).mean,
+        failure,
+        held,
+        stopped: await stopped,
+        again: difference(before, draw(photo, state, { maxEdge: 400 })).largest,
+      };
+    });
+    expect(result).toEqual({ saved: expect.any(Number), failure: "damaged", held: 0, stopped: "stopped", again: 0 });
+    expect(result.saved).toBeLessThanOrEqual(3);
+    await page.close();
+  });
+
+  test("a small picture shows the middle of the photo as a square, upright, and a file that is no photo fails", async () => {
+    const { page } = await openPage(browser, {
+      wide: png(300, 100, (x) => [x < 100 ? 255 : 0, x >= 100 && x < 200 ? 255 : 0, x >= 200 ? 255 : 0, 255]),
+      text: new TextEncoder().encode("This is a letter, not a photo."),
+    });
+    const result = await page.evaluate(async () => {
+      const { drawThumbnail, errorOf, load, pixelsOf } = window.luma;
+      const canvas = document.createElement("canvas");
+      await drawThumbnail(await load("wide"), canvas, 40);
+      const { data, width, height } = pixelsOf(canvas);
+      const colors = [0, width - 1, data.length / 4 - 1].map((pixel) => [...data.slice(pixel * 4, pixel * 4 + 3)].join());
+      const text = await load("text");
+      return { width, height, colors, failure: await errorOf(() => drawThumbnail(text, canvas, 40)) };
+    });
+    expect(result).toEqual({ width: 40, height: 40, colors: ["0,255,0", "0,255,0", "0,255,0"], failure: "damaged" });
+    await page.close();
+  });
+
+  test("with several photos, no two full pictures are in the memory, whatever happens to them at once", async () => {
+    const { page } = await openPage(browser);
+    const result = await page.evaluate(async () => {
+      const { drawThumbnail, enlarged, initialState, load, openPhoto, reopenPhoto, savePhoto, sharpenPreview } = window.luma;
+      const [large, other] = [await enlarged("photo", 3000, 2000), await load("logo")];
+      const [first, second] = [await openPhoto(large), await openPhoto(other)];
+      second.close();
+      const [read, Original, close] = [window.createImageBitmap.bind(window), window.Worker, ImageBitmap.prototype.close];
+      let [held, most, readings] = [0, 0, 0];
+      const begin = () => {
+        readings++;
+        most = Math.max(most, ++held);
+      };
+      window.createImageBitmap = ((source: Blob) => {
+        begin();
+        return read(source);
+      }) as typeof read;
+      window.Worker = class extends Original {
+        constructor(address: string | URL) {
+          super(address);
+          begin();
+        }
+      };
+      ImageBitmap.prototype.close = function () {
+        held--;
+        close.call(this);
+      };
+      const cropped = { ...initialState(), crop: { x: 0, y: 0, width: 0.1, height: 0.1 } };
+      const canvas = document.createElement("canvas");
+      await Promise.all([
+        savePhoto(first, initialState()),
+        drawThumbnail(other, canvas, 40),
+        reopenPhoto(second),
+        sharpenPreview(first, cropped),
+        savePhoto(second, initialState()),
+        openPhoto(large),
+      ]);
+      return { held, most, readings };
+    });
+    expect(result).toEqual({ held: 0, most: 1, readings: 6 });
+    await page.close();
+  });
 });
