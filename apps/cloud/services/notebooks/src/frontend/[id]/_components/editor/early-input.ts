@@ -225,7 +225,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
   };
 
   /** A click into the text of a note that the person may change. */
-  const clickOf = (event: PointerEvent) => {
+  const clickOf = (event: MouseEvent) => {
     const view = document.getElementById(viewId);
     const target = event.target;
     if (event.button || !(target instanceof Element) || !view?.contains(target) || view.matches("[data-readonly]")) return null;
@@ -255,7 +255,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     (event) => {
       down = null;
       const action = event.button === 0 ? actionOf(event.target) : null;
-      into = action ? null : clickOf(event);
+      // A finger's click comes later and always. Until then the browser takes the focus away again.
+      into = action || event.pointerType !== "mouse" ? null : clickOf(event);
       const inside = event.target instanceof Node && rowOf(event.target);
       if (!inside) return;
       input.held = true;
@@ -269,8 +270,9 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     (event) => {
       const action = actionOf(event.target);
       // In the click itself, or a phone does not show its keyboard.
-      into?.();
+      const write = into ?? (action ? null : clickOf(event));
       into = null;
+      write?.();
       if (!action) return;
       down = null;
       event.preventDefault();
@@ -287,11 +289,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         const pressed = down;
         down = null;
         if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10) act(pressed.action);
-        // The click of a finger comes later and to what stands there then. Until then the browser takes the focus away.
-        if (event.pointerType === "mouse") {
-          into?.();
-          into = null;
-        }
+        into?.();
+        into = null;
         release();
       });
     },
