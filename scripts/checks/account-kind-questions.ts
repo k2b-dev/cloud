@@ -7,7 +7,8 @@
  * What counts, once per read, so one line that asks twice counts twice:
  * - `.kind` of a request actor, also as `actor["kind"]`, `actor?.kind` or destructured, under any variable name, and a
  *   `"delegatedUser" in actor` that tells the two sorts of actor apart. A request actor is found by its type: it has
- *   `kind: "user"` with a `user`, or `kind: "service_account"` with a `serviceAccount`;
+ *   `kind: "user"` with a `user`, or `kind: "service_account"` with a `serviceAccount` and a `delegatedUser`. What
+ *   `c.get("actor")` returns counts as one also where the context has no type;
  * - `.kind` of a service account, found by its type: the property is declared as some of the five kinds;
  * - reading `delegatedUser`, `delegatedUserId`, `serviceAccountKind` or `service_account_kind`;
  * - a use of a platform helper or list that answers nothing but this question ({@link HELPERS});
@@ -30,6 +31,7 @@
  * - questions that name no kind, such as `accessSubject.type` or testing `serviceAccount` for null;
  * - the callers of an app's own helper around the question: its body counts, once;
  * - SQL that reaches the column through an alias bound in another file (`sa` and `service_account` are known);
+ * - a type that adds other sorts to the request actor (`RequestActor | { kind: "system" }`);
  * - a destructuring assignment into existing variables (`({ kind } = actor)`).
  *
  * Known places stay in a baseline with one file per app, `<file> | <count>`; the counts only go down.
