@@ -348,7 +348,8 @@ test("the menu shows what the application offers on an entry, and what a free pl
     expect(await items(page)).toEqual(["Neuer Termin am 16. März", "Tag öffnen", "Woche öffnen", "Raum buchen"]);
     // rolling closes it, and so does a click beside it, which does nothing else
     await page.waitForTimeout(300);
-    await page.locator(".k2-tcal-band").evaluate((band) => band.scrollBy({ top: 20 }));
+    await page.mouse.move(free.x - 200, free.y);
+    await page.mouse.wheel(0, 90);
     await page.getByRole("menu").waitFor({ state: "detached" });
     await page.waitForTimeout(900);
     await page.mouse.click(free.x, free.y, { button: "right" });
