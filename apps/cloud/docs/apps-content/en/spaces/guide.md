@@ -142,7 +142,8 @@ picture. Scroll or swipe to go through time. The arrows go one step on, and
 
 In the year, a dot marks a day with entries. Click a day to open its month. The
 list shows what comes next and leaves out days without entries. On a phone, a
-small month stands above the entries of the day you tap.
+small month stands above the entries of the day you tap, and **New event** beside
+the day creates there.
 
 Days that are still on their way show **loading …** beside the title. If days do
 not load, **Not loaded** and **Retry** stand there. Until then, do not take an
