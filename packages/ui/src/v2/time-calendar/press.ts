@@ -43,6 +43,8 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     finger: boolean;
     start: Point;
     at: Point;
+    /** What lay innermost under the pointer, such as a word in an entry. */
+    target: EventTarget | null;
     pressed: Pressed;
     carried?: Carried;
     time: number;
@@ -98,7 +100,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     if (!pressed) return;
     const at = { x: event.clientX, y: event.clientY };
     const finger = event.pointerType === "touch";
-    const current: State = { id: event.pointerId, finger, start: at, at, pressed, time: 0, stop: () => {} };
+    const current: State = { id: event.pointerId, finger, start: at, at, target: event.target, pressed, time: 0, stop: () => {} };
     state = current;
     const { lift: take } = pressed;
     if (finger && take) {
@@ -122,12 +124,13 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
-    const { carried, pressed, start, finger } = finish()!;
+    const { carried, pressed, start, finger, target } = finish()!;
     const at = { x: event.clientX, y: event.clientY };
     if (carried) return carried.drop(at, { alt: event.altKey });
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
-    // Asked of the document, because a finger's events keep the element where it was set down.
-    if (pressed.on.element.contains(document.elementFromPoint(at.x, at.y))) return;
+    // Asked of the document, because a finger's events keep the element where it was set down. Only for the very same one
+    // every browser sends a click: Safari sends none when a word in the entry moved away and the entry itself lies there.
+    if (document.elementFromPoint(at.x, at.y) === target) return;
     swallow = true;
     pressed.on.click();
   };
