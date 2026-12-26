@@ -136,9 +136,7 @@ const refreshTables = StateEffect.define<null>();
 
 const scans = new WeakMap<Text, T.TableScan>();
 const scanText = (doc: Text): T.TableScan => {
-  const cached = scans.get(doc);
-  if (cached) return cached;
-  const scan = T.scanTables(doc.toString());
+  const scan = scans.get(doc) ?? T.scanTables(doc.toString());
   scans.set(doc, scan);
   return scan;
 };
@@ -251,27 +249,17 @@ const renderCell = (view: EditorView, element: HTMLElement, raw: string, table: 
 
 const cellAt = (dom: HTMLElement, r: number, c: number) => dom.querySelector<HTMLElement>(`.k2b-ste-cell[data-r="${r}"][data-c="${c}"]`);
 
-const caretOffset = (el: HTMLElement): number => {
-  const sel = el.ownerDocument.getSelection();
-  if (!sel || !sel.rangeCount || !el.contains(sel.anchorNode)) return el.textContent?.length ?? 0;
-  const range = sel.getRangeAt(0).cloneRange();
-  range.selectNodeContents(el);
-  range.setEnd(sel.anchorNode!, sel.anchorOffset);
-  return range.toString().length;
-};
 const selectionOffsets = (el: HTMLElement): [number, number] => {
-  const selection = el.ownerDocument.getSelection();
-  const offset = (node: Node | null, at: number) => {
-    if (!node || !el.contains(node)) return caretOffset(el);
-    const range = el.ownerDocument.createRange();
+  const selection = document.getSelection();
+  const offset = (node: Node | null | undefined, at = 0) => {
+    if (!node || !el.contains(node)) return null;
+    const range = document.createRange();
     range.selectNodeContents(el);
     range.setEnd(node, at);
     return range.toString().length;
   };
-  return [
-    offset(selection?.anchorNode ?? null, selection?.anchorOffset ?? 0),
-    offset(selection?.focusNode ?? null, selection?.focusOffset ?? 0),
-  ];
+  const anchor = offset(selection?.anchorNode, selection?.anchorOffset) ?? el.textContent!.length;
+  return [anchor, offset(selection?.focusNode, selection?.focusOffset) ?? anchor];
 };
 
 const placeSelection = (el: HTMLElement, anchor: number, head = anchor) => {
@@ -315,6 +303,8 @@ const bleed = (view: EditorView, wrap: HTMLElement): number => {
     }
   return Math.max(0, Math.min(wanted, Math.floor(start - limit)));
 };
+/** The size at which a grid last got rid of an old scrollbar. */
+const settled = new WeakMap<HTMLElement, string>();
 const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
   view.requestMeasure({
     key: wrap,
@@ -324,16 +314,18 @@ const measureScroll = (view: EditorView, wrap: HTMLElement): void =>
       total: wrap.scrollWidth,
       bleed: bleed(view, wrap),
       height: wrap.getBoundingClientRect().height / view.scaleY,
-      scrollbar: wrap.offsetHeight > wrap.clientHeight,
     }),
-    write: ({ left, width, total, bleed, height, scrollbar }) => {
+    write: ({ left, width, total, bleed, height }) => {
       if (!wrap.isConnected) return;
-      if (scrollbar && total <= width) {
-        // WebKit keeps the scrollbar of a grid that fits again, and the lines below stay moved down by its height.
+      const size = `${[width, total, height]}`;
+      if (total <= width && settled.get(wrap) !== size) {
+        // When a grid fits again, WebKit can leave the lines below moved down by the height of the scrollbar that is gone.
+        // Nothing in the grid tells, so every new size makes it lay out once without a scrollbar.
+        settled.set(wrap, size);
         wrap.style.overflowX = "hidden";
         void wrap.offsetHeight;
-        wrap.style.removeProperty("overflow-x");
-        if (wrap.offsetHeight === wrap.clientHeight) measureScroll(view, wrap);
+        wrap.style.overflowX = "";
+        measureScroll(view, wrap);
       }
       const drawn = drawnHeights.get(wrap);
       // A hidden editor has no height to remember.
@@ -379,7 +371,7 @@ class GridWidget extends WidgetType {
     setEditable(wrap, !this.readOnly, view);
     measureScroll(view, wrap);
     // Text in the final font can be narrower, and nothing else would measure the grid again.
-    if (document.fonts?.status === "loading") void document.fonts.ready.then(() => measureScroll(view, wrap));
+    void document.fonts?.ready.then(() => measureScroll(view, wrap));
     return wrap;
   }
   override updateDOM(dom: HTMLElement, view: EditorView) {
@@ -745,8 +737,7 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
 const setAddColumn = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   const structure = view.state.facet(tableHost)?.structure;
   const button = wrap.querySelector<HTMLButtonElement>(".k2b-ste-addColumn");
-  const disabled = !on || (!!structure && !structure.available());
-  if (button && button.disabled !== disabled) button.disabled = disabled;
+  if (button) button.disabled = !on || (!!structure && !structure.available());
 };
 
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
@@ -907,10 +898,7 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
     const label = view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`;
     if (el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
     const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c;
-    if (extra !== (parent.dataset.extra === "1")) {
-      if (extra) parent.dataset.extra = "1";
-      else delete parent.dataset.extra;
-    }
+    parent.toggleAttribute("data-extra", extra);
     if (el.dataset.raw === raw) {
       if (!refreshPresentation || !view.state.facet(tableHost)?.renderCell) return;
       // Another cell of this table changed: only a result that depends on it is drawn again.
@@ -1122,21 +1110,33 @@ const followChanges = EditorView.updateListener.of((update) => {
     if (oldTable) renderCell(view, sync.el, sync.el.dataset.raw ?? "", oldTable, Number(sync.el.dataset.r), Number(sync.el.dataset.c));
   }
   el.dataset.stale = "0";
+  const at = offset(anchor),
+    end = offset(head);
   if (hadFocus) {
-    focusCell(el, 0);
     el.dataset.raw = raw;
-    el.textContent = mapped.text;
-    placeSelection(el, offset(anchor), offset(head));
+    // After a click the browser has already put the caret there; setting it again would lay out the page for nothing.
+    if (
+      document.activeElement !== el ||
+      el.childElementCount ||
+      el.textContent !== mapped.text ||
+      selected[0] !== at ||
+      selected[1] !== end
+    ) {
+      el.dataset.editing = "1";
+      el.textContent = mapped.text;
+      placeSelection(el, at, end);
+    }
   }
   resync(view, el, { from, to, text: raw });
   const current = syncs.get(view);
-  if (current) current.selection = [offset(anchor), offset(head)];
+  if (current) current.selection = [at, end];
 });
 
 /** The one cell of a grid that Tab enters. */
 const enterCell = (wrap: HTMLElement, el: HTMLElement) => {
-  for (const cell of wrap.querySelectorAll<HTMLElement>('.k2b-ste-cell[tabindex="0"]')) if (cell !== el) cell.tabIndex = -1;
-  if (el.tabIndex !== 0) el.tabIndex = 0;
+  if (!el.tabIndex) return;
+  wrap.querySelectorAll<HTMLElement>('.k2b-ste-cell[tabindex="0"]').forEach((cell) => (cell.tabIndex = -1));
+  el.tabIndex = 0;
 };
 
 const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "start" | "end" = "end") => {
