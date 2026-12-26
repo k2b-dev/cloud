@@ -1,9 +1,9 @@
 import { announce } from "@k2b/ui/v2";
 import { batch, createMemo, createSignal } from "solid-js";
 import type { Size } from "../geometry";
-import { layerAt, moveLayer, nextLayerId, placeLayer, putLayer, raiseLayer, removeLayer } from "../layers";
+import { fitText, layerAt, moveLayer, nextLayerId, placeLayer, putLayer, raiseLayer, removeLayer } from "../layers";
 import type { EditState, Mark, Point, TextMark } from "../state";
-import { type MarkTool, markColors, markName, markSizes, sizeOf, widthOf } from "./marks";
+import { emptyField, type MarkTool, markColors, markName, markSizes, sizeOf, widthOf } from "./marks";
 import { useMessages } from "./messages";
 import type { Place } from "./place";
 import type { Change, Session } from "./session";
@@ -47,6 +47,11 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       setChosen(undefined);
       setWriting(mark);
     });
+  /** Opens the field for a new text, in the picture as a whole. */
+  const writeNew = (mark: TextMark) => {
+    const font = (mark.width * Math.max(photo.width, photo.height)) / 1000;
+    write(fitText(state(), mark, photo, emptyField(font * place.scale()) / place.scale()));
+  };
   /** Closes the field for text and keeps what stands in it, or what stood there before. */
   const finish = (kept = true) => {
     const mark = writing();
@@ -142,22 +147,24 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
         { x: middle.x + 1.5 * half, y: middle.y - rise },
       ];
       const mark = fresh((tool() === "text" ? ends.slice(0, 1) : ends).map(place.share));
-      if (mark.tool === "text") return write(mark);
+      if (mark.tool === "text") return writeNew(mark);
       session.edit(put(mark));
       hold(mark.id);
     },
 
     writing,
     write,
-    /** Opens the field for a new text whose corner is at this place of the photo. A text before it is finished. */
+    /** Opens the field for a new text whose corner is at this place of the photo, or as close as it fits. A text before it is finished. */
     writeAt: (point: Point) => {
       session.settle();
       const mark = fresh([point]);
-      if (mark.tool === "text") write(mark);
+      if (mark.tool === "text") writeNew(mark);
     },
+    /** What stands in the field. The text moves back from the edge of the picture as it grows, and stays there. */
     type: (text: string) => {
       const mark = writing();
-      if (mark) session.follow((state) => (text.trim() ? putLayer(state, { ...mark, text }) : removeLayer(state, mark.id)));
+      if (mark)
+        session.follow((state) => (text.trim() ? putLayer(state, fitText(state, { ...mark, text }, photo)) : removeLayer(state, mark.id)));
     },
     finish,
     /** As `finish`, by a key or a press on the photo: the arrow keys then move the text. */

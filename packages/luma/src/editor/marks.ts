@@ -39,6 +39,8 @@ export const markSizes = [
   { width: 18, dot: 15, name: "extraBold" },
 ] as const satisfies readonly { width: number; dot: number; name: keyof EditorMessages }[];
 export const widthOf = (tool: MarkTool, size: number): number => (markSizes[size] ?? markSizes[1]).width * faceOf(tool).times;
+/** Width of a field without words, for letters of this size, so that a person sees it and its placeholder fits. */
+export const emptyField = (font: number): number => Math.max(44, 2.5 * font);
 /** Which of the sizes a mark has, or -1 after a person drew text larger or smaller. */
 export const sizeOf = (mark: Mark): number => markSizes.findIndex((_, size) => Math.abs(widthOf(mark.tool, size) - mark.width) < 0.01);
 

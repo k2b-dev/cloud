@@ -550,7 +550,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     }
   });
 
-  test("a person sees what they write at the right and lower edge, and the text stays where it began", async () => {
+  test("a person sees what they write, also at an edge, after the photo was moved away, and when it is longer than the photo", async () => {
     const places: [options: typeof phone | object, query: Record<string, string>][] = [
       [{}, {}],
       [phone, {}],
@@ -559,38 +559,174 @@ describe(`marks in the photo editor (${browserName})`, () => {
     for (const [options, query] of places) {
       const { page, errors } = await open(options, query);
       const field = page.getByRole("textbox", { name: "Text on the picture" });
-      /** Whether nothing covers the field, and whether the end of its words is in sight. */
+      /** Whether nothing covers the field, whether the end of its words is in sight, and whether the browser moved the stage. */
       const seen = async () => {
         await settled(page);
         return field.evaluate((element) => {
           const input = element as HTMLInputElement;
           const { left, top, right, bottom } = input.getBoundingClientRect();
           const isFree = [left + 2, right - 2].every((x) => [top + 2, bottom - 2].every((y) => document.elementFromPoint(x, y) === input));
-          return { isFree, isAtEnd: input.scrollWidth - input.clientWidth - input.scrollLeft < 3 };
+          const isAtEnd = input.scrollWidth - input.clientWidth - input.scrollLeft < 3;
+          return { isFree, isAtEnd, scrolled: document.querySelector(".luma-stage")!.scrollLeft };
         });
       };
+      const good = { isFree: true, isAtEnd: true, scrolled: 0 };
       await page.keyboard.press("t");
-      for (const place of [
-        [0.94, 0.5],
-        [0.94, 0.97],
-      ] as const) {
-        await click(page, place);
+      for (const isMoved of [false, true]) {
+        await click(page, [0.94, 0.97]);
         for (const words of ["Look", " at this one over here", " and at all the others that stand behind it".repeat(3)]) {
+          if (isMoved) {
+            const [x, y] = await on(page, [0.5, 0.5]);
+            await page.evaluate(
+              ([x, y]) => {
+                const wheel = new WheelEvent("wheel", { deltaX: -900, deltaY: 7, clientX: x, clientY: y, bubbles: true, cancelable: true });
+                document.elementFromPoint(x!, y!)!.dispatchEvent(wheel);
+              },
+              [x, y],
+            );
+            expect((await seen()).isFree).toBe(false);
+          }
           await page.keyboard.insertText(words);
-          expect([query, place, words, await seen()]).toEqual([query, place, words, { isFree: true, isAtEnd: true }]);
+          expect([query, isMoved, words, await seen()]).toEqual([query, isMoved, words, good]);
         }
         await page.keyboard.press("Enter");
+        await page.keyboard.press("Delete");
+        await page.keyboard.press("Shift+Digit1");
       }
-      // The preview has both texts where the clicks were, and so has the file.
-      const { ink } = await look(page);
-      expect(Math.abs(ink![0]! - 94)).toBeLessThanOrEqual(1);
-      expect(ink![2]).toBe(100);
-      await save(page);
-      const file = (await look(page, "file")).ink!;
-      for (const [side, share] of ink!.entries()) expect(Math.abs(share - file[side]!)).toBeLessThanOrEqual(1);
       expect(errors).toEqual([]);
       await page.close();
     }
+  });
+
+  /** The box around the dark letters on the screen, in pixels of the page, and where the picture ends. */
+  const letters = async (page: Page) => {
+    await settled(page);
+    const { x, y, width, height } = (await page.locator(".luma-marks").boundingBox())!;
+    const { width: right, height: bottom } = page.viewportSize()!;
+    const clip = { x: Math.max(0, x), y: Math.max(0, y), width: 0, height: 0 };
+    clip.width = Math.min(right, x + width) - clip.x;
+    clip.height = Math.min(bottom, y + height) - clip.y;
+    // Only the photo and the letters: without the bars, the frame, and the edge of the field.
+    const style = `.luma-editor > :not(.luma-stage), .luma-mark-frame { opacity: 0 !important; }
+      .luma-text { background: none !important; outline: 0 !important; box-shadow: none !important; }`;
+    const shot = (await page.screenshot({ clip, style, scale: "css" })).toString("base64");
+    const box = await page.evaluate(async (shot) => {
+      const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${shot}`)).blob());
+      const canvas = Object.assign(document.createElement("canvas"), { width: image.width, height: image.height });
+      const context = canvas.getContext("2d")!;
+      context.drawImage(image, 0, 0);
+      const { data } = context.getImageData(0, 0, image.width, image.height);
+      const box = { left: image.width, top: image.height, right: 0, bottom: 0 };
+      for (let pixel = 0; pixel < data.length / 4; pixel++) {
+        if (data[pixel * 4]! > 140) continue;
+        const [x, y] = [pixel % image.width, Math.floor(pixel / image.width)];
+        box.left = Math.min(box.left, x);
+        box.right = Math.max(box.right, x + 1);
+        box.top = Math.min(box.top, y);
+        box.bottom = Math.max(box.bottom, y + 1);
+      }
+      return box;
+    }, shot);
+    return {
+      box: { left: clip.x + box.left, top: clip.y + box.top, right: clip.x + box.right, bottom: clip.y + box.bottom },
+      picture: { left: x, top: y, right: x + width, bottom: y + height },
+    };
+  };
+  /** The picture follows with a later frame, so this asks until the letters stand at the place. */
+  const standsAt = async (page: Page, wanted: Awaited<ReturnType<typeof letters>>["box"], name: string) => {
+    const apart = (box: typeof wanted) =>
+      Math.max(...(["left", "top", "right", "bottom"] as const).map((side) => Math.abs(box[side] - wanted[side])));
+    let { box } = await letters(page);
+    for (let turn = 0; turn < 20 && apart(box) > 1.5; turn++) {
+      await Bun.sleep(50);
+      ({ box } = await letters(page));
+    }
+    if (apart(box) > 1.5) expect({ name, ...box }).toEqual({ name, ...wanted });
+  };
+
+  const long = "Ein langer Satz über den See und die Berge";
+  /** What a person did before they write: the photo is turned, cut or enlarged. */
+  const before: Record<string, (page: Page) => Promise<void>> = {
+    "as it is": async () => {},
+    "turned and mirrored": async (page) => {
+      await page.keyboard.press("r");
+      await button(page, "Mirror").click();
+    },
+    straightened: async (page) => {
+      await page.getByRole("slider", { name: "Straighten" }).press("Shift+ArrowRight");
+    },
+    "cut to 1:1": async (page) => {
+      await page.getByRole("radio", { name: "1:1" }).check({ force: true });
+    },
+    enlarged: async (page) => {
+      await page.keyboard.press("3");
+      await page.keyboard.press("Shift+Digit0");
+      await page.keyboard.press("+");
+    },
+  };
+  type Written = [place: Place, words: string, size: string];
+  const everywhere: Written[] = [
+    [[0.5, 0.7], long, "Medium"],
+    [[0.94, 0.5], "Hallo See", "Medium"],
+    [[0.3, 0.98], "Hallo See", "Medium"],
+    [[0.2, 0.3], "Hallo", "Extra bold"],
+  ];
+  const some = everywhere.slice(0, 2);
+  test.each([
+    ["1440 px", "as it is", everywhere],
+    ["390 px", "as it is", everywhere],
+    ["1440 px", "turned and mirrored", some],
+    ["1440 px", "straightened", some],
+    ["390 px", "cut to 1:1", some],
+    ["1440 px", "enlarged", some],
+  ] as [string, string, Written[]][])("text stays exactly where a person wrote it: %s, %s", async (width, state, written) => {
+    const { page, errors } = await open(width === "390 px" ? phone : {});
+    await page.keyboard.press("1");
+    await before[state]!(page);
+    await page.keyboard.press("3");
+    await choose(page, "Black");
+    for (const [place, words, size] of written) {
+      const name = `${words} at ${place}`;
+      await page.keyboard.press("t");
+      await choose(page, size);
+      await settled(page);
+      // Of an enlarged photo, only the middle is seen, so the place is one of the part in sight.
+      const free = state === "enlarged" ? { x: 40, y: 80, width: 1040, height: 740 } : (await page.locator(".luma-marks").boundingBox())!;
+      await page.mouse.click(free.x + place[0] * free.width, free.y + place[1] * free.height);
+      await page.keyboard.insertText(words);
+      const { box, picture } = await letters(page);
+      expect(box.right).toBeGreaterThan(box.left);
+      expect([name, box.left >= picture.left, box.right <= picture.right, box.bottom <= picture.bottom]).toEqual([name, true, true, true]);
+      await page.keyboard.press("Enter");
+      await standsAt(page, box, `${name}, finished`);
+      // Opened again, and closed again.
+      await page.keyboard.press("Enter");
+      await page.getByRole("textbox", { name: "Text on the picture" }).waitFor();
+      await standsAt(page, box, `${name}, opened again`);
+      await page.keyboard.press("Enter");
+      await standsAt(page, box, `${name}, finished again`);
+      await page.keyboard.press("Control+z");
+      expect(await rows(page)).toEqual([]);
+      await page.keyboard.press("Control+Shift+Z");
+      await standsAt(page, box, `${name}, after redo`);
+      // The saved file has it at the same place of the picture.
+      await save(page);
+      const [left, top, right, bottom] = (await look(page, "file")).ink!;
+      const share = (at: number, from: number, to: number) => ((at - from) / (to - from)) * 100;
+      const wanted = [
+        share(box.left, picture.left, picture.right),
+        share(box.top, picture.top, picture.bottom),
+        share(box.right, picture.left, picture.right),
+        share(box.bottom, picture.top, picture.bottom),
+      ];
+      for (const [side, found] of [left, top, right, bottom].entries())
+        expect([name, side, Math.abs(found! - wanted[side]!) <= 1.2]).toEqual([name, side, true]);
+      await row(page, `“${words}”`).click();
+      await page.keyboard.press("Delete");
+      expect(await rows(page)).toEqual([]);
+    }
+    expect(errors).toEqual([]);
+    await page.close();
   });
 
   test("text has its real size while it is written, and no phone zooms into the field", async () => {

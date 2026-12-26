@@ -1,5 +1,6 @@
 import { LumaError } from "./error";
 import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels, toPicture } from "./geometry";
+import { textBaseline } from "./layers";
 import { type EditState, type Mark, type Redaction, readState, type TextMark } from "./state";
 import { toneOf } from "./tone";
 
@@ -49,20 +50,23 @@ export const canvasContext = (canvas: HTMLCanvasElement, { width, height }: Size
   return context;
 };
 
+/** From this size on, nobody sees that a browser moves letters to whole pixels. */
+const largeLetters = 256;
 /**
  * Draws text at the origin. A browser moves small letters to whole pixels, so the words of a small preview would be wider or
- * narrower than those of the saved picture. A preview therefore gets a larger drawing of them that is made smaller.
+ * narrower than those of the saved picture, and both would stand a little beside the place where a person wrote them. Small
+ * letters are therefore drawn larger and then made smaller.
  */
 const drawText = (context: CanvasRenderingContext2D, { text, color }: TextMark, size: number, scale: number) => {
+  const baseline = textBaseline();
   const write = (context: CanvasRenderingContext2D, size: number, at: number) => {
     context.font = `${size}px sans-serif`;
-    context.textBaseline = "top";
+    context.textBaseline = "alphabetic";
     context.fillStyle = color;
-    context.fillText(text, at, at);
+    context.fillText(text, at, at + baseline * size);
   };
-  // The saved picture has the scale 1, except for the last digits.
-  if (scale > 0.99) return write(context, size, 0);
-  const larger = Math.min(1, 4 * scale) * size;
+  const larger = Math.min(4 * scale * size, Math.max(size, largeLetters));
+  if (larger < 2 * scale * size) return write(context, size, 0);
   context.font = `${larger}px sans-serif`;
   // Some letters reach over their own box.
   const edge = Math.ceil(larger / 2);
@@ -71,7 +75,7 @@ const drawText = (context: CanvasRenderingContext2D, { text, color }: TextMark, 
   if (width > 8192) return write(context, size, 0);
   const canvas = document.createElement("canvas");
   canvas.width = width;
-  canvas.height = 3 * edge;
+  canvas.height = 4 * edge;
   const letters = canvas.getContext("2d");
   if (!letters) return write(context, size, 0);
   write(letters, larger, edge);
