@@ -173,7 +173,6 @@ const LinksPanel = (props: Props) => {
           items={rows.items}
           rowKey={(link) => link.noteId}
           label={rows.label}
-          lines={2}
           rowHeight="auto"
           paging={rows.paging}
           row={(link) => (
