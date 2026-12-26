@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from "bun:test";
-import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, launchHookMs, settled } from "../../../ui/test/browser";
+import type { Browser, Locator, Page } from "playwright";
+import { browserName, launchBrowser, launchHookMs, settled, touchTargetMin } from "../../../ui/test/browser";
 import { buildEditorPage, type EditorPage } from "../../test/editor-page";
 import { png } from "../../test/files";
 
@@ -26,7 +26,25 @@ const open = async (options: Parameters<EditorPage["open"]>[2] = {}, query: Reco
 type Place = readonly [x: number, y: number];
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name, exact: true });
 const frame = (page: Page) => page.getByRole("button", { name: /^Selected: / });
-const choose = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).check({ force: true });
+/** One of the tools, colors and sizes. A shape has two colors of each name, and that of its line comes first. */
+const option = (page: Page, name: string) => page.getByRole("radio", { name, exact: true }).first();
+const choose = (page: Page, name: string) => option(page, name).check({ force: true });
+const chooseShape = async (page: Page, name: string) => {
+  await button(page, /^(Shape )?Shape: /).click();
+  await page.getByRole("menuitemradio", { name, exact: true }).click();
+};
+/** The tool for text. A person looks for a place first, and meanwhile the font arrives. A test is faster than that. */
+const fontArrived = (page: Page, name: string) =>
+  page.waitForFunction((name) => [...document.fonts].some(({ family }) => family.replaceAll('"', "") === `Luma ${name}`), name);
+const takeText = async (page: Page) => {
+  await page.keyboard.press("t");
+  await fontArrived(page, "Plain");
+};
+const chooseFont = async (page: Page, name: string) => {
+  await button(page, /^Font: /).click();
+  await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name, exact: true }).click();
+  await button(page, `Font: ${name}`).waitFor();
+};
 /** The rows of the list from the top. */
 const rows = (page: Page) => page.locator(".luma-layers .k2-row-title").allInnerTexts();
 const row = (page: Page, name: string) => page.locator(".luma-layers").getByRole("button", { name, exact: true });
@@ -44,6 +62,48 @@ const drag = async (page: Page, ...places: Place[]) => {
   await page.mouse.up();
 };
 const click = async (page: Page, place: Place) => page.mouse.click(...(await on(page, place)));
+
+const boxOf = async (page: Page, part: Locator) => {
+  await settled(page);
+  return (await part.boundingBox())!;
+};
+/** Made-up fingers, because Playwright has only a tap. */
+const fingers = (page: Page) => {
+  const touch = async (type: "down" | "move" | "up", place: Place, pointerId = 1) => {
+    const [clientX, clientY] = await on(page, place);
+    await page.evaluate(
+      ([type, clientX, clientY, pointerId]) => {
+        const target = (type === "down" ? document.elementFromPoint(clientX, clientY) : window.held?.get(pointerId)) ?? document.body;
+        window.held ??= new Map();
+        if (type === "down") window.held.set(pointerId, target);
+        target.setPointerCapture = () => {};
+        target.dispatchEvent(
+          new PointerEvent(`pointer${type}`, {
+            bubbles: true,
+            cancelable: true,
+            pointerType: "touch",
+            pointerId,
+            isPrimary: pointerId === 1,
+            clientX,
+            clientY,
+          }),
+        );
+      },
+      [type, clientX, clientY, pointerId] as const,
+    );
+  };
+  const swipe = async (from: Place, to: Place) => {
+    await touch("down", from);
+    await touch("move", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+    await touch("move", to);
+    await touch("up", to);
+  };
+  const tap = async (place: Place) => {
+    await touch("down", place);
+    await touch("up", place);
+  };
+  return { touch, swipe, tap };
+};
 
 /** What the preview or the last saved file has at some places, and the box of everything that is not white, in hundredths. */
 const look = async (page: Page, from: "preview" | "file" = "preview", places: Place[] = []) => {
@@ -146,29 +206,11 @@ describe(`marks in the photo editor (${browserName})`, () => {
         ],
         [20, 30, 70, 70],
       ],
-      [
-        "Rectangle",
-        "r",
-        [
-          [0.3, 0.3],
-          [0.6, 0.7],
-        ],
-        [30, 30, 60, 70],
-      ],
-      [
-        "Ellipse",
-        "e",
-        [
-          [0.3, 0.3],
-          [0.6, 0.7],
-        ],
-        [30, 30, 60, 70],
-      ],
     ];
     await page.getByText("No marks yet").waitFor();
     for (const [name, key, places, ink] of gestures) {
       await page.keyboard.press(key);
-      expect([name, await page.getByRole("radio", { name, exact: true }).isChecked()]).toEqual([name, true]);
+      expect([name, await option(page, name).isChecked()]).toEqual([name, true]);
       await drag(page, ...places);
       await shows(page, ink, 2);
       expect(await rows(page)).toEqual([name]);
@@ -179,6 +221,19 @@ describe(`marks in the photo editor (${browserName})`, () => {
       await button(page, "Redo").click();
       await shows(page, ink, 2);
       await button(page, "Undo").click();
+    }
+    for (const name of ["Star", "Heart", "Triangle", "Ellipse", "Rectangle"]) {
+      await chooseShape(page, name);
+      // From the bottom right to the top left.
+      await drag(page, [0.6, 0.7], [0.3, 0.3]);
+      await shows(page, [30, 30, 60, 70], 2);
+      expect(await rows(page)).toEqual([name]);
+      await button(page, "Undo").click();
+      await shows(page, undefined);
+      // The letter takes the shape that was chosen last.
+      await page.keyboard.press("h");
+      await page.keyboard.press("s");
+      expect(await button(page, /Shape: .*, chosen/).textContent()).toContain(name);
     }
     // A click draws nothing, and Escape or a second pointer takes a drawing back.
     await click(page, [0.5, 0.5]);
@@ -196,7 +251,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
   test("color and size are those of the next mark and of the selected one, and selecting is no step", async () => {
     const { page, errors } = await open();
     await choose(page, "Blue");
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await drag(page, [0.2, 0.2], [0.8, 0.5]);
     await shownColors(
       page,
@@ -216,11 +271,11 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await shownColors(page, edge, ["green"]);
     // The brackets change the size as well.
     await page.keyboard.press("[");
-    expect(await page.getByRole("radio", { name: "Bold", exact: true }).isChecked()).toBe(true);
+    expect(await option(page, "Bold").isChecked()).toBe(true);
     // Without a selection, they belong to the next mark.
     await page.keyboard.press("Escape");
     expect(await frame(page).count()).toBe(0);
-    expect(await page.getByRole("radio", { name: "Green", exact: true }).isChecked()).toBe(true);
+    expect(await option(page, "Green").isChecked()).toBe(true);
     await choose(page, "Red");
     await drag(page, [0.2, 0.7], [0.8, 0.9]);
     await shownColors(
@@ -242,7 +297,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("the pointer moves and resizes the selected mark, each as one step", async () => {
     const { page, errors } = await open();
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await drag(page, [0.2, 0.2], [0.4, 0.4]);
     await click(page, [0.2, 0.3]);
     // Inside of its frame, a drag moves it, although the middle of the rectangle is empty.
@@ -350,7 +405,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("a hidden mark is not saved, and the editor says so before saving", async () => {
     const { page, errors } = await open();
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await drag(page, [0.1, 0.1], [0.3, 0.3]);
     await drag(page, [0.6, 0.6], [0.9, 0.9]);
     const notice = page.getByText("Hidden marks are not saved.");
@@ -381,7 +436,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("the keyboard alone places, moves, resizes and deletes a mark", async () => {
     const { page, errors } = await open();
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await page.keyboard.press("Enter");
     expect(await focused(page)).toBe("Selected: Rectangle");
     const start = (await look(page)).ink!;
@@ -405,22 +460,22 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("ArrowDown");
     await choose(page, "Blue");
     await page.keyboard.press("Control+z");
-    expect(await page.getByRole("radio", { name: "Red", exact: true }).isChecked()).toBe(true);
+    expect(await option(page, "Red").isChecked()).toBe(true);
     await page.keyboard.press("Control+z");
     await shows(page, start);
     await frame(page).focus();
     await page.keyboard.press("Delete");
     await shows(page, undefined);
     // The keyboard goes on: the photo has the focus, and a tool places its mark with Enter as well.
-    await page.keyboard.press("e");
+    await page.keyboard.press("a");
     await page.keyboard.press("Enter");
-    expect(await rows(page)).toEqual(["Ellipse"]);
+    expect(await rows(page)).toEqual(["Arrow"]);
     await page.keyboard.press("Escape");
     expect(await frame(page).count()).toBe(0);
-    await page.getByRole("radio", { name: "Ellipse", exact: true }).focus();
+    await option(page, "Arrow").focus();
     await page.keyboard.press("ArrowLeft");
     await page.keyboard.press("Enter");
-    expect(await rows(page)).toEqual(["Rectangle", "Ellipse"]);
+    expect(await rows(page)).toEqual(["Marker", "Arrow"]);
     expect(await page.evaluate(() => window.host.closed)).toBe(0);
     expect(errors).toEqual([]);
     await page.close();
@@ -429,7 +484,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
   test("text is written on the photo, can be changed, and shares undo with everything else", async () => {
     const { page, errors } = await open();
     const field = page.getByRole("textbox", { name: "Text on the picture" });
-    await page.keyboard.press("t");
+    await takeText(page);
     await click(page, [0.3, 0.4]);
     // A space and the keys of the editor write here.
     await page.keyboard.type("To go: r1");
@@ -498,6 +553,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
         await (isPhone ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
       };
       await choose(page, "Text");
+      await fontArrived(page, "Plain");
       await press([0.1, 0.1]);
       await page.keyboard.type(words[0]!);
       // After a text that Enter finished, and after one whose field is still open.
@@ -520,7 +576,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
       await page.keyboard.type("s");
       expect(await rows(page)).toEqual(["“Oat”", "“Eras”", "“Map”"]);
       await page.keyboard.press("Enter");
-      await choose(page, "Rectangle");
+      await page.keyboard.press("s");
       await drag(page, [0.5, 0.5], [0.9, 0.9]);
       await choose(page, "Text");
       // Also when a drawing is selected and the click is inside its frame.
@@ -530,7 +586,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
       expect(await rows(page)).toEqual(["“Tap”", "Rectangle", "“Oat”", "“Eras”", "“Map”"]);
       // With the keyboard, the letter of the tool and Enter begin the next text.
       await page.keyboard.press("Enter");
-      await page.keyboard.press("t");
+      await takeText(page);
       await page.keyboard.press("Enter");
       await page.keyboard.type(words[4]!);
       await page.keyboard.press("Enter");
@@ -566,7 +622,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
         });
       };
       const good = { isFree: true, isAtEnd: true, scrolled: 0 };
-      await page.keyboard.press("t");
+      await takeText(page);
       for (const isMoved of [false, true]) {
         await click(page, [0.94, 0.97]);
         for (const words of ["Look", " at this one over here", " and at all the others that stand behind it".repeat(3)]) {
@@ -659,7 +715,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
       await page.keyboard.press("+");
     },
   };
-  type Written = [place: Place, words: string, size: string];
+  type Written = [place: Place, words: string, size: string, font?: string];
   const everywhere: Written[] = [
     [[0.5, 0.7], long, "Medium"],
     [[0.94, 0.5], "Hallo See", "Medium"],
@@ -667,6 +723,10 @@ describe(`marks in the photo editor (${browserName})`, () => {
     [[0.2, 0.3], "Hallo", "Extra bold"],
   ];
   const some = everywhere.slice(0, 2);
+  const inEveryFont = ["Serif", "Monospace", "Handwriting", "Felt-tip pen", "Headline"].flatMap((font): Written[] => [
+    [[0.2, 0.3], "Größe äöü ß €", "Bold", font],
+    [[0.94, 0.98], "Größe äöü ß €", "Medium", font],
+  ]);
   test.each([
     ["1440 px", "as it is", everywhere],
     ["390 px", "as it is", everywhere],
@@ -674,15 +734,18 @@ describe(`marks in the photo editor (${browserName})`, () => {
     ["1440 px", "straightened", some],
     ["390 px", "cut to 1:1", some],
     ["1440 px", "enlarged", some],
+    ["1440 px", "in every font", inEveryFont],
+    ["390 px", "in every font", inEveryFont],
   ] as [string, string, Written[]][])("text stays exactly where a person wrote it: %s, %s", async (width, state, written) => {
     const { page, errors } = await open(width === "390 px" ? phone : {});
     await page.keyboard.press("1");
-    await before[state]!(page);
+    await before[state]?.(page);
     await page.keyboard.press("3");
     await choose(page, "Black");
-    for (const [place, words, size] of written) {
-      const name = `${words} at ${place}`;
-      await page.keyboard.press("t");
+    for (const [place, words, size, font] of written) {
+      const name = `${words} at ${place} ${font ?? ""}`;
+      await takeText(page);
+      if (font) await chooseFont(page, font);
       await choose(page, size);
       await settled(page);
       // Of an enlarged photo, only the middle is seen, so the place is one of the part in sight.
@@ -729,15 +792,15 @@ describe(`marks in the photo editor (${browserName})`, () => {
       const { page, errors } = await open(options);
       const field = page.getByRole("textbox", { name: "Text on the picture" });
       for (const size of ["Fine", "Extra bold"]) {
-        await page.keyboard.press("t");
+        await takeText(page);
         await choose(page, size);
         await click(page, [0.1, 0.4]);
         await page.keyboard.type("Exit");
         await settled(page);
         const { width } = (await page.locator(".luma-marks").boundingBox())!;
         const { height } = (await field.boundingBox())!;
-        // Six times the line, in thousandths of the long edge, and a line of writing is 1.2 times as high.
-        const real = (width * 1.2 * 6 * (size === "Fine" ? 3 : 18)) / 1000;
+        // Six times the line, in thousandths of the long edge, and a line of the plain font is 1.275 times as high.
+        const real = (width * 1.275 * 6 * (size === "Fine" ? 3 : 18)) / 1000;
         expect(Math.abs(height - real)).toBeLessThan(0.5);
         expect(await field.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize))).toBeGreaterThanOrEqual(16);
         await field.fill("");
@@ -748,14 +811,277 @@ describe(`marks in the photo editor (${browserName})`, () => {
     }
   });
 
+  test("the hand comes first: a drag moves the photo, also over a mark, and a click selects", async () => {
+    const { page, errors } = await open();
+    expect(await option(page, "Hand").isChecked()).toBe(true);
+    await page.keyboard.press("s");
+    await drag(page, [0.3, 0.3], [0.7, 0.7]);
+    await shows(page, [30, 30, 70, 70]);
+    // Back in this area, the hand is there again.
+    await page.keyboard.press("1");
+    await page.keyboard.press("3");
+    expect(await option(page, "Hand").isChecked()).toBe(true);
+    const stands = async () => {
+      const { x, y } = await boxOf(page, page.locator(".luma-marks"));
+      return [Math.round(x), Math.round(y)] as const;
+    };
+    const [x, y] = await stands();
+    const line = await on(page, [0.5, 0.3]);
+    await page.mouse.move(...line);
+    await page.mouse.down();
+    await page.mouse.move(line[0] + 40, line[1] + 30, { steps: 4 });
+    await page.mouse.up();
+    expect(await stands()).toEqual([x + 40, y + 30]);
+    expect(await frame(page).count()).toBe(0);
+    await shows(page, [30, 30, 70, 70]);
+    // The middle of a shape without a fill is empty. Its line selects it, and then a drag moves the mark.
+    await click(page, [0.5, 0.5]);
+    expect(await frame(page).count()).toBe(0);
+    await click(page, [0.5, 0.3]);
+    expect(await frame(page).getAttribute("aria-label")).toBe("Selected: Rectangle");
+    await drag(page, [0.5, 0.5], [0.6, 0.6]);
+    await shows(page, [40, 40, 80, 80]);
+    expect(await stands()).toEqual([x + 40, y + 30]);
+    await click(page, [0.1, 0.1]);
+    expect(await frame(page).count()).toBe(0);
+    // With the hand, Enter makes nothing.
+    await page.keyboard.press("Enter");
+    expect(await rows(page)).toEqual(["Rectangle"]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("on a phone all six tools are in sight, and a finger with the hand moves the photo and not a mark", async () => {
+    for (const width of [390, 360]) {
+      const { page, errors } = await open({ ...phone, viewport: { width, height: 844 } });
+      const tiles = await page.locator(".luma-mark-tools > *").all();
+      expect(tiles.length).toBe(6);
+      for (const tile of tiles) {
+        const box = await boxOf(page, tile);
+        expect([width, box.width >= touchTargetMin, box.height >= touchTargetMin]).toEqual([width, true, true]);
+        expect([width, box.x >= 0, box.x + box.width <= width]).toEqual([width, true, true]);
+      }
+      const { swipe, tap } = fingers(page);
+      await chooseShape(page, "Heart");
+      const reached = async (name: RegExp) => {
+        const box = await boxOf(page, button(page, name));
+        expect([width, String(name), box.width >= touchTargetMin, box.height >= touchTargetMin]).toEqual([width, String(name), true, true]);
+        expect(box.x + box.width).toBeLessThanOrEqual(width);
+      };
+      await reached(/^Line color: /);
+      await reached(/^Fill color: /);
+      await button(page, /^Fill color: /).tap();
+      await page.getByRole("menuitemradio", { name: "Blue" }).tap();
+      await button(page, "Fill color: Blue").waitFor();
+      await swipe([0.3, 0.3], [0.7, 0.7]);
+      await shownColors(page, [[0.5, 0.5]], ["blue"]);
+      await choose(page, "Hand");
+      const before = await boxOf(page, page.locator(".luma-marks"));
+      await swipe([0.5, 0.5], [0.6, 0.6]);
+      const after = await boxOf(page, page.locator(".luma-marks"));
+      expect(after.x - before.x).toBeGreaterThan(10);
+      expect(after.y - before.y).toBeGreaterThan(10);
+      expect(await frame(page).count()).toBe(0);
+      await shownColors(page, [[0.5, 0.5]], ["blue"]);
+      await tap([0.5, 0.5]);
+      expect(await frame(page).getAttribute("aria-label")).toBe("Selected: Heart");
+      await choose(page, "Text");
+      await reached(/^Font: /);
+      expect(errors).toEqual([]);
+      await page.close();
+    }
+  });
+
+  test("the menu of the shapes works with the keyboard, and the tool keeps the shape", async () => {
+    const { page, errors } = await open();
+    const tool = button(page, /^(Shape )?Shape: /);
+    await tool.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitemradio", { name: "Rectangle", exact: true }).waitFor();
+    for (let press = 0; press < 3; press++) await page.keyboard.press("ArrowDown");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Star");
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
+    expect(await tool.textContent()).toContain("Star, chosen");
+    // The button has the focus again, where Enter opens the menu. On the photo, it places the shape.
+    await page.locator(".luma-stage").focus();
+    await page.keyboard.press("Enter");
+    expect(await rows(page)).toEqual(["Star"]);
+    expect(await focused(page)).toBe("Selected: Star");
+    // Escape closes only the menu.
+    await tool.click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("menuitemradio").first().waitFor({ state: "detached" });
+    expect(await page.evaluate(() => window.host.closed)).toBe(0);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("line and fill are two colors, one of them can be missing, and a filled shape is selected by its area", async () => {
+    const { page, errors } = await open();
+    const part = (title: string, name: string) => page.getByRole("radiogroup", { name: title }).getByRole("radio", { name, exact: true });
+    const pick = (title: string, name: string) => part(title, name).check({ force: true });
+    const chosen = async () => {
+      const names = [];
+      for (const title of ["Line color", "Fill color"])
+        names.push(
+          await page
+            .getByRole("radiogroup", { name: title })
+            .locator("input:checked")
+            .evaluate((input) => input.closest("label")?.textContent || input.getAttribute("aria-label")),
+        );
+      return names.map((name) => name?.trim());
+    };
+    await page.keyboard.press("s");
+    await choose(page, "Extra bold");
+    expect(await chosen()).toEqual(["Red", "None"]);
+    await drag(page, [0.2, 0.2], [0.8, 0.8]);
+    const spots: Place[] = [
+      [0.5, 0.2],
+      [0.5, 0.5],
+    ];
+    await shownColors(page, spots, ["red", "white"]);
+    await click(page, [0.5, 0.5]);
+    expect(await frame(page).count()).toBe(0);
+    await click(page, [0.5, 0.2]);
+    await pick("Fill color", "Blue");
+    await shownColors(page, spots, ["red", "blue"]);
+    await pick("Line color", "None");
+    await shownColors(page, spots, ["blue", "blue"]);
+    // Without a line there is nothing for the size to change, so it says so.
+    expect(await option(page, "Fine").isDisabled()).toBe(true);
+    // Taking away the last color hands it over to the other part, in the same step.
+    await pick("Fill color", "None");
+    expect(await chosen()).toEqual(["Blue", "None"]);
+    await shownColors(page, spots, ["blue", "white"]);
+    expect(await option(page, "Fine").isDisabled()).toBe(false);
+    await pick("Line color", "None");
+    expect(await chosen()).toEqual(["None", "Blue"]);
+    await shownColors(page, spots, ["blue", "blue"]);
+    // Every change was one step.
+    for (const colors of [
+      ["blue", "white"],
+      ["blue", "blue"],
+      ["red", "blue"],
+      ["red", "white"],
+    ]) {
+      await button(page, "Undo").click();
+      await shownColors(page, spots, colors);
+    }
+    for (let step = 0; step < 4; step++) await button(page, "Redo").click();
+    await page.keyboard.press("Escape");
+    expect(await frame(page).count()).toBe(0);
+    await click(page, [0.5, 0.5]);
+    expect(await frame(page).getAttribute("aria-label")).toBe("Selected: Rectangle");
+    // The next shape begins with the values used last.
+    await page.keyboard.press("Escape");
+    await chooseShape(page, "Ellipse");
+    await drag(page, [0.82, 0.82], [0.98, 0.98]);
+    await shownColors(page, [[0.9, 0.9]], ["blue"]);
+    expect(await rows(page)).toEqual(["Ellipse", "Rectangle"]);
+    await save(page);
+    expect((await look(page, "file", [...spots, [0.9, 0.9]])).colors).toEqual(["blue", "blue", "blue"]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("another font changes the selected text in one step, and each name stands in its own font", async () => {
+    const { page, errors } = await open();
+    await takeText(page);
+    await click(page, [0.2, 0.4]);
+    await page.keyboard.insertText("Größe äöü ß €");
+    await page.keyboard.press("Enter");
+    const wide = async () => {
+      await settled(page);
+      return Math.round((await frame(page).boundingBox())!.width);
+    };
+    const plain = await wide();
+    await button(page, "Font: Plain").click();
+    const names = page.getByRole("dialog", { name: "Font" }).getByRole("button");
+    await page.waitForFunction(() => document.fonts.size === 6);
+    const families = await names.evaluateAll((names) =>
+      names
+        .filter((name) => name.hasAttribute("aria-pressed"))
+        .map((name) => getComputedStyle(name).fontFamily.split(",")[0]!.replaceAll('"', "")),
+    );
+    expect(families).toEqual(["Plain", "Serif", "Mono", "Handwriting", "Marker", "Headline"].map((name) => `Luma ${name}`));
+    await names.filter({ hasText: "Handwriting" }).click();
+    await button(page, "Font: Handwriting").waitFor();
+    const narrow = await wide();
+    expect(narrow).toBeLessThan(plain * 0.9);
+    await page.keyboard.press("Control+z");
+    expect(await wide()).toBe(plain);
+    await page.keyboard.press("Control+Shift+Z");
+    expect(await wide()).toBe(narrow);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test("a font that cannot be loaded is said, keeps the text and its font, and can be tried again", async () => {
+    const { page, errors } = await open();
+    const blocked = (url: URL) => url.pathname.includes("anton");
+    await page.route(blocked, (route) => route.abort());
+    await takeText(page);
+    await click(page, [0.2, 0.4]);
+    await page.keyboard.insertText("Größe");
+    await page.keyboard.press("Enter");
+    const { ink } = await look(page);
+    await button(page, "Font: Plain").click();
+    await page.getByText("Some fonts could not be loaded.").waitFor();
+    await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name: "Headline", exact: true }).click();
+    await page.getByText("The font “Headline” could not be loaded.").waitFor();
+    await button(page, "Font: Plain").waitFor();
+    expect(await rows(page)).toEqual(["“Größe”"]);
+    expect((await look(page)).ink).toEqual(ink);
+    await save(page);
+    for (const [side, share] of (await look(page, "file")).ink!.entries()) expect(Math.abs(share - ink![side]!)).toBeLessThanOrEqual(1);
+    await button(page, "Try again").click();
+    await page.getByText("The font “Headline” could not be loaded.").waitFor();
+    await page.unroute(blocked);
+    await button(page, "Try again").click();
+    await button(page, "Font: Headline").waitFor();
+    expect(await page.getByText("could not be loaded").count()).toBe(0);
+    expect((await look(page)).ink).not.toEqual(ink);
+    // It was one step, although it took three tries.
+    await button(page, "Undo").click();
+    await button(page, "Font: Plain").waitFor();
+    // Only the files say that they were blocked.
+    expect(errors.filter((error) => !/load|ERR_FAILED|blocked/i.test(error))).toEqual([]);
+    await page.close();
+  });
+
+  test("under the rules of the tools website, a page loads a font only when a person needs it", async () => {
+    // The page of the test fetches its photo, so it may also reach its own server.
+    const policy =
+      "default-src 'self'; font-src 'self' data:; img-src 'self' blob: data:; style-src 'self' 'unsafe-inline'; connect-src 'self'";
+    const { page, errors, requests } = await host.open(browser, {}, { policy });
+    const fonts = () =>
+      requests.filter((name) => name.endsWith(".woff2") && !name.startsWith("icons/")).map((name) => name.replace(/-latin.*/, ""));
+    await button(page, "Edit the photo").click();
+    await page.locator(".luma-picture canvas").first().waitFor();
+    await page.keyboard.press("3");
+    await page.locator(".luma-marks").waitFor();
+    await page.keyboard.press("s");
+    await page.keyboard.press("Enter");
+    await settled(page);
+    expect(fonts()).toEqual([]);
+    await takeText(page);
+    expect(fonts()).toEqual(["onest"]);
+    await button(page, "Font: Plain").click();
+    await page.waitForFunction(() => document.fonts.size >= 6);
+    expect(fonts().toSorted()).toEqual(["anton", "caveat", "geist-mono", "lora", "onest", "permanent-marker"]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
   test("in a dialog, Escape takes back the text and the selection before it closes anything", async () => {
     const { page, errors } = await open({}, { place: "dialog" });
     const editor = page.locator(".luma-editor");
     const question = page.getByRole("alertdialog");
     const field = page.getByRole("textbox", { name: "Text on the picture" });
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await drag(page, [0.2, 0.2], [0.6, 0.6]);
-    await page.keyboard.press("t");
+    await takeText(page);
     await click(page, [0.3, 0.8]);
     await page.keyboard.type("Hello");
     await page.keyboard.press("Escape");
@@ -794,7 +1120,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("the line between before and after moves in every area that has it, and draws nothing", async () => {
     const { page, errors } = await open();
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await page.keyboard.press("Enter");
     await page.keyboard.press("Shift+O");
     const grip = page.getByRole("slider", { name: "Line between before and after" });
@@ -822,7 +1148,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("marks stay on their place of the photo through crop, turns and zoom, and the file looks like the preview", async () => {
     const { page, errors } = await open();
-    await page.keyboard.press("r");
+    await page.keyboard.press("s");
     await drag(page, [0.4, 0.4], [0.6, 0.6]);
     await page.keyboard.press("1");
     await page.keyboard.press("r");
@@ -845,7 +1171,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     expect(Math.abs(held.x - left)).toBeLessThan(14);
     expect(Math.abs(held.y + held.height / 2 - top)).toBeLessThan(3);
     // Text is upright on a photo that is turned and mirrored.
-    await page.keyboard.press("t");
+    await takeText(page);
     await click(page, [0.2, 0.75]);
     await page.keyboard.type("Way out");
     await settled(page);
@@ -864,6 +1190,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("beside the picture a drag still moves the photo, and comparing shows it without marks", async () => {
     const { page, errors } = await open();
+    await page.keyboard.press("a");
     await drag(page, [0.2, 0.7], [0.7, 0.3]);
     await settled(page);
     const before = (await page.locator(".luma-marks").boundingBox())!;
@@ -890,6 +1217,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("every row can be reached in a low place, before and after the caller refused a file", async () => {
     const { page, errors } = await open({ viewport: { width: 1000, height: 600 } });
+    await page.keyboard.press("a");
     for (let mark = 0; mark < 10; mark++) await drag(page, [0.05 + mark * 0.09, 0.2], [0.1 + mark * 0.09, 0.8]);
     const hiddenRows = async () => {
       await settled(page);
@@ -918,41 +1246,9 @@ describe(`marks in the photo editor (${browserName})`, () => {
 
   test("on a phone a finger draws, selects, moves and reaches every row", async () => {
     const { page, errors } = await open(phone);
-    const touch = async (type: "down" | "move" | "up", place: Place, pointerId = 1) => {
-      const [clientX, clientY] = await on(page, place);
-      await page.evaluate(
-        ([type, clientX, clientY, pointerId]) => {
-          const target = (type === "down" ? document.elementFromPoint(clientX, clientY) : window.held?.get(pointerId)) ?? document.body;
-          window.held ??= new Map();
-          if (type === "down") window.held.set(pointerId, target);
-          target.setPointerCapture = () => {};
-          target.dispatchEvent(
-            new PointerEvent(`pointer${type}`, {
-              bubbles: true,
-              cancelable: true,
-              pointerType: "touch",
-              pointerId,
-              isPrimary: pointerId === 1,
-              clientX,
-              clientY,
-            }),
-          );
-        },
-        [type, clientX, clientY, pointerId] as const,
-      );
-    };
-    const swipe = async (from: Place, to: Place) => {
-      await touch("down", from);
-      await touch("move", [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
-      await touch("move", to);
-      await touch("up", to);
-    };
-    const tap = async (place: Place) => {
-      await touch("down", place);
-      await touch("up", place);
-    };
+    const { touch, swipe, tap } = fingers(page);
     const place = await page.locator(".luma-marks").boundingBox();
-    await choose(page, "Rectangle");
+    await chooseShape(page, "Rectangle");
     for (let index = 0; index < 5; index++) await swipe([0.05 + index * 0.15, 0.1], [0.15 + index * 0.15, 0.3]);
     await swipe([0.2, 0.5], [0.6, 0.9]);
     expect((await rows(page)).length).toBe(6);

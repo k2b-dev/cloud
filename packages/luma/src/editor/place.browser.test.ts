@@ -148,6 +148,7 @@ describe(`the place of the editor (${browserName})`, () => {
     await page.keyboard.press("Shift+Digit0");
     // Three marks, one of them hidden, so that the list, its buttons and the notice before saving are there.
     await page.keyboard.press("3");
+    await page.keyboard.press("s");
     for (let mark = 0; mark < 3; mark++) {
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");

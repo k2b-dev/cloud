@@ -81,7 +81,7 @@ export const Stage = (props: { onPreview: (preview: Preview) => void }) => {
       ref={stage}
       class="luma-stage"
       role="group"
-      aria-label={model.area() === "mark" ? t().canvasForMarks : t().canvas}
+      aria-label={model.area() === "mark" && model.marking.tool() !== "hand" ? t().canvasForMarks : t().canvas}
       tabindex="0"
       onKeyDown={keys}
     >

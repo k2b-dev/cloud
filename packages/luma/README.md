@@ -97,27 +97,42 @@ Enter opens the photo. In the panel, up and down go from row to row.
 
 ### Mark up
 
-A person draws with a pen, a marker, an arrow, a rectangle, or an ellipse, and
-writes text. One list shows all marks. The top row is drawn on top. The list
-selects, hides, sorts, and deletes marks. A hidden mark is not saved, and the
-editor says so beside "Save".
+The first tool is the hand: a drag moves the photo, and a click or a tap on a mark
+selects it. The others draw with a pen or a marker, make an arrow or a shape, and
+write text. The tool for shapes has a menu with rectangle, ellipse, triangle, star,
+and heart. It shows and makes the shape that was chosen last. One list shows all
+marks. The top row is drawn on top. The list selects, hides, sorts, and deletes marks.
+A hidden mark is not saved, and the editor says so beside "Save".
 
-A drag on the picture draws. A click selects the topmost mark there, and the frame
-around it moves and resizes it. With "Text", every click writes: in the text that is
-there, or in a new one. A text stands exactly where a person sees it while they write.
-At an edge it moves back as it grows, so that it stays in the picture as long as it is
-narrower than the picture. In an enlarged photo, the view follows the words. Beside the
-picture, a drag still moves the photo.
-Color and size are those of the next mark and of the selected one. A drag, a text,
-or a series of arrow keys is one step to undo. Selecting is no step.
+With the pen, the marker, the arrow, and a shape, a drag on the picture draws. A click
+selects the topmost mark there, and the frame around it moves and resizes it. A drag of
+the hand on a mark without a frame moves the photo. With "Text", every
+click writes: in the text that is there, or in a new one. A text stands exactly where a
+person sees it while they write. At an edge it moves back as it grows, so that it stays
+in the picture as long as it is narrower than the picture. In an enlarged photo, the view
+follows the words. Beside the picture, a drag still moves the photo.
+
+Color, size, and font are those of the next mark and of the selected one. A shape has two
+colors, one for its line and one for its area, and the size is that of the line. Each
+color can be "None", but nobody could see a shape without both. So when a person takes
+away the last one, its color goes over to the other part. A shape with a fill is selected
+anywhere on its area, one without a fill only at its line. A drag, a text, a color, or a
+series of arrow keys is one step to undo. Selecting is no step.
+
+**Six fonts come with the package**, so a text looks the same on every device. Their files
+are loaded only when a person needs them: the one for a text with the tool for text, and
+the others when the person opens the choice, where each name stands in its own font. If a
+file cannot be loaded, the editor says so, keeps the text and its font, and offers another
+try. Your build writes the font files beside its code. Deliver them from there too, and
+allow this address in `font-src` if the page has a content security policy.
 
 Everything works with the keyboard alone:
 
 | Key | What it does |
 | --- | --- |
 | `3` | Opens "Mark up" |
-| `P` `M` `A` `R` `E` `T` | Chooses the tool |
-| Enter | Places a mark in the middle of what is seen of the picture and selects it. With "Text", it opens the field there. On selected text, it opens its words |
+| `H` `P` `M` `A` `S` `T` | Chooses the tool |
+| Enter | Places a mark in the middle of what is seen of the picture and selects it, unless the hand is chosen. With "Text", it opens the field there. On selected text, it opens its words |
 | Arrow keys | Move the selected mark. With Shift, they change its size |
 | `[` and `]` | Make the line or the text smaller and larger |
 | Alt with up or down | Moves the mark in the list |
@@ -175,7 +190,13 @@ Chromium and in WebKit.
 `invalid-state` for anything else. Places of marks and redactions are shares of
 the original photo, so they stay on their subject when the crop or the rotation
 changes. The corner of a text stays there too, but its letters are always level and
-readable, however the photo is turned or mirrored.
+readable, however the photo is turned or mirrored. A shape turns with the photo. Its
+`top` says where its tip points to in the photo, and `shapeTop` gives the value for a
+shape that is upright in the picture now.
+
+Text needs its font before it can be measured or drawn. Wait for `loadFonts(state)`
+before you call `drawPreview`, which draws at once and fails with `font-missing`
+otherwise. `savePhoto` waits on its own. Neither ever takes another font instead.
 
 `layerFrame` gives the box around a mark or a redaction as the person sees it, and
 `resizeLayer` moves one corner of this box.
@@ -226,6 +247,7 @@ them. Whoever uses the calculation alone translates the codes.
 | `too-large` | The memory or a limit of the browser is not enough. While saving, `maxEdge` is a smaller size to offer. |
 | `cannot-encode` | This browser cannot save the requested format. |
 | `invalid-state` | The state is not one that this package wrote. |
+| `font-missing` | The font of a text is not loaded. Its file could not be loaded, or nobody waited for `loadFonts`. The next call tries again. |
 
 A failed save leaves the photo, its preview, and the state as they were, and
 gives back the memory it used. Nothing gets smaller on its own: the caller asks
@@ -254,6 +276,8 @@ opening and saving early.
   like this opens with visible damage, as it does in any browser.
 - A picture in which every pixel is transparent counts as `damaged`, because
   WebKit returns the same for a file that it could not read.
+- The fonts have the letters of Western European languages. Other letters, such as
+  Greek ones, come from the device, so they can look different on another one.
 - WebP cannot be longer than 16,383 pixels on one side.
 
 ## Check it

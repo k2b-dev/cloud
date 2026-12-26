@@ -47,6 +47,7 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     area,
     setArea: (next: EditorArea) => {
       marking.finish();
+      if (next !== area()) marking.rest();
       session.settle();
       setArea(next);
     },

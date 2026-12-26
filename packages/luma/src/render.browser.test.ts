@@ -3,7 +3,7 @@ import type { Browser } from "playwright";
 import { browserName, launchBrowser } from "../../ui/test/browser";
 import { png } from "../test/files";
 import { openPage } from "../test/page";
-import { type EditState, initialState, lookNames, type Mark } from "./state";
+import { type EditState, initialState, lookNames, type Mark, shapeNames } from "./state";
 
 setDefaultTimeout(60_000);
 let browser: Browser;
@@ -41,8 +41,11 @@ const marks: Mark[] = [
   },
   {
     id: 4,
-    tool: "rect",
+    tool: "shape",
+    shape: "star",
+    top: 90,
     color: "#2f9e44",
+    fill: "#ffd43b",
     width: 5,
     points: [
       { x: 0.6, y: 0.15 },
@@ -51,15 +54,18 @@ const marks: Mark[] = [
   },
   {
     id: 5,
-    tool: "ellipse",
+    tool: "shape",
+    shape: "ellipse",
+    top: 0,
     color: "rgb(255 255 255 / 0.6)",
+    fill: null,
     width: 12,
     points: [
       { x: 0.15, y: 0.65 },
       { x: 0.45, y: 0.9 },
     ],
   },
-  { id: 6, tool: "text", color: "#ffffff", width: 50, text: "Kaffee & Brühe", points: [{ x: 0.3, y: 0.35 }] },
+  { id: 6, tool: "text", color: "#ffffff", width: 50, text: "Kaffee & Brühe", font: "plain", points: [{ x: 0.3, y: 0.35 }] },
   { id: 7, tool: "pen", color: "#ff00ff", width: 30, points: [{ x: 0.5, y: 0.5 }] },
 ];
 const turned: EditState = {
@@ -351,8 +357,11 @@ describe(`redactions (${browserName})`, () => {
     };
     const mark = {
       id: 9,
-      tool: "rect" as const,
+      tool: "shape" as const,
+      shape: "rectangle" as const,
+      top: 0 as const,
       color: "#ff0000",
+      fill: "#ff0000",
       width: 200,
       points: [
         { x: 0.4, y: 0.4 },
@@ -404,7 +413,7 @@ describe(`redactions (${browserName})`, () => {
 
   test("text is level and readable however the photo is turned, mirrored and straightened, and its frame fits", async () => {
     const { page } = await openPage(browser, { sheet: png(800, 600, () => [255, 255, 255, 255]) });
-    const text: Mark = { id: 1, tool: "text", color: "#000000", width: 60, text: "Lift", points: [{ x: 0.5, y: 0.5 }] };
+    const text: Mark = { id: 1, tool: "text", font: "plain", color: "#000000", width: 60, text: "Lift", points: [{ x: 0.5, y: 0.5 }] };
     const state: EditState = { ...plain, marks: [text] };
     const states: EditState[] = [
       state,
@@ -415,7 +424,8 @@ describe(`redactions (${browserName})`, () => {
     ];
     const results = await page.evaluate(
       async ([states, text]) => {
-        const { open, draw, layerFrame, outputSize, pictureMatrix, resizeLayer, toPicture } = window.luma;
+        const { open, draw, layerFrame, loadFont, outputSize, pictureMatrix, resizeLayer, toPicture } = window.luma;
+        await loadFont("plain");
         const photo = await open("sheet");
         const seen = states.map((state) => {
           const picture = draw(photo, state);
@@ -460,15 +470,136 @@ describe(`redactions (${browserName})`, () => {
 
   test("a text that is much longer than the picture is still drawn in the preview", async () => {
     const { page } = await openPage(browser, { sheet: png(800, 600, () => [255, 255, 255, 255]) });
-    const text: Mark = { id: 1, tool: "text", color: "#000000", width: 60, text: "Lift ".repeat(2000), points: [{ x: 0, y: 0.5 }] };
+    const text: Mark = {
+      id: 1,
+      tool: "text",
+      font: "plain",
+      color: "#000000",
+      width: 60,
+      text: "Lift ".repeat(2000),
+      points: [{ x: 0, y: 0.5 }],
+    };
     const ink = await page.evaluate(
       async (state) => {
+        await window.luma.loadFont("plain");
         const { data } = window.luma.draw(await window.luma.open("sheet"), state, { maxEdge: 400 });
         return data.reduce((sum, value) => sum + 255 - value, 0);
       },
       { ...plain, marks: [text] },
     );
     expect(ink).toBeGreaterThan(100_000);
+    await page.close();
+  });
+
+  test("every shape looks the same when it is saved: with a line, a fill or both, drawn in every direction, however the photo is turned", async () => {
+    const { page } = await openPage(browser);
+    const looks = [
+      { color: "#dc2626", fill: null },
+      { color: null, fill: "#2563eb" },
+      { color: "#dc2626", fill: "#ffffff" },
+    ];
+    const ways = [
+      [0, 0, 1, 1],
+      [1, 0, 0, 1],
+      [0, 1, 1, 0],
+      [1, 1, 0, 0],
+    ] as const;
+    // Ten columns and six rows, each shape in every look and from every corner.
+    const shapes: Mark[] = shapeNames
+      .flatMap((shape) => looks.flatMap((colors) => ways.map((way) => ({ shape, colors, way }))))
+      .map(({ shape, colors, way: [x1, y1, x2, y2] }, index) => {
+        const at = (x: number, y: number) => ({
+          x: ((index % 10) + 0.15 + 0.7 * x) / 10,
+          y: (Math.floor(index / 10) + 0.15 + 0.7 * y) / 6,
+        });
+        const top = ([0, 90, 180, 270] as const)[index % 4]!;
+        return { id: index + 1, tool: "shape", shape, top, ...colors, width: 6, points: [at(x1, y1), at(x2, y2)] };
+      });
+    expect(shapes.length).toBe(60);
+    const drawn: Record<string, EditState> = {
+      "as it is": { ...plain, marks: shapes },
+      turned: { ...turned, marks: shapes },
+      "turned the other way and mirrored": { ...plain, rotation: 270, straighten: -9, flipY: true, marks: shapes },
+      cut: { ...plain, crop: { x: 0.31, y: 0.24, width: 0.3, height: 0.4 }, marks: shapes },
+    };
+    const results = await page.evaluate(async (states) => {
+      const { open, previewAgainstSaved } = window.luma;
+      const photo = await open("photo");
+      const results = [];
+      for (const [title, state] of Object.entries(states))
+        results.push({ title, ...(await previewAgainstSaved(photo, state, { previewEdge: 900, format: "image/png" })) });
+      return results;
+    }, drawn);
+    for (const { title, mean, worst } of results) {
+      expect([title, mean < withEdges.mean, mean]).toEqual([title, true, mean]);
+      expect([title, worst < withEdges.worst, worst]).toEqual([title, true, worst]);
+    }
+    await page.close();
+  });
+
+  test("a thick line has the same corner where an outline begins as on the other side", async () => {
+    const { page } = await openPage(browser, { sheet: png(800, 800, () => [255, 255, 255, 255]) });
+    const apart = await page.evaluate(
+      async ([state, shapes]) => {
+        const photo = await window.luma.open("sheet");
+        return shapes.map((shape) => {
+          const points = [
+            { x: 0.2, y: 0.2 },
+            { x: 0.8, y: 0.8 },
+          ];
+          const mark = { id: 1, tool: "shape" as const, shape, top: 0 as const, color: "#000000", fill: null, width: 60, points };
+          const { data, width, height } = window.luma.draw(photo, { ...state, marks: [mark] });
+          let ink = 0;
+          let largest = 0;
+          for (let y = 0; y < height; y++)
+            for (let x = 0; x < width / 2; x++) {
+              const [left, right] = [data[(y * width + x) * 4]!, data[(y * width + width - 1 - x) * 4]!];
+              ink += 255 - left;
+              largest = Math.max(largest, Math.abs(left - right));
+            }
+          return { shape, isDrawn: ink > 1_000_000, largest };
+        });
+      },
+      [plain, shapeNames] as const,
+    );
+    for (const { shape, isDrawn, largest } of apart) expect([shape, isDrawn, largest < 24]).toEqual([shape, true, true]);
+    await page.close();
+  });
+
+  test("text waits for its font, and neither the preview nor the file ever uses another one", async () => {
+    const { page, requests, served } = await openPage(browser, { sheet: png(800, 600, () => [255, 255, 255, 255]) });
+    const fonts = Object.keys(served).filter((name) => name.endsWith(".woff2"));
+    expect(fonts.length).toBe(6);
+    const isAsked = () => requests.filter((name) => name.endsWith(".woff2"));
+    const text = (font: "marker" | "serif"): EditState => ({
+      ...plain,
+      marks: [{ id: 1, tool: "text", font, color: "#000000", width: 90, text: "Größe äöü ß €", points: [{ x: 0.1, y: 0.4 }] }],
+    });
+    const states = { ...text("marker"), marks: [...text("marker").marks, { ...text("serif").marks[0]!, id: 2, hidden: true as const }] };
+    const lost = fonts.find((name) => name.startsWith("permanent-marker"))!;
+    const file = served[lost]!;
+    delete served[lost];
+    const attempt = () =>
+      page.evaluate(async (state) => {
+        const { draw, errorOf, open, savePhoto } = window.luma;
+        const photo = await open("sheet");
+        return [
+          await errorOf(() => draw(photo, state)),
+          await errorOf(() => savePhoto(photo, state)),
+          await errorOf(() => draw(photo, state)),
+        ];
+      }, states);
+    expect(isAsked()).toEqual([]);
+    expect(await attempt()).toEqual(["font-missing", "font-missing", "font-missing"]);
+    served[lost] = file;
+    // Saving loads what the visible text needs, and nothing else.
+    expect(await attempt()).toEqual(["font-missing", "no error", "no error"]);
+    expect(new Set(isAsked())).toEqual(new Set([lost]));
+    const { mean, worst } = await page.evaluate(
+      async (state) => window.luma.previewAgainstSaved(await window.luma.open("sheet"), state, { previewEdge: 400, format: "image/png" }),
+      states,
+    );
+    expect([mean < withEdges.mean, worst < withEdges.worst]).toEqual([true, true]);
     await page.close();
   });
 });

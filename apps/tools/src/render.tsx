@@ -109,7 +109,9 @@ await write(
 // The pages load the browser code from a folder named after its content, so a server may cache it for good.
 const built = join(dirname(Bun.main), "_ssr");
 const { version }: { version: string } = await Bun.file(join(built, "manifest.json")).json();
-for (const file of new Bun.Glob("*.js").scanSync(built)) {
+for (const file of new Bun.Glob("*").scanSync(built)) {
+  // Everything that the code may load, such as a font, but not the list of the build itself.
+  if (file === "manifest.json") continue;
   await mkdir(join(outdir, "_ssr", version), { recursive: true });
   await cp(join(built, file), join(outdir, "_ssr", version, file));
 }

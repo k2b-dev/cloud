@@ -2,6 +2,7 @@ import { Notice } from "@k2b/ui/v2";
 import { Match, Show, Switch } from "solid-js";
 import { outputSize } from "../geometry";
 import { openingText, savingText } from "./errors";
+import { fontNames } from "./marks";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 import { NotSaved } from "./NotSaved";
@@ -10,7 +11,8 @@ import type { Preview } from "./preview";
 /** What did not work, over the photo and with a way on. */
 export const Problems = (props: { preview?: Preview }) => {
   const t = useMessages();
-  const { photo, session, saving, output, pictures } = useModel();
+  const { photo, session, saving, output, pictures, marking } = useModel();
+  const { fonts } = marking;
   const refused = () => {
     const failure = saving.failure();
     return failure?.code === "refused" ? failure : undefined;
@@ -55,6 +57,25 @@ export const Problems = (props: { preview?: Preview }) => {
         </Match>
       </Switch>
       <NotSaved pictures={pictures} />
+      <Show when={fonts.missing()}>
+        {(missing) => (
+          <Notice
+            tone="bad"
+            title={t().fontNotLoaded({ font: t()[fontNames[missing().font]] })}
+            actions={[
+              { label: t().retry, onClick: () => missing().again() },
+              { label: t().dismiss, onClick: fonts.dismiss },
+            ]}
+          >
+            {t().fontKept}
+          </Notice>
+        )}
+      </Show>
+      <Show when={fonts.waiting().writing ?? fonts.waiting().choice}>
+        <div class="luma-late">
+          <Notice tone="neutral">{t().fontLoading}</Notice>
+        </div>
+      </Show>
       <Show when={props.preview?.failure()}>
         {(code) => (
           <Notice tone="bad" title={t().previewFailed} actions={[{ label: t().retry, onClick: () => props.preview?.draw() }]}>

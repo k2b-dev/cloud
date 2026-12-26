@@ -1,6 +1,8 @@
 import { LumaError } from "./error";
+import { checkFonts, fontFamily } from "./fonts";
 import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels, toPicture } from "./geometry";
-import { textBaseline } from "./layers";
+import { textLine } from "./layers";
+import { traceShape } from "./shapes";
 import { type EditState, type Mark, type Redaction, readState, type TextMark } from "./state";
 import { toneOf } from "./tone";
 
@@ -57,17 +59,18 @@ const largeLetters = 256;
  * narrower than those of the saved picture, and both would stand a little beside the place where a person wrote them. Small
  * letters are therefore drawn larger and then made smaller.
  */
-const drawText = (context: CanvasRenderingContext2D, { text, color }: TextMark, size: number, scale: number) => {
-  const baseline = textBaseline();
+const drawText = (context: CanvasRenderingContext2D, { text, color, font }: TextMark, size: number, scale: number) => {
+  const { baseline } = textLine(font);
+  const family = fontFamily(font);
   const write = (context: CanvasRenderingContext2D, size: number, at: number) => {
-    context.font = `${size}px sans-serif`;
+    context.font = `${size}px ${family}`;
     context.textBaseline = "alphabetic";
     context.fillStyle = color;
     context.fillText(text, at, at + baseline * size);
   };
   const larger = Math.min(4 * scale * size, Math.max(size, largeLetters));
   if (larger < 2 * scale * size) return write(context, size, 0);
-  context.font = `${larger}px sans-serif`;
+  context.font = `${larger}px ${family}`;
   // Some letters reach over their own box.
   const edge = Math.ceil(larger / 2);
   const width = Math.ceil(context.measureText(text).width) + 2 * edge;
@@ -96,7 +99,7 @@ const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size, ma
   context.lineWidth = width;
   // The canvas ignores a color that it does not know and would keep the one of the mark before.
   context.strokeStyle = context.fillStyle = "#000000";
-  context.strokeStyle = context.fillStyle = mark.color;
+  if (mark.color !== null) context.strokeStyle = mark.color;
   context.beginPath();
   switch (mark.tool) {
     case "text": {
@@ -107,19 +110,13 @@ const drawMark = (context: CanvasRenderingContext2D, mark: Mark, photo: Size, ma
       drawText(context, mark, width, scale);
       return;
     }
-    case "rect":
-      context.strokeRect(first.x, first.y, last.x - first.x, last.y - first.y);
-      return;
-    case "ellipse":
-      context.ellipse(
-        (first.x + last.x) / 2,
-        (first.y + last.y) / 2,
-        Math.abs(last.x - first.x) / 2,
-        Math.abs(last.y - first.y) / 2,
-        0,
-        0,
-        Math.PI * 2,
-      );
+    case "shape":
+      traceShape(context, mark, photo);
+      if (mark.fill !== null) {
+        context.fillStyle = mark.fill;
+        context.fill();
+      }
+      if (mark.color === null) return;
       break;
     case "arrow": {
       const angle = Math.atan2(last.y - first.y, last.x - first.x);
@@ -177,6 +174,7 @@ export function* render(source: Source, input: EditState, target: Target): Gener
   const { canvas, maxEdge = Infinity, section, background, placed } = target;
   const { image, area = { x: 0, y: 0, width: source.width, height: source.height } } = source;
   const state = readState(input);
+  checkFonts(state);
   const whole = outputSize(source, state);
   const size = outputSize(source, state, Math.min(maxEdge, Math.max(1, Math.max(whole.width, whole.height) * density(source))));
   const drawn = section ? sectionPixels(size, section) : { x: 0, y: 0, ...size };
