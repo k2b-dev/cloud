@@ -359,12 +359,12 @@ test("Ctrl and the wheel go one step a notch, and one pinch changes the view onc
     // Far more than the whole way from a week to a year, in one gesture
     await page.keyboard.up("Control");
     await page.evaluate(async () => {
+      // It stays while one view gives way to another.
+      const area = document.querySelector(".k2-tcal-area")!;
       for (let at = 0; at < 60; at++) {
-        document
-          .elementFromPoint(560, 400)!
-          .dispatchEvent(
-            new WheelEvent("wheel", { deltaY: 14, ctrlKey: true, clientX: 560, clientY: 400, bubbles: true, cancelable: true }),
-          );
+        area.dispatchEvent(
+          new WheelEvent("wheel", { deltaY: 14, ctrlKey: true, clientX: 560, clientY: 400, bubbles: true, cancelable: true }),
+        );
         await new Promise((done) => setTimeout(done, 8));
       }
     });
