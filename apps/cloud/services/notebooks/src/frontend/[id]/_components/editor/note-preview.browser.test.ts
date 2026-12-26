@@ -1667,7 +1667,7 @@ test("Enter in a table cell goes to the cell below, and after the last row into 
     async (page) => {
       // The finished editor puts the caret at the end of a cell, wherever the click was.
       const { x, y } = await pointAt(page, "Monta", "g");
-      await page.mouse.click(x + 40, y);
+      await page.mouse.click(x + 12, y);
       await press(page, "Backspace");
       await page.keyboard.type("|x ");
       await press(page, "Enter");
@@ -1803,7 +1803,7 @@ test("letters stay at the place that was clicked when they were typed", async ()
     await clickBefore(page, "Früh", "schicht");
     await page.keyboard.type("jahrs");
     await clickBefore(page, "Quel", "le: ");
-    await page.keyboard.type("lenangabe | Que");
+    await page.keyboard.type("lenangabe | Quel");
     await takeOver();
     await clickBefore(page, "Nachher ", "steht");
     await page.keyboard.type("immer ");

@@ -202,7 +202,7 @@ domTest("what was typed into a note survives a failed editor, its retry and the 
   try {
     await failed("Retry");
     const row = dom.root.querySelector('[data-line="2"]')!;
-    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 7 }));
+    row.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 7 }));
     row.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 7 }));
     typing()!.field.value = "early ";
     notice()!.click();
