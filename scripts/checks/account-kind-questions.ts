@@ -403,12 +403,9 @@ const collectInChild = async (root: string): Promise<Map<string, Finding[]>> => 
   return new Map(JSON.parse(output) as [string, Finding[]][]);
 };
 
-const appOf = (file: string): string => {
-  const parts = file.split("/");
-  const at = parts.findIndex((part) => part === "services" || part === "pwas" || part === "examples");
-  if (at >= 0) return parts[at + 1]!;
-  return parts[1] === "cloud" ? parts[2]! : parts[1]!;
-};
+/** The folder name of the app a file belongs to, which names its list. */
+const appOf = (file: string): string =>
+  /^(?:apps\/cloud\/(?:services|pwas)\/|packages\/cloud\/examples\/|apps\/cloud\/|apps\/)([^/]+)\//.exec(file)?.[1] ?? "";
 
 const BASELINE_HEADER = [
   "# Places that still ask for the kind of account (#6930): <file> | <count>. Every app has its own list.",

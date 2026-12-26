@@ -223,3 +223,23 @@ test("an entry of another app's file is refused, and so is a platform import who
     await data.dispose();
   }
 }, 30_000);
+
+test("every kind of app folder has a list under its own name", async () => {
+  const files: Record<string, string> = {
+    docs: "apps/cloud/docs/examples/cloud-docs/a.ts",
+    "public-site": "packages/cloud/examples/public-site/src/a.ts",
+    "pwa-auth": "apps/cloud/pwas/pwa-auth/src/a.ts",
+    notes: "apps/notes/src/a.ts",
+  };
+  const manifests = ["apps/cloud/docs", "packages/cloud/examples/public-site", "apps/cloud/pwas/pwa-auth", "apps/notes"];
+  const sources = Object.fromEntries(
+    Object.values(files).map((path) => [path, "declare const row: { delegatedUserId: string };\nrow.delegatedUserId;\n"]),
+  );
+  const data = await fixture({ ...sources, ...Object.fromEntries(manifests.map((app) => [`${app}/package.json`, "{}"])) });
+  try {
+    for (const [name, path] of Object.entries(files)) await writeFile(join(dirname(data.baselinePath), name), `${path} | 1\n`);
+    expect(await data.run()).toEqual([]);
+  } finally {
+    await data.dispose();
+  }
+}, 30_000);
