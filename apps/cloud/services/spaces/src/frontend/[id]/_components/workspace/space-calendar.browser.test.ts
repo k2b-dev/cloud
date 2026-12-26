@@ -562,7 +562,7 @@ describe("where it stands", () => {
       await line.getByText("15 entries").waitFor();
       const head = await tab.locator(".k2-tcal-head").boundingBox();
       await line.getByRole("button", { name: "Filter" }).click();
-      await tab.getByRole("menuitem", { name: "Type" }).click();
+      await tab.getByRole("menuitem", { name: "Kind" }).click();
       await tab.getByRole("option", { name: "Events", exact: true }).click();
       await tab.keyboard.press("Escape");
       await line.getByText("Nothing here with this filter").waitFor();
