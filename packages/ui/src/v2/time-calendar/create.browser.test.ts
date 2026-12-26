@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import type axeCore from "axe-core";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { launchHookMs, settled } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
   atTime,
@@ -356,6 +356,7 @@ test("on a phone the list of the chosen day has a button for something new, and 
   await pages.open(scene(), phone, async (page) => {
     await page.locator('[data-day="2027-03-23"]').tap();
     const button = page.getByRole("button", { name: "Neuer Termin" });
+    await settled(page);
     const { width, height } = await button.evaluate((one) => {
       const [box, more] = [one.getBoundingClientRect(), Number.parseFloat(getComputedStyle(one, "::after").top)];
       return { width: box.width, height: box.height - 2 * more };
