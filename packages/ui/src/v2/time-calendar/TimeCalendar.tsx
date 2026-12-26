@@ -23,7 +23,7 @@ export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {..
 /** The frame around the views: it draws the head, holds one view at a time and hands the wheel to it. */
 export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
   const clock = props.clock ?? browserClock;
-  const calendar = createCalendar(props, clock);
+  const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -145,7 +145,9 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     });
   };
   // The server does not know the width. It draws both pictures of the band, and CSS shows the one that fits.
-  const both = createMemo(() => !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours"));
+  const both = createMemo(
+    () => calendar.draws("phone") && !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours"),
+  );
   return (
     <CalendarProvider value={calendar}>
       <section

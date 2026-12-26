@@ -12,8 +12,8 @@ export type Carried = {
 
 /** What a press could become. Ask for nothing (`undefined`) where only the browser's own click counts. */
 export type Pressed = {
-  /** The pointer went far enough, or a finger held long enough. */
-  lift: (at: Point, how: { finger: boolean }) => Carried | undefined;
+  /** The pointer went far enough, or a finger held long enough. Leave it out where nothing can be carried. */
+  lift?: (at: Point, how: { finger: boolean }) => Carried | undefined;
   /**
    * The element under the pointer, with what its click does. New data can draw it again between pressing and letting go;
    * the browser sends no click then, and this runs instead.
@@ -69,9 +69,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
       current.carried?.move(current.at, { time, ms });
     });
   };
-  const lift = (current: State) => {
+  const lift = (current: State, take: NonNullable<Pressed["lift"]>) => {
     current.stop();
-    const carried = current.pressed.lift(current.start, { finger: current.finger });
+    const carried = take(current.start, { finger: current.finger });
     swallow = true;
     if (!carried) {
       state = undefined;
@@ -99,11 +99,12 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const finger = event.pointerType === "touch";
     const current: State = { id: event.pointerId, finger, start: at, at, pressed, time: 0, stop: () => {} };
     state = current;
-    if (finger) {
+    const { lift: take } = pressed;
+    if (finger && take) {
       current.stop = clock.after(FINGER_HOLD, () => {
         if (state !== current) return;
         navigator.vibrate?.(8);
-        lift(current);
+        lift(current, take);
       });
     }
   };
@@ -116,7 +117,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const way = Math.hypot(state.at.x - state.start.x, state.at.y - state.start.y);
     if (state.finger) {
       if (way > FINGER_WOBBLE) finish();
-    } else if (way >= MOUSE_WAY) lift(state);
+    } else if (way >= MOUSE_WAY && state.pressed.lift) lift(state, state.pressed.lift);
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;

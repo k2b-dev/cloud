@@ -150,6 +150,8 @@ export type Calendar = {
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
 
+  /** Whether there is a picture of this kind. */
+  readonly draws: (view: ViewName) => boolean;
   readonly handle: Accessor<ViewHandle | undefined>;
   attach: (handle: ViewHandle | undefined) => void;
   /** Whether the last step led to less time or to more, and the point it came from: the next picture comes in from there. */
@@ -177,7 +179,8 @@ const FIELDS = ["step", "date", "from", "hourHeight", "minute"] as const;
 const samePlace = (a: TimeCalendarPlace, b: TimeCalendarPlace, fields: readonly (typeof FIELDS)[number][] = FIELDS) =>
   fields.every((field) => a[field] === b[field]);
 
-export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar => {
+/** `draws` tells which pictures there are. A step whose picture is missing is not offered. */
+export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (view: ViewName) => boolean = () => true): Calendar => {
   const locale = useLocale();
   const words = createMemo(() => wordsFor(locale()));
   const zone = createMemo(() => createZone(props.timeZone));
@@ -223,14 +226,19 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   /* ---- Size and steps ---- */
   const [size, setSizeSignal] = createSignal<Size>();
   const sizeNow = () => size() ?? UNMEASURED;
-  const phone = createMemo(() => sizeNow().width < PHONE_WIDTH);
-  const offered = createMemo(() => offeredSteps(sizeNow(), { steps: props.steps, times: times() }), undefined, {
-    equals: (a, b) => a.join() === b.join(),
-  });
+  const phone = createMemo(() => draws("phone") && sizeNow().width < PHONE_WIDTH);
+  const offered = createMemo(
+    () =>
+      offeredSteps(sizeNow(), { steps: props.steps, times: times() }).filter((step) =>
+        draws(viewOf(step, { phone: phone(), times: times() })),
+      ),
+    undefined,
+    { equals: (a, b) => a.join() === b.join() },
+  );
   const first = untrack(() => props.place);
   const [chosen, setChosen] = createSignal<TimeCalendarStep>(first.step);
   const [before, setBefore] = createSignal<ScaleStep>(first.step === "list" ? "month" : first.step);
-  const step = createMemo(() => shownStep(chosen(), offered()));
+  const step = createMemo(() => shownStep(chosen() === "list" && !draws("list") ? "month" : chosen(), offered()));
   const view = createMemo(() => viewOf(step(), { phone: phone(), times: times() }));
   const picture = createMemo(() => `${view()}${view() === "hours" ? ` ${step()}` : ""}${phone() ? " phone" : ""}`);
   const bandRoom = createMemo(() => {
@@ -426,7 +434,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     },
     open: (next, { at, day: wanted } = {}) =>
       untrack(() => {
-        if (keeps() > 0) return;
+        if (keeps() > 0 || (next === "list" && !draws(next))) return;
         const wish = next === "list" ? next : shownStep(next, offered());
         if (wish === step() && stretched() === undefined) {
           setChosen(wish);
@@ -520,6 +528,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
     cover: () => () => {},
     changed,
     setChanged,
+    draws,
     handle,
     attach: setHandle,
     entrance,
