@@ -323,6 +323,44 @@ test("two fingers lean the year towards a month and open the one below them, and
   });
 }, 20_000);
 
+test("one movement out of the year ends in the month, also when drawing the month takes long, and only the next one goes on", async () => {
+  // The trial has views with hours too, so there the second movement reaches the week.
+  for (const [views, last] of [
+    ["real", "2weeks"],
+    ["trial", "week"],
+  ] as const) {
+    await pages.open(scene({ views, manual: true }), WIDE, async (page) => {
+      const steps = await page.evaluate(() => {
+        const clock = window.calendarPage.clock!;
+        const area = document.querySelector(".k2-tcal-area")!;
+        const { left, top, width, height } = area.getBoundingClientRect();
+        const at = { clientX: left + width / 2, clientY: top + height / 2 };
+        const step = () => document.querySelector<HTMLElement>(".k2-tcal")!.dataset.step;
+        const pinch = (count: number) => {
+          for (let done = 0; done < count; done++) {
+            area.dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY: -4, bubbles: true, cancelable: true, ...at }));
+            clock.run(16);
+          }
+        };
+        clock.run(1000);
+        const seen = [step()];
+        for (let count = 0; count < 40 && step() === "year"; count++) pinch(1);
+        seen.push(step());
+        // Drawing the month keeps the page busy for longer than a pause between two movements.
+        clock.hang(300);
+        clock.run(60);
+        pinch(60);
+        clock.run(1000);
+        seen.push(step());
+        pinch(60);
+        clock.run(1000);
+        return [...seen, step()];
+      });
+      expect([views, steps]).toEqual([views, ["year", "month", "month", last]]);
+    });
+  }
+}, 30_000);
+
 test("rolling to a year that is ready and data that arrive again draw nothing", async () => {
   await pages.open(scene({ events: manyEvents(600) }), WIDE, async (page) => {
     await rested(page);

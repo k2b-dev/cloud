@@ -1,6 +1,10 @@
 import type { Clock } from "../src/v2/time-calendar/clock";
 
-export type ManualClock = Clock & { run: (ms: number) => void };
+export type ManualClock = Clock & {
+  run: (ms: number) => void;
+  /** The page is busy for so long: nothing runs, and what became due meanwhile follows with the next `run`. */
+  hang: (ms: number) => void;
+};
 
 /** A clock that only runs when a test says so. Frames come every 16 ms, as on a screen that keeps up. */
 export const manualClock = (): ManualClock => {
@@ -16,6 +20,9 @@ export const manualClock = (): ManualClock => {
     now: () => now,
     frame: (run) => add((Math.floor(now / 16) + 1) * 16, run),
     after: (ms, run) => add(now + ms, () => run()),
+    hang(ms) {
+      now += ms;
+    },
     run(ms) {
       const end = now + ms;
       for (;;) {
