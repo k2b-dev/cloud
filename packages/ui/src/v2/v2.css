@@ -23524,10 +23524,11 @@
   min-width: 28px;
   padding: 0 8px;
 }
-/* at the end of a row it is as high as the button beside it, its letters on the line of the button's words; a finger
-   gets 44 px. As that button it reaches into the air around the line of 16 px, but not into the words below it. */
+/* at the end of a row it is as high as the button beside it and starts at the same edge, so both share one middle with
+   every font: on a common baseline their boxes stand up to 2 px apart, depending on the font. A finger gets 44 px. As
+   that button it reaches into the air around the line of 16 px, but not into the words below it. */
 .k2-ui .k2-row-end > .k2-board-sizes {
-  align-self: baseline;
+  align-self: flex-start;
   height: var(--k2-h-control-small);
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
