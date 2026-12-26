@@ -19,7 +19,7 @@ import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/c
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import CalendarToolbar from "../calendar/CalendarToolbar";
+import CalendarToolbar from "../calendar/CalendarToolbar.port";
 import { createCalendarCommands } from "../calendar/commands";
 import { countCalendarEvents } from "../calendar/count";
 import { createCalendarCreate } from "../calendar/create";

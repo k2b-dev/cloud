@@ -86,9 +86,9 @@ const CHOOSER = `${HEAD} button[aria-haspopup="menu"]:not([hidden], [hidden] *)`
 /** The small card of an entry. */
 const CARD = '.k2-tcal-window[data-kind="card"]';
 /** What of the calendar moves: the days in the picture and those beside it that stand ready. */
-const AREA = ".k2-tcal-area";
+const AREA = ".k2-tcal-head + div";
 /** The step the calendar shows. */
-const STEP = '.k2-tcal-step[aria-checked="true"]';
+const STEP = '.k2-tcal [role="radio"][aria-checked="true"]';
 
 /** The page's server work, as `page.tsx` does it, with the case's sources. */
 const serverBody = (data: Case, href: string) => {
@@ -381,17 +381,17 @@ describe("calendar of all Spaces and apps", () => {
       await settled(page);
       await page.getByRole("button", { name: "Next month" }).click();
       await page.getByRole("heading", { name: "November 2026" }).waitFor();
-      await page.locator(".k2-tcal-heading", { hasText: "loading" }).waitFor();
+      await page.locator(".k2-tcal-head", { hasText: "loading" }).waitFor();
       // Days that nobody read never count as free.
       expect(await page.locator(STATUS).textContent()).not.toContain("No events");
       for (const { appId } of SOURCES) failing.add(appId);
       held.release();
-      await page.locator(".k2-tcal-heading", { hasText: "Not loaded" }).waitFor();
+      await page.locator(".k2-tcal-head", { hasText: "Not loaded" }).waitFor();
       expect(await page.locator(NOTICE).textContent()).toContain("not responding");
       failing.clear();
-      await page.locator(".k2-tcal-heading").getByRole("button", { name: "Retry" }).click();
+      await page.locator(".k2-tcal-head").getByRole("button", { name: "Retry" }).click();
       await page.locator("[data-entry]", { hasText: "Trade fair, Hamburg" }).first().waitFor();
-      await page.locator(".k2-tcal-heading", { hasText: "Not loaded" }).waitFor({ state: "detached" });
+      await page.locator(".k2-tcal-head", { hasText: "Not loaded" }).waitFor({ state: "detached" });
       expect(errors).toEqual([]);
     } finally {
       held.release();
@@ -450,18 +450,18 @@ describe("calendar of all Spaces and apps", () => {
       const picture = async () => {
         await settled(page);
         // The browser adds the days beside the picture, which stand ready outside of it.
-        return page.locator(`${AREA} [data-entry]`).evaluateAll((entries) =>
-          entries
+        return page.locator(AREA).evaluate((element) => {
+          const area = element.getBoundingClientRect();
+          return [...element.querySelectorAll("[data-entry]")]
             .flatMap((entry) => {
               const { x, y, width, height } = entry.getBoundingClientRect();
-              const area = entry.closest(".k2-tcal-area")!.getBoundingClientRect();
               const inside = x + width > area.x && x < area.x + area.width && y + height > area.y && y < area.y + area.height;
               return width && height && inside
                 ? [[entry.getAttribute("aria-label"), ...[x, y, width, height].map(Math.round)].join(" ")]
                 : [];
             })
-            .sort(),
-        );
+            .sort();
+        });
       };
       try {
         const before = await picture();
@@ -481,10 +481,11 @@ describe("calendar of all Spaces and apps", () => {
 
   // #6092: the month's first HTML carries of a crowded day only what its cell can draw at any height and counts the rest
   // for "+N"; the browser reads those days again once it took over, "+N" lists the whole day, and nothing on screen moves.
-  const MONTH = "/app/spaces/calendar?view=month&date=2026-10-27";
+  // Another day than the crowded one: the first picture never cuts the chosen day, which a phone lists.
+  const MONTH = "/app/spaces/calendar?view=month&date=2026-10-08";
   const DAY_LIST = '.k2-tcal-window[data-kind="day"]';
   /** The "+n more" of a day, and how many entries stand above it. */
-  const more = (page: Page, key: string) => page.locator(`.k2-tcal-area [data-more="${key}"]:visible`).first();
+  const more = (page: Page, key: string) => page.locator(`${AREA} [data-more="${key}"]:visible`).first();
   const overflow = async (page: Page, key: string) => Number(/\d+/.exec((await more(page, key).textContent()) ?? "")?.[0] ?? 0);
   /** Every entry of today in the chosen calendars: what today's "+N" lists once the day is whole. */
   const todayTotal = () => {
@@ -509,7 +510,7 @@ describe("calendar of all Spaces and apps", () => {
       onEvents: held.onEvents,
     });
     const rows = () =>
-      page.locator(".k2-tcal-area [data-day]:visible").evaluateAll((days) => days.map((day) => Math.round(day.getBoundingClientRect().y)));
+      page.locator(`${AREA} [data-day]:visible`).evaluateAll((days) => days.map((day) => Math.round(day.getBoundingClientRect().y)));
     try {
       await settled(page);
       // the server's +N already counts what it left out of the day

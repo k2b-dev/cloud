@@ -15,9 +15,6 @@ apps/cloud/services/gateway-ops/src/observability/telemetry/browser/page.render.
 apps/cloud/services/mail/src/frontend/_components/MailConversationList.browser.test.ts | 2
 apps/cloud/services/mail/src/frontend/_components/MailDraftCollaborationDialog.browser-harness.tsx | 2
 apps/cloud/services/mail/src/frontend/_components/MailIdentitySettings.behavior.test.tsx | 2
-apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-days.browser-suite.ts | 1
-apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 1
-apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-tray.browser-suite.ts | 1
 apps/cloud/services/spaces/src/frontend/[id]/_components/kanban/kanban-board.browser-suite.ts | 4
 apps/cloud/services/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 2
 apps/cloud/services/spaces/test/live.behavior.test.tsx | 1

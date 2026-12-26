@@ -1,5 +1,5 @@
 /* The calendar of a Space: the line above it, the calendar, and below a day the tasks it has no place for. The calendar
-   itself (`TimeCalendar` of @k2b/ui) brings its own look; the Space's color reaches it as `--k2-app`. */
+   itself (`TimeCalendar` of @k2b/ui) brings its own look. */
 .sp-cal {
   container: sp-cal / inline-size;
   display: flex;
@@ -25,7 +25,7 @@
   flex: none;
   margin-left: auto;
 }
-.sp-cal-none {
+.sp-cal-status {
   min-width: 0;
   overflow: hidden;
   color: var(--k2-subtle);

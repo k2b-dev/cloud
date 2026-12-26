@@ -41,7 +41,7 @@ export default function CalendarToolbar(props: {
   });
 
   return (
-    <div ref={line} class="sp-cal-line">
+    <div ref={line} class="sp-cal-line" data-port>
       <FilterBar
         history="manual"
         variant="toolbar"
@@ -65,7 +65,7 @@ export default function CalendarToolbar(props: {
         results={props.count ? `${props.count} ${t.calendarEntries({ count: props.count })}` : undefined}
       />
       <Show when={props.count === 0}>
-        <span class="sp-cal-none" role="status">
+        <span class="sp-cal-status" role="status">
           {props.narrowed ? t.calendarNothingFiltered : t.emptyCalendarHint}
         </span>
         <Show when={props.narrowed}>
