@@ -123,7 +123,34 @@ export const SelectSearch = (props: {
   let carry: SearchCarry = { focused: false, open: false };
   let gone = false;
   let composing = false;
+  /** A press on the field that is still going on; aborting it stops waiting for its end. */
+  let pressed: AbortController | undefined;
   let afterwards: (() => void) | undefined;
+  /** The takeover that waited, after the event that ends what it waited for and what still follows it. */
+  const resume = () => {
+    const run = afterwards;
+    afterwards = undefined;
+    if (run) setTimeout(run);
+  };
+  // The field stays until the press's `click` is over: a dialog takes a pressed element that left the page for a press
+  // beside itself. A mouse's `click` comes with `pointerup`, a finger's later, so the timer after it outlasts both. A
+  // press that sends none ends with that timer (a finger that rested or moved a little), or at once with `pointercancel`
+  // (a scroll, a drag), a menu or another window.
+  const hold = (event: PointerEvent) => {
+    pressed?.abort();
+    const press = new AbortController();
+    pressed = press;
+    const end = () => {
+      if (pressed !== press) return;
+      press.abort();
+      pressed = undefined;
+      resume();
+    };
+    const lifted = (last: Event) => setTimeout(end, last.type === "pointerup" && event.pointerType !== "mouse" ? 500 : 0);
+    // the window's own `blur` alone: not captured
+    for (const type of ["pointerup", "click", "pointercancel", "contextmenu", "blur"])
+      window.addEventListener(type, lifted, { capture: type !== "blur", signal: press.signal });
+  };
   onCleanup(() => {
     gone = true;
   });
@@ -136,8 +163,8 @@ export const SelectSearch = (props: {
   model.onReset(drop);
   const takeOver = (module: typeof import("./select-search-live")) => {
     if (gone || Live()) return;
-    // an input method keeps the input it composes in
-    if (composing) {
+    // an input method keeps the input it composes in, and a press keeps the field its `click` is for
+    if (composing || pressed) {
       afterwards = () => takeOver(module);
       return;
     }
@@ -205,21 +232,23 @@ export const SelectSearch = (props: {
     const stop = () => {
       composing = false;
       // the text of the composition reaches the input after this event
-      const run = afterwards;
-      afterwards = undefined;
-      if (run) setTimeout(run);
+      resume();
     };
-    box.addEventListener("focusin", enter);
-    box.addEventListener("keydown", press);
-    box.addEventListener("focusout", leave);
-    box.addEventListener("compositionstart", start);
-    box.addEventListener("compositionend", stop);
+    // on the window, so the press is known before anything else hears of it; only the main button's ends in a `click`
+    const down = (event: PointerEvent) => {
+      if (event.button === 0 && event.target instanceof Node && box.contains(event.target)) hold(event);
+    };
+    const wired = new AbortController();
+    const { signal } = wired;
+    box.addEventListener("focusin", enter, { signal });
+    box.addEventListener("keydown", press, { signal });
+    box.addEventListener("focusout", leave, { signal });
+    box.addEventListener("compositionstart", start, { signal });
+    box.addEventListener("compositionend", stop, { signal });
+    window.addEventListener("pointerdown", down, { capture: true, signal });
     onCleanup(() => {
-      box.removeEventListener("focusin", enter);
-      box.removeEventListener("keydown", press);
-      box.removeEventListener("focusout", leave);
-      box.removeEventListener("compositionstart", start);
-      box.removeEventListener("compositionend", stop);
+      wired.abort();
+      pressed?.abort();
     });
   };
 

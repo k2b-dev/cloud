@@ -1,5 +1,6 @@
 import { spyOn } from "bun:test";
 import type { Sync } from "@k2b/sync";
+import * as appSkills from "../ai/app-skills";
 import type { AppRegistryEntry } from "../contracts/registry";
 import type { User } from "../contracts/shared";
 import { stubConnections } from "../runtime/connections.test-fixture";
@@ -62,6 +63,7 @@ export const publishedEntry = async (
     stubConnections(),
     spyOn(linksRuntime, "startLinksRuntime").mockResolvedValue(async () => {}),
     spyOn(applicationPackage, "registerApplicationPackage").mockResolvedValue(undefined),
+    spyOn(appSkills, "registerAppSkills").mockResolvedValue(true),
     spyOn(processSync, "startProcessSync").mockImplementation(async () => {
       processSync.bindProcessSync(sync);
       return { sync, stop: async () => processSync.unbindProcessSync() };
