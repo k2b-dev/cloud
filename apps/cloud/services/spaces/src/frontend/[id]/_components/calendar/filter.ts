@@ -1,8 +1,9 @@
 import { dates as calendar, type DateContext } from "@k2b/stdlib";
 import { z } from "zod";
 import { AssignedToFilterSchema, ItemTypeSchema, PrioritySchema } from "@/contracts";
+import { SpaceCalendarViewSchema } from "@/settings-context";
 import { defaultFilter, narrowsItems } from "../filter/types";
-import type { CalendarView } from "./types";
+import type { CalendarView, DrawnCalendarView } from "./types";
 
 /** What an item's calendar color shows; `tag` is the default. */
 export const CalendarColorBySchema = z.enum(["tag", "status", "priority", "person"]);
@@ -57,8 +58,20 @@ export const parseCalendarColorBy = (url: URL): CalendarColorBy =>
 
 const values = (url: URL, key: string) => url.searchParams.get(key)?.split(",").filter(Boolean) ?? [];
 /** An unknown view, such as the removed `timeline` of an old link, falls back to the month view. */
-const isCalendarView = (value: string | null): value is CalendarView =>
-  value === "day" || value === "week" || value === "month" || value === "year";
+export const parseCalendarView = (value: string | null): CalendarView => SpaceCalendarViewSchema.catch("month").parse(value);
+
+/**
+ * The step the page opens for the one it is asked for. The calendar it still shows draws no weeks between a week and a
+ * month and no list, so those open the month. The switch to the new calendar removes this line and with it this function.
+ */
+export const drawnCalendarView = (view: CalendarView): DrawnCalendarView =>
+  view === "day" || view === "week" || view === "year" ? view : "month";
+
+/** Names in an address the step the page draws for it, so the server reads the days of that step. */
+export const nameDrawnCalendarView = (url: URL): void => {
+  const view = url.searchParams.get("cv");
+  if (view !== null) url.searchParams.set("cv", drawnCalendarView(parseCalendarView(view)));
+};
 
 /** Parses only known values; malformed or stale URL filters degrade to safe defaults. */
 export const parseCalendarFilter = (url: URL): CalendarFilter => ({
@@ -71,14 +84,11 @@ export const parseCalendarFilter = (url: URL): CalendarFilter => ({
 });
 
 /** Mirrors the server's safe calendar route defaults for immediate client previews. */
-export const parseCalendarRoute = (url: URL, dateConfig?: DateContext) => {
-  const view = url.searchParams.get("cv");
-  return {
-    view: isCalendarView(view) ? view : "month",
-    date: calendar.parseCalendarDate(url.searchParams.get("cd") ?? undefined, dateConfig).toISOString(),
-    filter: parseCalendarFilter(url),
-  };
-};
+export const parseCalendarRoute = (url: URL, dateConfig?: DateContext) => ({
+  view: parseCalendarView(url.searchParams.get("cv")),
+  date: calendar.parseCalendarDate(url.searchParams.get("cd") ?? undefined, dateConfig).toISOString(),
+  filter: parseCalendarFilter(url),
+});
 
 export const writeCalendarFilter = (url: URL, filter: CalendarFilter): void => {
   for (const key of Object.values(PARAMS)) url.searchParams.delete(key);
