@@ -322,6 +322,10 @@ test("an application adds tasks and more details, and its page can open the wind
     expect([await newWindow(page), await leftovers(page)]).toEqual([undefined, []]);
     await page.evaluate(() => window.calendarPage.controller!.create("task"));
     expect(await page.locator(".k2-tcal-new-title").getAttribute("placeholder")).toBe("Neue Aufgabe");
+    // the choice is there on a phone as well
+    await page.setViewportSize({ width: 390, height: 780 });
+    await nextFrames(page);
+    expect(await page.locator(".k2-tcal-window").getByRole("radio").allInnerTexts()).toEqual(["Termin", "Aufgabe"]);
     await page.keyboard.press("Escape");
   });
   await pages.open(week({ createKinds: ["event"] }), WIDE, async (page) => {
