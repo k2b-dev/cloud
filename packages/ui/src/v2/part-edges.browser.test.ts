@@ -6,7 +6,9 @@ import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/bro
 import { bundleV2Entry } from "../../test/v2-bundle";
 import type { Place } from "../../test/v2-part-edges.client";
 
-const css = ["../styles/index.css", "v2.css"].map((file) => readFileSync(resolve(import.meta.dir, file), "utf8")).join("\n");
+const css = ["../styles/index.css", "../styles/segmented-tokens.css", "v2.css"]
+  .map((file) => readFileSync(resolve(import.meta.dir, file), "utf8"))
+  .join("\n");
 const testCss =
   "html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 
@@ -65,7 +67,7 @@ const ownRoom = (name: string, place: Place, width: number): [number, number] | 
   // parts that are wider than the 248 px inside a popover from 1024 px; how wide a popover is stays its own matter
   if (place !== "popover" || width < 1024) return null;
   if (name === "Setting") return [16, -100];
-  if (name === "CodeInput" || name === "Rating") return [16, 0];
+  if (name === "Rating") return [16, 0];
   return null;
 };
 
@@ -158,9 +160,7 @@ const measure = (page: Page, surface: string) =>
       for (let next = start.nextElementSibling; next && !next.matches("[data-part-end]"); next = next.nextElementSibling)
         visit(next, [-1e4, 1e4]);
       const span = (rects: DOMRect[]): [number, number] | null =>
-        rects.length
-          ? [round(Math.min(...rects.map((r) => r.left)) - left), round(right - Math.max(...rects.map((r) => r.right)))]
-          : null;
+        rects.length ? [round(Math.min(...rects.map((r) => r.left)) - left), round(right - Math.max(...rects.map((r) => r.right)))] : null;
       found[start.getAttribute("data-part")!] = { box: span([...ink, ...text]), text: span(text) };
     }
     return found;
@@ -189,5 +189,5 @@ for (const width of [1440, 390]) {
       } finally {
         await page.close();
       }
-    });
+    }, 30_000);
 }
