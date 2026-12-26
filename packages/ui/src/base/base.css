@@ -1416,7 +1416,7 @@
   .k2b-ui .k2b-balance-flow__views button:not([aria-pressed="true"]):hover { color: var(--k2-seg-chosen-ink); background: var(--k2-seg-hover); }
 }
 .k2b-ui .k2b-balance-flow__views button:not([aria-pressed="true"]):active { color: var(--k2-seg-chosen-ink); background: var(--k2-seg-press); }
-.k2b-ui .k2b-balance-flow__views button:focus-visible { z-index: 1; outline: 2px solid var(--k2-seg-focus); outline-offset: 0; }
+.k2b-ui .k2b-balance-flow__views button:focus-visible { z-index: 1; outline: var(--k2b-focus-width) solid var(--k2-seg-focus); outline-offset: calc(var(--k2-seg-gap) - var(--k2b-focus-width)); }
 /* A finger gets 44 px on every value: the track is that high, and a value's area ends at the track's edge. */
 @media (any-pointer: coarse) {
   .k2b-ui .k2b-balance-flow__views { height: 44px; }
@@ -1426,6 +1426,7 @@
 @media (forced-colors: active) {
   .k2b-ui .k2b-balance-flow__views { outline: 1px solid ButtonText; outline-offset: -1px; }
   .k2b-ui .k2b-balance-flow__views button[aria-pressed="true"] { forced-color-adjust: none; color: HighlightText; background: Highlight; }
+  .k2b-ui .k2b-balance-flow__views button:focus-visible { outline-color: CanvasText; }
 }
 .k2b-ui .k2b-balance-flow__nav button,
 .k2b-ui .k2b-balance-flow__status button {
