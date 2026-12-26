@@ -62,9 +62,17 @@
   flex: 1;
   display: flex;
   align-items: baseline;
-  gap: 10px;
+  /* What stands behind the title goes to a second line out of sight when there is no room for both, also on the server. */
+  flex-wrap: wrap;
+  gap: 0 10px;
+  height: 24px;
   min-width: 0;
+  overflow: hidden;
   white-space: nowrap;
+}
+/* That days are missing is always there to read, so the title gives way. */
+.k2-ui .k2-tcal-heading[data-news] {
+  flex-wrap: nowrap;
 }
 .k2-ui .k2-tcal-heading > h2 {
   min-width: 0;
@@ -181,17 +189,24 @@
 }
 .k2-ui .k2-tcal-face {
   position: absolute;
-  left: 0;
-  top: 2px;
+  inset: 2px 0 auto;
   height: 26px;
-  border-radius: 6px;
-  transition:
-    transform 0.16s cubic-bezier(0.2, 0, 0, 1),
-    width 0.16s cubic-bezier(0.2, 0, 0, 1);
+  /* shadow-tokens: allow the shadow of a shape that is cut out, as light as the one of a chosen step below */
+  filter: drop-shadow(0 1px 1px #0f172a24);
 }
-.k2-ui .k2-tcal-slider[data-placed]:not([data-listed]) > .k2-tcal-face,
+.k2-ui .k2-tcal-face > i {
+  position: absolute;
+  inset: 0;
+  visibility: hidden;
+  background: var(--k2-surface);
+  transition: clip-path 0.16s cubic-bezier(0.2, 0, 0, 1);
+}
+.k2-ui .k2-tcal-slider[data-placed]:not([data-listed]) > .k2-tcal-face > i {
+  visibility: visible;
+}
 .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[aria-checked="true"] {
   background: var(--k2-surface);
+  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
   box-shadow: 0 1px 2px #0f172a24;
 }
 .k2-ui .k2-tcal-points {
@@ -217,9 +232,6 @@
   position: absolute;
   top: 0;
   padding: 0;
-  transition:
-    left 0.14s ease-out,
-    width 0.14s ease-out;
 }
 .k2-ui .k2-tcal-step[data-point] > span {
   opacity: 0;
@@ -239,7 +251,8 @@
   margin: -2px;
   border-radius: 50%;
   background: var(--k2-n400);
-  transition: transform 0.12s;
+  outline: 1px solid transparent;
+  transition: outline-color 0.12s;
 }
 .k2-ui .k2-tcal-step[data-point][aria-checked="true"]::before {
   opacity: 0;
@@ -250,17 +263,17 @@
   }
   .k2-ui .k2-tcal-step[data-point]:hover::before {
     background: var(--k2-text);
-    transform: scale(1.5);
+    outline-color: var(--k2-text);
   }
 }
-.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face {
+.k2-ui .k2-tcal-slider[data-dragging] > .k2-tcal-face > i {
   transition: none;
 }
 .k2-ui .k2-tcal-slider[data-dragging],
 .k2-ui .k2-tcal-slider[data-dragging] * {
   cursor: grabbing;
 }
-.k2-ui .k2-tcal-slider[data-still] :is(.k2-tcal-face, .k2-tcal-step) {
+.k2-ui .k2-tcal-slider[data-still] > .k2-tcal-face > i {
   transition: none;
 }
 /* A point is too small for a finger: every step is a word there, and without room for all of them the words that the
@@ -312,6 +325,7 @@
   }
   .k2-ui .k2-tcal[data-step="day"] .k2-tcal-slider:not([data-placed]) .k2-tcal-step[data-step="week"] {
     background: var(--k2-surface);
+    /* shadow-tokens: allow the slider's face, as above */
     box-shadow: 0 1px 2px #0f172a24;
   }
 }
@@ -325,7 +339,7 @@
   min-width: 0;
   min-height: 0;
 }
-.k2-ui .k2-tcal-picture[data-narrow] {
+.k2-ui .k2-tcal [data-narrow] {
   display: none;
 }
 
@@ -357,21 +371,25 @@
   .k2-ui .k2-tcal-step {
     flex: 1 1 0;
     padding: 0;
+  }
+  .k2-ui .k2-tcal-face > i {
     transition: none;
   }
   .k2-ui .k2-tcal-list-button {
     display: none;
   }
-  .k2-ui .k2-tcal-picture[data-wide] {
+  .k2-ui .k2-tcal [data-wide] {
     display: none;
   }
   .k2-ui .k2-tcal-picture[data-narrow] {
     display: flex;
   }
+  .k2-ui .k2-tcal-heading [data-narrow] {
+    display: inline;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-tcal-slider :is(.k2-tcal-face, .k2-tcal-step, .k2-tcal-step > span)::before,
-  .k2-ui .k2-tcal-slider :is(.k2-tcal-face, .k2-tcal-step, .k2-tcal-step > span) {
+  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step::before, .k2-tcal-step > span) {
     transition: none;
   }
 }

@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount } from "solid-js";
 import { useCalendar } from "./calendar";
+import { isStill } from "./glide";
 import { weeksAt } from "./measures";
 import { type ScaleStep, type SliderForm, type SliderWords, sliderFace, sliderPlace, sliderSlots, stepBeside, WEEKS_OF } from "./steps";
 import type { Words } from "./words";
@@ -44,8 +45,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const draw = (place: number) => {
     if (!widths()) return;
     const { left, width } = sliderFace(place, slotsFor, steps());
-    face.style.width = `${width}px`;
-    face.style.transform = `translateX(${left}px)`;
+    // Cut out of a face over the whole slider, because changing a width would lay out the head in every frame.
+    face.style.clipPath = `inset(0 calc(100% - ${left + width}px) 0 ${left}px round 6px)`;
   };
   const rest = () => {
     setNear(undefined);
@@ -91,6 +92,27 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       ),
     );
     createEffect(on(calendar.step, () => near() === undefined && rest(), { defer: true }));
+    // The points beside a chosen one move over. Their buttons stand there at once and only look as if they glide.
+    createEffect(
+      on(
+        checked,
+        (chosen, before) => {
+          if (!widths() || widths()!.form !== "points" || root.hasAttribute("data-still") || isStill()) return;
+          const [old, now] = [slotsFor(before), slotsFor(chosen)];
+          const middle = ({ left, width }: { left: number; width: number }) => left + width / 2;
+          for (const [at, slot] of now.entries()) {
+            const way = middle(old[at]!) - middle(slot);
+            if (!WEEKS_OF[slot.step] || Math.abs(way) < 0.5) continue;
+            root.querySelector(`[data-step="${slot.step}"]`)?.animate([{ transform: `translateX(${way}px)` }, { transform: "none" }], {
+              duration: 140,
+              easing: "ease-out",
+              composite: "add",
+            });
+          }
+        },
+        { defer: true },
+      ),
+    );
   });
 
   /* ---- Dragging ---- */
@@ -208,7 +230,9 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       onPointerCancel={up}
       onKeyDown={keydown}
     >
-      <i ref={face} class="k2-tcal-face" aria-hidden="true" />
+      <i class="k2-tcal-face" aria-hidden="true">
+        <i ref={face} />
+      </i>
       <For each={before()}>{(step) => <Step step={step} />}</For>
       <div class="k2-tcal-points" hidden={points().length === 0}>
         <div class="k2-tcal-points-room" aria-hidden="true" style={{ "padding-inline": `${pointRoom() / 2 + 5}px` }}>

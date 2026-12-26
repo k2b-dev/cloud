@@ -1,9 +1,9 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
 import { browserClock, type Clock } from "./clock";
-import { EASE_CSS, GLIDE } from "./glide";
+import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
-import { asPhone } from "./phone-first";
+import { asPhone, drawsBoth } from "./phone-first";
 import type { SliderHandle } from "./slider";
 import type { ScaleStep } from "./steps";
 import type { TimeCalendarProps } from "./types";
@@ -11,8 +11,6 @@ import type { ViewEntry, ViewHandle } from "./view";
 import { views } from "./views";
 import { createWheel, type WheelStep } from "./wheel";
 import { createZoom, placeOfWeeks } from "./zoom";
-
-export const isStill = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden;
 
 /** Safari reports two fingers on a trackpad with events of its own. */
 type PinchEvent = UIEvent & { readonly scale: number; readonly clientX: number; readonly clientY: number };
@@ -144,8 +142,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
       },
     });
   };
-  // The server does not know the width. It draws both pictures of the band, and CSS shows the one that fits.
-  const both = createMemo(() => !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours"));
+  const both = createMemo(() => drawsBoth(calendar));
   return (
     <CalendarProvider value={calendar}>
       <section
