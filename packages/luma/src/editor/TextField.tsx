@@ -68,9 +68,9 @@ export const TextField = (props: { mark: TextMark; returnFocus: (element: HTMLEl
   );
   const box = () => {
     const { x, y, width } = words();
-    // The picture lies on whole pixels of the screen, and the browser puts a line of letters on one as well.
+    // The picture lies on whole pixels of the screen.
     const { x: left, y: top } = view.view();
-    const stands = view.onPixel(y - top + view.onPixel(top) + line().baseline * font());
+    const stands = y - top + view.onPixel(top) + line().baseline * font();
     const starts = x - left + view.onPixel(left);
     const room = view.area().width - view.insets().right + caretRoom - starts;
     return {

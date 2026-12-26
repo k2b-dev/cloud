@@ -377,7 +377,11 @@
   border-radius: 2px;
   /* Small text is a larger field that is made smaller. Its edge keeps its width. */
   transform-origin: 0 0;
-  transform: scale(var(--shrink));
+  /*
+   * On some systems, the browser makes upright letters higher or lower, to whole pixels, and the picture does not. It leaves
+   * turned letters as they are. Nobody sees this turn: it is half a pixel at the end of a line of 1000.
+   */
+  transform: scale(var(--shrink)) rotate(calc(0.03deg / var(--shrink)));
   outline: calc(2px / var(--shrink)) solid var(--k2-blue);
   outline-offset: calc(4px / var(--shrink));
   box-shadow: 0 0 0 calc(4px / var(--shrink)) rgb(255 255 255 / 0.35);
