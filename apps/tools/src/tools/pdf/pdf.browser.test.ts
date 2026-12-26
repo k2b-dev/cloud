@@ -205,7 +205,7 @@ test("a changed arrangement is asked about before the page is left through a lin
     await page.keyboard.press("r");
     const link = page.getByRole("link", { name: "Speed test" }).first();
     await link.click();
-    const question = page.getByRole("dialog", { name: "Leave this page?" });
+    const question = page.getByRole("alertdialog", { name: "Leave this page?" });
     await question.getByRole("button", { name: "Cancel" }).click();
     await question.waitFor({ state: "hidden" });
     expect(await order(page)).toBe("a1 a2 a3 b1 b2");
