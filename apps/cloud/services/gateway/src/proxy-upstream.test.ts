@@ -64,9 +64,10 @@ describe("gateway replica replacement", () => {
       for (let i = 0; i < 6; i++) answers.push(await request());
       expect(answers.filter((value) => value === "first")).toHaveLength(3);
       expect(answers.filter((value) => value === "second")).toHaveLength(3);
+      const port = first.port!;
       await first.stop(true);
       // Keep the number, so no other program can answer at the stopped address.
-      stopped = holdAddress("127.0.0.1", first.port, { reuse: true });
+      stopped = holdAddress("127.0.0.1", port, { reuse: true });
       // The first resolution raced removal: the old address now refuses TCP.
       // A fresh resolution on the one permitted retry contains only the survivor.
       resolve.mockResolvedValueOnce([firstAddress, secondAddress]).mockResolvedValue([secondAddress]);
@@ -112,6 +113,23 @@ describe.skipIf(process.platform !== "linux")("a replica that accepts no connect
       silent.close();
       await holder.stop(true);
     }
+  });
+
+  test("the number of a stopped server stays refused to others, and asking without that number fails", async () => {
+    const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response() });
+    const port = server.port!;
+    // A served request leaves a closed connection on the number.
+    await (await fetch(server.url, { keepalive: false })).text();
+    await server.stop(true);
+    const held = holdAddress("127.0.0.1", port, { reuse: true });
+    try {
+      expect(held.port).toBe(port);
+      expect(() => Bun.serve({ hostname: "127.0.0.1", port, fetch: () => new Response() })).toThrow();
+    } finally {
+      held.stop();
+    }
+    // A stopped Bun server says 0, which would hold some other number.
+    expect(() => holdAddress("127.0.0.1", server.port, { reuse: true })).toThrow("got 0");
   });
 
   test.each(["GET", "HEAD"])("%s is answered by the ready replica", async (method) => {

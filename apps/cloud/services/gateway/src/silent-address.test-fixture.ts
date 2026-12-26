@@ -33,6 +33,8 @@ const bind = (hostname: string, port: number, { reuse = false } = {}) => {
   check("open a socket", fd);
   if (reuse) check("reuse the number", libc.symbols.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, ptr(new Int32Array([1])), 4));
   check("bind", libc.symbols.bind(fd, ptr(address), address.length));
+  // Reuse was only for getting the number. Left on, a later server with reuse could take it too.
+  if (reuse) check("keep the number", libc.symbols.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, ptr(new Int32Array([0])), 4));
   check("read the number", libc.symbols.getsockname(fd, ptr(address), ptr(new Uint32Array([address.length]))));
   return {
     port: view.getUint16(2),
@@ -45,8 +47,11 @@ const bind = (hostname: string, port: number, { reuse = false } = {}) => {
  * A number that nobody else can take and that has no connection: a connection
  * request to it is refused. To keep the number of a server that just stopped
  * from others, give it with `reuse`: closed connections then do not stand in the way.
+ * Read that number before the stop; a stopped Bun server says 0.
  */
 export const holdAddress = (hostname: string, port = 0, options: { reuse?: boolean } = {}) => {
+  // Port 0 would hold some other number than the one the caller means.
+  if (options.reuse && !port) throw new Error(`Cannot keep the number of a stopped server on ${hostname}: got ${port}`);
   const socket = bind(hostname, port, options);
   return { port: socket.port, stop: socket.close };
 };
