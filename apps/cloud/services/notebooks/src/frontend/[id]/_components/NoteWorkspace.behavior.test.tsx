@@ -23,7 +23,9 @@ const noteView = (
   early: {
     parts: [
       `<div data-line="1" class="notebook-note-preview__line">${text}</div>`,
-      `<div class="nb-title-meta"><span>${editor.lastChange?.by?.displayName ?? ""} · last changed Nov 20, 13:00</span></div>`,
+      editor.lastChange?.by
+        ? `<div class="nb-title-meta"><span>${editor.lastChange.by.displayName} · last changed Nov 20, 13:00</span></div>`
+        : "",
     ],
     lastNumber: "9",
   },

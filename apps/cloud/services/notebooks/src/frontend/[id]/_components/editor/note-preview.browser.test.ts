@@ -1146,7 +1146,9 @@ const rowsOnScreen = (page: Page): Promise<Seen[]> =>
           const parent = node.parentElement!;
           if (!node.textContent!.trim() || parent.closest(`style, .katex-mathml, ${LATER}`)) continue;
           const range = document.createRange();
-          range.selectNodeContents(node);
+          // Only what a person sees: WebKit counts a blank at the end of a line in editable text and nowhere else.
+          range.setStart(node, 0);
+          range.setEnd(node, node.textContent!.trimEnd().length);
           const at = range.getClientRects()[0];
           if (at)
             glyphs.push(

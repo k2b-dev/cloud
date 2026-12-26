@@ -27,6 +27,9 @@ const png = (width: number, height: number) => {
   return bytes;
 };
 
+/** An image's own width in the page, with its border of one pixel on each side. */
+const shownWidth = (width: number) => `width: ${width + 2}px`;
+
 const personContext = (id: string, displayName: string): CapabilityExecutionContext => {
   const user: User = {
     id,
@@ -174,8 +177,8 @@ suite("the first HTML of a note", () => {
       // What the reader may see stands there: the list of notes, the comment's passage, the image's own size.
       expect(byReader.rows).toContain("Stock list");
       expect(byReader.rows).toContain("Commented by Olga Owner");
-      expect(byReader.rows).toContain("612");
-      for (const secretText of [...hidden, "734"]) expect(byReader.html, secretText).not.toContain(secretText);
+      expect(byReader.rows).toContain(shownWidth(612));
+      for (const secretText of [...hidden, shownWidth(734)]) expect(byReader.html, secretText).not.toContain(secretText);
       expect(byReader.html).toMatch(/id="notebook-note-preview"[^>]*data-readonly/);
       // Asking for write mode gives a reader the page in Book, without an early view of the editor.
       const asked = await open(reader, team, plan, "write");
@@ -188,7 +191,7 @@ suite("the first HTML of a note", () => {
       expect(byOwner.rows).toContain("Commented by You");
       expect(byOwner.html).not.toMatch(/id="notebook-note-preview"[^>]*data-readonly/);
       for (const secretText of hidden.filter((text) => text !== "Closed room")) expect(byOwner.html, secretText).not.toContain(secretText);
-      expect(byOwner.rows).not.toContain("734");
+      expect(byOwner.rows).not.toContain(shownWidth(734));
 
       // The note of the other notebook opens for the owner only.
       expect((await open(owner, closed, secret, "write")).rows).toContain("Hidden sum");

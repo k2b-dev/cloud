@@ -87,20 +87,39 @@ export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | 
   return { line: Number(edge.dataset.line), within: (portTop - top) / Math.max(1, height) };
 };
 
-/** Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. */
+/** How long the rows above may still settle after the editor came, such as a heading that gets its fold arrow. */
+const SETTLING_MS = 3000;
+
+/**
+ * Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. It
+ * stays there while the rows above get their last height, until the person scrolls or writes: the editor itself makes
+ * up only for more than a pixel.
+ */
 export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement, position: ReadingPosition) => {
-  const from = view.state.doc.line(Math.min(position.line, view.state.doc.lines)).from;
+  const { doc } = view.state;
+  const from = doc.line(Math.min(position.line, doc.lines)).from;
   view.dispatch({ effects: EditorView.scrollIntoView(from, { y: "start" }) });
-  // The scroll draws lines the editor knew only by an estimated height, and it corrects itself only from a whole pixel
-  // on. So each pass measures again, until the line holds still.
-  for (let pass = 0; pass < 3; pass++) {
-    view.requestMeasure();
-    // Reading a position runs the measure now, so the line has its real height and place.
-    view.coordsAtPos(from);
-    // The whole line box, as the preview row measured it, not only its text.
-    const block = view.lineBlockAt(from);
-    const delta = view.documentTop + block.top + position.within * block.height - scroller.getBoundingClientRect().top;
-    if (Math.abs(delta) < 0.5) return;
-    scroller.scrollTop += delta;
-  }
+  const place = () => {
+    // The scroll draws lines the editor knew only by an estimated height, so each pass measures again.
+    for (let pass = 0; pass < 3; pass++) {
+      view.requestMeasure();
+      // Reading a position runs the measure now, so the line has its real height and place.
+      view.coordsAtPos(from);
+      // The whole line box, as the preview row measured it, not only its text.
+      const block = view.lineBlockAt(from);
+      const delta = view.documentTop + block.top + position.within * block.height - scroller.getBoundingClientRect().top;
+      // Browsers keep whole pixels, and WebKit cuts the rest off.
+      const top = Math.round(scroller.scrollTop + delta);
+      if (top === scroller.scrollTop) break;
+      scroller.scrollTop = top;
+    }
+    return scroller.scrollTop;
+  };
+  let placed = place();
+  const settling = new ResizeObserver(() => {
+    if (!view.dom.isConnected || view.state.doc !== doc || scroller.scrollTop !== placed) settling.disconnect();
+    else placed = place();
+  });
+  settling.observe(view.contentDOM);
+  setTimeout(() => settling.disconnect(), SETTLING_MS);
 };
