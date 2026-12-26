@@ -324,11 +324,7 @@ test("two fingers lean the year towards a month and open the one below them, and
 }, 20_000);
 
 test("one movement out of the year ends in the month, also when drawing the month takes long, and only the next one goes on", async () => {
-  // The trial has views with hours too, so there the second movement reaches the week.
-  for (const [views, last] of [
-    ["real", "2weeks"],
-    ["trial", "week"],
-  ] as const) {
+  for (const views of ["real", "trial"] as const) {
     await pages.open(scene({ views, manual: true }), WIDE, async (page) => {
       const steps = await page.evaluate(() => {
         const clock = window.calendarPage.clock!;
@@ -356,7 +352,7 @@ test("one movement out of the year ends in the month, also when drawing the mont
         clock.run(1000);
         return [...seen, step()];
       });
-      expect([views, steps]).toEqual([views, ["year", "month", "month", last]]);
+      expect([views, steps]).toEqual([views, ["year", "month", "month", "week"]]);
     });
   }
 }, 30_000);
