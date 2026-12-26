@@ -24,6 +24,7 @@ import {
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
+import { watchCellInputs } from "../internal/cell-input-watch";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -2549,8 +2550,21 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     lastGroups = keptGroups;
     return out;
   });
+  const cellInputs =
+    process.env.NODE_ENV !== "production" &&
+    DEV &&
+    watchCellInputs(
+      "Table",
+      () => props.label,
+      () => props.rowKey !== undefined,
+    );
   const cellsFor = (row: () => T) => {
-    const cells = mapArray(columns, (column) => createMemo(() => column.cell(row())));
+    const cells = mapArray(columns, (column) =>
+      createMemo(() => {
+        if (process.env.NODE_ENV !== "production" && cellInputs) cellInputs.renders();
+        return column.cell(row());
+      }),
+    );
     return createMemo(() => cells().map((cell) => cell()));
   };
   // Non-virtual tables inspect every cell to determine their line count. Keep those same cells for rendering;
@@ -3286,7 +3300,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     inTree = false,
     nameId?: () => string | undefined,
   ) => {
-    const lines = cellLines(column, value, target, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
+    const lines = cellLines(column, value, target, row, inTree, nameId, props.menu && !inTree ? t().deedsHint : undefined);
     if (!column.mark && !column.avatar) return lines;
     // a cell that leads with the thing's mark or a person: the lead beside its lines, the lines cut as before
     const mark = createMemo(() => column.mark?.(row()));
@@ -3312,21 +3326,27 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     column: Column<T>,
     value: () => CellValue,
     target: () => OpenTarget | undefined,
+    row: () => T,
     inTree = false,
     nameId?: () => string | undefined,
     deeds?: string,
   ) => {
     // Every line of a cell is a block of its own: cut with "…" in a sized table, wrapped in a small one.
-    const line = (content: () => JSX.Element, second = false) => (
-      <span
-        class="k2-cell-line"
-        id={second ? undefined : nameId?.()}
-        data-wrap={!second && column.wrap ? "" : undefined}
-        data-second={second ? "" : undefined}
-      >
-        {content()}
-      </span>
-    );
+    const line = (content: () => JSX.Element, second = false) => {
+      const shown = (
+        <span
+          class="k2-cell-line"
+          id={second ? undefined : nameId?.()}
+          data-wrap={!second && column.wrap ? "" : undefined}
+          data-second={second ? "" : undefined}
+        >
+          {content()}
+        </span>
+      );
+      if (process.env.NODE_ENV !== "production" && cellInputs)
+        untrack(() => cellInputs.holds(shown, column.title, props.rowKey?.(row()) ?? row()));
+      return shown;
+    };
     const first = (content: () => JSX.Element) =>
       line(() => (
         <Show when={target() !== undefined} fallback={content()}>
