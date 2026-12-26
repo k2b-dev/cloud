@@ -56,7 +56,7 @@ export async function startAssistantPwaHarness(options: { port?: number; accent?
         },
       ],
     }),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css")], plugins: [tailwind] }),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/app.css")], plugins: [tailwind] }),
   ]);
   if (!build.success) throw new AggregateError(build.logs, "Assistant part harness build failed");

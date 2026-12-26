@@ -68,7 +68,7 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not build the dialog app colors harness");
   harness = await build.outputs[0]!.text();
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet");
   const css = await styles.outputs[0]!.text();
   const response = await server.request("/dialog-app-colors", { headers: { "Accept-Language": "en" } });

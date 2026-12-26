@@ -28,7 +28,7 @@ export const rule: Rule = {
   name: "island-props-reads",
   description: "Test code reads island props through scripts/fixtures/island-props.ts, never the former data-props attribute",
   run: async ({ workspaceRoot }) => {
-    const roots = [...workspacePackages(workspaceRoot), "tests", "scripts", "fixtures"].map((path) => join(workspaceRoot, path));
+    const roots = [...workspacePackages(workspaceRoot), "tests", "scripts"].map((path) => join(workspaceRoot, path));
     const findings: Finding[] = [];
     for (const file of [...new Set(roots.flatMap((root) => listFiles(root, sourceFilePattern)))].sort()) {
       const path = relative(workspaceRoot, file).split(sep).join("/");
