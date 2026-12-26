@@ -685,8 +685,8 @@ units.
 
 ## fuzzy
 
-Subsequence fuzzy match for UI search and Levenshtein distance for "did you
-mean?" lookups. Case-insensitive by default; pass `caseSensitive: true` to
+Subsequence fuzzy match for UI search, Levenshtein distance for "did you
+mean?" lookups and a word search over named things. Case-insensitive by default; pass `caseSensitive: true` to
 opt into strict matching.
 
 ```ts
@@ -721,7 +721,25 @@ fuzzy.closest("hellp", ["hello", "help", "world"]);
 // { value: "hello", distance: 1, similarity: 0.8 }
 
 fuzzy.closest("zzz", ["alpha", "beta"], { maxDistance: 2 }); // null
+
+// ─── Word search over a name and a text (a catalog) ─────────────────────
+
+const tools = [
+  { name: "Photo", about: "Crop and compass" },
+  { name: "Password", about: "Random or memorable" },
+];
+const by = { name: (tool) => tool.name, text: (tool) => tool.about };
+fuzzy.search("pass", tools, by);    // Password (in the name), then Photo
+fuzzy.search("pasword", tools, by); // Password
+fuzzy.search("asas", tools, by);    // []
 ```
+
+`match` and `filter` find letters in their order, also when they are scattered
+over a long text. Use them for short names and abbreviations. `search` compares
+whole words: every typed word has to stand in the name or the text, and items
+with the words in their name come first. Only when nothing fits, it allows small
+typing mistakes: none up to 3 letters, one from 4 on and two from 8 on. Two
+swapped letters are one mistake.
 
 The `match` algorithm uses a fzf-inspired scoring heuristic that rewards
 prefix matches, word boundaries (kebab/snake/space/dot/camelCase), contiguous

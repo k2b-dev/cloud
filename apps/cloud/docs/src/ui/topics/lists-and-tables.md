@@ -162,6 +162,8 @@ The list draws the lines between its rows. Never add your own. The open row and 
 - `onExpandedChange` makes the list a tree. Give each row its `level`, and `expanded` where it has children. Render the children only while their parent is open. → opens a level, ← closes it.
 - `selection` takes a `createCollectionSelection`: a press selects one row, Ctrl or Cmd adds one, Shift selects a range. With `checklist`, each press adds or removes a row.
 
+**Results of a search field.** With `results`, the focus stays in the field above the list, such as a [`SearchHead`](/en/ui/v2/dialogs-and-overlays/search-head), and the row whose `value` is `results.marked` is marked. The field moves the mark. The rows need a `value`, hold no controls, and are no stops of the Tab key. A row with `href` is still a link: Ctrl or Cmd with a press opens it in a new tab. Its title is not underlined.
+
 <Props of="List" />
 
 <Props of="ListGroup" />

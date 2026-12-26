@@ -2,7 +2,7 @@
 // Fuzzy Match & Levenshtein
 // ==========================
 //
-// Two complementary string-matching tools:
+// Three complementary string-matching tools:
 //
 // 1. Subsequence fuzzy match (`match`, `filter`, `segments`) for UI-style
 //    search where the user types abbreviations like "udh" and expects
@@ -12,6 +12,9 @@
 //
 // 2. Levenshtein edit distance (`distance`, `closest`) for typo-tolerant
 //    "did you mean?" lookups against a known list of canonical strings.
+//
+// 3. Word search (`search`) over things with a name and a text, such as a
+//    catalog: every typed word has to fit, a small typing mistake is allowed.
 //
 // All functions are case-insensitive by default; pass `caseSensitive: true`
 // to opt into strict matching. Levenshtein takes the fold into account so
@@ -310,6 +313,45 @@ const levenshtein = (a: string, b: string): number => {
 };
 
 // ==========================
+// TYPING MISTAKES
+// ==========================
+
+/** How many mistakes a typed word may hold: none up to 3 letters, one up to 7, two from 8 on. */
+const allowedMistakes = (length: number): number => (length < 4 ? 0 : length < 8 ? 1 : 2);
+
+/**
+ * Whether `typed` is `word` with the few mistakes its length allows. A letter left out, added, or replaced is one
+ * mistake, and so are two neighbours swapped (optimal string alignment), which Levenshtein counts as two.
+ */
+const isTypoOf = (typed: string, word: string): boolean => {
+  const allowed = allowedMistakes(typed.length);
+  if (Math.abs(typed.length - word.length) > allowed) return false;
+  if (allowed === 0) return typed === word;
+  let beforePrevious: number[] = [];
+  let previous = Array.from({ length: word.length + 1 }, (_, column) => column);
+  for (let row = 1; row <= typed.length; row++) {
+    const current = [row];
+    for (let column = 1; column <= word.length; column++) {
+      const same = typed[row - 1] === word[column - 1];
+      let mistakes = Math.min(current[column - 1]! + 1, previous[column]! + 1, previous[column - 1]! + (same ? 0 : 1));
+      if (row > 1 && column > 1 && typed[row - 1] === word[column - 2] && typed[row - 2] === word[column - 1])
+        mistakes = Math.min(mistakes, beforePrevious[column - 2]! + 1);
+      current.push(mistakes);
+    }
+    beforePrevious = previous;
+    previous = current;
+  }
+  return previous[word.length]! <= allowed;
+};
+
+/** The words of a text: as they stand between spaces ("qr-code") and the parts of each ("qr", "code"). */
+const wordsOf = (text: string): Set<string> =>
+  new Set([
+    ...text.split(/\s+/).map((word) => word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "")),
+    ...text.split(/[^\p{L}\p{M}\p{N}]+/u),
+  ]);
+
+// ==========================
 // PUBLIC API
 // ==========================
 
@@ -479,6 +521,71 @@ export const closest = (
   return { value: bestValue, distance: bestDistance, similarity };
 };
 
+/**
+ * Find the items that fit what a person typed, for a search over a catalog of
+ * named things. Every typed word has to stand in the name or the text of an
+ * item, also inside a longer word. The more typed words the name holds, the
+ * further up the item stands; items that are equal in this keep their order.
+ * A name that is what was typed but for a small typing mistake counts as well.
+ *
+ * Only when nothing fits, words with a small typing mistake count too: none up
+ * to 3 letters, one from 4 on, and two from 8 on. A letter left out, added, or
+ * replaced is one mistake, and so are two swapped letters. The words are
+ * compared as wholes, so letters that are merely scattered over a text find
+ * nothing.
+ *
+ * Case-insensitive. An empty query returns all items.
+ *
+ * @example
+ * const tools = [
+ *   { name: "Photo", about: "Crop and compass" },
+ *   { name: "Password", about: "Random or memorable" },
+ * ];
+ * const by = { name: (t) => t.name, text: (t) => t.about };
+ * fuzzy.search("pass", tools, by);     // Password, Photo
+ * fuzzy.search("pasword", tools, by);  // Password
+ * fuzzy.search("asas", tools, by);     // []
+ */
+export const search = <T>(
+  query: string,
+  items: readonly T[],
+  by: {
+    name: (item: T) => string;
+    /** Everything else that finds the item, such as its description and keywords. */
+    text: (item: T) => string;
+  },
+): T[] => {
+  const typed = query.trim().toLowerCase();
+  if (typed === "") return [...items];
+  const words = typed.split(/\s+/);
+  const phrase = words.join(" ");
+  const entries = items.map((item) => {
+    const name = by.name(item).toLowerCase();
+    return { item, name, text: `${name}\n${by.text(item).toLowerCase()}` };
+  });
+  type Entry = (typeof entries)[number];
+  // the whole name with a mistake: it counts beside what fits as typed, and also where a space moved ("qrc ode") or a
+  // short word is wrong ("rq code"), which allows no mistake by itself
+  const isName = ({ name }: Entry) => isTypoOf(phrase, name);
+  const find = (fits: (word: string, text: string) => boolean): T[] =>
+    entries
+      .filter((entry) => words.every((word) => fits(word, entry.text)) || isName(entry))
+      .map((entry) => {
+        const inName = words.filter((word) => fits(word, entry.name)).length;
+        return { item: entry.item, rank: isName(entry) ? Math.max(inName, words.length - 0.5) : inName };
+      })
+      .sort((a, b) => b.rank - a.rank)
+      .map(({ item }) => item);
+
+  const asTyped = find((word, text) => text.includes(word));
+  if (asTyped.length > 0) return asTyped;
+  return find((word, text) => {
+    if (text.includes(word)) return true;
+    for (const each of wordsOf(text)) if (isTypoOf(word, each)) return true;
+    return false;
+  });
+};
+
 // ==========================
 // NAMESPACE
 // ==========================
@@ -489,4 +596,5 @@ export const fuzzy = {
   segments,
   distance,
   closest,
+  search,
 } as const;

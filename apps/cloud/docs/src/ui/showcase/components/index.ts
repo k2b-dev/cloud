@@ -123,6 +123,7 @@ import rowExample from "./row";
 import rowBoxExample from "./row-box";
 import seamExample from "./seam";
 import searchDialogExample from "./search-dialog";
+import searchHeadExample from "./search-head";
 import sectionExample from "./section";
 import sectionSearchExample from "./section-search";
 import segmentedControlExample from "./segmented-control";
@@ -280,6 +281,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   "row-box": rowBoxExample,
   seam: seamExample,
   "search-dialog": searchDialogExample,
+  "search-head": searchHeadExample,
   section: sectionExample,
   "section-search": sectionSearchExample,
   "segmented-control": segmentedControlExample,

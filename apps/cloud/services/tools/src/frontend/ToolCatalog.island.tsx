@@ -44,7 +44,7 @@ export default function ToolCatalog(props: { search?: string }) {
   const [search, setSearch] = createSignal(props.search ?? "");
   let field: HTMLInputElement | HTMLTextAreaElement | undefined;
   const needle = () => search().trim().toLowerCase();
-  const matches = createMemo(() => findTools(needle(), registry().tools, registry().searchText));
+  const matches = createMemo(() => findTools(needle(), registry()));
   const update = (value: string) => {
     setSearch(value);
     const state = query().set(query().parse(location.search).state, "q", value);
