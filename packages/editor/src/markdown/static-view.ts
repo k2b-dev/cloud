@@ -4,10 +4,10 @@
  * writes its own markup (`HtmlWidget`), so there is no second description of how a note looks.
  *
  * A view plugin needs a view, so what it draws comes from an extension of its own here (`staticHighlighting`,
- * `staticLigatures`).
+ * `staticSpecialChars`, `staticLigatures`).
  */
-import { syntaxTree } from "@codemirror/language";
-import { type EditorState, type Extension, Prec, type Range, RangeSet } from "@codemirror/state";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
+import { EditorState, type Extension, Prec, type Range, RangeSet, StateEffect, type Text } from "@codemirror/state";
 import { Decoration, EditorView } from "@codemirror/view";
 import { tableGridHtml, tablesIn } from "@k2b/ui/text-editor";
 import type { Table } from "@k2b/ui/text-editor/model";
@@ -15,6 +15,7 @@ import { highlightTree, type Tag, tags } from "@lezer/highlight";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { SPECIAL_CHAR_REGEX } from "./_lib/inline-syntax";
+import { markdownExtension } from "./markdown";
 
 export type StaticRow = {
   html: string;
@@ -34,10 +35,22 @@ const attributes = (spec: { class?: string; attributes?: Record<string, string> 
     .join("")}`;
 };
 
+/**
+ * A state whose Markdown is read to its end, however slow the machine is. CodeMirror reads a new text for some
+ * milliseconds only, and a state keeps the decorations it made from a half-read text. So the text is read first, and
+ * `extensions` come to a state that knows the whole tree. `doc` must be short.
+ */
+export const staticState = (doc: Text, extensions: Extension): EditorState => {
+  const bare = EditorState.create({ doc, extensions: [markdownExtension(), EditorState.tabSize.of(2)] });
+  ensureSyntaxTree(bare, doc.length, Number.POSITIVE_INFINITY);
+  // A state takes over the finished tree only with a transaction.
+  const read = bare.update({}).state;
+  return read.update({ effects: StateEffect.appendConfig.of(extensions) }).state;
+};
+
 /** Rows from the start of the document up to `end`. A row the browser alone can draw ends the result before it. */
 export const renderStaticRows = (state: EditorState, end = state.doc.length, lineClass = "cm-line"): StaticRow[] => {
   const rows: StaticRow[] = [];
-  const special = new RegExp(SPECIAL_CHAR_REGEX.source, SPECIAL_CHAR_REGEX.flags.replace("g", ""));
   const lineAt = (position: number) => state.doc.lineAt(position).number;
   let stopped = false;
   /** Line decorations that wait for their line. */
@@ -141,10 +154,6 @@ export const renderStaticRows = (state: EditorState, end = state.doc.length, lin
           position++;
         } else {
           const text = state.sliceDoc(position, Math.min(to, source.to));
-          if (special.test(text)) {
-            stopped = true;
-            return;
-          }
           if (!line) startLine(position);
           flushBuffer();
           openMarks(active, position === from ? openStart : active.length);
@@ -185,6 +194,52 @@ export const staticHighlighting = (classes: (tags: readonly Tag[]) => string | n
       return Decoration.set(marks);
     }),
   );
+
+/** The names CodeMirror gives the characters it draws a sign for; the others show their number. */
+const SPECIAL_CHAR_NAMES: Record<number, string> = {
+  0: "null",
+  7: "bell",
+  8: "backspace",
+  10: "newline",
+  11: "vertical tab",
+  13: "carriage return",
+  27: "escape",
+  8203: "zero width space",
+  8206: "left-to-right mark",
+  8207: "right-to-left mark",
+  8232: "line separator",
+  8233: "paragraph separator",
+  8237: "left-to-right override",
+  8238: "right-to-left override",
+  8294: "left-to-right isolate",
+  8295: "right-to-left isolate",
+  8297: "pop directional isolate",
+  65279: "zero width no-break space",
+  65532: "object replacement",
+};
+
+class SpecialChar extends HtmlWidget {
+  constructor(private readonly code: number) {
+    super();
+  }
+  override html(state: EditorState) {
+    const name = escapeHtml(`${state.phrase("Control character")} ${SPECIAL_CHAR_NAMES[this.code] ?? `0x${this.code.toString(16)}`}`);
+    const sign = this.code >= 32 ? "\u2022" : this.code === 10 ? "\u2424" : String.fromCharCode(0x2400 + this.code);
+    return `<span title="${name}" aria-label="${name}" class="cm-specialChar">${sign}</span>`;
+  }
+}
+
+/** The signs the editor draws for characters a person cannot see, such as a soft hyphen (`highlightSpecialChars`). */
+export const staticSpecialChars: Extension = EditorView.decorations.compute(["doc"], (state) =>
+  Decoration.set(
+    [...state.doc.toString().matchAll(SPECIAL_CHAR_REGEX)].flatMap((match) =>
+      // The ends of the lines are none of them.
+      match[0] === "\n"
+        ? []
+        : [Decoration.replace({ widget: new SpecialChar(match[0].codePointAt(0)!) }).range(match.index, match.index + match[0].length)],
+    ),
+  ),
+);
 
 class StaticGrid extends HtmlWidget {
   constructor(private readonly drawn: string) {

@@ -1,6 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { EditorState } from "@codemirror/state";
-import { renderStaticRows } from "@k2b/editor/markdown";
+import { loadCodeLanguages, renderStaticRows, SPECIAL_CHAR_REGEX } from "@k2b/editor/markdown";
 import { PERSON_COLORS, PERSON_COLORS_DARK } from "@k2b/ui";
 import { staticAnnotations } from "../../../lib/editor/annotations";
 import { NOTE_BLOCKS, type NoteBlockKind } from "../../../lib/editor/note-blocks";
@@ -116,6 +116,47 @@ for (const kind of Object.keys(NOTE_BLOCKS) as NoteBlockKind[])
         }
       }
   });
+
+test("a slow machine draws the same first view as a fast one", async () => {
+  const text = `${everyKind}\n\n${"> A quote with **bold** words and `code`.\n\n".repeat(30)}`;
+  await loadCodeLanguages(text);
+  const draw = (mode: "rich" | "source") => html(text, { mode, blocks: blocksOf(text), imageSize: (url) => IMAGE_SIZES[url] });
+  const fast = [draw("rich"), draw("source")];
+  let now = Date.now();
+  // Every look at the clock finds that so many milliseconds have gone by.
+  for (const step of [1, 5, 1000]) {
+    const clock = spyOn(Date, "now").mockImplementation(() => (now += step));
+    try {
+      expect([draw("rich"), draw("source")]).toEqual(fast);
+    } finally {
+      clock.mockRestore();
+    }
+  }
+});
+
+test("the code of a fenced block has its colours in the first drawing", async () => {
+  const text = "```python\ndef early():\n    return 1\n```\n\n> ~~~go\n> func early() {}\n> ~~~";
+  await loadCodeLanguages(text);
+  const words = await texts(html(text), "[class*=nb-l]");
+  expect(words).toContain("def");
+  expect(words).toContain("func");
+});
+
+test("a character that a person cannot see is a sign, and the text behind it stays", async () => {
+  const hidden = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+    (character) => character !== "\n" && character !== "\r" && character.search(SPECIAL_CHAR_REGEX) === 0,
+  );
+  expect(hidden).toContain("\u00ad");
+  expect(hidden).toContain("\u200b");
+  for (const mode of ["rich", "source"] as const) {
+    const drawn = html([...hidden.map((character) => `Before${character}after`), "The end."].join("\n"), { mode });
+    expect(await texts(drawn, ".cm-specialChar")).toHaveLength(hidden.length);
+    expect(drawn).toContain("The end.");
+    for (const character of hidden) expect(drawn).not.toContain(character);
+  }
+  // Every kind of line end is one, and a tab, an emoji and text from right to left are plain text.
+  expect(html("one\r\ntwo\rthree\tfour 👩‍👩‍👧 שלום")).not.toContain("cm-specialChar");
+});
 
 test("Markdown mode shows every line as it is written", async () => {
   const text = "# Title\n\n**bold** <b>x</b>\n- [ ] task";

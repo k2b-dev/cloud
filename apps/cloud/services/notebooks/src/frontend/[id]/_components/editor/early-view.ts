@@ -2,15 +2,15 @@
  * The first view of a note as HTML, drawn on the server from the editor's own decorations (`note-blocks.ts`), so nothing
  * moves when the editor takes over. It holds what the highest screen shows and ends between two blocks.
  */
-import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
-import { EditorState, type Extension, StateEffect, Text } from "@codemirror/state";
+import { type Extension, Text } from "@codemirror/state";
 import {
   type BlockPreviewResult,
   type MarkdownUrlOptions,
-  markdownExtension,
   notebookSourceFormulasExtension,
   renderStaticRows,
   staticHighlighting,
+  staticSpecialChars,
+  staticState,
 } from "@k2b/editor/markdown";
 import { extractNotebookDirectiveRanges } from "@k2b/editor/markdown/lib/query-blocks";
 import { createNotebookTablePresentation } from "@k2b/editor/markdown/shared-tables";
@@ -143,17 +143,13 @@ export const drawEarlyView = (input: Input): EarlyView => {
   const part = earlyText(text, input.mode);
   const rich = input.mode === "rich";
   const marks = openMarks(input.annotations, text, input.me, input.locale).filter(({ from }) => from <= part.length);
-  // The tree is read whole before the decorations are made: they are made once, from the text as it is.
-  const bare = EditorState.create({ doc: Text.of(part.split("\n")), extensions: [markdownExtension(), EditorState.tabSize.of(2)] });
-  const read = !rich || syntaxTree(bare).length >= bare.doc.length || ensureSyntaxTree(bare, bare.doc.length, 200) !== null;
   // The blocks were drawn from the whole note; this state holds its beginning, where their lines are the same.
   const blocks = input.blocks?.markdown === text ? { ...input.blocks, markdown: part } : undefined;
-  const state = bare.update({
-    effects: StateEffect.appendConfig.of([
-      staticAnnotations(marks),
-      rich ? earlyViewExtensions({ ...input, blocks }) : notebookSourceFormulasExtension({ locale: () => input.locale }),
-    ]),
-  }).state;
+  const state = staticState(Text.of(part.split("\n")), [
+    staticAnnotations(marks),
+    staticSpecialChars,
+    rich ? earlyViewExtensions({ ...input, blocks }) : notebookSourceFormulasExtension({ locale: () => input.locale }),
+  ]);
 
   const parts: (string | number)[] = [""];
   const add = (html: string) => {
@@ -163,7 +159,7 @@ export const drawEarlyView = (input: Input): EarlyView => {
   };
   let size = 0;
   let rows = 0;
-  for (const row of read ? renderStaticRows(state, part.length, "notebook-note-preview__line") : []) {
+  for (const row of renderStaticRows(state, part.length, "notebook-note-preview__line")) {
     size += row.html.length;
     if (size > LONGEST_HTML) break;
     // Markdown's rows stay cells of one grid.

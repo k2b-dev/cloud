@@ -2,6 +2,7 @@ import type { CapabilityCaller } from "@k2b/cloud/capabilities/server";
 import { hasRole } from "@k2b/cloud/contracts";
 import { type AuthContext, type Authorized, authorizedId, expectUserBackedActor, getDateConfig, getLocale } from "@k2b/cloud/server";
 import { get, logger } from "@k2b/cloud/services";
+import { loadCodeLanguages } from "@k2b/editor/markdown";
 import { extractNamedBlockSummaries } from "@k2b/editor/markdown/lib/named-blocks";
 import type { Context } from "hono";
 import { toPublicNotebook } from "@/api/public-resources";
@@ -246,6 +247,7 @@ export async function loadNotebookPageData(c: NotebookPageContext) {
   /** One base for relative dates, so the server render and the browser show the same text. */
   const now = new Date().toISOString();
   const lastChange: LastChange = { by: selected.routeState?.noteAuthors.lastEditedBy ?? null, at: selected.note?.updatedAt ?? null };
+  if (showsEditor) await loadCodeLanguages(earlyText(selected.note?.contentMd ?? ""));
   const view: EarlyView = showsEditor
     ? drawEarlyView({
         text: selected.note?.contentMd ?? "",

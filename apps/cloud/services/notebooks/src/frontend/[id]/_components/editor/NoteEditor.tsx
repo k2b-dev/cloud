@@ -205,6 +205,9 @@ export type EarlyBlocks = {
   imageSizes: Record<string, { width: number; height: number }>;
 };
 
+/** Comes with the editor's own code file, see `load-editor.ts`. */
+export { loadCodeLanguages } from "@k2b/editor/markdown";
+
 const CURSOR_IDLE_TIMEOUT_MS = 8_000;
 const liveDictationSource = createLiveDictationSource({ app: "notebooks" });
 

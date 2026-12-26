@@ -70,6 +70,15 @@ const codeLanguages = [
   }),
 ];
 
+/**
+ * Loads the languages of the fenced blocks in `text`. A page drawn without a browser is drawn once, so its code would stay
+ * plain while a language is still on its way.
+ */
+export const loadCodeLanguages = async (text: string): Promise<void> => {
+  const names = new Set([...text.matchAll(/^[ \t>]*(?:`{3,}|~{3,})[ \t]*([^\s`]+)/gm)].map((match) => match[1]!));
+  await Promise.allSettled([...names].map((name) => LanguageDescription.matchLanguageName(codeLanguages, name, true)?.load()));
+};
+
 export const markdownExtension: () => Extension = () =>
   markdownExt({
     base: markdownLanguage,
