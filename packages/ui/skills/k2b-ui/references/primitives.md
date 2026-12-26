@@ -634,7 +634,7 @@ server's clock) and `place` (`{ step, date }`).
   of the last event, if the server knows it: then the list says where it ends.
 - `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
   rejected one takes the ring back and shows the error, `false` takes it back
-  in silence.
+  in silence. A saved change stays until `events` shows it.
 
 ### Canvas
 

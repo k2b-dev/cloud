@@ -80,6 +80,8 @@ export type Calendar = CalendarWindows & {
 
   /** The steps there is room for, the one someone chose and the one that shows instead when there is none for it. */
   readonly offered: Accessor<readonly ScaleStep[]>;
+  /** The same for a room of another size, for the first picture, which does not know its own. */
+  readonly offeredAt: (room: Room) => readonly ScaleStep[];
   readonly chosen: Accessor<TimeCalendarStep>;
   readonly step: Accessor<TimeCalendarStep>;
   /** The step the list goes back to. */
@@ -239,18 +241,15 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Size and steps ---- */
   const [size, setSizeSignal] = createSignal<Size>();
   const sizeNow = () => size() ?? UNMEASURED;
-  const narrow = createMemo(() => sizeNow().width < PHONE_WIDTH);
-  const phone = createMemo(() => draws("phone") && narrow());
-  const offered = createMemo(
-    () =>
-      offeredSteps(sizeNow(), { steps: props.steps, times: times() }).filter((step) => {
-        const view = viewOf(step, { phone: phone(), times: times() });
-        // Seven days with their hours have no room on a phone, whatever it shows instead.
-        return draws(view) && !(view === "hours" && narrow());
-      }),
-    undefined,
-    { equals: (a, b) => a.join() === b.join() },
-  );
+  const isNarrow = (room: Room) => room.width < PHONE_WIDTH;
+  const phone = createMemo(() => draws("phone") && isNarrow(sizeNow()));
+  const offeredAt = (room: Room) =>
+    offeredSteps(room, { steps: props.steps, times: times() }).filter((step) => {
+      const view = viewOf(step, { phone: draws("phone") && isNarrow(room), times: times() });
+      // Seven days with their hours have no room on a phone, whatever it shows instead.
+      return draws(view) && !(view === "hours" && isNarrow(room));
+    });
+  const offered = createMemo(() => offeredAt(sizeNow()), undefined, { equals: (a, b) => a.join() === b.join() });
   const first = untrack(() => props.place);
   const [chosen, setChosen] = createSignal<TimeCalendarStep>(first.step);
   const [before, setBefore] = createSignal<ScaleStep>(first.step === "list" ? "month" : first.step);
@@ -425,6 +424,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     bandRoom,
     bandSteps: bandStepsNow,
     offered,
+    offeredAt,
     chosen,
     step,
     before,

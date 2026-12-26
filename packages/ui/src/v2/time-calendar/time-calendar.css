@@ -312,17 +312,21 @@
     display: none;
   }
   @container k2-tcal (width < 960px) {
-    .k2-ui .k2-tcal-points {
+    .k2-ui :is(.k2-tcal-points, .k2-tcal-slider[data-alone-touch]) {
       display: none;
     }
   }
 }
+/* A slider with one step is none. The browser takes it away once it knows the width, so it must not show before that. */
 @container k2-tcal (width < 720px) {
-  .k2-ui .k2-tcal-points {
+  .k2-ui :is(.k2-tcal-points, .k2-tcal-slider[data-alone="720"]) {
     display: none;
   }
 }
 @container k2-tcal (width < 640px) {
+  .k2-ui .k2-tcal-slider[data-alone]:not([data-alone="560"]) {
+    display: none;
+  }
   .k2-ui .k2-tcal-step[data-step="day"] {
     display: none;
   }
@@ -367,6 +371,9 @@
   .k2-ui .k2-tcal-slider {
     width: 100%;
     height: 34px;
+  }
+  .k2-ui .k2-tcal-slider[data-alone] {
+    display: none;
   }
   .k2-ui :is(.k2-tcal-step, .k2-tcal-face) {
     height: 30px;
@@ -911,6 +918,23 @@
 }
 .k2-ui .k2-tcal-cards .k2-tcal-title {
   max-height: clamp(16px, calc((var(--row) - var(--wrapped) + 1px) * 9999), 32px);
+}
+/* A title cut after one line keeps its last letters and gets dots, one cut after two lines breaks between words. So a
+   single line lies on top of the title, and it has a height only where there is no room for two. */
+.k2-ui .k2-tcal-cards .k2-tcal-title[data-line] {
+  position: relative;
+  background: inherit;
+}
+.k2-ui .k2-tcal-cards .k2-tcal-title[data-line]::before {
+  content: attr(data-line) / "";
+  position: absolute;
+  inset: 0 0 auto;
+  height: clamp(0px, calc((var(--wrapped) - var(--row)) * 9999), 16px);
+  overflow: hidden;
+  background: inherit;
+  text-decoration: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .k2-ui .k2-tcal-cards .k2-tcal-entry[data-look="line"] .k2-tcal-title {
   max-height: none;
