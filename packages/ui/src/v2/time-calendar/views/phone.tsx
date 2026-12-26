@@ -7,7 +7,7 @@ import { entryMessages } from "../entry-messages";
 import { EntryRows } from "../entry-rows";
 import { isStill } from "../glide";
 import { focusMonth, PHONE_WEEKDAYS_HEIGHT } from "../measures";
-import { eventTone, toneStyle } from "../tones";
+import { eventTone, toneOf, toneStyle } from "../tones";
 import type { ViewEntry, ViewProps } from "../view";
 import { dayWhen } from "../words";
 
@@ -212,7 +212,13 @@ const SmallWeek = (props: SmallWeekProps) => {
           const today = () => day === calendar.today();
           const own = createMemo(() => entries().filter((entry) => isOn(entry, day)));
           const count = () => own().length + (calendar.props.omitted?.[key] ?? 0);
-          const dots = () => [...new Set(own().map((entry) => eventTone(entry.event)))].slice(0, MOST_DOTS);
+          /** Events that are only counted have the color of one without a color, as in the year. */
+          const dots = () =>
+            own().length > 0
+              ? [...new Set(own().map((entry) => eventTone(entry.event)))].slice(0, MOST_DOTS)
+              : count() > 0
+                ? [toneOf(undefined)]
+                : [];
           const name = () =>
             [
               words().date(day, { weekday: "long" }),
@@ -235,7 +241,7 @@ const SmallWeek = (props: SmallWeekProps) => {
               tabindex={props.tabDay === day ? 0 : -1}
             >
               <span class="k2-tcal-number">{partsOfDay(day)[2]}</span>
-              <Show when={own().length > 0}>
+              <Show when={count() > 0}>
                 <span class="k2-tcal-dots">
                   <For each={dots()}>{(tone) => <i class="k2-tcal-dot k2-tcal-tone" style={toneStyle(tone)} />}</For>
                 </span>

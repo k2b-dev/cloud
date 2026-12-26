@@ -120,6 +120,20 @@ test("days carry up to three dots of different colors, and the chosen day lists 
   });
 }, 20_000);
 
+test("a day whose events are only counted has a dot too", async () => {
+  await pages.open(scene({ events: [], omitted: { "2027-03-17": 4 } }), PHONE, async (page) => {
+    const dots = page.locator(".k2-tcal-dots > i");
+    expect(await dots.evaluateAll((all) => all.map((dot) => dot.closest<HTMLElement>("[data-day]")!.dataset.day))).toEqual(["2027-03-17"]);
+    expect(await day(page, "2027-03-17").getAttribute("aria-label")).toBe("Mittwoch, 17. März 2027, 4 Termine");
+    // the color of an event without a color
+    await page.evaluate(() =>
+      window.calendarPage.setEvents([{ id: "plain", title: "Ohne Farbe", start: "2027-03-18T10:00", end: "2027-03-18T11:00" }]),
+    );
+    const colors = await dots.evaluateAll((all) => all.map((dot) => getComputedStyle(dot).backgroundColor));
+    expect([colors.length, new Set(colors).size]).toEqual([2, 1]);
+  });
+}, 20_000);
+
 test("every number stands in the middle of its circle, and targets are large enough for a finger", async () => {
   const events = [...shopEvents(), ...signEvents()];
   await pages.open(scene({ events, checks: true, date: "2027-03-11" }), { ...PHONE, touch: true }, async (page) => {
