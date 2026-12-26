@@ -426,15 +426,13 @@ test("the quiet filtered count disappears before the chips wrap", async () => {
   try {
     expect(await unfiltered.locator(".k2b-app-workspace__head-count").count()).toBe(0);
     expect(await countVisible(page)).toBe(true);
-    // Narrow in steps inside the page: one trip per step and read is too slow for the time limit on a busy machine.
-    const firstChange = await page.evaluate(async () => {
+    // Narrow in steps inside the page: a trip or a frame per step is too slow for the time limit on a busy machine.
+    // The count and the wrap are CSS alone, so reading a box lays the new width out.
+    const firstChange = await page.evaluate(() => {
       const host = document.getElementById("app")!;
       const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
-      const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       for (let width = 1420; width >= 600; width -= 20) {
         host.style.width = `${width}px`;
-        await frame();
-        await frame();
         const element = document.querySelector(".k2b-app-workspace__head-count > span");
         const count = !!element && window.countIsVisible(element);
         const wrapped = box(".k2b-app-workspace__head-filters").y >= box(".k2b-view-tabs").bottom;

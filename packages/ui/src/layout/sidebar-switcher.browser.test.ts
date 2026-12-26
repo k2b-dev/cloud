@@ -120,6 +120,13 @@ const load = async (width = 1366, params = "", touch = false, height = 800, host
   return page;
 };
 const focused = (page: Page, selector: string) => page.waitForFunction((value) => document.activeElement?.matches(value), selector);
+declare global {
+  interface Window {
+    /** With `held` in the address: gives the options that the switcher is loading. */
+    answerOptions?: () => void;
+  }
+}
+
 const loaded = async (page: Page) => {
   await page.evaluate(() => window.answerOptions?.());
   await page.locator(option("work")).waitFor({ state: "attached" });

@@ -785,6 +785,8 @@ for (const view of [
         hasTouch: view.touch,
         reducedMotion: "reduce",
       });
+      // The screenshot arrives only after the test has measured the box that waits for it.
+      heldImage = Promise.withResolvers<void>();
       try {
         const page = await context.newPage();
         await page.addInitScript(pinPageDate, testNow);
@@ -870,6 +872,8 @@ for (const view of [
         await thumbnail.waitFor();
         const loading = await layout(page);
         const size = await thumbnail.boundingBox();
+        expect(await thumbnail.locator("img").evaluate((image) => image instanceof HTMLImageElement && image.naturalWidth)).toBe(0);
+        heldImage.resolve();
         await page.waitForFunction(() => {
           const image = document.querySelector<HTMLImageElement>(".ai-step-image img");
           return Boolean(image?.complete && image.naturalWidth > 0);
@@ -889,6 +893,8 @@ for (const view of [
         await thumbnail.click();
         expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([path]);
       } finally {
+        heldImage.resolve();
+        heldImage = undefined;
         await context.close();
       }
     }, 30_000);
