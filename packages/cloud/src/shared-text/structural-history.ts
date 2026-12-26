@@ -23,6 +23,14 @@ type Patch = {
   deleted: Run[];
   recreate?: true;
 };
+/** Where rows or columns changed their place. `replaced` has the old addresses that the step back cannot calculate. */
+type MovedCells = {
+  header: string;
+  step: T.TableStep;
+  replaced: Pick<Patch, "left" | "right" | "removed" | "inserted">[];
+};
+/** A new row or column takes nothing away; hiding the header also takes the titles from the formulas. */
+const isReversible = (step: T.TableStep) => step.kind === "insert" && step.at > 0;
 export type SharedTextStructuralHistory = {
   patches: Patch[];
   column?: { header: string; hyphen: string };
@@ -34,6 +42,7 @@ export type SharedTextStructuralHistory = {
   ingressBarrier?: boolean;
   /** Post-action schema/row identities fence generic restoration. */
   schemas?: { header: string; hyphens: string[]; rows: string[] }[];
+  moved?: MovedCells;
 };
 const anchor = (text: Y.Text, at: number) => toBase64(captureTextAnchor(text, at));
 const resolve = (text: Y.Text, encoded: string) => resolveTextAnchor(text, fromBase64(encoded));
@@ -80,6 +89,8 @@ export const prepareStructuralHistory = (text: Y.Text, changes: readonly SharedT
     deleted: runs(text, change.from, change.to),
     ...(change.recreate ? { recreate: true as const } : {}),
   }));
+  const structure = changes.filter((change) => !change.formula);
+  const step = changes.find((change) => change.step)?.step;
   const alignmentColumns =
     patches.length && patches.every((patch) => patch.removed + patch.inserted === ":")
       ? tables.flatMap((table) =>
@@ -100,7 +111,21 @@ export const prepareStructuralHistory = (text: Y.Text, changes: readonly SharedT
       }
       shift += change.insert.length - (change.to - change.from);
     });
-    const result: SharedTextStructuralHistory = { patches, tables: affected };
+    const result: SharedTextStructuralHistory = { patches: patches.filter((_, index) => !changes[index]!.formula), tables: affected };
+    if (step) {
+      const at = changes[0]!.from;
+      const table = T.findTables(text.toString()).find((table) => at >= table.from && at <= table.to);
+      if (table)
+        result.moved = {
+          header: anchor(text, table.lines[0]!.to),
+          step,
+          replaced: isReversible(step)
+            ? []
+            : patches
+                .filter((_, index) => changes[index]!.formula)
+                .map(({ left, right, removed, inserted }) => ({ left, right, removed, inserted })),
+        };
+    }
     if (alignmentColumns.length) result.alignmentColumns = alignmentColumns;
     result.schemas = T.findTables(text.toString())
       .filter((table) => affected.some((header) => resolve(text, header) === table.lines[0]!.to))
@@ -109,7 +134,7 @@ export const prepareStructuralHistory = (text: Y.Text, changes: readonly SharedT
         hyphens: table.lines[1]!.cells.map((cell) => anchor(text, cell.from + cell.text.indexOf("-"))),
         rows: table.lines.slice(2).map((line) => anchor(text, line.pipes[0] ?? line.from)),
       }));
-    if (changes.every((change) => change.from === change.to)) {
+    if (structure.every((change) => change.from === change.to)) {
       for (const table of T.findTables(text.toString())) {
         const before = previous.find((old) => resolve(text, old.header) === table.lines[0]!.to);
         if (!before || table.columns !== before.hyphens.length + 1) continue;
@@ -125,11 +150,68 @@ export const prepareStructuralHistory = (text: Y.Text, changes: readonly SharedT
   };
 };
 
+/**
+ * Undo of the addresses. A step that lost a cell or the end of a range cannot be calculated back, so an address that
+ * nobody touched since gets its old text; every other one, also a formula written later, follows the step back.
+ */
+const restoreFormulas = (
+  text: Y.Text,
+  { moved, column }: SharedTextStructuralHistory,
+  structure: SharedTextChange[],
+  moveFormulas: T.MoveFormulas | undefined,
+): SharedTextChange[] => {
+  if (!moved || !moveFormulas || !structure.length) return structure;
+  const source = text.toString();
+  const header = resolve(text, moved.header);
+  const table = T.findTables(source).find((table) => table.lines[0]!.to === header);
+  if (!table) return structure;
+  const { step: done } = moved;
+  let step: T.TableStep;
+  if (done.kind === "sort") {
+    const places: number[] = [];
+    for (const [before, after] of done.places.entries()) places[after] = before;
+    step = { kind: "sort", places };
+  } else if (done.kind === "move") step = { ...done, from: done.to, to: done.from };
+  else {
+    let { at } = done;
+    // Other rows and columns may have come before the inserted one since: a row is found by the text that goes away.
+    if (isReversible(done)) {
+      const hyphen = column ? resolve(text, column.hyphen) : null;
+      at =
+        done.axis === "row"
+          ? table.lines.findIndex((line) => structure.some((change) => change.to === line.to && change.from < line.from)) - 1
+          : table.lines[1]!.cells.findIndex((cell) => hyphen !== null && hyphen >= cell.from && hyphen < cell.to);
+      if (at < 0) return structure;
+    }
+    step = { kind: done.kind === "insert" ? "remove" : "insert", axis: done.axis, at };
+  }
+  const typed: SharedTextChange[] = moved.replaced.flatMap((patch) => {
+    const left = patch.left === null ? -1 : resolve(text, patch.left);
+    const right = patch.right === null ? text.length : resolve(text, patch.right);
+    return left !== null && right !== null && source.slice(left + 1, right) === patch.inserted
+      ? [{ from: left + 1, to: right, insert: patch.removed }]
+      : [];
+  });
+  const calculated = moveFormulas(table, step).filter((change) => !typed.some((edit) => edit.from < change.to && edit.to > change.from));
+  return [
+    ...structure.map((change, index) => (index === 0 ? { ...change, step } : change)),
+    ...[...typed, ...calculated]
+      .filter((change) => !structure.some((edit) => change.from >= edit.from && change.to <= edit.to))
+      .map((change) => ({ ...change, formula: true as const })),
+  ].sort((a, b) => a.from - b.from || a.to - b.to);
+};
+
 /** No mutation; a changed/deleted fixed target rejects rather than guessing. */
 export const planStructuralInverse = (
   text: Y.Text,
   record: SharedTextStructuralHistory,
+  moveFormulas?: T.MoveFormulas,
 ): { changes: SharedTextChange[]; retained: boolean } => {
+  const planned = planStructure(text, record);
+  return { ...planned, changes: restoreFormulas(text, record, planned.changes, moveFormulas) };
+};
+
+const planStructure = (text: Y.Text, record: SharedTextStructuralHistory): { changes: SharedTextChange[]; retained: boolean } => {
   if (record.retained) return { changes: [], retained: true };
   if (record.column) {
     const header = resolve(text, record.column.header),

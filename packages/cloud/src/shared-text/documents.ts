@@ -1,4 +1,5 @@
 import { ConflictError, RetentionGapError, type Topic } from "@k2b/sync";
+import type { MoveFormulas } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import type { SharedTextAdmission } from "./admission";
 import { checkSharedTextBoundary, SharedTextBoundaryError } from "./boundary";
@@ -307,6 +308,8 @@ export const bindDocuments = <Saved, Context>(
         restoreRevision: string;
         maxLength: number;
         validate?: () => Promise<void>;
+        /** The same function as for `planTableAction`, for documents whose tables calculate. */
+        moveFormulas?: MoveFormulas;
       },
     ): Promise<SharedTextEditResult<Saved>> {
       if (!events) throw new Error("This document log cannot read structural receipts");
@@ -350,7 +353,7 @@ export const bindDocuments = <Saved, Context>(
           const copy = new Y.Doc();
           try {
             Y.applyUpdate(copy, current.state());
-            const planned = planStructuralInverse(copy.getText(SHARED_TEXT_NAME), receipt.history);
+            const planned = planStructuralInverse(copy.getText(SHARED_TEXT_NAME), receipt.history, options.moveFormulas);
             retained = planned.retained;
             return planned.changes;
           } finally {

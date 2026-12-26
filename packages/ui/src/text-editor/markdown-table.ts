@@ -337,7 +337,8 @@ export const toggleHeader = (source: string, table: Table): Change[] => {
 /** Delete only the selected table; surrounding prose remains byte-for-byte intact. */
 export const deleteTable = (table: Table): Change[] => [{ from: table.from, to: table.to, insert: "" }];
 
-const width = (table: Table) => table.lines.reduce((max, line) => Math.max(max, line.cells.length), table.columns);
+/** Columns of the widest line, extra cells included. */
+export const width = (table: Table) => table.lines.reduce((max, line) => Math.max(max, line.cells.length), table.columns);
 
 /** Insert before `at`, including at the widest row's end; pad ragged rows without dropping cells. */
 export const insertColumn = (table: Table, at: number): Change[] => {
@@ -380,6 +381,96 @@ export const deleteColumn = (table: Table, col: number): Change[] => {
     return [{ from: before + 1, to: after + 1, insert: "" }];
   });
 };
+
+export type MenuAction =
+  | "completeColumns"
+  | "rowAbove"
+  | "rowBelow"
+  | "colLeft"
+  | "colRight"
+  | "deleteRow"
+  | "deleteCol"
+  | "moveRowUp"
+  | "moveRowDown"
+  | "moveColLeft"
+  | "moveColRight"
+  | "toggleHeader"
+  | "deleteTable"
+  | "alignLeft"
+  | "alignCenter"
+  | "alignRight";
+
+/** How rows or columns change their place. Rows count from the header, which is 0. */
+export type TableStep =
+  | { kind: "insert"; axis: "row" | "column"; at: number }
+  | { kind: "remove"; axis: "row" | "column"; at: number }
+  | { kind: "move"; axis: "row" | "column"; from: number; to: number }
+  /** The new row of each row, the header included. */
+  | { kind: "sort"; places: readonly number[] };
+
+/** Edits formulas so that they keep naming the same cells through a step; in the coordinates before it. */
+export type MoveFormulas = (table: Table, step: TableStep) => Change[];
+
+/** The step of a menu action; null when every cell keeps its place. */
+export const stepOf = (table: Table, action: MenuAction, row: number, column: number): TableStep | null => {
+  switch (action) {
+    case "rowAbove":
+      return { kind: "insert", axis: "row", at: Math.max(1, row) };
+    case "rowBelow":
+      return { kind: "insert", axis: "row", at: row + 1 };
+    case "deleteRow":
+      return { kind: "remove", axis: "row", at: row };
+    case "moveRowUp":
+      return { kind: "move", axis: "row", from: row, to: row - 1 };
+    case "moveRowDown":
+      return { kind: "move", axis: "row", from: row, to: row + 1 };
+    case "colLeft":
+      return { kind: "insert", axis: "column", at: column };
+    case "colRight":
+      return { kind: "insert", axis: "column", at: column + 1 };
+    case "deleteCol":
+      return { kind: "remove", axis: "column", at: column };
+    case "moveColLeft":
+      return { kind: "move", axis: "column", from: column, to: column - 1 };
+    case "moveColRight":
+      return { kind: "move", axis: "column", from: column, to: column + 1 };
+    // A hidden header is an empty row above the former one.
+    case "toggleHeader":
+      return { kind: table.lines[0]!.cells.some((cell) => cell.text) ? "insert" : "remove", axis: "row", at: 0 };
+    default:
+      return null;
+  }
+};
+
+/**
+ * Edits inside cells together with a change of rows or columns, both in the coordinates of the source. The structure is
+ * planned on the edited cells, because moving a row or a column writes its text again; `cells` keeps the other edits.
+ */
+export const planWithCells = <Edit extends Change>(
+  source: string,
+  table: Table,
+  edits: readonly Change[],
+  plan: (source: string, table: Table) => Edit[],
+): { cells: Change[]; structure: Edit[] } => {
+  if (!edits.length) return { cells: [], structure: plan(source, table) };
+  const sorted = [...edits].sort((a, b) => a.from - b.from);
+  const edited = applyChanges(source, sorted);
+  const target = findTables(edited).find((candidate) => candidate.from === table.from);
+  if (!target) return { cells: [], structure: plan(source, table) };
+  // The ends of a structural edit are ends of cells, so they never lie inside an edited part.
+  const inSource = (at: number): number => {
+    let shift = 0;
+    for (const edit of sorted) {
+      if (edit.from + shift + edit.insert.length > at) break;
+      shift += edit.insert.length - (edit.to - edit.from);
+    }
+    return at - shift;
+  };
+  const structure = plan(edited, target).map((edit) => ({ ...edit, from: inSource(edit.from), to: inSource(edit.to) }));
+  const cells = structure.length ? sorted.filter((cell) => !structure.some((edit) => cell.from >= edit.from && cell.to <= edit.to)) : [];
+  return { cells, structure };
+};
+
 export const setAlign = (table: Table, col: number, align: Align): Change[] => {
   if (!index(col)) return [];
   const cell = table.lines[1]?.cells[col];

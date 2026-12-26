@@ -77,3 +77,16 @@ must not enter the native typing UndoManager. An HTTP receipt alone does not
 cover preceding log events. Cancel a known rejection with `cancel(error)`;
 preserve uncertainty and reconcile an unknown outcome before retrying.
 Dispose the controller when the editor closes.
+
+## Keep formulas on their cells
+
+An application whose tables have formulas passes `moveTableFormulas` from
+`@k2b/editor/formula-references` as the fourth argument of `planTableAction`.
+The plan then also contains the edits in the formulas, so one receipt covers
+the rows or columns and their addresses. Pass the same function as
+`moveFormulas` to `documents.inverse`. Undo then writes the addresses back,
+except in a formula that somebody has changed since.
+
+Without the function the text of the other cells stays as it is. Use it only
+where the table shows results: a text such as `=B2` in a plain message is
+somebody's words.

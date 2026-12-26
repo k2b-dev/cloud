@@ -1,3 +1,4 @@
+import type { TableStep } from "@k2b/ui/text-editor/model";
 import type { SharedTextUpdateSource } from "./source";
 import type { SharedTextStructuralHistory } from "./structural-history";
 export type SharedTextActor = { kind: "user" | "service_account"; id: string };
@@ -50,6 +51,10 @@ export type SharedTextChange = {
   insert: string;
   /** Authorized identity fence: recreate a nonempty range even when its text is equal. */
   recreate?: true;
+  /** Rows or columns that change their place with this edit; undo moves the addresses in formulas back by it. */
+  step?: TableStep;
+  /** An address in a formula that follows such a step. Text typed beside it stays mergeable. */
+  formula?: true;
 };
 
 export type SharedTextActionReceipt = { actionId: string; update: Uint8Array };

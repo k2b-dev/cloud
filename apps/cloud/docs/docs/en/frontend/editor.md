@@ -488,6 +488,26 @@ A cell that holds a number the evaluator cannot read for certain gives a
 text, column name and body row. `formulaErrorText(source, error)` is the text
 for the failed cell; put the full message into its title.
 
+A formula names columns by title and cells by address, such as `B4`, `D2:D5`,
+`E` and `E:E`. A title wins over an address. The first row below the header is
+row 2. A formula has limits for its length, its depth, the size of a range and
+the amount of reading in one table. Beyond a limit the result is an error.
+
+`@k2b/editor/formula-references` keeps formulas on their cells while a table
+changes. It has no user interface and runs in the browser and on the server.
+`moveTableFormulas(table, step)` takes a parsed table from
+`@k2b/ui/text-editor/model` and one `TableStep`: an insertion, a removal, a
+move or a sorting of rows or columns. It returns the edits in the text before
+the step. `renameTableColumn(table, column, previousTitle)` returns the edits
+after a column has got another title.
+
+An editor with formulas passes the `formulas` of
+`createNotebookTablePresentation` to its table host, next to `renderCell`. The
+grid then calls them for its own actions. Without `formulas`, as in Mail, the
+text of the other cells stays as it is. A server that plans table actions for a
+shared document passes the same function, see
+[formulas in shared tables](/en/docs/data/shared-text-table-actions#keep-formulas-on-their-cells).
+
 `@k2b/editor/chart-schema` exports the same portable chart schemas and types
 without loading renderers. Use it for server validation and generated contracts.
 

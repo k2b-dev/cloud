@@ -157,6 +157,31 @@ export const formatFormulaError = (error: EvalError, locale?: string): string =>
         return t.circularReference({ name });
       case "PARSE_ERROR":
         return t.parseError;
+      case "NEEDS_FUNCTION":
+        return t.needsFunction({ name });
+      case "OWN_CELL":
+        return t.ownCell({ name });
+      case "OUT_OF_TABLE":
+        return t.outOfTable({ name });
+      case "REF_GONE":
+        return t.referenceGone;
+      case "SIZE_MISMATCH":
+        return t.sizeMismatch({ name });
+      case "NOT_FOUND":
+        return t.notFound({ name });
+      case "NOT_A_DATE":
+        // An empty cell is quoted too, unlike a result outside the calendar.
+        return error.message.includes('"') ? t.notADate({ name: /"([^"]*)"/.exec(error.message)?.[1] ?? "" }) : t.dateOutOfRange;
+      case "TOO_LONG":
+        return t.tooLong;
+      case "TOO_DEEP":
+        return t.tooDeep;
+      case "RANGE_TOO_LARGE":
+        return t.rangeTooLarge({ name });
+      case "RESULT_TOO_LONG":
+        return t.resultTooLong;
+      case "TOO_COMPLEX":
+        return t.tooComplex({ name });
     }
   })();
   return error.suggestion ? `${message}\n→ ${t.suggestion({ value: error.suggestion })}` : message;
