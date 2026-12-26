@@ -1,7 +1,7 @@
 import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { addMonths, clamp, dayOfKey, startOfWeek } from "./days";
+import { addMonths, clamp, dayOfKey, partsOfDay, startOfWeek } from "./days";
 import type { Editing } from "./editing";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
@@ -48,7 +48,8 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
   /** Keys on a day of the band or on one of its entries. */
   const inBand = (event: KeyboardEvent, target: HTMLElement): boolean => {
     const cell = target.closest<HTMLElement>("[data-day]");
-    if (!cell || calendar.view() !== "weeks") return false;
+    const small = calendar.view() === "phone";
+    if (!cell || (calendar.view() !== "weeks" && !small)) return false;
     const id = target.dataset.entry;
     const entry = id === undefined ? undefined : clicks.entryOf(id);
     const chosen = calendar.day();
@@ -76,7 +77,9 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
       return true;
     }
     if (event.key !== " ") return false;
-    if (target === cell) clicks.listDay(cell.dataset.day!);
+    // A phone lists the chosen day below the month already.
+    if (target === cell && small) calendar.choose(at);
+    else if (target === cell) clicks.listDay(cell.dataset.day!);
     else if (entry && (entry.task || entry.event.done !== undefined)) clicks.check(entry.id);
     else target.click();
     return true;
@@ -105,6 +108,24 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     else target.click();
     return true;
   };
+  /** Keys on a day of the year. Enter and the space bar press it, which opens its month. */
+  const inYear = (event: KeyboardEvent, target: HTMLElement): boolean => {
+    const key = target.dataset.day;
+    if (key === undefined || calendar.view() !== "year") return false;
+    const at = dayOfKey(key);
+    const week = startOfWeek(at, calendar.weekStart());
+    const page = event.key === "PageUp" ? -12 : event.key === "PageDown" ? 12 : 0;
+    const way = WAY[event.key];
+    const to = way !== undefined ? at + way : page ? addMonths(at, page) : { Home: week, End: week + 6 }[event.key];
+    if (to === undefined) return false;
+    if (partsOfDay(to)[0] !== partsOfDay(at)[0]) calendar.goTo(to, { glide: true });
+    else {
+      calendar.choose(to);
+      calendar.handle()?.reveal({ day: to });
+    }
+    root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(to)}"]`)?.focus({ preventScroll: true });
+    return true;
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -121,8 +142,8 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks,
     }
     if (editing.keys(event, clicks)) return done();
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
-    if (inBand(event, event.target) || inHours(event, event.target)) return done();
-    if (event.key === "Enter" && pressEntry(event)) return;
+    if (inBand(event, event.target) || inHours(event, event.target) || inYear(event, event.target)) return done();
+    if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
     if (event.repeat || (event.shiftKey && event.key !== "+")) return;
     const run = everywhere(event.key.toLowerCase());
     if (!run) return;

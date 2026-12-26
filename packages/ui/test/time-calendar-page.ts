@@ -2,6 +2,7 @@ import { expect } from "bun:test";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
+import type axeCore from "axe-core";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
@@ -89,7 +90,8 @@ export const calendarPages = async (): Promise<CalendarPages> => {
 const likeTrackpad = () => {
   const steps: { time: number; way: number }[] = [];
   Reflect.set(window, "wheelSteps", steps);
-  window.addEventListener("wheel", ({ timeStamp, deltaX }) => steps.push({ time: timeStamp, way: deltaX }), {
+  const longer = ({ deltaX, deltaY }: WheelEvent) => (Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX);
+  window.addEventListener("wheel", (event) => steps.push({ time: event.timeStamp, way: longer(event) }), {
     capture: true,
     passive: true,
   });
@@ -135,9 +137,14 @@ export const swing = (page: Page, across: number, down = 0, steps = 12): Promise
  * came since the last one as a single one. Returns the pages it has to turn.
  */
 export const swingWithHangs = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaX");
+/** The same swipe upwards or down. */
+export const swingDown = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaY");
+const strongSwing = (page: Page, target: string, peak: number, hangs: readonly number[], axis: "deltaX" | "deltaY"): Promise<number> =>
   pagesOf(page, () =>
     page.evaluate(
-      async ({ target, peak, hangs }) => {
+      async ({ target, peak, hangs, axis }) => {
         const element = document.querySelector(target)!;
         const box = element.getBoundingClientRect();
         const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
@@ -154,12 +161,15 @@ export const swingWithHangs = (page: Page, target: string, peak: number, hangs: 
           } else await new Promise((done) => setTimeout(done, start + 8 * (at + 1) - performance.now()));
           const come = Math.min(steps.length, Math.floor((performance.now() - start) / 8));
           if (come <= at) continue;
-          const deltaX = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
-          element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
+          const way = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
+          const event = new WheelEvent("wheel", { [axis]: way, clientX, clientY, bubbles: true, cancelable: true });
+          // A browser says when the fingers took the last of these steps, not when the page got to hear of it.
+          Object.defineProperty(event, "timeStamp", { value: start + 8 * come });
+          element.dispatchEvent(event);
           at = come;
         }
       },
-      { target, peak, hangs },
+      { target, peak, hangs, axis },
     ),
   );
 
@@ -179,3 +189,32 @@ export const swingUnevenly = (page: Page, target: string, ways: readonly number[
       { target, ways, gaps },
     ),
   );
+
+const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", import.meta.dir), "utf8");
+
+/** What axe finds on the page, in the light and in the dark theme. */
+export const axeFindings = async (page: Page): Promise<string[]> => {
+  await page.addScriptTag({ content: axeSource });
+  const found: string[] = [];
+  for (const theme of ["light", "dark"]) {
+    await page.evaluate((name) => {
+      document.body.setAttribute("data-theme", name);
+      document.body.style.background = "var(--k2-surface)";
+    }, theme);
+    // Some parts fade to their new color, and axe would measure one in between.
+    await settled(page);
+    const here = await page.evaluate(async (name) => {
+      const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document.querySelector("#root")!, {
+        // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
+        rules: { "label-content-name-mismatch": { enabled: false } },
+        resultTypes: ["violations"],
+        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"] },
+      });
+      return violations.flatMap(({ id, nodes }) =>
+        nodes.map(({ html, failureSummary }) => `${name} ${id}: ${html.slice(0, 160)} ${failureSummary}`),
+      );
+    }, theme);
+    found.push(...here);
+  }
+  return found;
+};

@@ -37,7 +37,7 @@ export const entryName = (calendar: Calendar, entry: Entry): string => {
     .join(", ");
 };
 
-export type EntryLook = "bar" | "line" | "card" | "flat" | "block" | "due";
+export type EntryLook = "bar" | "line" | "card" | "flat" | "block" | "due" | "row";
 
 export type EntryLinkProps = {
   entry: Entry;
@@ -48,6 +48,8 @@ export type EntryLinkProps = {
   /** A block without room for the usual letters, and the widths a first picture shows it for (`HourSpot`). */
   tiny?: boolean;
   fits?: string;
+  /** When it is, for a row of a list, which is always as high as its title needs. */
+  when?: string;
   /** Days it covers here, and whether it goes on outside. */
   days?: number;
   before?: boolean;
@@ -65,6 +67,8 @@ export const EntryLink = (props: EntryLinkProps) => {
   const calendar = useCalendar();
   const event = () => props.entry.event;
   const card = () => props.look === "card";
+  const row = () => props.look === "row";
+  const bar = () => props.entry.bar && !props.entry.task;
   const overdue = createMemo(() => isOverdue(calendar, props.entry));
   const ring = createMemo(() => hasRing(props.entry));
   const href = () => (event().busy ? undefined : event().href);
@@ -93,6 +97,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-flat={block() && !props.lines ? "" : undefined}
         data-tiny={props.tiny ? "" : undefined}
         data-fits={props.fits}
+        data-bar={row() && bar() ? "" : undefined}
         data-all-day={props.entry.allDay ? "" : undefined}
         data-days={props.after ? props.days : undefined}
         data-done={event().done ? "" : undefined}
@@ -107,12 +112,13 @@ export const EntryLink = (props: EntryLinkProps) => {
         draggable="false"
         style={{ ...tone(), ...props.style }}
       >
-        <Show when={ring()} fallback={props.look === "line" && <i class="k2-tcal-dot" />}>
+        <Show when={ring()} fallback={(props.look === "line" || (row() && !bar())) && <i class="k2-tcal-dot" />}>
           <i class="k2-tcal-ring" />
         </Show>
         <Show when={!props.entry.allDay && (props.look === "line" || props.look === "flat")}>
           <span class="k2-tcal-time">{time()}</span>
         </Show>
+        <Show when={row() && !bar() && props.when}>{(when) => <span class="k2-tcal-time">{when()}</span>}</Show>
         <Show when={event().busy}>
           <Icon name="lock" />
         </Show>
@@ -143,6 +149,7 @@ export const EntryLink = (props: EntryLinkProps) => {
           <BlockTime entry={props.entry} flat={!props.lines} />
           <Show when={props.place && event().lines?.[0]}>{(place) => <span class="k2-tcal-place">{place()}</span>}</Show>
         </Show>
+        <Show when={row() && bar() && props.when}>{(when) => <span class="k2-tcal-time">{when()}</span>}</Show>
         <Show when={props.look === "bar" && props.after}>
           <span class="k2-tcal-until">{calendar.words().messages.until({ day: day() })}</span>
         </Show>

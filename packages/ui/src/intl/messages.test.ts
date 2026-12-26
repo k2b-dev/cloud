@@ -105,6 +105,7 @@ const catalogs = {
   TimeCalendarEdit: (await import("../v2/time-calendar/edit-messages")).checkEditMessages,
   TimeCalendarCommands: (await import("../v2/time-calendar/command-messages")).checkCommandMessages,
   TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
+  TimeCalendarYear: (await import("../v2/time-calendar/views/year-messages")).checkYearMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {
