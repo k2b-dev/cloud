@@ -4,26 +4,42 @@ import { useMessages } from "./messages";
 import type { Pictures } from "./pictures";
 
 /**
- * The pictures beside the open one that could not be saved, with the way to the first. There stands why, and another try. The
+ * The pictures beside the open one that could not be saved, or that lack a chosen font, with the way to the first. There stands why, and another try. The
  * message goes along to every other picture, so a person can put it away.
  */
 export const NotSaved = (props: { pictures: Pictures }) => {
   const t = useMessages();
-  const { missed, nameOf, choose, edits } = props.pictures;
+  const { missed, withoutFont, nameOf, choose, edits } = props.pictures;
   return (
-    <Show when={missed()[0]}>
-      {(first) => (
-        <Notice
-          tone="bad"
-          title={t().notSavedOther({ count: missed().length, name: nameOf(first()) })}
-          actions={[
-            { label: t().openPicture, onClick: () => choose(first()) },
-            { label: t().dismiss, onClick: () => batch(() => missed().forEach((source) => edits(source)?.saving.dismiss())) },
-          ]}
-        >
-          <Show when={missed().some((source) => edits(source)?.session.unsaved())}>{t().editsKept}</Show>
-        </Notice>
-      )}
-    </Show>
+    <>
+      <Show when={missed()[0]}>
+        {(first) => (
+          <Notice
+            tone="bad"
+            title={t().notSavedOther({ count: missed().length, name: nameOf(first()) })}
+            actions={[
+              { label: t().openPicture, onClick: () => choose(first()) },
+              { label: t().dismiss, onClick: () => batch(() => missed().forEach((source) => edits(source)?.saving.dismiss())) },
+            ]}
+          >
+            <Show when={missed().some((source) => edits(source)?.session.unsaved())}>{t().editsKept}</Show>
+          </Notice>
+        )}
+      </Show>
+      <Show when={withoutFont()[0]}>
+        {(first) => (
+          <Notice
+            tone="bad"
+            title={t().fontNotLoadedOther({ name: nameOf(first()) })}
+            actions={[
+              { label: t().openPicture, onClick: () => choose(first()) },
+              { label: t().dismiss, onClick: () => edits(first())?.fonts.dismiss() },
+            ]}
+          >
+            {t().fontKept}
+          </Notice>
+        )}
+      </Show>
+    </>
   );
 };

@@ -1,7 +1,8 @@
 import { Popover, TileButton } from "@k2b/ui/v2";
 import { createSignal, For, Show } from "solid-js";
-import { fontFamily, loadFont } from "../fonts";
+import { fontFamily } from "../fonts";
 import { textFonts } from "../state";
+import { fetchFont } from "./fonts";
 import { fontNames } from "./marks";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
@@ -17,8 +18,8 @@ export const FontChoice = () => {
     if (!open) return;
     setIncomplete(false);
     // A name appears in its font as soon as its file is there.
-    const loads = await Promise.allSettled(textFonts.map(loadFont));
-    setIncomplete(loads.some(({ status }) => status === "rejected"));
+    const loads = await Promise.all(textFonts.map(fetchFont));
+    setIncomplete(loads.includes(false));
   };
   return (
     <Popover

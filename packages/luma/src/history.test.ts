@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canRedo, canUndo, commit, currentStep, hasUnsavedEdits, markSaved, redo, startHistory, undo, undoLimit } from "./history";
+import { amend, canRedo, canUndo, commit, currentStep, hasUnsavedEdits, markSaved, redo, startHistory, undo, undoLimit } from "./history";
 import { initialState } from "./state";
 
 const turn = (straighten: number) => ({ ...initialState(), straighten });
@@ -26,6 +26,16 @@ describe("undo and redo", () => {
     expect(canRedo(history)).toBe(false);
     expect(redo(history)).toBe(history);
     expect(currentStep(undo(history)).state.straighten).toBe(1);
+  });
+
+  test("changing the states that are there is no step, and a saved state stays saved", () => {
+    let history = markSaved(commit(startHistory(), turn(1)));
+    history = undo(commit(commit(history, turn(2)), turn(3)));
+    const first = history.steps[0];
+    history = amend(history, (state) => (state.straighten ? { ...state, straighten: state.straighten * 10 } : state));
+    expect(history.steps.map(({ state }) => state.straighten)).toEqual([0, 10, 20, 30]);
+    expect([history.steps[0] === first, history.index, hasUnsavedEdits(history)]).toEqual([true, 2, true]);
+    expect(hasUnsavedEdits(undo(history))).toBe(false);
   });
 
   test("going back to the saved step leaves nothing to save, a new edit at the same place does", () => {

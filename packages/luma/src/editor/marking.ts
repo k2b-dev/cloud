@@ -1,8 +1,10 @@
 import { announce } from "@k2b/ui/v2";
 import { batch, createMemo, createSignal } from "solid-js";
+import { isFontReady } from "../fonts";
 import type { Size } from "../geometry";
 import { boxEnd, fitText, layerAt, moveLayer, nextLayerId, placeLayer, putLayer, raiseLayer, removeLayer, shapeTop } from "../layers";
 import type { EditState, Mark, Point, Shape, ShapeColors, TextFont, TextMark } from "../state";
+import { type ChosenFonts, chooseFont, chosenFont } from "./chosenFonts";
 import { createFonts } from "./fonts";
 import { emptyField, type MarkTool, markColors, markName, markSizes, sizeOf, widthOf } from "./marks";
 import { useMessages } from "./messages";
@@ -11,7 +13,12 @@ import type { Change, Session } from "./session";
 import type { EditorView } from "./view";
 
 /** The tool, its color and size, the mark that is selected, and everything a person does with marks. */
-export const createMarking = (photo: Size, session: Session, place: Place, view: EditorView) => {
+export const createMarking = (
+  photo: Size,
+  { session, fonts: chosenFonts }: { session: Session; fonts: ChosenFonts },
+  place: Place,
+  view: EditorView,
+) => {
   const t = useMessages();
   const { state, committed } = session;
   const [tool, setTool] = createSignal<MarkTool>("hand");
@@ -65,13 +72,11 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       setChosen(mark.id);
       setWriting(mark);
     });
-  /** Opens the field for a new text, in the picture as a whole and once its font is there, also one that was only just chosen. */
+  /** Opens the field for a new text, in the picture as a whole and once its font is there. */
   const writeNew = (mark: TextMark) => {
-    const next = fonts.chosen() ?? mark.font;
-    fonts.need("writing", next, () => {
-      setFont(next);
+    fonts.need(mark.font, () => {
       const letters = (mark.width * Math.max(photo.width, photo.height)) / 1000;
-      write(fitText(state(), { ...mark, font: next }, photo, emptyField(letters * place.scale()) / place.scale()));
+      write(fitText(state(), mark, photo, emptyField(letters * place.scale()) / place.scale()));
     });
   };
   /** Closes the field for text and keeps what stands in it, or what stood there before. */
@@ -98,14 +103,14 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
       finish();
       setChosen(undefined);
       setTool(next);
-      fonts.stop("writing");
+      fonts.stop();
       // While the person looks for a place to write, its file is on the way.
-      if (next === "text") fonts.need("writing", font(), () => {});
+      if (next === "text") fonts.need(font(), () => {});
     },
     /** Takes the hand, as when a person comes to this area. What is selected stays so. */
     rest: () => {
       setTool("hand");
-      fonts.stop("writing");
+      fonts.stop();
     },
     kind,
     /** What a person can do now, in a sentence. */
@@ -141,28 +146,21 @@ export const createMarking = (photo: Size, session: Session, place: Place, view:
     fonts,
     font: () => {
       const mark = selected();
-      return mark?.tool === "text" ? mark.font : font();
+      return mark?.tool === "text" ? chosenFont(mark) : font();
     },
-    /**
-     * The font of the next text, and of the selected one. Until its file is there, everything stays as it is, and the person
-     * may do anything else, also write in this text again.
-     */
+    /** The font of the next text, and of the selected one. It may arrive later, see `createChosenFonts`. */
     setFont: (next: TextFont) => {
       finish();
-      const id = chosen();
-      const change: Change = (state) => {
-        const mark = state.marks.find((mark) => mark.id === id);
-        return mark?.tool === "text" ? putLayer(state, { ...mark, font: next }) : state;
-      };
-      fonts.need(
-        "choice",
-        next,
-        () => {
-          setFont(next);
-          session.editMeanwhile(change);
-        },
-        id,
-      );
+      setFont(next);
+      // A font that failed before gets another try when the person chooses it again.
+      chosenFonts.retry();
+      if (selected()?.tool === "text") session.edit(selectedNow((mark) => (mark.tool === "text" ? chooseFont(mark, next) : mark)));
+      else fonts.need(next, () => {});
+    },
+    /** After a font could not be loaded: the texts that wait for it keep theirs, and the next text gets one that works. */
+    keepFonts: () => {
+      chosenFonts.giveUp();
+      setFont((font) => (isFontReady(font) ? font : "plain"));
     },
     /** Whether there is a line or a text that the size could change. */
     hasSize,

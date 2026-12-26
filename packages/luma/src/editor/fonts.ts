@@ -3,52 +3,51 @@ import { LumaError } from "../error";
 import { isFontReady, loadFont } from "../fonts";
 import type { TextFont } from "../state";
 
-/**
- * What waits for a font: text that a person begins, or another font that they chose, for the text with this id or for the
- * next one. Of each, only the last one counts.
- */
-type Purpose = "writing" | "choice";
-type Wish = { purpose: Purpose; id?: number; font: TextFont };
+/** Changes when a font has arrived, whoever asked for it, so that every photo that waits for it goes on. */
+const [arrivals, setArrivals] = createSignal(0);
 
-/** Loads a font before the editor goes on with it, and keeps what a person has to know when that is slow or fails. */
+export { arrivals };
+/** Loads a font for the editor. It resolves to false when the file could not be loaded. */
+export const fetchFont = async (font: TextFont): Promise<boolean> => {
+  try {
+    await loadFont(font);
+  } catch (error) {
+    if (error instanceof LumaError) return false;
+    throw error;
+  }
+  setArrivals((count) => count + 1);
+  return true;
+};
+
+/** Loads the font of the next text before a person writes in it. Only what they wanted last counts. */
 export const createFonts = () => {
-  const [wishes, setWishes] = createSignal<readonly Wish[]>([]);
+  const [waiting, setWaiting] = createSignal(false);
   const [missing, setMissing] = createSignal<{ font: TextFont; again: () => void }>();
-  const stop = (purpose: Purpose, id?: number) => {
-    setWishes((wishes) => wishes.filter((wish) => wish.purpose !== purpose || wish.id !== id));
+  let newest = 0;
+  const stop = () => {
+    newest++;
+    setWaiting(false);
     setMissing(undefined);
   };
-  onCleanup(() => setWishes([]));
+  onCleanup(stop);
 
   /** Goes on at once when the font is there, because a phone opens its keyboard only within the tap itself. */
-  const need = (purpose: Purpose, font: TextFont, then: () => void, id?: number) => {
-    stop(purpose, id);
+  const need = async (font: TextFont, then: () => void) => {
+    stop();
     if (isFontReady(font)) return then();
-    const wish = { purpose, id, font };
-    setWishes((wishes) => [...wishes, wish]);
-    loadFont(font).then(
-      () => {
-        if (!wishes().includes(wish)) return;
-        stop(purpose, id);
-        then();
-      },
-      (error: unknown) => {
-        if (!(error instanceof LumaError)) throw error;
-        if (!wishes().includes(wish)) return;
-        stop(purpose, id);
-        setMissing({ font, again: () => need(purpose, font, then, id) });
-      },
-    );
+    const run = newest;
+    setWaiting(true);
+    const isThere = await fetchFont(font);
+    if (run !== newest) return;
+    stop();
+    if (isThere) then();
+    else setMissing({ font, again: () => void need(font, then) });
   };
   return {
-    need,
+    need: (font: TextFont, then: () => void) => void need(font, then),
     stop,
-    /** Whether anything waits for a font. */
-    waiting: () => wishes().length > 0,
-    /** The font that the person chose last, while it is still on its way. */
-    chosen: () => wishes().findLast(({ purpose }) => purpose === "choice")?.font,
+    waiting,
     /** The font that could not be loaded, and another try of what the person wanted. */
     missing,
-    dismiss: () => setMissing(undefined),
   };
 };

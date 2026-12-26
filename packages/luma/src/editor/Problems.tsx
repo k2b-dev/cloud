@@ -1,6 +1,7 @@
 import { Notice } from "@k2b/ui/v2";
-import { Match, Show, Switch } from "solid-js";
+import { For, Match, Show, Switch } from "solid-js";
 import { outputSize } from "../geometry";
+import type { TextFont } from "../state";
 import { type FailureCode, openingText, savingText } from "./errors";
 import { fontNames } from "./marks";
 import { useMessages } from "./messages";
@@ -11,15 +12,21 @@ import type { Preview } from "./preview";
 /** What did not work, over the photo and with a way on. */
 export const Problems = (props: { preview?: Preview }) => {
   const t = useMessages();
-  const { photo, session, saving, output, area, setArea, pictures, marking } = useModel();
-  const { fonts } = marking;
+  const { photo, session, saving, output, area, setArea, pictures, marking, fonts } = useModel();
+  const noFont = () => saving.failure()?.code === "no-font";
+  /** The font of the next text, unless a text on the photo says the same already. */
+  const noFontToWrite = () => {
+    const missing = marking.fonts.missing();
+    return missing && !fonts.missing().includes(missing.font) ? missing : undefined;
+  };
+  const named = (font: TextFont) => t().fontNotLoaded({ font: t()[fontNames[font]] });
   const refused = () => {
     const failure = saving.failure();
     return failure?.code === "refused" ? failure : undefined;
   };
   const unmade = () => {
     const failure = saving.failure();
-    return failure && failure.code !== "refused" ? failure : undefined;
+    return failure && failure.code !== "refused" && failure.code !== "no-font" ? failure : undefined;
   };
   /** With this format, another try fails as well. In the area with the formats, the person is there already. */
   const wayOn = (code: FailureCode) =>
@@ -57,23 +64,57 @@ export const Problems = (props: { preview?: Preview }) => {
             );
           }}
         </Match>
+        <Match when={noFont()}>
+          <Notice
+            tone="bad"
+            title={t().notSaved}
+            actions={[
+              retry(),
+              {
+                label: t().saveOldFont,
+                onClick: () => {
+                  marking.keepFonts();
+                  void saving.save();
+                },
+              },
+            ]}
+          >
+            {fonts.missing().map(named).join(" ")} {t().fontKept}
+          </Notice>
+        </Match>
       </Switch>
       <NotSaved pictures={pictures} />
-      <Show when={fonts.missing()}>
+      <Show when={!noFont()}>
+        <For each={fonts.missing()}>
+          {(font) => (
+            <Notice
+              tone="bad"
+              title={named(font)}
+              actions={[
+                { label: t().retry, onClick: fonts.retry },
+                { label: t().keepOldFont, onClick: marking.keepFonts },
+              ]}
+            >
+              {t().fontKept}
+            </Notice>
+          )}
+        </For>
+      </Show>
+      <Show when={noFontToWrite()}>
         {(missing) => (
           <Notice
             tone="bad"
-            title={t().fontNotLoaded({ font: t()[fontNames[missing().font]] })}
+            title={named(missing().font)}
             actions={[
               { label: t().retry, onClick: () => missing().again() },
-              { label: t().dismiss, onClick: fonts.dismiss },
+              { label: t().dismiss, onClick: marking.fonts.stop },
             ]}
           >
-            {t().fontKept}
+            {t().chooseOtherFont}
           </Notice>
         )}
       </Show>
-      <Show when={fonts.waiting()}>
+      <Show when={marking.fonts.waiting() || fonts.waiting()}>
         <div class="luma-late">
           <Notice tone="neutral">{t().fontLoading}</Notice>
         </div>

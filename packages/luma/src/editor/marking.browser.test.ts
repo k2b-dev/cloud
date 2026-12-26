@@ -1187,17 +1187,15 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.getByText("Some fonts could not be loaded.").waitFor();
     await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name: "Headline", exact: true }).click();
     await page.getByText("The font “Headline” could not be loaded.").waitFor();
-    await button(page, "Font: Plain").waitFor();
     expect(await rows(page)).toEqual(["“Größe”"]);
     expect((await look(page)).ink).toEqual(ink);
-    await save(page);
-    for (const [side, share] of (await look(page, "file")).ink!.entries()) expect(Math.abs(share - ink![side]!)).toBeLessThanOrEqual(1);
     await button(page, "Try again").click();
     await page.getByText("The font “Headline” could not be loaded.").waitFor();
     await page.unroute(blocked);
     await button(page, "Try again").click();
-    await button(page, "Font: Headline").waitFor();
-    expect(await page.getByText("could not be loaded").count()).toBe(0);
+    await page.getByText("could not be loaded").waitFor({ state: "hidden" });
+    await fontArrived(page, "Headline");
+    for (let turn = 0; turn < 40 && String((await look(page)).ink) === String(ink); turn++) await Bun.sleep(50);
     expect((await look(page)).ink).not.toEqual(ink);
     // It was one step, although it took three tries.
     await button(page, "Undo").click();
@@ -1419,7 +1417,12 @@ describe(`marks in the photo editor (${browserName})`, () => {
   });
 
   test("a font that arrives late is that of its text, also during a drag and in another area", async () => {
-    const { page, errors, arrive, pick } = await withLateFonts();
+    const { page, errors, arrive, pick, family, openText } = await withLateFonts();
+    const isWrittenIn = async (words: string, font: string) => {
+      await openText(words);
+      expect([words, await family()]).toEqual([words, `Luma ${font}`]);
+      await page.keyboard.press("Enter");
+    };
     // Two texts wait for a font each. The first one comes during a drag, which goes on.
     await pick("Headline");
     await row(page, "“Other”").click();
@@ -1440,10 +1443,8 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.keyboard.press("2");
     await arrive("Marker");
     await page.keyboard.press("3");
-    await row(page, "“Other”").click();
-    await button(page, "Font: Felt-tip pen").waitFor();
-    await row(page, "“Hello you”").click();
-    await button(page, "Font: Headline").waitFor();
+    await isWrittenIn("Other", "Marker");
+    await isWrittenIn("Hello you", "Headline");
     expect(errors).toEqual([]);
     await page.close();
   });

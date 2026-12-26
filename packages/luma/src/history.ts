@@ -28,6 +28,14 @@ export const canUndo = ({ index }: History): boolean => index > 0;
 export const canRedo = ({ steps, index }: History): boolean => index < steps.length - 1;
 export const undo = (history: History): History => (canUndo(history) ? { ...history, index: history.index - 1 } : history);
 export const redo = (history: History): History => (canRedo(history) ? { ...history, index: history.index + 1 } : history);
+/** Changes the states that are there without a new step, such as when something arrives that a person chose earlier. */
+export const amend = (history: History, change: (state: EditState) => EditState): History => {
+  const steps = history.steps.map((step) => {
+    const state = change(step.state);
+    return state === step.state ? step : { state };
+  });
+  return { ...history, steps, saved: steps[history.steps.indexOf(history.saved)] ?? history.saved };
+};
 
 /** Whether the current step is another one than the saved one. Going back to the saved step makes it false again. */
 export const hasUnsavedEdits = (history: History): boolean => currentStep(history) !== history.saved;
