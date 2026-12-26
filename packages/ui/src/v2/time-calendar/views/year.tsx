@@ -62,6 +62,7 @@ const YearView = (props: ViewProps) => {
         if (stand(to + 1, STOCK_A_FRAME) || stand(from - 1, STOCK_A_FRAME)) stock(from, to);
       });
     };
+    const cellOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-day="${keyOfDay(day)}"]`);
     const pages = createYearPages({
       calendar,
       still: isStill,
@@ -79,6 +80,20 @@ const YearView = (props: ViewProps) => {
         });
         if (resting) stock(from, to);
       },
+      rested() {
+        // Where years roll freely the chosen day can roll out of the picture. With the focus in the year it goes along.
+        if (!size().loose || calendar.isHidden() || !document.activeElement?.matches("[data-day]")) return;
+        if (!scroller.contains(document.activeElement)) return;
+        const view = scroller.getBoundingClientRect();
+        const shows = (cell: Element | null) => {
+          const box = cell?.getBoundingClientRect();
+          return box !== undefined && box.top >= view.top && box.bottom <= view.bottom;
+        };
+        if (shows(cellOf(calendar.day()))) return;
+        const january = calendar.from();
+        const day = MONTHS.map((month) => firstOfMonth(monthOfDay(january) + month)).find((first) => shows(cellOf(first)));
+        if (day !== undefined) calendar.choose(day);
+      },
     });
     let first = true;
     // Hidden it draws nothing and the browser scrolls nowhere, so it finds its place again once it shows.
@@ -89,7 +104,6 @@ const YearView = (props: ViewProps) => {
         first = false;
       }),
     );
-    const cellOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-day="${keyOfDay(day)}"]`);
     props.ready({
       show: pages.show,
       spotAt(at, exact) {

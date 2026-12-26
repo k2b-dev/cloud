@@ -530,6 +530,50 @@ test("the keyboard goes from day to day and year to year, and opens a month", as
   });
 }, 20_000);
 
+test("after every jump the keyboard goes on from the chosen day in the year that shows, large and on a phone", async () => {
+  for (const width of [1126, 390]) {
+    await pages.open(scene({ date: "2026-05-05" }), { width, height: 820 }, async (page) => {
+      const press = async (keys: string) => {
+        for (const key of keys.split(" ")) await page.keyboard.press(key);
+      };
+      const stands = async () => [width, await step(page), await title(page), await focused(page)];
+      await day(page, "2026-05-05").focus();
+      await press("h");
+      expect(await stands()).toEqual([width, "year", "2027", "2027-03-10"]);
+      await press("ArrowRight");
+      expect(await stands()).toEqual([width, "year", "2027", "2027-03-11"]);
+      await press("j");
+      expect(await stands()).toEqual([width, "year", "2028", "2028-03-11"]);
+      await press("ArrowRight k k");
+      expect(await stands()).toEqual([width, "year", "2026", "2026-03-12"]);
+      // far away, faster than anything can glide, and back
+      await press("j j j j j j j j j j j j");
+      expect(await stands()).toEqual([width, "year", "2038", "2038-03-12"]);
+      await press("h ArrowLeft");
+      expect(await stands()).toEqual([width, "year", "2027", "2027-03-09"]);
+      await rested(page);
+      expect((await shown(page)).years).toContain(2027);
+      await press("k Enter");
+      expect(await stands()).toEqual([width, "month", "März 2026", "2026-03-09"]);
+    });
+  }
+}, 40_000);
+
+test("the focus goes along when the wheel or the page leads to another year, however far", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    await day(page, "2027-03-10").focus();
+    await page.mouse.move(600, 400);
+    await page.mouse.wheel(0, 120);
+    await rested(page);
+    expect([await title(page), await focused(page)]).toEqual(["2028", "2028-03-10"]);
+    await page.evaluate(() => window.calendarPage.setPlace({ step: "year", date: "2060-08-15" }));
+    await rested(page);
+    expect([await title(page), await focused(page)]).toEqual(["2060", "2060-08-15"]);
+    await page.keyboard.press("Enter");
+    expect(await title(page)).toBe("August 2060");
+  });
+}, 20_000);
+
 test("on a phone the years roll freely and open where the chosen day is", async () => {
   await pages.open(scene({ date: "2027-10-20" }), { width: 390, height: 780, touch: true }, async (page) => {
     await rested(page);

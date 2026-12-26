@@ -334,6 +334,58 @@ test("the keyboard goes from day to day and into the list", async () => {
   });
 }, 20_000);
 
+test("after every jump the keyboard goes on from the chosen day in the picture, and rolling away never loses it", async () => {
+  await pages.open(scene({ date: "2027-04-20" }), PHONE, async (page) => {
+    const press = async (keys: string) => {
+      for (const key of keys.split(" ")) await page.keyboard.press(key);
+    };
+    const stands = async () => [await title(page), await page.evaluate(() => (document.activeElement as HTMLElement).dataset.day)];
+    await day(page, "2027-04-20").focus();
+    await press("h");
+    expect(await stands()).toEqual(["März 2027", "2027-03-10"]);
+    await press("ArrowRight");
+    expect(await stands()).toEqual(["März 2027", "2027-03-11"]);
+    await press("j");
+    expect(await stands()).toEqual(["April 2027", "2027-04-01"]);
+    await rested(page);
+    await press("ArrowRight");
+    expect(await stands()).toEqual(["April 2027", "2027-04-02"]);
+    // ten quick months, and back over all of them
+    await press("j j j j j j j j j j");
+    expect(await stands()).toEqual(["Februar 2028", "2028-02-01"]);
+    await press("h k k");
+    expect(await stands()).toEqual(["Januar 2027", "2027-01-01"]);
+    // the wheel takes the week with the focus out of the band, and the next key still counts
+    await rested(page);
+    const box = (await page.locator(".k2-tcal-band").boundingBox())!;
+    await page.mouse.move(box.x + 100, box.y + 100);
+    for (let at = 0; at < 24; at++) {
+      await page.mouse.wheel(0, 120);
+      await page.waitForTimeout(40);
+    }
+    await rested(page);
+    expect(await day(page, "2027-01-01").count()).toBe(0);
+    await press("h");
+    expect(await stands()).toEqual(["März 2027", "2027-03-10"]);
+  });
+  await pages.open(scene({ step: "week", date: "2027-04-20" }), PHONE, async (page) => {
+    const focused = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.day);
+    await day(page, "2027-04-20").focus();
+    const seen: unknown[] = [];
+    for (const key of ["h", "ArrowRight", "j", "ArrowLeft", "k"]) {
+      await page.keyboard.press(key);
+      seen.push([key, await focused(), await page.locator(".k2-tcal-chosen h3").innerText()]);
+    }
+    expect(seen).toEqual([
+      ["h", "2027-03-10", "Mittwoch, 10. März"],
+      ["ArrowRight", "2027-03-11", "Donnerstag, 11. März"],
+      ["j", "2027-03-18", "Donnerstag, 18. März"],
+      ["ArrowLeft", "2027-03-17", "Mittwoch, 17. März"],
+      ["k", "2027-03-10", "Mittwoch, 10. März"],
+    ]);
+  });
+}, 40_000);
+
 test("two fingers never zoom the page", async () => {
   await pages.open(scene(), { ...PHONE, touch: true }, async (page) => {
     // Browsers take what every element up to the page allows, and none here allows a pinch.

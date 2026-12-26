@@ -1,4 +1,4 @@
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { batch, createComputed, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { BAND_ROWS, type Band, createBand } from "../band";
 import type { Calendar } from "../calendar";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf } from "../days";
@@ -57,8 +57,25 @@ const Phone = (props: ViewProps) => {
       const near = weeks().filter((week) => week >= from - 7 * KEEP && week <= from + 7 * (count + KEEP));
       const all = new Set(near);
       for (let week = least; week < most; week += 7) all.add(week);
+      // The chosen day as well, so that the keyboard can stand on it before the band has glided there.
+      const chosen = startOfWeek(calendar.day(), calendar.weekStart());
+      if (chosen >= from - 7 * KEEP && chosen <= from + 7 * (count + KEEP)) all.add(chosen);
       setWeeks([...all].sort((a, b) => a - b));
     };
+    // A week that stays can leave the page for a moment while others are put before it, and the browser then drops its focus.
+    createComputed(
+      on(
+        weeks,
+        () => {
+          const focused = document.activeElement;
+          if (!(focused instanceof HTMLElement) || !scroller.contains(focused)) return;
+          queueMicrotask(() => {
+            if (document.activeElement === document.body && focused.isConnected) focused.focus({ preventScroll: true });
+          });
+        },
+        { defer: true },
+      ),
+    );
     const start = () => {
       const rows = document.createDocumentFragment();
       for (let row = 1; row <= BAND_ROWS; row++) {
@@ -111,8 +128,10 @@ const Phone = (props: ViewProps) => {
     scroller.addEventListener("touchstart", takeOver, { passive: true });
     props.ready({
       show(how) {
-        if (how === "glide") band?.rollTo(calendar.from());
-        else band?.place(calendar.from());
+        if (how === "glide") {
+          band?.rollTo(calendar.from());
+          fill(1);
+        } else band?.place(calendar.from());
       },
       spotAt(at, exact) {
         if (!band) return undefined;

@@ -24,6 +24,8 @@ export type YearPagesOptions = {
   onBase: (base: number) => void;
   /** Fills the years from one to another, both included. `resting` allows some beside them. */
   draw: (from: number, to: number, resting: boolean) => void;
+  /** It rests after a movement, and everything stands where it shows. */
+  rested: () => void;
 };
 
 export const firstOfYear = (year: number): Day => firstOfMonth(year * 12);
@@ -88,6 +90,7 @@ export const createYearPages = (options: YearPagesOptions) => {
     calendar.arrive(firstOfYear(base + page), true);
     if (page < REST_MARGIN || page >= YEAR_PAGES - REST_MARGIN) recentre(page);
     drawFrom(top, top, true);
+    options.rested();
   };
   const waitForRest = () => {
     cancelStill();

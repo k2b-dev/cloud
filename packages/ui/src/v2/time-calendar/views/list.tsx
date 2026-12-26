@@ -101,6 +101,10 @@ const List = (props: ViewProps) => {
     props.ready({
       show(how) {
         const hidden = calendar.isHidden();
+        // Back at the first day the next key counts for it, and not for one further down.
+        if (scroller.contains(document.activeElement)) {
+          scroller.querySelector<HTMLElement>("[data-open-day]")?.focus({ preventScroll: true });
+        }
         toFirst = hidden || scroller.scrollTop > 0;
         if (!hidden) scroller.scrollTo({ top: 0, behavior: how === "glide" && !isStill() ? "smooth" : "instant" });
       },

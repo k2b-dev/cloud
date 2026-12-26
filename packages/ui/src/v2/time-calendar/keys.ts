@@ -1,4 +1,4 @@
-import { createEffect, on } from "solid-js";
+import { createComputed, createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
 import { addMonths, type Day, dayOfKey, partsOfDay, startOfWeek } from "./days";
@@ -96,7 +96,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     const way = WAY[event.key];
     const to = way !== undefined ? at + way : page ? addMonths(at, page) : { Home: week, End: week + 6 }[event.key];
     if (to === undefined) return false;
-    if (partsOfDay(to)[0] !== partsOfDay(at)[0]) calendar.goTo(to, { glide: true });
+    if (partsOfDay(to)[0] !== partsOfDay(calendar.from())[0]) calendar.goTo(to, { glide: true });
     else {
       calendar.choose(to);
       calendar.handle()?.reveal({ day: to });
@@ -124,19 +124,40 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     const run = everywhere(event.key.toLowerCase());
     if (!run) return;
     done();
-    const cell = calendar.view() === "weeks" && event.target.closest<HTMLElement>(".k2-tcal-area [data-day]");
     run();
-    if (cell) follow(cell, event.target);
     clicks.refocus();
   };
-  /** The focus goes to the day that a key chose, because the week it stands in can leave the band now. */
-  const follow = (cell: HTMLElement, target: HTMLElement) => {
-    const entry = target.dataset.entry === undefined ? undefined : clicks.entryOf(target.dataset.entry);
-    const from = dayOfKey(cell.dataset.day!);
-    const day = calendar.day();
-    if (target.isConnected && day >= (entry?.first ?? from) && day <= (entry?.last ?? from)) return;
-    dayCell(day)?.focus({ preventScroll: true });
+  /**
+   * After every change of the place a focused day is the chosen one, or the one where the Tab key stops when someone only
+   * rolled past the chosen day. So the next key counts for what the picture shows, whatever led there. An entry keeps the
+   * focus while someone only rolls and it still shows.
+   */
+  const follow = (chose: boolean) => {
+    const focused = document.activeElement;
+    // Its week, year or view is gone.
+    if (!focused || focused === document.body) return clicks.anyDay()?.focus({ preventScroll: true });
+    const cell = focused instanceof HTMLElement && root.contains(focused) && focused.closest<HTMLElement>(".k2-tcal-area [data-day]");
+    if (!cell) return;
+    const entry = focused.dataset.entry === undefined ? undefined : clicks.entryOf(focused.dataset.entry);
+    const own = dayOfKey(cell.dataset.day!);
+    const [first, last] = [entry?.first ?? own, entry?.last ?? own];
+    const [{ from, to }, chosen] = [calendar.visible(), calendar.day()];
+    const shows = chosen >= from && chosen < to;
+    if (shows && first <= chosen && last >= chosen) return;
+    if ((!shows || (entry && !chose)) && first < to && last >= from) return;
+    (shows ? dayCell(chosen) : clicks.anyDay())?.focus({ preventScroll: true });
   };
+  // It hears of the change before anything is drawn anew, while the day that leaves still has the focus.
+  createComputed(
+    on(
+      [calendar.visible, calendar.day, calendar.view],
+      ([, day], before) => {
+        const chose = before?.[1] !== day;
+        if (root.querySelector(".k2-tcal-area")?.contains(document.activeElement)) queueMicrotask(() => follow(chose));
+      },
+      { defer: true },
+    ),
+  );
   const pressEntry = (event: KeyboardEvent): boolean => {
     if (!(event.target instanceof HTMLAnchorElement) || event.target.dataset.entry === undefined) return false;
     if (event.key === "Enter" && event.target.href) return false;

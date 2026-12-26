@@ -16,7 +16,9 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
   const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
   const find = (id: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-entry="${CSS.escape(id)}"]`) ?? undefined;
   const dayCell = (key: string) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${key}"]`) ?? undefined;
-  const anyDay = () => root.querySelector<HTMLElement>('.k2-tcal-area [data-day][tabindex="0"]') ?? undefined;
+  /** The day where the Tab key stops, and in the list its first one. */
+  const anyDay = () =>
+    root.querySelector<HTMLElement>('.k2-tcal-area :is([data-day][tabindex="0"], .k2-tcal-list [data-open-day])') ?? undefined;
 
   /** What was pressed went away with its picture. The focus goes on to the chosen day, so that the keys still work. */
   const refocus = () => {
