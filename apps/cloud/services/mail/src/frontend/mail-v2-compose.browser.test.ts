@@ -605,11 +605,13 @@ describe("Mail on the v2", () => {
       }, pane);
       // the line fades in over 140 ms once the head has rolled away; settled() may sample before that fade has begun
       // (a slow runner caught it at opacity 0.5), so the test waits for its own end state
-      await page.waitForFunction((pane) => {
-        const root = document.querySelector(pane);
-        const line = root?.querySelector(".k2-ohead-line");
-        return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
-      }, pane);
+      const lineShown = () =>
+        page.waitForFunction((pane) => {
+          const root = document.querySelector(pane);
+          const line = root?.querySelector(".k2-ohead-line");
+          return Boolean(root?.hasAttribute("data-head-rolled") && line && getComputedStyle(line).opacity === "1");
+        }, pane);
+      await lineShown();
       await settled(page);
       const line = await page.evaluate((pane) => {
         const root = document.querySelector<HTMLElement>(pane)!;
@@ -667,6 +669,8 @@ describe("Mail on the v2", () => {
           { pane, into },
         );
       const half = await place("half");
+      // this scroll rolls the head away again
+      await lineShown();
       await settled(page);
       if (shots) await page.screenshot({ path: `${shots}/head-reply-half-light-1440.png` });
       // half in sight, the foot stands whole under the line, inside its band
