@@ -10,21 +10,11 @@ import { railPreferences } from "@k2b/cloud/services/rail-preferences";
 import tailwind from "bun-plugin-tailwind";
 import { Hono } from "hono";
 import type { Browser, Page } from "playwright";
-import {
-  faded,
-  inviting,
-  mode,
-  pinGame,
-  playing,
-  quiet,
-  said,
-  step,
-  waiting,
-} from "../../../../../../packages/cloud/src/maintenance-game/browser.test-fixture";
 import { buildIslands } from "../../../../../../packages/ssr/src/build";
 import { launchBrowser, launchHookMs, pageErrors } from "../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
+import { faded, inviting, mode, pinGame, playing, quiet, said, step, waiting } from "../../../../../../tests/fixtures/mini-game";
 
 // The mini game on Core's error pages, as people meet it: the page of the server with its running island, in the Cloud
 // shell and in the frame of a page outside it. Pictures with CLOUD_ERROR_SHOTS.
@@ -36,7 +26,7 @@ const root = mkdtempSync(join(tmpdir(), "core-error-pages-game-"));
 registerSsrTestPlugin({ dev: true, rootDir: repository, componentRoots: [] });
 
 const { ssr } = await import("../config");
-const { withCoreStylesheet } = await import("../../../../../../packages/cloud/src/ssr/testing");
+const { withCoreStylesheet } = await import("@k2b/cloud/ssr/testing");
 const { buildFontAssets } = await import("../../scripts/font-assets");
 const { buildTablerIconAssets } = await import("../../scripts/tabler-assets");
 const origin = "https://cloud.example.test";
@@ -205,18 +195,20 @@ describe("the mini game on the error pages", () => {
           await step(page, 150);
           await faded(page);
           // The title stays, small and between the score and the buttons; the ways out are away for the round.
+          // settled: `faded` waited for the page's transitions, and only `step` draws a frame of the game.
           const title = await page.locator("h1").evaluate((heading) => {
             const words = document.createRange();
             words.selectNodeContents(heading);
             const { x, y, width, height } = words.getBoundingClientRect();
             return { x, y, width, height };
           });
+          // settled: the same moment as the title above.
           const host = (await page.locator(".lauf").boundingBox())!;
           expect(title.y).toBeGreaterThanOrEqual(host.y);
           expect(title.y + title.height).toBeLessThan(host.y + 100);
           expect(title.x).toBeGreaterThanOrEqual(0);
           expect(title.x + title.width).toBeLessThanOrEqual(view.width);
-          expect(await page.locator(".k2-es-actions .k2-btn").first().isVisible()).toBe(false);
+          await page.locator(".k2-es-actions .k2-btn").first().waitFor({ state: "hidden" });
           await shot(page, `${path.slice(1)}-${name}-run`);
           await page.keyboard.press("Escape");
           await step(page, 60);
@@ -328,7 +320,7 @@ describe("the mini game on the error pages", () => {
       await page.getByRole("button", { name: "Start mini game" }).click();
       await playing(page);
       expect(await said(page)).toContain("Space jumps");
-      expect(await page.getByRole("button", { name: "Leave game" }).isVisible()).toBe(true);
+      await page.getByRole("button", { name: "Leave game" }).waitFor();
       expect(errors).toEqual([]);
     } finally {
       await close();
@@ -344,7 +336,7 @@ describe("the mini game on the error pages", () => {
       await page.locator(".lauf-meldung").getByText("Das Mini-Spiel konnte nicht geladen werden.").waitFor();
       expect(await inviting(page)).toBe(true);
       expect(await page.locator(".lauf-start").getAttribute("aria-busy")).toBeNull();
-      expect(await page.locator(".k2-es-actions a").first().isVisible()).toBe(true);
+      await page.locator(".k2-es-actions a").first().waitFor();
     } finally {
       await close();
     }

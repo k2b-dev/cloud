@@ -81,7 +81,12 @@ const polling = { polling: 50 };
 /** The page's own transitions have ended; they run in real time while the game's frames are stepped. */
 export const faded = (page: Page) =>
   page.waitForFunction(
-    () => document.getAnimations().every((run) => run.playState !== "running" || run.effect?.getTiming().iterations === Infinity),
+    () =>
+      document
+        .getAnimations()
+        .every(
+          (run) => run.timeline !== document.timeline || run.playState !== "running" || run.effect?.getTiming().iterations === Infinity,
+        ),
     undefined,
     polling,
   );

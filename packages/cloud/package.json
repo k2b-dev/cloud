@@ -23,6 +23,8 @@
     "./src/contracts/screen-preferences.ts",
     "./src/desktop/solid.tsx",
     "./src/events/app-access.ts",
+    "./src/maintenance-game/entry.ts",
+    "./src/maintenance-game/offer-entry.ts",
     "./src/services/freeipa-config.ts",
     "./src/services/logging/index.ts",
     "./src/services/notifications/browser.ts",

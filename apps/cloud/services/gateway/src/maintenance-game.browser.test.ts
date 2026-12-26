@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, setDefaultTimeout, setSystemTime, test } f
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, Page } from "playwright";
+import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
 import {
   faded,
   inviting,
@@ -16,8 +17,7 @@ import {
   step,
   swipe,
   waiting,
-} from "../../../../../packages/cloud/src/maintenance-game/browser.test-fixture";
-import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
+} from "../../../../../tests/fixtures/mini-game";
 import { APP_LONG_AFTER_MS, type MaintenancePageModel, renderMaintenancePage } from "./maintenance-page";
 import { GAME_SCRIPT_PATH, gameScriptAnswer } from "./maintenance-scripts";
 import { contentSecurityPolicy } from "./unavailable-answer";
@@ -145,7 +145,11 @@ test("the robot waits on its button; nothing of the game is loaded and nothing r
       expect(asked).toEqual(["/"]);
       expect(await waiting(page)).toMatchObject({ frames: 0, sounds: 0 });
       expect(await page.locator("canvas").count()).toBe(0);
-      expect(await page.locator(".lauf-robot").evaluate((robot) => robot.getAnimations({ subtree: true }).length)).toBe(0);
+      expect(
+        await page
+          .locator(".lauf-robot")
+          .evaluate((robot) => robot.getAnimations({ subtree: true }).filter((run) => run.timeline === document.timeline).length),
+      ).toBe(0);
       await page.keyboard.press(" ");
       await playing(page);
       expect(asked).toEqual(["/", GAME_SCRIPT_PATH]);
@@ -183,6 +187,11 @@ test("with the keyboard: Space starts, the round ends in a fall, Space starts th
     expect(await page.evaluate(() => document.activeElement?.classList.contains("lauf-start"))).toBe(true);
     await page.keyboard.press(" ");
     await playing(page);
+    // The record stays in this browser: the next round knows it, and only the page and the game were ever asked for.
+    await step(page, 1);
+    expect(await page.locator(".lauf-stand").textContent()).toContain("Rekord ");
+    expect(await page.evaluate(() => Number(localStorage.getItem("k2b-wartespiel-spuren")))).toBeGreaterThan(0);
+    expect([...new Set(asked)]).toEqual(["/", GAME_SCRIPT_PATH]);
     expect(errors).toEqual([]);
   } finally {
     await close();
@@ -431,15 +440,16 @@ for (const [width, height] of [
     test(`the page and the round fit ${width} × ${height} in ${lang}`, async () => {
       const { page, errors, close } = await open({ path: `/?lang=${lang}`, width, height, touch: width !== 1440 });
       try {
-        /** Where the contents of an element stand; the title's own box is as wide as the page. */
+        /** Where an element's words stand, since the title's own box is as wide as the page; a drawing has only its box. */
         const box = (selector: string) =>
+          // settled: the callers wait for `faded`, and only `step` draws a frame of the game.
           page
             .locator(selector)
             .first()
             .evaluate((element) => {
               const range = document.createRange();
               range.selectNodeContents(element);
-              const { left, top, right, bottom } = range.getBoundingClientRect();
+              const { left, top, right, bottom } = (element.textContent?.trim() ? range : element).getBoundingClientRect();
               return { left, top, right, bottom };
             });
         type Box = Awaited<ReturnType<typeof box>>;
@@ -465,6 +475,7 @@ for (const [width, height] of [
         await updateDone(page);
         await page.locator(".ended").waitFor();
         await step(page, 10);
+        await faded(page);
         const [over, next, score, help] = [await box("h1"), await box(".ended .btn"), await box(".lauf-stand"), await box(".lauf-frage")];
         for (const part of [over, next]) for (const other of [score, help]) expect(crosses(part, other)).toBe(false);
         expect(next.right).toBeLessThanOrEqual(width);
