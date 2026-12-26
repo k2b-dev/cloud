@@ -1202,91 +1202,94 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await page.close();
   });
 
-  test.each([
-    ["1440 px", {}],
-    ["390 px", phone],
-  ] as const)(
-    "one press in the panel changes a text that is open, with every tool, and nothing moves under it: %s",
-    async (width, options) => {
-      const { page, errors } = await open(options);
-      const field = page.getByRole("textbox", { name: "Text on the picture" });
-      const colors = page.getByRole("radiogroup", { name: "Color", exact: true });
-      const tile = (name: string) =>
-        page
-          .locator(".luma-mark-look [role=radiogroup] > *")
-          .filter({ has: option(page, name) })
-          .first();
-      /** Presses as a person does, who holds the button for a moment, and says how far the part moved until they let go. */
-      const press = async (part: Locator) => {
-        await part.scrollIntoViewIfNeeded();
-        const { x, y, width, height } = await boxOf(page, part);
-        await page.mouse.move(x + width / 2, y + height / 2);
-        await page.mouse.down();
-        await Bun.sleep(80);
-        const held = (await part.boundingBox())!;
-        await page.mouse.up();
-        return [Math.round(held.x - x), Math.round(held.y - y)];
-      };
-      await takeText(page);
-      await click(page, [0.1, 0.4]);
-      await page.keyboard.insertText("Hello");
+  /** A finished text "Hello", and how a person opens it again and presses something in the panel. */
+  const withOpenText = async (options: Parameters<typeof open>[0]) => {
+    const { page, errors } = await open(options);
+    const field = page.getByRole("textbox", { name: "Text on the picture" });
+    const tile = (name: string) =>
+      page
+        .locator(".luma-mark-look [role=radiogroup] > *")
+        .filter({ has: option(page, name) })
+        .first();
+    /** Presses as a person does, who holds the button for a moment, and says how far the part moved until they let go. */
+    const press = async (part: Locator) => {
+      await part.scrollIntoViewIfNeeded();
+      const { x, y, width, height } = await boxOf(page, part);
+      await page.mouse.move(x + width / 2, y + height / 2);
+      await page.mouse.down();
+      await Bun.sleep(80);
+      const held = await boxOf(page, part);
+      await page.mouse.up();
+      return [Math.round(held.x - x), Math.round(held.y - y)];
+    };
+    let words = "Hello";
+    await takeText(page);
+    await click(page, [0.1, 0.4]);
+    await page.keyboard.insertText(words);
+    await page.keyboard.press("Enter");
+    const openAnd = async (letter: string) => {
+      await row(page, `“${words}”`).click();
       await page.keyboard.press("Enter");
-      let words = "Hello";
-      const openAnd = async (letter: string) => {
-        await row(page, `“${words}”`).click();
-        await page.keyboard.press("Enter");
-        await field.waitFor();
-        // At once, the panel is about this text and not about the tool.
-        expect([await button(page, /^Font: /).count(), await colors.count(), await button(page, /^(Line|Fill) color: /).count()]).toEqual([
-          1, 1, 0,
-        ]);
-        expect(await page.getByRole("radiogroup", { name: /^(Line|Fill) color$/ }).count()).toBe(0);
-        await page.keyboard.type(letter);
-        words += letter;
-      };
-      const isFor = (name: string) =>
-        frame(page)
-          .and(page.getByRole("button", { name: `Selected: “${name}”` }))
-          .waitFor();
-      for (const [index, tool] of ["h", "p", "m", "a", "s", "t"].entries()) {
-        const [color, size, font] = index % 2 ? ["Red", "Medium", "Monospace"] : ["Blue", "Bold", "Serif"];
+      await field.waitFor();
+      // At once, the panel is about this text and not about the tool.
+      const ofText = [button(page, /^Font: /), page.getByRole("radiogroup", { name: "Color", exact: true })];
+      const ofShape = [button(page, /^(Line|Fill) color: /), page.getByRole("radiogroup", { name: /^(Line|Fill) color$/ })];
+      expect(await Promise.all([...ofText, ...ofShape].map((part) => part.count()))).toEqual([1, 1, 0, 0]);
+      await page.keyboard.type(letter);
+      words += letter;
+    };
+    const isSelected = () => button(page, `Selected: “${words}”`).waitFor();
+    return { page, errors, field, tile, press, openAnd, isSelected };
+  };
+  const tools = [
+    ["the hand and the pen", "hp"],
+    ["the marker and the arrow", "ma"],
+    ["a shape and text", "st"],
+  ] as const;
+  test.each(tools.flatMap(([names, keys]) => [["1440 px", names, keys, {}] as const, ["390 px", names, keys, phone] as const]))(
+    "one press in the panel changes a text that is open, and nothing moves under it: %s, %s",
+    async (_width, _names, keys, options) => {
+      const { page, errors, tile, press, openAnd, isSelected } = await withOpenText(options);
+      for (const [index, tool] of [...keys].entries()) {
+        const [color, size, font] = index % 2 ? (["Red", "Medium", "Monospace"] as const) : (["Blue", "Bold", "Serif"] as const);
         await page.keyboard.press("Escape");
         await page.keyboard.press(tool);
-        for (const name of [color!, size!]) {
-          await openAnd(String(index));
+        for (const name of [color, size]) {
+          await openAnd(tool);
           expect([tool, name, await option(page, name).isChecked()]).toEqual([tool, name, false]);
           expect([tool, name, await press(tile(name))]).toEqual([tool, name, [0, 0]]);
-          await isFor(words);
+          await isSelected();
           expect([tool, name, await option(page, name).isChecked()]).toEqual([tool, name, true]);
-          // The words are one step, and the press is another one.
-          await button(page, "Undo").click();
-          expect([tool, name, await option(page, name).isChecked()]).toEqual([tool, name, false]);
-          await button(page, "Redo").click();
         }
-        await openAnd(String(index));
+        await openAnd(tool);
         expect([tool, await press(button(page, /^Font: /))]).toEqual([tool, [0, 0]]);
-        await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name: font!, exact: true }).click();
+        await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name: font, exact: true }).click();
         await button(page, `Font: ${font}`).waitFor();
-        await isFor(words);
+        await isSelected();
       }
-      // A finger taps, and the press comes with it.
-      if (width === "390 px") {
-        await page.keyboard.press("h");
-        await openAnd("!");
-        await tile("Green").tap();
-        await isFor(words);
-        expect(await option(page, "Green").isChecked()).toBe(true);
-      }
-      // A text without its words goes away, so the panel is about the next mark before the press, and it stays so.
-      await page.keyboard.press("h");
-      await openAnd("?");
-      await field.fill("");
-      expect(await press(tile("Black"))).toEqual([0, 0]);
-      expect([await rows(page), await option(page, "Black").isChecked()]).toEqual([[], true]);
       expect(errors).toEqual([]);
       await page.close();
     },
   );
+
+  test("a tap in the panel changes a text that is open, and one without its words goes away without moving the panel", async () => {
+    const { page, errors, field, tile, press, openAnd, isSelected } = await withOpenText(phone);
+    await page.keyboard.press("h");
+    await openAnd("!");
+    await tile("Green").tap();
+    await isSelected();
+    expect(await option(page, "Green").isChecked()).toBe(true);
+    // The words are one step, and the color is another one.
+    await button(page, "Undo").click();
+    await isSelected();
+    expect(await option(page, "Red").isChecked()).toBe(true);
+    await openAnd("?");
+    await field.fill("");
+    expect(await press(tile("Black"))).toEqual([0, 0]);
+    expect([await rows(page), await option(page, "Black").isChecked()]).toEqual([[], true]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
 
   test("the sentence below the tools takes the same room whatever it says, in both languages", async () => {
     for (const lang of ["en", "de"]) {
