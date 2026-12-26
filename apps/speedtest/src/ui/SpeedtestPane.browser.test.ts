@@ -510,7 +510,10 @@ for (const [name, recording] of Object.entries(recordings))
       expect(
         seen.filter((frame) => !SPEED.test(frame.label) && frame.label.startsWith("Ping") && (frame.value !== "0" || frame.x !== 30)),
       ).toEqual([]);
-      expect(seen.filter((frame) => frame.value === "—")).toEqual([]);
+      // zero or a speed with at most one decimal in every frame: no dash, and no tiny number on the way to zero
+      expect(seen.filter((frame) => !/^(0|\d{1,4}(,\d)?)$/.test(frame.value))).toEqual([]);
+      // and zero never stands under the name of a speed, not even while a phase's first speed appears
+      expect(seen.filter((frame) => SPEED.test(frame.label) && frame.value === "0")).toEqual([]);
       for (const phase of ["Upload wird gemessen", "Fertig"]) {
         const from = seen.findIndex((frame) => frame.label === phase || (phase === "Fertig" && frame.label === "Ergebnis wird geprüft"));
         const back = seen.findIndex((frame, index) => index >= from && frame.y === 130 && frame.x === 30);

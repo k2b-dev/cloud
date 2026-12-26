@@ -74,7 +74,8 @@ export function createMotion(target: () => MotionTarget) {
       back.passed += passed;
       const left = (1 + Math.cos(Math.PI * Math.min(1, back.passed / RETURN_S))) / 2;
       at.share = Math.max(back.share * left, at.share - ARC_PER_FRAME);
-      at.speed = back.speed * left;
+      // no real speed is passed through on the way, so no long tiny number such as 0.0193 appears at its end
+      at.speed = back.speed * left < 0.05 ? 0 : back.speed * left;
     } else {
       const most = Math.min(ARC_PER_FRAME, ARC_PER_S * passed);
       at.share += Math.max(-most, Math.min(most, (goal.share - at.share) * part));
@@ -95,8 +96,9 @@ export function createMotion(target: () => MotionTarget) {
   };
   const follow = () => {
     if (!goal.glide || still() || document.hidden) return stand();
-    // a number glides only from a number: the first speed of a test stands at once, its arc grows
-    if (goal.speed === null || at.speed === null) {
+    // a number glides only from a speed: the first speed of a phase stands at once, so zero is never read under its
+    // name, and its arc grows
+    if (goal.speed === null || !at.speed) {
       at.speed = goal.speed;
       setSpeed(null);
     }
