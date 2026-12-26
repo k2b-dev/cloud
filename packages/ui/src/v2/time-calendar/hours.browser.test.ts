@@ -488,72 +488,39 @@ test("a click right after a page turned or while the hours roll opens the card o
   }
 }, 60_000);
 
-for (const [what, step] of [
-  ["open-day", "week"],
-  ["more", "week"],
-  ["open-week", "month"],
+for (const [what, step, key] of [
+  ["open-day", "week", "2027-03-11"],
+  ["more", "week", "2027-03-11"],
+  ["open-week", "month", "2027-03-08"],
 ] as const) {
   test(`a press on [data-${what}] counts for the day it began on, although the page moves on before it is let go`, async () => {
     const events = Array.from({ length: 120 * 6 }, (_, at) => {
       const day = keyOfDay(dayOfKey("2027-01-04") + Math.floor(at / 6));
       return { id: `whole-${at}`, title: `Ganzer Tag ${at}`, start: day, end: keyOfDay(dayOfKey(day) + 1) };
     });
-    await pages.open(scene({ step, events }), WIDE, async (page) => {
-      const calendar = page.locator(".k2-tcal");
-      const list = page.locator(".k2-tcal-window");
-      let moved = 0;
-      for (const [at, wait] of [0, 30, 60, 90, 120, 150, 180, 220].entries()) {
-        await arrow(page, at % 2 ? "back" : "on").evaluate((button: HTMLElement) => button.click());
-        await page.waitForTimeout(wait);
-        // settled: the press has to come while the page still moves
-        const spot = await page.evaluate((name) => {
-          const area = document.querySelector(".k2-tcal-area")!.getBoundingClientRect();
-          // the numbers of the weeks stand where the times of the hours do
-          const left = name === "open-week" ? area.left - 1 : area.left + 60;
-          const boxes = [...document.querySelectorAll<HTMLElement>(`.k2-tcal-area [data-${name}]`)]
-            .map((element) => element.getBoundingClientRect())
-            .filter((box) => box.left > left && box.right < area.right && box.top >= area.top - 1 && box.bottom < area.bottom - 60);
-          const box = boxes[Math.floor(boxes.length / 2)]!;
-          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
-        }, what);
-        await page.mouse.move(spot.x, spot.y);
-        await page.evaluate((name) => {
-          const seen: { key?: string; moved: boolean } = { moved: false };
-          Object.assign(window, { seen });
-          const under = ({ target }: Event) => (target as Element).closest(`[data-${name}]`)?.getAttribute(`data-${name}`) ?? undefined;
-          window.addEventListener("pointerdown", (event) => Object.assign(seen, { key: under(event) }), { capture: true, once: true });
-          window.addEventListener("pointerup", (event) => Object.assign(seen, { moved: under(event) !== seen.key }), {
-            capture: true,
-            once: true,
-          });
-        }, what);
+    for (const way of ["on", "back"] as const) {
+      await pages.open(scene({ step, events }), WIDE, async (page) => {
+        const box = (await page.locator(`.k2-tcal-area [data-${what}="${key}"]`).boundingBox())!;
+        const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+        await page.mouse.move(at.x, at.y);
         await page.mouse.down();
-        await page.waitForTimeout(60);
+        await arrow(page, way).evaluate((button: HTMLElement) => button.click());
+        await page.waitForFunction(({ x, y, what, key }) => document.elementFromPoint(x, y)?.closest(`[data-${what}="${key}"]`) === null, {
+          ...at,
+          what,
+          key,
+        });
         await page.mouse.up();
-        const { key, moved: gone } = await page.evaluate(() => (window as unknown as { seen: { key?: string; moved: boolean } }).seen);
-        // it had moved on, and the press met the ground beside it
-        if (key === undefined) {
-          await page.keyboard.press("Escape");
-          continue;
-        }
-        if (gone) moved++;
         if (what === "more") {
-          expect(await list.locator("h4").allInnerTexts()).toEqual([
-            new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(key)),
-          ]);
-          await page.keyboard.press("Escape");
-        } else {
-          const shown = what === "open-day" ? "day" : "week";
-          expect(await calendar.getAttribute("data-step")).toBe(shown);
-          await rested(page);
-          expect((await stand(page)).day).toBe(key);
-          await page.locator(`.k2-tcal-step[data-step="${step}"]`).evaluate((button: HTMLElement) => button.click());
-          await page.waitForTimeout(400);
+          const name = new Intl.DateTimeFormat("de-DE", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+          expect(await page.locator(".k2-tcal-window h4").allInnerTexts()).toEqual([name.format(new Date(key))]);
+          return;
         }
-        expect(await calendar.getAttribute("data-step")).toBe(step);
-      }
-      expect(moved).toBeGreaterThanOrEqual(2);
-    });
+        expect(await page.locator(".k2-tcal").getAttribute("data-step")).toBe(what === "open-day" ? "day" : "week");
+        await rested(page);
+        expect((await stand(page)).day).toBe(key);
+      });
+    }
   }, 40_000);
 }
 
