@@ -552,12 +552,16 @@ for (const [name, recording] of Object.entries(recordings))
  */
 const watch = () => {
   const changes: string[] = [];
-  const shown: string[] = [];
+  const shown: { at: number; text: string }[] = [];
   Reflect.set(globalThis, "changes_", changes);
   Reflect.set(globalThis, "shown_", shown);
   let before: Map<Element, string> | undefined;
+  let since: number | undefined;
   const look = () => {
     if (document.querySelector(".spd-unit")?.textContent?.trim() === "Ping wird gemessen") {
+      const at = performance.now();
+      since ??= at;
+      shown.push({ at, text: document.querySelector(".spd-figs > div:nth-child(3) dd")!.textContent!.trim() });
       const now = new Map<Element, string>();
       for (const element of document.querySelectorAll("body *")) {
         // the terminal writes its lines anew, which is its content; the box that holds them is measured
@@ -571,8 +575,8 @@ const watch = () => {
           if (before.get(element) !== state) changes.push(`${name(element)}: ${before.get(element) ?? "new"} → ${state}`);
         for (const element of before.keys()) if (!now.has(element)) changes.push(`${name(element)}: gone`);
       }
-      before = now;
-      shown.push(document.querySelector(".spd-figs > div:nth-child(3) dd")!.textContent!.trim());
+      // what the press itself changes (the button that now stops the test) settles first
+      if (at - since >= 300) before = now;
     }
     requestAnimationFrame(look);
   };
@@ -585,18 +589,16 @@ for (const width of [1440, 390])
     try {
       await page.setViewportSize({ width, height: width < 600 ? 844 : 900 });
       await page.getByText("Genau · 29 s", { exact: true }).click();
-      await page.getByRole("button", { name: "Test starten", exact: true }).click();
-      // what the press itself changes (the button that now stops the test) settles first
-      await page.clock.runFor(300);
-      await settled(page);
+      // watched from before the press: the test clock also runs with the real one, so a later start can miss the ping
       await page.evaluate(watch);
+      await page.getByRole("button", { name: "Test starten", exact: true }).click();
       await page.clock.runFor(4_000);
       expect(await page.evaluate(() => Reflect.get(globalThis, "changes_"))).toEqual([]);
-      const shown = await page.evaluate(() => Reflect.get(globalThis, "shown_") as string[]);
-      const changed = shown.flatMap((value, index) => (index && value !== shown[index - 1] ? [index] : []));
-      // the median so far, which changes at most twice a second (30 frames of 16 ms)
+      const shown = await page.evaluate(() => Reflect.get(globalThis, "shown_") as { at: number; text: string }[]);
+      const changed = shown.filter((frame, index) => index && frame.text !== shown[index - 1]!.text);
+      // the median so far, which changes at most twice a second (a frame may see a change 16 ms late)
       expect(changed.length).toBeGreaterThan(0);
-      for (let index = 1; index < changed.length; index++) expect(changed[index]! - changed[index - 1]!).toBeGreaterThanOrEqual(30);
+      for (let index = 1; index < changed.length; index++) expect(changed[index]!.at - changed[index - 1]!.at).toBeGreaterThanOrEqual(450);
     } finally {
       await page.close();
     }
