@@ -1,9 +1,10 @@
 /**
- * Markdown table formula language — pure-TS lexer + parser + evaluator.
+ * Markdown table formula language — the evaluator. `formula-syntax.ts` reads
+ * the formulas, `formula-references.ts` moves their addresses.
  *
  * Used by both the `marked` extension (server-side render) and the
- * notebooks CodeMirror table widget (client-side preview). Keep the
- * file free of DOM and Bun APIs so both runtimes can import it as-is.
+ * notebooks CodeMirror table widget (client-side preview). Keep these
+ * files free of DOM and Bun APIs so both runtimes can import them as-is.
  *
  * Public API:
  *
@@ -18,6 +19,20 @@
  * See `formula.test.ts` for the full behaviour surface.
  */
 
+import {
+  type AST,
+  type BinOp,
+  columnLetters,
+  GONE,
+  meaningOf,
+  type NameNode,
+  type ParsedFormula,
+  parseFormula,
+  type ReferenceNode,
+  type SyntaxError,
+  titleColumns,
+  writeAddress,
+} from "./formula-syntax";
 import { decimalMarkFor, isRowLabel, PLAIN_NUMBER, POINT_OR_THOUSANDS, readNumber } from "./table-number";
 
 // =============================================================================
@@ -28,16 +43,13 @@ export type EvalContext = {
   /** Header row (column names). */
   headers: string[];
   /** Body rows. Each row's length should match `headers.length`. Pass a new
-   *  array when a cell changes: how the table writes decimals is worked out
-   *  once per array. */
+   *  array when a cell changes: how the table writes decimals and what its
+   *  formulas result in is worked out once per array. */
   rows: string[][];
   /** Index of the row the formula is currently being evaluated for. */
   currentRow: number;
   /** Index of the column the formula is currently being evaluated for. */
   currentCol: number;
-  /** @internal Cells `(row,col)` currently being evaluated — propagated
-   *  through recursive formula-in-formula resolution to detect cycles. */
-  _visited?: ReadonlySet<string>;
 };
 
 export type EvalValue = number | string | boolean;
@@ -50,7 +62,23 @@ export type ErrorCode =
   | "NON_NUMERIC"
   | "DIV_BY_ZERO"
   | "TYPE_ERROR"
-  | "CIRCULAR_REF";
+  | "CIRCULAR_REF"
+  /** A range or a whole column where one value is expected. */
+  | "NEEDS_FUNCTION"
+  /** A range that contains the cell of its own formula. */
+  | "OWN_CELL"
+  | "OUT_OF_TABLE"
+  /** The cell behind an address was deleted; the formula shows `#REF!`. */
+  | "REF_GONE"
+  /** Two ranges that are read side by side have different sizes. */
+  | "SIZE_MISMATCH"
+  | "NOT_FOUND"
+  | "NOT_A_DATE"
+  | "TOO_LONG"
+  | "TOO_DEEP"
+  | "RANGE_TOO_LARGE"
+  | "RESULT_TOO_LONG"
+  | "TOO_COMPLEX";
 
 export type EvalError = {
   kind: "error";
@@ -102,329 +130,6 @@ export const parseProgressValue = (value: EvalValue): ProgressValue | null => {
 };
 
 // =============================================================================
-// Lexer
-// =============================================================================
-
-type TokenKind =
-  | "NUMBER"
-  | "STRING"
-  | "IDENT"
-  | "LPAREN"
-  | "RPAREN"
-  | "COMMA"
-  | "PLUS"
-  | "MINUS"
-  | "STAR"
-  | "SLASH"
-  | "EQ"
-  | "NEQ"
-  | "LT"
-  | "LTE"
-  | "GT"
-  | "GTE"
-  | "EOF";
-
-type Token = { kind: TokenKind; value: string; pos: number };
-
-const isDigit = (c: string) => c >= "0" && c <= "9";
-const isIdentStart = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_";
-const isIdentChar = (c: string) => isIdentStart(c) || isDigit(c);
-
-const tokenize = (source: string): Token[] | EvalError => {
-  const tokens: Token[] = [];
-  let i = 0;
-  while (i < source.length) {
-    const c = source[i]!;
-    if (c === " " || c === "\t" || c === "\n" || c === "\r") {
-      i++;
-      continue;
-    }
-    if (c === "(") {
-      tokens.push({ kind: "LPAREN", value: "(", pos: i });
-      i++;
-      continue;
-    }
-    if (c === ")") {
-      tokens.push({ kind: "RPAREN", value: ")", pos: i });
-      i++;
-      continue;
-    }
-    if (c === ",") {
-      tokens.push({ kind: "COMMA", value: ",", pos: i });
-      i++;
-      continue;
-    }
-    if (c === "+") {
-      tokens.push({ kind: "PLUS", value: "+", pos: i });
-      i++;
-      continue;
-    }
-    if (c === "-") {
-      tokens.push({ kind: "MINUS", value: "-", pos: i });
-      i++;
-      continue;
-    }
-    if (c === "*") {
-      tokens.push({ kind: "STAR", value: "*", pos: i });
-      i++;
-      continue;
-    }
-    if (c === "/") {
-      tokens.push({ kind: "SLASH", value: "/", pos: i });
-      i++;
-      continue;
-    }
-    if (c === "=" && source[i + 1] === "=") {
-      tokens.push({ kind: "EQ", value: "==", pos: i });
-      i += 2;
-      continue;
-    }
-    if (c === "!" && source[i + 1] === "=") {
-      tokens.push({ kind: "NEQ", value: "!=", pos: i });
-      i += 2;
-      continue;
-    }
-    if (c === "<" && source[i + 1] === "=") {
-      tokens.push({ kind: "LTE", value: "<=", pos: i });
-      i += 2;
-      continue;
-    }
-    if (c === "<") {
-      tokens.push({ kind: "LT", value: "<", pos: i });
-      i++;
-      continue;
-    }
-    if (c === ">" && source[i + 1] === "=") {
-      tokens.push({ kind: "GTE", value: ">=", pos: i });
-      i += 2;
-      continue;
-    }
-    if (c === ">") {
-      tokens.push({ kind: "GT", value: ">", pos: i });
-      i++;
-      continue;
-    }
-    if (c === '"') {
-      // String literal. Supports \" and \\ escapes — KISS, no \n or other.
-      let j = i + 1;
-      let value = "";
-      while (j < source.length && source[j] !== '"') {
-        if (source[j] === "\\" && j + 1 < source.length) {
-          const next = source[j + 1]!;
-          if (next === '"' || next === "\\") {
-            value += next;
-            j += 2;
-            continue;
-          }
-        }
-        value += source[j];
-        j++;
-      }
-      if (j >= source.length) {
-        return err("PARSE_ERROR", `Unterminated string starting at position ${i}`);
-      }
-      tokens.push({ kind: "STRING", value, pos: i });
-      i = j + 1;
-      continue;
-    }
-    if (c === "`") {
-      // Backtick-quoted identifier. Used to reference column names that
-      // contain spaces or special characters: `=SUM(\`Tax (19%)\`)`.
-      // Same escape rules as strings (\` and \\).
-      let j = i + 1;
-      let value = "";
-      while (j < source.length && source[j] !== "`") {
-        if (source[j] === "\\" && j + 1 < source.length) {
-          const next = source[j + 1]!;
-          if (next === "`" || next === "\\") {
-            value += next;
-            j += 2;
-            continue;
-          }
-        }
-        value += source[j];
-        j++;
-      }
-      if (j >= source.length) {
-        return err("PARSE_ERROR", `Unterminated backtick-quoted identifier starting at position ${i}`);
-      }
-      tokens.push({ kind: "IDENT", value, pos: i });
-      i = j + 1;
-      continue;
-    }
-    if (isDigit(c) || (c === "." && isDigit(source[i + 1] ?? ""))) {
-      let j = i;
-      while (j < source.length && isDigit(source[j]!)) j++;
-      if (source[j] === ".") {
-        j++;
-        while (j < source.length && isDigit(source[j]!)) j++;
-      }
-      tokens.push({ kind: "NUMBER", value: source.slice(i, j), pos: i });
-      i = j;
-      continue;
-    }
-    if (isIdentStart(c)) {
-      let j = i;
-      while (j < source.length && isIdentChar(source[j]!)) j++;
-      tokens.push({ kind: "IDENT", value: source.slice(i, j), pos: i });
-      i = j;
-      continue;
-    }
-    return err("PARSE_ERROR", `Unexpected character "${c}" at position ${i}`);
-  }
-  tokens.push({ kind: "EOF", value: "", pos: source.length });
-  return tokens;
-};
-
-// =============================================================================
-// Parser — recursive descent
-// =============================================================================
-
-type BinOp = "+" | "-" | "*" | "/" | "==" | "!=" | "<" | "<=" | ">" | ">=";
-
-type AST =
-  | { kind: "num"; value: number }
-  | { kind: "str"; value: string }
-  | { kind: "col"; name: string }
-  | { kind: "call"; name: string; args: AST[] }
-  | { kind: "binop"; op: BinOp; left: AST; right: AST }
-  | { kind: "neg"; operand: AST };
-
-class Parser {
-  private pos = 0;
-  constructor(private tokens: Token[]) {}
-
-  private peek(): Token {
-    return this.tokens[this.pos]!;
-  }
-
-  private advance(): Token {
-    return this.tokens[this.pos++]!;
-  }
-
-  parse(): AST | EvalError {
-    try {
-      const expr = this.parseExpr();
-      if (this.peek().kind !== "EOF") {
-        return err("PARSE_ERROR", `Unexpected "${this.peek().value}" after end of formula`);
-      }
-      return expr;
-    } catch (e) {
-      if (e instanceof Error) return err("PARSE_ERROR", e.message);
-      return err("PARSE_ERROR", String(e));
-    }
-  }
-
-  // expr := compareExpr
-  private parseExpr(): AST {
-    return this.parseCompare();
-  }
-
-  // compareExpr := addExpr (('==' | '!=' | '<' | '<=' | '>' | '>=') addExpr)*
-  private parseCompare(): AST {
-    let left = this.parseAdd();
-    while (true) {
-      const k = this.peek().kind;
-      let op: BinOp | null = null;
-      if (k === "EQ") op = "==";
-      else if (k === "NEQ") op = "!=";
-      else if (k === "LT") op = "<";
-      else if (k === "LTE") op = "<=";
-      else if (k === "GT") op = ">";
-      else if (k === "GTE") op = ">=";
-      if (!op) break;
-      this.advance();
-      const right = this.parseAdd();
-      left = { kind: "binop", op, left, right };
-    }
-    return left;
-  }
-
-  // addExpr := mulExpr (('+' | '-') mulExpr)*
-  private parseAdd(): AST {
-    let left = this.parseMul();
-    while (true) {
-      const k = this.peek().kind;
-      if (k !== "PLUS" && k !== "MINUS") break;
-      const op: BinOp = k === "PLUS" ? "+" : "-";
-      this.advance();
-      const right = this.parseMul();
-      left = { kind: "binop", op, left, right };
-    }
-    return left;
-  }
-
-  // mulExpr := unaryExpr (('*' | '/') unaryExpr)*
-  private parseMul(): AST {
-    let left = this.parseUnary();
-    while (true) {
-      const k = this.peek().kind;
-      if (k !== "STAR" && k !== "SLASH") break;
-      const op: BinOp = k === "STAR" ? "*" : "/";
-      this.advance();
-      const right = this.parseUnary();
-      left = { kind: "binop", op, left, right };
-    }
-    return left;
-  }
-
-  // unaryExpr := '-' unaryExpr | primary
-  private parseUnary(): AST {
-    if (this.peek().kind === "MINUS") {
-      this.advance();
-      return { kind: "neg", operand: this.parseUnary() };
-    }
-    return this.parsePrimary();
-  }
-
-  // primary := NUMBER | STRING | IDENT | IDENT '(' arglist? ')' | '(' expr ')'
-  private parsePrimary(): AST {
-    const tok = this.peek();
-    if (tok.kind === "NUMBER") {
-      this.advance();
-      return { kind: "num", value: Number.parseFloat(tok.value) };
-    }
-    if (tok.kind === "STRING") {
-      this.advance();
-      return { kind: "str", value: tok.value };
-    }
-    if (tok.kind === "LPAREN") {
-      this.advance();
-      const inner = this.parseExpr();
-      if (this.peek().kind !== "RPAREN") {
-        throw new Error(`Expected ")" after expression`);
-      }
-      this.advance();
-      return inner;
-    }
-    if (tok.kind === "IDENT") {
-      this.advance();
-      if (this.peek().kind === "LPAREN") {
-        this.advance();
-        const args: AST[] = [];
-        if (this.peek().kind !== "RPAREN") {
-          args.push(this.parseExpr());
-          while (this.peek().kind === "COMMA") {
-            this.advance();
-            args.push(this.parseExpr());
-          }
-        }
-        if (this.peek().kind !== "RPAREN") {
-          throw new Error(`Expected ")" or "," in function call to "${tok.value}"`);
-        }
-        this.advance();
-        return { kind: "call", name: tok.value, args };
-      }
-      return { kind: "col", name: tok.value };
-    }
-    if (tok.kind === "EOF") {
-      throw new Error(`Unexpected end of formula`);
-    }
-    throw new Error(`Unexpected "${tok.value}" at position ${tok.pos}`);
-  }
-}
-
-// =============================================================================
 // Did-you-mean — Levenshtein-distance suggestion
 // =============================================================================
 
@@ -451,7 +156,9 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
   let best: string | undefined;
   let bestD = maxDistance + 1;
   const t = target.toLowerCase();
+  if (t.length > 200) return undefined;
   for (const opt of options) {
+    if (Math.abs(opt.length - t.length) > maxDistance) continue;
     const d = levenshtein(t, opt.toLowerCase());
     if (d < bestD) {
       bestD = d;
@@ -467,7 +174,7 @@ const findClosest = (target: string, options: string[], maxDistance = 2): string
 
 /** A value on its way through a formula. `cell` says that a text is what a
  *  table cell holds, so its number is read as its column writes numbers. */
-type Value = { kind: "ok"; value: EvalValue; cell?: { row: number; col: number } };
+type Value = { kind: "ok"; value: EvalValue; cell?: { row: number; col: number }; reading?: Resolved };
 type Evaluated = Value | EvalError;
 
 /** The public result carries no position. */
@@ -491,6 +198,12 @@ type Resolved =
  * decimal point, as formulas themselves write it, and the comma stays open.
  */
 const resolve = (v: Value, ctx: EvalContext): Resolved => {
+  // A cell is read by many formulas; its number is worked out once.
+  v.reading ??= readValue(v, ctx);
+  return v.reading;
+};
+
+const readValue = (v: Value, ctx: EvalContext): Resolved => {
   if (typeof v.value === "number") return Number.isNaN(v.value) ? { kind: "text" } : { kind: "number", value: v.value, whole: true };
   if (typeof v.value === "boolean") return { kind: "number", value: v.value ? 1 : 0, whole: true };
   const reading = readNumber(v.value);
@@ -500,9 +213,13 @@ const resolve = (v: Value, ctx: EvalContext): Resolved => {
   return { kind: "number", value: mark === "comma" ? reading.comma : reading.point, whole: reading.whole };
 };
 
+const shortened = (text: string): string => {
+  const characters = [...text.slice(0, 200)];
+  return characters.length > 40 ? `${characters.slice(0, 39).join("")}…` : text;
+};
+
 const unreadError = (v: Value, ctx: EvalContext, reading: Resolved): EvalError => {
-  const characters = [...toString(v.value).trim()];
-  const text = characters.length > 40 ? `${characters.slice(0, 39).join("")}…` : characters.join("");
+  const text = shortened(toString(v.value).trim());
   const place = v.cell ? { column: ctx.headers[v.cell.col] ?? `col ${v.cell.col + 1}`, row: v.cell.row + 1 } : {};
   const where = v.cell ? ` in column "${place.column}", row ${place.row},` : "";
   if (reading.kind === "either") {
@@ -596,62 +313,433 @@ const isEqual = (l: Value, r: Value, ctx: EvalContext): boolean | EvalError => {
   return ln.kind === "either" ? unreadError(l, ctx, ln) : unreadError(r, ctx, rn);
 };
 
-const lookupColumn = (name: string, ctx: EvalContext): { index: number } | { suggestion?: string } => {
-  const lower = name.toLowerCase();
-  const idx = ctx.headers.findIndex((h) => h.toLowerCase() === lower);
-  if (idx !== -1) return { index: idx };
-  return { suggestion: findClosest(name, ctx.headers) };
-};
-
-const cellAt = (row: number, col: number, ctx: EvalContext): string => {
-  return ctx.rows[row]?.[col] ?? "";
-};
-
 const isCurrentFormulaCell = (row: number, col: number, ctx: EvalContext): boolean =>
-  row === ctx.currentRow && col === ctx.currentCol && cellAt(row, col, ctx).startsWith("=");
+  row === ctx.currentRow && col === ctx.currentCol && (ctx.rows[row]?.[col] ?? "").startsWith("=");
+
+// =============================================================================
+// Limits — a formula may come from a stranger
+// =============================================================================
+
+/** Cells of one range. */
+export const MAX_RANGE_CELLS = 50_000;
+/** Cells that all formulas of a table read together, counted before anything is calculated. */
+export const MAX_TABLE_READS = 20_000_000;
+/** Cells read while following formulas that refer to each other in a circle. */
+export const MAX_CIRCLE_READS = 500_000;
+const MAX_CIRCLE_DEPTH = 200;
+/** Characters of one text that a formula builds, as in other spreadsheets. */
+export const MAX_RESULT_LENGTH = 32_767;
+/** Characters of all texts that the formulas of a table build. */
+const MAX_TABLE_TEXT = 5_000_000;
+
+class TooComplex extends Error {}
+
+/** Problems that a sum over many cells must not skip silently, unlike other cells whose own formula fails. */
+const LOUD: ReadonlySet<ErrorCode> = new Set(["OWN_CELL", "TOO_LONG", "TOO_DEEP", "RANGE_TOO_LARGE", "RESULT_TOO_LONG", "TOO_COMPLEX"]);
+
+// =============================================================================
+// One table
+// =============================================================================
+
+type Cell = { row: number; col: number };
+/** The cells between two corners, both included; rows count from the header, which is 0. */
+type Area = { top: number; bottom: number; left: number; right: number };
+const areaSize = (area: Area): number => Math.max(0, area.bottom - area.top + 1) * (area.right - area.left + 1);
+
+const tooComplex = (cell: Cell): EvalError =>
+  err("TOO_COMPLEX", `The formula in "${columnLetters(cell.col)}${cell.row + 2}" has too much to calculate`);
 
 /**
- * Resolve a single cell to its evaluated value. If the cell is itself
- * a formula, recursively evaluate it (with cycle detection via
- * `ctx._visited`). A non-formula cell becomes a number only when its
- * whole text is one as formulas write it; anything else, such as `89,40`
- * or the ISO date `2026-10-12` that DATEDIFF needs intact, stays text.
- * Calculations read the number in that text.
- *
- * Used by both the column-reference resolver in `evaluateAst` and by
- * the column / row aggregate functions, so a `=SUM(total)` aggregating
- * a column that's itself filled with `=hours * rate` formulas computes
- * the chain correctly instead of seeing the literal formula strings.
+ * The results of one table. Each cell is calculated once, after the cells it reads, so neither a long chain of
+ * formulas nor one that reads its neighbor twice takes long. Only formulas that refer to each other in a circle are
+ * followed cell by cell; there a result depends on where the reading started.
  */
-const evaluateCell = (row: number, col: number, ctx: EvalContext): Evaluated => {
-  const cell = cellAt(row, col, ctx);
-  if (!cell.startsWith("=")) {
+class TableResults {
+  private readonly titles: ReadonlyMap<string, number>;
+  private readonly width: number;
+  private readonly parsed = new Map<string, ParsedFormula | SyntaxError>();
+  private readonly plain = new Map<number, Value>();
+  private readonly settled = new Map<number, Evaluated>();
+  private readonly settledColumns = new Set<number>();
+  /** Cells whose result depends on where the reading starts. */
+  private readonly circular = new Set<number>();
+  /** Set while a circle is followed. */
+  private follow?: (key: number) => Evaluated;
+  private text = 0;
+  private limited?: ReadonlySet<number>;
+  private formulaRows?: number[][];
+  private readonly unknown = new Map<string, EvalError>();
+
+  constructor(
+    readonly headers: string[],
+    readonly rows: string[][],
+  ) {
+    this.titles = titleColumns(headers);
+    this.width = rows.reduce((width, row) => Math.max(width, row.length), Math.max(1, headers.length));
+  }
+
+  private key(row: number, col: number): number {
+    return row * this.width + col;
+  }
+
+  private cellOf(key: number): Cell {
+    return { row: Math.floor(key / this.width), col: key % this.width };
+  }
+
+  parse(source: string): ParsedFormula | SyntaxError {
+    let parsed = this.parsed.get(source);
+    if (!parsed) {
+      parsed = parseFormula(source);
+      this.parsed.set(source, parsed);
+    }
+    return parsed;
+  }
+
+  meaning(node: NameNode) {
+    return meaningOf(node, this.titles, this.headers.length);
+  }
+
+  /** The result of the cell, as another formula reads it. */
+  cell(row: number, col: number): Evaluated {
+    const text = this.rows[row]?.[col] ?? "";
+    const key = this.key(row, col);
+    if (!text.startsWith("=")) {
+      let value = this.plain.get(key);
+      if (!value) {
+        value = this.typed(text, row, col);
+        this.plain.set(key, value);
+      }
+      return value;
+    }
+    const known = this.settled.get(key);
+    if (known) return known;
+    if (this.follow) return this.follow(key);
+    this.settle(key);
+    return this.settled.get(key)!;
+  }
+
+  /** The result of a formula that stands in the cell. */
+  formula(source: string, row: number, col: number): Evaluated {
+    const parsed = this.parse(source);
+    if (parsed.kind === "error") return parsed;
+    const key = this.key(row, col);
+    if (this.rows[row]?.[col] === source) {
+      const result = this.cell(row, col);
+      if (!this.circular.has(key)) return result;
+    } else {
+      for (const node of this.nodesOf(parsed, row, col)) this.settle(node);
+    }
+    // A formula beside the table, such as one that is being typed, does not use up the texts of the table.
+    const { text } = this;
+    try {
+      return this.run(parsed, row, col);
+    } catch (error) {
+      if (error instanceof RangeError) return tooComplex({ row, col });
+      throw error;
+    } finally {
+      this.text = text;
+    }
+  }
+
+  /** A typed cell becomes a number only when its whole text is one as
+   *  formulas write it; anything else, such as `89,40` or the ISO date
+   *  `2026-10-12` that DATEDIFF needs intact, stays text. Calculations read
+   *  the number in that text. */
+  private typed(cell: string, row: number, col: number): Value {
     const text = cell.trim();
     const value: Value = { kind: "ok", value: cell, cell: { row, col } };
     if (!PLAIN_NUMBER.test(text)) return value;
     // `1.234` stays text where the table writes thousands with a point.
-    if (POINT_OR_THOUSANDS.test(text) && decimalMarkFor(ctx.rows, col) !== undefined && numberOf(value, ctx) !== Number(text)) return value;
-    return ok(Number(text));
+    if (
+      POINT_OR_THOUSANDS.test(text) &&
+      decimalMarkFor(this.rows, col) !== undefined &&
+      numberOf(value, this.contextOf(row, col)) !== Number(text)
+    )
+      return value;
+    return { kind: "ok", value: Number(text) };
   }
-  const key = `${row},${col}`;
-  if (ctx._visited?.has(key)) {
-    const colName = ctx.headers[col] ?? `col ${col}`;
-    return err("CIRCULAR_REF", `Circular reference involving "${colName}" at row ${row + 1}`);
+
+  private contextOf(row: number, col: number): EvalContext {
+    return { headers: this.headers, rows: this.rows, currentRow: row, currentCol: col };
   }
-  const visited = new Set<string>(ctx._visited ?? []);
-  visited.add(key);
-  return evaluateSource(cell, {
-    ...ctx,
-    currentRow: row,
-    currentCol: col,
-    _visited: visited,
-  });
+
+  private run(parsed: ParsedFormula, row: number, col: number): Evaluated {
+    if (this.overLimit().has(this.key(row, col))) return tooComplex({ row, col });
+    const state: EvalState = { ctx: this.contextOf(row, col), table: this, evaluate: (node) => evaluateAst(node, state) };
+    return state.evaluate(parsed.ast);
+  }
+
+  /** A text that a formula built, or an error when it or the texts of the whole table become too long. */
+  built(value: string, state: EvalState): Evaluated {
+    if (value.length > MAX_RESULT_LENGTH) return err("RESULT_TOO_LONG", `The text is longer than ${MAX_RESULT_LENGTH} characters`);
+    this.text += value.length;
+    return this.text > MAX_TABLE_TEXT ? tooComplex({ row: state.ctx.currentRow, col: state.ctx.currentCol }) : ok(value);
+  }
+
+  // -- What a formula reads ---------------------------------------------------
+
+  /** The cells that a reference names in this table, or why it names none. */
+  area(node: ReferenceNode, row: number): Area | EvalError {
+    if (node.kind === "gone") return err("REF_GONE", `The cell behind "${GONE}" was deleted`);
+    if (node.kind === "col") {
+      const meaning = this.meaning(node);
+      if (!meaning) return this.unknownColumn(node.name);
+      if (meaning.kind === "cell") return this.single(meaning.row, meaning.column);
+      const { column } = meaning;
+      return node.list
+        ? { top: 1, bottom: this.rows.length, left: column, right: column }
+        : { top: row + 1, bottom: row + 1, left: column, right: column };
+    }
+    if (node.kind === "cell") return this.single(node.address.row, node.address.column);
+    const [left, right] = [node.start.column, node.end.column].sort((a, b) => a - b) as [number, number];
+    const [top, bottom] =
+      node.start.row === undefined || node.end.row === undefined
+        ? [1, this.rows.length]
+        : ([node.start.row, node.end.row].sort((a, b) => a - b) as [number, number]);
+    const area = { top, bottom, left, right };
+    if (right >= this.headers.length || bottom > this.rows.length) return this.outside(this.nameOf(node));
+    if (areaSize(area) > MAX_RANGE_CELLS) return err("RANGE_TOO_LARGE", `"${this.nameOf(node)}" has more than ${MAX_RANGE_CELLS} cells`);
+    return area;
+  }
+
+  nameOf(node: ReferenceNode): string {
+    if (node.kind === "col") return node.name;
+    if (node.kind === "cell") return writeAddress(node.address);
+    return node.kind === "gone" ? GONE : `${writeAddress(node.start)}:${writeAddress(node.end)}`;
+  }
+
+  private single(row: number, column: number): Area | EvalError {
+    if (column >= this.headers.length || row > this.rows.length) return this.outside(writeAddress({ column, row }));
+    return { top: row, bottom: row, left: column, right: column };
+  }
+
+  private outside(name: string): EvalError {
+    const last = writeAddress({ column: this.headers.length - 1, row: this.rows.length });
+    return err("OUT_OF_TABLE", `"${name}" is outside the table, which ends at ${last}`);
+  }
+
+  unknownColumn(name: string): EvalError {
+    let error = this.unknown.get(name);
+    if (!error) {
+      const suggestion = findClosest(name, this.headers);
+      error = err("UNKNOWN_COLUMN", `Unknown column "${name}"${suggestion ? ` — did you mean "${suggestion}"?` : ""}`, suggestion);
+      this.unknown.set(name, error);
+    }
+    return error;
+  }
+
+  /** The value of a place that `area` returned: the title in the header row, or a cell. */
+  at(row: number, col: number): Evaluated {
+    if (row > 0) return this.cell(row - 1, col);
+    const title = this.headers[col] ?? "";
+    return ok(PLAIN_NUMBER.test(title.trim()) ? Number(title) : title);
+  }
+
+  // -- The order of calculation -----------------------------------------------
+
+  private formulasIn(col: number): number[] {
+    if (!this.formulaRows) {
+      const all: number[][] = Array.from({ length: this.width }, () => []);
+      for (const [row, cells] of this.rows.entries())
+        for (const [col, cell] of cells.entries()) if (cell.startsWith("=")) all[col]!.push(row);
+      this.formulaRows = all;
+    }
+    return this.formulaRows[col] ?? [];
+  }
+
+  private isWholeColumn(node: ReferenceNode): boolean {
+    return node.kind === "range"
+      ? node.start.row === undefined
+      : node.kind === "col" && !!node.list && this.meaning(node)?.kind === "column";
+  }
+
+  /** Cells that a reference reads; the own row of ROWSUM counts separately. */
+  private readsOf(parsed: ParsedFormula, row: number): number {
+    let reads = readsRow(parsed) ? this.width : 0;
+    for (const node of parsed.references) {
+      const area = this.area(node, row);
+      if (!("kind" in area)) reads += areaSize(area);
+    }
+    return reads;
+  }
+
+  /** The unsettled formulas a formula reads: cells as their keys, whole columns as -1 - column. */
+  private *nodesOf(parsed: ParsedFormula, row: number, col: number): Generator<number> {
+    const isOpen = (row: number, col: number) => (this.rows[row]?.[col] ?? "").startsWith("=") && !this.settled.has(this.key(row, col));
+    for (const node of parsed.references) {
+      const area = this.area(node, row);
+      if ("kind" in area) continue;
+      if (this.isWholeColumn(node)) {
+        for (let column = area.left; column <= area.right; column++) if (!this.settledColumns.has(column)) yield -1 - column;
+      } else if (area.top === area.bottom && area.left === area.right) {
+        if (area.top > 0 && isOpen(area.top - 1, area.left)) yield this.key(area.top - 1, area.left);
+      } else {
+        for (let column = area.left; column <= area.right; column++)
+          for (const formula of this.formulasIn(column))
+            if (formula + 1 >= area.top && formula < area.bottom && !(formula === row && column === col) && isOpen(formula, column))
+              yield this.key(formula, column);
+      }
+    }
+    if (readsRow(parsed))
+      for (let column = 0; column < this.width; column++) if (column !== col && isOpen(row, column)) yield this.key(row, column);
+  }
+
+  private *next(node: number): Generator<number> {
+    if (node < 0) {
+      for (const row of this.formulasIn(-1 - node)) {
+        const key = this.key(row, -1 - node);
+        if (!this.settled.has(key)) yield key;
+      }
+      return;
+    }
+    const { row, col } = this.cellOf(node);
+    // Beyond the limit nothing is read, so there is nothing to calculate first either.
+    if (this.overLimit().has(node)) return;
+    const parsed = this.parse(this.rows[row]![col]!);
+    if (parsed.kind === "formula") yield* this.nodesOf(parsed, row, col);
+  }
+
+  /** The formulas from which on, row by row, the table reads more cells than it may. */
+  private overLimit(): ReadonlySet<number> {
+    if (this.limited) return this.limited;
+    const limited = new Set<number>();
+    let reads = 0;
+    for (const [row, cells] of this.rows.entries())
+      for (const [col, cell] of cells.entries()) {
+        if (!cell.startsWith("=")) continue;
+        const parsed = this.parse(cell);
+        if (parsed.kind === "formula") reads += this.readsOf(parsed, row);
+        if (reads > MAX_TABLE_READS) limited.add(this.key(row, col));
+      }
+    this.limited = limited;
+    return limited;
+  }
+
+  /** Tarjan's strongly connected components without recursion: what a formula reads is finished before the formula. */
+  private settle(start: number): void {
+    if (start < 0 ? this.settledColumns.has(-1 - start) : this.settled.has(start)) return;
+    const order = new Map<number, number>();
+    const low = new Map<number, number>();
+    const open: number[] = [];
+    const isOpen = new Set<number>();
+    // The cells a formula reads are listed one by one: a long chain must not hold the lists of all its formulas at once.
+    const work: { node: number; next: Generator<number>; readsItself: boolean }[] = [];
+    const enter = (node: number) => {
+      order.set(node, order.size);
+      low.set(node, order.get(node)!);
+      open.push(node);
+      isOpen.add(node);
+      work.push({ node, next: this.next(node), readsItself: false });
+    };
+    enter(start);
+    while (work.length) {
+      const top = work.at(-1)!;
+      const step = top.next.next();
+      if (!step.done) {
+        const next = step.value;
+        if (next === top.node) top.readsItself = true;
+        if (!order.has(next)) enter(next);
+        else if (isOpen.has(next)) low.set(top.node, Math.min(low.get(top.node)!, order.get(next)!));
+        continue;
+      }
+      work.pop();
+      const parent = work.at(-1);
+      if (parent) low.set(parent.node, Math.min(low.get(parent.node)!, low.get(top.node)!));
+      if (low.get(top.node) !== order.get(top.node)) continue;
+      const group = open.splice(open.lastIndexOf(top.node));
+      for (const node of group) isOpen.delete(node);
+      const cells = group.filter((node) => node >= 0);
+      if (group.length > 1 || top.readsItself) this.settleCircle(cells);
+      else if (cells.length) this.settleCell(top.node);
+      for (const node of group) if (node < 0) this.settledColumns.add(-1 - node);
+    }
+  }
+
+  private settleCell(key: number): void {
+    const { row, col } = this.cellOf(key);
+    const parsed = this.parse(this.rows[row]![col]!);
+    let result: Evaluated;
+    try {
+      result = parsed.kind === "error" ? parsed : this.run(parsed, row, col);
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error;
+      result = tooComplex({ row, col });
+    }
+    this.settled.set(key, result);
+  }
+
+  /**
+   * Follows the formulas of a circle from each of its cells until it comes back to a cell on its way, which is the
+   * error that a sum over a column skips. What a cell results in depends only on the cells of the circle on the way to
+   * it, so a small circle remembers each such way.
+   */
+  private settleCircle(cells: number[]): void {
+    const way: number[] = [];
+    const onWay = new Set<number>();
+    const bits = new Map(cells.map((key, index) => [key, 2 ** index]));
+    const known = cells.length <= 40 ? new Map<string, Evaluated>() : undefined;
+    let mask = 0;
+    let reads = 0;
+    const outer = this.follow;
+    const follow = (key: number): Evaluated => {
+      const { row, col } = this.cellOf(key);
+      if (onWay.has(key)) {
+        const name = this.headers[col] ?? `col ${col}`;
+        return err("CIRCULAR_REF", `Circular reference involving "${name}" at row ${row + 1}`);
+      }
+      const parsed = this.parse(this.rows[row]![col]!);
+      if (parsed.kind === "error") return parsed;
+      const state = `${key}:${mask + bits.get(key)!}`;
+      const seen = known?.get(state);
+      if (seen) return seen;
+      reads += 1 + this.readsOf(parsed, row);
+      if (reads > MAX_CIRCLE_READS || way.length >= MAX_CIRCLE_DEPTH) throw new TooComplex();
+      way.push(key);
+      onWay.add(key);
+      mask += bits.get(key)!;
+      const result = this.run(parsed, row, col);
+      mask -= bits.get(key)!;
+      onWay.delete(key);
+      way.pop();
+      known?.set(state, result);
+      return result;
+    };
+    this.follow = follow;
+    const results = new Map<number, Evaluated>();
+    try {
+      for (const key of cells) results.set(key, follow(key));
+    } catch (error) {
+      if (!(error instanceof TooComplex || error instanceof RangeError)) throw error;
+      for (const key of cells) results.set(key, tooComplex(this.cellOf(key)));
+    } finally {
+      this.follow = outer;
+    }
+    for (const [key, result] of results) {
+      this.settled.set(key, result);
+      this.circular.add(key);
+    }
+  }
+}
+
+const readsRow = (parsed: ParsedFormula): boolean =>
+  parsed.calls.has("ROWSUM") || parsed.calls.has("ROWAVG") || parsed.calls.has("ROWMEAN");
+
+// One entry per table, so that every cell of it is calculated once.
+const tables = new WeakMap<string[][], TableResults>();
+const resultsOf = (ctx: EvalContext): TableResults => {
+  let table = tables.get(ctx.rows);
+  if (!table || table.headers !== ctx.headers) {
+    table = new TableResults(ctx.headers, ctx.rows);
+    tables.set(ctx.rows, table);
+  }
+  return table;
 };
 
-export const evaluateTableCell = (row: number, col: number, ctx: EvalContext): EvalResult => publicResult(evaluateCell(row, col, ctx));
+export const evaluateTableCell = (row: number, col: number, ctx: EvalContext): EvalResult => publicResult(resultsOf(ctx).cell(row, col));
 
 type EvalState = {
   ctx: EvalContext;
+  table: TableResults;
   evaluate: (ast: AST) => Evaluated;
 };
 
@@ -666,30 +754,79 @@ const argCountError = (name: string, expected: string, got: number): EvalError =
 const numberArg = (v: Value, state: EvalState, missing: string): number | EvalError =>
   numberOf(v, state.ctx) ?? err("NON_NUMERIC", missing);
 
-/** Resolve a column-name AST argument and gather every row's value
- *  for that column — formulas are recursively evaluated, errors are
- *  silently skipped (won't propagate up) so an aggregate over a
- *  partially-broken column still produces a meaningful number. A number
- *  that could not be read is no such gap: its error is the result. */
+const isReference = (node: AST): node is ReferenceNode =>
+  node.kind === "col" || node.kind === "cell" || node.kind === "range" || node.kind === "gone";
+
+/** The cells of an argument one after another, row by row. `at` returns null for the own cell of the formula. */
+type List = {
+  size: number;
+  at: (index: number) => Evaluated | null;
+  isOwn: (index: number) => boolean;
+  /** Written as an address: a circle is an error then, where a title skips it as it always did. */
+  addressed: boolean;
+};
+
+/** The largest part of a range above, below, left or right of a cell in it. */
+const rangeWithout = (area: Area, row: number, col: number): string | undefined => {
+  const parts = [
+    { ...area, bottom: row - 1 },
+    { ...area, top: row + 1 },
+    { ...area, right: col - 1 },
+    { ...area, left: col + 1 },
+  ].filter((part) => part.top <= part.bottom && part.left <= part.right);
+  const [best] = parts.sort((a, b) => areaSize(b) - areaSize(a));
+  return best && `${writeAddress({ column: best.left, row: best.top })}:${writeAddress({ column: best.right, row: best.bottom })}`;
+};
+
+const listOf = (arg: AST, state: EvalState): List | EvalError => {
+  if (!isReference(arg)) return err("TYPE_ERROR", `Expected a column name, got ${arg.kind === "num" ? "number" : "value"}`);
+  const { ctx, table } = state;
+  const area = table.area(arg, ctx.currentRow);
+  if ("kind" in area) return area;
+  const own = { row: ctx.currentRow + 1, col: ctx.currentCol };
+  if (
+    arg.kind === "range" &&
+    arg.start.row !== undefined &&
+    own.row >= area.top &&
+    own.row <= area.bottom &&
+    own.col >= area.left &&
+    own.col <= area.right
+  ) {
+    const suggestion = rangeWithout(area, own.row, own.col);
+    return err("OWN_CELL", `"${table.nameOf(arg)}" contains the cell of the formula itself`, suggestion);
+  }
+  const width = area.right - area.left + 1;
+  const meaning = arg.kind === "col" ? table.meaning(arg) : undefined;
+  const whole = meaning ? meaning.kind === "column" : arg.kind === "range";
+  const rowOf = (index: number) => area.top + Math.floor(index / width);
+  const colOf = (index: number) => area.left + (index % width);
+  const isOwn = (index: number) => whole && isCurrentFormulaCell(rowOf(index) - 1, colOf(index), ctx);
+  return {
+    size: areaSize(area),
+    addressed: !(meaning?.kind === "column" && meaning.title),
+    isOwn,
+    at: (index) => (isOwn(index) ? null : table.at(rowOf(index), colOf(index))),
+  };
+};
+
+/** Whether the error of one cell is the result of a formula that reads many
+ *  cells. A cell whose own formula fails is skipped, so a sum over a partially
+ *  broken column still produces a meaningful number. A number that could not
+ *  be read is no such gap, and neither is a limit, a range with its own cell or
+ *  a circle of addresses. */
+const isShown = (error: EvalError, list: List): boolean =>
+  !!error.unread || LOUD.has(error.code) || (list.addressed && error.code === "CIRCULAR_REF");
+
+/** Every value of a column or a range. */
 const collectColumnValues = (arg: AST, state: EvalState): { values: Value[] } | EvalError => {
-  if (arg.kind !== "col") {
-    return err("TYPE_ERROR", `Expected a column name, got ${arg.kind === "num" ? "number" : "value"}`);
-  }
-  const lookup = lookupColumn(arg.name, state.ctx);
-  if (!("index" in lookup)) {
-    return err(
-      "UNKNOWN_COLUMN",
-      `Unknown column "${arg.name}"${lookup.suggestion ? ` — did you mean "${lookup.suggestion}"?` : ""}`,
-      lookup.suggestion,
-    );
-  }
+  const list = listOf(arg, state);
+  if ("kind" in list) return list;
   const values: Value[] = [];
-  for (let r = 0; r < state.ctx.rows.length; r++) {
-    if (isCurrentFormulaCell(r, lookup.index, state.ctx)) continue;
-    const result = evaluateCell(r, lookup.index, state.ctx);
+  for (let index = 0; index < list.size; index++) {
+    const result = list.at(index);
+    if (!result) continue;
     if (result.kind === "ok") values.push(result);
-    else if (result.unread) return result;
-    // other errored cells silently skipped — same handling as text cells
+    else if (isShown(result, list)) return result;
   }
   return { values };
 };
@@ -721,12 +858,150 @@ const rowNumbers = (state: EvalState): number[] | EvalError => {
   const values: Value[] = [];
   for (let i = 0; i < (state.ctx.rows[currentRow] ?? []).length; i++) {
     if (i === currentCol) continue;
-    const result = evaluateCell(currentRow, i, state.ctx);
+    const result = state.table.cell(currentRow, i);
     if (result.kind === "ok") {
       if (typeof result.value !== "string" || !isRowLabel(result.value)) values.push(result);
-    } else if (result.unread) return result;
+    } else if (result.unread || LOUD.has(result.code)) return result;
   }
   return numericValues(values, state.ctx);
+};
+
+const sizeMismatch = (name: string): EvalError => err("SIZE_MISMATCH", `${name}: the columns or ranges have different sizes`);
+
+/** The number to add for a cell of the summed column; text, a failed cell and the own cell add nothing. */
+const summand = (sums: List, index: number, state: EvalState): number | EvalError => {
+  const result = sums.at(index);
+  if (!result) return 0;
+  if (result.kind !== "ok") return isShown(result, sums) ? result : 0;
+  return numberOf(result, state.ctx) ?? 0;
+};
+
+/** `">=100"` or `"<>paid"`: a condition of SUMIFS and COUNTIFS that compares instead of looking for the text. */
+const CONDITION = /^(>=|<=|<>|>|<|=)\s*(\S[^]*)$/;
+
+const meets = (cell: Value, wanted: Value, ctx: EvalContext): boolean | EvalError => {
+  // An empty cell is no value: only the condition "" finds it, and "<>" finds every other cell.
+  if (toString(cell.value).trim() === "") return toString(wanted.value) === "";
+  if (wanted.value === "<>") return true;
+  const compared = typeof wanted.value === "string" ? CONDITION.exec(wanted.value) : null;
+  if (!compared) return isEqual(cell, wanted, ctx);
+  const op = compared[1]!;
+  const limit: Value = { kind: "ok", value: compared[2]! };
+  if (op === "=" || op === "<>") {
+    const equal = isEqual(cell, limit, ctx);
+    return typeof equal === "boolean" ? equal === (op === "=") : equal;
+  }
+  const pair = orderedPair(cell, limit, ctx);
+  if (pair === null) return false;
+  if (!Array.isArray(pair)) return pair;
+  const [a, b] = pair;
+  return op === ">" ? a > b : op === ">=" ? a >= b : op === "<" ? a < b : a <= b;
+};
+
+/** Which rows meet every pair of column and condition. */
+const matchingRows = (name: string, args: AST[], sums: List | undefined, state: EvalState): boolean[] | EvalError => {
+  let rows: boolean[] | undefined = sums && Array.from({ length: sums.size }, (_, index) => !sums.isOwn(index));
+  for (let pair = 0; pair < args.length; pair += 2) {
+    const cells = listOf(args[pair]!, state);
+    if ("kind" in cells) return cells;
+    rows ??= new Array<boolean>(cells.size).fill(true);
+    if (cells.size !== rows.length) return sizeMismatch(name);
+    const wanted = state.evaluate(args[pair + 1]!);
+    if (wanted.kind === "error") return wanted;
+    for (let index = 0; index < cells.size; index++) {
+      if (!rows[index]) continue;
+      const cell = cells.at(index);
+      if (cell?.kind === "error" && isShown(cell, cells)) return cell;
+      const met = cell?.kind === "ok" && meets(cell, wanted, state.ctx);
+      if (typeof met !== "boolean") return met;
+      rows[index] = met;
+    }
+  }
+  return rows ?? [];
+};
+
+/** ROUNDUP goes away from zero and ROUNDDOWN towards it, as in other spreadsheets. */
+const roundTo = (name: string, args: AST[], state: EvalState, away: boolean): Evaluated => {
+  if (args.length !== 1 && args.length !== 2) return argCountError(name, "1 or 2 arguments (number, digits?)", args.length);
+  const v = state.evaluate(args[0]!);
+  if (v.kind === "error") return v;
+  const n = numberArg(v, state, `${name}: first argument is not a number`);
+  if (typeof n !== "number") return n;
+  let digits = 0;
+  if (args[1]) {
+    const d = state.evaluate(args[1]);
+    if (d.kind === "error") return d;
+    const read = numberArg(d, state, `${name}: digits argument is not a number`);
+    if (typeof read !== "number") return read;
+    digits = Math.max(-300, Math.min(300, Math.floor(read)));
+  }
+  const factor = 10 ** Math.abs(digits);
+  const scaled = digits < 0 ? Math.abs(n) / factor : Math.abs(n) * factor;
+  if (!Number.isFinite(scaled)) return ok(n);
+  // 1.1 * 100 is 110.00000000000001; such a rest is no reason to go up to 111.
+  const nearest = Math.round(scaled);
+  const whole = Math.abs(scaled - nearest) <= scaled * 1e-14 ? nearest : away ? Math.ceil(scaled) : Math.floor(scaled);
+  const rounded = digits < 0 ? whole * factor : whole / factor;
+  return ok(n < 0 && rounded !== 0 ? -rounded : rounded);
+};
+
+/** The day that an ISO date or timestamp names as it is written, without any time zone. */
+type Day = { year: number; month: number; day: number; time: string };
+
+const dayArg = (name: string, arg: AST, state: EvalState): Day | EvalError => {
+  const v = state.evaluate(arg);
+  if (v.kind === "error") return v;
+  const text = toString(v.value).trim();
+  const match = toDateTime(v.value) === null ? null : ISO_DATE_TIME.exec(text);
+  if (!match) return err("NOT_A_DATE", `${name}: "${shortened(text)}" is not a date such as 2026-10-12`);
+  return { year: Number(match[1]), month: Number(match[2]), day: Number(match[3]), time: text.slice(10) };
+};
+
+const DAY_MS = 86_400_000;
+/** Days are counted in UTC, where every day has 24 hours. */
+const utcDay = (year: number, month: number, day: number): Date => {
+  const date = new Date(0);
+  date.setUTCFullYear(year, month - 1, day);
+  return date;
+};
+
+const datePart =
+  (name: string, part: (day: Day) => number): FuncImpl =>
+  (args, state) => {
+    if (args.length !== 1) return argCountError(name, "1 argument (date)", args.length);
+    const day = dayArg(name, args[0]!, state);
+    return "kind" in day ? day : ok(part(day));
+  };
+
+const weekday = ({ year, month, day }: Day): number => utcDay(year, month, day).getUTCDay() || 7;
+
+/** ISO 8601: a week starts on Monday and belongs to the year of its Thursday. */
+const isoWeek = (date: Day): number => {
+  const thursday = utcDay(date.year, date.month, date.day + 4 - weekday(date));
+  return Math.floor((thursday.getTime() - utcDay(thursday.getUTCFullYear(), 1, 1).getTime()) / (7 * DAY_MS)) + 1;
+};
+
+const DATE_UNITS: Record<string, "days" | "weeks" | "months" | "years"> = {
+  d: "days",
+  day: "days",
+  days: "days",
+  w: "weeks",
+  week: "weeks",
+  weeks: "weeks",
+  m: "months",
+  month: "months",
+  months: "months",
+  y: "years",
+  year: "years",
+  years: "years",
+};
+
+const addToDate = ({ year, month, day }: Day, count: number, unit: "days" | "weeks" | "months" | "years"): Date => {
+  if (unit === "days" || unit === "weeks") return utcDay(year, month, day + count * (unit === "weeks" ? 7 : 1));
+  const first = utcDay(year, month + count * (unit === "years" ? 12 : 1), 1);
+  // January 31 and one month is the last day of February, not a day in March.
+  const last = utcDay(first.getUTCFullYear(), first.getUTCMonth() + 2, 0).getUTCDate();
+  return utcDay(first.getUTCFullYear(), first.getUTCMonth() + 1, Math.min(day, last));
 };
 
 const FUNCTIONS: Record<string, FuncImpl> = {
@@ -787,12 +1062,15 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     return ok(a % b);
   },
 
+  ROUNDUP: (args, state) => roundTo("ROUNDUP", args, state, true),
+  ROUNDDOWN: (args, state) => roundTo("ROUNDDOWN", args, state, false),
+
   // --- Column aggregates ---
   SUM: (args, state) => aggregateColumn("SUM", args, state, (nums) => nums.reduce((a, b) => a + b, 0)),
   AVG: (args, state) =>
     aggregateColumn("AVG", args, state, (nums) => (nums.length === 0 ? 0 : nums.reduce((a, b) => a + b, 0) / nums.length)),
-  MIN: (args, state) => aggregateColumn("MIN", args, state, (nums) => (nums.length === 0 ? 0 : Math.min(...nums))),
-  MAX: (args, state) => aggregateColumn("MAX", args, state, (nums) => (nums.length === 0 ? 0 : Math.max(...nums))),
+  MIN: (args, state) => aggregateColumn("MIN", args, state, (nums) => nums.reduce((a, b) => Math.min(a, b), nums[0] ?? 0)),
+  MAX: (args, state) => aggregateColumn("MAX", args, state, (nums) => nums.reduce((a, b) => Math.max(a, b), nums[0] ?? 0)),
   COUNT: (args, state) => {
     if (args.length !== 1) return argCountError("COUNT", "1 argument (column name)", args.length);
     const col = collectColumnValues(args[0]!, state);
@@ -848,52 +1126,86 @@ const FUNCTIONS: Record<string, FuncImpl> = {
   },
   SUMIF: (args, state) => {
     if (args.length !== 3) return argCountError("SUMIF", "3 arguments (sumCol, condCol, condValue)", args.length);
-    if (args[0]!.kind !== "col") {
-      return err("TYPE_ERROR", `SUMIF: first argument must be a column name`);
-    }
-    if (args[1]!.kind !== "col") {
-      return err("TYPE_ERROR", `SUMIF: second argument must be a column name`);
-    }
-    const sumLookup = lookupColumn(args[0]!.name, state.ctx);
-    if (!("index" in sumLookup)) {
-      return err(
-        "UNKNOWN_COLUMN",
-        `Unknown column "${args[0]!.name}"${sumLookup.suggestion ? ` — did you mean "${sumLookup.suggestion}"?` : ""}`,
-        sumLookup.suggestion,
-      );
-    }
-    const condLookup = lookupColumn(args[1]!.name, state.ctx);
-    if (!("index" in condLookup)) {
-      return err(
-        "UNKNOWN_COLUMN",
-        `Unknown column "${args[1]!.name}"${condLookup.suggestion ? ` — did you mean "${condLookup.suggestion}"?` : ""}`,
-        condLookup.suggestion,
-      );
-    }
+    if (!isReference(args[0]!)) return err("TYPE_ERROR", `SUMIF: first argument must be a column name`);
+    if (!isReference(args[1]!)) return err("TYPE_ERROR", `SUMIF: second argument must be a column name`);
+    const sums = listOf(args[0]!, state);
+    if ("kind" in sums) return sums;
+    const cells = listOf(args[1]!, state);
+    if ("kind" in cells) return cells;
+    if (sums.size !== cells.size) return sizeMismatch("SUMIF");
     const condValueArg = state.evaluate(args[2]!);
     if (condValueArg.kind === "error") return condValueArg;
     let total = 0;
-    for (let r = 0; r < state.ctx.rows.length; r++) {
-      if (isCurrentFormulaCell(r, condLookup.index, state.ctx) || isCurrentFormulaCell(r, sumLookup.index, state.ctx)) continue;
-      const condResult = evaluateCell(r, condLookup.index, state.ctx);
+    for (let index = 0; index < sums.size; index++) {
+      if (sums.isOwn(index)) continue;
+      const condResult = cells.at(index);
+      if (!condResult) continue;
       if (condResult.kind !== "ok") {
-        if (condResult.unread) return condResult;
+        if (isShown(condResult, cells)) return condResult;
         continue;
       }
       const equal = isEqual(condResult, condValueArg, state.ctx);
       if (typeof equal !== "boolean") return equal;
       if (!equal) continue;
-      const sumResult = evaluateCell(r, sumLookup.index, state.ctx);
-      if (sumResult.kind !== "ok") {
-        if (sumResult.unread) return sumResult;
-        continue;
-      }
-      const n = numberOf(sumResult, state.ctx);
-      if (n === null) continue;
+      const n = summand(sums, index, state);
       if (typeof n !== "number") return n;
       total += n;
     }
     return ok(total);
+  },
+
+  PRODUCT: (args, state) => aggregateColumn("PRODUCT", args, state, (nums) => (nums.length === 0 ? 0 : nums.reduce((a, b) => a * b, 1))),
+  RANK: (args, state) => {
+    if (args.length !== 2) return argCountError("RANK", "2 arguments (number, column)", args.length);
+    const v = state.evaluate(args[0]!);
+    if (v.kind === "error") return v;
+    const n = numberArg(v, state, `RANK: first argument is not a number`);
+    if (typeof n !== "number") return n;
+    const col = collectColumnValues(args[1]!, state);
+    if ("kind" in col) return col;
+    const nums = numericValues(col.values, state.ctx);
+    return Array.isArray(nums) ? ok(1 + nums.filter((other) => other > n).length) : nums;
+  },
+  COUNTIFS: (args, state) => {
+    if (args.length < 2 || args.length % 2 === 1)
+      return argCountError("COUNTIFS", "pairs of arguments (column, condition, ...)", args.length);
+    const rows = matchingRows("COUNTIFS", args, undefined, state);
+    return Array.isArray(rows) ? ok(rows.filter(Boolean).length) : rows;
+  },
+  SUMIFS: (args, state) => {
+    if (args.length < 3 || args.length % 2 === 0)
+      return argCountError("SUMIFS", "a column and pairs of arguments (sumCol, column, condition, ...)", args.length);
+    const sums = listOf(args[0]!, state);
+    if ("kind" in sums) return sums;
+    const rows = matchingRows("SUMIFS", args.slice(1), sums, state);
+    if (!Array.isArray(rows)) return rows;
+    let total = 0;
+    for (const [index, met] of rows.entries()) {
+      const n = met ? summand(sums, index, state) : 0;
+      if (typeof n !== "number") return n;
+      total += n;
+    }
+    return ok(total);
+  },
+  LOOKUP: (args, state) => {
+    if (args.length !== 3) return argCountError("LOOKUP", "3 arguments (value, searchCol, resultCol)", args.length);
+    const wanted = state.evaluate(args[0]!);
+    if (wanted.kind === "error") return wanted;
+    const searched = listOf(args[1]!, state);
+    if ("kind" in searched) return searched;
+    const results = listOf(args[2]!, state);
+    if ("kind" in results) return results;
+    if (searched.size !== results.size) return sizeMismatch("LOOKUP");
+    for (let index = 0; index < searched.size; index++) {
+      const cell = searched.at(index);
+      if (cell?.kind === "error" && isShown(cell, searched)) return cell;
+      if (cell?.kind !== "ok" || toString(cell.value).trim() === "") continue;
+      const equal = isEqual(cell, wanted, state.ctx);
+      if (typeof equal !== "boolean") return equal;
+      const result = equal ? results.at(index) : null;
+      if (result) return result;
+    }
+    return err("NOT_FOUND", `LOOKUP: "${shortened(toString(wanted.value))}" was not found`);
   },
 
   // --- PERCENT helper — sugar for ROUND(part / total * 100, 2) ---
@@ -955,23 +1267,27 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     // formula that legitimately returns an empty string isn't replaced
     // with the fallback. For other expressions, "empty" means empty
     // string after evaluation.
-    if (args[0]!.kind === "col") {
-      const lookup = lookupColumn(args[0]!.name, state.ctx);
-      if (!("index" in lookup)) {
-        return err(
-          "UNKNOWN_COLUMN",
-          `Unknown column "${args[0]!.name}"${lookup.suggestion ? ` — did you mean "${lookup.suggestion}"?` : ""}`,
-          lookup.suggestion,
-        );
-      }
-      const rawCell = cellAt(state.ctx.currentRow, lookup.index, state.ctx);
-      if (rawCell.trim().length === 0) return state.evaluate(args[1]!);
-      return evaluateCell(state.ctx.currentRow, lookup.index, state.ctx);
+    const first = args[0]!;
+    if (first.kind === "col" || first.kind === "cell") {
+      const area = state.table.area(first, state.ctx.currentRow);
+      if ("kind" in area) return area;
+      const raw = area.top === 0 ? state.ctx.headers[area.left] : state.ctx.rows[area.top - 1]?.[area.left];
+      return (raw ?? "").trim().length === 0 ? state.evaluate(args[1]!) : state.table.at(area.top, area.left);
     }
     const v = state.evaluate(args[0]!);
     if (v.kind === "error") return v;
     if (typeof v.value === "string" && v.value.length === 0) return state.evaluate(args[1]!);
     return v;
+  },
+  IFS: (args, state) => {
+    if (args.length < 2) return argCountError("IFS", "pairs of arguments (condition, value, ...)", args.length);
+    for (let pair = 0; pair + 1 < args.length; pair += 2) {
+      const cond = state.evaluate(args[pair]!);
+      if (cond.kind === "error") return cond;
+      if (isTruthy(cond, state.ctx)) return state.evaluate(args[pair + 1]!);
+    }
+    // A last argument without a partner is the value for every other case.
+    return args.length % 2 === 1 ? state.evaluate(args.at(-1)!) : ok("");
   },
   IFERROR: (args, state) => {
     if (args.length !== 2) return argCountError("IFERROR", "2 arguments (formula, fallback)", args.length);
@@ -1026,8 +1342,9 @@ const FUNCTIONS: Record<string, FuncImpl> = {
       const v = state.evaluate(a);
       if (v.kind === "error") return v;
       out += toString(v.value);
+      if (out.length > MAX_RESULT_LENGTH) break;
     }
-    return ok(out);
+    return state.table.built(out, state);
   },
   UPPER: (args, state) => {
     if (args.length !== 1) return argCountError("UPPER", "1 argument (text)", args.length);
@@ -1107,7 +1424,28 @@ const FUNCTIONS: Record<string, FuncImpl> = {
       // long strings. Reject explicitly.
       return err("PARSE_ERROR", `REPLACE: search string must be non-empty`);
     }
-    return ok(toString(text.value).replaceAll(searchStr, toString(replacement.value)));
+    const parts = toString(text.value).split(searchStr);
+    const inserted = toString(replacement.value);
+    // The length is known before the text is built: a stranger's formula must not fill the memory first.
+    if ((parts.length - 1) * inserted.length > MAX_RESULT_LENGTH)
+      return state.table.built(inserted.repeat(Math.ceil(MAX_RESULT_LENGTH / inserted.length) + 1), state);
+    return state.table.built(parts.join(inserted), state);
+  },
+
+  JOIN: (args, state) => {
+    if (args.length !== 1 && args.length !== 2) return argCountError("JOIN", "1 or 2 arguments (column, separator?)", args.length);
+    const col = collectColumnValues(args[0]!, state);
+    if ("kind" in col) return col;
+    const separator = args[1] ? state.evaluate(args[1]) : ok(", ");
+    if (separator.kind === "error") return separator;
+    let out = "";
+    for (const v of col.values) {
+      const text = toString(v.value).trim();
+      if (text === "") continue;
+      out += (out === "" ? "" : toString(separator.value)) + text;
+      if (out.length > MAX_RESULT_LENGTH) break;
+    }
+    return state.table.built(out, state);
   },
 
   // --- Date / time helpers ---
@@ -1128,6 +1466,30 @@ const FUNCTIONS: Record<string, FuncImpl> = {
     const pad = (n: number) => n.toString().padStart(2, "0");
     return ok(`${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`);
   },
+  DATEADD: (args, state) => {
+    if (args.length < 2 || args.length > 3) return argCountError("DATEADD", "2 or 3 arguments (date, count, unit?)", args.length);
+    const date = dayArg("DATEADD", args[0]!, state);
+    if ("kind" in date) return date;
+    const countV = state.evaluate(args[1]!);
+    if (countV.kind === "error") return countV;
+    const count = numberArg(countV, state, `DATEADD: count is not a number`);
+    if (typeof count !== "number") return count;
+    const unitV = args[2] ? state.evaluate(args[2]) : ok("days");
+    if (unitV.kind === "error") return unitV;
+    const name = toString(unitV.value).trim().toLowerCase();
+    const unit = Object.hasOwn(DATE_UNITS, name) ? DATE_UNITS[name] : undefined;
+    if (!unit)
+      return err("PARSE_ERROR", `DATEADD: unknown unit "${shortened(name)}" — use one of d / w / m / y (or days, weeks, months, years)`);
+    const moved = addToDate(date, Math.trunc(count), unit);
+    const year = moved.getUTCFullYear();
+    if (!(year >= 1 && year <= 9999)) return err("NOT_A_DATE", `DATEADD: the result is not a date between the years 1 and 9999`);
+    return ok(moved.toISOString().slice(0, 10) + date.time);
+  },
+  YEAR: datePart("YEAR", ({ year }) => year),
+  MONTH: datePart("MONTH", ({ month }) => month),
+  DAY: datePart("DAY", ({ day }) => day),
+  WEEKDAY: datePart("WEEKDAY", weekday),
+  WEEK: datePart("WEEK", isoWeek),
   DATEDIFF: (args, state) => {
     if (args.length < 2 || args.length > 3) return argCountError("DATEDIFF", "2 or 3 arguments (d1, d2, unit?)", args.length);
     const d1V = state.evaluate(args[0]!);
@@ -1206,7 +1568,7 @@ const numberPair = (l: Value, r: Value, ctx: EvalContext): [number, number] | nu
   return ln !== null && rn !== null ? [ln, rn] : null;
 };
 
-const applyBinop = (op: BinOp, l: Value, r: Value, ctx: EvalContext): Evaluated => {
+const applyBinop = (op: Exclude<BinOp, "&">, l: Value, r: Value, ctx: EvalContext): Evaluated => {
   if (op === "==" || op === "!=") {
     const equal = isEqual(l, r, ctx);
     if (typeof equal !== "boolean") return equal;
@@ -1239,6 +1601,8 @@ const applyBinop = (op: BinOp, l: Value, r: Value, ctx: EvalContext): Evaluated 
       return ok(ln - rn);
     case "*":
       return ok(ln * rn);
+    case "^":
+      return Number.isNaN(ln ** rn) ? err("NON_NUMERIC", `${ln} ^ ${rn} has no result`) : ok(ln ** rn);
     case "/":
       if (rn === 0) return err("DIV_BY_ZERO", `Division by zero`);
       return ok(ln / rn);
@@ -1247,41 +1611,47 @@ const applyBinop = (op: BinOp, l: Value, r: Value, ctx: EvalContext): Evaluated 
 
 // -- Visitor ------------------------------------------------------------------
 
-const evaluateAst = (ast: AST, ctx: EvalContext): Evaluated => {
-  const state: EvalState = {
-    ctx,
-    evaluate: (node) => evaluateAst(node, ctx),
-  };
-
+const evaluateAst = (ast: AST, state: EvalState): Evaluated => {
   switch (ast.kind) {
     case "num":
       return ok(ast.value);
     case "str":
       return ok(ast.value);
-    case "col": {
-      const lookup = lookupColumn(ast.name, ctx);
-      if (!("index" in lookup)) {
-        return err(
-          "UNKNOWN_COLUMN",
-          `Unknown column "${ast.name}"${lookup.suggestion ? ` — did you mean "${lookup.suggestion}"?` : ""}`,
-          lookup.suggestion,
-        );
-      }
-      return evaluateCell(ctx.currentRow, lookup.index, ctx);
+    case "range":
+    case "gone": {
+      const area = state.table.area(ast, state.ctx.currentRow);
+      if ("kind" in area) return area;
+      const name = state.table.nameOf(ast);
+      return err("NEEDS_FUNCTION", `"${name}" is more than one cell and needs a function`, `SUM(${name})`);
+    }
+    case "col":
+    case "cell": {
+      const area = state.table.area(ast, state.ctx.currentRow);
+      return "kind" in area ? area : state.table.at(area.top, area.left);
     }
     case "neg": {
-      const v = evaluateAst(ast.operand, ctx);
+      const v = state.evaluate(ast.operand);
       if (v.kind === "error") return v;
       const n = numberArg(v, state, `Cannot negate non-numeric value`);
       if (typeof n !== "number") return n;
       return ok(-n);
     }
     case "binop": {
-      const l = evaluateAst(ast.left, ctx);
-      if (l.kind === "error") return l;
-      const r = evaluateAst(ast.right, ctx);
-      if (r.kind === "error") return r;
-      return applyBinop(ast.op, l, r, ctx);
+      // `a + b + c + …` leans to the left as deep as it is long; walk down instead of recursing.
+      const steps: Extract<AST, { kind: "binop" }>[] = [];
+      let first: AST = ast;
+      while (first.kind === "binop") {
+        steps.push(first);
+        first = first.left;
+      }
+      let left = state.evaluate(first);
+      while (steps.length && left.kind === "ok") {
+        const { op, right: operand } = steps.pop()!;
+        const right = state.evaluate(operand);
+        if (right.kind === "error") return right;
+        left = op === "&" ? state.table.built(toString(left.value) + toString(right.value), state) : applyBinop(op, left, right, state.ctx);
+      }
+      return left;
     }
     case "call": {
       const fn = FUNCTIONS[ast.name.toUpperCase()];
@@ -1294,21 +1664,6 @@ const evaluateAst = (ast: AST, ctx: EvalContext): Evaluated => {
   }
 };
 
-const evaluateSource = (source: string, ctx: EvalContext): Evaluated => {
-  if (!source.startsWith("=")) {
-    return err("PARSE_ERROR", `Formula must start with "="`);
-  }
-  const body = source.slice(1).trim();
-  if (body.length === 0) {
-    return err("PARSE_ERROR", `Empty formula`);
-  }
-  const tokens = tokenize(body);
-  if (!Array.isArray(tokens)) return tokens;
-  const ast = new Parser(tokens).parse();
-  if ("kind" in ast && ast.kind === "error") return ast;
-  return evaluateAst(ast as AST, ctx);
-};
-
 // =============================================================================
 // Public API
 // =============================================================================
@@ -1319,7 +1674,8 @@ const evaluateSource = (source: string, ctx: EvalContext): Evaluated => {
  * The leading `=` is required (it's the marker that distinguishes a
  * formula from a literal cell value). Whitespace is ignored.
  */
-export const evaluateFormula = (source: string, ctx: EvalContext): EvalResult => publicResult(evaluateSource(source, ctx));
+export const evaluateFormula = (source: string, ctx: EvalContext): EvalResult =>
+  publicResult(resultsOf(ctx).formula(source, ctx.currentRow, ctx.currentCol));
 
 /** Format an `EvalResult` value for display in a cell. */
 export const formatValue = (value: EvalValue): string => {
@@ -1344,6 +1700,8 @@ export const isFormula = (cell: string): boolean => cell.startsWith("=");
 /** Aggregate-function names — used by the total-row heuristic. */
 const AGGREGATE_FNS = ["SUM", "AVG", "MEAN", "MIN", "MAX", "COUNT", "MEDIAN", "ROWSUM", "ROWAVG", "ROWMEAN"];
 
+const ONE_ROW = /^[A-Z]+\(\s*\$?[A-Z]{1,3}\$?(\d+)\s*:\s*\$?[A-Z]{1,3}\$?\1\s*\)$/;
+
 /**
  * Heuristic: a row is a "total" / summary row when at least half of
  * its FORMULA cells use aggregate functions (`SUM`, `AVG`, `MEDIAN`,
@@ -1363,6 +1721,8 @@ export const isTotalRow = (rowTexts: string[]): boolean => {
     if (!isFormula(text)) continue;
     formulaCells++;
     const stripped = text.slice(1).trim().toUpperCase();
+    // `=SUM(B4:D4)` adds up its own row, as in every other row of the table.
+    if (ONE_ROW.test(stripped)) continue;
     for (const fn of AGGREGATE_FNS) {
       if (stripped === fn || stripped === `${fn}()` || stripped.startsWith(`${fn}(`)) {
         aggregateCells++;

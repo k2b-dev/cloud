@@ -8,7 +8,7 @@ import type { SharedTextStoredState, SharedTextSyncEvent } from "../../packages/
 import * as T from "../../packages/ui/src/text-editor/markdown-table";
 import type { MenuAction } from "../../packages/ui/src/text-editor/table";
 
-export const createStructuralFixture = (source = "| Header |\n| --- |\n| Original |") => {
+export const createStructuralFixture = (source = "| Header |\n| --- |\n| Original |", moveFormulas?: T.MoveFormulas) => {
   let stored: SharedTextStoredState = { text: source, state: null, cursor: null, restoreRevision: "0" };
   const events: { cursor: string; data: SharedTextSyncEvent }[] = [];
   const sequence = (value: string | null) => (value ? Number(value.split(".").at(-1)) : 0);
@@ -89,6 +89,7 @@ export const createStructuralFixture = (source = "| Header |\n| --- |\n| Origina
         receiptCursor: request.receiptCursor,
         restoreRevision: "0",
         maxLength: 2_097_152,
+        moveFormulas,
       });
       deliver(replica);
     });
@@ -107,7 +108,7 @@ export const createStructuralFixture = (source = "| Header |\n| --- |\n| Origina
       const doc = new Y.Doc();
       try {
         Y.applyUpdate(doc, current.state());
-        return planTableAction(doc.getText(SHARED_TEXT_NAME), intent, 2_097_152);
+        return planTableAction(doc.getText(SHARED_TEXT_NAME), intent, 2_097_152, moveFormulas);
       } finally {
         doc.destroy();
       }

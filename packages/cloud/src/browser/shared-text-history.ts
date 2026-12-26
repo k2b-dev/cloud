@@ -53,10 +53,49 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   const remote = {};
   const text = doc.getText("codemirror");
   let deletedBoundaries: Boundary[] = [];
+  let receiving = false;
+  /**
+   * A table action also changes the addresses in formulas, `=D3` to `=E3`. When a person typed the old address, the new
+   * one belongs to the same step of theirs: undoing the typing must not leave `E3` behind. Replaced text with table
+   * syntax is a moved cell, not an address.
+   */
+  const adoptAddresses = (transaction: Y.Transaction) => {
+    let removed: Y.ID[] = [],
+      added: Y.ID[] = [],
+      replaced = "";
+    const ids = (item: Y.Item) => Array.from({ length: item.length }, (_, at) => Y.createID(item.id.client, item.id.clock + at));
+    const settle = () => {
+      if (removed.length && added.length && !/[|\\\r\n]/.test(replaced))
+        added.forEach((id, at) => {
+          const old = removed[at < added.length - 1 ? Math.min(at, removed.length - 1) : removed.length - 1]!;
+          const frame = [...undo, ...redo].find((frame) => frame.kind === "text" && includesRun(frame.liveInsertions, old));
+          if (frame?.kind !== "text") return;
+          const own = Y.createDeleteSet();
+          own.clients.set(id.client, [{ clock: id.clock, len: 1 }]);
+          frame.item.insertions = Y.mergeDeleteSets([frame.item.insertions, own]);
+          frame.liveInsertions = Y.mergeDeleteSets([frame.liveInsertions, own]);
+        });
+      removed = [];
+      added = [];
+      replaced = "";
+    };
+    for (const item of Y.getTypeChildren(text)) {
+      const content = item.content;
+      const isNew = item.id.clock >= (transaction.beforeState.get(item.id.client) ?? 0);
+      if (item.deleted ? isNew || !Y.isDeleted(transaction.deleteSet, item.id) : !isNew) {
+        if (!item.deleted) settle();
+        continue;
+      }
+      if (content instanceof Y.ContentString) replaced += content.str;
+      (item.deleted ? removed : added).push(...ids(item));
+    }
+    settle();
+  };
   // One public text observer captures surviving identities, before the native
   // manager emits stack-item-added/updated in afterTransaction. Metadata lives
   // only on reachable frames, and disappears with clear/dispose.
   const observe = (event: Y.YTextEvent) => {
+    if (receiving) adoptAddresses(event.transaction);
     deletedBoundaries = [];
     let at = 0;
     // Content neighbors may be removed/restored by another native manager.
@@ -413,7 +452,12 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         }
       }
       history.stopCapturing();
-      Y.applyUpdate(doc, update, remote);
+      receiving = actionId !== undefined;
+      try {
+        Y.applyUpdate(doc, update, remote);
+      } finally {
+        receiving = false;
+      }
       history.stopCapturing();
       if (!action) return;
       pending = null;

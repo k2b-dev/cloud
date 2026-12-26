@@ -618,6 +618,71 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
+  const addressDoc = [
+    "| Item | Price | Count | Sum |",
+    "| --- | --- | --- | --- |",
+    "| Oak | 3 | 2 | =B2*C2 |",
+    "| Ash | 5 | 4 | =B3*C3 |",
+    "| All | | | =SUM(D2:D3) |",
+  ].join("\n");
+  const menuAction = async (page: Page, row: number, column: number, name: string) => {
+    await cell(page, row, column).click();
+    await toolbarButton(page, "Edit table").click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  };
+
+  test("addresses follow their cells through every action, next to another person, and undo leads back to the start", async () => {
+    const { page, close } = await open({ doc: addressDoc });
+    try {
+      expect(await cell(page, 3, 3).textContent()).toContain("26");
+      // Type at once after the click, and act at once after typing.
+      await cell(page, 2, 2).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("10");
+      await page.evaluate(() => window.noteHarness.peerType("| Oak", " board"));
+      await menuAction(page, 2, 1, "Insert column left");
+      await waitForText(page, "=SUM(E2:E3)");
+      expect(await text(page)).toContain("=C2*D2");
+      expect(await cell(page, 3, 4).textContent()).toContain("56");
+      await menuAction(page, 1, 2, "Delete column");
+      await waitForText(page, "=SUM(D2:D3)");
+      expect(await text(page)).toContain("| Oak board |   | 2 | =#REF!*C2 |");
+      await menuAction(page, 2, 0, "Insert row above");
+      await waitForText(page, "=SUM(D2:D4)");
+      expect(await text(page)).toContain("=#REF!*C4");
+      for (let steps = 0; steps < 4; steps++) await page.evaluate(() => window.noteHarness.undo());
+      await page.waitForFunction((value) => window.noteHarness.text() === value, addressDoc.replace("Oak", "Oak board"));
+      expect(await cell(page, 3, 3).textContent()).toContain("26");
+    } finally {
+      await close();
+    }
+  });
+
+  test("a renamed column keeps its formulas, and a new function completes in the cell", async () => {
+    const { page, close } = await open();
+    try {
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Hours spent");
+      await cell(page, 2, 0).click();
+      await waitForText(page, "=`Hours spent`*50");
+      expect(await cell(page, 1, 2).textContent()).toContain("100");
+      await cell(page, 1, 2).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("=PRODU");
+      await page.getByRole("option", { name: /^PRODUCT.*PRODUCT\(D2:D5\)/ }).waitFor();
+      await page.waitForTimeout(100);
+      await page.keyboard.press("Enter");
+      await waitForText(page, "=PRODUCT(");
+      await page.keyboard.type("B2:B2");
+      await page.keyboard.press("Escape");
+      await waitForText(page, "=PRODUCT(B2:B2)");
+      await playwrightExpect(cell(page, 1, 2)).toContainText("2");
+    } finally {
+      await close();
+    }
+  });
+
   test("undo removes only my own cell text, never another person's", async () => {
     const { page, close } = await open();
     try {

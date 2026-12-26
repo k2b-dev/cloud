@@ -84,24 +84,13 @@ export type TableHost = {
   maxPasteCells: number;
   /** App-owned presentation, e.g. formula results. Called only outside the active cell. */
   renderCell?: (element: HTMLElement, raw: string, table: T.Table, row: number, column: number) => void;
+  /** An app with formulas edits them where rows or columns change their place or a column gets another title. */
+  formulas?: {
+    move: T.MoveFormulas;
+    rename: (table: T.Table, column: number, previousTitle: string) => T.Change[];
+  };
 };
-export type MenuAction =
-  | "completeColumns"
-  | "rowAbove"
-  | "rowBelow"
-  | "colLeft"
-  | "colRight"
-  | "deleteRow"
-  | "deleteCol"
-  | "moveRowUp"
-  | "moveRowDown"
-  | "moveColLeft"
-  | "moveColRight"
-  | "toggleHeader"
-  | "deleteTable"
-  | "alignLeft"
-  | "alignCenter"
-  | "alignRight";
+export type MenuAction = T.MenuAction;
 
 export const tableHost = Facet.define<TableHost, TableHost | null>({ combine: (v) => v[0] ?? null });
 
@@ -126,6 +115,8 @@ type Sync = {
   edges: number[];
 };
 const syncs = new WeakMap<EditorView, Sync>();
+/** The title of the focused header cell before it was edited; it outlives a redraw of the grid. */
+const titlesAtFocus = new WeakMap<EditorView, { column: number; title: string }>();
 // An unmaterialized ragged cell has no source identity yet. Never infer its
 // baseline from a later numeric position after another transaction changes it.
 const missingCells = new WeakMap<EditorView, { el: HTMLElement; changed: boolean }>();
@@ -1276,24 +1267,26 @@ export const runTableAction = (
     }
     return;
   }
-  const ops: Record<MenuAction, () => T.Change[]> = {
-    completeColumns: () => T.completeColumns(t),
-    rowAbove: () => T.insertRow(t, Math.max(0, r - 1)),
-    rowBelow: () => T.insertRow(t, r),
-    colLeft: () => T.insertColumn(t, c),
-    colRight: () => T.insertColumn(t, c + 1),
-    deleteRow: () => T.deleteRow(t, r),
-    deleteCol: () => T.deleteColumn(t, c),
-    moveRowUp: () => T.moveRow(view.state.doc.toString(), t, r, r - 1),
-    moveRowDown: () => T.moveRow(view.state.doc.toString(), t, r, r + 1),
-    moveColLeft: () => T.moveColumn(t, c, c - 1),
-    moveColRight: () => T.moveColumn(t, c, c + 1),
-    toggleHeader: () => T.toggleHeader(view.state.doc.toString(), t),
-    deleteTable: () => T.deleteTable(t),
-    alignLeft: () => T.setAlign(t, c, "left"),
-    alignCenter: () => T.setAlign(t, c, "center"),
-    alignRight: () => T.setAlign(t, c, "right"),
+  const ops: Record<MenuAction, (source: string, t: T.Table) => T.Change[]> = {
+    completeColumns: (_, t) => T.completeColumns(t),
+    rowAbove: (_, t) => T.insertRow(t, Math.max(0, r - 1)),
+    rowBelow: (_, t) => T.insertRow(t, r),
+    colLeft: (_, t) => T.insertColumn(t, c),
+    colRight: (_, t) => T.insertColumn(t, c + 1),
+    deleteRow: (_, t) => T.deleteRow(t, r),
+    deleteCol: (_, t) => T.deleteColumn(t, c),
+    moveRowUp: (source, t) => T.moveRow(source, t, r, r - 1),
+    moveRowDown: (source, t) => T.moveRow(source, t, r, r + 1),
+    moveColLeft: (_, t) => T.moveColumn(t, c, c - 1),
+    moveColRight: (_, t) => T.moveColumn(t, c, c + 1),
+    toggleHeader: (source, t) => T.toggleHeader(source, t),
+    deleteTable: (_, t) => T.deleteTable(t),
+    alignLeft: (_, t) => T.setAlign(t, c, "left"),
+    alignCenter: (_, t) => T.setAlign(t, c, "center"),
+    alignRight: (_, t) => T.setAlign(t, c, "right"),
   };
+  const step = T.stepOf(t, action, r, c);
+  const { cells, structure } = T.planWithCells(view.state.doc.toString(), t, (step && host?.formulas?.move(t, step)) ?? [], ops[action]);
   const next = {
     moveRowUp: [r - 1, c],
     moveRowDown: [r + 1, c],
@@ -1307,7 +1300,7 @@ export const runTableAction = (
     deleteRow: [Math.max(1, r - 1), c],
     deleteCol: [r, Math.max(0, c - 1)],
   } as Record<string, [number, number]>;
-  if (!dispatchChanges(view, ops[action](), true) || options.follow === false) return;
+  if (!dispatchChanges(view, [...cells, ...structure], true) || options.follow === false) return;
   if (action === "deleteTable") {
     active.delete(view);
     syncs.delete(view);
@@ -1380,6 +1373,9 @@ const pasteGrid = (view: EditorView, wrap: HTMLElement, startR: number, startC: 
 const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
   const pos = () => ({ r: Number(el.dataset.r), c: Number(el.dataset.c) });
   el.addEventListener("focus", () => {
+    const { r, c } = pos();
+    if (r === 0 && titlesAtFocus.get(view)?.column !== c)
+      titlesAtFocus.set(view, { column: c, title: T.displayCell(el.dataset.raw ?? "") });
     const grid = wrap.querySelector("table");
     if (grid && !grid.hasAttribute("data-sized")) {
       const widths = Array.from(grid.rows[0]?.cells ?? []).map((cell) => cell.getBoundingClientRect().width);
@@ -1442,13 +1438,21 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
     const sync = syncs.get(view);
     if (sync?.el === el) sync.selection = selectionOffsets(el);
     el.dataset.editing = "0";
+    const before = titlesAtFocus.get(view);
+    titlesAtFocus.delete(view);
     queueMicrotask(() => {
       // Chromium blurs a focused cell while CodeMirror removes its widget.
       // Wait for that update before consulting CodeMirror's DOM mapping. A
       // removed widget has no mapping in the newly configured source view.
       if (!wrap.isConnected) return;
       const focused = el.ownerDocument.activeElement;
-      const table = currentTable(view, wrap);
+      let table = currentTable(view, wrap);
+      // Formulas name a column by its title, so they take over the new one once it is complete.
+      const rename = view.state.facet(tableHost)?.formulas?.rename;
+      if (rename && table && before && focused !== el && !view.state.readOnly) {
+        const title = T.displayCell(table.lines[0]?.cells[before.column]?.text ?? "");
+        if (title !== before.title && dispatchChanges(view, rename(table, before.column, before.title))) table = currentTable(view, wrap);
+      }
       // Read-only focus never changed presentation. Replacing it on blur would
       // detach the text nodes held by the person's native selection.
       if (table && !view.state.readOnly && el.dataset.editing !== "1")

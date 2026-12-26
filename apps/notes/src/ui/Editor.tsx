@@ -175,6 +175,7 @@ export function NoteEditor(props: {
           redo: () => undoManager.redo() !== null,
           boundary: () => undoManager.stopCapturing(),
           renderCell: tablePresentation.renderCell,
+          formulas: tablePresentation.formulas,
         }}
         extensions={collab({ text: props.text, undoManager, awareness: props.awareness })}
         onReady={(controller, controls) => {

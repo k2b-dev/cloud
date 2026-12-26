@@ -13,6 +13,7 @@ import {
   TableActionRejectedError,
   type TableFocusWitness,
 } from "@k2b/cloud/shared-text";
+import { moveTableFormulas } from "@k2b/editor/formula-references";
 import { type DateContext, dates, err, fail, fromBase64Strict, ok, type Result } from "@k2b/stdlib";
 import { ConflictError, RetentionGapError } from "@k2b/sync";
 import type { TransactionSQL } from "bun";
@@ -1652,6 +1653,7 @@ export const tableAction = async ({
         receiptCursor: params.intent.receiptCursor,
         restoreRevision: params.restoreRevision,
         maxLength: NOTE_TABLE_ACTION_MAX_LENGTH,
+        moveFormulas: moveTableFormulas,
         validate: async () => {
           const blocked = await checkNote(true);
           if (blocked) throw new NoteTableActionAbort(blocked);
@@ -1699,7 +1701,7 @@ export const tableAction = async ({
               focusState = state;
               focusPlan = prepareTableActionFocus(doc.getText(SHARED_TEXT_NAME), intent, params.focus, params.caret);
             }
-            const changes = planTableAction(doc.getText(SHARED_TEXT_NAME), intent, NOTE_TABLE_ACTION_MAX_LENGTH);
+            const changes = planTableAction(doc.getText(SHARED_TEXT_NAME), intent, NOTE_TABLE_ACTION_MAX_LENGTH, moveTableFormulas);
             const length = changes.reduce(
               (length, change) => length + change.insert.length - (change.to - change.from),
               current.text.length,

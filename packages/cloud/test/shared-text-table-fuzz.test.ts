@@ -104,3 +104,11 @@ for (const seed of [488, 813])
 test("Gate 1: alignment inverse follows an independent inserted column, adversarial97", async () => {
   assertGate(await runGate1Case(97, "adversarial"));
 });
+
+for (const seed of [1, 2, 3, 4])
+  for (const profile of ["realistic", "adversarial"] as const)
+    test(`Gate 1: formulas keep naming their cells through rows, columns, Undo and Redo, ${profile} seed ${seed}`, async () => {
+      const result = await runGate1Case(seed, profile, { formulas: true });
+      assertGate(result);
+      expect(result.coverage.formulaChecks).toBeGreaterThan(0);
+    });

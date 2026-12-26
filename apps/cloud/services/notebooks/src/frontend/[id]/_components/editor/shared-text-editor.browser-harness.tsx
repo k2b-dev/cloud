@@ -375,6 +375,7 @@ function Harness() {
               boundary: () => undoManager.stopCapturing(),
               structure,
               renderCell: taggedCells("Book01", presentation.renderCell),
+              formulas: presentation.formulas,
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {
