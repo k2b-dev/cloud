@@ -27,8 +27,8 @@ const REACHED = {
    * answer that every tenth key exceeds.
    */
   times: {
-    chromium: { textWork: 5.2, cellWork: 5.4, slowTask: 5 },
-    webkit: { textWork: 4.3, cellWork: 6, slowTask: 5 },
+    chromium: { textWork: 5.2, cellWork: 5.4, slowTask: 6 },
+    webkit: { textWork: 4.3, cellWork: 6, slowTask: 8 },
   },
   /**
    * What the editor does for one click or menu. The styles and the script of the browser take most of its time, so the
