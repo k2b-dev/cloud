@@ -231,10 +231,11 @@ test("rollback absorbs intermediate pops without checks, listeners, scroll, or a
 test.each(["none", "island push"])("a failed absolute rollback reloads (%s during the rollback)", async (write) => {
   const { navigation, finished, committed } = navigationFixture();
   const restored = mock(() => {});
-  register((event) => {
+  const check = mock((event: BeforeLeaveEvent) => {
     event.preventDefault();
     void event.restored.then(restored);
   });
+  register(check);
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
   const reported = fallbacks(reload);
   departing(navigation, "B");
@@ -249,6 +250,13 @@ test.each(["none", "island push"])("a failed absolute rollback reloads (%s durin
   expect(reload).toHaveBeenCalledTimes(1);
   expect(reported).toEqual([{ reason: "history", url: location.href, reloads: 0 }]);
   expect(restored).not.toHaveBeenCalled();
+  expect(check).toHaveBeenCalledTimes(1);
+  if (write === "none") return;
+  // The browser asks before that reload, and the person can stay: the next Back from the pushed entry asks again.
+  departing(navigation, "older");
+  navigation.currentEntry = { key: "older", index: 0 };
+  arrive("older", 0);
+  expect(check).toHaveBeenCalledTimes(2);
 });
 
 test("a failed absolute rollback keeps the entry of a newer swap that committed meanwhile", async () => {
@@ -345,6 +353,9 @@ test.each([
   expect(reload).toHaveBeenCalledTimes(1);
   expect(reported).toEqual([{ reason: "history", url: location.href, reloads: 0 }]);
   expect(check).toHaveBeenCalledTimes(1);
+  // The person can refuse the reload: the next Back asks again.
+  arrive("B", 1);
+  expect(check).toHaveBeenCalledTimes(2);
 });
 
 test("without Navigation API a same-URL replace during the rollback keeps the shown page protected", () => {
