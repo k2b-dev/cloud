@@ -1,0 +1,13 @@
+---
+"@k2b/editor": minor
+"@k2b/ui": minor
+"@k2b/cloud-product": minor
+---
+
+A note in Notebooks opens with its whole first screen. Lists, tasks, tables with their results, callouts, links, tags,
+images, formulas, queries, charts and the table of contents stand in the first response, in the same places as in the
+editor. Links work before the editor has loaded, and a task pressed early is done once the person can write.
+
+`renderStaticRows()` from `@k2b/editor/markdown` draws an editor state as HTML without a browser, and widgets that extend
+`HtmlWidget` draw the same markup in both places. `tableGridHtml()` from `@k2b/ui/text-editor` does this for the shared
+table grid, and a `TableHost` accepts `settling` for a document that is still opening.

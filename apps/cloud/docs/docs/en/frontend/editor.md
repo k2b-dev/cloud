@@ -439,6 +439,24 @@ The preview helpers `inline-syntax`, `math-syntax`, `fade-scroll-margins`,
 under `@k2b/editor/markdown/` to keep read-only previews and print independent
 of the full extension set.
 
+### Draw the first view on the server
+
+`renderStaticRows(state, end)` from `@k2b/editor/markdown` draws a CodeMirror
+state as HTML without a browser. It uses the same decorations as the editor, so
+the text does not move when the editor takes its place. Each row carries its
+source line in `data-line`. The result ends before the first widget that only a
+browser can draw.
+
+Build the state with the same extensions as the editor. View plugins draw
+nothing on a server, so add `staticHighlighting(classes)`, `staticLigatures()`
+and `staticTables(options)` in their place. A widget of the application extends
+`HtmlWidget`: its `html()` returns one element as a string, and `connect()` adds
+the handlers in the browser. Pass every value from the text through
+`escapeHtml()`.
+
+Bound the text before you draw it. The first screens are enough, however long
+the document is.
+
 ## Keep a note in context
 
 Notebooks offers Edit and Book. Book sends the article, navigation, and chapter

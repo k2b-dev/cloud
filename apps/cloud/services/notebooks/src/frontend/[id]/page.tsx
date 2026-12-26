@@ -196,6 +196,8 @@ export default ssr<AuthContext>(async (c) => {
           note={
             selectedNote
               ? {
+                  text: selectedNote.contentMd,
+                  early: data.early.view,
                   editor: {
                     noteId: selectedNote.id,
                     noteTitle: selectedNote.title,
@@ -206,14 +208,17 @@ export default ssr<AuthContext>(async (c) => {
                     appUrl,
                     userId: user.id,
                     displayName: user.displayName,
-                    initialContent: selectedNote.contentMd,
                     initialPanelOpen: detailPanelOpen,
                     initialRichMode: ctx.settings.richMode,
                     readOnly: readonlyMode,
                     canWrite,
                     liveDictation,
-                    initialAnnotations,
-                    lastChange: { by: selectedRouteState?.noteAuthors?.lastEditedBy ?? null, at: selectedNote.updatedAt },
+                    initialAnnotations: initialAnnotations && {
+                      ...initialAnnotations,
+                      text: initialAnnotations.text === selectedNote.contentMd ? undefined : initialAnnotations.text,
+                    },
+                    early: data.early.blocks,
+                    lastChange: data.lastChange,
                     now: data.now,
                     initialHref: currentHref,
                     initialDetail: {
@@ -221,7 +226,6 @@ export default ssr<AuthContext>(async (c) => {
                       noteAuthors: selectedRouteState?.noteAuthors ?? { createdBy: null, lastEditedBy: null },
                       noteId: selectedNote.id,
                       noteTitle: selectedNote.title,
-                      contentMd: selectedNote.contentMd,
                       createdAt: selectedNote.createdAt,
                       updatedAt: selectedNote.updatedAt,
                       lockedAt: selectedNote.lockedAt,
@@ -239,13 +243,6 @@ export default ssr<AuthContext>(async (c) => {
                   },
                   look: { icon: selectedNote.icon ?? null, cover: selectedNote.cover ?? null },
                   images: panelAttachments.filter((attachment) => attachment.kind === "image"),
-                  preview: {
-                    text: selectedNote.contentMd ?? "",
-                    annotations: initialAnnotations ?? null,
-                    me: user.id,
-                    mode: ctx.settings.richMode,
-                    historyIncomplete: selectedNote.historyIncomplete,
-                  },
                   details: showDetailPanel
                     ? {
                         presentationMode: ctx.presentationMode,
@@ -266,7 +263,6 @@ export default ssr<AuthContext>(async (c) => {
                         noteId: selectedNote.id,
                         noteTitle: selectedNote.title,
                         noteIcon: selectedNote.icon,
-                        contentMd: selectedNote.contentMd,
                         createdAt: selectedNote.createdAt,
                         updatedAt: selectedNote.updatedAt,
                         lockedAt: selectedNote.lockedAt,

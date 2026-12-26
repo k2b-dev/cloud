@@ -47,13 +47,13 @@ import type { NoteActivitySnapshot, NoteDetailRelations } from "../../../../serv
 import { editor } from "../../../lib/editor";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 import { cloudLinkPasteExtension } from "../../../lib/editor/cloud-link-paste";
+import { editorNoteBlocks } from "../../../lib/editor/note-blocks";
 import { noteLinkPreview } from "../../../lib/editor/note-link-autocomplete";
-import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from "../../../lib/editor/notebook-options";
+import { notebookListOptions } from "../../../lib/editor/notebook-options";
 import { queryBlockMessages } from "../../../lib/editor/query-block-messages";
-import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
-import { sectionFolding } from "../../../lib/editor/section-folding";
+import { type BlockPreviewResult, createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
-import { tagBody, taggedCells } from "../../../lib/editor/tag-inline";
+import { taggedCells } from "../../../lib/editor/tag-inline";
 import {
   consumeInitialTitleSelection,
   handleSoftNoteNavigationRequests,
@@ -118,6 +118,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
+import { followEarlyPresses, takeEarlySelection } from "./early-input";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
@@ -185,6 +186,17 @@ type EditorInstanceProps = {
   timeZone?: string;
   /** The note's comments from the server response; a note opened in the page loads its own. */
   initialAnnotations?: AnnotationProjection | null;
+  /** What the page drew the note's first view from (`early-view.ts`): the editor starts with the same. */
+  early?: EarlyBlocks | null;
+};
+
+/** The drawings of a note's blocks and the sizes of its images, as far as its first view shows them. */
+export type EarlyBlocks = {
+  blocks: BlockPreviewResult | null;
+  /** No block of the note is missing in `blocks`, so the editor asks for none. */
+  complete: boolean;
+  /** By the image's address. */
+  imageSizes: Record<string, { width: number; height: number }>;
 };
 
 const CURSOR_IDLE_TIMEOUT_MS = 8_000;
@@ -292,6 +304,7 @@ export default function NoteEditor(props: NoteEditorProps) {
         historyIncomplete: note.historyIncomplete,
         initialContent: note.contentMd,
         initialAnnotations: null,
+        early: null,
         lastChange: { by: detail.noteAuthors.lastEditedBy, at: detail.updatedAt },
         now: new Date().toISOString(),
       },
@@ -594,7 +607,6 @@ function EditorInstance(
   const editorView = editorState.view;
   const tableControls = editorState.controls;
   let openTablePicker = () => {};
-  const decorateNotice = tagBody(props.notebookId);
   const tablePresentation = createNotebookTablePresentation({ ...notebookTableOptions(props.notebookId), locale });
   const comments = createEditorComments({
     notebookId: props.notebookId,
@@ -643,6 +655,7 @@ function EditorInstance(
     noteId: props.noteId,
     readOnly: !!props.readOnly,
     initialMarkdown: baseText,
+    initial: props.early?.blocks ? { result: props.early.blocks, complete: props.early.complete } : undefined,
     view: editorView,
     enabled: richMode,
     locale,
@@ -844,6 +857,8 @@ function EditorInstance(
   addExtension(fadeScrollMarginsExtension(() => scrollPort));
   addExtension(syncEnded.extension);
   addExtension(() => (!props.readOnly && !deviceReady() ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []));
+  /** Read-only only until the note's document has opened: what needs writing keeps its place, so nothing moves then. */
+  const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
   // List keys work whatever the Tab preference; toolbar formats follow the caret.
@@ -887,28 +902,20 @@ function EditorInstance(
   addExtension(() =>
     richMode()
       ? [
-          tablePresentation.extension,
           caretIntoTableCell,
           tableCellCompletions,
-          editor.imageExtension(notebookUrlOptions(props.notebookId)),
-          editor.listsExtension(notebookListOptions),
-          editor.infoBlocksExtension(locale(), decorateNotice),
-          editor.dataBlocksExtension(),
-          blockPreviews.extension,
-          editor.namedBlocksExtension(),
-          editor.linksExtension(notebookUrlOptions(props.notebookId)),
+          editorNoteBlocks({
+            notebookId: props.notebookId,
+            locale: locale(),
+            labels: t(),
+            tables: tablePresentation,
+            imageSize: (url) => props.early?.imageSizes[url],
+            previews: blockPreviews.extension,
+            settling,
+          }),
           noteLinkPreview(props.notebookId, locale()),
-          editor.markupExtension(),
-          sectionFolding(t()),
-          editor.markExtension(),
-          editor.subSupExtension(),
-          editor.ligaturesExtension(notebookListOptions),
           editor.initialMarkdownDecorationRefreshExtension(),
           editor.pointerSelectionMarkdownRefreshExtension(),
-          editor.mermaidExtension(notebookMermaidOptions),
-          editor.katexExtension(),
-          editor.codeFontExtension(),
-          editor.tagPillExtension(props.notebookId),
         ]
       : [],
   );
@@ -1413,6 +1420,25 @@ function EditorInstance(
         if (view && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
       });
     }
+    // A press or a selection the reader made just before the editor came (early-input.ts).
+    let selected = false;
+    const presses = followEarlyPresses({
+      view: editorView,
+      writable: () => deviceReady() && !syncEnded.ended(),
+      lost: () => toast(t().pressAgain),
+    });
+    createEffect(() => {
+      const view = editorView();
+      if (!view) return;
+      deviceReady();
+      // After the first scroll position (above), and before the next paint.
+      queueMicrotask(() => {
+        if (disposed) return;
+        selected = takeEarlySelection(view) || selected;
+        presses.replay();
+      });
+    });
+    onCleanup(presses.stop);
     if (!props.readOnly) {
       // Initial device authorization can finish after mount. Focus once editing is enabled,
       // preserving both focus elsewhere and the reader's position in the preview.
@@ -1424,6 +1450,8 @@ function EditorInstance(
           queueMicrotask(() => {
             if (disposed || document.activeElement !== document.body) return;
             if (consumeInitialTitleSelection(props.noteId)) selectInitialTitle();
+            // What the reader selected in the early view stays selected.
+            else if (selected) editorView()?.focus();
             // A reader who scrolled the preview keeps reading there; the caret still starts the note.
             else if (!opensHeading) focusEditor(0, "start", !startPosition);
           });
@@ -1656,7 +1684,8 @@ function EditorInstance(
               boundary: () => undoManager?.stopCapturing(),
               structure: tableStructure,
               tabMovesFocus: () => !tabKeys.indents(),
-              renderCell: taggedCells(props.notebookId, tablePresentation.renderCell),
+              renderCell: taggedCells(props.notebookId, locale, tablePresentation).renderCell,
+              settling,
               onCellSelection: publishCellSelection,
             }}
             // Clipboard image files upload through the surface's paste handler; only images without a file need the hint.

@@ -18,6 +18,7 @@ import type NoteEditor from "../editor/NoteEditor";
 import "../detail/ssr-test-plugin";
 
 const { default: NotePreview } = await import("../editor/NotePreview");
+const { earlyViewOf } = await import("../editor/early-view.fixture");
 
 export const NOTE = [
   "# Satzung 2027 – Entwurf",
@@ -502,7 +503,12 @@ export const startCommentsServer = async () => {
         },
       } satisfies ComponentProps<typeof NoteEditor>;
       const preview = renderToString(() =>
-        createComponent(NotePreview, { text, mode, historyIncomplete: false, annotations: initial, me: ME.id }),
+        createComponent(NotePreview, {
+          view: earlyViewOf(text, { mode, locale: "de", editable: !readOnly, annotations: initial, me: ME.id }),
+          mode,
+          readOnly,
+          historyIncomplete: false,
+        }),
       );
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(

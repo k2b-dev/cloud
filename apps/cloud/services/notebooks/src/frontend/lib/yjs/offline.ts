@@ -4,9 +4,9 @@ import {
   SharedTextDocumentAuthorizationError,
   type SharedTextProviderError,
 } from "@k2b/cloud/browser/shared-text";
-import { apiClient } from "../../../api/client";
 import { noteDocumentSessionSchema, noteGenerationSchema } from "../../../lib/document-session";
 import { notebooksYjs } from "../../../lib/yjs";
+import { readDocument } from "./document-read";
 import { createYjsProvider, type YjsProviderOptions } from "./provider";
 
 export class NotebookAuthorizationError extends SharedTextDocumentAuthorizationError {
@@ -40,18 +40,10 @@ export const openNotebookDocument = (
     parseGeneration: (value) => noteGenerationSchema.parse(value),
     compareGeneration: (a, b) => (BigInt(a) < BigInt(b) ? -1 : BigInt(a) > BigInt(b) ? 1 : 0),
     authorize: async (generation, signal) => {
-      const response = await apiClient[":id"].notes[":noteId"].document
-        .$get(
-          {
-            param: { id: options.notebookId, noteId: options.noteId },
-            query: { expectedUserId: options.userId, generation },
-          },
-          { init: { cache: "no-store", signal } },
-        )
-        .catch((error: unknown) => {
-          if (error instanceof TypeError) throw new NotebookAuthorizationError(0);
-          throw error;
-        });
+      const response = await readDocument(options, generation, signal).catch((error: unknown) => {
+        if (error instanceof TypeError) throw new NotebookAuthorizationError(0);
+        throw error;
+      });
       if (!response.ok) throw new NotebookAuthorizationError(response.status);
       return noteDocumentSessionSchema.parse(await response.json());
     },

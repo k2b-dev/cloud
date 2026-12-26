@@ -145,7 +145,7 @@ function Harness() {
   const [readOnly, setReadOnly] = createSignal(false);
   const [unknown, setUnknown] = createSignal<UnknownTableAction | null>(null);
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
-  const decorateNotice = tagBody("Book01");
+  const decorateNotice = tagBody("Book01", () => locale);
   const presentation = createNotebookTablePresentation({ ...notebookTableOptions("Book01"), locale: () => locale });
 
   const structure = createNotebookTableStructure({
@@ -233,7 +233,7 @@ function Harness() {
           editor.pointerSelectionMarkdownRefreshExtension(),
           editor.katexExtension(),
           editor.codeFontExtension(),
-          editor.tagPillExtension("Book01"),
+          editor.tagPillExtension("Book01", locale),
         ]
       : [],
   );
@@ -374,7 +374,7 @@ function Harness() {
               },
               boundary: () => undoManager.stopCapturing(),
               structure,
-              renderCell: taggedCells("Book01", presentation.renderCell),
+              renderCell: taggedCells("Book01", () => locale, presentation).renderCell,
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {

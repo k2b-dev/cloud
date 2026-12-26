@@ -8,6 +8,7 @@ import { type TableHost, tablesIn } from "@k2b/ui/text-editor";
 import { displayCell, type Table } from "@k2b/ui/text-editor/model";
 import { isFormula } from "../formula";
 import { refreshMarkdownDecorationsEffect } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
 import { applyLigatures } from "./ligatures";
 import {
   createPrettyTablePresentation,
@@ -84,7 +85,7 @@ const presentationTheme = EditorView.theme({
     fontFamily: "var(--k2b-font-mono)",
     fontSize: "12.5px",
   },
-  ".k2b-ste-table tr:has([data-notebook-total]) > td": { borderTop: "1px solid var(--ui-border-strong)", fontWeight: "600" },
+  ".k2b-ste-table td:has([data-notebook-total])": { borderTop: "1px solid var(--ui-border-strong)", fontWeight: "600" },
   ".cm-notebook-formula-copy": {
     display: "inline-flex",
     alignItems: "center",
@@ -101,16 +102,14 @@ const presentationTheme = EditorView.theme({
   ".cm-notebook-formula-copy[data-failed]": { color: "var(--k2b-danger-text)" },
 });
 
-const copyButton = (element: HTMLElement, value: string, locale: string): HTMLButtonElement => {
+const copyButtonHtml = (value: string, locale: string): string => {
+  const label = escapeHtml(copyMessages.resolve([locale]).t.copy);
+  return `<button type="button" contenteditable="false" class="cm-notebook-formula-copy" data-copy="${escapeHtml(value)}" aria-label="${label}" aria-live="polite" title="${label}"><i class="ti ti-copy" aria-hidden="true"></i></button>`;
+};
+
+const connectCopyButton = (button: HTMLButtonElement, locale: string) => {
   const t = copyMessages.resolve([locale]).t;
-  const button = element.ownerDocument.createElement("button");
-  button.type = "button";
-  button.contentEditable = "false";
-  button.className = "cm-notebook-formula-copy";
-  button.setAttribute("aria-label", t.copy);
-  button.setAttribute("aria-live", "polite");
-  button.title = t.copy;
-  button.innerHTML = '<i class="ti ti-copy" aria-hidden="true"></i>';
+  const value = button.dataset.copy ?? "";
   // A copy press must not focus the surrounding editable cell (which would reveal source).
   button.onmousedown = (event) => {
     event.preventDefault();
@@ -139,7 +138,6 @@ const copyButton = (element: HTMLElement, value: string, locale: string): HTMLBu
         button.disabled = false;
       });
   };
-  return button;
 };
 
 /** The active formula stays over its reserved cell, with its result or error
@@ -249,48 +247,66 @@ const activeFormulaPreview = (options: TablePresentationOptions): Extension =>
   });
 
 /** Spread renderCell into the parent's existing TableHost; add extension only in grid mode.
+ * `cellHtml` is what it draws and `connectCell` what a person can do in it; a page without a browser uses the first alone.
  * This factory does not install tableGrid, the old tablesExtension, or any key handlers. */
 export const createNotebookTablePresentation = (
   options: TablePresentationOptions,
 ): {
+  cellHtml: (raw: string, table: Table, row: number, column: number) => string;
+  connectCell: (element: HTMLElement) => void;
   renderCell: NonNullable<TableHost["renderCell"]>;
   extension: Extension;
+  /** The cells' look alone, which `extension` holds too. */
+  theme: Extension;
 } => {
   const snapshots = new WeakMap<Table, { locale: string; presentation: ReturnType<typeof createPrettyTablePresentation> }>();
+  const currentLocale = () => options.locale?.() ?? (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
+  const cellHtml = (_raw: string, table: Table, row: number, column: number) => {
+    const locale = currentLocale();
+    let snapshot = snapshots.get(table);
+    if (!snapshot || snapshot.locale !== locale) {
+      snapshot = {
+        locale,
+        presentation: createPrettyTablePresentation(presentationData(table), { ...options, locale }),
+      };
+      snapshots.set(table, snapshot);
+    }
+    const { presentation } = snapshot;
+    if (row === 0) return applyLigatures(presentation.headerHtml(column));
+    const cell = presentation.rows[row - 1]?.cells[column];
+    // Links stay usable without focusing the cell and replacing the anchor with raw source.
+    let html = applyLigatures(presentation.cellHtml(row - 1, column).replaceAll("<a ", '<a contenteditable="false" '));
+    if (cell && isFormula(cell.raw) && cell.result.kind === "ok") {
+      const copy = copyButtonHtml(formatFormulaValue(cell.result.value, locale), locale);
+      html = html.replace(/<\/span>$/, () => `${copy}</span>`);
+    }
+    // The attribute stands in the content, so a page without a browser marks the cell as well.
+    return presentation.rows[row - 1]?.isTotalRow ? html.replace(/^<span/, '<span data-notebook-total=""') : html;
+  };
+  const connectCell = (element: HTMLElement) => {
+    const copy = element.querySelector<HTMLButtonElement>(".cm-notebook-formula-copy");
+    if (copy) connectCopyButton(copy, currentLocale());
+    // Links remain usable without focusing the cell and replacing the anchor
+    // with raw source before the browser can complete its click.
+    for (const link of element.querySelectorAll<HTMLAnchorElement>("a")) {
+      link.onmousedown = (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+      link.onclick = (event) => event.stopPropagation();
+      link.onkeydown = (event) => event.stopPropagation();
+    }
+  };
   return {
     extension: [presentationTheme, activeFormulaPreview(options)],
-    renderCell(element, _raw, table, row, column) {
-      const locale = options.locale?.() ?? (element.ownerDocument.documentElement.lang || "en");
-      let snapshot = snapshots.get(table);
-      if (!snapshot || snapshot.locale !== locale) {
-        snapshot = {
-          locale,
-          presentation: createPrettyTablePresentation(presentationData(table), { ...options, locale }),
-        };
-        snapshots.set(table, snapshot);
-      }
-      const presentation = snapshot.presentation;
-      element.innerHTML = row === 0 ? presentation.headerHtml(column) : presentation.cellHtml(row - 1, column);
-      // renderCell is also called before initial attachment; use a cell attribute
-      // rather than relying on a parent row being present.
-      const total = row > 0 && presentation.rows[row - 1]?.isTotalRow === true;
-      element.toggleAttribute("data-notebook-total", total);
-      const cell = row > 0 ? presentation.rows[row - 1]?.cells[column] : undefined;
-      if (cell && isFormula(cell.raw) && cell.result.kind === "ok") {
-        element.querySelector(".md-table-cell")?.append(copyButton(element, formatFormulaValue(cell.result.value, locale), locale));
-      }
-      // Links remain usable without focusing the cell and replacing the anchor
-      // with raw source before the browser can complete its click.
-      for (const link of element.querySelectorAll<HTMLAnchorElement>("a")) {
-        link.contentEditable = "false";
-        link.onmousedown = (event) => {
-          event.preventDefault();
-          event.stopPropagation();
-        };
-        link.onclick = (event) => event.stopPropagation();
-        link.onkeydown = (event) => event.stopPropagation();
-      }
-      applyLigatures(element);
+    theme: presentationTheme,
+    cellHtml,
+    connectCell,
+    renderCell(element, raw, table, row, column) {
+      element.innerHTML = cellHtml(raw, table, row, column);
+      // The cell keeps its mark while a person writes in it and its content is the raw text.
+      element.toggleAttribute("data-notebook-total", element.querySelector("[data-notebook-total]") !== null);
+      connectCell(element);
     },
   };
 };

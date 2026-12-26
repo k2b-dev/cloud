@@ -682,8 +682,7 @@ test("a saved writable note has readable server text before its editor mounts", 
   const rows = await select(html, "#notebook-note-preview .notebook-note-preview__line");
   // No mark before the title: the editor mounts focused but reveals Markdown only once the person acts in it.
   expect(rows[0]?.text).toBe("Wochenplan");
-  expect(await select(html, "#notebook-note-preview .notebook-note-preview__strong")).toHaveLength(1);
-  expect(await select(html, "#notebook-note-preview [class^=cm-]")).toEqual([]);
+  expect(rows[2]?.text).toBe("Wir sammeln wichtige Gedanken für das Team.");
 });
 
 test.each([{ mode: "readonly" as const }, { locked: true }])(
@@ -776,8 +775,8 @@ test("source preview escapes HTML as readable text instead of creating elements"
   const markdown = "<script>alert(1)</script>\n<img src=x onerror=alert(1)>";
   const html = await renderEditorPage({ richMode: "source", markdown });
   const rows = await select(html, "#notebook-note-preview .notebook-note-preview__line");
-  expect(rows.map((row) => row.text)).toEqual(["&lt;script>alert(1)&lt;/script>", "&lt;img src=x onerror=alert(1)>"]);
-  expect(await select(html, "#notebook-note-preview script, #notebook-note-preview img")).toEqual([]);
+  expect(rows.map((row) => row.text)).toEqual(["&lt;script&gt;alert(1)&lt;/script&gt;", "&lt;img src=x onerror=alert(1)&gt;"]);
+  expect(await select(html, ".notebook-note-preview__rows script, .notebook-note-preview__rows img")).toEqual([]);
 });
 
 test("write mode opens with the saved Markdown in the preview, as the editor opens with it", async () => {
@@ -790,21 +789,26 @@ test("write mode opens with the saved Markdown in the preview, as the editor ope
 const noteOf = async (html: string) =>
   (await islandProps(html, 'solid-island[data-file="NoteWorkspace.island.tsx"]')) as {
     ctx: { fullWidth: boolean };
-    note: { editor: Record<string, unknown> & { initialDetail: Record<string, unknown> }; details: Record<string, unknown> | null };
+    note: {
+      text: string;
+      editor: Record<string, unknown> & { initialDetail: Record<string, unknown> };
+      details: Record<string, unknown> | null;
+    };
   };
 
 test("read-only without a snapshot starts from the saved Markdown", async () => {
   const html = await renderEditorPage({ mode: "readonly", snapshot: null });
   expect((await select(html, "#notebook-note-preview"))[0]?.text).toContain("Wir sammeln wichtige Gedanken für das Team.");
-  expect(String((await noteOf(html)).note.editor.initialContent)).toStartWith("# Wochenplan");
+  expect((await noteOf(html)).note.text).toStartWith("# Wochenplan");
 });
 
 test("write mode sends the saved Markdown and no collaboration state, which loads only on the first edit", async () => {
   const html = await renderEditorPage();
-  const props = (await noteOf(html)).note.editor;
-  expect(String(props.initialContent)).toStartWith("# Wochenplan");
-  expect(props.initialDetail).toHaveProperty("contentMd");
-  expect(props.initialDetail).toMatchObject({ contentMd: props.initialContent });
+  const { text, editor: props } = (await noteOf(html)).note;
+  // Once in the page: a very long note must not travel for each part that reads it.
+  expect(text).toBe(previewMarkdown);
+  expect(props).not.toHaveProperty("initialContent");
+  expect(props.initialDetail).not.toHaveProperty("contentMd");
   expect(props).not.toHaveProperty("initialSnapshot");
   expect(html).not.toMatch(/yjsSnapshot(?!At)/);
 });
@@ -822,7 +826,7 @@ test("a long note ends at the preview budget, and source mode keeps the gutter o
     const [preview] = await select(html, "#notebook-note-preview");
     expect(preview?.text).toContain("Paragraph 80 with ordinary prose.");
     expect(preview?.text).not.toContain("Paragraph 81 with ordinary prose.");
-    expect(await select(html, "#notebook-note-preview .notebook-note-preview__line")).toHaveLength(162);
+    expect(await select(html, "#notebook-note-preview .notebook-note-preview__line")).toHaveLength(richMode === "source" ? 162 : 161);
     const [spacer] = await select(html, "#notebook-note-preview .notebook-note-preview__spacer");
     expect(spacer?.text).toBe(richMode === "source" ? "9999" : undefined);
   }

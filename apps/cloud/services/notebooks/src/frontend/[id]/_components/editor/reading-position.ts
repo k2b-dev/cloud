@@ -72,32 +72,35 @@ export const keepReadingPosition = (
 /** The line at a scroll port's top edge, from 1, and how far into that line the edge falls, in line heights. */
 export type ReadingPosition = { line: number; within: number };
 
-/**
- * Where the reader scrolled the note's server preview, whose line rows match
- * the editor's lines one to one; null while it shows the top of the note.
- */
+/** Where the reader scrolled the note's early view, whose rows name the editor's lines; null while it shows the top of the note. */
 export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | null => {
   const scroller = preview.querySelector<HTMLElement>(".k2b-scroll-area");
   if (!scroller || scroller.scrollTop < 1) return null;
   const portTop = scroller.getBoundingClientRect().top;
-  const rows = preview.querySelectorAll<HTMLElement>(".notebook-note-preview__line");
-  for (let index = 0; index < rows.length; index++) {
-    const box = rows[index]!.getBoundingClientRect();
-    if (box.bottom > portTop || index === rows.length - 1) {
-      return { line: index + 1, within: (portTop - box.top) / Math.max(1, box.height) };
-    }
-  }
-  return null;
+  const rows = [...preview.querySelectorAll<HTMLElement>("[data-line]")];
+  const edge = rows.find((row) => row.getBoundingClientRect().bottom > portTop) ?? rows.at(-1);
+  if (!edge) return null;
+  // The quiet line under the title and other drawings beside a line belong to its height in the editor, too.
+  const same = rows.filter((row) => row.dataset.line === edge.dataset.line);
+  const top = same[0]!.getBoundingClientRect().top;
+  const height = same.at(-1)!.getBoundingClientRect().bottom - top;
+  return { line: Number(edge.dataset.line), within: (portTop - top) / Math.max(1, height) };
 };
 
 /** Scrolls the editor so the given line sits at the port's top edge as it did in the preview, before the next paint. */
 export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement, position: ReadingPosition) => {
   const from = view.state.doc.line(Math.min(position.line, view.state.doc.lines)).from;
   view.dispatch({ effects: EditorView.scrollIntoView(from, { y: "start" }) });
-  // Reading a position runs that scroll's measure now, so the line has its real height and place.
-  view.coordsAtPos(from);
-  // The whole line box, as the preview row measured it, not only its text.
-  const block = view.lineBlockAt(from);
-  const delta = view.documentTop + block.top + position.within * block.height - scroller.getBoundingClientRect().top;
-  if (Math.abs(delta) >= 1) scroller.scrollTop += delta;
+  // The scroll draws lines the editor knew only by an estimated height, and it corrects itself only from a whole pixel
+  // on. So each pass measures again, until the line holds still.
+  for (let pass = 0; pass < 3; pass++) {
+    view.requestMeasure();
+    // Reading a position runs the measure now, so the line has its real height and place.
+    view.coordsAtPos(from);
+    // The whole line box, as the preview row measured it, not only its text.
+    const block = view.lineBlockAt(from);
+    const delta = view.documentTop + block.top + position.within * block.height - scroller.getBoundingClientRect().top;
+    if (Math.abs(delta) < 0.5) return;
+    scroller.scrollTop += delta;
+  }
 };

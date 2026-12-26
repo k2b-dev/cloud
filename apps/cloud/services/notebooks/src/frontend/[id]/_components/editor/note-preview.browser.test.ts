@@ -12,7 +12,10 @@ import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type NoteEditor from "./NoteEditor";
 import "../detail/ssr-test-plugin";
-import { NOTE_PREVIEW_BUDGET, NOTE_PREVIEW_ID, notePreviewChart, notePreviewLines } from "./note-preview";
+import { EARLY_VIEW_BUDGET } from "./early-view";
+import { earlyViewOf } from "./early-view.fixture";
+import { blocksOf, everyKind, IMAGE_SIZES, PICTURE } from "./every-kind.fixture";
+import { NOTE_PREVIEW_ID } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
 const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
@@ -214,6 +217,7 @@ const notes = {
   long: { text: longMarkdown, snapshot: snapshot(longMarkdown) },
   many: { text: manyMarkdown, snapshot: snapshot(manyMarkdown) },
   parity: { text: parityMarkdown, snapshot: snapshot(parityMarkdown) },
+  kinds: { text: everyKind, snapshot: snapshot(everyKind) },
 };
 /** Who changed the note last, for the line under its title. */
 const change = {
@@ -302,6 +306,13 @@ beforeAll(async () => {
           locked: false,
           durable: { state: servedSnapshot, cursor: null },
         });
+      if (url.pathname + url.search === PICTURE)
+        return new Response(
+          '<svg xmlns="http://www.w3.org/2000/svg" width="600" height="300"><rect width="600" height="300" fill="teal"/></svg>',
+          {
+            headers: { "content-type": "image/svg+xml" },
+          },
+        );
       if (url.pathname.endsWith("/block-preview")) {
         // Book's rendering of the posted draft, as the API returns it; the saved note in read-only mode.
         const body: unknown = await request.json();
@@ -312,7 +323,7 @@ beforeAll(async () => {
       }
       const { text: note, snapshot: served } =
         notes[
-          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print", "parity"] as const).find((name) =>
+          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print", "parity", "kinds"] as const).find((name) =>
             url.searchParams.has(name),
           ) ?? "markdown"
         ];
@@ -329,8 +340,12 @@ beforeAll(async () => {
       const fullWidth = url.searchParams.has("fullWidth");
       // The note's page around it: its title's type and the line of its last change (note.port.css).
       const notePage = url.searchParams.has("lastChange");
+      // The server drew the note's blocks in time, or left them to the editor.
+      const blocks = url.searchParams.has("late") ? null : blocksOf(note, readOnly ? "readonly" : "write");
+      const early = { blocks, complete: blocks !== null, imageSizes: IMAGE_SIZES };
       const props = {
         ...(notePage ? change : {}),
+        early,
         noteId: "note01",
         noteTitle: "Wochenplan",
         notebookId: "book01",
@@ -378,7 +393,8 @@ beforeAll(async () => {
         return Response.json({ kind: "ok", state: { href, note, detail } });
       }
       const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
-      const parity = url.searchParams.has("parity");
+      // With Cloud's fonts and page, as Book has them.
+      const parity = url.searchParams.has("parity") || url.searchParams.has("kinds");
       if (url.searchParams.has("book")) {
         // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page.
         const { html } = renderNotebookBook({ markdown: note, notebookId: "book01", noteId: "note01", locale: "en" });
@@ -392,7 +408,16 @@ beforeAll(async () => {
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
-      const preview = renderToString(() => createComponent(NotePreview, { text: note, mode, historyIncomplete, titleMeta }));
+      const view = earlyViewOf(note, {
+        mode,
+        titleMeta,
+        editable: !readOnly,
+        blocks: blocks ?? undefined,
+        imageSize: (address) => (address === PICTURE ? IMAGE_SIZES[PICTURE] : undefined),
+      });
+      const preview = renderToString(() =>
+        createComponent(NotePreview, { view, blocks: blocks?.blocks, mode, readOnly, historyIncomplete }),
+      );
       const serialized = JSON.stringify(toJSON(props)).replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
@@ -661,10 +686,9 @@ for (const fixture of [
       // Rich mode shows no mark before the title: the editor reveals none until the person acts in it.
       expect(await rows.nth(0).textContent()).toBe(fixture.mode === "source" ? "# Wochenplan" : "Wochenplan");
       expect(await rows.nth(2).textContent()).toContain("Wir sammeln");
-      expect(await preview.locator("script, img").count()).toBe(0);
-      const count = notePreviewLines(fixture.headings ? headingMarkdown : markdown, fixture.mode).length;
+      const count = (fixture.headings ? headingMarkdown : markdown).split("\n").length;
       expect(await rows.count()).toBe(count);
-      if (fixture.mode === "rich") expect(await preview.textContent()).not.toContain("a list item");
+      expect(await rows.nth(count - 1).textContent()).toContain("a list item");
       await settle(page);
       const before = await measure(page, ".notebook-note-preview__line", count);
       // The paragraph fills the note beside the 288px navigation instead of the 44rem (704px) column.
@@ -887,7 +911,7 @@ test("a note longer than the preview keeps the editor's gutter and lines: source
     await page.goto(`${server.url}?many&mode=source`, { waitUntil: "commit" });
     const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
     await preview.waitFor({ state: "visible" });
-    expect(await preview.locator(".notebook-note-preview__line").count()).toBe(NOTE_PREVIEW_BUDGET.lines);
+    expect(await preview.locator(".notebook-note-preview__line").count()).toBe(EARLY_VIEW_BUDGET.lines);
     await settle(page);
     const before = await measure(page, ".notebook-note-preview__line", 20);
     release?.();
@@ -996,11 +1020,7 @@ for (const [note, width] of [
   ["bars15", 375],
   ["bars30", 375],
 ] as const) {
-  test(`a chart keeps the box the preview reserved, while it loads and once it is drawn: ${note}, ${width}px`, async () => {
-    const text = notes[note].text;
-    expect(notePreviewChart(text, notePreviewLines(text, "rich"), "en")).toMatchObject(
-      note === "chart" ? { kind: "line", area: true } : { kind: "bar" },
-    );
+  test(`a chart that the server could not draw in time keeps its box while it loads and once it is drawn: ${note}, ${width}px`, async () => {
     const page = await browser.newPage({ viewport: { width, height: 900 }, isMobile: width < 600, hasTouch: width < 600 });
     const errors = collectErrors(page);
     let releaseEditor: (() => void) | undefined;
@@ -1029,7 +1049,7 @@ for (const [note, width] of [
         closeTo(actual[property], expected[property], `${context}: ${property}`);
     };
     try {
-      await page.goto(`${server.url}?${note}&mode=rich`, { waitUntil: "commit" });
+      await page.goto(`${server.url}?${note}&mode=rich&late`, { waitUntil: "commit" });
       const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
       await preview.waitFor({ state: "visible" });
       await settle(page);
@@ -1091,3 +1111,221 @@ for (const readOnly of [false, true])
       await page.close();
     }
   }, 30_000);
+
+type Seen = { line: number; block: boolean; top: number; left: number; width: number; height: number; glyphs: string[] };
+/**
+ * What only the browser draws, in the room kept for it: the menus of a table's rows and columns, which show on hover, the
+ * buttons in a chart's title row, and the diagram in its frame. The rows around them are measured all the same.
+ */
+const LATER = ".k2b-ste-grip, .notebook-book-chart__actions, .cm-mermaid-widget > *";
+/** Every row on the screen, with the place of each piece of text, sign, image and drawing in it. */
+const rowsOnScreen = (page: Page): Promise<Seen[]> =>
+  page.evaluate((LATER) => {
+    const early = document.querySelector("#notebook-note-preview .notebook-note-preview__rows");
+    const root = early ?? document.querySelector(".cm-content")!;
+    const port = root.closest(".k2b-scroll-area")!.getBoundingClientRect();
+    const round = (value: number) => Math.round(value * 4) / 4;
+    const rows: Seen[] = [];
+    let line = 1;
+    for (const row of root.children) {
+      const box = row.getBoundingClientRect();
+      const block = !row.matches(".cm-line, .notebook-note-preview__line");
+      if (box.height > 0 && box.bottom > port.top && box.top < port.bottom && !row.matches(".cm-gap")) {
+        const glyphs: string[] = [];
+        const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          if (node instanceof Element) {
+            if (!node.matches("img, svg, input, button, table, td, th, i") || node.closest(LATER)) continue;
+            const at = node.getBoundingClientRect();
+            glyphs.push(
+              [node.localName, at.left, at.top, at.width, at.height].map((v) => (typeof v === "number" ? round(v) : v)).join(" "),
+            );
+            continue;
+          }
+          const parent = node.parentElement!;
+          if (!node.textContent!.trim() || parent.closest(`style, .katex-mathml, ${LATER}`)) continue;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const at = range.getClientRects()[0];
+          if (at)
+            glyphs.push(
+              [
+                "text",
+                round(at.left),
+                round(at.top),
+                round(at.width),
+                round(at.height),
+                getComputedStyle(parent).color,
+                node.textContent,
+              ].join(" "),
+            );
+        }
+        rows.push({ line, block, top: box.top, left: box.left, width: box.width, height: box.height, glyphs });
+      }
+      line++;
+    }
+    return rows;
+  }, LATER);
+
+/** Holds the editor's code, so that a test looks at the early view as long as it likes. */
+const openEarly = async (page: Page, query: string) => {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/editor.js", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${server.url}?${query}`, { waitUntil: "commit" });
+  const preview = page.locator(`#${NOTE_PREVIEW_ID}`);
+  await preview.waitFor({ state: "visible" });
+  await page.locator(".notebook-note-preview__rows > :last-child").waitFor({ state: "attached" });
+  await settle(page);
+  const takeOver = async () => {
+    release();
+    await page.waitForSelector(".cm-content");
+    await preview.waitFor({ state: "detached" });
+  };
+  return { preview, release, takeOver };
+};
+
+/** What differs by more than a pixel, or at all in words, signs and colours. */
+const differences = (before: Seen[], after: Seen[]) => {
+  const found: string[] = [];
+  if (before.length !== after.length) found.push(`${before.length} rows before, ${after.length} after`);
+  before.forEach((row, index) => {
+    const there = after[index];
+    if (!there) return;
+    for (const side of ["top", "left", "width", "height"] as const)
+      if (Math.abs(row[side] - there[side]) > 1) found.push(`row ${row.line}: ${side} ${row[side]} before, ${there[side]} after`);
+    if (row.glyphs.length !== there.glyphs.length)
+      found.push(`row ${row.line}: ${JSON.stringify(row.glyphs)} before, ${JSON.stringify(there.glyphs)} after`);
+    else
+      row.glyphs.forEach((glyph, at) => {
+        const [here, now] = [glyph.split(" "), there.glyphs[at]!.split(" ")];
+        const far = [1, 2, 3, 4].some((part) => Math.abs(Number(here[part]) - Number(now[part])) > 1);
+        if (far || here[0] !== now[0] || here.slice(5).join(" ") !== now.slice(5).join(" "))
+          found.push(`row ${row.line}: "${glyph}" before, "${there.glyphs[at]}" after`);
+      });
+  });
+  return found;
+};
+
+for (const [width, height, mode, theme] of [
+  [1440, 900, "write", "light"],
+  [1440, 900, "write", "dark"],
+  [1440, 900, "readonly", "light"],
+  [390, 844, "write", "light"],
+  [390, 844, "readonly", "light"],
+] as const)
+  test(`the editor takes over a note of every kind and nothing moves: ${width}px, ${mode}, ${theme}`, async () => {
+    const query = `kinds&lastChange${mode === "readonly" ? "&readonly" : ""}${theme === "dark" ? "&dark" : ""}`;
+    const open = () => browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
+    const measured = await open();
+    let last = 0;
+    try {
+      await openEarly(measured, query);
+      last = await measured.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port) => port.scrollHeight - port.clientHeight);
+    } finally {
+      await measured.close();
+    }
+    const found: string[] = [];
+    // One screen after the other: the note is opened anew for each, scrolled there before the editor comes.
+    for (let top = 0; ; top = Math.min(last, top + height - 160)) {
+      const page = await open();
+      const errors = collectErrors(page);
+      const asked: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().endsWith("/block-preview")) asked.push(request.url());
+      });
+      try {
+        const { takeOver } = await openEarly(page, query);
+        await page.locator(`#${NOTE_PREVIEW_ID} .k2b-scroll-area`).evaluate((port, top) => {
+          port.scrollTop = top;
+        }, top);
+        await settle(page);
+        const before = await rowsOnScreen(page);
+        await takeOver();
+        if (mode === "write") await page.locator('.cm-content[contenteditable="true"]').waitFor();
+        await settle(page);
+        const after = await rowsOnScreen(page);
+        expect(before.length).toBeGreaterThan(3);
+        found.push(...differences(before, after).map((what) => `at ${top}: ${what}`));
+        expect(asked).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.close();
+      }
+      if (top >= last) break;
+    }
+    expect(found).toEqual([]);
+  }, 120_000);
+
+test("a selection made in the early view stays when the editor takes over", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    const { takeOver } = await openEarly(page, "markdown");
+    await page
+      .locator(".notebook-note-preview__line")
+      .nth(6)
+      .dblclick({ position: { x: 60, y: 10 } });
+    const words = await page.evaluate(() => document.getSelection()!.toString().trim());
+    expect(words.length).toBeGreaterThan(2);
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    expect(await page.evaluate(() => document.getSelection()!.toString().trim())).toBe(words);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+const FINISHED = '.cm-content input[type="checkbox"]';
+for (const moment of ["long before", "while the pointer is down"] as const)
+  test(`a task pressed in the early view is done once the person can write: ${moment}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+    const errors = collectErrors(page);
+    try {
+      const { preview, takeOver, release } = await openEarly(page, "parity");
+      const task = preview.locator('input[type="checkbox"]').first();
+      expect(await task.isChecked()).toBe(false);
+      if (moment === "long before") {
+        await task.click();
+        expect(await task.isChecked()).toBe(false);
+        expect(await task.getAttribute("aria-busy")).toBe("true");
+        await takeOver();
+      } else {
+        await task.hover();
+        await page.mouse.down();
+        release();
+        await page.waitForTimeout(1500);
+        // The page waits for the release, so the press ends on what it began on.
+        expect(await preview.count()).toBe(1);
+        await page.mouse.up();
+        await preview.waitFor({ state: "detached" });
+      }
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED);
+      expect(await page.locator(".cm-content").textContent()).toContain("Offene Aufgabe");
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+test("links in the early view work at once", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview } = await openEarly(page, "parity");
+    await page.context().route("https://example.test/**", (route) => route.fulfill({ body: "Plan", contentType: "text/html" }));
+    const opened = page.context().waitForEvent("page");
+    // As in the editor, the arrow behind a web link opens it.
+    await preview.locator(".cm-link-icon").first().click();
+    expect((await opened).url()).toBe("https://example.test/plan");
+    await preview.getByText("Wareneingang").click();
+    await page.waitForURL("**/app/notebooks/book01/notes/note02", { waitUntil: "commit" });
+  } finally {
+    await page.close();
+  }
+}, 30_000);
