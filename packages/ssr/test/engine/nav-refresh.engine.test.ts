@@ -27,6 +27,8 @@ let rows = ["a", "b"];
 let keyed = true;
 /** Whether a keyed record stands before the unkeyed static field. */
 let notice = false;
+/** Whether the server renders another element and another island at the places of the static text and the stable island. */
+let replaced = false;
 /** Whether the changing island's new props still render its field. */
 let changingField = true;
 const wrapper = (name: string, props: unknown, body = "") =>
@@ -36,11 +38,11 @@ const html = (path: string) => `<!doctype html><html lang="en"><head><title>${pa
   <script>${TYPED_INPUT_SCRIPT}</script>
   <div data-nav-shell="sig" data-nav-scope="/app">${wrapper("Rail", {})}
   <main data-nav-root><h1>List</h1>
-    <p id="static">revision ${revision}</p>
+    ${replaced ? "<h2>Replaced</h2>" : `<p id="static">revision ${revision}</p>`}
     ${notice ? '<p data-key="notice">New</p>' : ""}<input id="static-field" aria-label="Static note">
     <div id="region" data-scroll-preserve="region" style="height:80px;overflow:auto"><div style="height:800px">tall</div></div>
     ${record("changing", wrapper("Changing", { revision, field: changingField }))}
-    ${wrapper("Stable", { label: "stable" })}
+    ${wrapper(replaced ? "Replacement" : "Stable", { label: "stable" })}
     ${record("guarded", wrapper("Guarded", { revision }))}
     <ul id="rows">${rows.map((row) => `<li${keyed ? ` data-key="${row}"` : ""}><b>${row}</b><div><input name="note" aria-label="Note"></div></li>`).join("")}</ul>
     <a id="leave" href="/app/other">other</a> <a id="hash" href="#part">part</a>
@@ -68,6 +70,7 @@ const islands = {
         <dialog ref={dialog} id="dialog"><input id="dialog-field" aria-label="Dialog note" /></dialog>
       </section>;
     }`,
+  Replacement: `export default (props) => <p id="replacement">{props.label}</p>;`,
   Guarded: `import { createSignal } from "solid-js";
     import { protectUnsavedInput } from NAV;
     export default function Guarded(props) {
@@ -114,6 +117,7 @@ beforeEach(() => {
   rows = ["a", "b"];
   keyed = true;
   notice = false;
+  replaced = false;
   changingField = true;
 });
 afterAll(async () => {
@@ -387,6 +391,52 @@ test(`${browserName}: typed text without a key defers the refresh when a record 
   }
 });
 
+test(`${browserName}: a guarded draft and an unfinished character without a key defer the refresh when a record moves in before them`, async () => {
+  for (const work of ["draft", "composition"]) {
+    keyed = false;
+    notice = false;
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await open(page);
+      // A value that code sets is no typed text: only the guard of the island knows of this draft.
+      if (work === "draft")
+        await page.locator("#draft").evaluate((field) => {
+          (field as HTMLInputElement).value = "unsaved";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      else {
+        await page.locator("#changing-field").focus();
+        await page.dispatchEvent("#changing-field", "compositionstart");
+      }
+      // The islands keep their props, so only their new place speaks against the refresh.
+      notice = true;
+      await refresh(page);
+      expect(await outcome(page)).toBe("deferred");
+      expect(await page.locator('[data-key="notice"]').count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test(`${browserName}: a soft refresh replaces an element and an island of another kind at the same place`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    replaced = true;
+    await refresh(page);
+    await page.waitForSelector("#replacement");
+    expect(await page.locator("#replacement").textContent()).toBe("stable");
+    expect(await page.locator("#count").count()).toBe(0);
+    expect(await page.locator("main h2:not(#changing)").textContent()).toBe("Replaced");
+    expect(await page.locator("#static").count()).toBe(0);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: typed text in an unkeyed island with new props defers the refresh`, async () => {
   keyed = false;
   const context = await browser.newContext();
@@ -469,6 +519,42 @@ test(`${browserName}: duplicate keys around typed text defer the refresh instead
       ["a", "second a"],
     ]);
     expect(await fieldEvents(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a record never takes over the node of another key, also when the fetched page repeats a key`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator('#rows li[data-key="a"]').evaluate((row) => Object.assign(row, { shownFor: "a" }));
+    rows = ["b", "b"];
+    await refresh(page);
+    expect(await outcome(page)).toBe("refreshed");
+    expect(await page.locator("#rows li").evaluateAll((items) => items.map((item) => [item.dataset.key, "shownFor" in item]))).toEqual([
+      ["b", false],
+      ["b", false],
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a fetched page that shows a typed record's key twice defers the refresh`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator('#rows li[data-key="b"] input').pressSequentially("note on b");
+    rows = ["b", "b"];
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["b", "note on b"],
+    ]);
   } finally {
     await context.close();
   }
