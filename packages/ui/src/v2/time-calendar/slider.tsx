@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, untrack } from "solid-js";
 import { useCalendar } from "./calendar";
 import { isStill } from "./glide";
 import { weeksAt } from "./measures";
@@ -93,26 +93,26 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     );
     createEffect(on(calendar.step, () => near() === undefined && rest(), { defer: true }));
     // The points beside a chosen one move over. Their buttons stand there at once and only look as if they glide.
-    createEffect(
-      on(
-        checked,
-        (chosen, before) => {
-          if (!widths() || widths()!.form !== "points" || root.hasAttribute("data-still") || isStill()) return;
-          const [old, now] = [slotsFor(before), slotsFor(chosen)];
-          const middle = ({ left, width }: { left: number; width: number }) => left + width / 2;
-          for (const [at, slot] of now.entries()) {
-            const way = middle(old[at]!) - middle(slot);
-            if (!WEEKS_OF[slot.step] || Math.abs(way) < 0.5) continue;
-            root.querySelector(`[data-step="${slot.step}"]`)?.animate([{ transform: `translateX(${way}px)` }, { transform: "none" }], {
-              duration: 140,
-              easing: "ease-out",
-              composite: "add",
-            });
-          }
-        },
-        { defer: true },
-      ),
-    );
+    const glide = (chosen: ScaleStep | undefined, before: ScaleStep | undefined) => {
+      if (!widths() || widths()!.form !== "points" || root.hasAttribute("data-still") || isStill()) return;
+      const [old, now] = [slotsFor(before), slotsFor(chosen)];
+      const middle = ({ left, width }: { left: number; width: number }) => left + width / 2;
+      for (const [at, slot] of now.entries()) {
+        const way = middle(old[at]!) - middle(slot);
+        if (!WEEKS_OF[slot.step] || Math.abs(way) < 0.5) continue;
+        root.querySelector(`[data-step="${slot.step}"]`)?.animate([{ transform: `translateX(${way}px)` }, { transform: "none" }], {
+          duration: 140,
+          easing: "ease-out",
+          composite: "add",
+        });
+      }
+    };
+    // It begins with the step that stands there: a deferred `on` would not know it at the first change.
+    createEffect((before: ScaleStep | undefined) => {
+      const chosen = checked();
+      if (chosen !== before) untrack(() => glide(chosen, before));
+      return chosen;
+    }, untrack(checked));
   });
 
   /* ---- Dragging ---- */
