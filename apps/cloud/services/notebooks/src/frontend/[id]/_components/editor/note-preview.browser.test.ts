@@ -1483,11 +1483,11 @@ test("a task pressed in the early view is not done in the next note", async () =
     await takeOver();
     expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
     await page.locator("#navigation").getByRole("link", { name: "Agenda", exact: true }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Leave", exact: true }).click();
     await page.waitForURL("**/notes/note02");
     await page.locator('.cm-content[contenteditable="true"]').waitFor();
     await settle(page);
     expect((await boxes(page)).slice(0, 4)).toEqual([false, true, false, false]);
-    await page.getByText("You left the previous note before it was ready.").first().waitFor();
   } finally {
     open();
     agendaMarkdown = "# Agenda\n\n";
@@ -1592,6 +1592,119 @@ test("a link pressed in the early view opens when the view is drawn anew under i
     await page.mouse.up();
     await page.waitForURL("**/app/notebooks/book01/notes/note02", { waitUntil: "commit" });
   } finally {
+    await page.close();
+  }
+}, 30_000);
+
+/** A link to another page of Cloud, which its shell opens without loading a new document. */
+const linkElsewhere = async (page: Page) => {
+  await page.locator("#navigation").evaluate((navigation) => {
+    const link = document.createElement("a");
+    link.href = "/app/notebooks/book01/tags";
+    link.textContent = "Tags";
+    navigation.append(link);
+  });
+  return page.locator("#navigation").getByRole("link", { name: "Tags", exact: true });
+};
+
+for (const by of ["the early view", "the editor"] as const)
+  test(`${by} asks before a page swap leaves a task that still waits`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1600 }, reducedMotion: "reduce" });
+    const native: string[] = [];
+    page.on("dialog", (dialog) => {
+      native.push(dialog.type());
+      void dialog.accept();
+    });
+    let open = () => {};
+    const held = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    try {
+      await page.route("**/notes/note01/document**", async (route) => {
+        await held;
+        await route.continue();
+      });
+      const early = by === "the early view";
+      const { preview, release, takeOver } = await openEarly(
+        page,
+        `parity&anew${early ? "=alone" : ""}`,
+        "app/notebooks/book01/notes/note01",
+      );
+      const { pathname } = new URL(page.url());
+      const other = await linkElsewhere(page);
+      const task = preview.locator('input[type="checkbox"]').first();
+      const old = await task.elementHandle();
+      await task.click();
+      if (early) {
+        release();
+        await page.waitForFunction((old) => !old?.isConnected, old);
+      } else await takeOver();
+      const question = page.getByRole("dialog");
+      await other.click();
+      await question.getByRole("button", { name: "Cancel", exact: true }).click();
+      await question.waitFor({ state: "detached" });
+      expect(new URL(page.url()).pathname).toBe(pathname);
+      if (!early) {
+        // Who stays gets the task done.
+        open();
+        await page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED);
+      }
+      await other.click();
+      await question.getByRole("button", { name: "Leave", exact: true }).click();
+      await page.waitForURL("**/app/notebooks/book01/tags", { waitUntil: "commit" });
+      // One question for one way out, also when the swap loads a new document in the end.
+      expect(native).toEqual([]);
+    } finally {
+      open();
+      await page.close();
+    }
+  }, 30_000);
+
+test("the browser asks when the shell runs and the note's own code does not yet", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  try {
+    const { preview, release } = await openEarly(page, "parity&anew=held", "app/notebooks/book01/notes/note01");
+    const { pathname } = new URL(page.url());
+    const other = await linkElsewhere(page);
+    await preview.locator('input[type="checkbox"]').first().click();
+    release();
+    await page.waitForFunction(() => Reflect.get(window, "shellRuns") === true);
+    const asked = page.waitForEvent("dialog");
+    const clicked = other.click({ noWaitAfter: true });
+    const dialog = await asked;
+    expect(dialog.type()).toBe("beforeunload");
+    await dialog.dismiss();
+    await clicked;
+    expect(new URL(page.url()).pathname).toBe(pathname);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("a button pressed in the early view changes the note once the person can write", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  try {
+    await page.route("**/notes/note01/document**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const { preview, takeOver } = await openEarly(page, "parity");
+    // The line stands in both views.
+    const lines = page.locator(".notebook-note-preview__line, .cm-line").filter({ hasText: "darin und danach" });
+    await preview.locator(".cm-tag-remove").first().click();
+    await takeOver();
+    await settle(page);
+    // The editor stands, and nobody can write yet.
+    expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
+    expect(await lines.innerText()).toContain("#lager");
+    open();
+    await lines.filter({ hasNotText: "#lager" }).waitFor();
+  } finally {
+    open();
     await page.close();
   }
 }, 30_000);

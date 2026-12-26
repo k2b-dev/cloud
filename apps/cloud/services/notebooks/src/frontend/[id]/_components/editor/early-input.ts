@@ -4,11 +4,15 @@
  * along in the same way.
  */
 import type { EditorView } from "@codemirror/view";
+import { onCleanup } from "solid-js";
 
 /** An element of a row: its note, the row's line, whether a drawn block or a line of text stands there, and the way to it. */
 type Place = { note: string; line: number; block: boolean; path: number[] };
-/** `text` is what the pressed row says: a task in a line of text is only done in the same one. */
-type Press = Place & { task: boolean; text: string };
+/**
+ * `changes`: the press changes the note, as a task or a button does. `text` is what the pressed row says: a change in a
+ * line of text is only done in the same one.
+ */
+type Press = Place & { changes: boolean; text: string };
 type Selected = { anchor: Place & { offset: number }; head: Place & { offset: number } };
 /** The row at the top edge of the scroll port, by its place among the rows, and how far below the edge it begins. */
 type Scrolled = { note: string; row: number; below: number };
@@ -21,6 +25,8 @@ type EarlyInput = {
   selected: Selected | null;
   /** The pointer is down in the early view: the editor waits for its release. */
   held: boolean;
+  /** The page's code asks before the person leaves (`holdEarlyPresses`); until then the browser does. */
+  guarded: boolean;
 };
 
 const EARLY_INPUT = "notebook-early-input";
@@ -43,6 +49,7 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     presses: [],
     selected: null,
     held: false,
+    guarded: false,
   };
   window.notebookEarlyInput = input;
   const rowOf = (node: Node | null) => {
@@ -94,7 +101,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
         },
       };
     }
-    return { press: { ...placeOf(row, element), task, text: row.textContent ?? "" }, element };
+    const changes = element.matches("input, button") && !element.closest("[data-readonly]");
+    return { press: { ...placeOf(row, element), changes, text: row.textContent ?? "" }, element };
   };
   const act = (action: NonNullable<ReturnType<typeof actionOf>>) => {
     if (action.now) return action.now();
@@ -105,6 +113,8 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     window.dispatchEvent(new Event(changed));
   };
 
+  /** A change waits, and the page's code does not guard it yet. */
+  const unguarded = () => !input.guarded && input.presses.some((press) => press.changes);
   /** The press that has not acted yet. */
   let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number; time: number; finger: boolean } | null = null;
   /** The last press acted without its click, which may still come. */
@@ -154,7 +164,11 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       // A click from the keyboard or from code has no detail and belongs to no press.
       const again = acted && event.detail > 0;
       const action = again ? null : actionOf(event.target);
-      if (!again && !action) return;
+      if (!again && !action) {
+        // Until the page's code guards the change, a link loads a new document, so that the browser asks.
+        if (unguarded() && event.target instanceof Element && event.target.closest("a[href]")) event.stopPropagation();
+        return;
+      }
       acted = false;
       down = null;
       setTimeout(release);
@@ -186,9 +200,9 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     },
     true,
   );
-  // A task that waits is work not yet saved: the browser asks before it leaves the page, as it does for typed text.
+  // A change that waits is work not yet saved: the browser asks before it leaves the page, as it does for typed text.
   window.addEventListener("beforeunload", (event) => {
-    if (input.presses.some((press) => press.task)) event.preventDefault();
+    if (unguarded()) event.preventDefault();
   });
   // Scroll events do not bubble.
   document.addEventListener(
@@ -229,6 +243,23 @@ export const afterEarlyPress = (then: () => void) => {
   };
   window.addEventListener(EARLY_INPUT, next);
   next();
+};
+
+/** Whether a change pressed in the early view of this note still waits for the editor. */
+export const earlyChangeWaits = (noteId: string): boolean =>
+  !!window.notebookEarlyInput?.presses.some((press) => press.changes && press.note === noteId);
+
+/**
+ * For the view or the editor of a note, on mount: from now on its own `protectUnsavedInput` asks before the person leaves,
+ * on every way out. What still waits when the note goes was asked about, so it is not done when the note opens again.
+ */
+export const holdEarlyPresses = (noteId: string) => {
+  const input = window.notebookEarlyInput;
+  if (!input) return;
+  input.guarded = true;
+  onCleanup(() => {
+    input.presses = input.presses.filter((press) => press.note !== noteId);
+  });
 };
 
 const nodeAt = (row: Element | undefined, path: number[]): Node | undefined =>
@@ -311,19 +342,18 @@ export const takeEarlySelection = (view: EditorView, noteId: string): boolean =>
 
 /**
  * Does in the editor what was pressed in the early view, now or as soon as it is pressed, one after the other. A task and
- * every other change wait until the person can write. `lost` tells them when a place is no longer there, or when they
- * opened another note before the press could be done.
+ * every other change wait until the person can write. `lost` tells them when a place is no longer there.
  */
 export const followEarlyPresses = (options: {
   noteId: string;
   view: () => EditorView | undefined;
   writable: () => boolean;
-  lost: (why: "changed" | "left") => void;
+  lost: () => void;
 }) => {
   const perform = (view: EditorView, press: Press): boolean => {
     const row = editorRow(view, press);
     const element = nodeAt(row, press.path);
-    if (!(element instanceof HTMLElement) || (press.task && !press.block && row?.textContent !== press.text)) return false;
+    if (!(element instanceof HTMLElement) || (press.changes && !press.block && row?.textContent !== press.text)) return false;
     const place = element.getBoundingClientRect();
     const at = { bubbles: true, cancelable: true, view: window, clientX: place.x + place.width / 2, clientY: place.y + place.height / 2 };
     element.dispatchEvent(new MouseEvent("mousedown", { ...at, buttons: 1, detail: 1 }));
@@ -336,13 +366,11 @@ export const followEarlyPresses = (options: {
     const input = window.notebookEarlyInput;
     const view = options.view();
     if (!input || !view) return;
-    const waits = (press: Press) => press.note === options.noteId && press.task && !options.writable();
-    const now = input.presses.filter((press) => !waits(press));
-    input.presses = input.presses.filter(waits);
-    const here = now.filter((press) => press.note === options.noteId);
-    const undone = here.filter((press) => !perform(view, press));
-    if (undone.length) options.lost("changed");
-    if (here.length < now.length) options.lost("left");
+    const due = (press: Press) => press.note === options.noteId && (!press.changes || options.writable());
+    const now = input.presses.filter(due);
+    input.presses = input.presses.filter((press) => !due(press));
+    const undone = now.filter((press) => !perform(view, press));
+    if (undone.length) options.lost();
   };
   window.addEventListener(EARLY_INPUT, replay);
   return { replay, stop: () => window.removeEventListener(EARLY_INPUT, replay) };
