@@ -91,14 +91,17 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       }
       throw new Error("there is no free place in the picture");
     };
-    const anEntry = async (): Promise<At> => {
-      const all = await page.locator(".k2-tcal-area [data-entry]").evaluateAll((links) =>
+    const entriesInSight = (): Promise<At[]> =>
+      // settled: a hand takes what lies below it at this moment, also while the picture still moves
+      page.locator(".k2-tcal-area [data-entry]").evaluateAll((links) =>
         links.flatMap((link) => {
           const { left, top, width, height } = link.getBoundingClientRect();
           const at = { x: left + Math.min(20, width / 2), y: top + height / 2 };
           return link.contains(document.elementFromPoint(at.x, at.y)) ? [at] : [];
         }),
       );
+    const anEntry = async (): Promise<At> => {
+      const all = await entriesInSight();
       return all[next(all.length || 1)] ?? somewhere();
     };
     const hold = async (from: At, to: At) => {
@@ -134,7 +137,6 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
         await page.keyboard.up("Alt");
       },
       "pull an end": async () => {
-        // settled: a hand takes what lies below it at this moment, also while the picture still moves
         const grips = await page.locator(".k2-tcal-area [data-grip]").evaluateAll((all) =>
           all.flatMap((grip) => {
             const { left, top, width, height } = grip.getBoundingClientRect();
@@ -261,7 +263,15 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
     };
     const names = Object.keys(deeds);
     const done: string[] = [];
+    let returns = 1;
     for (let round = 0; round < rounds; round++) {
+      // The keys and the wheel can lead to weeks without events, and how far depends on how fast the browser is.
+      if (!(await entriesInSight()).length) {
+        // Another day each time, because the calendar stays where it is when the page gives the same place again.
+        const date = `2027-03-${10 + (returns++ % 2)}`;
+        await page.evaluate((place) => window.calendarPage.setPlace(place), { step, date });
+        await atRest(page);
+      }
       const before = await held(page);
       const told = (await changes(page)).length;
       const name = names[next(names.length)]!;
@@ -270,7 +280,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       // what was drawn opens its window a moment after the pointer let go
       await nextFrames(page);
       if (await newWindow(page)) await page.keyboard.press("Escape");
-      // settled: a click right after every deed is the subject, while the picture still glides or a change is being saved
+      // Right after every deed, while the picture still glides or a change is being saved.
       await clickOnAnEntry(await anEntry(), done.slice(-6));
       await page.keyboard.press("Escape");
       if (next(3)) await page.waitForTimeout(next(200));
