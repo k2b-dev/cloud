@@ -1537,6 +1537,9 @@ height and line. Only the shown words are there for assistive technology.
 ### TileButton
 
 Use one tile for an action, destination or choice. The parent owns layout.
+Tiles may stand one below the other directly in a section, a dialog, its form or
+a popover: they keep the text edge there, as a field does. Put them in
+`Inline wrap` to share a line.
 Give it a `label`, optional `description` and either `icon` or `visual`.
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
