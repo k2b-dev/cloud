@@ -108,6 +108,8 @@ test("every step of the slider can be clicked, moves nothing beside it and says 
     for (const name of ["3weeks", "day", "4weeks", "week", "2weeks", "year", "month", "day", "year", "2weeks", "month"]) {
       const { x, y } = await stepAt(page, name);
       await page.mouse.click(x, y);
+      // A busy browser can take longer for the click than `rested` looks at the picture.
+      await page.locator(`.k2-tcal[data-step="${name}"]`).waitFor();
       await rested(page);
       expect([name, await step(page), await places()]).toEqual([name, name, before]);
       if (titles[name]) expect(await title(page)).toBe(titles[name]);
