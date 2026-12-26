@@ -13,6 +13,8 @@ const LEAST_ROW = 40;
 const MOST_ROW = BAND_ROWS - 60;
 /** Rows that a glide of the browser may pass. */
 const NEAR = 8;
+/** After this long without scrolling, the next scroll is a new movement, the same time as in `rolls.ts`. */
+const PAUSE = 250;
 /** The band rests when it has not scrolled for this long; a glide of the browser may take a moment to begin. */
 const REST = 140;
 const GLIDE_REST = 700;
@@ -34,10 +36,11 @@ export type BandOptions = {
   draw: (view: { top: number; weeks: number; rowHeight: number; stretching: boolean }) => void;
   /** Another week is the first one, or the band rests at it. */
   arrive: (week: Day, resting: boolean) => void;
-  /** Someone scrolled, instead of the band itself. */
-  onScrolled: () => void;
-  /** The band moved below what lies on it. */
-  onMoved: () => void;
+  /**
+   * The band moved below what lies on it. `rolled` is false where nobody moves it: on the browser's or its own late way to
+   * a whole week, and with another size.
+   */
+  onMoved: (rolled: boolean) => void;
 };
 
 export type Band = ReturnType<typeof createBand>;
@@ -61,7 +64,10 @@ export const createBand = (options: BandOptions) => {
   let target: number | undefined;
   /** A row that was set while the page may be hidden, where the browser ignores it until the next frame that shows. */
   let held: number | undefined;
-  let placed = -1;
+  /** Someone moves the band. What follows without a longer pause still belongs to it. */
+  let rolling = false;
+  let input = Number.NEGATIVE_INFINITY;
+  let scrolledAt = Number.NEGATIVE_INFINITY;
   let cancelRest = () => {};
   let cancelHeld = () => {};
   let cancelFrame: (() => void) | undefined;
@@ -83,9 +89,9 @@ export const createBand = (options: BandOptions) => {
     height = next;
     scroller.style.gridAutoRows = `${height}px`;
   };
-  const scrollTo = (y: number) => {
-    placed = y;
-    scroller.scrollTo({ top: y, behavior: "instant" });
+  const scrollTo = (y: number) => scroller.scrollTo({ top: y, behavior: "instant" });
+  const takes = () => {
+    input = clock.now();
   };
   const settleHeld = () => {
     if (held === undefined) return;
@@ -157,14 +163,16 @@ export const createBand = (options: BandOptions) => {
   const scrolled = () => {
     if (free) return;
     restAfter(REST);
+    const now = clock.now();
+    if (touched || input > scrolledAt) rolling = true;
+    else if (now - scrolledAt > PAUSE) rolling = false;
+    scrolledAt = now;
     cancelFrame ??= clock.frame(() => {
       cancelFrame = undefined;
       if (free) return;
-      const own = target !== undefined || held !== undefined || Math.abs(scroller.scrollTop - placed) < 1;
       draw();
       options.arrive(weekOf(topRow()), false);
-      if (own) options.onMoved();
-      else options.onScrolled();
+      options.onMoved(rolling);
     });
   };
   scroller.addEventListener("scroll", scrolled, { passive: true, signal: listening.signal });
@@ -172,8 +180,10 @@ export const createBand = (options: BandOptions) => {
     touched = event instanceof TouchEvent && event.touches.length > 0;
     if (!touched) restAfter(REST);
   };
+  scroller.addEventListener("wheel", takes, { passive: true, signal: listening.signal });
   const touch = ({ target }: TouchEvent) => {
     touched = true;
+    takes();
     // The week below the finger may leave the band meanwhile, and only the element itself still hears of the end then.
     for (const end of ["touchend", "touchcancel"] as const) {
       target?.addEventListener(end, lifted, { passive: true, signal: listening.signal });
@@ -196,15 +206,24 @@ export const createBand = (options: BandOptions) => {
     draw();
     scroller.scrollTop = row * height - offset;
     options.arrive(weekOf(top), false);
-    options.onMoved();
+    takes();
+    options.onMoved(true);
   };
   const position = () => scroller.scrollTop / height;
   const box = () => scroller.getBoundingClientRect();
   const edges = createEdgeSteps(WEEK_PACE);
 
   return {
-    place,
-    rollTo,
+    place(week: Day) {
+      takes();
+      place(week);
+      // The rows may only have moved to the middle: then other weeks show, but nothing has scrolled.
+      options.onMoved(true);
+    },
+    rollTo(week: Day) {
+      takes();
+      rollTo(week);
+    },
     /** Another size of the calendar or another step without a gesture: the same week stays at the top. */
     resize(next: BandSize, week: Day) {
       glide.stop();
