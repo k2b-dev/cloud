@@ -15,9 +15,8 @@ export type Pressed = {
   /** The pointer went far enough, or a finger held long enough. Leave it out where nothing can be carried. */
   lift?: (at: Point, how: { finger: boolean }) => Carried | undefined;
   /**
-   * The element under the pointer, with what its click does. New data can draw it again between pressing and letting go,
-   * or the picture still rolls and takes it away from the pointer. The browser sends it no click then, and this runs
-   * instead: what lay under the pointer when it was pressed counts.
+   * The element under the pointer, with what its click does. New data can draw it again between pressing and letting go;
+   * the browser sends no click then, and this runs instead.
    */
   on?: { element: Element; click: () => void };
 };
@@ -122,13 +121,9 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const up = (event: PointerEvent) => {
     if (!state || event.pointerId !== state.id) return;
-    const { carried, pressed, start } = finish()!;
+    const { carried, pressed } = finish()!;
     if (carried) return carried.drop({ x: event.clientX, y: event.clientY }, { alt: event.altKey });
-    if (!pressed.on) return;
-    const { element } = pressed.on;
-    const still = Math.hypot(event.clientX - start.x, event.clientY - start.y) < MOUSE_WAY;
-    const under = document.elementFromPoint(event.clientX, event.clientY);
-    if (!element.isConnected || (still && !element.contains(under))) {
+    if (pressed.on && !pressed.on.element.isConnected) {
       swallow = true;
       pressed.on.click();
     }
