@@ -1,0 +1,5 @@
+---
+"@k2b/cloud-product": minor
+---
+
+The first click into a note in Notebooks counts, also before a person can write in it. The caret then stands at the clicked place, and everything typed in between is there, in order: letters, accents, Enter, Backspace, and text from an input method such as Japanese. This also holds in lists and table cells, and when someone else changes the note in the same moment.

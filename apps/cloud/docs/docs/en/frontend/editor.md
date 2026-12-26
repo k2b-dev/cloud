@@ -466,6 +466,10 @@ links as HTML. A saved read-only preference opens Book. Locked documents,
 existing read-only links and links to comments can still open a protected
 editor. A presentation choice never changes access.
 
+A person who may write in a note can click into its text and type as soon as
+the note shows, also before the editor has loaded. The text appears at the
+clicked place once the editor is ready.
+
 In Edit, use Alt + Up or Down to move a paragraph, list item or section.
 Use Control + Shift + D (Command + Shift + D on a Mac) to duplicate it. A heading
 moves with its subsections. Collapsing a heading affects only this editor.

@@ -1,13 +1,14 @@
 import type { BlockPreviewResult } from "@k2b/editor/markdown";
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
 import { ScrollArea, useLocale } from "@k2b/ui";
-import { createEffect, type JSX, onMount, Show } from "solid-js";
+import { createEffect, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
-import { earlyInputScript, keepEarlyPlace, startEarlyInput } from "./early-input";
+import { dropEarlyTyping, earlyInputScript, keepEarlyPlace, keepEarlyTyping, startEarlyInput, takeKeptTyping } from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
 type Props = {
+  noteId: string;
   view: EarlyView;
   /** The drawings of the note's blocks the view stands on, as the editor gets them. */
   blocks?: BlockPreviewResult["blocks"];
@@ -37,7 +38,12 @@ export default function NotePreview(props: Props) {
   let view: HTMLDivElement | undefined;
   onMount(() => {
     startEarlyInput(NOTE_PREVIEW_ID);
-    if (view) keepEarlyPlace(view);
+    const { noteId } = props;
+    if (view) {
+      keepEarlyPlace(view);
+      takeKeptTyping(view, noteId);
+    }
+    onCleanup(() => dropEarlyTyping(noteId));
   });
   // The rows are the server's string, so a change saved while they stand writes its line into them.
   createEffect(() => {
@@ -49,6 +55,8 @@ export default function NotePreview(props: Props) {
       ref={view}
       id={NOTE_PREVIEW_ID}
       data-mode={props.mode}
+      data-note={props.noteId}
+      data-label={t().editorSurface}
       data-readonly={props.readOnly ? "" : undefined}
       class="notebook-note-preview relative flex-1 min-w-0 flex flex-col overflow-hidden"
     >
@@ -78,7 +86,10 @@ export default function NotePreview(props: Props) {
                     type="button"
                     aria-disabled={props.retrying}
                     aria-busy={props.retrying}
-                    onClick={() => (props.onReload ?? props.onRetry)?.()}
+                    onClick={() => {
+                      if (props.onReload && view) keepEarlyTyping(view);
+                      (props.onReload ?? props.onRetry)?.();
+                    }}
                   >
                     {props.onReload ? t().reload : t().retry}
                   </button>

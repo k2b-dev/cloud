@@ -119,6 +119,7 @@ import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOv
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
 import { followEarlyPresses, takeEarlySelection } from "./early-input";
+import { followEarlyTyping } from "./early-typing";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
 import { createLinkedHeadingJump, type LinkedHeading } from "./linked-heading";
@@ -865,6 +866,15 @@ function EditorInstance(
   addExtension(() => (!props.readOnly && !deviceReady() ? [EditorState.readOnly.of(true), EditorView.editable.of(false)] : []));
   /** Read-only only until the note's document has opened: what needs writing keeps its place, so nothing moves then. */
   const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
+  const earlyTyping = props.readOnly
+    ? null
+    : followEarlyTyping({
+        noteId: props.noteId,
+        port: () => scrollPort,
+        settling: () => settling() && deviceOpenError() !== "access",
+        writable: () => deviceReady() && !syncEnded.ended(),
+      });
+  if (earlyTyping) addExtension(earlyTyping.extension);
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
   // List keys work whatever the Tab preference; toolbar formats follow the caret.
@@ -1426,7 +1436,7 @@ function EditorInstance(
       if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
       else drawFirstScreen(view);
     });
-    // A press or a selection the reader made just before the editor came (early-input.ts).
+    // A press or a selection the reader made just before the editor came (early-input.ts), and what they typed since.
     let selected = false;
     const presses = followEarlyPresses({
       view: editorView,
@@ -1437,14 +1447,19 @@ function EditorInstance(
       const view = editorView();
       if (!view) return;
       deviceReady();
+      syncEnded.ended();
       // After the first scroll position (above), and before the next paint.
       queueMicrotask(() => {
         if (disposed) return;
         selected = takeEarlySelection(view) || selected;
         presses.replay();
+        earlyTyping?.replay(view);
       });
     });
-    onCleanup(presses.stop);
+    onCleanup(() => {
+      presses.stop();
+      earlyTyping?.stop();
+    });
     if (!props.readOnly) {
       // Initial device authorization can finish after mount. Focus once editing is enabled,
       // preserving both focus elsewhere and the reader's position in the preview.

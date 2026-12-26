@@ -174,6 +174,69 @@ for (const [mode, works] of [
     },
   );
 
+domTest("what was typed into a note survives a failed editor, its retry and the fresh page", async () => {
+  const dom = createDomTestHarness();
+  const restoreStorage = bindSessionStorage(dom);
+  delegateEvents(["click"], dom.document);
+  const loader = await import("./editor/load-editor");
+  const { default: Workspace } = await import("./NoteWorkspace");
+  const load = spyOn(loader, "loadNoteEditor").mockRejectedValue(new Error("offline"));
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  const reload = spyOn(dom.window.location, "reload").mockImplementation(() => {});
+  const ctx = notesContext(sampleNotes());
+  const open = (id: string, lines: string[]) => {
+    const view = noteView(ctx, lines.join("\n"), { mode: "edit", noteId: id });
+    const rows = lines.map((line, index) => `<div data-line="${index + 1}" class="notebook-note-preview__line">${line}</div>`);
+    const note = { ...view, early: { ...view.early, parts: [rows.join("")] } };
+    return render(
+      () => createComponent(Workspace, { ctx: { ...ctx, selectedNoteId: id }, mode: "edit", canEdit: true, emptyText: "", note }),
+      dom.root,
+    );
+  };
+  const typing = () => window.notebookEarlyInput?.typing;
+  const notice = () => dom.root.querySelector<HTMLButtonElement>(".nb-editor-error button");
+  const failed = async (label: string) => {
+    while (notice()?.textContent !== label || notice()?.getAttribute("aria-busy") === "true") await Bun.sleep(1);
+  };
+  let dispose = open(noteId, ["Tour", "Monday north"]);
+  try {
+    await failed("Retry");
+    const row = dom.root.querySelector('[data-line="2"]')!;
+    row.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 7 }));
+    row.dispatchEvent(new MouseEvent("click", { bubbles: true, clientX: 7 }));
+    typing()!.field.value = "early ";
+    notice()!.click();
+    await failed("Reload");
+    expect(typing()?.field.value).toBe("early ");
+    notice()!.click();
+    expect(reload).toHaveBeenCalledTimes(1);
+
+    // The fresh page runs its scripts anew, and another person has put a line above the clicked one.
+    dispose();
+    expect(typing()).toBeNull();
+    delete window.notebookEarlyInput;
+    dispose = open(noteId, ["Tour", "Bring the keys", "Monday north"]);
+    await failed("Retry");
+    expect(typing()?.steps).toEqual([{ click: { line: 3, block: false, x: 7, y: 0 } }, { text: "early " }]);
+
+    // Another note gets nothing of it.
+    typing()!.field.value = "late";
+    dispose();
+    dispose = open("N00001", ["Tour", "Monday north"]);
+    await failed("Retry");
+    expect(typing()).toBeNull();
+    expect(dom.document.querySelector("textarea")).toBeNull();
+  } finally {
+    dispose();
+    delete window.notebookEarlyInput;
+    load.mockRestore();
+    warn.mockRestore();
+    reload.mockRestore();
+    restoreStorage();
+    dom.cleanup();
+  }
+});
+
 domTest("the last change, the people here and the text's mode are current when the editor takes over", async () => {
   const dom = createDomTestHarness();
   const restoreStorage = bindSessionStorage(dom);
