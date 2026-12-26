@@ -23525,17 +23525,17 @@
   padding: 0 8px;
 }
 /* at the end of a row it is as high as the button beside it and starts at the same edge, so both share one middle with
-   every font: on a common baseline their boxes stand up to 2 px apart, depending on the font. A finger gets 44 px. As
-   that button it reaches into the air around the line of 16 px, but not into the words below it. */
+   every font: on a common baseline their boxes stand up to 2 px apart, depending on the font. As that
+   button it reaches into the air around the line of 16 px. For a finger only its press area grows, to 44 px: a track of
+   that height would cover the words below. */
 .k2-ui .k2-row-end > .k2-board-sizes {
   align-self: flex-start;
   height: var(--k2-h-control-small);
+  min-height: 0;
   margin-block: calc((16px - var(--k2-h-control-small)) / 2);
 }
-@media (any-pointer: coarse) {
-  .k2-ui .k2-row-end > .k2-board-sizes {
-    margin-block: -14px -8px;
-  }
+.k2-ui .k2-row-end > .k2-board-sizes > .k2-seg-item::after {
+  inset-block: -10px;
 }
 /* among the tools of a tile it is as high as the buttons there, and no wider than a small tile on a phone has room for;
    a finger gets the height of the whole foot */

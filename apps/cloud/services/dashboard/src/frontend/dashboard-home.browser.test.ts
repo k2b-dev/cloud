@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { WidgetResponse, WidgetStreamLine } from "@k2b/cloud/contracts";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, offLook, settled } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, offLook, settled } from "../../../../../../packages/ui/test/browser";
 import type { DashboardBoardEntry, DashboardCatalogWidget, DashboardSettings } from "../shared";
 
 import type { DashboardHomeProps } from "./dashboard-home";
@@ -928,14 +928,19 @@ describe("the dashboard on v2 in a browser", () => {
         await sizes.waitFor();
         await settled(page);
         expect(await offLook(sizes.getByRole("radio"))).toEqual([]);
-        // as high as the button beside it, or a finger's 44 px, and in one line with it
+        // as high as the button beside it and in one line with it, so it covers no words of its row
         const [track, add] = await sizes.evaluate((element) =>
           [element, element.nextElementSibling!]
             .map((part) => part.getBoundingClientRect())
             .map((box) => [box.height, box.top + box.height / 2]),
         );
-        expect(track![0]).toBe(view === phone ? 44 : add![0]!);
+        expect(track![0]).toBe(add![0]!);
         expect(Math.abs(track![1]! - add![1]!)).toBeLessThanOrEqual(1);
+        // a finger still gets 44 px in height
+        if (view.touch) {
+          const short = (await missedByFinger(sizes.getByRole("radio"))).filter((miss) => !/up 21\.5, down 21\.5/.test(miss));
+          expect(short).toEqual([]);
+        }
       } finally {
         await close();
       }
