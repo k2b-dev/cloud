@@ -20,6 +20,7 @@ import {
   type RequestAuthority,
   type RequestCaller,
   requireInvocation,
+  resolveDisplayNames,
 } from "../../../packages/cloud/src/server";
 import { CODE_VERSION_MANDATE_WORKLOAD_TYPE, mandates } from "../../../packages/cloud/src/services/mandates";
 import { serviceAccountCredentials } from "../../../packages/cloud/src/services/service-account-credentials";
@@ -418,6 +419,9 @@ suiteFor(
       mandate: { id: order.id, revision: order.revision },
     });
     expectNoPerson(seen.first!);
+    // A history saves the id. Named from it, the account does not tell the title to people who do not manage the object.
+    const [shown] = await resolveDisplayNames([{ principal: { type: "service_account", serviceAccountId: id } }], { locale: "en" });
+    expect(shown?.displayName).toBe("Code of a resource");
   });
 
   test("another lasting order stays the same over two applications", async () => {

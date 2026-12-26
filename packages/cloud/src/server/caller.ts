@@ -9,16 +9,16 @@ import type { RequestAuthority } from "./middleware/auth";
  * It describes the request and grants nothing. Rights are decided only by `accessSubject`.
  */
 export type RequestCaller = {
-  /** The account that acts. A history shows this one. */
+  /** The account that acts. A history saves its kind and id, and `resolveDisplayNames` names it for each viewer. */
   account:
     | { kind: "person"; id: string; name: string; avatarHash: string | null }
     | {
         kind: "service_account";
         id: string;
         /**
-         * What people call the account. For Code this is the title that its owner gave it, not its technical key. Before
-         * you show it to someone who may not manage the owner, see `codeAccountPresenter`. When Cloud itself checks an
-         * account, nobody sees the answer, and this is the technical key.
+         * What people call the account. For Code of a resource this is the title of that resource, which only people who
+         * manage it may see: never save it, and show others the name from `resolveDisplayNames`. When Cloud itself checks
+         * an account, nobody sees the answer, and this is the technical key of Code.
          */
         name: string;
         /** Null while nobody changed the robot that Cloud draws from the account's id. */
