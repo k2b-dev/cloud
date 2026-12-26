@@ -1267,6 +1267,13 @@
   }
 }
 
+/* A browser may keep the text cursor in sight after a new size. In a low place, what is wrong then only fits below it on
+   one line, so each number takes the whole width. */
+@container luma-editor (height < 480px) {
+  .luma .luma-editor[data-narrow] .luma-sizes[data-fields] > .k2-field {
+    grid-column: 1 / -1;
+  }
+}
 @container luma-editor (width < 350px) {
   .luma .luma-editor[data-narrow] .luma-tabs .k2-tabs {
     --k2-tabs-gap: 8px;
