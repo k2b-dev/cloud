@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import type { CloudCliContext } from "@k2b/cloud/cli";
+import { createUdpHandler } from "../../../../speedtest/src/udp";
 import { runCloudSpeedtest } from "./speedtest-cli";
 
 function context(overrides: Partial<CloudCliContext> = {}) {
@@ -78,4 +79,34 @@ test("configured target is read only from Cloud and malformed configuration fail
   await expect(runCloudSpeedtest(context({ fetch: async () => Response.json({ server: "https://example.org" }) }).ctx)).rejects.toThrow(
     "settings response",
   );
+});
+
+test("the UDP diagnostic prints the shared lines, and its fields as JSON", async () => {
+  const handler = createUdpHandler({ maxPeers: 4, now: () => Date.parse("2026-10-15T09:30:00Z"), secret: new Uint8Array(32).fill(7) });
+  const socket = await Bun.udpSocket({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      data(server, packet, port, address) {
+        const reply = handler(packet, address, port);
+        if (reply) server.send(reply, port, address);
+      },
+    },
+  });
+  try {
+    const flags = { server: "http://127.0.0.1", udp: true, "udp-port": String(socket.port) };
+    for (const [locale, lines] of [
+      ["de", /^Ping: {9}\S+ ms \(Jitter \S+ ms\)\nPaketverlust: 0 % \(20 von 20 beantwortet\)$/],
+      ["en", /^Ping: {8}\S+ ms \(Jitter \S+ ms\)\nPacket loss: 0% \(20 of 20 answered\)$/],
+    ] as const) {
+      const text = context({ flags, options: { locale, output: "text" } as CloudCliContext["options"] });
+      await runCloudSpeedtest(text.ctx);
+      expect(text.output).toEqual([expect.stringMatching(lines)]);
+    }
+    const json = context({ flags });
+    await runCloudSpeedtest(json.ctx);
+    expect(json.output).toEqual([expect.objectContaining({ sent: 20, received: 20, packet_loss_percent: 0 })]);
+  } finally {
+    socket.close();
+  }
 });

@@ -34,8 +34,20 @@ returns `ok`. Then run the bundled CLI from a local build, or download the
 script from your chosen server:
 
 ```bash
-curl -fsS https://speedtest.example.com/cli -o speedtest.mjs && node speedtest.mjs --server https://speedtest.example.com --mode quick --json
+curl -fsS https://speedtest.example.com/cli -o speedtest.mjs && node speedtest.mjs --server https://speedtest.example.com --mode quick
 ```
+
+The script prints the result as short lines:
+
+```text
+Ping:           12.3 ms (Jitter 1.5 ms)
+Download:       93.5 Mbit/s
+Upload:         8 Mbit/s (not stable)
+Loaded latency: 140.1 ms
+```
+
+`not stable` marks a speed that still varied when its time ran out. Add `--json`
+for scripts: only then does the command print JSON.
 
 The script requires Node 24 or Bun. Inspect a downloaded script before running
 it. `--server` is the measurement service's base URL, without a Cloud path.
@@ -43,8 +55,8 @@ HTTPS is required except on loopback. No Cloud credentials are sent.
 
 `--mode quick` allows at most 14 seconds; `--mode accurate` allows at most
 29 seconds. Both use four transfer streams and at most one concurrent loaded
-ping. stderr shows phase and remaining time; `--locale de` selects German.
-`--json` keeps stdout as one JSON result. Ctrl+C cancels active requests.
+ping. stderr shows the phase and the time left as an upper limit, such as `<14s left`;
+`--locale de` selects German. `--json` keeps stdout as one JSON result. Ctrl+C cancels active requests.
 
 ## Public website and privacy
 
@@ -183,7 +195,8 @@ node speedtest.mjs --server https://speedtest.example.com --udp --udp-port 8080 
 
 This option selects a separate diagnostic of up to 20 probes within a two-second
 deadline; it does not run a throughput test. UDP can be blocked independently
-of HTTP. A failed handshake reports an error; no received probes after a
+of HTTP. Without `--json` the diagnostic prints ping with jitter and the packet
+loss. A failed handshake reports an error; no received probes after a
 successful handshake yields 100% loss and null latency/jitter.
 
 Forward the configured UDP port to the measurement service at the host named by `--server`; an HTTP-only proxy cannot forward UDP.

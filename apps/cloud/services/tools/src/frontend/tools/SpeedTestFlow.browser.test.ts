@@ -164,8 +164,8 @@ test("a run keeps every region in place, counts down, copies JSON and stops clea
       await page.getByRole("button", { name: "Test starten", exact: true }).click();
       await page.clock.runFor(1_000);
       await settled(page);
-      expect(await lead(page)).toMatch(/noch ca\. \d+ s/);
-      expect(await terminal(page).textContent()).toMatch(/noch ca\. \d+ s/);
+      expect(await lead(page)).toMatch(/noch <\d+ s/);
+      expect(await terminal(page).textContent()).toMatch(/noch <\d+ s/);
       expect(await geometry(page)).toEqual(initial);
       // the ramp-up is excluded from the result and stays neutral: a grey of the page, never a series colour
       const colours = await course(page).evaluate((chart) => {
@@ -266,7 +266,7 @@ test("on a phone the time left and the stop stand whole beside the longest phase
           buttonWhole: inside(button),
         };
       }, stop);
-      expect({ lang, ...line, left: /\d+ s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
+      expect({ lang, ...line, left: /<\d+ ?s\b/.test(line.left ?? "") }).toEqual({ lang, left: true, leftWhole: true, buttonWhole: true });
       // the gauge stays at zero and names the phase until its first value
       const gauge = await page.locator(".spd-gauge").evaluate((element) => ({
         value: element.querySelector(".spd-value")?.textContent,
@@ -404,7 +404,7 @@ test("the check of the result keeps the countdown and the regions; the terminal 
     await page.clock.runFor(7_750);
     await settled(page);
     expect(await lead(page)).toContain("Ergebnis wird geprüft");
-    expect(await lead(page)).toMatch(/noch ca\. [1-9]\d* s/);
+    expect(await lead(page)).toMatch(/noch <[1-9]\d* s/);
     expect(await geometry(page)).toEqual(initial);
     await page.evaluate(() => (Reflect.get(globalThis, "answerCheck") as () => void)());
     await page.clock.runFor(2_000);

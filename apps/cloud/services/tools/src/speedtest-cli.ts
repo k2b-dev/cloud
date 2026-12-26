@@ -1,6 +1,8 @@
 import { type CloudCliContext, printStructured } from "@k2b/cloud/cli";
 import { DEFAULT_SERVER, normalizeServer, PLANS, type Progress, runSpeedtest, SpeedtestError } from "@k2b/speedtest";
+import { formatSpeedTestReading } from "@k2b/speedtest/format";
 import { createNodeTransport } from "@k2b/speedtest/node";
+import { formatReport, remainingSeconds } from "@k2b/speedtest/report";
 import { runUdpTest } from "@k2b/speedtest/udp-client";
 import { speedTestMessages } from "./frontend/tools/speedtest-messages";
 
@@ -46,8 +48,8 @@ export async function runCloudSpeedtest(ctx: CloudCliContext) {
         ? `${event.ping_ms ?? "—"} ms`
         : event.display_mbps === null
           ? ""
-          : `${event.display_mbps.toPrecision(3)} Mbit/s`;
-    const line = `${phase}${reading ? `: ${reading}` : ""} · ${t.remaining({ seconds: Math.ceil(event.remaining_ms / 1_000) })}`;
+          : `${formatSpeedTestReading(event.display_mbps, locale)} Mbit/s`;
+    const line = `${phase}${reading ? `: ${reading}` : ""} · ${t.remaining({ seconds: remainingSeconds(event.remaining_ms) })}`;
     if (tty) {
       process.stderr.write(`\r\x1b[2K${line}`);
       lineOpen = true;
@@ -66,15 +68,7 @@ export async function runCloudSpeedtest(ctx: CloudCliContext) {
       process.stderr.write("\r\x1b[2K");
       lineOpen = false;
     }
-    if (!printStructured(ctx, result)) {
-      const format = (value: number | null) =>
-        value === null ? "—" : new Intl.NumberFormat(locale, { maximumSignificantDigits: 3 }).format(value);
-      ctx.print(
-        "download_mbps" in result
-          ? `${t.phaseDone}\n${t.ping}: ${format(result.ping_ms)} ms\n${t.jitter}: ${format(result.jitter_ms)} ms\nDownload: ${format(result.download_mbps)} Mbit/s\nUpload: ${format(result.upload_mbps)} Mbit/s\n${t.loaded}: ${format(result.loaded_latency_ms)} ms`
-          : JSON.stringify(result, null, 2),
-      );
-    }
+    if (!printStructured(ctx, result)) ctx.print(formatReport(result, locale));
   } catch (error) {
     if (error instanceof SpeedtestError) {
       if (error.code === "cancelled") throw new Error(t.cancelled);

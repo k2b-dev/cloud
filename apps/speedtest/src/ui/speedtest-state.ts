@@ -2,6 +2,7 @@ import { useLocale } from "@k2b/ui";
 import { batch, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { createBrowserTransport } from "../browser";
 import { DEFAULT_SERVER, type Mode, PLANS, type Progress, type Result, runSpeedtest, SpeedtestError } from "../engine";
+import { remainingSeconds } from "../report";
 import { formatRunningReading, formatSpeedTestReading } from "./format";
 import { speedTestMessages } from "./messages";
 
@@ -68,7 +69,7 @@ export function createSpeedtest(props: SpeedtestProps) {
   const waiting = () => Math.max(0, Math.ceil((retryAt() - now()) / 1_000));
   const totalCap = () => PLANS[mode()].ping + PLANS[mode()].download + PLANS[mode()].upload;
   const historySeconds = () => (state() === "done" ? result()!.duration_ms : totalCap()) / 1_000;
-  const remaining = () => Math.ceil((progress()?.remaining_ms ?? totalCap()) / 1_000);
+  const remaining = () => remainingSeconds(progress()?.remaining_ms ?? totalCap());
   const labels = () => ({
     idle: t().phaseIdle,
     ping: t().phasePing,
