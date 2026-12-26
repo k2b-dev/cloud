@@ -211,6 +211,11 @@ type HeartbeatOptions<T> = {
   retryMs?: number;
   staleAfterMs?: number;
   writeTimeoutMs?: number;
+  /**
+   * Runs the first registration, repeating it as needed; without it, `start()` tries once within `writeTimeoutMs`.
+   * The caller has done the work of `beforeWrite` by then, so that a failure of it is not taken for a silent registry.
+   */
+  startup?: (register: () => Promise<void>) => Promise<void>;
   onError?: (error: unknown) => void;
   onStale?: (error: unknown) => void;
 } & (
@@ -249,7 +254,7 @@ export const createHeartbeat = <T>(appId: string, entry: T, options: HeartbeatOp
   const upsert = () => registry.upsert({ key, value: entry });
 
   const register = async (): Promise<void> => {
-    await options.beforeWrite?.();
+    if (!options.startup) await options.beforeWrite?.();
     if (options.membership) {
       const registry = options.registry;
       await options.membership.join(key, entry, {
@@ -351,7 +356,7 @@ export const createHeartbeat = <T>(appId: string, entry: T, options: HeartbeatOp
       }
       running = true;
       needsMembershipCleanup = options.membership !== undefined;
-      const operation = writeWithTimeout(register());
+      const operation = options.startup ? options.startup(register) : writeWithTimeout(register());
       inFlight = operation;
       try {
         await operation;
