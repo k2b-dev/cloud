@@ -184,9 +184,10 @@ test("the names of the weekdays never touch each other, in German and in English
             const words = document.createRange();
             words.selectNodeContents(one);
             const boxes = [...words.getClientRects()].filter((box) => box.width > 0);
-            const hidden = one.querySelector("i")?.clientWidth === 0;
+            const rest = one.querySelector("i");
+            const hidden = rest?.clientWidth === 0;
             const cell = one.getBoundingClientRect();
-            const text = hidden ? one.firstChild!.textContent! : (one as HTMLElement).innerText;
+            const text = one.textContent!.slice(0, hidden ? -rest.textContent!.length : undefined);
             const inside = hidden || boxes.every((box) => box.left >= cell.left + 0.5 && box.right <= cell.right - 0.5);
             return { text, inside };
           }),
