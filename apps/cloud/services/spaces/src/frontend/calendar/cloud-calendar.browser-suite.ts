@@ -888,7 +888,11 @@ describe("calendar of all Spaces and apps", () => {
     try {
       await readAround(page);
       const boxOf = async (name: RegExp) => (await (await onScreen(page, name)).boundingBox())!;
-      const [call, day] = [await boxOf(/Call with the forwarder/), await box(page, `${AREA} .k2-tcal-hour-day`)];
+      const call = await boxOf(/Call with the forwarder/);
+      // The day's hours are the tallest of its cells.
+      const day = await page
+        .locator(`${AREA} [role="gridcell"][data-day="2026-10-27"]`)
+        .evaluateAll((cells) => Math.max(...cells.map((cell) => cell.getBoundingClientRect().height)));
       expect(await (await onScreen(page, /Approve invoices/)).getAttribute("data-done")).toBeNull();
       const later = (time: string) => new Date(Date.parse(time) + 2 * 3_600_000).toISOString();
       data.items = ITEMS.map((item) => {
@@ -904,7 +908,7 @@ describe("calendar of all Spaces and apps", () => {
         document.dispatchEvent(new Event("visibilitychange"));
       });
       await page.locator(`${AREA} [data-entry]`).filter({ hasText: "Forklift inspection, hall 3" }).first().waitFor();
-      expect((await boxOf(/Call with the forwarder/)).y).toBeCloseTo(call.y + (2 * day.height) / 24, 0);
+      expect((await boxOf(/Call with the forwarder/)).y).toBeCloseTo(call.y + (2 * day) / 24, 0);
       expect(await (await onScreen(page, /Approve invoices/)).getAttribute("data-done")).toBe("");
       expect(errors).toEqual([]);
     } finally {
