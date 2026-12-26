@@ -286,6 +286,66 @@ const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps =
     { at, factor, steps },
   );
 
+test("dragging from the times, a free hour or the row for whole days never rolls the week away, and a press sets the focus", async () => {
+  await pages.open(scene(), WIDE, async (page) => {
+    const now = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.hour ?? document.activeElement!.tagName);
+    const right = WIDE.width - 2;
+    for (const { name, from, to } of [
+      { name: "the times", from: { x: 30, y: 500 }, to: { x: 2, y: 560 } },
+      { name: "a free hour, over the times", from: { x: 200, y: 700 }, to: { x: 2, y: 640 } },
+      { name: "a free hour, over the edge", from: { x: 1000, y: 700 }, to: { x: right, y: 640 } },
+      { name: "whole days, over the edge", from: { x: 1000, y: 0 }, to: { x: right, y: 0 } },
+    ]) {
+      const lane = (await front(page, '.k2-tcal-whole-day[data-day="2027-03-14"]').boundingBox())!;
+      const y = (at: number) => at || lane.y + lane.height - 3;
+      await front(page, '[data-entry="stand"]').focus();
+      await page.mouse.move(from.x, y(from.y));
+      await page.mouse.down();
+      // not an entry, whose own drag is the browser's until it can be moved
+      expect({ name, focus: await now() }).toEqual({ name, focus: "BODY" });
+      for (let step = 1; step <= 12; step++) {
+        await page.mouse.move(from.x + ((to.x - from.x) * step) / 12, y(from.y) + ((y(to.y) - y(from.y)) * step) / 12);
+        await page.waitForTimeout(16);
+      }
+      // the browser would go on rolling for as long as the pointer waits at the edge
+      await page.waitForTimeout(500);
+      // settled: nothing may roll while the pointer is still held
+      expect({ name, ...(await stand(page)) }).toMatchObject({ name, day: "2027-03-08", off: 0 });
+      await page.mouse.up();
+      await rested(page);
+      expect({ name, ...(await stand(page)) }).toMatchObject({ name, day: "2027-03-08", off: 0 });
+    }
+    await page.mouse.click(200, 700);
+    expect(await now()).toMatch(/^\d+$/);
+  });
+}, 40_000);
+
+test("a new pull at the times that begins before the last one was drawn keeps the height of an hour", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const run = (ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
+    await run(1000);
+    await page.mouse.move(30, 400);
+    await page.mouse.down();
+    await page.mouse.move(30, 440);
+    // let go and pressed again, and no frame came in between
+    await page.mouse.up();
+    await page.mouse.down();
+    await run(16);
+    // settled: the frame of the first pull must not reach the second one
+    expect((await stand(page)).hour).toBe(66);
+    await page.mouse.move(30, 460);
+    await run(16);
+    await page.mouse.up();
+    await run(1000);
+    // settled: the time of the calendar only runs when the test says so
+    expect((await stand(page)).hour).toBe(74);
+    await page.mouse.dblclick(30, 460);
+    await run(1000);
+    // settled: as above
+    expect((await stand(page)).hour).toBe(52);
+  });
+}, 20_000);
+
 test("pinching and Ctrl with the wheel keep the time under the pointer and rest on whole px", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const at = { x: 620, y: await yOf(page, 13) };
