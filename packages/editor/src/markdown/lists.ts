@@ -1,8 +1,10 @@
 import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView, ViewPlugin, type WidgetType } from "@codemirror/view";
 import { changedMarkdownBlocks, intersectsMarkdownSpans } from "./_lib/changed-blocks";
 import { markdownEditorFocused, revealedSelection, treeOrDocChanged } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import {
   type ExcludedSpan,
   excludedSpans,
@@ -16,7 +18,7 @@ import {
   orderedLabel,
 } from "./_lib/list-structure";
 
-class ListGutterWidget extends WidgetType {
+class ListGutterWidget extends HtmlWidget {
   constructor(
     private readonly depth: number,
     private readonly kind: ListItemKind,
@@ -36,39 +38,24 @@ class ListGutterWidget extends WidgetType {
     );
   }
 
-  override toDOM() {
-    const gutter = document.createElement("span");
-    gutter.className = "custom-list-gutter";
-    gutter.setAttribute("aria-hidden", "true");
-    for (let level = 0; level < this.depth; level++) {
-      const guide = document.createElement("span");
-      guide.className = "custom-list-guide";
-      guide.style.setProperty("--list-level", String(level));
-      gutter.append(guide);
-    }
+  override html() {
+    const guides = Array.from(
+      { length: this.depth },
+      (_, level) => `<span class="custom-list-guide" style="--list-level: ${level}"></span>`,
+    ).join("");
+    const marker = (kind: ListItemKind, content: string) => `<span class="custom-list-marker custom-list-marker-${kind}">${content}</span>`;
     // As in Book, a numbered checklist item shows its number and then its box.
-    if (this.label) gutter.append(this.marker("ordered", this.label));
-    if (this.kind === "task") {
-      const input = document.createElement("input");
-      input.type = "checkbox";
-      input.className = "custom-list-task-marker";
-      input.tabIndex = -1;
-      input.setAttribute("aria-hidden", "true");
-      input.checked = this.checked;
-      gutter.append(this.marker("task", input));
-    } else if (!this.label) {
-      const dot = document.createElement("span");
-      dot.className = `custom-list-dot custom-list-dot-${this.depth % 3}`;
-      gutter.append(this.marker("bullet", dot));
-    }
-    return gutter;
-  }
-
-  private marker(kind: ListItemKind, content: string | Node) {
-    const marker = document.createElement("span");
-    marker.className = `custom-list-marker custom-list-marker-${kind}`;
-    marker.append(content);
-    return marker;
+    const number = this.label ? marker("ordered", escapeHtml(this.label)) : "";
+    const point =
+      this.kind === "task"
+        ? marker(
+            "task",
+            `<input type="checkbox" class="custom-list-task-marker" tabindex="-1" aria-hidden="true"${this.checked ? " checked" : ""}>`,
+          )
+        : this.label
+          ? ""
+          : marker("bullet", `<span class="custom-list-dot custom-list-dot-${this.depth % 3}"></span>`);
+    return `<span class="custom-list-gutter" aria-hidden="true">${guides}${number}${point}</span>`;
   }
 
   override ignoreEvent(event: Event) {

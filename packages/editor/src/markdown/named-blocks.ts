@@ -1,5 +1,5 @@
 import { type Extension, Facet, type Range, RangeSet } from "@codemirror/state";
-import { Decoration, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, EditorView, type WidgetType } from "@codemirror/view";
 import {
   blockWidgetLineNavigationExtension,
   type CursorZoneState,
@@ -8,6 +8,8 @@ import {
   revealedSelection,
   selectionIntersectsRange,
 } from "./_lib/cursor-zone-field";
+import { escapeHtml } from "./_lib/escape-html";
+import { HtmlWidget } from "./_lib/html-widget";
 import { extractNamedBlocks } from "./lib/named-blocks";
 
 /**
@@ -17,7 +19,7 @@ import { extractNamedBlocks } from "./lib/named-blocks";
 export const blockAnchorsDrawnElsewhere = Facet.define<string, ReadonlySet<string>>({ combine: (types) => new Set(types) });
 
 /** The anchor line `@name` above a block, shown as a quiet label until the caret enters the line. */
-class NamedBlockHandleWidget extends WidgetType {
+class NamedBlockHandleWidget extends HtmlWidget {
   constructor(
     private name: string,
     private fromPos: number,
@@ -25,19 +27,18 @@ class NamedBlockHandleWidget extends WidgetType {
     super();
   }
 
-  override toDOM(view: EditorView) {
-    const el = document.createElement("div");
-    el.className = "cm-named-block-handle md-block-handle";
-    el.dataset.blockName = this.name;
-    el.setAttribute("contenteditable", "false");
-    el.textContent = this.name;
+  override html() {
+    const name = escapeHtml(this.name);
+    return `<div class="cm-named-block-handle md-block-handle" data-block-name="${name}" contenteditable="false">${name}</div>`;
+  }
+
+  protected override connect(el: HTMLElement, view: EditorView) {
     el.onmousedown = (event) => {
       event.preventDefault();
       event.stopPropagation();
       view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
       view.focus();
     };
-    return el;
   }
 
   override eq(other: WidgetType) {

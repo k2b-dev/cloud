@@ -11,7 +11,9 @@ import { browserName, launchBrowser, pageErrors, settled } from "../../../../../
 import { renderNotebookBook } from "../../../../lib/book-renderer";
 import { bookLookHtml } from "../../../../service/book";
 import { notesContext, sampleNotes } from "../../notes/notes-list.fixture";
+import { earlyViewOf } from "../editor/early-view.fixture";
 import { bookNavigationState } from "../sidebar/sidebar-tree.test-fixture";
+import { titleMetaHtml } from "../title-meta";
 import "../detail/ssr-test-plugin";
 
 // Book as Cloud serves it: the server renders the page with its islands' wrappers (`@k2b/ssr`), the browser mounts
@@ -250,6 +252,15 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
               canEdit: !reader,
               emptyText: "",
               note: {
+                text: OVERVIEW_MD,
+                early: earlyViewOf(OVERVIEW_MD, {
+                  locale: "de",
+                  editable: mode === "edit",
+                  titleMeta: titleMetaHtml(
+                    { by: LENA, at: "2026-10-16T17:26:00.000Z" },
+                    { now: "2026-10-16T17:30:00.000Z", timeZone: notesContext(sampleNotes()).dateConfig.timeZone ?? "UTC", locale: "de" },
+                  ),
+                }),
                 editor: {
                   noteId: "note01",
                   noteTitle: "Überblick",
@@ -260,7 +271,6 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                   appUrl: "http://127.0.0.1",
                   userId: "user01",
                   displayName: "Jana Berger",
-                  initialContent: OVERVIEW_MD,
                   initialPanelOpen: false,
                   initialRichMode: "rich",
                   readOnly: mode === "read",
@@ -273,7 +283,6 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                     noteAuthors: { createdBy: ADA, lastEditedBy: LENA },
                     noteId: "note01",
                     noteTitle: "Überblick",
-                    contentMd: OVERVIEW_MD,
                     createdAt: "2026-10-01T09:00:00.000Z",
                     updatedAt: "2026-10-16T17:26:00.000Z",
                     lockedAt: null,
@@ -288,7 +297,6 @@ const noteMarkup = (mode: "edit" | "read", reader: boolean) =>
                     namedBlocks: [],
                   },
                 },
-                preview: { text: OVERVIEW_MD, mode: "rich", historyIncomplete: false, annotations: null, me: "user01" },
                 look: { icon: null, cover: null },
                 images: [],
                 details: null,
@@ -505,7 +513,7 @@ for (const width of [1440, 1280, 390])
               return null;
             };
             const title = document.querySelector("#notebook-note-preview .nb-title-line, #notebook-book-content > h1")!;
-            const titleWords = title.querySelector(".notebook-note-preview__heading-1") ?? title;
+            const titleWords = title.querySelector(".nb-heading-1") ?? title;
             const meta = document.querySelector(".nb-title-meta")!;
             const pill = document.querySelector<HTMLElement>(".nb-pill")!.getBoundingClientRect();
             const body = [

@@ -2,6 +2,7 @@
    layout primitives, etc.) come in via global.css. Apps must NEVER scan each
    other's source. */
 @import "tailwindcss/utilities.css" layer(utilities);
+@import "./note-early-view.css";
 @import "@k2b/editor/styles.css";
 @import "./admin.port.css";
 @import "./book.port.css";
@@ -162,8 +163,9 @@
 }
 /* The note's server preview (`NotePreview.tsx`) stands where the editor will
    put its lines: these rules repeat the editor theme (`theme.ts`) and
-   CodeMirror's base theme for the scroller, column, lines and type. The
-   preview's browser test fails when the two drift apart. Font families are
+   CodeMirror's base theme for the scroller, column and lines; what stands in
+   the lines comes from `note-early-view.css`, which a test writes from the
+   editor. The preview's browser test fails when the two drift apart. Font families are
    set per element, as in the editor theme, because Cloud's global stylesheet
    gives every element the Sans family. */
 .notebook-note-preview__scroller {
@@ -184,38 +186,31 @@
   overflow-wrap: anywhere;
   tab-size: 2;
 }
-/* The title can rise above the body line box, like the editor’s first heading. */
-.notebook-note-preview__heading-1 {
+/* The rows as the server drew them; they stand directly in the column (and in Markdown's grid). */
+.notebook-note-preview__rows {
   display: contents;
 }
-.notebook-note-preview__strong {
-  font-weight: 700;
+/* Rows below a common screen (`early-view.ts`): while the page starts, its parts read positions many times, and each time
+   the browser would lay out every row of the note. A group far from the screen waits instead. Its height is a guess until
+   it comes near, which moves nothing above it. What stands beside the text, such as a fold arrow or a table's handles,
+   needs the free room inside the group, because a group cuts off what hangs out of it. */
+.notebook-note-preview__later {
+  --later-room: min(40px, 1rem + max(0px, (100cqi - 46rem) / 2));
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 64rem;
+  margin-inline: calc(-1 * var(--later-room));
+  padding-inline: var(--later-room);
 }
-/* The editor's heading weight wins over bold inside a heading. */
-[class^="notebook-note-preview__heading-"] .notebook-note-preview__strong {
-  font-weight: 600;
+/* CodeMirror's base theme for the empty images it sets beside a widget, which give the line its height. */
+.notebook-note-preview__content .cm-widgetBuffer {
+  display: inline;
+  width: 0;
+  height: 1em;
+  vertical-align: text-top;
 }
-.notebook-note-preview__emphasis {
-  font-style: italic;
-}
-.notebook-note-preview__strike {
-  text-decoration: line-through;
-}
-.notebook-note-preview__meta {
-  color: var(--color-gray-400);
-}
-.dark .notebook-note-preview__meta {
-  color: var(--color-gray-500);
-}
-.notebook-note-preview__code {
-  font-family: var(--font-mono);
-  font-size: 0.9em;
-}
-.notebook-note-preview__code span {
-  font-family: inherit;
-}
-.notebook-note-preview__code.notebook-note-preview__code-block {
-  font-size: 0.85em;
+/* The room a table takes beside the text for its row handles: the editor measures it, here the column's own width gives it. */
+.notebook-note-preview__content .k2b-ste-table {
+  --k2b-ste-bleed: min(40px, 1rem + max(0px, (100cqi - 46rem) / 2));
 }
 /* Source mode: Mono, CodeMirror's line height and the line numbers, which
    center with the column. The grid keeps a number beside its wrapped line. */
@@ -259,6 +254,9 @@
   .notebook-document-surface[data-full-width] {
     --notebook-measure: 100%;
   }
+  .notebook-document-surface[data-full-width] .notebook-note-preview__later {
+    --later-room: 1rem;
+  }
 }
 /* The navigation button in the editor's and the graph's toolbar: those pages
    draw no workspace head, so from 48 rem it opens the overlay navigation below
@@ -289,7 +287,7 @@
   margin-block: 1.6em 0.6em;
   scroll-margin-top: 1.5rem;
 }
-.notebook-book-content h1, .cm-line .nb-heading-1, .notebook-note-preview__heading-1 {
+.notebook-book-content h1, :is(.cm-line, .notebook-note-preview__line) .nb-heading-1 {
   font-size: 1.875em;
   font-weight: 600;
   line-height: 1.25;
@@ -297,7 +295,7 @@
 }
 /* A CodeMirror line always reserves the body line box. Top-align its smaller
    headings so mixing two font sizes cannot add extra descent under the line. */
-.notebook-book-content h2, .cm-line .nb-heading-2, .notebook-note-preview__heading-2 {
+.notebook-book-content h2, :is(.cm-line, .notebook-note-preview__line) .nb-heading-2 {
   font-size: 1.125em;
   font-weight: 600;
   line-height: 1.6rem;
@@ -305,8 +303,7 @@
   letter-spacing: -.028em;
 }
 .notebook-book-content :is(h3, h4, h5, h6),
-.cm-line :is(.nb-heading-3, .nb-heading-4, .nb-heading-5, .nb-heading-6),
-:is(.notebook-note-preview__heading-3, .notebook-note-preview__heading-4, .notebook-note-preview__heading-5, .notebook-note-preview__heading-6) {
+:is(.cm-line, .notebook-note-preview__line) :is(.nb-heading-3, .nb-heading-4, .nb-heading-5, .nb-heading-6) {
   font-size: .875em;
   font-weight: 600;
   line-height: 1.6rem;
@@ -1510,6 +1507,9 @@
   .notebook-comments-host .cm-content,
   [data-comments] .notebook-note-preview__content {
     max-width: min(100% - 5rem, var(--notebook-measure));
+  }
+  [data-comments] .notebook-note-preview__content .k2b-ste-table {
+    --k2b-ste-bleed: 40px;
   }
 }
 @container notebook-surface (min-width: 69.5rem) {

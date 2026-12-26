@@ -4,7 +4,6 @@ import { delegateEvents, isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../../../../packages/ui/test/dom";
 import { NOTES_NOW, notesContext, sampleNotes } from "../notes/notes-list.fixture";
 import { PRESENCE_EVENT, RICH_MODE_CHANGED_EVENT, SYNC_STATE_REQUEST_EVENT } from "./detail/events";
-import type { NoteDetailsProps } from "./detail/NoteDetails";
 import type { NoteEditorProps } from "./editor/NoteEditor";
 import type { NoteView } from "./NoteWorkspace";
 import { WORKSPACE_EVENT } from "./sidebar/workspace-events";
@@ -15,12 +14,21 @@ const noteId = "N00000";
 const noteView = (
   ctx: ReturnType<typeof notesContext>,
   text: string,
-  { mode, details = null, ...editor }: { mode: "read" | "edit"; details?: NoteDetailsProps | null } & Partial<NoteEditorProps>,
+  { mode, details = null, ...editor }: { mode: "read" | "edit"; details?: NoteView["details"] } & Partial<NoteView["editor"]>,
 ): NoteView => ({
   details,
   images: [],
   look: { icon: null, cover: null },
-  preview: { text, me: ctx.userId, historyIncomplete: false, annotations: null, mode: "rich" },
+  text,
+  early: {
+    parts: [
+      `<div data-line="1" class="notebook-note-preview__line">${text}</div>`,
+      editor.lastChange?.by
+        ? `<div class="nb-title-meta"><span>${editor.lastChange.by.displayName} · last changed Nov 20, 13:00</span></div>`
+        : "",
+    ],
+    lastNumber: "9",
+  },
   editor: {
     noteId,
     noteTitle: "Tourenplanung KW 48",
@@ -31,7 +39,7 @@ const noteView = (
     appUrl: "https://cloud.example.test",
     userId: ctx.userId,
     displayName: "Reader",
-    initialContent: text,
+    initialAnnotations: null,
     initialRichMode: "rich",
     initialPanelOpen: false,
     canWrite: true,
@@ -40,7 +48,6 @@ const noteView = (
     initialDetail: {
       noteId,
       noteTitle: "Tourenplanung KW 48",
-      contentMd: text,
       noteAuthors: { createdBy: null, lastEditedBy: null },
       createdAt: NOTES_NOW,
       updatedAt: NOTES_NOW,
@@ -234,7 +241,6 @@ domTest("the last change, the people here and the text's mode are current when t
             notebookId: ctx.notebook.id,
             noteId,
             noteTitle: "Tour",
-            contentMd: text,
             createdAt: NOTES_NOW,
             updatedAt: NOTES_NOW,
             lockedAt: null,

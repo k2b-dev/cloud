@@ -1,26 +1,22 @@
 import { type EditorState, type Extension, RangeSetBuilder, StateField } from "@codemirror/state";
-import { Decoration, type DecorationSet, EditorView, WidgetType } from "@codemirror/view";
+import { Decoration, type DecorationSet, EditorView } from "@codemirror/view";
+import { HtmlWidget } from "@k2b/editor/markdown";
 import { TITLE_LINE } from "../title-meta";
 
-class TitleMetaWidget extends WidgetType {
+class TitleMetaWidget extends HtmlWidget {
   constructor(
-    readonly html: string,
+    readonly meta: string,
     readonly blankAfter: boolean,
   ) {
     super();
   }
   override eq(other: TitleMetaWidget) {
-    return other.html === this.html && other.blankAfter === this.blankAfter;
+    return other.meta === this.meta && other.blankAfter === this.blankAfter;
   }
-  toDOM() {
-    const wrap = document.createElement("div");
-    wrap.className = "nb-title-meta-block";
-    wrap.contentEditable = "false";
+  override html() {
     // A blank line under the title holds the gap to the text itself (`nb-title-gap`, note.port.css).
-    if (this.blankAfter) wrap.dataset.blankAfter = "";
     // The string comes from `titleMetaHtml`, which escapes every name and word it holds.
-    wrap.innerHTML = this.html;
-    return wrap;
+    return `<div class="nb-title-meta-block" contenteditable="false"${this.blankAfter ? ' data-blank-after=""' : ""}>${this.meta}</div>`;
   }
   override ignoreEvent() {
     return true;
