@@ -145,6 +145,7 @@ import ticksExample from "./ticks";
 import tileButtonExample from "./tile-button";
 import tilesExample from "./tiles";
 import tilesCardExample from "./tiles-card";
+import timeCalendarExample from "./time-calendar";
 import timeInputExample from "./time-input";
 import toastExample from "./toast";
 import toolsExample from "./tools";
@@ -302,6 +303,7 @@ export const showcases: Readonly<Record<string, AnyShowcase>> = {
   "tile-button": tileButtonExample,
   tiles: tilesExample,
   "tiles-card": tilesCardExample,
+  "time-calendar": timeCalendarExample,
   "time-input": timeInputExample,
   toast: toastExample,
   tools: toolsExample,
