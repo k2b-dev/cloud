@@ -2685,7 +2685,9 @@ spacing and level-three section headings.
   and a press outside close it. Like the menu's "…", a button without words
   stays in a head on the phone; there the panel is a sheet from the bottom,
   which a swipe down also closes. `open` and `onOpenChange` let the caller
-  close it after a pick. A question, the file chooser or a `Dialog` that opens
+  close it after a pick. `trigger` gives the panel a button the page drew
+  itself, such as one in the server's HTML of a text: the panel then draws none, `label` names it, and it stays open
+  when another element takes the button's place. `width` sets the panel's width in px. A question, the file chooser or a `Dialog` that opens
   from it leaves it open with what was typed, and the focus returns to it. For a hint on one child, pass text or a short,
   non-interactive JSX preview to `tip`. It follows the child's theme and
   stays open as the pointer moves onto it. Keep the control accessible
