@@ -93,9 +93,9 @@ export const EntryLink = (props: EntryLinkProps) => {
     const { event, from, clockEnd, allDay, last } = entry;
     const { busy, icon, repeats } = event;
     const card = look === "card";
-    // A row says its time in front, and a bar in it behind its name.
-    const said = look === "row" && when !== undefined ? <span class="k2-tcal-time">{when}</span> : undefined;
     const bar = isBar(entry);
+    // A row says its time in front, and a bar in it behind its name. Without a time the place for it stays free.
+    const said = look === "row" && (when !== undefined || !bar) ? <span class="k2-tcal-time">{when}</span> : undefined;
     const [dots, flag] = busy ? [] : [event.dots, event.flag];
     const time = card && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
     const where = (card || look === "row") && place && !busy ? event.lines?.[0] : undefined;

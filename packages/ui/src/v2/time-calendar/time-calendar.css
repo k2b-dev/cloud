@@ -1081,11 +1081,24 @@
 .k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-time {
   min-width: 78px;
   font-size: 13px;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   color: var(--k2-muted);
 }
+/* Nobody sees or hears it: the widest time gives every one its width, so that all titles begin at the same place. */
+.k2-ui .k2-tcal-entry[data-look="row"]:not([data-bar]) > .k2-tcal-time::after {
+  content: var(--tcal-widest-time, "");
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 .k2-ui .k2-tcal-entry[data-look="row"] > :is(.k2-tcal-dot, .k2-tcal-ring, .k2-tcal-signs) {
   align-self: center;
+}
+/* It takes the place of a dot, which is smaller, so that the time beside it stands below the others. */
+.k2-ui .k2-tcal-entry[data-look="row"] > .k2-tcal-ring {
+  margin-inline: -2.5px;
 }
 .k2-ui .k2-tcal-entry[data-look="row"][data-bar] {
   background: var(--tcal-fill);
@@ -1486,7 +1499,6 @@
 }
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-time {
   min-width: 88px;
-  font-variant-numeric: tabular-nums;
 }
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-place {
   min-width: 0;

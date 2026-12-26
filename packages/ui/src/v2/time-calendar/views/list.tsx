@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import type { Calendar } from "../calendar";
 import { type Day, dayOfKey, keyOfDay, partsOfDay, weekdayOf } from "../days";
 import type { Entry } from "../entries";
-import { EntryRows } from "../entry-rows";
+import { EntryRows, widestTime } from "../entry-rows";
 import { isStill } from "../glide";
 import { LIST_BLOCK, LIST_PATIENCE, listDays } from "../list-days";
 import type { ViewEntry, ViewProps } from "../view";
@@ -85,7 +85,7 @@ const List = (props: ViewProps) => {
     return days().size > 0 ? t().endUntil({ day: until() }) : t().nothingUntil({ day: until() });
   };
   return (
-    <div ref={scroller} class="k2-tcal-list">
+    <div ref={scroller} class="k2-tcal-list" style={{ "--tcal-widest-time": widestTime(words()) }}>
       <For each={shown()}>{(day) => <ListDay calendar={calendar} day={day} entries={days().get(day) ?? NONE} />}</For>
       <Show when={shown().length === days().size}>
         <Show

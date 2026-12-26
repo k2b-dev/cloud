@@ -108,6 +108,57 @@ test("it draws a few days, draws on while someone scrolls, and Today goes back u
   });
 }, 20_000);
 
+test("all titles begin at the same place, with short and long times of every kind, large and on a phone", async () => {
+  const at = (id: string, start: string, end?: string, rest = {}) => ({
+    id,
+    title: `Termin ${id}`,
+    start: `2027-03-${start}`,
+    ...(end && { end: `2027-03-${end}` }),
+    ...rest,
+  });
+  const events = [
+    at("short", "10T09:00", "10T10:00"),
+    at("wide", "10T10:30", "10T22:30"),
+    at("night", "10T22:30", "11T01:00"),
+    at("noon", "10T12:30", "10T13:30"),
+    at("ones", "10T11:11", "10T11:41"),
+    at("point", "10T16:00"),
+    at("task", "10T14:00", undefined, { kind: "task" as const }),
+    at("day-task", "10", undefined, { kind: "task" as const }),
+    at("over", "09T20:00", "10T10:30"),
+    at("later", "12T09:30", "12T10:15"),
+  ];
+  const wrong: unknown[] = [];
+  for (const locale of ["de", "en"]) {
+    for (const [step, width] of [
+      ["list", 1126],
+      ["list", 390],
+      ["month", 390],
+    ] as const) {
+      await pages.open(scene({ step, locale, events, checks: true }), { width, height: 900 }, async (page) => {
+        const seen = await page.locator('[data-look="row"]:not([data-bar])').evaluateAll((all) =>
+          all.map((one) => {
+            const [title, time] = [".k2-tcal-title", ".k2-tcal-time"].map((name) => one.querySelector(name)!.getBoundingClientRect());
+            const text = document.createRange();
+            text.selectNodeContents(one.querySelector(".k2-tcal-time")!);
+            return {
+              id: (one as HTMLElement).dataset.entry,
+              left: Math.round(title!.left * 10) / 10,
+              begins: Math.round(time!.left * 10) / 10,
+              tight: text.getBoundingClientRect().right > title!.left - 5,
+            };
+          }),
+        );
+        expect(seen.length).toBeGreaterThanOrEqual(step === "list" ? 9 : 8);
+        const [first] = seen;
+        const off = seen.filter((one) => one.left !== first!.left || one.begins !== first!.begins || one.tight);
+        if (off.length > 0) wrong.push({ locale, step, width, first, off });
+      });
+    }
+  }
+  expect(wrong).toEqual([]);
+}, 40_000);
+
 test("scrolling closes the card, and a click counts when new data arrives before letting go", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const window = page.locator(".k2-tcal-window");
