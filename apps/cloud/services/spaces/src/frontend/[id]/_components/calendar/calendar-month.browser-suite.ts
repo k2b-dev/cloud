@@ -692,7 +692,8 @@ describe(`Spaces month view in ${browserName}`, () => {
   ] as const)
     test(`${name}: a link to a step this calendar cannot draw opens the month and leaves the remembered view alone`, async () => {
       const asked = viewRequests.length;
-      const page = await open(view, { href: monthHref("2026-10-09", step), firstPicture: true });
+      // The desktop also reads the window behind its first picture, under the view it draws.
+      const page = await open(view, { href: monthHref("2026-10-09", step), firstPicture: name === "desktop" });
       try {
         const opened = page.url();
         const showsMonth = () =>
@@ -702,7 +703,6 @@ describe(`Spaces month view in ${browserName}`, () => {
             .waitFor();
         await showsMonth();
         expect(await rememberedCalendarView(page)).toBeNull();
-        await page.waitForLoadState("networkidle");
         await shoot(page, `${name}-${view.width}-en-opened-as-${step}`);
         // The Space was left in the day; the month that stands in for the step is nobody's choice.
         await page.evaluate(() => {
