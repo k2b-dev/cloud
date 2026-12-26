@@ -366,6 +366,22 @@ test.each(failures)("%s falls back once with the mounted old column and history 
   expect(console.error).not.toHaveBeenCalled();
 });
 
+test.each([
+  ["status", () => response(html(), { status: 403 })],
+  ["type", () => response(html(), { headers: { "content-type": "application/json" } })],
+  ["final address", () => response(html(), {}, "https://example.test/login")],
+] as const)("a response with a wrong %s is cancelled without reading its body", async (_name, make) => {
+  install();
+  const result = make();
+  const read = spyOn(result, "text");
+  const cancel = spyOn(result.body!, "cancel");
+  spyOn(globalThis, "fetch").mockResolvedValue(result);
+  await swapPage("/app/requested");
+  expect(read).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(assign).toHaveBeenCalledTimes(1);
+});
+
 test.each(["evaluation throw", "404"])("module %s keeps old islands alive until one document load", async (kind) => {
   install();
   const old = document.querySelector("main");
@@ -802,6 +818,20 @@ test("commit failure after push replaces the requested document exactly once", a
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith("https://example.test/app/requested");
   expect(window.history.length).toBe(before + 1);
+});
+
+test("a history write that the browser refuses loads the document and reports history-limit", async () => {
+  install();
+  spyOn(globalThis, "fetch").mockResolvedValue(response());
+  // The saved original: nav's own writes go past the wrapper.
+  const writes: { push: History["pushState"] } = Reflect.get(window.history, Symbol.for("@k2b/ssr/nav-history"));
+  spyOn(writes, "push").mockImplementation(() => {
+    throw new DOMException("Attempt to use history.pushState() more than 100 times per 10 seconds", "SecurityError");
+  });
+  const reported = nextFallback();
+  await swapPage("/app/requested");
+  expect(reported).toEqual([{ reason: "history-limit", url: "https://example.test/app/requested" }]);
+  expect(assign.mock.calls).toEqual([["https://example.test/app/requested"]]);
 });
 
 test.each(["shell", "root", "scope", "origin", "scope boundary"])(
@@ -1326,9 +1356,9 @@ test("an explicit empty target stays in this tab under <base target>", () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-test("a fetched page with another <base> loads as a document", async () => {
+test.each(['href="/assets/"', 'target="_blank"'])("a fetched page with another <base> loads as a document (%s)", async (attribute) => {
   install();
-  spyOn(globalThis, "fetch").mockResolvedValue(response(html("new").replace("<head>", '<head><base href="/assets/">')));
+  spyOn(globalThis, "fetch").mockResolvedValue(response(html("new").replace("<head>", `<head><base ${attribute}>`)));
   await swapPage("/app/new");
   expect(assign).toHaveBeenCalledTimes(1);
   expect(assign).toHaveBeenCalledWith("https://example.test/app/new");
@@ -1691,6 +1721,16 @@ test("a page back from the back-forward cache drops the swap it left pending", a
   expect(assign).not.toHaveBeenCalled();
 });
 
+test("the pageshow of a normal load leaves a pending swap alone", async () => {
+  install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/new");
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+  requests[0]!.resolve(response());
+  await pending;
+  expect(document.title).toBe("new");
+});
+
 test("persisted pageshow on a foreign entry starts a traversal swap", async () => {
   install();
   const fetch = spyOn(globalThis, "fetch").mockResolvedValue(response());
@@ -1922,6 +1962,35 @@ test.each(["{", "null", "{}", '[null, [12, {}], ["bad", {}], ["bad-window", {"wi
     ]);
   },
 );
+
+test("malformed stored snapshots do not drop the valid ones beside them", () => {
+  const valid = { window: { x: 0, y: 15 }, regions: [{ key: "list", x: 0, y: 5 }] };
+  const at = '"window":{"x":0,"y":1}';
+  const malformed = [
+    `null`,
+    `["short"]`,
+    `[5,{${at},"regions":[]}]`,
+    `["long",{${at},"regions":[]},1]`,
+    `["nothing",null]`,
+    `["no-window",{"regions":[]}]`,
+    `["no-x",{"window":{"y":1},"regions":[]}]`,
+    `["infinite-x",{"window":{"x":1e999,"y":1},"regions":[]}]`,
+    `["infinite-y",{"window":{"x":0,"y":1e999},"regions":[]}]`,
+    `["regions-object",{${at},"regions":{}}]`,
+    `["region-null",{${at},"regions":[null]}]`,
+    `["region-without-key",{${at},"regions":[{"x":0,"y":1}]}]`,
+    `["region-empty-key",{${at},"regions":[{"key":"","x":0,"y":1}]}]`,
+    `["region-without-y",{${at},"regions":[{"key":"list","x":0}]}]`,
+  ];
+  window.sessionStorage.setItem(scrollKey, `[${JSON.stringify(["valid:1", valid])},${malformed.join(",")}]`);
+  install();
+  const entry = window.history.state[markerKey];
+  window.dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(window.sessionStorage.getItem(scrollKey)!)).toEqual([
+    ["valid:1", valid],
+    [`${entry.page}:${entry.position}`, { window: { x: 0, y: 0 }, regions: [] }],
+  ]);
+});
 
 test.each(["getItem", "setItem"] as const)("unavailable storage (%s) does not break navigation", async (method) => {
   const storage = window.sessionStorage;
@@ -2191,6 +2260,17 @@ test("navigate(replace) that cancels a pending traversal gives the entry to the 
   expect(window.history.state[markerKey]).toEqual({ page: b.page, position: a1[markerKey].position });
 });
 
+test("a same-URL replace after a cancelled traversal gives the entry to the shown page", () => {
+  install();
+  const shown = window.history.state[markerKey];
+  const requests = deferredFetch(true);
+  arrive({ [markerKey]: { page: "other", position: 5 } }, "/app/new");
+  cancelPageSwap();
+  expect(requests[0]!.aborted).toBe(true);
+  window.history.replaceState({ island: 1 }, "");
+  expect(window.history.state).toEqual({ island: 1, [markerKey]: { page: shown.page, position: 5 } });
+});
+
 test.each(["preserve", "manual"] as const)(
   "a navigate() push with scroll %s records the departure scroll captured before the island changed the page",
   (scroll) => {
@@ -2384,6 +2464,15 @@ test.each(["reload", "back_forward"])("%s restores saved region scroll again aft
   await (window as unknown as Window).happyDOM.waitUntilComplete();
   expect(document.querySelector<HTMLElement>('[data-scroll-preserve="list"]')?.scrollTop).toBe(110);
   expect(window.scrollTo).toHaveBeenCalledTimes(2);
+});
+
+test("a normal document load starts at the top, whatever scroll its entry holds", () => {
+  const snapshot = { window: { x: 0, y: 240 }, regions: [] };
+  window.history.replaceState({ [markerKey]: { page: "loaded", position: 4, scroll: snapshot } }, "");
+  const timing = { name: window.location.href, entryType: "navigation", startTime: 0, duration: 0, type: "navigate", toJSON: () => ({}) };
+  spyOn(window.performance, "getEntriesByType").mockReturnValue([timing]);
+  install();
+  expect(window.scrollTo).not.toHaveBeenCalled();
 });
 
 test("the reload replay notices a last island that renders nothing", async () => {

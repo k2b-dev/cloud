@@ -37,7 +37,10 @@ test("a confirmed swap passes once and a fallback document load does not ask aga
   expect(asksBeforeUnload()).toBe(false);
 });
 
-test("consent to one navigation does not let another one pass", async () => {
+test.each([
+  ["another address", "https://example.test/app/C", undefined],
+  ["Back to the same address", target, -1],
+] as const)("consent to one navigation does not let another one pass (%s)", async (_name, href, delta) => {
   let asked = 0;
   disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => ++asked === 1 }));
   // The confirmed swap is on its way and has not asked the checks yet when the person goes somewhere else.
@@ -45,7 +48,7 @@ test("consent to one navigation does not let another one pass", async () => {
   expect(leave()).toBe(false);
   await settle();
   expect(swapped).toHaveBeenCalledTimes(1);
-  const restore = allowsLeave(document.querySelector("main")!, new URL("https://example.test/app/C"));
+  const restore = allowsLeave(document.querySelector("main")!, new URL(href), delta);
   expect(restore).toBeDefined();
   restore?.();
   await settle();

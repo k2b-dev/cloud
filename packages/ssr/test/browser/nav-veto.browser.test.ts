@@ -327,7 +327,11 @@ test("a rollback that arrives after a newer replace swap committed is an ordinar
   expect(restored).not.toHaveBeenCalled();
 });
 
-test.each(["other", "A"])("without Navigation API rollback uses history.go and reloads a wrong arrival (%s)", (page) => {
+test.each([
+  ["other", "other", 0],
+  ["A", "A", 0],
+  ["other at the right position", "other", 2],
+] as const)("without Navigation API rollback uses history.go and reloads a wrong arrival (%s)", (_name, page, position) => {
   disposers.push(installPageSwap());
   const go = spyOn(history, "go").mockImplementation(() => {});
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
@@ -336,7 +340,7 @@ test.each(["other", "A"])("without Navigation API rollback uses history.go and r
   register(check);
   arrive("B", 1);
   expect(go).toHaveBeenCalledWith(1);
-  arrive(page, 0);
+  arrive(page, position);
   expect(reload).toHaveBeenCalledTimes(1);
   expect(reported).toEqual([{ reason: "history", url: location.href, reloads: 0 }]);
   expect(check).toHaveBeenCalledTimes(1);
@@ -360,6 +364,39 @@ test("without Navigation API a same-URL replace during the rollback keeps the sh
   expect(go.mock.calls).toEqual([[1], [1]]);
   expect(fetch).not.toHaveBeenCalled();
   expect(reload).not.toHaveBeenCalled();
+});
+
+test("without Navigation API a replace to a new URL during the rollback gives the entry to the shown page", () => {
+  disposers.push(installPageSwap());
+  spyOn(history, "go").mockImplementation(() => {});
+  register((event) => event.preventDefault());
+  arrive("B", 1);
+  history.replaceState(null, "", "/app/A?tab=2");
+  expect(history.state).toEqual({ [markerKey]: { page: "A", position: 1 } });
+});
+
+test("a navigate event of another traversal is no departure: the rollback uses the markers", () => {
+  const { navigation, traverseTo } = navigationFixture();
+  register((event) => event.preventDefault());
+  const go = spyOn(history, "go").mockImplementation(() => {});
+  // The browser announced a traversal to an older entry, but history arrives at B.
+  departing(navigation, "older");
+  navigation.currentEntry = { key: "B", index: 1 };
+  arrive("B", 1);
+  expect(go).toHaveBeenCalledWith(1);
+  expect(traverseTo).not.toHaveBeenCalled();
+});
+
+test("a traversal out of the scope loads the document and asks no check", () => {
+  disposers.push(installPageSwap());
+  const reload = spyOn(window.location, "reload").mockImplementation(() => {});
+  const check = mock((event: BeforeLeaveEvent) => event.preventDefault());
+  register(check);
+  const state = { [markerKey]: { page: "outside", position: 1 } };
+  History.prototype.replaceState.call(history, state, "", "/outside");
+  window.dispatchEvent(new PopStateEvent("popstate", { state }));
+  expect(check).not.toHaveBeenCalled();
+  expect(reload).toHaveBeenCalledTimes(1);
 });
 
 test.each(["unknown", "zero"])("a traversal with %s delta cannot be vetoed", async (kind) => {
