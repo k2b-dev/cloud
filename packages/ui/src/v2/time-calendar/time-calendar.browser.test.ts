@@ -487,6 +487,38 @@ test("the head says that days are missing only after a moment, and a failure off
   });
 }, 20_000);
 
+test("the year loads itself and the two beside it, each of them once", async () => {
+  await pages.open({ step: "year", load: [], answers: 400 }, wide, async (page) => {
+    await page.waitForFunction((day) => window.calendarPage.calendar?.isLoaded(day), dayOfKey("2026-01-01"));
+    // Long enough for several more requests, if there were any.
+    await page.waitForTimeout(1500);
+    expect(await page.evaluate(() => window.calendarPage.needs.map(({ range, aborted }) => [range, aborted()]))).toEqual([
+      ["2027-01-01 2028-01-01", false],
+      ["2028-01-01 2029-01-01", false],
+      ["2026-01-01 2027-01-01", false],
+    ]);
+  });
+}, 20_000);
+
+test("another start of the week draws the picture again, with the chosen day in it", async () => {
+  await pages.open({ step: "week", date: "2027-03-21" }, wide, async (page) => {
+    expect([await from(page), await shown(page)]).toEqual(["2027-03-15", ["2027-03-15", true]]);
+    await page.evaluate(() => window.calendarPage.setWeekStart(0));
+    await rested(page);
+    expect([await from(page), await shown(page)]).toEqual(["2027-03-21", ["2027-03-21", true]]);
+    await page.getByRole("button", { name: "Nächste Woche" }).click();
+    await rested(page);
+    expect([await from(page), await shown(page)]).toEqual(["2027-03-28", ["2027-03-28", true]]);
+    const { x, y } = await stepAt(page, "month");
+    await page.mouse.click(x, y);
+    await rested(page);
+    expect(await from(page)).toBe("2027-02-28");
+    await page.evaluate(() => window.calendarPage.setWeekStart(1));
+    await rested(page);
+    expect([await from(page), await title(page)]).toEqual(["2027-03-01", "März 2027"]);
+  });
+}, 20_000);
+
 test("less motion: a page and a step are there at once", async () => {
   await pages.open({ step: "week" }, { ...wide, reducedMotion: "reduce" }, async (page) => {
     await page.getByRole("button", { name: "Nächste Woche" }).click();
