@@ -217,7 +217,7 @@ const safe =
  */
 export const slashMenu = (options: SlashMenuOptions): Extension => [
   pointerTiming,
-  // CodeMirror waits 100 ms after a typed character before it asks for options; the menu opens with its `/` instead.
+  // CodeMirror waits 100 ms after a typed character before it asks for options, but only 50 ms when it is told to ask.
   // It also stops querying after the last match disappears. Backspace alone does not activate a new query, even when
   // it restores the slash trigger.
   EditorView.updateListener.of((update) => {
