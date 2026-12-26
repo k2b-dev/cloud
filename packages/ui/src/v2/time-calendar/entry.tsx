@@ -41,6 +41,8 @@ export type EntryLinkProps = {
   place?: boolean;
   /** A block without room for the usual letters, and the widths a first picture shows it for (`HourSpot`). */
   tiny?: boolean;
+  /** A task whose words stand above its line, because the day ends below it. */
+  above?: boolean;
   fits?: string;
   /** Days it covers here, and whether it goes on outside. */
   days?: number;
@@ -133,6 +135,7 @@ export const EntryLink = (props: EntryLinkProps) => {
         data-after={props.after ? "" : undefined}
         data-flat={block() && !props.lines ? "" : undefined}
         data-tiny={props.tiny ? "" : undefined}
+        data-above={props.above ? "" : undefined}
         data-fits={props.fits}
         data-all-day={props.entry.allDay ? "" : undefined}
         data-days={props.after ? props.days : undefined}

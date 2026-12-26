@@ -173,27 +173,27 @@ const Hours = (props: ViewProps) => {
     });
 
     let opened = false;
+    let height = 0;
+    /** Where the hours open, and where "Today" leads. */
+    const opening = () =>
+      openingMinute({
+        today: showsToday(),
+        minute: nowOfDay(),
+        room: height - frontHead(),
+        hourHeight: clamp(calendar.hourHeight(), Math.floor((height - frontHead()) / 24), Number.POSITIVE_INFINITY),
+      });
     createEffect(
       on([calendar.measured, calendar.columns, calendar.size, calendar.appeared], ([measured, { left, column }], before) => {
         // Hidden nothing has a size and the browser scrolls nowhere, so it finds its place again once it shows.
         if (!measured || calendar.isHidden()) return;
         root.style.setProperty("--tcal-left", `${left}px`);
         root.style.setProperty("--tcal-column", `${column}px`);
-        const height = scroller.clientHeight;
+        height = scroller.clientHeight;
         const open = calendar.props.open === undefined ? undefined : calendar.index().get(calendar.props.open);
         const minuteOfOpen =
           open && !open.bar && open.first >= calendar.from() && open.first < calendar.from() + days ? open.from % DAY_MINUTES : -1;
         const wasShown = before && opened && minuteOfOpen >= 0 && isShown(minuteOfOpen);
-        if (!opened && calendar.minute === undefined) {
-          calendar.openAt(
-            openingMinute({
-              today: showsToday(),
-              minute: nowOfDay(),
-              room: height - frontHead(),
-              hourHeight: clamp(calendar.hourHeight(), Math.floor((height - frontHead()) / 24), Number.POSITIVE_INFINITY),
-            }),
-          );
-        }
+        if (!opened && calendar.minute === undefined) calendar.openAt(opening());
         opened = true;
         engine.resize({ width: days * column, height });
         // The entry that the page has open stays in the picture when it gets smaller.
@@ -276,7 +276,7 @@ const Hours = (props: ViewProps) => {
     const edge = createEdgeSteps(PAGE_PACE);
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
-      show: (how, minute) => opened && engine.show(how, minute),
+      show: (how, minute) => opened && engine.show(how, minute === "now" ? untrack(opening) : minute),
       spotAt({ x, y }, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
@@ -629,6 +629,7 @@ const HourDay = (props: { day: Day; hourHeight: number; front: boolean }) => {
             after={item().after}
             fits={item().fits}
             tiny={item().tiny}
+            above={item().above}
             tab={tab()}
             style={{
               ...spotStyle(item(), item().entry.task),

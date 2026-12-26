@@ -25,7 +25,6 @@ import {
   columnsOf,
   HEAD_HEIGHT,
   HOUR_HEIGHT,
-  openingMinute,
   PHONE_WEEKDAYS_HEIGHT,
   WEEKDAYS_HEIGHT,
 } from "./measures";
@@ -118,7 +117,7 @@ export type Calendar = CalendarWindows & {
   /** Some weeks on or back in the band, without choosing another day. */
   roll: (weeks: number) => void;
   /** Shows a day and chooses it. In the hours `minute` is the time to show as well. */
-  goTo: (day: Day, options?: { glide?: boolean; minute?: number }) => void;
+  goTo: (day: Day, options?: { glide?: boolean; minute?: number | "now" }) => void;
   /** What "Today" does: today, and in the hours the time it is. */
   goToNow: () => void;
   /**
@@ -435,7 +434,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   };
 
   /* ---- Moving ---- */
-  const move = (next: { from: Day; day: Day }, glide: boolean, minute?: number) => {
+  const move = (next: { from: Day; day: Day }, glide: boolean, minute?: number | "now") => {
     const near = glide && isNear(lens(), from(), next.from);
     batch(() => {
       setFrom(next.from);
@@ -510,11 +509,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     goToNow: () => {
       if (untrack(keeps) > 0) return;
       calendar.begin();
-      const { height, head } = sizeNow();
-      // The heads of the days take about this much of the height; the view knows its own height better, but not by much.
-      const room = height - head - 62;
-      const minute = openingMinute({ today: true, minute: now() - today() * DAY_MINUTES, room, hourHeight: hourHeight() });
-      calendar.goTo(today(), { glide: true, ...(view() === "hours" && { minute }) });
+      calendar.goTo(today(), { glide: true, minute: "now" });
     },
     open: (next, { at, day: wanted } = {}) =>
       untrack(() => {
