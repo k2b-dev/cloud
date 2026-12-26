@@ -1,20 +1,17 @@
 import { createContext, createMemo, createSignal, useContext } from "solid-js";
 import { outputSize, turnedSize } from "../geometry";
-import type { Photo } from "../photo";
-import type { SaveFormat } from "../save";
-import { createOutput } from "./outputSettings";
-import { createSaving, type SaveHandler } from "./saving";
-import { createSession } from "./session";
+import type { Edits } from "./edits";
+import type { Pictures } from "./pictures";
+import type { StripRoom } from "./stripRoom";
 import { createView } from "./view";
 
 export type EditorArea = "crop" | "adjust";
 const whole = { x: 0, y: 0, width: 1, height: 1 };
 
 /** Everything that the parts of the editor share about one open photo. The parts only show it and call it. */
-export const createModel = (photo: Photo, options: { format: SaveFormat; onSave: SaveHandler; close?: () => void }) => {
-  const session = createSession(photo);
-  const [area, setArea] = createSignal<EditorArea>("adjust");
-  const output = createOutput(photo, session, options.format);
+export const createModel = (edits: Edits, options: { pictures: Pictures; room: StripRoom; close?: () => void }) => {
+  const { photo, session, output, saving } = edits;
+  const [area, setArea] = options.pictures.area;
   /** Where the line between before and after stands, as a share of the picture, while the person compares. */
   const [split, setSplit] = createSignal<number>();
   const [before, setBefore] = createSignal(false);
@@ -25,13 +22,14 @@ export const createModel = (photo: Photo, options: { format: SaveFormat; onSave:
     equals: (a, b) => a.width === b.width && a.height === b.height,
   });
   const view = createView(picture);
-  const saving = createSaving(photo, session, output, options.onSave);
 
   return {
     photo,
     session,
     view,
     saving,
+    pictures: options.pictures,
+    room: options.room,
     close: options.close,
     area,
     setArea: (next: EditorArea) => {

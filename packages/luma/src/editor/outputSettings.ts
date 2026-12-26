@@ -15,6 +15,8 @@ export type OutputSettings = {
   maxEdge?: number;
 };
 
+const usualQuality = 0.9;
+
 /**
  * Format, quality and size of the file. What stands in the field for the long edge counts at once and not only when the
  * person leaves the field: WebKit leaves it without a word when a panel closes or a button is pressed. A text that is no
@@ -23,7 +25,7 @@ export type OutputSettings = {
  */
 export const createOutput = (photo: Photo, session: Session, own: SaveFormat) => {
   const locale = useLocale();
-  const [chosen, setChosen] = createSignal<OutputSettings>({ quality: 0.9 });
+  const [chosen, setChosen] = createSignal<OutputSettings>({ quality: usualQuality });
   const change = (next: Partial<OutputSettings>) => setChosen((chosen) => ({ ...chosen, ...next }));
   const [shown, show] = createSignal(false);
 
@@ -54,6 +56,7 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
   });
   const result = () => outputSize(photo, session.state(), settings().maxEdge);
   const usedEdge = () => Math.max(result().width, result().height);
+  const isFull = () => !isWrong() && usedEdge() === longest();
   /** The person is done with the field. A size then stands there as it is used. */
   const finish = () => {
     if (typed() === undefined || isWrong()) return;
@@ -84,7 +87,7 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
       finish,
       isWrong,
       /** Whether the field stands as it does without a person. */
-      isFull: () => !isWrong() && usedEdge() === longest(),
+      isFull,
       reset: () =>
         batch(() => {
           setTyped(undefined);
@@ -93,6 +96,8 @@ export const createOutput = (photo: Photo, session: Session, own: SaveFormat) =>
     },
     shown,
     show,
+    /** Whether the person chose nothing: the format of the photo, the usual quality, and every pixel. */
+    isUsual: () => settings().quality === usualQuality && (settings().format ?? own) === own && isFull(),
     /** Whether the settings can be used as they stand. If not, it shows where the mistake is. */
     ready: () => {
       if (!isWrong()) return true;

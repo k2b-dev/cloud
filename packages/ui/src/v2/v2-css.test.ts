@@ -228,6 +228,8 @@ test("the namespace guard catches a tag beside a primitive and a tag after a pse
 // the PDF pages of the Lightbox write CSS pixels per point on each page (`--total-scale-factor`, the name the layer's
 // size reads, pdf-engine.ts); pdf.js writes the least font size on its text layer and each span's height, width and
 // turn on the span (lightbox-pdf.tsx)
+// core's slider writes the thumb's percent on its fill (`--slider-indicator-size`); `Slider` writes where 0 lies on a
+// range on both sides of it (`--k2-slider-zero`)
 const foreignVariables = new Set([
   "--total-scale-factor",
   "--min-font-size",
@@ -259,6 +261,8 @@ const foreignVariables = new Set([
   "--k2-edit-height",
   "--k2-pending-rows", // Pending sets both on the grid from its items, including after a list change.
   "--k2-pending-count",
+  "--slider-indicator-size",
+  "--k2-slider-zero",
   "--k2-typed", // how many characters a person has typed beside the chips (select-search-field.tsx)
 ]);
 

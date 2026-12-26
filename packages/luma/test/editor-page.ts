@@ -33,7 +33,7 @@ export const buildEditorPage = async () => {
     await page.route("**/*", (route) => {
       const address = new URL(route.request().url());
       if (address.protocol === "blob:") return route.fallback();
-      const path = address.pathname.slice(1);
+      const path = decodeURIComponent(address.pathname.slice(1));
       requests.push(path);
       const code = built.files.get(path);
       if (code !== undefined) return route.fulfill({ contentType: "text/javascript", body: code });
