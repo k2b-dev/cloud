@@ -1,4 +1,4 @@
-import { TimeCalendar, type TimeCalendarEvent, type TimeCalendarStep } from "@k2b/ui/v2";
+import { TimeCalendar, type TimeCalendarEvent } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -27,9 +27,11 @@ const start: TimeCalendarEvent[] = [
   { id: "15", title: "Planning", start: "2027-01-05T10:00", end: "2027-01-05T12:00", tone: "violet", lines: ["Small hall"] },
 ];
 
+const steps = ["2weeks", "3weeks", "4weeks", "month"] as const;
+
 export default showcase(TimeCalendar, {
   lead: "Weeks and months in one picture that people zoom and roll through.",
-  start: { step: "month" as TimeCalendarStep, content: "events", card: true, sunday: false },
+  start: { step: "month", content: "events", card: true, sunday: false },
   options: [
     { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
     { name: "content", values: { events: "Events", none: "None" } },
@@ -58,7 +60,7 @@ export default showcase(TimeCalendar, {
         timeZone="Europe/Berlin"
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}
-        place={{ step: p.step, date: "2026-12-17" }}
+        place={{ step: steps.find((step) => step === p.step) ?? "month", date: "2026-12-17" }}
         card={p.card}
         open={open()}
         onOpen={(event) => setOpen(event.id)}

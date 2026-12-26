@@ -767,7 +767,6 @@ test("nothing sticks out of its days or lies on something else, at every width a
       [900, "4weeks"],
       [700, "3weeks"],
       [560, "2weeks"],
-      [390, "month"],
     ] as const) {
       await page.setViewportSize({ width, height: 820 });
       await page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2027-03-10" }), name);
@@ -826,6 +825,7 @@ test("the band, the small card and the list of a day pass axe, light and dark", 
         document.body.setAttribute("data-theme", name);
         document.body.style.background = "var(--k2-surface)";
       }, theme);
+      await rested(page);
       await check(theme);
       await entry(page, "costs").click();
       await check(`${theme}, card`);

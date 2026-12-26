@@ -490,6 +490,12 @@
   line-height: 20px;
   transition: background-color 0.15s;
 }
+/* Without a height, so that a week that gets higher does not lay out its entries again. */
+.k2-ui .k2-tcal-entries {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 0;
+}
 .k2-ui .k2-tcal-day:nth-child(2) {
   border-left-color: transparent;
 }
