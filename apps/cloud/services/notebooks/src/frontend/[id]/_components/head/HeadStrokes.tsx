@@ -30,6 +30,21 @@ export function HeadStrokes(props: Props) {
   let list: HTMLUListElement | undefined;
   /** The press began with a finger. Safari's click does not say so itself. */
   let finger = false;
+  /**
+   * The mouse has another place than before. Browsers also report one that rests where the list opens, as entering and
+   * Safari as moving; it takes no mark from the keyboard.
+   */
+  let moved = false;
+  let mouse = "";
+  onMount(() => {
+    const onMove = (event: PointerEvent) => {
+      const place = `${event.clientX} ${event.clientY}`;
+      moved = place !== mouse;
+      mouse = place;
+    };
+    window.addEventListener("pointermove", onMove, { capture: true, passive: true });
+    onCleanup(() => window.removeEventListener("pointermove", onMove, true));
+  });
 
   let frame: number | undefined;
   const look = () => {
@@ -139,7 +154,7 @@ export function HeadStrokes(props: Props) {
           onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOpen(true)}
           onPointerDown={(event) => (finger = event.pointerType === "touch")}
           onPointerMove={(event) => {
-            const id = event.pointerType !== "touch" && nearest(event.clientY);
+            const id = moved && event.pointerType !== "touch" && nearest(event.clientY);
             if (id) mark(id);
           }}
           onClick={(event) => {
@@ -169,8 +184,7 @@ export function HeadStrokes(props: Props) {
                     data-nb-stroke-to={heading.id}
                     aria-current={props.current === heading.id ? "location" : undefined}
                     data-marked={marked() === heading.id ? "" : undefined}
-                    // Not on entering: a list that opens under a resting mouse would take the mark from the keyboard.
-                    onPointerMove={() => setMarked(heading.id)}
+                    onPointerMove={() => moved && setMarked(heading.id)}
                     onFocus={() => setMarked(heading.id)}
                     onClick={() => pick(heading.id)}
                   >
