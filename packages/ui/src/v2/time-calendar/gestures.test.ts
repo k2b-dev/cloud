@@ -543,6 +543,25 @@ test("a window that opens while the picture rolls goes along until it stands, an
   expect(closed).toEqual(["in the middle", "just before"]);
 });
 
+test("a window also goes along when a busy page shows the movement before it only much later", () => {
+  const clock = manualClock();
+  const rolls = createRolls(clock);
+  const closed: string[] = [];
+  clock.run(1000);
+  const since = clock.now();
+  clock.run(20);
+  rolls.closeOnRoll(() => closed.push("card"));
+  clock.run(600);
+  rolls.rolled(since);
+  // It hangs once more on the way.
+  clock.run(400);
+  rolls.rolled(since);
+  expect(closed).toEqual([]);
+  clock.run(400);
+  rolls.rolled(clock.now());
+  expect(closed).toEqual(["card"]);
+});
+
 test("near an edge the picture goes on after a moment, then faster, and starts over when the pointer turns", () => {
   const edge = createEdgeSteps(WEEK_PACE);
   const times: number[] = [];

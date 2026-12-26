@@ -624,6 +624,43 @@ for (const [name, how, seed] of [
   }, 90_000);
 }
 
+for (const how of ["the arrows", "the wheel", "a pinch"] as const) {
+  test(`a card stays when the page hangs right after the click and shows the movement before it only then: ${how}`, async () => {
+    for (const from of ["month", "3weeks"] as const) {
+      await pages.open(scene({ step: from }), WIDE, async (page) => {
+        await rested(page);
+        // All in one task, so nothing of the movement shows before the click, however fast the machine is.
+        await page.evaluate((how) => {
+          const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+          const target = document.querySelector<HTMLElement>('.k2-tcal-area [data-entry="sketch"]')!;
+          const { left: clientX, top: clientY } = target.getBoundingClientRect();
+          const wheel = (deltaY: number, ctrlKey: boolean) =>
+            new WheelEvent("wheel", { ctrlKey, deltaY, clientX, clientY, bubbles: true, cancelable: true });
+          // The fingers go on while the page hangs. It hears of that afterwards, with the time at which it happened.
+          const steps = [wheel(30, false), wheel(30, false)];
+          const roll = () => {
+            target.dispatchEvent(steps.shift()!);
+            band.scrollTop += Number.parseFloat(band.style.gridAutoRows);
+          };
+          if (how === "the arrows") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+          else if (how === "the wheel") roll();
+          else target.dispatchEvent(wheel(-20, true));
+          target.click();
+          const until = performance.now() + 400;
+          while (performance.now() < until);
+          if (how === "the wheel") roll();
+        }, how);
+        await rested(page);
+        expect({ from, shown: await shownWindow(page).locator("h4").allInnerTexts() }).toEqual({ from, shown: ["Stand skizzieren"] });
+        await page.mouse.move(20, 420);
+        await page.mouse.wheel(0, 60);
+        await rested(page);
+        expect(await shownWindow(page).count()).toBe(0);
+      });
+    }
+  }, 30_000);
+}
+
 test('a press on "+n more" lists the day it was pressed on, although the band rolls on before it is let go', async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const more = page.locator('[data-more="2027-03-09"]');
