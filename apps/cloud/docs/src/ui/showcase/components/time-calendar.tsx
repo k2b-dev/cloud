@@ -1,4 +1,4 @@
-import { TimeCalendar, type TimeCalendarEvent } from "@k2b/ui/v2";
+import { TimeCalendar, type TimeCalendarEvent, type TimeCalendarStep } from "@k2b/ui/v2";
 import { createSignal } from "solid-js";
 import { showcase } from "../showcase";
 
@@ -29,7 +29,7 @@ const start: TimeCalendarEvent[] = [
 
 export default showcase(TimeCalendar, {
   lead: "Weeks and months in one picture that people zoom and roll through.",
-  start: { step: "month", content: "events", card: true, sunday: false },
+  start: { step: "month" as TimeCalendarStep, content: "events", card: true, sunday: false },
   options: [
     { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
     { name: "content", values: { events: "Events", none: "None" } },
