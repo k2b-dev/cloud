@@ -131,7 +131,23 @@ Put every control of a form in a field. It connects the label, the hint and the 
 
 **Form data.** Set `name` on the field and the control sends its value under it. A [Choice](/en/ui/v2/forms-and-input/choice) needs a `name` of its own.
 
-**Side by side.** `Field.Row` keeps the controls on one line, also when only one label wraps. Below 1024 px the fields stand below each other. Use `end` for a button that belongs to the row, such as removing it.
+**Side by side.** `Field.Row` keeps the controls on one line, also when only one label wraps. Below 1024 px the fields stand below each other. Use `end` for a button that belongs to the row, such as removing it. Two fields with short values, such as a name and an interval, stay side by side on the phone with `pair`.
+
+**Fields that depend on a choice.** `Field.Swap` puts them in one place, so the dialog keeps its height and its buttons stay where they are when the choice changes. Give it every version and name the one that shows. The others are out of reach, but keep what was typed in them. Give a field that can show an error a `hint`, because the error takes its room.
+
+```tsx
+<Field.Swap
+  shown={kind()}
+  versions={{
+    send: <Text>You get a key and an example.</Text>,
+    fetch: (
+      <Field label="Address" hint="In Prometheus format" error={error()}>
+        <Input type="url" value={address()} onInput={setAddress} />
+      </Field>
+    ),
+  }}
+/>
+```
 
 **Labels on the left.** Wrap the fields of a short form in `Field.Beside`. When the form is narrower than 428 px, the labels move above their controls. A [Dialog](/en/ui/v2/dialogs-and-overlays/dialog) becomes wider for it by itself.
 
@@ -146,7 +162,7 @@ Put every control of a form in a field. It connects the label, the hint and the 
 </Field.Beside>
 ```
 
-<Props of="Field Field.Row Field.Beside" />
+<Props of="Field Field.Row Field.Beside Field.Swap" />
 
 ### Setting
 

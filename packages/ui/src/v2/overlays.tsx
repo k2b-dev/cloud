@@ -254,7 +254,10 @@ const DialogRoot = (incoming: DialogProps) => {
     };
     const fieldIn = (content: HTMLElement) => {
       const focused = document.activeElement;
-      return focused instanceof HTMLElement && focused !== content && content.contains(focused) ? focused : undefined;
+      if (!(focused instanceof HTMLElement) || focused === content || !content.contains(focused)) return undefined;
+      // an error under the field in use is read with it, also when it comes together with words in the foot
+      const field = focused.closest<HTMLElement>(".k2-field");
+      return field?.querySelector(":scope > .k2-field-message[data-error]") ? field : focused;
     };
     // the dialog at rest, as its content and its styles size it: read again whenever they change its size, while no
     // status change is kept (this only reads)

@@ -124,10 +124,15 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
   Row: (props: {
     /** A trailing action aligned with the controls, such as removing this row. */
     end?: JSX.Element;
+    /**
+     * Two fields whose values are short, such as a name and an interval: they stay side by side on the phone too, so a
+     * dialog is not longer than its sheet. Not with `end`.
+     */
+    pair?: boolean;
     /** The `Field`s side by side. */
     children: JSX.Element;
   }) => (
-    <div class="k2-frow" data-k2-part="Field.Row">
+    <div class="k2-frow" data-k2-part="Field.Row" data-pair={props.pair ? "" : undefined}>
       <Show when={props.end} fallback={props.children}>
         {(end) => (
           <>
@@ -152,6 +157,30 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
       {props.children}
     </div>
   ),
+  /**
+   * Fields that depend on a choice share one place: every version is laid out and the tallest gives the height, so a
+   * dialog and its buttons stay where they are when the choice changes. Only the version shown is seen, reached by Tab
+   * and heard; the others keep what was typed in them. Stands in a form or as a cell of a `Field.Row`.
+   */
+  Swap: <Version extends string>(props: {
+    /** The version that shows, usually the value of the `Choice` above. */
+    shown: NoInfer<Version>;
+    /** Each version with its `Field`s, `Field.Row`s or `Text`. */
+    versions: Record<Version, JSX.Element>;
+  }) => {
+    const versions = createMemo(() => Object.entries<JSX.Element>(props.versions));
+    return (
+      <div class="k2-fswap" data-k2-part="Field.Swap">
+        <For each={versions()}>
+          {([version, content]) => (
+            <div class="k2-fswap-version" inert={version === props.shown ? undefined : true}>
+              {content}
+            </div>
+          )}
+        </For>
+      </div>
+    );
+  },
 });
 
 export type SettingProps = Omit<FieldProps, "optional" | "label"> & {
@@ -2903,7 +2932,10 @@ export type ChoiceProps = {
   name: string;
   /** The few options, all visible: words, or a value with its words (and a `person` whose face leads them). */
   options: readonly ChoiceOption[];
-  /** The question of the choice when it stands without a Field: shown as the label line of a field of its own. */
+  /**
+   * The question of the choice when it stands without a Field: shown as the label line of a field of its own. In a
+   * `Field` without a label it is only heard, such as in a dialog whose title already asks it.
+   */
   label?: string;
   /** The choice cannot be changed now: every option dimmed, the chosen one still shown. */
   disabled?: boolean;

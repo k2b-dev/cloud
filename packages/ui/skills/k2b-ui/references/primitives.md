@@ -1630,6 +1630,9 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   sits on the next label. `Field.Row`
   aligns label bottoms and control tops across fields, with hints and errors below their controls (independent stacked fields on the phone).
   Pass a removal button as `end` to align it with the controls, or with the first control on a phone.
+  `pair` keeps two fields with short values side by side on the phone too.
+  `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
+  dialog keeps its size when the choice changes, and the hidden versions keep their text.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
