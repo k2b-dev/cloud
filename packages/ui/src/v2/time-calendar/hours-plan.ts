@@ -53,6 +53,8 @@ export type HourItem = HourSpot & {
   readonly place: boolean;
   /** Not even the usual letters fit. */
   readonly tiny: boolean;
+  /** A task so late that its words have no room below its line: they stand above it. */
+  readonly above: boolean;
 };
 
 export type HourMore = HourSpot & {
@@ -128,8 +130,8 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
   }
   const crowded = lanes.length > room ? group.filter((part) => part.lane >= room - 1) : [];
   const columns = Math.min(lanes.length, room);
-  const from = Math.min(...crowded.map((part) => part.from));
   // A task has no length, but it is as high as its line of text.
+  const from = Math.min(...crowded.map((part) => (part.entry.task ? part.top : part.from)));
   const to = Math.min(DAY_MINUTES, Math.max(...crowded.map((part) => (part.entry.task ? part.bottom : part.to))));
   const more = crowded.length > 0 && {
     count: crowded.length,
@@ -158,6 +160,7 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
         columns,
         before: entry.from < day * DAY_MINUTES,
         after: entry.to > (day + 1) * DAY_MINUTES,
+        above: entry.task && part.top < from,
         ...contentOf(entry, heightOf(part, hourHeight)),
       },
     ];
@@ -171,11 +174,11 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
  */
 export const planHours = (entries: readonly Entry[], day: Day, form: { hourHeight: number; room: number }): HourDay => {
   const { hourHeight, room } = form;
-  const line = (ROW_HEIGHT / hourHeight) * 60;
+  const [line, px] = [(ROW_HEIGHT / hourHeight) * 60, 60 / hourHeight];
   const parts = entries.flatMap((entry): Part[] => {
     if (entry.bar || entry.first > day || entry.until < day) return [];
     const { from, to } = partOnDay(entry, day);
-    const top = Math.min(from, DAY_MINUTES - line);
+    const top = from + line <= DAY_MINUTES ? from : Math.min(from + px, DAY_MINUTES) - line;
     return [{ entry, from, to, ...(entry.task ? { top, bottom: top + line } : edgesOf({ from, to }, hourHeight)), lane: 0 }];
   });
   const begin = (part: Part) => Math.min(part.from, part.top);
@@ -225,7 +228,7 @@ export const planFirstHours = (entries: readonly Entry[], day: Day, hourHeight: 
 };
 
 const SPOT = ["from", "to", "column", "span", "columns", "fits"] as const;
-const ITEM = [...SPOT, "entry", "before", "after", "lines", "narrowLines", "place", "tiny"] as const;
+const ITEM = [...SPOT, "entry", "before", "after", "lines", "narrowLines", "place", "tiny", "above"] as const;
 /** Whether two items look alike, so that nothing is drawn again. */
 export const sameHourItem = (a: HourItem, b: HourItem): boolean => ITEM.every((field) => a[field] === b[field]);
 export const sameHourMore = (a: HourMore, b: HourMore): boolean =>
@@ -235,14 +238,17 @@ export const sameHourMore = (a: HourMore, b: HourMore): boolean =>
  * The place of an item in its day, in shares of the day's height and width, so that the browser moves all of them when
  * the hours stretch and nobody has to touch a single one. Whole px come from the browser, which paints on whole ones.
  */
-export const spotStyle = ({ from, to, column, span, columns }: HourSpot, task: boolean): Record<string, string> => {
+export const spotStyle = (spot: HourSpot & { readonly above?: boolean }, task: boolean): Record<string, string> => {
+  const { from, to, column, span, columns, above } = spot;
   const share = (minute: number) => `${(minute / DAY_MINUTES) * 100}%`;
   const width = `(100% - 6px) * ${span / columns}`;
   const across = {
     left: `calc(3px + (100% - 6px) * ${column / columns})`,
     width: column + span < columns ? `calc(${width} - 2px)` : `calc(${width})`,
   };
-  if (task) return { ...across, top: `min(${share(from)}, 100% - ${ROW_HEIGHT}px)`, height: `${ROW_HEIGHT}px` };
+  // Its line is the first px of its row, or with the words above it the last one.
+  const top = above ? `calc(min(${share(from)}, 100% - 1px) - ${ROW_HEIGHT - 1}px)` : `min(${share(from)}, 100% - ${ROW_HEIGHT}px)`;
+  if (task) return { ...across, top, height: `${ROW_HEIGHT}px` };
   // One that is too short for its least height ends at the line of its hour instead of covering it.
   return {
     ...across,

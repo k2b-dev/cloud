@@ -76,7 +76,7 @@ const Pages = (props: ViewProps) => {
     });
     props.ready({
       show(how, minute) {
-        if (minute !== undefined) calendar.minute = minute;
+        if (typeof minute === "number") calendar.minute = minute;
         draw();
         swipe.drop();
         if (how === "glide" && Math.abs(pageOf(calendar.from()) - position() / size()) < 3) turnTo(pageOf(calendar.from()));

@@ -1119,8 +1119,8 @@
   width: var(--tcal-page);
   height: 100%;
 }
+/* As high as the day, because the browser does not snap to one that is rolled out of the picture. */
 .k2-ui .k2-tcal-page-snaps > div {
-  height: 1px;
   scroll-snap-align: start;
   scroll-snap-stop: always;
 }
@@ -1306,18 +1306,23 @@
   align-items: center;
   padding-top: 0.2px;
 }
-/* A task takes no time: a fine line exactly at its hour, with its ring and title below. */
+/* A task takes no time: a fine line exactly at its hour, with its ring and title below, or above it when the day ends. */
 .k2-ui .k2-tcal-entry[data-look="due"] {
   container: k2-tcal-block / inline-size;
   padding: 0 4px;
-  border-top: 1px solid var(--tcal-dot);
+  border: 0 solid var(--tcal-dot);
+  border-top-width: 1px;
   border-radius: 0 0 5px 5px;
   background: var(--k2-surface);
   line-height: 18px;
   color: var(--k2-text);
 }
+.k2-ui .k2-tcal-entry[data-look="due"][data-above] {
+  border-width: 0 0 1px;
+  border-radius: 5px 5px 0 0;
+}
 .k2-ui .k2-tcal-entry[data-look="due"][data-overdue] {
-  border-top-color: var(--k2-bad);
+  border-color: var(--k2-bad);
 }
 .k2-ui .k2-tcal-entry[data-look="due"][data-done] > .k2-tcal-title {
   color: var(--k2-subtle);

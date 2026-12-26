@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs, pressAcrossRebuild, settled, waitInPage } from "../../../test/browser";
+import { browserName, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, swing, swingUnevenly, swingWithHangs } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -406,6 +406,48 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
   });
 }, 30_000);
 
+test("a pinch that leaves the hours keeps neither its height nor its time, so they open again where they stood", async () => {
+  const shows = async (page: Page) => {
+    await gestureOver(page);
+    await settled(page);
+    return page.locator(".k2-tcal").getAttribute("data-step");
+  };
+  for (const minute of [undefined, 615]) {
+    await pages.open(scene(), WIDE, async (page) => {
+      if (minute) await page.evaluate((minute) => window.calendarPage.setPlace({ step: "week", date: "2027-03-10", minute }), minute);
+      await rested(page);
+      const before = await stand(page);
+      expect(before.minute).toBeGreaterThanOrEqual(400);
+      const same = async () => {
+        await rested(page);
+        const { hour, minute } = await stand(page);
+        expect(hour).toBe(before.hour);
+        expect(Math.abs(minute - before.minute)).toBeLessThanOrEqual(1);
+      };
+      const at = { x: 620, y: 500 };
+      await page.mouse.move(at.x, at.y);
+      await settled(page);
+      // out into the weeks, and back with the slider
+      await pinch(page, at, 0.4);
+      expect(["week", "day"]).not.toContain(await shows(page));
+      await page.locator('.k2-tcal-step[data-step="week"]').click();
+      await same();
+      const told = await page.evaluate(() => window.calendarPage.known);
+      expect(Math.abs(told.minute! - before.minute)).toBeLessThanOrEqual(1);
+      // from a day straight into the week
+      await page.locator('.k2-tcal-step[data-step="day"]').click();
+      await same();
+      await pinch(page, at, 0.4);
+      expect(await shows(page)).toBe("week");
+      await same();
+      // and with a gesture that gets the hours to their tallest first, from the week into the day
+      await pinch(page, at, 6);
+      expect(await shows(page)).toBe("day");
+      await same();
+    });
+  }
+}, 40_000);
+
 test("the heads grow once the week rests, and the hours stay where they are, also when entries arrive", async () => {
   const whole = (count: number) =>
     Array.from({ length: count }, (_, at) => ({ id: `w${at}`, title: `Ganzer Tag ${at}`, start: "2027-03-17", end: "2027-03-19" }));
@@ -648,38 +690,51 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
 }, 40_000);
 
 test.skipIf(browserName === "webkit")(
-  "a finger swipes one page, and the browser itself snaps it",
+  "a finger swipes one page, however far and fast, and the browser itself snaps it",
   async () => {
     await pages.open(scene(), { width: 1024, height: 768, touch: true }, async (page) => {
       const cdp = await page.context().newCDPSession(page);
-      const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0) =>
-        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 500 }] });
-      const swipe = async (way: number) => {
-        await touch("touchStart", 550 - way / 2);
-        for (let at = 1; at <= 24; at++) {
-          await touch("touchMove", 550 - way / 2 + (way * at) / 24);
+      // Each touch says when it was meant to come: on a busy machine a quick swipe would arrive as a slow one, and the
+      // browser rightly takes back a slow one of less than half a page.
+      const swipe = async (way: number, ms: number) => {
+        const [begin, moves] = [Date.now(), Math.round(ms / 12)];
+        const touch = (type: "touchStart" | "touchMove" | "touchEnd", at: number) =>
+          cdp.send("Input.dispatchTouchEvent", {
+            type,
+            touchPoints: type === "touchEnd" ? [] : [{ x: 550 - way / 2 + (way * at) / moves, y: 500 }],
+            timestamp: (begin + at * 12) / 1000,
+          });
+        await touch("touchStart", 0);
+        for (let at = 1; at <= moves; at++) {
+          await touch("touchMove", at);
           await page.waitForTimeout(12);
         }
-        await touch("touchEnd");
+        await touch("touchEnd", moves + 0.5);
       };
-      // On a machine that is short of time the browser snaps late, after the calendar has come to rest by itself.
-      const snapped = async () => {
+      // the hours stand where they open, so midnight is not in the picture
+      expect((await stand(page)).minute).toBeGreaterThan(400);
+      let at = 0;
+      for (const [way, ms] of [
+        [-600, 290],
+        [-300, 60],
+        [-700, 60],
+        [-400, 120],
+        [-500, 200],
+        [-700, 100],
+        [-300, 120],
+        [600, 290],
+        [400, 60],
+        [700, 60],
+        [300, 120],
+      ] as const) {
+        await swipe(way, ms);
         await rested(page);
-        await waitInPage(page, "the browser to snap to a page", () => {
-          const shown = document.querySelector(".k2-tcal-hour-page[data-front]")!.getBoundingClientRect().left;
-          return Math.abs(shown - document.querySelector(".k2-tcal-times")!.getBoundingClientRect().right) < 0.05;
-        });
-        return (await stand(page)).day;
-      };
-      for (let at = 1; at <= 3; at++) {
-        await swipe(-600);
-        expect(await snapped()).toBe(week(at));
+        at -= Math.sign(way);
+        expect({ way, ms, ...(await stand(page)) }).toMatchObject({ way, ms, day: week(at), off: 0 });
       }
-      await swipe(600);
-      expect(await snapped()).toBe(week(2));
       await arrow(page, "on").click();
       await rested(page);
-      expect(await stand(page)).toMatchObject({ day: week(3), off: 0 });
+      expect(await stand(page)).toMatchObject({ day: week(at + 1), off: 0 });
     });
   },
   40_000,
