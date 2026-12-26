@@ -519,6 +519,7 @@ export const spaceScreenProps = (href: string, state: SpaceFixtureState = "usual
     icalBaseUrl: "https://cloud.example.test",
     // The live cursor the page was rendered at, as the server sends it: a page without one refreshes when it starts.
     eventCursor: "7-1",
+    snapshotAt: SPACE_NOW,
     snapshotDay: "2026-10-15",
     itemsResult: { ...result(items, state === "huge" ? hugeItems.length : items.length), page },
     kanbanBuckets: buckets(items),
