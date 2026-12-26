@@ -59,7 +59,7 @@ const read = async (page: Page): Promise<Seen> => {
 
 const containers: Container[] = ["page", "dialog", "drawer", "popover", "window"];
 const folding: Folds[] = ["table", "timeline"];
-const contents: Content[] = ["select", "dropdown", "date", "clearing", "plain", "nothing"];
+const contents: Content[] = ["select", "suggestions", "search", "dropdown", "date", "clearing", "plain", "nothing"];
 const places: Place[] = ["row", "details"];
 
 /** Unfolds, types in the container and in the details, and uses the control: opens its list or types in it. */
@@ -77,14 +77,16 @@ const start = async (page: Page, content: Content) => {
   await own.focus();
   if (content === "select" || content === "dropdown") await page.keyboard.press("Enter");
   if (content === "date") await page.keyboard.press("ArrowDown");
-  if (content === "clearing" || content === "plain") await page.keyboard.type("mine");
+  if (content === "clearing" || content === "plain" || content === "suggestions") await page.keyboard.type("mine");
+  if (content === "suggestions" || content === "search") await page.getByRole("option", { name: "Alder" }).waitFor();
 };
 /** What a person sees at first and after each Escape. */
 const steps = (container: Container, content: Content, place: Place, first: Seen): [string, Seen][] => {
   const all: [string, Seen][] = [["at first", first]];
   const next = (name: string, change: Partial<Seen>) => all.push([name, { ...(all.at(-1)?.[1] ?? first), ...change }]);
   if (first.list) next("closes the list", { list: false });
-  if (content === "clearing") next("empties its own field", { own: "" });
+  // a text that nobody chose from the suggestions goes back to the one before
+  if (content === "clearing" || content === "suggestions") next("empties its own field", { own: "" });
   // the details go with everything in them; a field in the row stays with its text
   next("folds", { unfolded: false, note: null, ...(place === "details" && { own: null }) });
   if (container !== "page") next("closes the container", { own: null, subject: null });
@@ -104,8 +106,8 @@ for (const container of containers)
                 await page.evaluate((scene) => window.show(scene), { container, folds, content, place });
                 await start(page, content);
                 const expected = steps(container, content, place, {
-                  list: content === "select" || content === "dropdown" || content === "date",
-                  own: content === "clearing" || content === "plain" ? "mine" : content === "date" ? "" : null,
+                  list: ["select", "suggestions", "search", "dropdown", "date"].includes(content),
+                  own: ["clearing", "plain", "suggestions"].includes(content) ? "mine" : ["search", "date"].includes(content) ? "" : null,
                   unfolded: true,
                   note: "Two are broken",
                   subject: "Pallets for Monday",

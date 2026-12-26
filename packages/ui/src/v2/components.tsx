@@ -21,7 +21,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
-import { escapeLeft, holdEscape } from "../internal/open-layers";
+import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
@@ -1709,6 +1709,9 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
     setExpanded(next);
     event().onOpenChange?.(next);
   };
+  createEffect(() => {
+    if (props.timeline && open() && node) noteOpened(node);
+  });
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: Escape from a control inside the detail returns focus to its disclosure button.
     <div

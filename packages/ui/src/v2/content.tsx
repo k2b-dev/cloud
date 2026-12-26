@@ -25,7 +25,7 @@ import {
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
 import { cellRenders, holdsCell } from "../internal/cell-input-watch";
-import { escapeLeft, holdEscape } from "../internal/open-layers";
+import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -2407,6 +2407,9 @@ export const Table = <T,>(incoming: TableProps<T>) => {
     openKey() !== undefined &&
     target instanceof Element &&
     (target.closest(".k2-row-detail") ?? target.closest("tr, .k2-row")?.querySelector(".k2-row-expand[aria-expanded='true']")) != null;
+  createEffect(() => {
+    if (openKey() !== undefined) for (const rows of [body, phoneBody]) if (rows) noteOpened(rows);
+  });
   const holdInOpenRow = (event: KeyboardEvent & { currentTarget: HTMLElement }) => {
     if (event.key === "Escape" && inOpenRow(event)) holdEscape(event.currentTarget);
   };

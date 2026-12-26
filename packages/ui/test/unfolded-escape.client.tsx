@@ -3,7 +3,7 @@ import { render } from "solid-js/web";
 import { Dropdown } from "../src/actions";
 import { DatePicker, Select } from "../src/inputs";
 import { openFloatingWindow } from "../src/layout/FloatingWindow";
-import { Dialog, Digest, Pane, Popover, Table, Workspace } from "../src/v2";
+import { Combobox, Dialog, Digest, Pane, Popover, Select as SearchSelect, Table, Workspace } from "../src/v2";
 import { useDrawer } from "../src/v2/behavior/overlays";
 
 // Something that folds, with a control in its row or in its details, in every container, for
@@ -11,12 +11,19 @@ import { useDrawer } from "../src/v2/behavior/overlays";
 
 export type Container = "page" | "dialog" | "drawer" | "popover" | "window";
 export type Folds = "table" | "timeline";
-export type Content = "select" | "dropdown" | "date" | "clearing" | "plain" | "nothing";
+export type Content = "select" | "suggestions" | "search" | "dropdown" | "date" | "clearing" | "plain" | "nothing";
 export type Place = "row" | "details";
 export type Scene = { container: Container; folds: Folds; content: Content; place: Place };
 
+const trees = async () => ({ items: [{ value: "alder", label: "Alder" }] });
 const contents: Record<Content, () => JSX.Element> = {
   select: () => <Select value={null} options={[{ value: "alder", label: "Alder" }]} aria-label="Own" />,
+  // The lists of these two leave the focus in their field, and v2 closes them at the document.
+  suggestions: () => {
+    const [value, setValue] = createSignal("");
+    return <Combobox label="Own" value={value()} onChange={setValue} load={trees} />;
+  },
+  search: () => <SearchSelect label="Own" placeholder="Any tree" load={trees} openOnFocus />,
   dropdown: () => (
     <Dropdown.Root items={[{ label: "Newest first", action: () => {} }]}>
       <Dropdown.Trigger>Own</Dropdown.Trigger>

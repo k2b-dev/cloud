@@ -1,4 +1,4 @@
-import { escapeLeft, holdEscape } from "../internal/open-layers";
+import { escapeLeft, holdEscape, noteOpened } from "../internal/open-layers";
 import { phoneQuery } from "./phone";
 
 /**
@@ -32,6 +32,7 @@ export const watchPaneSheet = (pane: HTMLElement): (() => void) => {
     const tabIndex = pane.getAttribute("tabindex");
     pane.setAttribute("role", "dialog");
     pane.setAttribute("aria-modal", "true");
+    noteOpened(pane);
     // the focus goes into the sheet, so a keyboard and a screen reader are where the eye is
     if (!pane.contains(document.activeElement)) {
       pane.tabIndex = -1;

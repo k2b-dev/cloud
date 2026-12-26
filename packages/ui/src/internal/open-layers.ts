@@ -116,39 +116,81 @@ export const belowModal = (el: Element): boolean => {
   return own >= 0 && stack.slice(own + 1).some((layer) => layer.active() && (layer.modal === true || !!layer.el?.matches(":modal")));
 };
 
+let opened = 0;
+const openedAt = new WeakMap<Element, number>();
 /**
- * The open popovers that the browser itself closes on Escape. It does so once the page has heard the key and without
- * marking it, so what stands below must leave that Escape alone.
+ * What opened last gets Escape first: this is the one order of everything that opens, also on a page without a layer of
+ * v2. Every popup and dialog of both generations is a popover, so the browser reports it here by itself. What opens
+ * without being one, such as a floating window or the details of a row, calls this itself. An element without a number
+ * opened before this script ran, so it counts as the first.
  */
-export const closedByBrowser = ":popover-open:not([popover=manual])";
+export const noteOpened = (el: Element): void => {
+  openedAt.set(el, ++opened);
+};
+if (typeof document !== "undefined")
+  document.addEventListener(
+    "beforetoggle",
+    ({ target, newState }) => {
+      if (newState === "open" && target instanceof Element) noteOpened(target);
+    },
+    true,
+  );
+const orderOf = (el: Element | null): number => (el ? (openedAt.get(el) ?? orderOf(el.parentElement)) : 0);
+
+/** The layers of `@ui-sdk/core` that close on Escape. Those of this module only pass it on. */
+const closing = () => (openLayers() ?? []).filter((layer) => layer.onEscape && !layer.releases && layer.active());
+
+/** Whether `other` opened inside `el` or after it. What `el` itself stands in never did. */
+const inFrontOf = (el: Element, other?: Element): boolean =>
+  !!other && !other.contains(el) && (el.contains(other) || orderOf(other) > orderOf(el));
+
+/**
+ * Whether something in front of `el` still takes this Escape: a layer of v2, or a popover that the browser itself closes.
+ * The browser does so once the page has heard the key and without marking it, so `el` must leave that Escape alone.
+ */
+export const coveredForEscape = (el: Element): boolean =>
+  [...document.querySelectorAll(":popover-open:not([popover=manual])"), ...closing().map((layer) => layer.el)].some((other) =>
+    inFrontOf(el, other),
+  );
+
 /**
  * For something that folds or closes around other things, such as the details of a row: everything inside `el` decides
  * about an Escape first, also with Solid's `onKeyDown`, which runs at the document. The layers around `el`, such as a
  * dialog, hear the key on their own element and thus earlier. Call it from `on:keydown` on `el`: until the page has heard
- * this key, `el` is the topmost layer, so they leave it alone. Then ask `escapeLeft` at the document.
+ * this key, `el` is the topmost layer, so they leave it alone, and a list in front of `el` still gets it. Then ask
+ * `escapeLeft` at the document.
  */
 export const holdEscape = (el: HTMLElement): void => {
   const stack = openLayers();
   if (!stack?.length) return;
-  const layer: OpenLayer = { el, active: () => true, contains: (target) => el.contains(target), modal: false };
+  const layer: OpenLayer = {
+    el,
+    active: () => true,
+    contains: (target) => el.contains(target),
+    modal: false,
+    onEscape: (event) =>
+      closing()
+        .findLast((other) => inFrontOf(el, other.el))
+        ?.onEscape?.(event),
+    releases: [],
+  };
   stack.push(layer);
   setTimeout(() => stack.splice(stack.indexOf(layer), 1));
 };
 
-/** Whether nothing inside `el` took this Escape, neither a handler nor the browser, which closes an open popover with it. */
+/** Whether this Escape from inside `el` is for `el`: nothing took it, and nothing in front of `el` still will. */
 export const escapeLeft = (event: KeyboardEvent, el: Element): boolean =>
   event.key === "Escape" &&
   !event.defaultPrevented &&
   !event.isComposing &&
-  [...document.querySelectorAll(closedByBrowser)].every((popover) => popover.contains(el));
+  event.target instanceof Node &&
+  el.contains(event.target) &&
+  !coveredForEscape(el);
 
-/**
- * Whether a popover is open in front of `el`. One that is a layer below it, such as the panel it was opened from, is not.
- * `popovers` selects the ones that count, see `closedByBrowser`.
- */
-export const popoverInFront = (el: Element, popovers = ":popover-open"): boolean => {
+/** Whether a popover is open in front of `el`. One that is a layer below it, such as the panel it was opened from, is not. */
+export const popoverInFront = (el: Element): boolean => {
   const stack = openLayers() ?? [];
   const own = stack.findIndex((layer) => layer.el === el);
   const below = stack.slice(0, Math.max(own, 0)).map((layer) => layer.el);
-  return [...document.querySelectorAll(popovers)].some((popover) => !below.includes(popover));
+  return [...document.querySelectorAll(":popover-open")].some((popover) => !below.includes(popover));
 };

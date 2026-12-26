@@ -141,6 +141,25 @@ test("at 390 a field in the sheet takes its Escape first, with a handler that So
   });
 });
 
+test("at 390 a list of suggestions in the sheet closes before it", async () => {
+  await withPage(390, "field", async (page) => {
+    await page.getByLabel("Ort").fill("R");
+    const list = page.getByRole("option", { name: "Rampe" });
+    await list.waitFor();
+    // the first Escape closes the list, the second one gives back the text before, and the third one is the sheet's
+    for (const text of ["R", ""]) {
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await list.count()).toBe(0);
+      expect(await page.getByLabel("Ort").inputValue()).toBe(text);
+      expect((await read(page)).open).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
+    expect((await read(page)).closed).toBe(1);
+  });
+});
+
 test("at 390 Escape, a tap on the dimmed note and a swipe down past a quarter close the sheet by its way back", async () => {
   await withPage(390, "", async (page) => {
     await page.keyboard.press("Escape");
