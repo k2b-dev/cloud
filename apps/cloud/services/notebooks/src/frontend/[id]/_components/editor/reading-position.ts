@@ -1,3 +1,4 @@
+import { forceParsing } from "@codemirror/language";
 import { EditorView } from "@codemirror/view";
 
 const lineBox = (view: EditorView, from: number) => {
@@ -87,6 +88,26 @@ export const previewReadingPosition = (preview: HTMLElement): ReadingPosition | 
   return { line: Number(edge.dataset.line), within: (portTop - top) / Math.max(1, height) };
 };
 
+/** Parsing the screen takes a few milliseconds; a slow phone gets more time before it shows the text unformatted. */
+const FIRST_SCREEN_PARSE_MS = 250;
+
+/**
+ * Draws the screen the editor opens with as it stays, before the next paint. By itself the editor shows its first frames
+ * by estimate: fewer lines than fit, tables without the room for their handles, and on a slow device Markdown that is
+ * not parsed yet.
+ */
+export const drawFirstScreen = (view: EditorView) => {
+  // Parsed lines have other heights than their source, so more of them may fit: the second pass draws those.
+  for (let pass = 0; pass < 2; pass++) {
+    view.requestMeasure();
+    // Reading a block runs the measure now.
+    view.lineBlockAtHeight(0);
+    forceParsing(view, view.viewport.to, FIRST_SCREEN_PARSE_MS);
+  }
+  view.requestMeasure();
+  view.lineBlockAtHeight(0);
+};
+
 /** How long the rows above may still settle after the editor came, such as a heading that gets its fold arrow. */
 const SETTLING_MS = 3000;
 
@@ -99,6 +120,7 @@ export const scrollToReadingPosition = (view: EditorView, scroller: HTMLElement,
   const { doc } = view.state;
   const from = doc.line(Math.min(position.line, doc.lines)).from;
   view.dispatch({ effects: EditorView.scrollIntoView(from, { y: "start" }) });
+  drawFirstScreen(view);
   const place = () => {
     // The scroll draws lines the editor knew only by an estimated height, so each pass measures again.
     for (let pass = 0; pass < 3; pass++) {

@@ -1265,6 +1265,74 @@ for (const [width, height, mode, theme] of [
     expect(found).toEqual([]);
   }, 120_000);
 
+/** The rows on the screen in every painted frame from now on, each different picture once: where a row stands and its text. */
+const recordFrames = (page: Page) =>
+  page.evaluateHandle(() => {
+    const frames: string[] = [];
+    const paint = new MessageChannel();
+    // The message comes after the frame is painted, so it sees what the person saw.
+    paint.port1.onmessage = () => {
+      const early = document.querySelector("#notebook-note-preview .notebook-note-preview__rows");
+      const root = early ?? document.querySelector(".cm-content");
+      const port = root?.closest(".k2b-scroll-area")?.getBoundingClientRect();
+      const rows = [...(root?.children ?? [])].flatMap((row) => {
+        const box = row.getBoundingClientRect();
+        if (!port || box.height === 0 || box.bottom <= port.top || box.top >= port.bottom || row.matches(".cm-gap")) return [];
+        const grid = row.querySelector("table")?.getBoundingClientRect();
+        const places = [box.top, box.left, box.width, box.height, grid?.left ?? 0, grid?.width ?? 0].map(Math.round);
+        return [`${places.join(" ")} ${row.textContent!.trim().slice(0, 40)}`];
+      });
+      const seen = rows.join("\n");
+      if (seen !== frames.at(-1)) frames.push(seen);
+    };
+    const next = () => {
+      paint.port2.postMessage(null);
+      requestAnimationFrame(next);
+    };
+    requestAnimationFrame(next);
+    return frames;
+  });
+
+for (const [note, width, height, mode] of [
+  ["kinds", 1440, 900, "write"],
+  ["kinds", 390, 844, "readonly"],
+  ["long", 1440, 900, "write"],
+] as const)
+  test(`every frame of the takeover shows the same rows, also on a slow device: ${note}, ${width}px, ${mode}`, async () => {
+    const page = await browser.newPage({ viewport: { width, height }, isMobile: width === 390, hasTouch: width === 390 });
+    try {
+      const { takeOver } = await openEarly(page, `${note}${mode === "readonly" ? "&readonly" : ""}`);
+      // A phone's processor needs long enough for a note that the editor would show frames of an unfinished one.
+      if (browser.browserType().name() === "chromium") {
+        const cdp = await page.context().newCDPSession(page);
+        await cdp.send("Emulation.setCPUThrottlingRate", { rate: 6 });
+      }
+      const recorded = await recordFrames(page);
+      await settle(page);
+      await takeOver();
+      if (mode === "write") await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await settle(page);
+      const frames = await recorded.jsonValue();
+      const near = (one: string, other: string) => {
+        const [here, there] = [one.split("\n"), other.split("\n")];
+        return (
+          here.length === there.length &&
+          here.every((row, index) => {
+            const [a, b] = [row.split(" "), there[index]!.split(" ")];
+            return (
+              a.slice(6).join(" ") === b.slice(6).join(" ") &&
+              a.slice(0, 6).every((at, side) => Math.abs(Number(at) - Number(b[side])) <= 1)
+            );
+          })
+        );
+      };
+      expect(frames[0]!.split("\n").length).toBeGreaterThan(3);
+      expect(frames.filter((frame) => !near(frame, frames[0]!))).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
 test("a selection made in the early view stays when the editor takes over", async () => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   try {

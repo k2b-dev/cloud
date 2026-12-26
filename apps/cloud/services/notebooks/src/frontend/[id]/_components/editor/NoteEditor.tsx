@@ -133,7 +133,13 @@ import { NOTE_PREVIEW_ID } from "./note-preview";
 import { createNotePrintCopy } from "./note-print-copy";
 import { isBlankNoteText } from "./page-templates";
 import { participantCursors, presenceLocations } from "./presence-locations";
-import { keepReadingPosition, previewReadingPosition, type ReadingPosition, scrollToReadingPosition } from "./reading-position";
+import {
+  drawFirstScreen,
+  keepReadingPosition,
+  previewReadingPosition,
+  type ReadingPosition,
+  scrollToReadingPosition,
+} from "./reading-position";
 import { slashCommandsExtension } from "./slash-commands";
 import { createSyncEnded, SyncEndedBar } from "./sync-ended";
 import { createSyncStateBridge } from "./sync-state";
@@ -1413,13 +1419,13 @@ function EditorInstance(
     writeSettings(props.notebookId, { lastNoteId: props.noteId });
     const opensHeading = linkedHeadingJump.open();
     const startPosition = props.startPosition;
-    if (startPosition) {
-      // The editor view arrives later in this flush; the microtask still runs before the next paint.
-      queueMicrotask(() => {
-        const view = editorView();
-        if (view && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
-      });
-    }
+    // The editor view arrives later in this flush; the microtask still runs before the next paint.
+    queueMicrotask(() => {
+      const view = editorView();
+      if (disposed || !view) return;
+      if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
+      else drawFirstScreen(view);
+    });
     // A press or a selection the reader made just before the editor came (early-input.ts).
     let selected = false;
     const presses = followEarlyPresses({

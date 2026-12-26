@@ -11,7 +11,7 @@ import { type EditorState, type Extension, Prec, type Range, RangeSet } from "@c
 import { Decoration, EditorView } from "@codemirror/view";
 import { tableGridHtml, tablesIn } from "@k2b/ui/text-editor";
 import type { Table } from "@k2b/ui/text-editor/model";
-import { highlightTree, type Tag } from "@lezer/highlight";
+import { highlightTree, type Tag, tags } from "@lezer/highlight";
 import { escapeHtml } from "./_lib/escape-html";
 import { HtmlWidget } from "./_lib/html-widget";
 import { SPECIAL_CHAR_REGEX } from "./_lib/inline-syntax";
@@ -164,16 +164,20 @@ export const renderStaticRows = (state: EditorState, end = state.doc.length, lin
   return rows;
 };
 
-/** The marks CodeMirror's highlighter draws. `classes` names the classes of a syntax tag. */
+/**
+ * The marks CodeMirror's highlighter draws. `classes` names the classes of a syntax tag. Bold text is a `strong` here, so
+ * the page's HTML says so to whoever reads it without the stylesheet.
+ */
 export const staticHighlighting = (classes: (tags: readonly Tag[]) => string | null): Extension =>
   Prec.high(
     EditorView.decorations.compute(["doc"], (state) => {
       const marks: Range<Decoration>[] = [];
       const known = new Map<string, Decoration>();
+      const bold = classes([tags.strong]);
       highlightTree(syntaxTree(state), { style: classes }, (from, to, classes) => {
         let mark = known.get(classes);
         if (!mark) {
-          mark = Decoration.mark({ class: classes });
+          mark = Decoration.mark({ class: classes, tagName: bold && classes.includes(bold) ? "strong" : undefined });
           known.set(classes, mark);
         }
         marks.push(mark.range(from, to));

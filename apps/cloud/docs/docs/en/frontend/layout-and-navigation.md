@@ -364,10 +364,12 @@ so an app's own font stays as it is. Other faces are not checked. The next
 full page load finds the faces in the browser cache. A page that swaps
 its content in place, such as with `@k2b/ssr/nav` or the accounts page swap,
 keeps the document, so a face that missed the first frame stays in the fallback
-there until the next full load. Other faces load when a page first uses them:
-bold (700), Geist Mono, IBM Plex Sans Condensed, and scripts outside
-Latin. On a first visit they can stay in the fallback font until the next full
-load. The `@k2b/ui` preset itself keeps `font-display: swap` for
+there until the next full load. A page also preloads the bold face (700) when
+its first HTML holds bold text (`strong`, `b`, or `th`), and Geist Mono when it
+holds code (`code`, `pre`, or `kbd`). Use these elements for such text instead
+of a class alone. Other faces load when a page first uses them:
+IBM Plex Sans Condensed and scripts outside Latin. On a first visit they can
+stay in the fallback font until the next full load. The `@k2b/ui` preset itself keeps `font-display: swap` for
 applications outside Cloud that do not preload its faces.
 
 The Tabler icon font loads when a page uses icons, after its stylesheet is read. The template does not preload the full icon font. The icon preset reserves a one-em box before the font arrives, so the label beside an icon keeps its position.

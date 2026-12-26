@@ -3,7 +3,7 @@ import type { AuthContext } from "@k2b/cloud/server";
 import { getLocale } from "@k2b/cloud/server";
 import { Layout } from "@k2b/cloud/ssr";
 import { ssr } from "../../config";
-import { katexStylesHref } from "../../lib/katex-assets";
+import { katexFontHrefs, katexStylesHref } from "../../lib/katex-assets";
 import { notebooksPageMessages } from "../messages";
 import { buildNoteUrl } from "../params";
 import BookPage from "./_components/book/BookPage";
@@ -179,6 +179,8 @@ export default ssr<AuthContext>(async (c) => {
     return () => (
       <Layout context={pageContext} printHint={t.printHint} c={c} fullPage fullWidth ui="v2" title={title}>
         <link rel="stylesheet" href={katexStylesHref} />
+        {data.early.view.parts.some((part) => typeof part === "string" && part.includes('class="katex')) &&
+          katexFontHrefs.map((href) => <link rel="preload" href={href} as="font" type="font/woff2" crossorigin="" />)}
         <RememberNotebook notebookId={notebook.id} />
         <NotebookCommands notebookId={notebook.id} notebookName={notebook.name} canWrite={canWrite} ownsSearchNavigation={!selectedNote} />
         {/* Live changes reach the page through one workspace socket; a note connects its own only while it is edited. */}

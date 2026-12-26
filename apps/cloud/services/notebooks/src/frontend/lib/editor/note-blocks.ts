@@ -77,7 +77,7 @@ export const NOTE_BLOCKS = {
   ligature: { editor: () => ligaturesExtension(notebookListOptions), page: () => staticLigatures(notebookListOptions) },
   mermaid: same(({ locale }) => mermaidExtension({ ...notebookMermaidOptions, locale })),
   math: same(() => katexExtension()),
-  code: same(() => codeFontExtension()),
+  code: { editor: () => codeFontExtension(), page: () => codeFontExtension({ page: true }) },
   tag: {
     editor: ({ notebookId, locale, settling }) => tagPillExtension(notebookId, locale, settling),
     page: ({ notebookId, locale }) => tagPillExtension(notebookId, locale),

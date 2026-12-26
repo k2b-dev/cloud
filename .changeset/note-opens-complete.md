@@ -1,6 +1,7 @@
 ---
 "@k2b/editor": minor
 "@k2b/ui": minor
+"@k2b/cloud": patch
 "@k2b/cloud-product": minor
 ---
 
@@ -11,3 +12,6 @@ editor. Links work before the editor has loaded, and a task pressed early is don
 `renderStaticRows()` from `@k2b/editor/markdown` draws an editor state as HTML without a browser, and widgets that extend
 `HtmlWidget` draw the same markup in both places. `tableGridHtml()` from `@k2b/ui/text-editor` does this for the shared
 table grid, and a `TableHost` accepts `settling` for a document that is still opening.
+
+A Cloud page whose first HTML holds code (`code`, `pre` or `kbd`) also preloads Geist Mono, so the code does not change its
+width after the page has opened.

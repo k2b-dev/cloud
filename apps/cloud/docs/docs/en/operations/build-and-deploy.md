@@ -240,7 +240,7 @@ The build precompresses supported static files with Brotli and gzip.
 
 The application's `app.css` and `favicon.svg` URLs carry `?v=<content hash>`.
 Core minifies the workspace-wide `global.css` during the production build. The template
-preloads the three regular text faces; Tabler icons request their font through CSS when
+preloads the three regular text faces, and the bold and mono faces for a page that opens with such text; Tabler icons request their font through CSS when
 used.
 
 The shared stylesheets (`fonts.css`, `tabler-icons.css`, and `global.css`)

@@ -185,13 +185,13 @@ suite("the first HTML of a note", () => {
       expect(asked.html).not.toContain('id="notebook-note-preview"');
       for (const secretText of hidden) expect(asked.html, secretText).not.toContain(secretText);
 
-      // The owner may open both notebooks. A note still names nothing of the other one, in Edit as in Book.
+      // The owner may open both notebooks, and the details beside the note list its links to the other one. The note itself
+      // still names nothing of it, in Edit as in Book.
       const byOwner = await open(owner, team, plan, "write");
       expect(byOwner.status).toBe(200);
       expect(byOwner.rows).toContain("Commented by You");
       expect(byOwner.html).not.toMatch(/id="notebook-note-preview"[^>]*data-readonly/);
-      for (const secretText of hidden.filter((text) => text !== "Closed room")) expect(byOwner.html, secretText).not.toContain(secretText);
-      expect(byOwner.rows).not.toContain(shownWidth(734));
+      for (const secretText of [...hidden, shownWidth(734)]) expect(byOwner.rows, secretText).not.toContain(secretText);
 
       // The note of the other notebook opens for the owner only.
       expect((await open(owner, closed, secret, "write")).rows).toContain("Hidden sum");
