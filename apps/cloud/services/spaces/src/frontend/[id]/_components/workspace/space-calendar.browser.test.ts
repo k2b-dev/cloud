@@ -358,6 +358,44 @@ describe("creating", () => {
     }
   }, 60_000);
 
+  test("an event drawn over the right edge of the week, or upwards, is saved on the days and hours it was drawn on", async () => {
+    const server = calendarServer();
+    const { tab, context, errors } = await open(wide, WEEK, server);
+    try {
+      const { x, top, hour, day } = await grid(tab);
+      const area = (await tab.locator(".k2-tcal-area").boundingBox())!;
+      const title = tab.locator(".k2-tcal-head h2");
+      const week = await title.textContent();
+      /** Draws in one go: a pointer that rests at the edge turns the page on purpose. */
+      const draw = async (from: { x: number; y: number }, to: { x: number; y: number }, name: string) => {
+        await tab.mouse.move(from.x, from.y);
+        await tab.mouse.down();
+        await tab.mouse.move(to.x, to.y, { steps: 5 });
+        await tab.mouse.up();
+        await tab.locator(NEW).waitFor();
+        await tab.keyboard.type(name);
+        await tab.keyboard.press("Enter");
+        await tab.locator(NEW).waitFor({ state: "detached" });
+        await settled(tab);
+        expect(await title.textContent()).toBe(week);
+      };
+      const monday = (await tab.locator('.k2-tcal-heads[data-front] .k2-tcal-whole-day[data-day="2026-10-12"]').boundingBox())!;
+      const row = monday.y + monday.height - 5;
+      await draw({ x: monday.x + monday.width / 2, y: row }, { x: area.x + area.width + 30, y: row }, "Trade fair");
+      // Saturday, from just before five up to just after three
+      const saturday = x + 2.5 * day;
+      await draw({ x: saturday, y: top + 16.9 * hour }, { x: saturday, y: top + 15.1 * hour }, "Rehearsal");
+      expect(server.items.slice(-2).map(({ title, startsAt, endsAt, allDay }) => ({ title, startsAt, endsAt, allDay }))).toEqual([
+        { title: "Trade fair", startsAt: "2026-10-11T22:00:00.000Z", endsAt: "2026-10-18T22:00:00.000Z", allDay: true },
+        { title: "Rehearsal", startsAt: "2026-10-17T13:00:00.000Z", endsAt: "2026-10-17T15:00:00.000Z", allDay: false },
+      ]);
+      for (const { id } of server.items.slice(-2)) await entry(tab, id);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
   test("what someone else changes appears in place, and neither a typed title nor a carried event is lost over it", async () => {
     const server = calendarServer();
     const { tab, context, errors } = await open(wide, WEEK, server);
