@@ -81,8 +81,7 @@ describe("every table action", () => {
         await f.own.history.undo();
         expect((await f.canonical()).text).toBe(source);
         await f.own.history.redo();
-        // A restored column with content is protected from Redo, so its formulas stay as well.
-        expect((await f.canonical()).text).toBe(action === "deleteCol" ? source : changed);
+        expect((await f.canonical()).text).toBe(changed);
         await f.own.history.undo();
         expect((await f.canonical()).text).toBe(source);
         expect(f.own.text.toString()).toBe(source);

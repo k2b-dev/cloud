@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { captureTextAnchor, resolveTextAnchor } from "./anchors";
 import { fromBase64, toBase64 } from "./events";
 import { TableActionRejectedError } from "./table-actions";
+import { textPrint } from "./text-print";
 import type { SharedTextChange } from "./types";
 
 /** Proven later schema/row dependency; caller preserves the rejected history step. */
@@ -15,6 +16,8 @@ export class SharedTextInverseDependencyError extends TableActionRejectedError {
 
 type Run = { client: number; clock: number; length: number };
 type Patch = {
+  /** Where the inserted text starts in the text after the step. Receipts from before it existed have none. */
+  at?: number;
   left: string | null;
   right: string | null;
   removed: string;
@@ -23,12 +26,10 @@ type Patch = {
   deleted: Run[];
   recreate?: true;
 };
-/** Where rows or columns changed their place. `replaced` has the old addresses that the step back cannot calculate. */
-type MovedCells = {
-  header: string;
-  step: T.TableStep;
-  replaced: Pick<Patch, "left" | "right" | "removed" | "inserted">[];
-};
+/** An address that followed the step. Its neighbors are known where the step back cannot calculate the old one. */
+type MovedAddress = Pick<Patch, "at" | "removed" | "inserted"> & Partial<Pick<Patch, "left" | "right">> & { loses?: true };
+/** Where rows or columns changed their place, and the addresses in formulas that followed. */
+type MovedCells = { header: string; step: T.TableStep; replaced: MovedAddress[] };
 /** A new row or column takes nothing away; hiding the header also takes the titles from the formulas. */
 const isReversible = (step: T.TableStep) => step.kind === "insert" && step.at > 0;
 export type SharedTextStructuralHistory = {
@@ -43,6 +44,8 @@ export type SharedTextStructuralHistory = {
   /** Post-action schema/row identities fence generic restoration. */
   schemas?: { header: string; hyphens: string[]; rows: string[] }[];
   moved?: MovedCells;
+  /** What the step left behind: the print of the whole text, and of the one table that it changed. */
+  after?: { text: string; table?: { from: number; header: string; print: string } };
 };
 const anchor = (text: Y.Text, at: number) => toBase64(captureTextAnchor(text, at));
 const resolve = (text: Y.Text, encoded: string) => resolveTextAnchor(text, fromBase64(encoded));
@@ -109,23 +112,33 @@ export const prepareStructuralHistory = (text: Y.Text, changes: readonly SharedT
         const id = Y.createRelativePositionFromTypeIndex(text, change.from + shift).item!;
         patches[index]!.added = { client: id.client, clock: id.clock, length: change.insert.length };
       }
+      patches[index]!.at = change.from + shift;
       shift += change.insert.length - (change.to - change.from);
     });
+    const now = text.toString();
     const result: SharedTextStructuralHistory = { patches: patches.filter((_, index) => !changes[index]!.formula), tables: affected };
-    if (step) {
-      const at = changes[0]!.from;
-      const table = T.findTables(text.toString()).find((table) => at >= table.from && at <= table.to);
-      if (table)
-        result.moved = {
-          header: anchor(text, table.lines[0]!.to),
-          step,
-          replaced: isReversible(step)
-            ? []
-            : patches
-                .filter((_, index) => changes[index]!.formula)
-                .map(({ left, right, removed, inserted }) => ({ left, right, removed, inserted })),
-        };
-    }
+    const table = T.findTables(now).find((table) =>
+      patches.every(({ at, inserted }) => at! >= table.from && at! + inserted.length <= table.to),
+    );
+    const header = table && table.lines[0]!.to < text.length ? anchor(text, table.lines[0]!.to) : undefined;
+    if (step && header !== undefined)
+      result.moved = {
+        header,
+        step,
+        replaced: patches.flatMap(({ at, left, right, removed, inserted }, index) => {
+          const { formula, loses } = changes[index]!;
+          if (!formula) return [];
+          return [{ at, removed, inserted, ...(isReversible(step) ? {} : { left, right }), ...(loses ? { loses } : {}) }];
+        }),
+      };
+    // Without the edits of the formulas the way back would not be exact.
+    if (result.moved || structure.length === changes.length)
+      result.after = {
+        text: textPrint(now),
+        ...(table && header !== undefined
+          ? { table: { from: table.from, header, print: textPrint(now.slice(table.from, table.to)) } }
+          : {}),
+      };
     if (alignmentColumns.length) result.alignmentColumns = alignmentColumns;
     result.schemas = T.findTables(text.toString())
       .filter((table) => affected.some((header) => resolve(text, header) === table.lines[0]!.to))
@@ -150,9 +163,61 @@ export const prepareStructuralHistory = (text: Y.Text, changes: readonly SharedT
   };
 };
 
+const stepBack = (done: T.TableStep, at = "at" in done ? done.at : 0): T.TableStep => {
+  if (done.kind === "move") return { ...done, from: done.to, to: done.from };
+  if (done.kind !== "sort") return { kind: done.kind === "insert" ? "remove" : "insert", axis: done.axis, at };
+  const places: number[] = [];
+  for (const [before, after] of done.places.entries()) places[after] = before;
+  return { kind: "sort", places };
+};
+
 /**
- * Undo of the addresses. A step that lost a cell or the end of a range cannot be calculated back, so an address that
- * nobody touched since gets its old text; every other one, also a formula written later, follows the step back.
+ * The exact way back. When the text, or at least the table, reads again as the step left it, the step is undone where it
+ * was done. It does not matter which characters were written anew since: an address that moved and moved back, or a
+ * word that somebody typed over and restored, reads the same. Null when something else stands there now.
+ */
+const planExactInverse = (text: Y.Text, { after, patches, moved }: SharedTextStructuralHistory): SharedTextChange[] | null => {
+  if (!after) return null;
+  const source = text.toString();
+  let shift = 0;
+  if (after.text !== textPrint(source)) {
+    if (!after.table) return null;
+    const header = resolve(text, after.table.header);
+    const table = T.findTables(source).find((table) => table.lines[0]!.to === header);
+    if (!table || textPrint(source.slice(table.from, table.to)) !== after.table.print) return null;
+    shift = table.from - after.table.from;
+  }
+  const back = ({ at, removed, inserted }: Pick<Patch, "at" | "removed" | "inserted">) => ({
+    from: at! + shift,
+    to: at! + shift + inserted.length,
+    insert: removed,
+  });
+  const changes: SharedTextChange[] = [
+    ...patches.map((patch, index) => ({
+      ...back(patch),
+      ...(patch.recreate && patch.inserted ? { recreate: true as const } : {}),
+      ...(moved && index === 0 ? { step: stepBack(moved.step) } : {}),
+    })),
+    ...(moved?.replaced ?? []).map((address) => ({ ...back(address), formula: true as const })),
+  ];
+  // What was deleted right before another change starts at the same place now. A document takes one change there.
+  const joined: SharedTextChange[] = [];
+  for (const change of changes.sort((a, b) => a.from - b.from || a.to - b.to)) {
+    const last = joined.at(-1);
+    if (last?.from !== change.from) {
+      joined.push(change);
+      continue;
+    }
+    const { formula: _, ...structure } = { ...change, ...last, to: change.to, insert: last.insert + change.insert };
+    joined[joined.length - 1] = last.formula && change.formula ? { ...structure, formula: true } : structure;
+  }
+  return joined;
+};
+
+/**
+ * Undo of the addresses in a table that others have changed since. Every address follows the step back, also one that
+ * was written later. A range that lost its first or last line gets its old text; where that is not possible, undo
+ * refuses, because the sum would silently leave out a row.
  */
 const restoreFormulas = (
   text: Y.Text,
@@ -166,38 +231,34 @@ const restoreFormulas = (
   const table = T.findTables(source).find((table) => table.lines[0]!.to === header);
   if (!table) return structure;
   const { step: done } = moved;
-  let step: T.TableStep;
-  if (done.kind === "sort") {
-    const places: number[] = [];
-    for (const [before, after] of done.places.entries()) places[after] = before;
-    step = { kind: "sort", places };
-  } else if (done.kind === "move") step = { ...done, from: done.to, to: done.from };
-  else {
-    let { at } = done;
-    // Other rows and columns may have come before the inserted one since: a row is found by the text that goes away.
-    if (isReversible(done)) {
-      const hyphen = column ? resolve(text, column.hyphen) : null;
-      at =
-        done.axis === "row"
-          ? table.lines.findIndex((line) => structure.some((change) => change.to === line.to && change.from < line.from)) - 1
-          : table.lines[1]!.cells.findIndex((cell) => hyphen !== null && hyphen >= cell.from && hyphen < cell.to);
-      if (at < 0) return structure;
-    }
-    step = { kind: done.kind === "insert" ? "remove" : "insert", axis: done.axis, at };
+  let at: number | undefined;
+  // Other rows and columns may have come before the inserted one since: a row is found by the text that goes away.
+  if (isReversible(done)) {
+    const hyphen = column ? resolve(text, column.hyphen) : null;
+    at =
+      done.kind === "insert" && done.axis === "row"
+        ? table.lines.findIndex((line) => structure.some((change) => change.to === line.to && change.from < line.from)) - 1
+        : table.lines[1]!.cells.findIndex((cell) => hyphen !== null && hyphen >= cell.from && hyphen < cell.to);
+    if (at < 0) return structure;
   }
+  const step = stepBack(done, at);
+  const inStructure = (change: T.Change) => structure.some((edit) => change.from >= edit.from && change.to <= edit.to);
   const typed: SharedTextChange[] = moved.replaced.flatMap((patch) => {
+    if (patch.left === undefined || patch.right === undefined) return [];
     const left = patch.left === null ? -1 : resolve(text, patch.left);
     const right = patch.right === null ? text.length : resolve(text, patch.right);
-    return left !== null && right !== null && source.slice(left + 1, right) === patch.inserted
-      ? [{ from: left + 1, to: right, insert: patch.removed }]
-      : [];
+    if (left !== null && right !== null && source.slice(left + 1, right) === patch.inserted)
+      return [{ from: left + 1, to: right, insert: patch.removed }];
+    if (patch.loses) throw new SharedTextInverseDependencyError("patch");
+    return [];
   });
-  const calculated = moveFormulas(table, step).filter((change) => !typed.some((edit) => edit.from < change.to && edit.to > change.from));
+  const calculated = moveFormulas(table, step).filter(
+    (change) => !inStructure(change) && !typed.some((edit) => edit.from < change.to && edit.to > change.from),
+  );
+  if (calculated.some((change) => change.loses)) throw new SharedTextInverseDependencyError("patch");
   return [
     ...structure.map((change, index) => (index === 0 ? { ...change, step } : change)),
-    ...[...typed, ...calculated]
-      .filter((change) => !structure.some((edit) => change.from >= edit.from && change.to <= edit.to))
-      .map((change) => ({ ...change, formula: true as const })),
+    ...[...typed.filter((change) => !inStructure(change)), ...calculated].map((change) => ({ ...change, formula: true as const })),
   ].sort((a, b) => a.from - b.from || a.to - b.to);
 };
 
@@ -207,6 +268,8 @@ export const planStructuralInverse = (
   record: SharedTextStructuralHistory,
   moveFormulas?: T.MoveFormulas,
 ): { changes: SharedTextChange[]; retained: boolean } => {
+  const exact = record.retained ? null : planExactInverse(text, record);
+  if (exact) return { changes: exact, retained: false };
   const planned = planStructure(text, record);
   return { ...planned, changes: restoreFormulas(text, record, planned.changes, moveFormulas) };
 };

@@ -695,16 +695,51 @@ describe("Notebook on the shared text editor", () => {
       expect(await cell(page, 1, 3).textContent()).toContain("12");
       await page.evaluate(() => window.noteHarness.undo());
       expect(await text(page)).toBe(renamed);
-      // The move wrote the cells anew, so as after typing in any moved cell the next undo is refused as a whole.
-      expect(
-        await page.evaluate(() =>
-          window.noteHarness.undo().then(
-            () => "undone",
-            () => "refused",
-          ),
-        ),
-      ).toBe("refused");
-      expect(await text(page)).toBe(renamed);
+      // The move wrote the cells anew, and the title is still taken back.
+      await page.evaluate(() => window.noteHarness.undo());
+      expect(await text(page)).toBe(titleDoc);
+    } finally {
+      await close();
+    }
+  });
+
+  test("undo leads back over a deleted row and a new column, and over a typed price, a moved row and a new title", async () => {
+    const header = "| Item | Price | Count | Sum |\n| --- | --- | --- | --- |\n";
+    const doc = `${header}| Oak | 3 | 2 | =B2*C2 |\n| Ash | 5 | 4 | =B3*C3 |\n| All |  |  | =SUM(D2:D3) |`;
+    const { page, close } = await open({ doc });
+    const undoTo = async (expected: string) => {
+      await page.keyboard.press("ControlOrMeta+z");
+      await waitForText(page, expected);
+      await page.evaluate(() => window.noteHarness.settle());
+    };
+    try {
+      await menuAction(page, 1, 0, "Delete row");
+      await waitForText(page, "| All |  |  | =SUM(D2:D2) |");
+      const deleted = await text(page);
+      await menuAction(page, 1, 1, "Insert column left");
+      await waitForText(page, "=SUM(E2:E2)");
+      await page.evaluate(() => window.noteHarness.settle());
+      await cell(page, 1, 0).click();
+      await undoTo(deleted);
+      await undoTo(doc);
+      expect(await cell(page, 3, 3).textContent()).toContain("26");
+
+      await cell(page, 2, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("6");
+      await page.keyboard.press("Alt+ArrowUp");
+      await waitForText(page, `${header}| Ash | 6 | 4 | =B2*C2 |`);
+      await page.evaluate(() => window.noteHarness.settle());
+      const moved = await text(page);
+      await cell(page, 0, 1).click();
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.type("Net price");
+      await cell(page, 1, 0).click();
+      await waitForText(page, "| Net price |");
+      await undoTo(moved);
+      await undoTo("| Ash | 6 | 4 | =B3*C3 |");
+      await undoTo(doc);
+      expect(await text(page)).toBe(doc);
     } finally {
       await close();
     }

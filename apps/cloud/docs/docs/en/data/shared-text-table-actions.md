@@ -44,6 +44,13 @@ validate? })` to reverse one of that actor's structural actions. `receiptCursor`
 identifies its retained event. The service checks the actor, document revision,
 surviving targets and publication head. An expired receipt or changed target
 rejects without changing content. Redo reverses the receipt produced by Undo.
+
+When the document, or at least the table, reads again as the action left it, the
+inverse puts back exactly the text from before. For one person alone this holds
+for any sequence of table actions and typing: undoing everything gives the first
+text, and redoing everything the last one. The rules below apply when somebody
+else has changed the table since.
+
 An alignment inverse also checks later retained actions on its original column.
 Another actor's accepted alignment remains authoritative, even if subsequent
 formatting returned the column to the same visible value. Alignment of a
@@ -62,6 +69,11 @@ It also checks the projected text grammar: surviving delimiter identities alone
 do not prove that another writer's text will remain in its original cell.
 The controller follows identities restored by its own native reversals, so
 independent ordinary input steps remain undoable.
+
+A step that cannot be reversed stays in the history, and the next call reaches
+the step before it. When only such steps are left, they get another try. Throw
+`TableActionRejectedError` in the inverse handler when the server rejected the
+target. After any other error the next call tries the same step again.
 
 The browser entry point exports `createSharedTextActionHistory(doc,
 undoManager, onChange?, onRetainedColumn?)`. Register an authorized inverse
@@ -84,8 +96,9 @@ An application whose tables have formulas passes `moveTableFormulas` from
 `@k2b/editor/formula-references` as the fourth argument of `planTableAction`.
 The plan then also contains the edits in the formulas, so one receipt covers
 the rows or columns and their addresses. Pass the same function as
-`moveFormulas` to `documents.inverse`. Undo then writes the addresses back,
-except in a formula that somebody has changed since.
+`moveFormulas` to `documents.inverse`. Undo then writes the addresses back. When
+somebody has rewritten a formula since, so that Undo would take a row or column
+out of its range or leave `#REF!` behind, it rejects and changes nothing.
 
 Without the function the text of the other cells stays as it is. Use it only
 where the table shows results: a text such as `=B2` in a plain message is

@@ -55,6 +55,8 @@ export type SharedTextChange = {
   step?: TableStep;
   /** An address in a formula that follows such a step. Text typed beside it stays mergeable. */
   formula?: true;
+  /** The address loses a line with the step. Only its old text can bring that line back. */
+  loses?: true;
 };
 
 export type SharedTextActionReceipt = { actionId: string; update: Uint8Array };

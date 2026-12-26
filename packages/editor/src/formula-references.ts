@@ -21,7 +21,7 @@ import {
 
 /** What a formula can name: the titles of the columns, and how many rows there are with the header. */
 export type TableShape = { headers: readonly string[]; rows: number };
-type Edit = { from: number; to: number; insert: string };
+type Edit = T.FormulaChange;
 type Span = { start: number; end: number };
 
 /** Where a row or column stands after the step; null when it is gone. */
@@ -35,18 +35,23 @@ const placeAfter = (step: T.TableStep, axis: "row" | "column", index: number): n
   return index < step.from && index >= step.to ? index + 1 : index;
 };
 
+/** The line that leaves a range with the step. */
+const leavingLine = (step: T.TableStep, axis: "row" | "column", { start, end }: Span): number | undefined => {
+  if (step.kind === "sort" || step.axis !== axis) return undefined;
+  if (step.kind === "remove") return step.at;
+  const within = (at: number) => at >= start && at <= end;
+  return step.kind === "move" && start !== end && within(step.from) && !within(step.to) ? step.from : undefined;
+};
+
 const spanAfter = (step: T.TableStep, axis: "row" | "column", { start, end }: Span): Span | null => {
   if (step.kind === "sort") {
     if (axis === "column") return { start, end };
     const places = step.places.slice(start, end + 1);
     return { start: places.reduce((a, b) => Math.min(a, b)), end: places.reduce((a, b) => Math.max(a, b)) };
   }
-  let leaving: number | undefined;
-  if (step.axis === axis && step.kind === "remove") leaving = step.at;
-  if (step.axis === axis && step.kind === "move" && start !== end && step.from >= start && step.from <= end) {
-    if (step.to >= start && step.to <= end) return { start, end };
-    leaving = step.from;
-  }
+  if (step.kind === "move" && step.axis === axis && start !== end)
+    if (Math.min(step.from, step.to) >= start && Math.max(step.from, step.to) <= end) return { start, end };
+  const leaving = leavingLine(step, axis, { start, end });
   // The lines of a range keep their order, so its new ends are where its first and last remaining line stand.
   const first = start === leaving ? start + 1 : start;
   const last = end === leaving ? end - 1 : end;
@@ -122,6 +127,20 @@ const referenceAfter = (
   return taken ? writeAddress({ column, row: ownRow, fixedColumn: true, fixedRow: true }) : letters;
 };
 
+/** Whether a range loses the line at one of its ends; one inside comes back when the line does. */
+const isShrunk = (node: ReferenceNode, step: T.TableStep): boolean => {
+  if (node.kind !== "range") return false;
+  const { start, end } = node;
+  const losesEnd = (axis: "row" | "column", span: Span) => {
+    const line = leavingLine(step, axis, span);
+    return span.start !== span.end && (line === span.start || line === span.end);
+  };
+  return (
+    losesEnd("column", sorted(start.column, end.column)) ||
+    (start.row !== undefined && end.row !== undefined && losesEnd("row", sorted(start.row, end.row)))
+  );
+};
+
 /**
  * The edits after which a formula means in the table `after` what it meant in `before`. Without a step only titles
  * changed. `ownRow` is the grid row of the formula after the step.
@@ -133,16 +152,17 @@ export const formulaEdits = (source: string, before: TableShape, after: TableSha
     const typed = source.slice(node.from, node.to);
     const insert = referenceAfter(node, typed, before, after, step, ownRow);
     if (insert === typed) return [];
+    const loses = insert === GONE || (step && isShrunk(node, step)) ? { loses: true as const } : {};
     // A `#` after a space would start a tag.
-    if (insert === GONE) return [{ from: source.slice(0, node.from).trimEnd().length, to: node.to, insert }];
-    if (!ADDRESSES.test(typed) || !ADDRESSES.test(insert)) return [{ from: node.from, to: node.to, insert }];
+    if (insert === GONE) return [{ from: source.slice(0, node.from).trimEnd().length, to: node.to, insert, ...loses }];
+    if (!ADDRESSES.test(typed) || !ADDRESSES.test(insert)) return [{ from: node.from, to: node.to, insert, ...loses }];
     // `D3` to `E3` changes one character, so what other people type in the same formula meanwhile stays where it is.
     let start = 0;
     let end = 0;
     const length = Math.min(typed.length, insert.length) - 1;
     while (start < length && typed[start] === insert[start]) start++;
     while (end < length - start && typed.at(-1 - end) === insert.at(-1 - end)) end++;
-    return [{ from: node.from + start, to: node.to - end, insert: insert.slice(start, insert.length - end) }];
+    return [{ from: node.from + start, to: node.to - end, insert: insert.slice(start, insert.length - end), ...loses }];
   });
 };
 
@@ -167,12 +187,13 @@ const shapeAfter = (before: TableShape, grid: readonly T.Cell[][], step: T.Table
   return { headers, rows: before.rows };
 };
 
-const tableEdits = (table: T.Table, before: TableShape, after: TableShape, step: T.TableStep | null): T.Change[] =>
+const tableEdits = (table: T.Table, before: TableShape, after: TableShape, step: T.TableStep | null): Edit[] =>
   gridOf(table).flatMap((cells, row) =>
     cells.flatMap((cell) => {
       const { text, offsets } = T.cellDisplayMap(cell.text);
       if (!isFormula(text)) return [];
       return formulaEdits(text, before, after, step, (step && placeAfter(step, "row", row)) ?? row).map((edit) => ({
+        ...edit,
         from: cell.from + offsets[edit.from]!,
         to: cell.from + offsets[edit.to]!,
         insert: T.escapeCell(edit.insert),

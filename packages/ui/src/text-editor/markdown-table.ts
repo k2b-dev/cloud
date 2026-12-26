@@ -413,8 +413,12 @@ export type TableStep =
  * was before their first change, `start` the table at that moment, and `shown` every title it has had since.
  */
 export type RenameFormulas = (table: Table, column: number, edit: { title: string; start: Table; shown: ReadonlySet<string> }) => Change[];
-/** Edits formulas so that they keep naming the same cells through a step; in the coordinates before it. */
-export type MoveFormulas = (table: Table, step: TableStep) => Change[];
+/**
+ * Edits formulas so that they keep naming the same cells through a step; in the coordinates before it. `loses` marks an
+ * address whose line goes away, or a range that loses the line at one of its ends: the new text does not tell the old one.
+ */
+export type FormulaChange = Change & { loses?: true };
+export type MoveFormulas = (table: Table, step: TableStep) => FormulaChange[];
 
 /** The step of a menu action; null when every cell keeps its place. */
 export const stepOf = (table: Table, action: MenuAction, row: number, column: number): TableStep | null => {
@@ -451,12 +455,12 @@ export const stepOf = (table: Table, action: MenuAction, row: number, column: nu
  * Edits inside cells together with a change of rows or columns, both in the coordinates of the source. The structure is
  * planned on the edited cells, because moving a row or a column writes its text again; `cells` keeps the other edits.
  */
-export const planWithCells = <Edit extends Change>(
+export const planWithCells = <Edit extends Change, CellEdit extends Change>(
   source: string,
   table: Table,
-  edits: readonly Change[],
+  edits: readonly CellEdit[],
   plan: (source: string, table: Table) => Edit[],
-): { cells: Change[]; structure: Edit[] } => {
+): { cells: CellEdit[]; structure: Edit[] } => {
   if (!edits.length) return { cells: [], structure: plan(source, table) };
   const sorted = [...edits].sort((a, b) => a.from - b.from);
   const edited = applyChanges(source, sorted);

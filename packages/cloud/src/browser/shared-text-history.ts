@@ -1,7 +1,9 @@
 import * as T from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import { captureTextAnchor, resolveTextAnchor } from "../shared-text/anchors";
-import { captureTableFocus, resolveTableFocus, type TableFocusWitness } from "../shared-text/table-actions";
+import { captureTableFocus, resolveTableFocus, TableActionRejectedError, type TableFocusWitness } from "../shared-text/table-actions";
+import { textPrint } from "../shared-text/text-print";
+import type { validateNativeHistory } from "./shared-text-history-validation";
 
 export type SharedTextInverseRequest = {
   action: "undo" | "redo";
@@ -13,14 +15,18 @@ export type SharedTextInverseRequest = {
 type NativeFrame = Y.UndoManager["undoStack"][number];
 type CellBoundary = { focus: TableFocusWitness; left: Uint8Array | null; right: Uint8Array };
 type Boundary = { left: Uint8Array | null; right: Uint8Array | null; cell?: CellBoundary };
-type TextFrame = {
-  kind: "text";
+type Native = {
   item: NativeFrame;
   boundaries: Boundary[];
   liveInsertions: NativeFrame["insertions"];
   baseline: Uint8Array | null;
 };
-type Frame = TextFrame | { kind: "structure"; cursor: string };
+type Edit = { at: number; removed: string; inserted: string };
+/** The edits of a step in their order, the text that they left behind, and which transactions they were. */
+type Written = { edits: Edit[]; after: { text: string } | { print: string }; first: number; last: number };
+/** Without `native`, the manager does not know the step, because its edits were done backwards here. */
+type TextFrame = { kind: "text"; native: Native | null; written: Written | null; refused?: true };
+type Frame = TextFrame | { kind: "structure"; cursor: string; refused?: true };
 
 // UndoManager deliberately skips effectless native frames. A remote structural
 // deletion can make an earlier typing frame effectless; reject it before a
@@ -54,6 +60,60 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   const text = doc.getText("codemirror");
   let deletedBoundaries: Boundary[] = [];
   let receiving = false;
+  const backwards = {};
+  let now = text.toString();
+  let transactions = 0;
+  let lastEdits: Edit[] = [];
+  const written = (): Written => ({ edits: lastEdits, after: { text: now }, first: transactions, last: transactions });
+  /** One edit out of two where the second goes on at the end of the first. */
+  const append = (edits: Edit[], next: Edit) => {
+    const last = edits.at(-1);
+    if (last && last.at + last.inserted.length === next.at)
+      edits[edits.length - 1] = { at: last.at, removed: last.removed + next.removed, inserted: last.inserted + next.inserted };
+    else edits.push(next);
+  };
+  /** One step out of two, unless something else was written between them. */
+  const join = (a: Written | null, b: Written | null): Written | null => {
+    if (!a || !b || b.first !== a.last + 1) return null;
+    const edits = [...a.edits];
+    for (const edit of b.edits) append(edits, edit);
+    return { ...b, edits, first: a.first };
+  };
+  /** Only the last step keeps the whole text that it left behind. */
+  const push = (stack: Frame[], frame: Frame) => {
+    const last = stack.at(-1);
+    if (last?.kind === "text" && last.written && "text" in last.written.after)
+      last.written = { ...last.written, after: { print: textPrint(last.written.after.text) } };
+    stack.push(frame);
+  };
+  /** The text before the step, when the document reads again as the step left it. */
+  const textBefore = ({ written }: TextFrame): string | null => {
+    if (!written) return null;
+    const { after, edits } = written;
+    if ("text" in after ? after.text !== now : after.print !== textPrint(now)) return null;
+    let source = now,
+      end = source.length,
+      behind: string[] = [];
+    const settle = () => {
+      source = [source.slice(0, end), ...behind.reverse()].join("");
+      end = source.length;
+      behind = [];
+    };
+    for (const { at, removed, inserted } of edits.toReversed()) {
+      // Usually every edit lies before the later one, so the text is put together only once.
+      if (at + inserted.length > end) settle();
+      behind.push(source.slice(at + inserted.length, end), removed);
+      end = at;
+    }
+    settle();
+    return source;
+  };
+  /**
+   * A refused step stays, but the next call reaches the step before it. When only refused steps are left, they get
+   * another try, because the text may have changed again.
+   */
+  const next = (stack: Frame[]) => stack.findLast((frame) => !frame.refused) ?? stack.at(-1);
+  const natives = () => [...undo, ...redo].flatMap((frame) => (frame.kind === "text" && frame.native ? [frame.native] : []));
   /**
    * A table action also changes the addresses in formulas, `=D3` to `=E3`. When a person typed the old address, the new
    * one belongs to the same step of theirs: undoing the typing must not leave `E3` behind. Replaced text with table
@@ -68,12 +128,12 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       if (removed.length && added.length && !/[|\\\r\n]/.test(replaced))
         added.forEach((id, at) => {
           const old = removed[at < added.length - 1 ? Math.min(at, removed.length - 1) : removed.length - 1]!;
-          const frame = [...undo, ...redo].find((frame) => frame.kind === "text" && includesRun(frame.liveInsertions, old));
-          if (frame?.kind !== "text") return;
+          const native = natives().find((native) => includesRun(native.liveInsertions, old));
+          if (!native) return;
           const own = Y.createDeleteSet();
           own.clients.set(id.client, [{ clock: id.clock, len: 1 }]);
-          frame.item.insertions = Y.mergeDeleteSets([frame.item.insertions, own]);
-          frame.liveInsertions = Y.mergeDeleteSets([frame.liveInsertions, own]);
+          native.item.insertions = Y.mergeDeleteSets([native.item.insertions, own]);
+          native.liveInsertions = Y.mergeDeleteSets([native.liveInsertions, own]);
         });
       removed = [];
       added = [];
@@ -97,6 +157,11 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   const observe = (event: Y.YTextEvent) => {
     if (receiving) adoptAddresses(event.transaction);
     deletedBoundaries = [];
+    lastEdits = [];
+    transactions++;
+    const before = now;
+    const parts: string[] = [];
+    let read = 0;
     let at = 0;
     // Content neighbors may be removed/restored by another native manager.
     // Relax only inside the SAME still-live physical cell scaffold, never for
@@ -148,9 +213,18 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     for (const delta of event.delta) {
       if (delta.retain) {
         at += delta.retain;
+        parts.push(before.slice(read, read + delta.retain));
+        read += delta.retain;
       }
-      if (delta.insert) at += typeof delta.insert === "string" ? delta.insert.length : 1;
+      if (delta.insert) {
+        const inserted = typeof delta.insert === "string" ? delta.insert : "\ufffc";
+        append(lastEdits, { at, removed: "", inserted });
+        parts.push(inserted);
+        at += inserted.length;
+      }
       if (delta.delete) {
+        append(lastEdits, { at, removed: before.slice(read, read + delta.delete), inserted: "" });
+        read += delta.delete;
         deletedBoundaries.push({
           left: at > 0 ? captureTextAnchor(text, at - 1) : null,
           right: at < text.length ? captureTextAnchor(text, at) : null,
@@ -158,14 +232,15 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         });
       }
     }
+    now = [...parts, before.slice(read)].join("");
   };
   text.observe(observe);
-  const available = (boundary: Boundary, frame: TextFrame) => {
+  const available = (boundary: Boundary, native: Native) => {
     const left = boundary.left ? resolveTextAnchor(text, boundary.left) : -1;
     const right = boundary.right ? resolveTextAnchor(text, boundary.right) : text.length;
     const removedHere = (bytes: Uint8Array | null) => {
       const id = bytes && Y.decodeRelativePosition(bytes).item;
-      return !!id && Y.isDeleted(frame.item.deletions, id);
+      return !!id && Y.isDeleted(native.item.deletions, id);
     };
     // Later edits merged into this SAME native frame may delete its earlier
     // boundary. Their newer outer boundary still protects the whole reversal.
@@ -234,7 +309,7 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       if (
         !item.deleted &&
         item.countable &&
-        !frame.liveInsertions.clients
+        !native.liveInsertions.clients
           .get(item.id.client)
           ?.some((run) => run.clock <= item!.id.clock && run.clock + run.len >= item!.id.clock + item!.length)
       )
@@ -257,9 +332,8 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   };
   const refreshRestorations = (created: NativeFrame["insertions"]) => {
     if (!created.clients.size) return;
-    for (const frame of [...undo, ...redo]) {
-      if (frame.kind !== "text") continue;
-      for (const boundary of frame.boundaries)
+    for (const native of natives()) {
+      for (const boundary of native.boundaries)
         for (const side of ["left", "right"] as const) {
           const bytes = boundary[side];
           if (!bytes || resolveTextAnchor(text, bytes) !== null) continue;
@@ -268,7 +342,7 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
           if (restored) boundary[side] = captureTextAnchor(text, restored.index);
         }
       const next = Y.createDeleteSet();
-      for (const [client, ranges] of frame.liveInsertions.clients) {
+      for (const [client, ranges] of native.liveInsertions.clients) {
         for (const range of ranges) {
           let clock = range.clock;
           const until = clock + range.len;
@@ -291,7 +365,7 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
           }
         }
       }
-      frame.liveInsertions = Y.mergeDeleteSets([next]);
+      native.liveInsertions = Y.mergeDeleteSets([next]);
     }
   };
   let disposed = false;
@@ -311,22 +385,26 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   let pending: { id: string; resolve(): void; reject(reason: unknown): void; direction?: "undo" | "redo"; frame?: Frame } | null = null;
   const added = ({ stackItem }: { stackItem: NativeFrame }) => {
     if (moving) return;
-    undo.push({
+    push(undo, {
       kind: "text",
-      item: stackItem,
-      boundaries: [...deletedBoundaries],
-      liveInsertions: stackItem.insertions,
-      baseline: Y.encodeStateVector(doc),
+      native: {
+        item: stackItem,
+        boundaries: [...deletedBoundaries],
+        liveInsertions: stackItem.insertions,
+        baseline: Y.encodeStateVector(doc),
+      },
+      written: written(),
     });
     redo.length = 0;
     notify();
   };
   const updated = ({ stackItem }: { stackItem: NativeFrame }) => {
     if (moving) return;
-    const frame = undo.findLast((frame) => frame.kind === "text" && frame.item === stackItem);
-    if (frame?.kind === "text") {
-      frame.boundaries.push(...deletedBoundaries);
-      frame.liveInsertions = stackItem.insertions;
+    const frame = undo.findLast((frame) => frame.kind === "text" && frame.native?.item === stackItem);
+    if (frame?.kind === "text" && frame.native) {
+      frame.native.boundaries.push(...deletedBoundaries);
+      frame.native.liveInsertions = stackItem.insertions;
+      frame.written = join(frame.written, written());
     }
   };
   const cleared = ({ undoStackCleared, redoStackCleared }: { undoStackCleared: boolean; redoStackCleared: boolean }) => {
@@ -342,7 +420,11 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
   // is unavailable. Insertion-only Undo requires no pre-registration redone
   // chains; validation refuses unknown live correspondence before mutation.
   undo.push(
-    ...history.undoStack.map((item) => ({ kind: "text" as const, item, boundaries: [], liveInsertions: item.insertions, baseline: null })),
+    ...history.undoStack.map((item) => ({
+      kind: "text" as const,
+      native: { item, boundaries: [], liveInsertions: item.insertions, baseline: null },
+      written: null,
+    })),
   );
   const cancel = (id: string, reason: unknown) => {
     if (pending?.id !== id) return;
@@ -360,12 +442,50 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     notify();
     return { applied, cancel: (reason: unknown) => cancel(id, reason) };
   };
+  /** Whether the manager can take the step back, so that the text reads as `expected` where that is known. */
+  const checkNative = (native: Native, expected: string | null, validate: typeof validateNativeHistory) => {
+    const { item, boundaries, liveInsertions, baseline } = native;
+    const restores = hasUncovered(item.deletions, item.insertions);
+    if (restores && (!boundaries.length || boundaries.some((boundary) => !available(boundary, native))))
+      throw new Error("The input history target is unavailable");
+    if (!restores && !hasUncovered(liveInsertions, Y.createDeleteSetFromStructStore(doc.store)))
+      throw new Error("The input history frame is unavailable");
+    const candidate = validate(text, item, liveInsertions, baseline);
+    if (expected !== null && candidate !== expected) throw new Error("The input history target is unavailable");
+  };
+  const moveNative = (direction: "undo" | "redo", { item, baseline }: Native): Native | null => {
+    // Public UndoManager events preserve CodeMirror selection metadata. Never
+    // pop another input frame if the referenced native step became unavailable.
+    const stack = direction === "undo" ? history.undoStack : history.redoStack;
+    // Refused steps above this one wait beside the stack.
+    const above = stack.splice(stack.indexOf(item) + 1);
+    try {
+      if (!(direction === "undo" ? history.undo() : history.redo())) throw new Error("The input history frame could not be reversed");
+    } finally {
+      stack.push(...above);
+    }
+    const replacement = (direction === "undo" ? history.redoStack : history.undoStack).at(-1);
+    return replacement ? { item: replacement, boundaries: [...deletedBoundaries], liveInsertions: replacement.insertions, baseline } : null;
+  };
+  /** Table actions write characters anew that the manager still looks for. The edits themselves lead back as well. */
+  const moveBackwards = (direction: "undo" | "redo", { native, written }: TextFrame) => {
+    const stack = direction === "undo" ? history.undoStack : history.redoStack;
+    const index = native ? stack.indexOf(native.item) : -1;
+    if (index >= 0) stack.splice(index, 1);
+    doc.transact(() => {
+      for (const { at, removed, inserted } of written?.edits.toReversed() ?? []) {
+        if (inserted) text.delete(at, inserted.length);
+        if (removed) text.insert(at, removed);
+      }
+    }, backwards);
+  };
   const move = async (direction: "undo" | "redo") => {
     if (disposed || pending) return null;
     const from = direction === "undo" ? undo : redo,
       to = direction === "undo" ? redo : undo;
-    const frame = from.at(-1);
+    const frame = next(from);
     if (!frame) return null;
+    if (frame.refused) for (const other of from) delete other.refused;
     history.stopCapturing();
     if (frame.kind === "structure") {
       if (!inverse) throw new Error("Structural history requires an authorized inverse handler");
@@ -375,44 +495,35 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
         await inverse({ action: direction, receiptCursor: frame.cursor, actionId, ...action });
         await action.applied;
       } catch (error) {
+        if (error instanceof TableActionRejectedError) frame.refused = true;
         action.cancel(error);
         throw error;
       }
       return frame;
     }
-    const { validateNativeHistory } = await import("./shared-text-history-validation");
-    if (disposed || pending || from.at(-1) !== frame) throw new Error("The input history frame is unavailable");
-    // Public UndoManager events preserve CodeMirror selection metadata. Never
-    // pop another input frame if the referenced native step became unavailable.
-    const stack = direction === "undo" ? history.undoStack : history.redoStack;
-    if (stack.at(-1) !== frame.item) throw new Error("The input history frame is unavailable");
-    if (
-      hasUncovered(frame.item.deletions, frame.item.insertions) &&
-      (!frame.boundaries.length || frame.boundaries.some((boundary) => !available(boundary, frame)))
-    )
-      throw new Error("The input history target is unavailable");
-    if (
-      !hasUncovered(frame.liveInsertions, Y.createDeleteSetFromStructStore(doc.store)) &&
-      !hasUncovered(frame.item.deletions, frame.item.insertions)
-    )
-      throw new Error("The input history frame is unavailable");
-    validateNativeHistory(text, frame.item, frame.liveInsertions, frame.baseline);
-    moving = true;
+    const validation = await import("./shared-text-history-validation");
+    if (disposed || pending || next(from) !== frame) throw new Error("The input history frame is unavailable");
+    const expected = textBefore(frame);
+    let { native } = frame;
     try {
-      const result = direction === "undo" ? history.undo() : history.redo();
-      if (!result) throw new Error("The input history frame could not be reversed");
-      from.pop();
-      const replacement = (direction === "undo" ? history.redoStack : history.undoStack).at(-1);
-      if (replacement) {
-        to.push({
-          kind: "text",
-          item: replacement,
-          boundaries: [...deletedBoundaries],
-          liveInsertions: replacement.insertions,
-          baseline: frame.baseline,
-        });
-        refreshRestorations(replacement.insertions);
+      if (!native || !(direction === "undo" ? history.undoStack : history.redoStack).includes(native.item))
+        throw new Error("The input history frame is unavailable");
+      checkNative(native, expected, validation.validateNativeHistory);
+    } catch (error) {
+      if (expected === null) {
+        frame.refused = true;
+        throw error;
       }
+      native = null;
+    }
+    moving = true;
+    lastEdits = [];
+    try {
+      const replacement = native ? moveNative(direction, native) : null;
+      if (!native) moveBackwards(direction, frame);
+      from.splice(from.indexOf(frame), 1);
+      push(to, { kind: "text", native: replacement, written: written() });
+      if (replacement) refreshRestorations(replacement.item.insertions);
       notify();
       return frame;
     } finally {
@@ -424,7 +535,7 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
     hasPending: () => pending !== null,
     canUndo: () => !pending && undo.length > 0,
     canRedo: () => !pending && redo.length > 0,
-    nextStructural: (direction: "undo" | "redo") => (direction === "undo" ? undo : redo).at(-1)?.kind === "structure",
+    nextStructural: (direction: "undo" | "redo") => next(direction === "undo" ? undo : redo)?.kind === "structure",
     undoDepth: () => undo.length,
     redoDepth: () => redo.length,
     undo: () => move("undo"),
@@ -439,14 +550,17 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
       return () => {
         const start = before ? undo.indexOf(before) + 1 : 0;
         const frames = undo.slice(start).filter((frame) => frame.kind === "text");
-        const first = frames[0];
-        if (disposed || pending || (before && start === 0) || !first || frames.length < 2 || start + frames.length !== undo.length) return;
-        first.item.insertions = Y.mergeDeleteSets(frames.map((frame) => frame.item.insertions));
-        first.item.deletions = Y.mergeDeleteSets(frames.map((frame) => frame.item.deletions));
-        first.liveInsertions = Y.mergeDeleteSets(frames.map((frame) => frame.liveInsertions));
-        first.boundaries = frames.flatMap((frame) => frame.boundaries);
-        undo.length = start + 1;
-        history.undoStack.length -= frames.length - 1;
+        const steps = frames.flatMap(({ native }) => native ?? []);
+        const first = steps[0];
+        if (disposed || pending || (before && start === 0) || !first || steps.length < 2 || start + steps.length !== undo.length) return;
+        first.item.insertions = Y.mergeDeleteSets(steps.map((step) => step.item.insertions));
+        first.item.deletions = Y.mergeDeleteSets(steps.map((step) => step.item.deletions));
+        first.liveInsertions = Y.mergeDeleteSets(steps.map((step) => step.liveInsertions));
+        first.boundaries = steps.flatMap((step) => step.boundaries);
+        const together = frames.map((frame) => frame.written).reduce(join);
+        undo.length = start;
+        push(undo, { kind: "text", native: first, written: together });
+        history.undoStack.length -= steps.length - 1;
         history.stopCapturing();
         notify();
       };
@@ -488,10 +602,10 @@ export const createSharedTextActionHistory = (doc: Y.Doc, history: Y.UndoManager
           to = action.direction === "undo" ? redo : undo;
         const index = from.indexOf(action.frame!);
         if (index >= 0) from.splice(index, 1);
-        to.push({ kind: "structure", cursor: cursor! });
+        push(to, { kind: "structure", cursor: cursor! });
         if (retained && action.direction === "undo") onRetainedColumn?.();
       } else {
-        undo.push({ kind: "structure", cursor: cursor! });
+        push(undo, { kind: "structure", cursor: cursor! });
         redo.length = 0;
         // New structural input invalidates native Redo too. Public clear keeps
         // current typing Undo and releases its unreachable native metadata.
