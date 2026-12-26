@@ -135,13 +135,14 @@ original status, shown on the card.
 ### Use the calendar
 
 The slider above the calendar chooses how much time you see: a day, a week, two to
-four weeks, a month, or a year. Click a step, drag the slider, hold **Ctrl** and
+four weeks, a month, a year, or a list. Click a step, drag the slider, hold **Ctrl** and
 turn the wheel, or pinch with two fingers. The day you looked at stays in the
 picture. Scroll or swipe to go through time. The arrows go one step on, and
 **Today** brings you back.
 
-In the year, a dot marks a day with entries. Click a day to open its month. On a
-phone, a small month stands above the entries of the day you tap.
+In the year, a dot marks a day with entries. Click a day to open its month. The
+list shows what comes next and leaves out days without entries. On a phone, a
+small month stands above the entries of the day you tap.
 
 Days that are still on their way show **loading …** beside the title. If days do
 not load, **Not loaded** and **Retry** stand there. Until then, do not take an
@@ -172,8 +173,9 @@ The address keeps the step, the day and the time you are looking at. Reload, Bac
 and Forward return to the same picture, and you can send the link to someone else.
 
 **Calendar** in the sidebar shows all your Spaces and the calendars of other apps
-together, from a day to a month. You can look and open there, and you change an entry in its own app. If
-one app does not answer, the calendar names it and shows the others.
+together, from a day to a month and as a list. You can look and open there, and
+you change an entry in its own app. If one app does not answer, the calendar names
+it and shows the others.
 
 To subscribe from another calendar app, open **Space settings → Integrations
 → Calendar feed** and copy the iCal address. It is a read-only feed. A manager

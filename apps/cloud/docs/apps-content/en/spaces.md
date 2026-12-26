@@ -27,7 +27,7 @@ access.
 | **List** | Scan tasks and open their details or discussion |
 | **Table** | Compare deadlines, priorities, and assignees |
 | **Kanban** | Move work through status columns |
-| **Calendar** | Plan events and see task deadlines, from a single day to a year |
+| **Calendar** | Plan events and see task deadlines, from a single day to a year, or as a list |
 
 **My work** brings together your work across readable Spaces. **For me** shows
 open tasks assigned to you. **Today** and **Upcoming** group work by date.
