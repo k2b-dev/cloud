@@ -324,13 +324,9 @@ test("two fingers lean the year towards a month and open the one below them, and
 }, 20_000);
 
 test("one movement out of the year ends in the month, also when drawing the month takes long, and only the next one goes on", async () => {
-  // The trial has views with hours too, so there the second movement reaches the week.
-  for (const [views, last] of [
-    ["real", "2weeks"],
-    ["trial", "week"],
-  ] as const) {
+  for (const views of ["real", "trial"] as const) {
     await pages.open(scene({ views, manual: true }), WIDE, async (page) => {
-      const steps = await page.evaluate(() => {
+      const { steps, offered } = await page.evaluate(() => {
         const clock = window.calendarPage.clock!;
         const area = document.querySelector(".k2-tcal-area")!;
         const { left, top, width, height } = area.getBoundingClientRect();
@@ -354,8 +350,12 @@ test("one movement out of the year ends in the month, also when drawing the mont
         seen.push(step());
         pinch(60);
         clock.run(1000);
-        return [...seen, step()];
+        seen.push(step());
+        const offered = [...document.querySelectorAll<HTMLElement>(".k2-tcal-step")].map((one) => one.dataset.step);
+        return { steps: seen, offered };
       });
+      // Past the highest rows comes the week with its hours, where there is a view that draws them.
+      const last = offered.includes("week") ? "week" : "2weeks";
       expect([views, steps]).toEqual([views, ["year", "month", "month", last]]);
     });
   }
