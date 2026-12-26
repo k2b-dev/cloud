@@ -1197,6 +1197,14 @@
   line-height: 18px;
   color: var(--k2-subtle);
 }
+/* Gone where a day is narrower than 28 px, for all seven at once. */
+.k2-ui .k2-tcal-dates > span > i {
+  display: inline-block;
+  overflow: hidden;
+  max-width: clamp(0px, calc((100% - 28px) * 999), 100%);
+  vertical-align: top;
+  font-style: normal;
+}
 .k2-ui .k2-tcal-date {
   position: relative;
   z-index: 0;

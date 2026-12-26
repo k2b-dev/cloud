@@ -167,6 +167,43 @@ test("numbers stand exactly in the middle of their marks, with and without a dot
   });
 }, 30_000);
 
+test("the names of the weekdays never touch each other, in German and in English", async () => {
+  for (const locale of ["de", "en"]) {
+    await pages.open(scene({ locale }), WIDE, async (page) => {
+      for (const [width, height] of [
+        [1126, 820],
+        [1200, 420],
+        [620, 420],
+        [390, 780],
+        [330, 700],
+      ] as const) {
+        await page.setViewportSize({ width, height });
+        await rested(page);
+        const names = await page.locator('[data-month="24324"] .k2-tcal-dates > span').evaluateAll((all) =>
+          all.map((one) => {
+            const words = document.createRange();
+            words.selectNodeContents(one);
+            const boxes = [...words.getClientRects()].filter((box) => box.width > 0);
+            const hidden = one.querySelector("i")?.clientWidth === 0;
+            const cell = one.getBoundingClientRect();
+            const text = hidden ? one.firstChild!.textContent! : (one as HTMLElement).innerText;
+            const inside = hidden || boxes.every((box) => box.left >= cell.left + 0.5 && box.right <= cell.right - 0.5);
+            return { text, inside };
+          }),
+        );
+        const short = locale === "en" && width !== 1126;
+        const expected = locale === "de" ? "Mo Di Mi Do Fr Sa So" : short ? "M T W T F S S" : "Mon Tue Wed Thu Fri Sat Sun";
+        expect({ locale, width, text: names.map(({ text }) => text).join(" "), inside: names.every(({ inside }) => inside) }).toEqual({
+          locale,
+          width,
+          text: expected,
+          inside: true,
+        });
+      }
+    });
+  }
+}, 40_000);
+
 test("a day shows whether it has events, and pressing it or a month's name opens that month", async () => {
   await pages.open(scene({ omitted: { "2027-06-02": 3 } }), WIDE, async (page) => {
     const label = (key: string) => day(page, key).getAttribute("aria-label");

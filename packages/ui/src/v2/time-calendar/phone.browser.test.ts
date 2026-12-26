@@ -114,7 +114,8 @@ test("days carry up to three dots of different colors, and the chosen day lists 
     expect(
       await page.locator('[data-day][aria-selected="true"]').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.day)),
     ).toEqual(["2027-03-21"]);
-    await page.waitForFunction(() => window.calendarPage.places.length > 0);
+    // the application hears of it once the picture rests, on a slow machine also of the day before
+    await page.waitForFunction(() => window.calendarPage.places.at(-1)?.[0].date === "2027-03-21");
     expect(await page.evaluate(() => window.calendarPage.places.at(-1))).toEqual([{ step: "month", date: "2027-03-21" }, "replace"]);
   });
 }, 20_000);

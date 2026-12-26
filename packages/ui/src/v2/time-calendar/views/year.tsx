@@ -204,7 +204,18 @@ const MonthOfYear = (props: { calendar: Calendar; month: Month }) => {
         </button>
       </h3>
       <div class="k2-tcal-dates">
-        <For each={COLUMNS}>{(column) => <span aria-hidden="true">{words().shortWeekdays[(column + calendar.weekStart()) % 7]}</span>}</For>
+        <For each={COLUMNS}>
+          {(column) => {
+            const weekday = () => words().shortWeekdays[(column + calendar.weekStart()) % 7]!;
+            // "Wed" is as wide as a narrow day, where only its first letter stays.
+            return (
+              <span aria-hidden="true">
+                {weekday().length > 2 ? weekday()[0] : weekday()}
+                {weekday().length > 2 && <i>{weekday().slice(1)}</i>}
+              </span>
+            );
+          }}
+        </For>
         <For each={dates}>
           {(at) => {
             const day = first + at;
