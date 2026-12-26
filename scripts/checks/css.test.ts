@@ -62,6 +62,13 @@ ${css}
   }
 };
 
+test("CSS check names an !important that the bundler drops on the way to the built page", async () => {
+  const css = ".k2b-ui .a { width: 1px !important; inset-inline-start: 0 !important; }";
+  expect(await check("--k2b-surface-muted", css)).toEqual([
+    "the bundler drops this !important, so write it without this logical property: inset-inline-start: 0 !important",
+  ]);
+});
+
 test("CSS check recognizes UI-owned semantic tokens used by applications", async () => {
   expect(await check("--k2b-surface-muted")).toEqual([]);
 });

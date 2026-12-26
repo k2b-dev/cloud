@@ -229,6 +229,40 @@ test("a close look at a large photo reads it again in a worker, as the policy of
   });
 }, 90_000);
 
+test("on the built page, a slider around zero is filled from the middle to its handle", async () => {
+  for (const [width, height, touch] of [
+    [1440, 900, false],
+    [390, 844, true],
+  ] as const)
+    await visit({ viewport: { width, height }, hasTouch: touch, isMobile: touch }, async ({ page }) => {
+      await open(page, jpeg);
+      // A narrow place shows one slider at a time, chosen by its tile.
+      if (touch) await page.locator(".luma-pane").getByText("Brightness").click();
+      const brightness = page.getByRole("slider", { name: "Brightness", exact: true });
+      // The ends of the blue part and the middle of the handle, as percent of the track.
+      const drawn = async (key: string, presses: number) => {
+        await brightness.focus();
+        for (let press = 0; press < presses; press += 1) await page.keyboard.press(key);
+        await settled(page);
+        return brightness.evaluate((input) => {
+          const host = input.closest(".k2-slider")!;
+          const box = (part: string) => host.querySelector(part)!.getBoundingClientRect();
+          const track = box(".k2-slider-track");
+          const at = (x: number) => Math.round(((x - track.left) / track.width) * 100);
+          const [fill, thumb] = [box(".k2-slider-fill"), box(".k2-slider-thumb")];
+          return { from: at(fill.left), to: at(fill.right), thumb: at(thumb.left + thumb.width / 2) };
+        });
+      };
+      const picture = async (name: string) => {
+        if (shots) await page.screenshot({ path: join(shots, `${name}-${width}.png`) });
+      };
+      expect(await drawn("ArrowRight", 40)).toEqual({ from: 50, to: 70, thumb: 70 });
+      await picture("above");
+      expect(await drawn("ArrowLeft", 80)).toEqual({ from: 30, to: 50, thumb: 30 });
+      await picture("below");
+    });
+}, 90_000);
+
 test("a saved file shows what the preview shows, for a turned JPEG, a transparent PNG, a HEIC photo and SVG", async () => {
   await visit({}, async ({ page }) => {
     const cases = [
