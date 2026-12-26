@@ -8858,13 +8858,46 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.k2-ui .k2-mk.k2-preview > .k2-mk-kind {
+.k2-ui .k2-mk.k2-preview .k2-mk-kind {
   left: 8px;
   bottom: 8px;
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 10px;
   line-height: 14px;
+}
+/* A type and a number of photos share the foot. Its two columns grow evenly up to their words, so the shorter one stays
+   whole and only the longer one is cut. */
+.k2-ui .k2-preview-foot {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  left: 8px;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, auto));
+  justify-content: space-between;
+  align-items: end;
+  column-gap: 8px;
+}
+.k2-ui .k2-preview-foot > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > .k2-mk-kind {
+  position: static;
+}
+/* The ground of `kind` with its light values in both themes: white words stay readable also on a preview without a
+   colour, whose dark `kind` ground is pale. */
+.k2-ui .k2-preview-count {
+  grid-column: 2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--k2-c-ink, color-mix(in srgb, var(--k2-c, #555962) 90%, #000000));
+  color: var(--k2-white);
+  font: 500 12px/14px var(--k2-font);
 }
 /* ── Cover: a picture across its place, from edge to edge, cut to a height that follows the place's width ─────── */
 /* A third of the width, 120 to 180 px (a sixth, 72 to 88 px, when slim): CSS alone, so the server's page holds the

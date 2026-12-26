@@ -654,6 +654,11 @@ A detail shows a 4:3 picture with `<Preview label={name} icon="camera" image={ph
 The optional caption appears under the icon only when there is no image
 address. A slow or broken image keeps the icon alone.
 
+`count="6 photos"` puts a number of photos on the bottom right corner, across
+from `kind`. Pass the finished words: the application decides on language and
+plural. Assistive technology reads them with `label`. The count stays while the
+picture loads or fails. With the `emptyText` caption there is no count.
+
 ### MediaSplit
 
 Place a lead picture and its thumbnails beside a description. Pass a fragment
@@ -1415,7 +1420,7 @@ of a span and optional server time `now`. Give the bar a `label`.
   `oklch()` or `var(--…)`; anything else renders neutral. For a hex colour
   the primitives derive readable foregrounds themselves (symbols and bars
   3:1, type 4.5:1, light and dark), so a pale yellow works too.
-- `Preview`: `label`, `icon`, `color`, `image`, `kind`. The large picture of
+- `Preview`: `label`, `icon`, `color`, `image`, `kind`, `count`. The large picture of
   the open thing at the top of its detail, 4:3 from text edge to text edge;
   the symbol stands while it loads, fails or is missing.
 

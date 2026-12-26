@@ -276,6 +276,11 @@ export type PreviewProps = {
   image?: string;
   /** The type on the corner, such as `PDF`, or the length of a video, such as `2:14`. */
   kind?: string;
+  /**
+   * A number of photos in finished words, such as "6 photos", on the other corner; the application decides on language
+   * and plural. It is read with `label`, and left out while `emptyText` says there is no picture.
+   */
+  count?: string;
 };
 
 /**
@@ -286,23 +291,34 @@ export type PreviewProps = {
  */
 export const Preview = (props: PreviewProps) => {
   const picture = createPicture(() => props.image);
+  const empty = () => (!props.image && props.emptyText) || undefined;
+  const count = () => (!empty() && props.count) || undefined;
+  const kind = () => (
+    <Show when={props.kind}>
+      <span class="k2-mk-kind" data-k2-glyph="">
+        {props.kind}
+      </span>
+    </Show>
+  );
   return (
     <div
       class="k2-mk k2-preview"
       data-k2-part="Preview"
       data-image={picture.state()}
       role="img"
-      aria-label={!props.image && props.emptyText ? [props.label, props.emptyText].join(" · ") : props.label}
+      aria-label={[props.label, empty() || count()].filter(Boolean).join(" · ")}
       style={custom({ "--k2-c": props.color })}
     >
       <Icon name={props.icon} />
-      <Show when={!props.image && props.emptyText}>
+      <Show when={empty()}>
         <span class="k2-preview-empty">{props.emptyText}</span>
       </Show>
       <picture.Picture />
-      <Show when={props.kind}>
-        <span class="k2-mk-kind" data-k2-glyph="">
-          {props.kind}
+      {/* with a count, both corners share one row, so neither runs into the other */}
+      <Show when={count()} fallback={kind()}>
+        <span class="k2-preview-foot">
+          {kind()}
+          <span class="k2-preview-count">{count()}</span>
         </span>
       </Show>
     </div>
