@@ -1669,13 +1669,18 @@
   opacity: 0;
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip {
+  /* Together at most a third of the height, so that taking hold of an entry moves it. Below 30 px there is only the end. */
+  --tcal-start: clamp(0px, calc((100% - 29.5px) * 99), min(7px, calc(100% / 6)));
   inset: 0 0 auto;
+  overflow: hidden;
   width: auto;
-  height: min(7px, 28.5%);
+  height: var(--tcal-start);
   cursor: ns-resize;
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip[data-grip="end"] {
   inset: auto 0 0;
+  /* Less than 5 px nobody can hit, so the lowest entries have no end to pull either. */
+  height: clamp(0px, calc((100% - 14.5px) * 99), min(7px, calc(100% / 3 - var(--tcal-start))));
 }
 .k2-ui .k2-tcal-entry[data-look="block"] > .k2-tcal-grip::after {
   inset: 2px auto auto 50%;

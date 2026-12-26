@@ -1,0 +1,133 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { launchHookMs } from "../../../test/browser";
+import { atTime, changes, leftovers, nextFrames, soon } from "../../../test/time-calendar-hand";
+import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
+import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+import type { TimeCalendarEvent } from "./types";
+
+/** An event dropped on others again and again with the real mouse, each time from where it landed before. */
+
+let pages: CalendarPages;
+beforeAll(async () => {
+  pages = await calendarPages();
+}, launchHookMs);
+afterAll(() => pages?.close());
+
+const ROUNDS = 52;
+const DAYS = ["2027-03-08", "2027-03-09", "2027-03-10", "2027-03-11", "2027-03-12"];
+const two = (value: number) => String(value).padStart(2, "0");
+const clock = (minute: number) => `${two(Math.floor(minute / 60))}:${two(minute % 60)}`;
+const lehmer = (seed: number) => {
+  let state = seed;
+  return (below: number) => {
+    state = (state * 48271) % 2147483647;
+    return state % below;
+  };
+};
+
+/** Where the held event stands, and whether the pointer finds it there. */
+const stands = (page: Page) =>
+  page.evaluate(() => {
+    const all = [...document.querySelectorAll<HTMLElement>("[data-front] [data-entry='hand']")];
+    const box = all[0]?.getBoundingClientRect();
+    if (!box) return undefined;
+    const { left, top, width, height } = box;
+    const found = document.elementFromPoint(left + width / 2, top + height / 2);
+    const under = found?.closest<HTMLElement>("[data-entry]")?.dataset.entry ?? found?.className;
+    return { count: all.length, left, top, width, height, under };
+  });
+
+const play = async (others: number, minutes: number, seed: number) => {
+  const next = lehmer(seed);
+  // On every day so many stand at the same time, and a few more touch them before and after.
+  const crowd = DAYS.flatMap((day, at): TimeCalendarEvent[] => [
+    ...Array.from({ length: others }, (_, index) => ({
+      id: `${day} ${index}`,
+      title: `Termin ${index}`,
+      start: `${day}T10:00`,
+      end: `${day}T${clock(660 + 15 * ((index + at) % 3))}`,
+      tone: "zinc" as const,
+    })),
+    { id: `${day} long`, title: "Langer Termin", start: `${day}T13:00`, end: `${day}T16:00`, tone: "red" },
+  ]);
+  const hand: TimeCalendarEvent = {
+    id: "hand",
+    title: "In der Hand",
+    start: "2027-03-10T08:00",
+    end: `2027-03-10T${clock(480 + minutes)}`,
+    tone: "blue",
+  };
+  const scene = { views: "real", step: "week", date: "2027-03-10", events: [hand, ...crowd], edits: "apply" } satisfies CalendarScene;
+  await pages.open(scene, { width: 1126, height: 820 }, async (page) => {
+    let was = { day: "2027-03-10", from: 480 };
+    const last: string[] = [];
+    for (let round = 0; round < ROUNDS; round++) {
+      let to = was;
+      while (to.day === was.day && to.from === was.from) {
+        to = { day: DAYS[next(DAYS.length)]!, from: 540 + 15 * next(9) };
+      }
+      const box = await stands(page);
+      const name = { others, minutes, seed, round, last: last.slice(-3) };
+      expect({ ...name, count: box?.count, under: box?.under }).toEqual({ ...name, count: 1, under: "hand" });
+      // Anywhere above the last third, which can change the length, and below the first one.
+      const { left, top, width, height } = box!;
+      const grab = { x: left + 3 + next(Math.max(1, Math.floor(width) - 6)), y: top + height * (0.36 + next(24) / 100) };
+      const day = await atTime(page, to.day, to.from / 60, 0);
+      const wide = (await atTime(page, to.day, to.from / 60)).x - day.x;
+      // In the middle of the column, on its edges, and over its last part, where "+n" stands.
+      const across = [wide, 1, 2 * wide - 2, 1.8 * wide][next(4)]!;
+      const old = await atTime(page, was.day, was.from / 60, 0);
+      const goal = { x: day.x + across, y: grab.y + day.y - old.y };
+      const how = {
+        from: `${was.day} ${clock(was.from)}`,
+        to: `${to.day} ${clock(to.from)}`,
+        steps: [1, 2, 6, 25][next(4)]!,
+        news: next(4),
+        wait: next(3) ? next(200) : 0,
+      };
+      last.push(JSON.stringify(how));
+      const news = () =>
+        page.evaluate((round) => {
+          const { calendar, setEvents } = window.calendarPage;
+          const fresh = calendar!.props.events.filter(({ id }) => id !== "news").map((event) => ({ ...event }));
+          setEvents([
+            ...fresh,
+            { id: "news", title: "Neu dazu", start: `2027-03-1${round % 3}T10:15`, end: `2027-03-1${round % 3}T11:00` },
+          ]);
+        }, round);
+      const told = (await changes(page)).length;
+      await page.mouse.move(grab.x, grab.y);
+      await page.mouse.down();
+      const under = await page.evaluate(({ x, y }) => {
+        const found = document.elementFromPoint(x, y);
+        return found?.closest<HTMLElement>("[data-entry]")?.dataset.entry ?? found?.className;
+      }, grab);
+      await page.mouse.move(goal.x, goal.y, { steps: how.steps });
+      if (how.news === 1) await news();
+      await page.mouse.up();
+      if (how.news === 2) await news();
+      const expected = [`move hand ${to.day}T${clock(to.from - 60)} ${to.day}T${clock(to.from + minutes - 60)}`];
+      const heard = await soon(async () => (await changes(page)).slice(told), expected);
+      expect({ ...name, how, under, told: heard }).toEqual({ ...name, how, under: "hand", told: expected });
+      if (how.wait) await page.waitForTimeout(how.wait);
+      was = to;
+    }
+    await nextFrames(page);
+    expect(await leftovers(page)).toEqual([]);
+  });
+};
+
+for (const [others, minutes, seed] of [
+  [1, 30, 101],
+  [2, 60, 103],
+  [3, 30, 107],
+  [6, 45, 109],
+  [6, 15, 113],
+] as const) {
+  test(
+    `an event of ${minutes} minutes dropped on ${others} others stands there every time, and the next press takes it`,
+    () => play(others, minutes, seed),
+    90_000,
+  );
+}

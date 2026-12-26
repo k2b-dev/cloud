@@ -69,6 +69,13 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
     // In the heads it stands beside the name of its day, above where whole days begin.
     const above = minute === undefined && calendar.view() === "hours" ? box.top : rect.top;
     const top = `${Math.round(above - box.top + lower)}px`;
+    // It never lies on an entry, because a press there means the entry.
+    const [x, y] = [box.left + layer.clientLeft + Number.parseFloat(left), box.top + layer.clientTop + Number.parseFloat(top)];
+    const covers = [...layer.querySelectorAll("[data-entry], [data-more]")].some((other) => {
+      const { left, right, top, bottom } = other.getBoundingClientRect();
+      return left < x + SIZE && right > x && top < y + SIZE && bottom > y;
+    });
+    if (minute !== undefined && covers) return hide();
     if (plus.style.left !== left) plus.style.left = left;
     if (plus.style.top !== top) plus.style.top = top;
     if (plus.parentElement !== layer) layer.append(plus);
