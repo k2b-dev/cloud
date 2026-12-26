@@ -17,7 +17,7 @@ export function AllAppsLabel(props: { news: boolean }) {
   const rail = () => railMessages.resolve([locale()]).t;
   return (
     <span class="cloud-mobile-menu__apps" data-news={props.news ? "" : undefined}>
-      <span class="block k2b-truncate-fade">{t().allApps}</span>
+      <span class="block truncate">{t().allApps}</span>
       <span class="cloud-launchpad-dot" aria-hidden="true" />
       <Show when={props.news}>
         <span class="sr-only">, {rail().newInApps}</span>
@@ -76,7 +76,7 @@ function MobileNavigation(props: {
               value={tab}
               onValueChange={setTab}
               options={[
-                { value: "app", label: <span class="block k2b-truncate-fade">{workspace()?.label || t().appMenu}</span> },
+                { value: "app", label: workspace()?.label || t().appMenu },
                 {
                   value: "apps",
                   // The header's dot leads here: the counts behind it are in this tab, so it carries the same dot.
