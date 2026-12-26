@@ -30,7 +30,7 @@ updated: 2026-10-24
 
 # Lessons learned
 
-## Add a lesson
+## Fenced example
 
 ~~~markdown
 ### Example only
