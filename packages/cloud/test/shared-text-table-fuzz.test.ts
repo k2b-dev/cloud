@@ -112,3 +112,17 @@ for (const seed of [1, 2, 3, 4])
       assertGate(result);
       expect(result.coverage.formulaChecks).toBeGreaterThan(0);
     });
+
+for (const [seed, profile, formulas] of [
+  [200, "realistic", false],
+  [537, "realistic", false],
+  [537, "adversarial", false],
+  [200, "realistic", true],
+  [2652, "adversarial", true],
+] as const)
+  test(`Gate 1: Undo and Redo go on behind a refused step and touch nothing else, ${profile}${seed}${formulas ? " with formulas" : ""}`, async () => {
+    const result = await runGate1Case(seed, profile, { formulas });
+    assertGate(result);
+    expect(result.coverage.historyRefusals).toBeGreaterThan(0);
+    expect(result.coverage.skippedRefusals).toBeGreaterThan(0);
+  });

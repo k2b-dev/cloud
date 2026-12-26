@@ -115,7 +115,7 @@ export function inspectTable(source: string) {
 }
 
 type Intent = { added: string[]; removed: string[] };
-type Frame = Intent & { label: string };
+type Frame = Intent & { label: string; structural: boolean; refused?: true };
 type Token = { created: boolean; deletions: number; owner: number };
 type Effects = { created: { token: string; value: boolean }[]; deleted: { token: string; delta: number }[] };
 const effectsOf = (intent: Intent, created = true, delta = 1): Effects => ({
@@ -147,6 +147,7 @@ const counters = () => ({
   redo: 0,
   retainedColumns: 0,
   noOpUndo: 0,
+  skippedRefusals: 0,
   historyRefusals: 0,
   jobs: 0,
   repairPlans: 0,
@@ -519,10 +520,10 @@ class ScheduleCase {
     this.networkTail.push(event);
     if (this.networkTail.length > 8) this.networkTail.shift();
   }
-  record(replica: number, label: string, intent: Intent) {
+  record(replica: number, label: string, intent: Intent, structural = false) {
     const history = this.replicas[replica]!;
     history.manager.stopCapturing();
-    history.undo.push({ ...intent, label });
+    history.undo.push({ ...intent, label, structural });
     history.redo = [];
     for (const ch of intent.added) {
       this.check(!this.tokens.has(ch), "oracle.reusedToken");
@@ -612,11 +613,16 @@ class ScheduleCase {
   }
   async undo(replica: number, redo = false) {
     const r = this.replicas[replica]!;
-    const frame = (redo ? r.redo : r.undo).pop();
+    // A refused step stays in its place and the next request reaches the step
+    // before it. When only refused steps are left, they get another try.
+    const from = redo ? r.redo : r.undo;
+    const frame = from.findLast((frame) => !frame.refused) ?? from.at(-1);
     this.trace.push({ [redo ? "redo" : "undo"]: replica, frame: frame?.label ?? "empty" });
     if (!frame) return;
+    if (frame.refused) for (const other of from) delete other.refused;
     const vector = Y.encodeStateVector(r.doc);
     const structural = r.receipt.nextStructural(redo ? "redo" : "undo");
+    this.check(structural === frame.structural, "history.unexpectedOrder", frame);
     // A structural receipt also delivers withheld peer events. Compare its
     // authoritative before/after state; equal local bytes can represent two
     // DIFFERENT empty columns (seed9). Native frames still compare locally.
@@ -639,7 +645,7 @@ class ScheduleCase {
         !(!structural && error instanceof SharedTextNativeHistoryError && error.reason === "dependency")
       )
         throw error;
-      (redo ? r.redo : r.undo).push(frame);
+      frame.refused = true;
       this.check(
         this.text(replica) === localBefore && toBase64(Y.encodeStateVector(r.doc)) === toBase64(vector),
         "history.refusalMutatedLocal",
@@ -685,9 +691,20 @@ class ScheduleCase {
       this.check(this.coverage.retainedColumns > retainedBefore, "history.unexplainedNoOp", frame);
       this.trace.push({ noOpUndo: replica, label: frame.label });
     }
+    if (from.at(-1) !== frame) this.coverage.skippedRefusals++;
+    from.splice(from.indexOf(frame), 1);
     (redo ? r.undo : r.redo).push(frame);
     for (const ch of frame.added) this.tokens.get(ch)!.created = redo;
     for (const ch of frame.removed) this.tokens.get(ch)!.deletions += redo ? 1 : -1;
+    // Exactly the characters of this step come or go, also when a refused step
+    // was skipped. Every other character stays, whoever typed it.
+    const present = marks(before);
+    const own = new Set([...frame.added, ...frame.removed]);
+    const expected = [
+      ...present.filter((ch) => !own.has(ch)),
+      ...[...own].filter((ch) => this.tokens.get(ch)!.created && this.tokens.get(ch)!.deletions === 0),
+    ];
+    this.check(marks(after).sort().join("") === expected.sort().join(""), "history.changedOtherCharacters", { frame, before, after });
     const effects = effectsOf(frame, redo, redo ? 1 : -1);
     if (!structural)
       this.outbox.push({
@@ -869,7 +886,7 @@ class ScheduleCase {
         this.deliver(packet);
       await pending.applied;
       this.check(!r.receipt.hasPending(), "receipt.pendingAfterDelivery");
-      this.record(replica, intent.action, { added: [], removed });
+      this.record(replica, intent.action, { added: [], removed }, true);
       this.confirm(effectsOf({ added: [], removed }));
       this.coverage.receipts++;
       this.coverage.serverAccepted++;
