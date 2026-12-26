@@ -1,5 +1,7 @@
-import { countWords, extractOutline, extractTasks, hasOwnContents, withoutCode } from "../../../../lib/note-insights";
+import { readNoteText } from "../../../../lib/note-code";
+import { countWords, hasOwnContents } from "../../../../lib/note-insights";
 import { extractNoteLinks } from "../../../../lib/note-links";
+import { extractOutline, extractTasks } from "../../../../lib/note-tasks";
 import type { NoteHeadData } from "../../../../service/note-head";
 import { extractAttachmentIds } from "../../../lib/editor/attachment-url";
 
@@ -14,11 +16,11 @@ export const noteHeadOf = (text: string, data: Partial<NoteHeadData> = {}): Note
   ownContents: hasOwnContents(text),
   tasks: extractTasks(text),
   words: countWords(text),
-  fileIds: extractAttachmentIds(withoutCode(text)),
+  fileIds: extractAttachmentIds(readNoteText(text).shown),
   attachments: [],
   backlinks: [],
   backlinksTotal: 0,
-  linkedIds: extractNoteLinks(withoutCode(text)),
+  linkedIds: extractNoteLinks(readNoteText(text).shown),
   outgoing: [],
   versions: { items: [], total: 0 },
   yesterday: null,

@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
 import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { aroundCode, CODE_KINDS } from "../../../../lib/note-code.fixture";
+import { NOTE_HEAD_EVENT } from "./head-events";
 import { NOW, type NotePage, startNotePage } from "./note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
@@ -547,6 +549,177 @@ test("each number says the same in the first view, in the editor and in its pane
     }
   } finally {
     release();
+    await close();
+  }
+}, 60_000);
+
+test("every kind of code counts under the title and in the panels as the editor draws it", async () => {
+  const ids = ["Above1", "Below1", "Inside"];
+  const names = ["FileA1", "FileB1", "FileIn"];
+  const { tab, close } = await open(1440, {
+    text: "# Plan\n\nWords.",
+    notes: ids.map((id) => link(id, id, null)),
+    files: names.map((name) => file(name, `${name}.txt`, "text/plain")),
+  });
+  try {
+    await tab.evaluate((event) => {
+      window.addEventListener(event, (read) => {
+        document.documentElement.dataset.read = (read as CustomEvent<{ outline: { text: string }[] }>).detail.outline[0]?.text;
+      });
+    }, NOTE_HEAD_EVENT);
+    // the first edit of the page opens its connection
+    await tab.locator(".cm-line", { hasText: "Words." }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.type(" Here.");
+    await arrives("Words. Here.");
+    await stopWriting(tab);
+    for (const [kind, code] of Object.entries(CODE_KINDS))
+      for (const apart of [true, false]) {
+        const title = `Code, ${kind}${apart ? "" : ", close by"}`;
+        site.write((content) => {
+          content.delete(0, content.length);
+          content.insert(0, `# ${title}\n\n${aroundCode(code("Inside", "FileIn"), apart)}`);
+        });
+        await tab.waitForFunction((title) => document.documentElement.dataset.read === title, title);
+        const drawn = await tab.locator(".cm-content").evaluate((content) => {
+          const all = (selector: string, id: (element: HTMLElement) => string) => [
+            ...new Set([...content.querySelectorAll<HTMLElement>(selector)].map(id)),
+          ];
+          const boxes = [...content.querySelectorAll<HTMLInputElement>("input.custom-list-task-marker")].map((box) => box.checked);
+          return {
+            links: all("[data-note-href]", (pill) => pill.dataset.noteHref!.split("/").at(-1)!),
+            files: all("[data-attachment]", (pill) => pill.dataset.attachment!),
+            boxes,
+          };
+        });
+        const count = (many: number, word: string) => `${many} ${word}${many === 1 ? "" : "s"}`;
+        const says = [
+          count(drawn.links.length, "link"),
+          count(drawn.files.length, "file"),
+          `${drawn.boxes.filter(Boolean).length} of ${drawn.boxes.length} done`,
+        ];
+        const parts = tab.locator(".cm-content .nb-title-meta .nb-part:not([data-nb-part=change])");
+        // links and files the text did not name before are looked up first
+        await tab
+          .waitForFunction(
+            (says) =>
+              says.every((words) =>
+                [...document.querySelectorAll(".cm-content .nb-part")].some((part) => part.textContent?.trim() === words),
+              ),
+            says,
+            { timeout: 5_000 },
+          )
+          .catch(() => {});
+        expect([title, await parts.allInnerTexts()]).toEqual([title, says]);
+        if (!apart) continue;
+        const entries = async (name: string, selector: string) => {
+          await part(tab, name).click();
+          const shown = panel(tab).and(tab.locator(`[data-part="${name}"]`));
+          await shown.waitFor();
+          const found = await shown.locator(selector).evaluateAll((all) => all.map((entry) => entry.textContent!.trim()));
+          await tab.keyboard.press("Escape");
+          await shown.waitFor({ state: "detached" });
+          return found;
+        };
+        expect([title, await entries("links", ".nb-link .nb-nm")]).toEqual([title, drawn.links]);
+        expect([title, await entries("files", ".nb-file .nb-nm")]).toEqual([title, drawn.files.map((name) => `${name}.txt`)]);
+        expect([title, (await entries("tasks", "[role=checkbox], input[type=checkbox]")).length]).toEqual([title, drawn.boxes.length]);
+      }
+  } finally {
+    await close();
+  }
+}, 90_000);
+
+for (const name of ["links", "files", "tasks"])
+  test(`${name}: opening a code block and closing it again changes the counts together, and the panel stays at its button`, async () => {
+    const { tab, address, close } = await open(1440, {
+      text: "# Plan\n\n- [x] One\n- [ ] Two\n\n[Contacts](note://note08) [rules](attach://File02)\n\n```\nsample\n```\n\n- [ ] Three\n\n[Weather](note://note09) [site](attach://File01)",
+      head: {
+        attachments: [file("File02", "rules.pdf", "application/pdf"), file("File01", "site.svg", "image/svg+xml")],
+        outgoing: [link("note08", "Contacts", null), link("note09", "Weather", null)],
+      },
+    });
+    const other = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    try {
+      const second = await other.newPage();
+      await second.goto(address);
+      await second.locator('.cm-content[contenteditable="true"] .nb-head').waitFor();
+      await tab.locator(".cm-line", { hasText: "Plan" }).first().click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type(" B");
+      await arrives("# Plan B");
+      await second.locator(".cm-line", { hasText: "sample" }).click();
+      await second.keyboard.press("End");
+      await second.keyboard.press("ArrowDown");
+      await second.keyboard.press("End");
+      await part(tab, name).click();
+      await panel(tab).waitFor();
+      await settled(tab);
+      type Seen = { says: string; place: string };
+      await tab.evaluate(() => {
+        const seen: Seen[] = [];
+        Object.assign(window, { seen });
+        const look = () => {
+          const says = [...document.querySelectorAll('.cm-content .nb-part:not([data-nb-part="change"])')]
+            .map((part) => part.textContent!.trim())
+            .join(", ");
+          const box = document.querySelector<HTMLElement>(".nb-panel[data-part]");
+          const line = document.querySelector(".cm-content .nb-title-meta")!.getBoundingClientRect();
+          const below = document.querySelector(".cm-content .nb-head")!.getBoundingClientRect().bottom;
+          const place = box ? [box.getBoundingClientRect().top, line.top, line.height, below].map(Math.round).join(" ") : "closed";
+          const last = seen.at(-1);
+          if (last?.says !== says || last.place !== place) seen.push({ says, place });
+          requestAnimationFrame(look);
+        };
+        look();
+      });
+      const says = (words: string) =>
+        tab.waitForFunction((words) => (window as unknown as { seen: Seen[] }).seen.at(-1)?.says === words, words);
+      const [inside, outside] = ["1 link, 1 file, 1 of 2 done", "2 links, 2 files, 1 of 3 done"];
+      await says(outside);
+      for (let round = 0; round < 2; round++) {
+        // the editor closes backticks in pairs, so one press can leave a closing line
+        for (let press = 0; press < 3; press++) await second.keyboard.press("Backspace");
+        await says(inside);
+        await second.keyboard.type("```");
+        await says(outside);
+      }
+      const seen = await tab.evaluate(() => (window as unknown as { seen: Seen[] }).seen);
+      expect(new Set(seen.map(({ place }) => place)).size).toBe(1);
+      expect(seen.map((step) => step.says)).toEqual([outside, inside, outside, inside, outside]);
+      expect(site.calls.filter((call) => call.includes("/links?"))).toEqual([]);
+    } finally {
+      await other.close();
+      await close();
+    }
+  }, 60_000);
+
+test("three backticks in a line above the tasks take no part away", async () => {
+  const contacts = link("note08", "Contacts", null);
+  const rules = file("File02", "rules.pdf", "application/pdf");
+  const { tab, close } = await open(1440, {
+    text: "# Plan\n\nWords.\n\n- [x] One\n- [ ] Two\n\n[Contacts](note://note08) [rules](attach://File02)",
+    head: { attachments: [rules], outgoing: [contacts] },
+    notes: [contacts],
+  });
+  try {
+    await tab.evaluate((event) => {
+      window.addEventListener(event, (read) => {
+        document.documentElement.dataset.words = String((read as CustomEvent<{ words: number }>).detail.words);
+      });
+    }, NOTE_HEAD_EVENT);
+    await tab.locator(".cm-line", { hasText: "Words." }).click();
+    await tab.keyboard.press("End");
+    await tab.keyboard.press("Enter");
+    await tab.keyboard.type("```code``` is the word");
+    await tab.waitForFunction(() => document.documentElement.dataset.words === "11");
+    await settled(tab);
+    expect((await tab.locator(".cm-content .nb-title-meta .nb-part").allInnerTexts()).slice(1)).toEqual([
+      "1 link",
+      "1 file",
+      "1 of 2 done",
+    ]);
+  } finally {
     await close();
   }
 }, 60_000);

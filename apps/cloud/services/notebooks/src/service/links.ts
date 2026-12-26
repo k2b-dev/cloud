@@ -1,6 +1,7 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
 import { linkSentence } from "../lib/link-sentence";
+import { readNoteText } from "../lib/note-code";
 import { extractNoteLinks } from "../lib/note-links";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
 
@@ -31,6 +32,13 @@ export type Backlink = {
 
 /** Characters read before and after the first link of a source, for its sentence. */
 const SENTENCE_REACH = 400;
+
+/** The same characters around the first link that is no example in code, for a source that names the note more than once. */
+const excerptOutsideCode = (contentMd: string, noteId: string): string => {
+  const { text, shown } = readNoteText(contentMd);
+  const at = shown.indexOf(`note://${noteId}`);
+  return at < 0 ? "" : text.slice(Math.max(0, at - SENTENCE_REACH), at + SENTENCE_REACH);
+};
 
 export type NoteRelation = {
   direction: "incoming" | "outgoing";
@@ -92,10 +100,11 @@ export const GRAPH_AROUND_NOTES = 400;
  * to canonical UUIDs against `notebooks.notes` and persist UUIDs in
  * `note_links` (which has UUID FKs both directions). Stale or
  * cross-notebook short-ids that don't resolve are silently dropped.
+ * A link in code is an example and leads nowhere, so it is no link here.
  * Self-links are filtered both in JS and in the SQL `<>` guard.
  */
 export const reindexLinks = async (sourceNoteId: string, contentMd: string | null, db: typeof sql = sql): Promise<void> => {
-  const targetShortIds = extractNoteLinks(contentMd);
+  const targetShortIds = extractNoteLinks(readNoteText(contentMd).shown);
 
   await db`
     DELETE FROM notebooks.note_links
@@ -198,7 +207,13 @@ export const listBacklinks = async (params: {
     WHERE nl.target_note_id = ${noteId}::uuid ${titleMatch} ${readable}
   `;
   const rows = await sql<
-    (BacklinkRow & { total: number; notebook_total: number; target_short_id: string | null; excerpt: string | null })[]
+    (BacklinkRow & {
+      total: number;
+      notebook_total: number;
+      target_short_id: string | null;
+      excerpt: string | null;
+      repeated: string | null;
+    })[]
   >`
     SELECT
       linked.id AS note_id,
@@ -216,7 +231,9 @@ export const listBacklinks = async (params: {
         source.content_md
         FROM GREATEST(1, strpos(source.content_md, 'note://' || linked.target_short_id) - ${SENTENCE_REACH}::int)
         FOR ${2 * SENTENCE_REACH}::int
-      ) AS excerpt
+      ) AS excerpt,
+      CASE WHEN length(source.content_md) - length(replace(source.content_md, 'note://' || linked.target_short_id, ''))
+        > length('note://' || linked.target_short_id) THEN source.content_md END AS repeated
     FROM (
       SELECT
         sources.*,
@@ -248,7 +265,9 @@ export const listBacklinks = async (params: {
       notebookName: r.notebook_name,
       updatedAt: r.updated_at.toISOString(),
       icon: r.icon,
-      sentence: r.target_short_id ? linkSentence(r.excerpt, r.target_short_id) : null,
+      sentence: r.target_short_id
+        ? linkSentence(r.repeated ? excerptOutsideCode(r.repeated, r.target_short_id) : r.excerpt, r.target_short_id)
+        : null,
       notebookTotal: r.notebook_total,
     })),
   };

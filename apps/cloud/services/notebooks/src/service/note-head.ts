@@ -1,17 +1,9 @@
 import { logger } from "@k2b/cloud/services";
 import type { NoteAuthors, NotebookActivityActor } from "../lib/activity-actions";
-import {
-  countWords,
-  extractHeadingLines,
-  extractOutline,
-  extractTasks,
-  hasOwnContents,
-  type NoteTask,
-  type OutlineItem,
-  outlineSections,
-  withoutCode,
-} from "../lib/note-insights";
+import { readNoteText } from "../lib/note-code";
+import { countWords, extractHeadingLines, hasOwnContents, type NoteTask, type OutlineItem, outlineSections } from "../lib/note-insights";
 import { extractNoteLinks } from "../lib/note-links";
+import { extractOutline, extractTasks } from "../lib/note-tasks";
 import type { Attachment } from "./attachments";
 import { notebooksService } from "./index";
 import type { Backlink } from "./links";
@@ -95,9 +87,9 @@ export const loadNoteHead = async (params: {
     log.error("A part under the title failed", { requestId: params.requestId, part, error });
     return null;
   };
-  const shown = withoutCode(note.contentMd);
-  const linkedIds = extractNoteLinks(shown);
-  const fileIds = attachment.extractIds(shown);
+  const read = readNoteText(note.contentMd);
+  const linkedIds = extractNoteLinks(read.shown);
+  const fileIds = attachment.extractIds(read.shown);
   const [files, backlinks, outgoing, noteAuthors, latest, versions, before] = await Promise.all([
     fileIds.length > 0 ? attachment.listByShortIds({ shortIds: fileIds, notebookId: note.notebookId }) : [],
     notes.backlinks.list({ noteId: note.id, ...reader, limit: NOTE_LINKS_PAGE }),
@@ -116,7 +108,7 @@ export const loadNoteHead = async (params: {
       }),
   ]);
   const headings = extractHeadingLines(note.contentMd);
-  const tasks = extractTasks(note.contentMd);
+  const tasks = extractTasks(note.contentMd, read);
   const anchors = new Map(params.anchors?.map(({ id, line }) => [line, id]));
   return {
     noteId: note.shortId,

@@ -3,7 +3,7 @@ import { query } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
 import { type Accessor, batch, createEffect, createMemo, createSignal, on, onCleanup, onMount } from "solid-js";
 import { apiClient } from "@/api/client";
-import { extractOutline, type NoteTask } from "../../../../lib/note-insights";
+import { extractHeadingLines, type NoteTask, outlineSections } from "../../../../lib/note-insights";
 import type { Backlink } from "../../../../service/links";
 import type { NoteActivitySnapshot, NoteHeadData } from "../../../../service/note-head";
 import { attachmentPreviewKind } from "../../../lib/attachment-preview-kind";
@@ -191,6 +191,8 @@ export const createNoteHead = (options: Options) => {
    */
   const linkedIds = createMemo(() => read()?.links ?? data().linkedIds, undefined, { equals: (a, b) => a.join() === b.join() });
   const linksAsked = createMemo(() => ({ data: data(), ids: linkedIds() }));
+  /** Whole answers for the page's text. One of them also answers for fewer notes, such as after a code block took some in. */
+  let answered: { page: NoteHeadData; ids: readonly string[]; outgoing: Backlink[] }[] = [];
   const outgoing = query.create<ReturnType<typeof linksAsked>, Pick<NoteHeadData, "noteId" | "outgoing">>({
     source: linksAsked,
     initial: { source: linksAsked(), data: data() },
@@ -198,12 +200,19 @@ export const createNoteHead = (options: Options) => {
       const { noteId: id, linkedIds: here } = from.data;
       if (from.ids.join() === here.join()) return from.data;
       if (from.ids.length === 0) return { noteId: id, outgoing: [] };
+      answered = answered.filter((answer) => answer.page === from.data);
+      const known = [{ ids: here, outgoing: from.data.outgoing }, ...answered].find(
+        ({ ids }) => ids.length <= BACKLINKS_PAGE && from.ids.every((note) => ids.includes(note)),
+      );
+      if (known) return { noteId: id, outgoing: known.outgoing.filter((note) => from.ids.includes(note.noteId)) };
       const response = await apiClient[":id"].notes[":noteId"].links.$get(
         { param: { id: options.notebookId, noteId: id }, query: { ids: from.ids.slice(0, LINKED_IDS_ASKED).join() } },
         { init: { signal: abortSignal } },
       );
       if (!response.ok) throw new Error(t().backlinksLoadShort);
-      return { noteId: id, outgoing: await response.json() };
+      const found = await response.json();
+      answered.push({ page: from.data, ids: from.ids, outgoing: found });
+      return { noteId: id, outgoing: found };
     },
   });
   const linksOut = () => {
@@ -319,7 +328,12 @@ export const createNoteHead = (options: Options) => {
       const { version } = await response.json();
       setCompared({
         noteId: id,
-        yesterday: version && extractOutline(version.contentMd).map(({ id: heading, digest }) => ({ id: heading, digest })),
+        yesterday:
+          version &&
+          outlineSections(version.contentMd, extractHeadingLines(version.contentMd), []).map(({ id: heading, digest }) => ({
+            id: heading,
+            digest,
+          })),
       });
     } catch {
       // The place that says so stands with its button.

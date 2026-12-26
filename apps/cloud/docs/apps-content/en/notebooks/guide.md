@@ -150,9 +150,9 @@ tools above the keyboard, and **Done** to close them.
 
 The line under the title shows who changed the note last and when, how many
 links and files it has, and how many of its tasks are done. A note without
-files shows no files, and the same holds for links and tasks. Deleted files and
-examples in a code block do not count. Choose a part to open its panel. **Esc**
-closes it.
+files shows no files, and the same holds for links and tasks. Deleted files do
+not count. What stands in code is an example and does not count either. Choose
+a part to open its panel. **Esc** closes it.
 
 | Part | What the panel shows |
 | --- | --- |
@@ -161,7 +161,8 @@ closes it.
 | Files | Each file with its kind and size. Choose a file to preview it. The button next to it shows the file in the note, and its menu downloads it or saves a copy to Files. |
 | Tasks | Every task of the note. A task you check here is checked in the text, and the other way around. Undo in the text takes it back. |
 
-Links from and to notes you cannot open are not counted and not listed.
+Links from and to notes you cannot open are not counted and not listed. A link
+that stands in code is not listed in the other note.
 
 A note with three or more headings shows its **Contents** below that line.
 Choose a heading to go there, or choose **Contents** to close the list. A dot

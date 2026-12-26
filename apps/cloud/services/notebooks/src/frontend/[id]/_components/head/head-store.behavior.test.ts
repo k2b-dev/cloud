@@ -13,7 +13,7 @@ import {
 
 const dom = createDomTestHarness();
 const { toast } = await import("@k2b/ui");
-const { extractOutline, extractTasks } = await import("../../../../lib/note-insights");
+const { extractOutline, extractTasks } = await import("../../../../lib/note-tasks");
 const { createNoteHead } = await import("./head-store");
 const { noteHeadOf } = await import("./note-head.fixture");
 afterAll(() => dom.cleanup());

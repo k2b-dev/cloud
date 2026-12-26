@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../../scripts/fixtures/caller-address";
 import notebooksApi from "../../api";
 import { ssr } from "../../config";
+import { CODE_KINDS } from "../../lib/note-code.fixture";
 import { notebooksService } from "../../service";
 import { reindexLinks } from "../../service/links";
 import "./_components/detail/ssr-test-plugin";
@@ -71,6 +72,12 @@ suite("what stands under a note's title", () => {
         `# Weekly plan\n\n- [x] Open the gate\n- [ ] Close the gate\n\n${files}\n\nSee [stock](note://${stock.shortId}) and [more](note://${salaries.shortId}).\n\n## One\n\n## Two\n\n## Three`,
       );
       await write(team, `# Meeting\n\nWe agreed on the [plan](note://${plan.shortId}) at noon.`);
+      // a note that names the plan only in code is no link to it; one that also links to it says the words of that link
+      for (const [kind, code] of Object.entries(CODE_KINDS)) await write(team, `# Code, ${kind}\n\n${code(plan.shortId, rules)}`);
+      const guide = await write(
+        team,
+        `# Guide\n\n${CODE_KINDS["a language"]!(stock.shortId, rules)}\n\nCount the \`boxes\` on the [stock](note://${stock.shortId}) page.`,
+      );
       await write(closed, `# Secret review\n\nHidden words before the [plan](note://${plan.shortId}) and after.`);
 
       const pages = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
@@ -137,6 +144,9 @@ suite("what stands under a note's title", () => {
         data: [{ title: "Meeting", sentence: "We agreed on the plan at noon." }],
         pagination: { total: 1 },
       });
+      const stockLinks = await notebooksService.note.backlinks.list({ noteId: stock.id, userId: reader, limit: 10 });
+      expect(stockLinks.items.find((source) => source.noteId === guide.shortId)?.sentence).toBe("Count the boxes on the stock page.");
+      expect(stockLinks.total).toBe(2);
       for (const answers of [byReader, byWriter])
         expect(JSON.parse(answers.links)).toMatchObject([{ noteId: stock.shortId, title: "Stock list" }]);
       // only a person who writes opens another note in place, and reads what stands under its title that way

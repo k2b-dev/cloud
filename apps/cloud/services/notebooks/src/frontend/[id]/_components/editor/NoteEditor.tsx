@@ -37,16 +37,10 @@ import * as Y from "yjs";
 import { apiClient } from "@/api/client";
 import type { AnnotationProjection } from "../../../../lib/annotation-contracts";
 import type { NoteLook } from "../../../../lib/note-appearance";
-import {
-  countWords,
-  extractHeadingLines,
-  extractTasks,
-  hasOwnContents,
-  headingAtLine,
-  outlineSections,
-  withoutCode,
-} from "../../../../lib/note-insights";
+import { readNoteText } from "../../../../lib/note-code";
+import { countWords, extractHeadingLines, hasOwnContents, headingAtLine, outlineSections } from "../../../../lib/note-insights";
 import { extractNoteLinks } from "../../../../lib/note-links";
+import { extractTasks } from "../../../../lib/note-tasks";
 import { deriveNoteTitle } from "../../../../lib/note-title";
 import { inheritPresentationMode, requestedPresentationMode } from "../../../../lib/presentation-url";
 import { notebookTableOptions } from "../../../../lib/table-options";
@@ -1206,8 +1200,8 @@ function EditorInstance(
     }
     // The headings parsed above are the outline too, with each section's tasks and digest for the details; a second parse
     // would double the cost on long notes.
-    const tasks = extractTasks(md);
-    const shown = withoutCode(md);
+    const read = readNoteText(md);
+    const tasks = extractTasks(md, read);
     const doc = editorView()?.state.doc;
     taskMarks = doc
       ? tasks.map((task) => {
@@ -1223,8 +1217,8 @@ function EditorInstance(
           ownContents: hasOwnContents(md),
           tasks,
           words: countWords(md),
-          files: extractAttachmentIds(shown),
-          links: extractNoteLinks(shown),
+          files: extractAttachmentIds(read.shown),
+          links: extractNoteLinks(read.shown),
           writable: writable() || (props.readOnly || syncEnded.ended() ? false : null),
         },
       }),
@@ -1259,11 +1253,9 @@ function EditorInstance(
     const view = editorView();
     if (!view) return;
     event.preventDefault();
-    // As the count under the title: a name in a code block is only an example.
-    const lines = withoutCode(view.state.doc.toString()).split("\n");
-    const index = lines.findIndex((words) => words.includes(`attach://${id}`));
-    if (index < 0) return;
-    const at = view.state.doc.line(index + 1).from + lines[index]!.indexOf(`attach://${id}`);
+    // As the count under the title: a name in code is only an example.
+    const at = readNoteText(view.state.doc.toString()).shown.indexOf(`attach://${id}`);
+    if (at < 0) return;
     view.dispatch({ effects: [...openSectionsAt(view.state, at), EditorView.scrollIntoView(at, { y: "center" })] });
     // Drawn only once the text has moved there.
     const line = () => {

@@ -1,15 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderNotebookBook } from "./book-renderer";
-import {
-  countWords,
-  extractHeadingLines,
-  extractOutline,
-  extractTasks,
-  extractTocFromMarkdown,
-  hasOwnContents,
-  headingAtLine,
-  withoutCode,
-} from "./note-insights";
+import { countWords, extractHeadingLines, extractTocFromMarkdown, hasOwnContents, headingAtLine } from "./note-insights";
+import { extractOutline, extractTasks } from "./note-tasks";
 
 describe("note insights", () => {
   test("code info strings cannot close fences or hide following headings", () => {
@@ -79,7 +71,7 @@ test("line-to-heading mapping shares TOC ids and skips literal headings", () => 
 
 test("tasks are read in their order, with their line and words, and never from a code block", () => {
   const markdown =
-    "# Plan\n- [ ] Ask **Ada**\n  * [x] Order [lanterns](https://example.test)\n```\n- [ ] sample\n```\n1. [X] Pay\n- [ ]\n- [y] none";
+    "# Plan\n- [ ] Ask **Ada**\n  * [x] Order [lanterns](https://example.test)\n```\n- [ ] sample\n```\n1. [X] Pay\n- [ ] \n- [y] none";
   expect(extractTasks(markdown)).toEqual([
     { line: 2, text: "Ask Ada", done: false },
     { line: 3, text: "Order lanterns", done: true },
@@ -88,12 +80,6 @@ test("tasks are read in their order, with their line and words, and never from a
   ]);
   expect(extractTasks("- [ ] one\r\n- [x] two").map((task) => task.line)).toEqual([1, 2]);
   expect(extractTasks(null)).toEqual([]);
-});
-
-test("a code block names no file and no note, and the lines keep their places", () => {
-  const markdown = "a\n```md\n[x](attach://File01)\n```\n~~~~\n~~~\nnote://note01\n~~~~\n[y](attach://File02)";
-  expect(withoutCode(markdown)).toBe("a\n\n\n\n\n\n\n\n[y](attach://File02)");
-  expect(withoutCode(null)).toBe("");
 });
 
 test("the length counts words, not marks", () => {
