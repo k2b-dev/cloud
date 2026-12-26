@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.101.0
+
+### Minor Changes
+
+- e17ff7e: The whole top line of the search window on the Tools website is now the text field, as in the global search. The arrow keys move the marked tool, Enter opens it, and the found words are highlighted. The window shows tools with the words in their name first. On the website and in the Tools application, a search still finds a tool after a small typing mistake, and no longer lists tools that merely contain the typed letters somewhere.
+  
+  For applications, `@k2b/ui/v2` offers this head as `SearchHead` and marks the results of such a field with `List results`. `fuzzySearch` in `@k2b/stdlib` searches things with a name and a text word by word.
+- 3d0be51: The address of a Spaces calendar and the server behind it know more steps: `2weeks`, `3weeks`, `4weeks`, and `list`, beside day, week, month, and year. `GET /api/spaces/workspace/view` answers them with their own days. The pages do not offer these steps yet. An address that names one opens the month, except for the list of the calendar across all Spaces, which stays as it is.
+
+### Patch Changes
+
+- e3752ee: Logs, traces, failed jobs, and the console now name the code, the table, and the constraint of a database error, and no longer the values of the row. A PostgreSQL message that can quote a value is replaced by the name of its condition, such as `invalid_text_representation`. Applications pass the error itself to `logger()`; `errorText(error)` and `errorStack(error)` from `@k2b/cloud/services` return the same as text, and `databaseFailure(error)` adds only database errors to a log entry. Failure texts that people read stay as they were. The trace of a failed Sync pump also keeps its text, which can quote a value. Container output can still hold values, because the runtime prints some errors by itself, such as one that ends a streamed answer in development mode.
+- 36d0fb8: On a touch screen the actions and deeds of a `Notice`, and a button that is the only element among its words, now take taps in an area at least 44 px high. A message with such a button under a title or with deeds under it is a little higher there.
+- 5f7cafd: An app that starts while NATS does not answer waits up to two minutes and tries again, instead of ending after a few seconds. It reports ready only after it is registered, and logs each failed attempt once. If the wait was in vain, one line says what it waited for.
+- 636641e: A press on a select with search that is still loading its list now opens the list. Before, the list sometimes stayed closed and you had to press again.
+- 73055e1: A video in the large view or the video player now plays on where it stopped when its address was renewed. Before, it could stand still while its controls offered Pause. If the browser refuses to play on, the video waits there paused, and one press plays it.
+- dceb3fc: The copy button beside a value, and a button at the end of a field of several lines, stand on the first line of the text,
+  also on a phone, and have a 44 px touch area that covers no other control.
+- 87c666f: `Table` and `DataTable` warn once for each column in development when a render replaces the input a person is typing in. The input loses the focus and the text, and Chrome can save a half-typed value. The documentation of both tables names the three causes and shows a cell that keeps its input. Production builds do not contain the check.
+- 8ed0256: Cloud's shared stylesheet is now built directly from `packages/cloud/src/styles/global.css`. The file `styles.css` at the top of the repository, which only pointed there, is gone. Cloud looks the same as before. If you build Cloud from the repository with a Dockerfile of your own, remove the line that copies `styles.css`, and copy `tests/fixtures/*/package.json` instead of `fixtures/*/package.json`.
+- 36d0fb8: A `Slider` with 0 between its `min` and `max` now fills its track from 0 to the thumb, so it looks different from before: at 0 nothing is filled.
+- 987da27: A `Slider` with 0 between its `min` and `max` now draws its fill from 0 to the thumb on built pages too, such as every page of Cloud. There, a person would have seen the blue part stuck at the start of the track, away from the handle.
+- ebdb77d: Spaces: a title, description or subtask that you have just typed is now saved however you leave the item: with the browser's Back button, a link to another app, a reload, or by closing the tab.
+- Updated dependencies [e17ff7e]
+- Updated dependencies [e3752ee]
+- Updated dependencies [36d0fb8]
+- Updated dependencies [5f7cafd]
+- Updated dependencies [636641e]
+- Updated dependencies [73055e1]
+- Updated dependencies [dceb3fc]
+- Updated dependencies [87c666f]
+- Updated dependencies [8ed0256]
+- Updated dependencies [36d0fb8]
+- Updated dependencies [987da27]
+  - @k2b/ui@0.82.0
+  - @k2b/stdlib@0.43.0
+  - @k2b/cloud@0.90.4
+  - @k2b/editor@0.22.8
+
 ## 0.100.0
 
 ### Minor Changes

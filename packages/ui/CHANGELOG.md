@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.82.0
+
+### Minor Changes
+
+- e17ff7e: The whole top line of the search window on the Tools website is now the text field, as in the global search. The arrow keys move the marked tool, Enter opens it, and the found words are highlighted. The window shows tools with the words in their name first. On the website and in the Tools application, a search still finds a tool after a small typing mistake, and no longer lists tools that merely contain the typed letters somewhere.
+  
+  For applications, `@k2b/ui/v2` offers this head as `SearchHead` and marks the results of such a field with `List results`. `fuzzySearch` in `@k2b/stdlib` searches things with a name and a text word by word.
+
+### Patch Changes
+
+- 36d0fb8: On a touch screen the actions and deeds of a `Notice`, and a button that is the only element among its words, now take taps in an area at least 44 px high. A message with such a button under a title or with deeds under it is a little higher there.
+- 636641e: A press on a select with search that is still loading its list now opens the list. Before, the list sometimes stayed closed and you had to press again.
+- 73055e1: A video in the large view or the video player now plays on where it stopped when its address was renewed. Before, it could stand still while its controls offered Pause. If the browser refuses to play on, the video waits there paused, and one press plays it.
+- dceb3fc: The copy button beside a value, and a button at the end of a field of several lines, stand on the first line of the text,
+  also on a phone, and have a 44 px touch area that covers no other control.
+- 87c666f: `Table` and `DataTable` warn once for each column in development when a render replaces the input a person is typing in. The input loses the focus and the text, and Chrome can save a half-typed value. The documentation of both tables names the three causes and shows a cell that keeps its input. Production builds do not contain the check.
+- 36d0fb8: A `Slider` with 0 between its `min` and `max` now fills its track from 0 to the thumb, so it looks different from before: at 0 nothing is filled.
+- 987da27: A `Slider` with 0 between its `min` and `max` now draws its fill from 0 to the thumb on built pages too, such as every page of Cloud. There, a person would have seen the blue part stuck at the start of the track, away from the handle.
+- Updated dependencies [e17ff7e]
+  - @k2b/stdlib@0.43.0
+
 ## 0.81.1
 
 ### Patch Changes
