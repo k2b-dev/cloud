@@ -316,11 +316,11 @@
 .mail-rp[data-chat] .mail-write .mail-destination {border:0}
 /* The unfocused editor follows the window height. Its margins leave 3px of the vertical inset inside the field. */
 .mail-rp.thread[data-chat] .mail-write .mail-reply-frame-body {height:calc(var(--mail-caret-room) + 3px + clamp(26px, 3.8dvh, 42px));margin-bottom:6px;overflow:auto}
-/* The mode switch, toolbar, gaps and 5px breathing room take 93px.
+/* The mode switch, toolbar, gaps and 5px breathing room take 93px, on touch 105px.
    Opening the addresses adds the rows and their gap above the same editor. */
 .mail-rp.thread[data-chat] .mail-write[data-fields] .mail-addresses:not([hidden]) {margin-top:6px}
 .mail-rp.thread[data-chat] .mail-write[data-writing] .mail-reply-frame-body {
-  --mail-writing-height:clamp(74px,calc(var(--mail-chat-limit,33.333dvh) - 93px - 2 * var(--mail-inset)),182px);
+  --mail-writing-height:clamp(74px,calc(var(--mail-chat-limit,33.333dvh) - var(--mail-chat-bars,93px) - 2 * var(--mail-inset)),182px);
   height:calc(var(--mail-caret-room) + var(--mail-writing-height))
 }
 .mail-rp[data-chat] .mail-write:not([data-writing]) :is(.mail-inline-draft-signature,.mail-quote-card) {display:none}
@@ -338,6 +338,11 @@
 .mail-write .mail-target .ti {font-size:12px}
 .mail-rp.thread[data-chat] .mail-write .mail-destination {
   position:absolute;inset-block-start:var(--mail-inset);inset-inline-start:calc(var(--mail-inset) + var(--mail-modes, 400px) + 6px);inset-inline-end:var(--mail-inset);padding:0;height:32px;min-height:0;
+}
+/* On touch the ways to answer are 44 px high, and the recipients stand in the middle beside them. */
+@media (any-pointer:coarse) {
+  .mail-rp.thread[data-chat] .mail-write {--mail-chat-bars:105px}
+  .mail-rp.thread[data-chat] .mail-write .mail-destination {height:44px}
 }
 .mail-rp.thread[data-chat] .mail-write .mail-pop {position:static}
 .mail-rp.thread[data-chat] .mail-write .mail-addresses:not([hidden]) {max-height: min(212px, 26dvh);overflow-y:auto}
