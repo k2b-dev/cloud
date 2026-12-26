@@ -4,6 +4,7 @@ import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js";
 import { pageHref, type Site } from "../site";
 import { categories } from "./categories";
 import { findTools } from "./find-tools";
+import { leavePage } from "./leave-page";
 import { siteMessages } from "./messages";
 
 /** The search over all tools, open to every page. What a person types stays in this dialog and is gone when it closes. */
@@ -45,7 +46,7 @@ const SearchContent = (props: { site: Site; onClose: () => void }) => {
       event.preventDefault();
       const tool = current();
       // holding the key that opened the search must not also open its first result
-      if (tool && !event.repeat) location.assign(pageHref(props.site.locale, tool.id));
+      if (tool && !event.repeat) void leavePage(pageHref(props.site.locale, tool.id));
     }
   };
   return (

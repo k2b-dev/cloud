@@ -115,6 +115,52 @@ Give a table `rowKey={(row) => row.id}` for quiet refreshes. Matching keys keep 
 
 Cell and `phone` callbacks receive the app's current row object, preserving object identity for `===`, `Set` and `indexOf`. Replacing a row object rerenders that row's callback contents; retaining the same object skips that refresh work. The row-opening control keeps focus, but focus and open menus inside app-owned callback contents can be lost when those contents rebuild. Keep a context menu outside the callbacks when it must survive a refresh.
 
+An input of your own inside a cell is removed, with its focus, whenever the table renders that cell again. What the person typed is lost, and an input that saves on blur can store a half-typed value: Chrome sends the blur as the input leaves the page. Three things render a cell again:
+
+1. The cell callback reads a signal that changes, such as the whole list for a lookup by id.
+2. The app passes a `columns` array with new column objects. Every cell renders again.
+3. A row arrives as a new object. The cells of that row render again.
+
+For one value per cell use the column's `editor`, which keeps the draft itself. For an input of your own, pass the ids as rows and build the columns once. The cell callback reads only whether the input is shown. The input reads its value itself, once, and keeps it as a draft:
+
+```tsx typecheck
+import { Button, type Column, Input, Table } from "@k2b/ui/v2";
+import { createMemo, createSelector, createSignal } from "solid-js";
+
+type Article = { id: string; name: string; price: string };
+
+export function Prices(props: { articles: readonly Article[]; save: (id: string, price: string) => void }) {
+  const byId = createMemo(() => new Map(props.articles.map((article) => [article.id, article])));
+  const [editing, setEditing] = createSignal<string>();
+  const isEditing = createSelector(editing);
+
+  const PriceInput = (input: { id: string }) => {
+    // Read once: a refresh does not overwrite what the person types.
+    const [draft, setDraft] = createSignal(byId().get(input.id)?.price ?? "");
+    const save = () => {
+      props.save(input.id, draft());
+      setEditing(undefined);
+    };
+    return (
+      <span onFocusOut={save}>
+        <Input ref={(field) => queueMicrotask(() => field.focus())} label="Price" value={draft()} onInput={setDraft} />
+      </span>
+    );
+  };
+
+  const columns: Column<string>[] = [
+    { title: "Article", cell: (id) => byId().get(id)?.name },
+    {
+      title: "Price",
+      cell: (id) => (isEditing(id) ? <PriceInput id={id} /> : <Button onClick={() => setEditing(id)}>{byId().get(id)?.price}</Button>),
+    },
+  ];
+  return <Table label="Prices" rows={props.articles.map((article) => article.id)} rowKey={(id) => id} columns={columns} />;
+}
+```
+
+Development builds warn once for each table and column when a render replaces the input a person is in.
+
 Use unique row keys. If a response repeats a key, the first row wins; development builds warn once per table. Group headings also keep their mounted action and its focus across refreshes with matching group keys, while their content updates.
 
 Use `rowAction` for a shortcut such as an article preview. Give each button a label that identifies the row. Screen readers also announce the localized column heading “Actions”. The same action works in the phone row and as `action` on a media tile. Keep the main destination in `open`. For open and delete in one row, pass a list with one function each: both stand side by side in one cell, blue for what opens and red with `danger`, and show while the pointer or the focus is in the row. A touch screen keeps them in sight, without a box when someone taps them, and the phone row leaves out the link it already is. A phone row keeps its picture beside the selection box, so a press on the picture still opens the article.

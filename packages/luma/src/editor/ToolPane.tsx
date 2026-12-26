@@ -1,7 +1,8 @@
 import { Tabs } from "@k2b/ui/v2";
-import { Show } from "solid-js";
+import { Match, Show, Switch } from "solid-js";
 import { AdjustPanel } from "./AdjustPanel";
 import { CropPanel } from "./CropPanel";
+import { MarkPanel } from "./MarkPanel";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
 import { Output } from "./Output";
@@ -16,16 +17,23 @@ export const ToolPane = () => {
       <div class="luma-tabs">
         <Tabs
           label={t().areas}
+          // Without symbols, the three names have room side by side in German as well.
           items={[
-            { label: t().crop, icon: "crop", current: area() === "crop", onClick: () => setArea("crop") },
-            { label: t().adjust, icon: "adjustments", current: area() === "adjust", onClick: () => setArea("adjust") },
+            { label: t().crop, current: area() === "crop", onClick: () => setArea("crop") },
+            { label: t().adjust, current: area() === "adjust", onClick: () => setArea("adjust") },
+            { label: t().mark, current: area() === "mark", onClick: () => setArea("mark") },
           ]}
         />
       </div>
       <div class="luma-tools" data-area={area()}>
-        <Show when={area() === "crop"} fallback={<AdjustPanel />}>
-          <CropPanel />
-        </Show>
+        <Switch fallback={<AdjustPanel />}>
+          <Match when={area() === "crop"}>
+            <CropPanel />
+          </Match>
+          <Match when={area() === "mark"}>
+            <MarkPanel />
+          </Match>
+        </Switch>
       </div>
       <div class="luma-foot">
         <Output />
