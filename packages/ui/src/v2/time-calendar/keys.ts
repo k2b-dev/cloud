@@ -30,11 +30,16 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
   };
 
   const dayCell = (day: Day) => root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(day)}"]`);
+  /** A pointer that rests on the title, a button or the names of the days means no day: then the chosen one counts. */
+  const isOnPicture = ({ x, y }: Point) => {
+    const below = document.elementFromPoint(x, y)?.closest(".k2-tcal-area, .k2-tcal-weekdays");
+    return !!below && below.matches(".k2-tcal-area") && root.contains(below);
+  };
   const zoom = (by: 1 | -1) => {
     // The step beside the one that open zooming comes to rest at.
     calendar.endZoom();
     const next = stepBeside(calendar.step(), calendar.offered(), by);
-    if (next) calendar.open(next, pointer && { at: pointer });
+    if (next) calendar.open(next, pointer && isOnPicture(pointer) ? { at: pointer } : {});
   };
   const everywhere = (key: string): (() => void) | undefined => {
     if (key === "+") return () => zoom(-1);

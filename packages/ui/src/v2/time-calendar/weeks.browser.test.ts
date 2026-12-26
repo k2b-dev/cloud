@@ -408,6 +408,38 @@ test("zooming keeps the day below the pointer and rests on a step, with fingers,
   });
 }, 30_000);
 
+test("+ and - go to the chosen day while the pointer rests on the title, a button or the names of the days", async () => {
+  for (const [name, x, y] of [
+    ["the title", 60, 28],
+    ["an arrow", 900, 28],
+    ["the names of the days", 500, 70],
+  ] as const) {
+    await pages.open(scene(), WIDE, async (page) => {
+      await day(page, "2027-03-30").locator(".k2-tcal-number").click();
+      await page.mouse.move(x, y);
+      // settled: the head does not move
+      expect(await page.evaluate(([x, y]) => !document.elementFromPoint(x, y)?.closest(".k2-tcal-band"), [x, y] as const)).toBe(true);
+      const seen: unknown[] = [];
+      for (const key of ["+", "+", "+", "-", "-", "-"]) {
+        await page.keyboard.press(key);
+        await rested(page);
+        seen.push([await step(page), (await top(page)).week, await focused(page)]);
+      }
+      expect({ name, seen }).toEqual({
+        name,
+        seen: [
+          ["4weeks", "2027-03-15", "2027-03-30"],
+          ["3weeks", "2027-03-22", "2027-03-30"],
+          ["2weeks", "2027-03-29", "2027-03-30"],
+          ["3weeks", expect.any(String), "2027-03-30"],
+          ["4weeks", expect.any(String), "2027-03-30"],
+          ["month", "2027-03-01", "2027-03-30"],
+        ],
+      });
+    });
+  }
+}, 60_000);
+
 test("the slider offers only what can be drawn, and dragging it stretches the band until it rests on a step", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const offered = await page.locator(".k2-tcal-step").evaluateAll((steps) => steps.map((step) => (step as HTMLElement).dataset.step));
