@@ -194,12 +194,13 @@ export const axeFindings = async (page: Page): Promise<string[]> => {
   await page.addScriptTag({ content: axeSource });
   const found: string[] = [];
   for (const theme of ["light", "dark"]) {
-    const here = await page.evaluate(async (name) => {
+    await page.evaluate((name) => {
       document.body.setAttribute("data-theme", name);
       document.body.style.background = "var(--k2-surface)";
-      // Some parts fade to their new color, and axe would measure one in between.
-      const fades = document.getAnimations().filter(({ timeline }) => timeline === document.timeline);
-      await Promise.all(fades.map(({ finished }) => finished));
+    }, theme);
+    // Some parts fade to their new color, and axe would measure one in between.
+    await settled(page);
+    const here = await page.evaluate(async (name) => {
       const { violations } = await (window as unknown as { axe: typeof axeCore }).axe.run(document.querySelector("#root")!, {
         // It wants the words in the order they stand on the screen. A name here begins with the title and ends with the time.
         rules: { "label-content-name-mismatch": { enabled: false } },

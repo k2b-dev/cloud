@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs, pressAcrossRebuild } from "../../../test/browser";
+import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
 import { axeFindings, type CalendarPages, calendarPages, swing, swingDown } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -33,8 +33,8 @@ const shown = (page: Page) =>
     return { years: inside.map(({ one }) => Number(one.dataset.year)), off: Math.round(inside[0]!.box.top - top) };
   });
 /** Waits until nothing moves, the years beside this one are drawn and the application has heard of it. */
-const rested = (page: Page) =>
-  page.evaluate(async () => {
+const rested = async (page: Page) => {
+  await page.evaluate(async () => {
     const root = document.querySelector<HTMLElement>(".k2-tcal-year")!;
     const at = () => `${root.scrollTop} ${root.dataset.free} ${root.style.transform} ${root.querySelectorAll(".k2-tcal-date").length}`;
     for (let tries = 0, before = ""; tries < 20; tries++) {
@@ -44,6 +44,8 @@ const rested = (page: Page) =>
     }
     throw new Error(`the year never rested: ${at()}`);
   });
+  await settled(page);
+};
 
 /** One finger on the glass, upwards. */
 const dragUp = async (page: Page, x: number, from: number, to: number) => {
@@ -131,7 +133,7 @@ test("a year fills exactly the height, and where it does not fit it rolls freely
     expect(await page.locator('[data-year="2027"] h3').first().innerText()).toBe("Januar 2027");
     // the chosen day stays in the picture, and rolling stops anywhere
     expect((await day(page, "2027-03-10").boundingBox())!.y).toBeLessThan(420);
-    await day(page, "2027-03-10").hover();
+    await hoverInPlace(day(page, "2027-03-10"));
     await swing(page, 0, 133, 5);
     await rested(page);
     const at = await page.locator(".k2-tcal-year").evaluate((root) => root.scrollTop % 940);
@@ -209,7 +211,7 @@ test("one movement turns one year, whether it is short, strong, uneven or interr
         title: String(expected),
       });
     };
-    await day(page, "2027-06-15").hover();
+    await hoverInPlace(day(page, "2027-06-15"));
     await check("short", await swing(page, 0, 160));
     await check("back", await swing(page, 0, -160));
     await check("too short", await swing(page, 0, 50, 6));
@@ -227,7 +229,7 @@ test("one movement turns one year, whether it is short, strong, uneven or interr
 
 test("a notch is a year, clicks add up without an end, and the chosen day goes along by its date", async () => {
   await pages.open(scene({ date: "2028-02-29" }), WIDE, async (page) => {
-    await day(page, "2028-06-15").hover();
+    await hoverInPlace(day(page, "2028-06-15"));
     await page.mouse.wheel(0, 120);
     await page.waitForFunction(() => document.querySelector(".k2-tcal-heading h2")!.textContent === "2029");
     await rested(page);
@@ -315,7 +317,7 @@ test("rolling to a year that is ready and data that arrive again draw nothing", 
       "2027",
       "2028",
     ]);
-    await day(page, "2027-06-15").hover();
+    await hoverInPlace(day(page, "2027-06-15"));
     const rolled = await work(async () => {
       await swing(page, 0, 160);
       await page.waitForFunction(() => window.calendarPage.calendar!.from() > 20_820);
@@ -408,6 +410,7 @@ test.skipIf(browserName === "webkit")(
 test("less motion: another year is there at once", async () => {
   await pages.open(scene(), { ...WIDE, reducedMotion: "reduce" }, async (page) => {
     await page.locator(".k2-tcal-arrow").last().click();
+    // settled: without motion the year stands with the click
     expect(await shown(page)).toEqual({ years: [2028], off: 0 });
   });
 }, 20_000);

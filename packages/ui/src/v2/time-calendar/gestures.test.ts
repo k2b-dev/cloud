@@ -392,6 +392,17 @@ test("a small pull goes one step on and never falls back, and a larger one to th
   expect(large.step()).toBe("2weeks");
 });
 
+test("a page that hangs in the middle of a pinch does not make two of it", () => {
+  const { zoom, clock, step } = zoomed("month");
+  for (const pause of [16, 175, 16, 175]) {
+    zoom.by(1.45 ** (1 / 4), { x: 0, y: 0 });
+    // The 170 ms are over by then, and the next frame, which would end the gesture, is 1 or 2 ms away.
+    clock.run(pause);
+  }
+  clock.run(200);
+  expect(step()).toBe("4weeks");
+});
+
 test("one gesture changes the view at most once, however far it goes on", () => {
   const inwards = zoomed("month");
   inwards.pinch(60, 60);

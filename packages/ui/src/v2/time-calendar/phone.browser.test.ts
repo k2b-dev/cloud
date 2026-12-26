@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs, pressAcrossRebuild } from "../../../test/browser";
+import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
 import { axeFindings, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -37,8 +37,8 @@ const top = (page: Page) =>
     const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
     return { week: inside[0]!.row.dataset.week, off: Math.round(inside[0]!.box.top - top), weeks: inside.length };
   });
-const rested = (page: Page) =>
-  page.evaluate(async () => {
+const rested = async (page: Page) => {
+  await page.evaluate(async () => {
     const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
     for (let tries = 0, before = Number.NaN; tries < 20; tries++) {
       const row = Number.parseFloat(band.style.gridAutoRows);
@@ -48,6 +48,8 @@ const rested = (page: Page) =>
     }
     throw new Error("the small month never rested");
   });
+  await settled(page);
+};
 
 /** What someone sees: numbers, dots, and every line of the list, with their places. */
 const picture = () => {
@@ -149,7 +151,7 @@ test("every number stands in the middle of its circle, and targets are large eno
 test("the month rolls week by week, sideways nothing happens, and rolling chooses no other day", async () => {
   await pages.open(scene(), PHONE, async (page) => {
     expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
-    await day(page, "2027-03-17").hover();
+    await hoverInPlace(day(page, "2027-03-17"));
     await swing(page, 300);
     await rested(page);
     expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
@@ -181,6 +183,7 @@ test("a week is one row with the same list, and the other steps keep the day", a
   await pages.open(scene({ date: "2027-03-25", steps: ["week", "month"] }), PHONE, async (page) => {
     expect(await page.locator(".k2-tcal-step:visible").allInnerTexts()).toEqual(["Woche", "Monat"]);
     await page.locator('.k2-tcal-step[data-step="week"]').click();
+    await settled(page);
     expect(await top(page)).toEqual({ week: "2027-03-22", off: 0, weeks: 1 });
     expect((await list(page))[0]).toBe("Donnerstag, 25. März");
     await page.locator(".k2-tcal-arrow").last().click();
@@ -188,6 +191,7 @@ test("a week is one row with the same list, and the other steps keep the day", a
     expect(await top(page)).toEqual({ week: "2027-03-29", off: 0, weeks: 1 });
     expect((await list(page))[0]).toBe("Donnerstag, 1. April");
     await page.locator('.k2-tcal-step[data-step="month"]').click();
+    await settled(page);
     expect((await top(page)).week).toBe("2027-03-29");
     expect(await title(page)).toBe("April 2027");
     // wider and narrower again: the same day stays
@@ -315,6 +319,7 @@ test("two fingers never zoom the page", async () => {
 test("less motion: a page is there at once", async () => {
   await pages.open(scene(), { ...PHONE, reducedMotion: "reduce" }, async (page) => {
     await page.locator(".k2-tcal-arrow").last().click();
+    // settled: without motion the page stands with the click
     expect(await top(page)).toEqual({ week: "2027-03-29", off: 0, weeks: 6 });
   });
 }, 20_000);
