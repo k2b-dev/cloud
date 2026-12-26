@@ -207,8 +207,12 @@ domTest("what was typed into a note survives a failed editor, its retry and the 
     notice()!.click();
     await failed("Reload");
     expect(typing()?.field.value).toBe("early ");
+    const leaves = () => dom.window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    expect(leaves()).toBe(false);
     notice()!.click();
     expect(reload).toHaveBeenCalledTimes(1);
+    // The fresh page gets the letters, so the browser asks nothing.
+    expect(leaves()).toBe(true);
 
     // The fresh page runs its scripts anew, and another person has put a line above the clicked one.
     dispose();

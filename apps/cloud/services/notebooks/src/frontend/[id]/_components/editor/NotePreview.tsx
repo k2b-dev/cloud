@@ -1,9 +1,19 @@
 import type { BlockPreviewResult } from "@k2b/editor/markdown";
 import { fadeScrollPadding } from "@k2b/editor/markdown/fade-scroll-margins";
-import { ScrollArea, useLocale } from "@k2b/ui";
+import { protectUnsavedInput } from "@k2b/ssr/nav";
+import { prompts, ScrollArea, useLocale } from "@k2b/ui";
 import { createEffect, type JSX, onCleanup, onMount, Show } from "solid-js";
 import { notebookWorkspaceMessages } from "../../messages";
-import { dropEarlyTyping, earlyInputScript, keepEarlyPlace, keepEarlyTyping, startEarlyInput, takeKeptTyping } from "./early-input";
+import {
+  dropEarlyTyping,
+  earlyChangeWaits,
+  earlyInputScript,
+  holdEarlyPresses,
+  keepEarlyPlace,
+  keepEarlyTyping,
+  startEarlyInput,
+  takeKeptTyping,
+} from "./early-input";
 import { EditorNotice } from "./editor-controls";
 import { type EarlyView, earlyViewHtml, NOTE_PREVIEW_ID } from "./note-preview";
 
@@ -44,6 +54,18 @@ export default function NotePreview(props: Props) {
       takeKeptTyping(view, noteId);
     }
     onCleanup(() => dropEarlyTyping(noteId));
+    holdEarlyPresses(noteId);
+    protectUnsavedInput({
+      // The editor removes this view and asks for itself from then on.
+      dirty: () => !!view?.isConnected && earlyChangeWaits(noteId),
+      confirm: () =>
+        prompts.confirm(t().leaveUnsavedConfirm, {
+          title: t().leaveNote,
+          icon: "ti ti-logout",
+          variant: "danger",
+          confirmText: t().leaveNote,
+        }),
+    });
   });
   // The rows are the server's string, so a change saved while they stand writes its line into them.
   createEffect(() => {

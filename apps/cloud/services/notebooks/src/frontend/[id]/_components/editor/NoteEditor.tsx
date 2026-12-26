@@ -118,7 +118,7 @@ import type { Attachment, AttachmentRef } from "./attachments-client";
 import { formatBytes, insertAttachment, MAX_ATTACHMENT_SIZE_BYTES, maybeShrinkOversizeImage, uploadAndInsert } from "./attachments-client";
 import EditorToolbar, { formattingKeymap, pillScrollPadding } from "./EditorToolbar";
 import { EmptyNoteTemplates } from "./EmptyNoteTemplates";
-import { followEarlyPresses, holdsEarlyTyping, takeEarlySelection } from "./early-input";
+import { earlyChangeWaits, followEarlyPresses, holdEarlyPresses, takeEarlySelection } from "./early-input";
 import { followEarlyTyping } from "./early-typing";
 import { caretFormat, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { DeviceNotice, EditorNotice, NoteDropTarget } from "./editor-controls";
@@ -575,7 +575,7 @@ function EditorInstance(
   // Edits the server has not confirmed yet, also those typed before the live note arrived, hold leaving until it does.
   const sentWaiters = new Set<() => void>();
   const notifySent = () => {
-    if (hasUnsentChanges()) return;
+    if (hasUnsentChanges() || earlyChangeWaits(props.noteId)) return;
     for (const resolve of sentWaiters) resolve();
     sentWaiters.clear();
   };
@@ -728,8 +728,11 @@ function EditorInstance(
     (tabOnly() && !collabActive() && currentText() !== baseText) ||
     (device().pending && !device().saved) ||
     (provider?.hasUnsentChanges() ?? false);
-  /** Leaving waits only while this editor's own edits are on their way; an ended session has its own bar and prompt. */
-  const holdsLeave = () => !syncEnded.ended() && (holdsEarlyTyping(props.noteId) || (collabStarted() && hasUnsentChanges()));
+  /**
+   * Leaving waits only while this editor's own edits are on their way, or a change pressed in the early view is still to
+   * be done; an ended session has its own bar and prompt.
+   */
+  const holdsLeave = () => earlyChangeWaits(props.noteId) || (collabStarted() && !syncEnded.ended() && hasUnsentChanges());
   /** Whether edits are on their way, as a signal for the pill's "Saving …" (EditorToolbar); set where the sync reports a change. */
   const [unsent, setUnsent] = createSignal(false);
   const followUnsent = () => setUnsent(hasUnsentChanges());
@@ -1442,7 +1445,7 @@ function EditorInstance(
       noteId: props.noteId,
       view: editorView,
       writable: () => deviceReady() && !syncEnded.ended(),
-      lost: (why) => toast(why === "left" ? t().pressLeft : t().pressAgain, { title: t().pressAgainTitle }),
+      lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
     });
     createEffect(() => {
       const view = editorView();
@@ -1461,6 +1464,7 @@ function EditorInstance(
       presses.stop();
       earlyTyping?.stop();
     });
+    holdEarlyPresses(props.noteId);
     if (!props.readOnly) {
       // Initial device authorization can finish after mount. Focus once editing is enabled,
       // preserving both focus elsewhere and the reader's position in the preview.
