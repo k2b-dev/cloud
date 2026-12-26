@@ -1,5 +1,4 @@
 import {
-  decodePDFRawStream,
   PDFArray,
   PDFContext,
   PDFDict,
@@ -158,12 +157,7 @@ const INVOICES = new Set(["factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml"
 
 const readText = (source: Source, value: PDFObject | undefined) => {
   const stream = source.get(value);
-  if (!(stream instanceof PDFRawStream)) return "";
-  try {
-    return new TextDecoder().decode(decodePDFRawStream(stream).getBytes(1024 * 1024));
-  } catch {
-    return "";
-  }
+  return stream instanceof PDFRawStream ? new TextDecoder().decode(source.unpack(stream)?.subarray(0, 1024 * 1024)) : "";
 };
 
 /** The second half of the file ID changes with the content. It is made from the input, so the same call gives the same file. */

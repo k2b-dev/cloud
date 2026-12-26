@@ -66,7 +66,8 @@ mailing (`DPartRoot`) and entries that the PDF standard does not know go, each w
 usual reason is an article or a tag of an appended file. An action of an
 appended file that resets, sends, fills or hides fields goes as well, because only the first
 file has fields. A page that
-another program took out before, but left in the file, is not in the result.
+another program took out before, but left in the file, is not in the result. `append` also
+removes a target that names its page by a number that the file does not have.
 
 ## Errors and limits
 
@@ -79,7 +80,7 @@ peer). There is no partial result.
 |---|---|
 | `maxBytes` for all files of a call | 100 MiB |
 | `maxPages` for all files of a call | 5000 |
-| Unpacked structure of one file | 128 MiB, fixed |
+| Unpacked structure of one file with its metadata | 128 MiB, fixed |
 | Texts and values that the result gets from one file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.6 s with

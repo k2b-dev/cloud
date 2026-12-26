@@ -86,11 +86,16 @@ const resolve = (source: Source, value: PDFObject) => {
   if (found instanceof PDFDict) found = source.get(found.get(D));
   return { found, named };
 };
+/** What a view names as its page. A number counts the pages of its own file, and undefined says that it has no such page. */
+const firstOf = (source: Source, pages: readonly SourcePage[], first: PDFObject): PDFObject | undefined => {
+  const number = source.peekValue(first);
+  return number instanceof PDFNumber ? pages[number.asNumber()]?.ref : first;
+};
 /** The page of such a view. */
 export const pageOf = (source: Source, pages: readonly SourcePage[], value: PDFObject): PDFRef | undefined => {
   const { found } = resolve(source, value);
   const first = found instanceof PDFArray && found.size() > 0 ? found.get(0) : found;
-  const page = first instanceof PDFNumber ? pages[first.asNumber()]?.ref : first;
+  const page = first && firstOf(source, pages, first);
   return page instanceof PDFRef ? page : undefined;
 };
 
@@ -299,13 +304,14 @@ export class Copier {
     return target instanceof PDFDict && (this.isFrame(target) || this.dropsFile(target));
   }
 
-  /** The target of a link as the result needs it, or undefined when its page is not in the result. */
+  /** The target of a link as the result needs it, or undefined when the result or the file itself does not have its page. */
   place(value: PDFObject): PDFObject | undefined {
     const { found, named } = resolve(this.source, value);
     // A name that this file does not know must not find the place of the same name in another file.
     if (!(found instanceof PDFArray) || found.size() === 0) return named && this.shared ? PDFNull : value;
-    let page = found.get(0);
-    if (page instanceof PDFNumber) page = this.all[page.asNumber()]?.ref ?? page;
+    const page = firstOf(this.source, this.all, found.get(0));
+    // A number behind the last page leads nowhere. In the result it could count on to a page of another file.
+    if (!page) return this.shared ? undefined : value;
     if (page instanceof PDFRef && this.lacksPage(page)) return undefined;
     if (page === found.get(0) && !(named && this.appended)) return value;
     if (named && !this.appended) return value;
