@@ -361,6 +361,93 @@ test("one movement out of the year ends in the month, also when drawing the mont
   }
 }, 30_000);
 
+/**
+ * "Today" and a zoom right after each other, at a fixed moment of the glide or of the open gesture. The pointer lies on
+ * August 18 of the year in the picture. Says where the calendar rests, and whether the picture shows that place.
+ */
+const zoomAndToday = (
+  page: Page,
+  first: "today" | "zoom",
+  from: string,
+  how: "notch" | "pinch" | "key" | "slider" | number,
+  after: number,
+) =>
+  page.evaluate(
+    ({ first, from, how, after }) => {
+      const { clock, setPlace, calendar } = window.calendarPage;
+      const find = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
+      // The same place twice would be no change.
+      setPlace({ step: "month", date: "2027-01-05" });
+      setPlace({ step: "year", date: from });
+      clock!.run(1000);
+      const start = `${calendar!.step()} ${find(".k2-tcal-heading h2").innerText}`;
+      const box = find(`.k2-tcal-area [data-day="${from.slice(0, 4)}-08-18"]`).getBoundingClientRect();
+      const at = { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2, bubbles: true, cancelable: true };
+      const under = () => document.elementFromPoint(at.clientX, at.clientY)!;
+      const wheel = (deltaY: number) => under().dispatchEvent(new WheelEvent("wheel", { ctrlKey: true, deltaY, ...at }));
+      const zoom = () => {
+        if (how === "notch") wheel(-120);
+        else if (how === "slider") find('.k2-tcal-step[data-step="month"]').click();
+        else if (how === "key") {
+          under().dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", ...at }));
+          find(".k2-tcal-today").dispatchEvent(new KeyboardEvent("keydown", { key: "+", bubbles: true, cancelable: true }));
+        } else {
+          for (let count = 0; count < 10; count++) wheel(-7.5 * Math.log(how === "pinch" ? 1.5 : how));
+        }
+      };
+      const today = () => find(".k2-tcal-today").click();
+      (first === "today" ? today : zoom)();
+      clock!.run(after);
+      (first === "today" ? zoom : today)();
+      clock!.run(1500);
+      return { start, end: `${calendar!.step()} ${find(".k2-tcal-heading h2").innerText}` };
+    },
+    { first, from, how, after },
+  );
+
+test("Today counts when a zoom or another step follows while the years still glide there", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const seen: string[] = [];
+    const right: string[] = [];
+    for (const from of ["2026-05-05", "2028-05-05"]) {
+      for (const how of ["notch", "pinch", "key", "slider"] as const) {
+        for (const after of [0, 16, 64, 112, 160, 240]) {
+          const name = `${from} ${how} ${after}:`;
+          const { start, end } = await zoomAndToday(page, "today", from, how, after);
+          seen.push(`${name} ${start}, ${end}`);
+          // With a pointer it opens the month below it, and without one the month of the chosen day, which is today.
+          right.push(`${name} year ${from.slice(0, 4)}, month ${how === "slider" ? "März" : "August"} 2027`);
+        }
+      }
+    }
+    expect(seen).toEqual(right);
+  });
+}, 60_000);
+
+test("Today also counts while a zoom out of the year has not come to rest", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const seen: string[] = [];
+    const right: string[] = [];
+    for (const from of ["2026-05-05", "2028-05-05"]) {
+      // A small pull stays in the year, a larger one opens the month on letting go, and the largest does so at once.
+      for (const [how, end] of [
+        [1.05, "year 2027"],
+        [1.2, "month März 2027"],
+        [1.5, "month März 2027"],
+        ["notch", "month März 2027"],
+      ] as const) {
+        for (const after of [0, 16, 64, 112, 160, 400]) {
+          const name = `${from} ${how} ${after}:`;
+          const found = await zoomAndToday(page, "zoom", from, how, after);
+          seen.push(`${name} ${found.start}, ${found.end}`);
+          right.push(`${name} year ${from.slice(0, 4)}, ${end}`);
+        }
+      }
+    }
+    expect(seen).toEqual(right);
+  });
+}, 60_000);
+
 test("rolling to a year that is ready and data that arrive again draw nothing", async () => {
   await pages.open(scene({ events: manyEvents(600) }), WIDE, async (page) => {
     await rested(page);

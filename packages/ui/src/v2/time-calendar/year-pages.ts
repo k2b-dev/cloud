@@ -212,6 +212,8 @@ export const createYearPages = (options: YearPagesOptions) => {
     stretch: {
       hold(at: Point | { day: Day }) {
         spring.stop();
+        // Still on the way to a year that was asked for: it counts, so the picture stands there before it is zoomed.
+        glide.finish();
         const box = scroller.getBoundingClientRect();
         scroller.style.transformOrigin = "x" in at ? `${at.x - box.left}px ${at.y - box.top}px` : "50% 50%";
       },
@@ -224,7 +226,10 @@ export const createYearPages = (options: YearPagesOptions) => {
         return undefined;
       },
     },
-    finish: spring.finish,
+    finish(there = false) {
+      spring.finish();
+      if (there) glide.finish();
+    },
     dispose() {
       cancelStill();
       cancelFrame?.();
