@@ -391,7 +391,9 @@ test("the window for something new, the menu and a movement pass axe, light and 
     await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
       await nextFrames(page);
-      await page.waitForFunction(() => document.getAnimations().every(({ playState }) => playState !== "running"));
+      await page.waitForFunction(() =>
+        document.getAnimations().every((animation) => animation.timeline !== document.timeline || animation.playState !== "running"),
+      );
       const found = await page.evaluate(async () => {
         const result = await window.axe!.run(document.body, {
           elementRef: true,

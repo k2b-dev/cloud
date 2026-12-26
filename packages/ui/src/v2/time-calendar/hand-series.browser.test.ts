@@ -146,7 +146,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
       // what was drawn opens its window a moment after the pointer let go
       await nextFrames(page);
       if (await newWindow(page)) await page.keyboard.press("Escape");
-      await page.waitForFunction(() => document.getAnimations().length === 0);
+      await page.waitForFunction(() => !document.getAnimations().some((animation) => animation.timeline === document.timeline));
       await nextFrames(page);
       const now = await held(page);
       const heard = await page.evaluate(
