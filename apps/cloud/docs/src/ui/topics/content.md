@@ -407,7 +407,7 @@ Put it in a [Popover](/en/ui/v2/actions-and-menus/popover) or a [Dialog](/en/ui/
 
 ### Calendar
 
-Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
+Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between a day, weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
 
 Your app holds the `month` and loads the events for all visible weeks, which include days of the months before and after. Pass `today` from the server in the same `timeZone`.
 

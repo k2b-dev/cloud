@@ -136,9 +136,12 @@ test("quick swipes and quick clicks all count, and a short or slanted way change
     if (at === 5) expect(await title(page)).toBe("21.–27. Juli 2025");
     await rested(page);
     expect(await stand(page)).toMatchObject({ day: week(at - 90), off: 0 });
+    // Today comes back with the time at which the hours open
     await page.locator(".k2-tcal-today").click();
     await rested(page);
-    expect(await stand(page)).toMatchObject({ day: week(0), off: 0 });
+    const { minute, ...back } = await stand(page);
+    expect(back).toMatchObject({ day: week(0), off: 0 });
+    expect(Math.abs(minute - 406)).toBeLessThanOrEqual(1);
   });
 }, 40_000);
 
