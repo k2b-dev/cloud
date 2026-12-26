@@ -136,8 +136,17 @@ export const useSpacesCalendarQuery = (params: {
       params.onPlace(committedHref);
     }
     if (error instanceof SpacesViewUnavailableError) window.location.reload();
-    // Back or Forward left its entry showing the committed view, so Retry puts the requested view back in that entry.
-    else params.retryToast(error.message, () => start(request.href, "replace"));
+    else
+      params.retryToast(error.message, () => {
+        // Back or Forward left its entry showing the committed view, so Retry goes to the requested place in that entry.
+        if (request.history === "popstate") {
+          const target = new URL(committedHref, window.location.origin);
+          copyCalendarPlace(new URL(request.href, window.location.origin), target);
+          params.onPlace(pathWithQuery(target));
+          follow(pathWithQuery(target));
+        }
+        start(request.href, "replace");
+      });
   };
 
   createEffect(() => {
@@ -228,6 +237,19 @@ export const useSpacesCalendarQuery = (params: {
     setSource(nextSource);
   };
 
+  /** The calendar moved: the address names its place from now on, so a reload or a shared link opens there. */
+  const follow = (rawHref: string, options: { push?: boolean } = {}) => {
+    if (!active.enabled() || !active.owns(new URL(window.location.href))) return;
+    const href = normalize(rawHref);
+    if (!href) return;
+    // While another filter loads, the committed address takes over the place alone: it is where a failure returns to.
+    const target = new URL(pending() ? committedHref : href, window.location.origin);
+    copyCalendarPlace(new URL(href, window.location.origin), target);
+    committedHref = pathWithQuery(target);
+    navigate(href, { replace: !options.push, scroll: "manual", viewTransition: false });
+    reconcileSpacesDetailRoute(href);
+  };
+
   onMount(() => {
     committedHref = pathWithQuery(new URL(window.location.href));
     const rememberDetailSelection = () => {
@@ -251,17 +273,6 @@ export const useSpacesCalendarQuery = (params: {
     pending: () => pending() !== null || view.loading() || view.refreshing(),
     /** Shows another filter or color; the address changes once its entries are there. */
     open: (href: string) => start(href, "replace"),
-    /** The calendar moved: the address names its place from now on, so a reload or a shared link opens there. */
-    follow: (rawHref: string, options: { push?: boolean } = {}) => {
-      if (!active.enabled() || !active.owns(new URL(window.location.href))) return;
-      const href = normalize(rawHref);
-      if (!href) return;
-      // While another filter loads, the committed address takes over the place alone: it is where a failure returns to.
-      const target = new URL(pending() ? committedHref : href, window.location.origin);
-      copyCalendarPlace(new URL(href, window.location.origin), target);
-      committedHref = pathWithQuery(target);
-      navigate(href, { replace: !options.push, scroll: "manual", viewTransition: false });
-      reconcileSpacesDetailRoute(href);
-    },
+    follow,
   };
 };

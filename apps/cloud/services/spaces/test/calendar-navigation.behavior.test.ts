@@ -247,10 +247,14 @@ describe("Spaces calendar navigation", () => {
     expect(page.toasts.map((toast) => toast.message)).toEqual(["Tasks unavailable", "Events unavailable"]);
     await page.answer(ONLY_TASKS, snapshot("task"));
     const entries = page.history.length;
+    // Retry goes there after all, to the place at once and to the filter once its entries are there.
     page.toasts[1]?.retry();
     await flush();
+    const there = `${SPACE}?view=calendar&cv=week&cd=2026-07-08&ctype=task`;
+    expect(page.places.at(-1)).toBe(there);
+    expect(page.location()).toBe(there);
     await page.answer(ONLY_EVENTS, snapshot("event"));
-    expect(page.location()).toBe(EVENTS);
+    expect(page.location()).toBe(before);
     expect(page.history.length).toBe(entries);
     page.close();
   });
