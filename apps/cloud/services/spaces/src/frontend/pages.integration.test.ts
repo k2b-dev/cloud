@@ -231,7 +231,8 @@ const paths = (fixture: Fixture) => ({
  * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
  * rides the counts statement. The month and the week read their overdue line in one statement (35 each before, port of
  * the calendar mockup v7). The day view's first picture carries its one day (#4487), so the usual day, like the worst,
- * has no tagged entry to look up (47 before). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
+ * has no tagged entry to look up (47 before). The line above the calendar stays while its step changes, so the day names
+ * what is overdue as every other step does, one statement (41 before). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
  * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
  * whole period).
  */
@@ -248,7 +249,7 @@ const STATEMENTS = {
   "kanban one column filtered": 22,
   month: 31,
   week: 31,
-  day: 41,
+  day: 42,
   // The detail reads the task, its comments and the first entries of its history (+1). Only settings load the list of members.
   "list with item": 50,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)

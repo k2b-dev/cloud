@@ -158,7 +158,7 @@ describe("changing entries", () => {
       await drag(tab, "Item06", { x: day, y: 0 }, () => tab.keyboard.down("Alt"));
       await tab.keyboard.up("Alt");
       await until(() => server.writes.length === 1);
-      const [{ method, body }] = server.writes as [{ method: string; body: Record<string, unknown> }];
+      const { method, body } = server.writes[0]!;
       expect(method).toBe("POST");
       expect(body).toMatchObject({
         title: "Team meeting",
@@ -398,9 +398,10 @@ describe("creating", () => {
       await tab.keyboard.type("Plan the stand");
       await tab.locator(NEW).getByRole("button", { name: "More details" }).click();
       const form = tab.getByRole("dialog");
-      await form.getByRole("group", { name: "Start" }).waitFor();
+      const start = form.getByRole("group", { name: "Start" }).first();
+      await start.waitFor();
       expect(await form.getByRole("textbox", { name: "Title" }).inputValue()).toBe("Plan the stand");
-      expect(await form.getByRole("group", { name: "Start" }).getByRole("textbox").first().inputValue()).toBe("10/15/2026");
+      expect(await start.getByRole("textbox").first().inputValue()).toBe("10/15/2026");
       expect(server.writes).toEqual([]);
     } finally {
       await context.close();
@@ -561,8 +562,8 @@ describe("where it stands", () => {
       await line.getByText("15 entries").waitFor();
       const head = await tab.locator(".k2-tcal-head").boundingBox();
       await line.getByRole("button", { name: "Filter" }).click();
-      await tab.getByText("Type", { exact: true }).last().click();
-      await tab.getByText("Events", { exact: true }).last().click();
+      await tab.getByRole("menuitem", { name: "Type" }).click();
+      await tab.getByRole("option", { name: "Events", exact: true }).click();
       await tab.keyboard.press("Escape");
       await line.getByText("Nothing here with this filter").waitFor();
       expect(new URL(tab.url()).searchParams.get("cd")).toBe("2026-10-15");
@@ -593,11 +594,33 @@ describe("where it stands", () => {
   }, 60_000);
 });
 
-test("390: the calendar fits the phone, and an entry opens its card", async () => {
-  const { tab, context, errors } = await open(phone, MONTH);
+test("390: a small month stands above the chosen day, whose entries open their card and their details", async () => {
+  const server = calendarServer();
+  const { tab, context, errors } = await open(phone, MONTH, server);
   try {
     await settled(tab);
     expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone.width);
+    await tab.locator('[data-day="2026-10-15"]').filter({ visible: true }).first().tap();
+    const day = tab.getByRole("region", { name: "Thursday, October 15" });
+    await day.getByText("Team meeting").tap();
+    await tab.locator(CARD).getByText("Hall 2").waitFor();
+    await tab.locator(CARD).getByRole("link", { name: "Open" }).tap();
+    await tab.waitForURL(/item=Item06/);
+    expect(errors).toEqual([]);
+  } finally {
+    await context.close();
+  }
+}, 60_000);
+
+test("the year stands from the server, marks the days with entries, and a day opens its month", async () => {
+  const { tab, context, errors } = await open(wide, "cv=year&cd=2026-10-15");
+  try {
+    await settled(tab);
+    expect(await tab.locator(STEP).textContent()).toContain("Year");
+    expect(await tab.locator(".k2-tcal-head h2").textContent()).toContain("2026");
+    await tab.locator('[data-day="2026-10-15"]').filter({ visible: true }).first().click();
+    await tab.waitForURL(/cv=month/);
+    await entry(tab, "Item06");
     expect(errors).toEqual([]);
   } finally {
     await context.close();

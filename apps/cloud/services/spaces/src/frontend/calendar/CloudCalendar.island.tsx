@@ -523,8 +523,8 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     const { step } = place();
     if (step === "list" || empty() !== "events") return lead();
     if (step === "day") return t.noEventsDay;
-    // A phone's week shows some of its days, and a month rolled on is no month: only the days in view were counted.
-    if (step === "week" && addDaysToKey(visible().from, 7) === visible().to) return t.noEventsWeek;
+    if (step === "week") return t.noEventsWeek;
+    // A month rolled on is no month: only the days in view were counted.
     return step === "month" && !place().from ? t.noEventsMonth : t.noEventsDays;
   };
 

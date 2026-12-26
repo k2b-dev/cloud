@@ -893,10 +893,10 @@ describe("calendar of all Spaces and apps", () => {
     } finally {
       await empty.close();
     }
-    // A phone shows only some days of the week, and only those are counted: the sentence speaks for no other.
+    // A phone shows the same week, as one row of days above the chosen one.
     const narrow = await open(phone, "/app/spaces/calendar?view=week&date=2026-11-16", { locale: "de", items: [] });
     try {
-      await narrow.page.locator(STATUS, { hasText: "Keine Termine an diesen Tagen" }).waitFor();
+      await narrow.page.locator(STATUS, { hasText: "Keine Termine in dieser Woche" }).waitFor();
       await shoot(narrow.page, "10c-empty-week-phone-de");
     } finally {
       await narrow.close();
