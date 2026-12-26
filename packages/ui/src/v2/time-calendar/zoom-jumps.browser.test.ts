@@ -63,10 +63,10 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
       hour: Math.round(net / 24),
     };
   };
-  /** Lets the time run until nothing has changed for six frames and a second and a half. */
+  /** Lets the time run until nothing has changed for four frames and a second. */
   const rest = async () => {
     let last = "";
-    for (let [same, frames] = [0, 0]; same < 6; frames++) {
+    for (let [same, frames] = [0, 0]; same < 4; frames++) {
       if (frames > 400) throw new Error(`never rested: ${last}`);
       clock!.run(250);
       await frame();
@@ -81,10 +81,10 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
     }
   };
   const pointer = () => {
-    const { left, top, height } = scroller().getBoundingClientRect();
-    // Over the week of today where "Today" has put it: the second row of the month, the first of some weeks.
+    const { left, top, width, height } = scroller().getBoundingClientRect();
+    // Over today where "Today" has put it: a Wednesday, in the second row of the month or the first of some weeks.
     const row = all(".k2-tcal-week")[0]?.getBoundingClientRect().height ?? height;
-    return { clientX: left + 300, clientY: top + row * (cal.step() === "month" ? 1.5 : 0.5) };
+    return { clientX: left + width * 0.4, clientY: top + row * (cal.step() === "month" ? 1.5 : 0.5) };
   };
   const press = (key: string) => {
     const place = pointer();
@@ -124,7 +124,10 @@ const played = async ({ step, date, change, jump, first, at, today }: Case & { t
   setPlace({ step: "week", date: "2026-06-10" });
   await frame();
   setPlace({ step, date, hourHeight: 60, minute: 300 });
-  await rest();
+  // Both stand at once, so nothing is on its way here.
+  await frame();
+  clock!.run(1000);
+  await frame();
   if (first === "zoom") {
     zoom();
     if (at === undefined) await rest();
