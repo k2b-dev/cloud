@@ -59,6 +59,8 @@ Entries of the document and of pages that the PDF standard does not know are gon
 files, also from the first one, with `document_entry_removed`.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
 `OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
+`document_entry_removed` with `URI` says that relative links of that file, for example to
+`terms.pdf`, lost the start of their address.
 
 When `reorderPages` moves a page, the pages for the print dialog (`PrintPageRange`), the parts of a
 mailing (`DPartRoot`) and entries that the PDF standard does not know go, each with

@@ -562,6 +562,34 @@ const FRAME = new Set(
   ["Catalog", "Pages", "Page", "Outlines", "StructTreeRoot", "StructElem", "DPart", "DPartRoot", "Thread", "Bead"].map(name),
 );
 const INHERITED = ["Resources", "MediaBox", "CropBox", "Rotate"].map(name);
+/** Lists of what the content of a page can use. */
+const USED = ["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"];
+/**
+ * Lists whose keys are names that a program or a person chose, by the entry that leads to them. With further names, the
+ * lists stand under these names inside the entry. A font can have the name `SE` and a state of a button the name `P`. Such
+ * a name never means what the same key means elsewhere, so all code asks `Source.named` before it looks at a key that can
+ * stand anywhere. The old list of places, the data about the document and halftones for several colors are such lists too.
+ */
+export const NAME_LISTS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["Resources", USED],
+  ["DR", USED],
+  ["CharProcs", []],
+  ["AP", ["N", "R", "D"]],
+  ["Colorants", []],
+  ["MixingHints", ["Solidities", "DotGain"]],
+  ["SpectralData", []],
+  ["FD", []],
+  ["RoleMap", []],
+  ["RoleMapNS", []],
+  ["ClassMap", []],
+  ["PieceInfo", []],
+  ["Extensions", []],
+  ["Schema", []],
+  ["CI", []],
+  ["DPM", []],
+]);
+const LISTS = [...NAME_LISTS].map(([key, inside]) => [name(key), inside.map(name)] as const);
+const HALFTONE = name("HalftoneType");
 
 /** One file, read on demand. Everything that is reached and does not fit ends with `DAMAGED`. */
 export class Source {
@@ -575,6 +603,8 @@ export class Source {
   readonly refs: () => Iterable<PDFRef>;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
+  /** Lists whose keys are names that somebody chose, each with the entry that leads to it. */
+  readonly named = new Map<PDFDict, PDFName>();
   /** The content of attached files, also of those that nothing describes. */
   readonly embedded = new Set<PDFRef>();
   private readonly trees = new Map<PDFDict, readonly [key: PDFObject, value: PDFObject][]>();
@@ -962,6 +992,11 @@ export class Source {
    */
   async load(pace: Pace) {
     const untyped: [PDFRef, parent: PDFRef][] = [];
+    const withFile: [PDFRef, PDFDict][] = [];
+    const lists: [PDFObject | undefined, PDFName][] = [
+      [this.catalog.get(name("Dests")), name("Dests")],
+      [this.trailer.get(name("Info")), name("Info")],
+    ];
     for (const ref of this.refs()) {
       const value = this.peek(ref);
       if (value instanceof PDFDict) {
@@ -972,16 +1007,36 @@ export class Source {
         else if (!kind && parent instanceof PDFRef && !value.has(name("Subtype")) && PAGE_KEYS.some((key) => value.has(key)))
           untyped.push([ref, parent]);
       }
-      let carries = false;
       eachPart(value, (part) => {
-        if (part instanceof PDFDict && part.has(EF)) carries = true;
+        if (!(part instanceof PDFDict)) return;
+        if (part.has(EF)) withFile.push([ref, part]);
+        for (const [key, inside] of LISTS) {
+          if (!part.has(key)) continue;
+          if (inside.length === 0) lists.push([part.get(key), key]);
+          const above = inside.length > 0 && this.peekValue(part.get(key));
+          if (above instanceof PDFDict) for (const list of inside) lists.push([above.get(list), list]);
+        }
+        const halftone = part.has(HALFTONE) && this.peekValue(part.get(HALFTONE));
+        if (halftone instanceof PDFNumber && halftone.asNumber() === 5) lists.push([part, HALFTONE]);
       });
-      if (carries) this.carriers.push(ref);
       if (value instanceof PDFRawStream && this.peekValue(value.dict.get(TYPE)) === name("EmbeddedFile")) this.embedded.add(ref);
       if (pace.due) await pace.pause();
     }
     // Readers also show a page that does not say what it is.
     for (const [ref, parent] of untyped) if (this.frame.get(parent) === name("Pages")) this.frame.set(ref, name("Page"));
+    for (const [value, key] of lists) {
+      const list = this.peekValue(value);
+      if (!(list instanceof PDFDict) || (value instanceof PDFRef && this.frame.has(value))) continue;
+      // In a damaged file, a part of the document can stand where such a list belongs.
+      const kind = this.peekValue(list.get(TYPE));
+      if (!(kind instanceof PDFName && FRAME.has(kind))) this.named.set(list, key);
+      if (pace.due) await pace.pause();
+    }
+    for (const [ref, part] of withFile) if (this.hasFile(part) && this.carriers.at(-1) !== ref) this.carriers.push(ref);
+  }
+  /** The dictionary describes an attached file. */
+  hasFile(dict: PDFDict): boolean {
+    return dict.has(EF) && !this.named.has(dict);
   }
   /** The object itself, or undefined when it is damaged. */
   peek(ref: PDFRef): PDFObject | undefined {

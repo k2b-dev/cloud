@@ -41,7 +41,7 @@ export const listedFiles = (source: Source): Names => {
   const files: Names = new Map();
   const add = (value: PDFObject, fallback = "") => {
     const dict = source.dict(value);
-    if (dict?.has(EF)) files.set(dict, fileName(source, dict) ?? fallback);
+    if (dict && source.hasFile(dict)) files.set(dict, fileName(source, dict) ?? fallback);
   };
   const names = source.dict(source.catalog.get(name("Names")));
   for (const [key, value] of source.tree(names?.get(name("EmbeddedFiles")), "Names")) add(value, source.text(key) ?? "");
@@ -80,7 +80,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
   const content = new Map([...source.embedded].map((ref) => [ref, ""]));
   for (const ref of source.carriers)
     eachPart(source.peek(ref), (part) => {
-      if (part instanceof PDFDict && part.has(EF))
+      if (part instanceof PDFDict && source.hasFile(part))
         for (const stream of streamsOf(source, part, true)) content.set(stream, content.get(stream) || (fileName(source, part) ?? ""));
     });
 
@@ -117,8 +117,8 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
       const dict = value instanceof PDFRawStream ? value.dict : value;
       const parts = source.array(dict);
       if (dict instanceof PDFDict) {
-        if (source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
-        for (const [key, part] of source.entries(dict)) if (!AWAY.has(key)) parts.push(part);
+        if (source.hasFile(dict) && source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
+        for (const [key, part] of source.entries(dict)) if (!AWAY.has(key) || source.named.has(dict)) parts.push(part);
       }
       for (const part of parts.toReversed()) open.push(part);
       if (pace.due) await pace.pause();
@@ -130,7 +130,12 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     found.set(page, files);
     return files;
   };
-  for (const page of pages) if (!found.has(page.ref)) await collect([page.dict, ...page.inherited.values()], filesOf(page.ref));
+  for (const page of pages) {
+    if (found.has(page.ref)) continue;
+    // A value of its own stands in place of the one above.
+    const above = [...page.inherited].flatMap(([key, value]) => (source.get(page.dict.get(key)) ? [] : [value]));
+    await collect([page.dict, ...above], filesOf(page.ref));
+  }
 
   const tagPages = new Map<PDFDict, PDFRef | undefined>();
   const seen = new Set<PDFDict>();

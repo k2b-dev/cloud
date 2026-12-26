@@ -734,6 +734,48 @@ const markedPicture = (draft: Draft, page: number, entries = "") => {
   );
 };
 /**
+ * Fonts, pictures and patterns with names that mean something as keys elsewhere, on a page and in the picture of a comment.
+ * One comment has a state of such a name. The picture `P` has an attached file.
+ */
+const namesLikeKeys = () => {
+  const draft = new Draft("names like keys");
+  const { pdf } = draft;
+  const names = ["SE", "StructParent", "P", "B", "EF", "JS", "S", "D", "Type"];
+  const times = pdf.add("<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>");
+  const pictures = names.map((name, index) =>
+    markedPicture(draft, index + 1, name === "P" ? `/AF [${draft.file("picture.txt", "about the picture")} 0 R]` : ""),
+  );
+  const pattern = pdf.stream(
+    "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 /Resources << >>",
+    "0.9 0.6 0.1 rg 0 0 5 5 re f",
+  );
+  const glyph = pdf.stream("", "60 0 0 0 60 60 d1 0 0 40 50 re f");
+  const drawn = pdf.add(
+    `<< /Type /Font /Subtype /Type3 /FontBBox [0 0 60 60] /FontMatrix [0.0166 0 0 0.0166 0 0] /CharProcs << /SE ${glyph} 0 R >> /Encoding << /Type /Encoding /Differences [97 /SE] >> /FirstChar 97 /LastChar 97 /Widths [60] /Resources << >> >>`,
+  );
+  const list = (objects: readonly number[]) => names.map((name, index) => `/${name} ${objects[index]} 0 R`).join(" ");
+  const all = (object: number) => names.map(() => object);
+  const resources = `/Resources << /Font << /F1 ${draft.font} 0 R /Drawn ${drawn} 0 R ${list(all(times))} >> /XObject << ${list(pictures)} >> /Pattern << ${list(all(pattern))} >> /ExtGState << ${list(all(pdf.add("<< /Type /ExtGState /ca 0.5 >>")))} >> /ColorSpace << ${list(all(pdf.add("[/CalGray << /WhitePoint [0.95 1 1.09] >>]")))} >> >>`;
+  const content = names
+    .map(
+      (name, index) =>
+        `BT /${name} 12 Tf 20 ${380 - index * 20} Td (font ${name}) Tj ET q 40 0 0 15 120 ${376 - index * 20} cm /${name} Do Q q /${name} gs /Pattern cs /${name} scn 180 ${376 - index * 20} 40 15 re f /${name} cs 0.4 sc 240 ${376 - index * 20} 40 15 re f Q`,
+    )
+    .join("\n");
+  const look = pdf.stream(`/Type /XObject /Subtype /Form /BBox [0 0 300 400] ${resources}`, content);
+  const comment = pdf.add(
+    `<< /Type /Annot /Subtype /Stamp /F 4 /Rect [20 100 170 180] /AS /SE /AP << /N << /SE ${look} 0 R /Off ${draft.look("off")} 0 R >> >> >>`,
+  );
+  for (const page of [
+    draft.page({ content: `${content}\nBT /Drawn 20 Tf 250 100 Td (a) Tj ET` }),
+    draft.page({ annotations: [`${comment} 0 R`] }),
+  ]) {
+    const object = pdf.objects[page]!;
+    object.body = object.body.replace(/\/Resources << \/Font << [^>]*>> >>/, resources);
+  }
+  return draft.build();
+};
+/**
  * All pages share one list of pictures, fonts and patterns, as LibreOffice writes it, and the form uses the same list.
  * Each page shows its own picture in another way: directly, in a picture without a list of its own, in a pattern, in a
  * font, through a mask, in a comment and in a field.
@@ -1050,6 +1092,7 @@ export const readable = (): Sample[] => [
   { name: "relative-links", bytes: relativeLinks() },
   ...encodedNames(true),
   { name: "shared-list", bytes: sharedList() },
+  { name: "names-like-keys", bytes: namesLikeKeys() },
   { name: "marked", bytes: marked() },
   { name: "marked-without-fields", bytes: marked({ fields: false }) },
   { name: "tangled", bytes: marked({ tangled: true }) },

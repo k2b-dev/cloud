@@ -26,9 +26,8 @@ const TYPE = name("Type");
 const PAGE = name("Page");
 const CATALOG = name("Catalog");
 const TAGS = "StructTreeRoot";
-/** Lists of what the content of a page can use. */
-const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
-const PROPERTIES = name("Properties");
+/** Lists of what draws something on a page. */
+const DRAWN = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "ColorSpace"].map(name));
 const BBOX = name("BBox");
 /** What a copy may never bring along, wherever it stands. */
 const FRAME = new Set(["Catalog", "Pages", "Page", "Outlines", "StructTreeRoot"].map(name));
@@ -38,8 +37,10 @@ const FIELDS = name("Fields");
 const T = name("T");
 const N = name("N");
 const P = name("P");
-const EF = name("EF");
+const F = name("F");
 const URI = name("URI");
+/** Links to another file. Some viewers open them from the start address as well. */
+const TO_FILES = new Set<PDFObject | undefined>(["GoToR", "Launch"].map(name));
 const FLAGS = name("Flags");
 const JS = name("JS");
 const AA = name("AA");
@@ -147,8 +148,6 @@ export class Copier {
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
   private readonly losses = { certain: new Map<PDFDict, Loss>(), other: new Map<PDFDict, Loss>() };
-  /** Groups of what pages use that `checkGroup` looked at. */
-  private readonly groups = new Set<PDFDict>();
 
   constructor(
     readonly source: Source,
@@ -204,7 +203,7 @@ export class Copier {
   }
   /** The description of a file that nothing in the document shows. */
   isLostFile(file: PDFDict): boolean {
-    if (!file.has(EF)) return false;
+    if (!this.source.hasFile(file)) return false;
     const streams = streamsOf(this.source, file);
     return streams.length > 0 && streams.every((ref) => this.attachments.stray.has(ref));
   }
@@ -218,17 +217,19 @@ export class Copier {
     return kind instanceof PDFName && FRAME.has(kind);
   }
   /**
-   * A page that uses another page as a font, for example, is damaged. Without it, the page would look different. Properties
-   * draw nothing, and some programs give them the type of a page.
+   * A list whose keys are names that somebody chose. All of them stay, and none has another meaning. `drawn`: a page draws
+   * with it. A page that uses another page as a font, for example, is damaged. Without it, the page would look different.
    */
-  private checkGroup(key: PDFName, group: PDFObject | undefined) {
-    const entries = key === PROPERTIES ? undefined : this.source.dict(group);
-    // All pages can share one group.
-    if (!entries || entries.has(TYPE) || this.groups.has(entries)) return;
-    this.groups.add(entries);
-    for (const [, value] of this.source.entries(entries))
-      if (value instanceof PDFRef && this.source.frame.has(value))
+  private names(list: PDFDict, drawn: boolean): PDFDict {
+    const out = PDFDict.withContext(this.out);
+    for (const [key, value] of this.source.entriesToCopy(list)) {
+      this.source.grow(key.asString().length);
+      if (drawn && value instanceof PDFRef && this.source.frame.has(value))
         throw this.source.damaged("A page uses a part of the document in its content.");
+      const copy = this.copy(value);
+      if (copy !== PDFNull) out.set(key, copy);
+    }
+    return out;
   }
   /** A value that many pages take from the level above them. A long one is written once. */
   inherited(value: PDFObject): PDFObject {
@@ -246,15 +247,16 @@ export class Copier {
     return out;
   }
   dictionary(original: PDFDict, skip?: ReadonlySet<PDFName>): PDFDict {
+    const list = this.source.named.get(original);
+    if (list) return this.names(original, DRAWN.has(list));
     const source = this.withBase(this.replaced.get(original) ?? original);
     const out = PDFDict.withContext(this.out);
     const goTo = this.source.get(source.get(S)) === name("GoTo");
-    if (original.has(EF)) this.files.set(out, original);
+    if (this.source.hasFile(original)) this.files.set(out, original);
     for (const [key, value] of this.source.entriesToCopy(source)) {
       if (skip?.has(key)) continue;
       this.source.grow(key.asString().length);
       if (this.appended && (key === STRUCT_PARENT || key === STRUCT_PARENTS || key === SE || (goTo && key === SD))) continue;
-      if (GROUPS.has(key)) this.checkGroup(key, value);
       let current = value;
       if (key === DEST || (goTo && key === D)) {
         const place = this.place(value);
@@ -336,22 +338,35 @@ export class Copier {
   }
   /** The address that a relative link opens. The result has no start for such links, because files differ in it. */
   private withBase(source: PDFDict): PDFDict {
-    if (!this.shared || this.source.get(source.get(S)) !== URI) return source;
+    const kind = this.source.get(source.get(S));
+    const toFile = TO_FILES.has(kind);
+    if (!this.shared || (kind !== URI && !toFile)) return source;
     const start = this.source.dict(this.source.catalog.get(URI))?.get(name("Base"));
     if (!start) return source;
-    const link = this.source.address(source.get(URI));
+    const link = toFile ? this.fileOf(source.get(F)) : this.source.address(source.get(URI));
     // Viewers open an address such as "www.example.com" without the start.
     if (!link || /^([a-z][a-z\d+.-]*:|www\..*\.)/i.test(link)) return source;
     const base = this.source.address(start) ?? "";
-    if (!link.includes("\ufffd") && URL.canParse(link, base))
+    // Other viewers look for such a file beside the document. An address of the web would send them somewhere else.
+    if (!toFile && !link.includes("\ufffd") && URL.canParse(link, base))
       return altered(this.source, source, [[URI, PDFHexString.fromBytes(new TextEncoder().encode(new URL(link, base).href))]]);
     this.lostEntries.add("URI");
     return source;
   }
+  /** The name of a file outside the document. */
+  private fileOf(value: PDFObject | undefined): string | undefined {
+    const file = this.source.dict(value);
+    if (!file) return this.source.text(value);
+    for (const key of ["UF", "F", "Unix", "Mac", "DOS"]) {
+      const text = this.source.text(file.get(name(key)));
+      if (text) return text;
+    }
+    return undefined;
+  }
   /** Lets a jump into an attached file find that file in the result. False when the result does not have it. */
   private findsFile(action: PDFDict): boolean {
     const target = this.source.dict(action.get(T));
-    if (action.has(name("F")) || !target || this.source.get(target.get(name("R"))) !== name("C")) return true;
+    if (action.has(F) || !target || this.source.get(target.get(name("R"))) !== name("C")) return true;
     if (this.replaced.has(target)) return true;
     const key = this.source.get(target.get(N));
     if (isText(key)) {
@@ -375,7 +390,7 @@ export class Copier {
    */
   action(value: PDFObject, certain = false): PDFObject | undefined {
     const action = this.source.get(value);
-    if (!(action instanceof PDFDict)) return value;
+    if (!(action instanceof PDFDict) || this.source.named.has(action)) return value;
     const loss = this.loss(action, certain);
     if (loss.kind === "none") return value;
     this.lostLinks++;
@@ -413,7 +428,7 @@ export class Copier {
     const byTitle = kind === name("Movie") && !action.has(name("Annotation"));
     if ((this.shared && (decision === "gone" || byTitle)) || (this.appended && decision === "first")) return EVERYTHING;
     if (kind === name("GoToE")) return this.findsFile(action) ? NOTHING : EVERYTHING;
-    if (kind === name("Thread")) return this.appended && !action.has(name("F")) ? EVERYTHING : NOTHING;
+    if (kind === name("Thread")) return this.appended && !action.has(F) ? EVERYTHING : NOTHING;
     const place = kind === name("GoTo") ? action.get(D) : undefined;
     if (place) return this.place(place) ? NOTHING : EVERYTHING;
     const changes: [PDFName, PDFObject | undefined][] = [];

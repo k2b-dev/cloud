@@ -105,6 +105,7 @@ can bring them. This table says what happens to each part:
 | Pages, comments, links, attached files, bookmarks, layers and page labels | From all files | |
 | Form fields | From the first file, unchanged. If another file has a field, `append` refuses with `FORM_NOT_FIRST` or `SEVERAL_FORMS`. | |
 | Links that name only the end of an address, when the file says how it starts (`URI`) | They get the full address, so they open the same page as before. | `document_entry_removed` if there is no full address |
+| Links to another file or program, when the file also says how addresses start (`URI`) | They keep the name of the file. Some viewers, such as pdf.js, used the start for these links as well. There they no longer open. | `document_entry_removed` with `URI`, if the link names no full address |
 | Buttons that send the whole document and not only the form fields | They send the whole result. | `document_entry_shared` with `SubmitForm` |
 | Signature fields that nobody has signed yet | They stay. Whoever signs one signs the whole result, and a lock in the field also counts for all of it. | |
 | Scripts of buttons, fields and pages | They stay and can act on the pages of all files and on the form fields. | `document_entry_shared` with `JavaScript` |

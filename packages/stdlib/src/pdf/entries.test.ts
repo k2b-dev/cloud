@@ -293,6 +293,37 @@ describe("a link or a button acts on its own file", () => {
     expect((await append(links(["gr\xf6\xdfe.html"], "https://example.com/"), plain)).notices).toEqual(removed);
     expect((await append(links(["https://example.org"], "no address"), plain)).notices).toEqual([]);
   });
+  test("links to another file have no start address in the result", async () => {
+    const link = (action: string, { base = true } = {}) =>
+      linking("files", [action], { catalog: base ? "/URI << /Base (https://example.com/docs/) >>" : "" });
+    const start = (document: number): PdfNotice => ({ code: "document_entry_removed", document, entry: "URI" });
+    for (const kind of ["GoToR", "Launch"]) {
+      const place = kind === "GoToR" ? "/D [0 /Fit]" : "";
+      for (const file of ["(terms.pdf)", "<< /Type /Filespec /F (terms.pdf) /UF <FEFF0074> >>", "<< /DOS (terms.pdf) >>"]) {
+        const bytes = link(`/S /${kind} /F ${file} ${place}`);
+        expect((await append(bytes, plain)).notices).toEqual([start(0)]);
+        expect((await append(plain, bytes)).notices).toEqual([start(1)]);
+        const twice = await append(bytes, bytes);
+        expect(twice.notices).toEqual([start(0), start(1)]);
+        // The target itself stays, because other viewers look for the file beside the document.
+        expect(await actionsOf(twice.bytes)).toEqual([...(await actionsOf(bytes)), ...(await actionsOf(bytes))]);
+        const turned = await pdf.rotatePages(bytes, { degrees: 90 });
+        expect(turned.ok && turned.data.notices).toEqual([]);
+      }
+      const same = [
+        link(`/S /${kind} /F (terms.pdf) ${place}`, { base: false }),
+        link(`/S /${kind} /F (https://example.org/terms.pdf) ${place}`),
+        link(`/S /${kind} /F << /FS /URL /F (https://example.org/terms.pdf) >> ${place}`),
+        link(`/S /${kind} ${place}`),
+      ];
+      for (const bytes of same)
+        for (const files of [
+          [bytes, plain],
+          [plain, bytes],
+        ])
+          expect((await append(...files)).notices).toEqual([]);
+    }
+  });
   /** `second` are the notices when the file is the second one. Then `value` names a comment, because that file has no field. */
   type ActionCase = { value: string; second?: PdfNotice[] };
   const lost = (document: number): PdfNotice => ({ code: "links_removed", document, count: 1 });
