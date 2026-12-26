@@ -116,6 +116,10 @@ const choose: Record<Kind, (page: Page, how: Press) => Promise<void>> = {
   tip: async (page, how) => {
     if (how.keys) return press(page, button(page, "tip"), true);
     await button(page, "tip").hover();
+    // Core opens no tip on a button it pressed until the pointer has left it, and Safari tells nobody that it left a
+    // button that went: the pointer comes twice.
+    await page.mouse.move(1, 1);
+    await button(page, "tip").hover();
     // a finger opens no tip
     if (await page.evaluate(() => matchMedia("(hover: hover)").matches)) await tips(page).waitFor();
     await button(page, "tip").click();
@@ -182,8 +186,14 @@ for (const [width, keys] of [
     }, 15_000);
   }
 
-for (const place of ["stays", "virtual", "table", "virtual-table"] as const)
-  for (const width of [1440, 390])
+// a table's rows on the phone have no control of the app
+for (const [place, widths] of [
+  ["stays", [1440, 390]],
+  ["virtual", [1440, 390]],
+  ["table", [1440]],
+  ["virtual-table", [1440]],
+] as const)
+  for (const width of widths)
     for (const kind of ["menu", "words"] as const)
       test(`${kind} in ${place}, ${width} px: gone after the choice, the focus on the new control`, async () => {
         await withPage(width, place, async (page) => {

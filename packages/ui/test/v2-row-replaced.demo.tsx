@@ -205,7 +205,6 @@ export function Demo() {
         { title: "Name", cell: (entry) => `Werkstatt ${entry.kind}` },
         { title: "Recht", cell },
       ]}
-      phone={(entry) => ({ lines: [`Werkstatt ${entry.kind}`, entry.level], end: cell(entry) })}
     />
   );
   const lists: Record<Place, () => JSX.Element> = {
@@ -263,19 +262,22 @@ export function Demo() {
       Weiter
     </Button>
   );
+  // the styles of v2 hold inside this class
   return (
-    <Show
-      when={place() === "dialog"}
-      fallback={
-        <div style={{ width: "100%", padding: "16px", "padding-top": `${16 + down()}px` }}>
+    <div class="k2-ui">
+      <Show
+        when={place() === "dialog"}
+        fallback={
+          <div style={{ width: "100%", padding: "16px", "padding-top": `${16 + down()}px` }}>
+            {list()}
+            {below()}
+          </div>
+        }
+      >
+        <Dialog title="Neuer Kanal" open onOpenChange={() => undefined} foot={below()}>
           {list()}
-          {below()}
-        </div>
-      }
-    >
-      <Dialog title="Neuer Kanal" open onOpenChange={() => undefined} foot={below()}>
-        {list()}
-      </Dialog>
-    </Show>
+        </Dialog>
+      </Show>
+    </div>
   );
 }
