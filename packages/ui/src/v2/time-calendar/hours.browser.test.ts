@@ -320,6 +320,32 @@ test("dragging from the times, a free hour or the row for whole days never rolls
   });
 }, 40_000);
 
+test("a new pull at the times that begins before the last one was drawn keeps the height of an hour", async () => {
+  await pages.open(scene({ manual: true }), WIDE, async (page) => {
+    const run = (ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
+    await run(1000);
+    await page.mouse.move(30, 400);
+    await page.mouse.down();
+    await page.mouse.move(30, 440);
+    // let go and pressed again, and no frame came in between
+    await page.mouse.up();
+    await page.mouse.down();
+    await run(16);
+    // settled: the frame of the first pull must not reach the second one
+    expect((await stand(page)).hour).toBe(66);
+    await page.mouse.move(30, 460);
+    await run(16);
+    await page.mouse.up();
+    await run(1000);
+    // settled: the time of the calendar only runs when the test says so
+    expect((await stand(page)).hour).toBe(74);
+    await page.mouse.dblclick(30, 460);
+    await run(1000);
+    // settled: as above
+    expect((await stand(page)).hour).toBe(52);
+  });
+}, 20_000);
+
 test("pinching and Ctrl with the wheel keep the time under the pointer and rest on whole px", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const at = { x: 620, y: await yOf(page, 13) };
