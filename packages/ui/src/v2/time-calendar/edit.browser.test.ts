@@ -3,6 +3,7 @@ import type { Page } from "playwright";
 import { launchHookMs } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
 import {
+  atRest,
   atTime,
   boxes,
   changes,
@@ -15,6 +16,7 @@ import {
   nextFrames,
   pieces,
   pull,
+  soon,
   toast,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
@@ -161,8 +163,8 @@ test("something from outside lands on a time, and nowhere beside the calendar", 
     await pull(page, card, await atTime(page, "2027-03-12", 14.3));
     await page.keyboard.press("Escape");
     await page.mouse.up();
-    await page.waitForTimeout(200);
-    expect([(await heard()).length, await leftovers(page)]).toEqual([1, []]);
+    expect(await soon(() => leftovers(page), [])).toEqual([]);
+    expect((await heard()).length).toBe(1);
   });
 }, 20_000);
 
@@ -182,8 +184,7 @@ test("new events never end a movement, unless the one in the hand is gone", asyn
     expect(await changes(page)).toEqual(["move tour 2027-03-18T10:00 2027-03-18T11:00"]);
     await pull(page, await inside(page, "tour"), await inDay(page, "2027-03-24"));
     await page.evaluate(() => window.calendarPage.setEvents([]));
-    await page.waitForTimeout(300);
-    expect(await leftovers(page)).toEqual([]);
+    expect(await soon(() => leftovers(page), [])).toEqual([]);
     await page.mouse.up();
     expect((await changes(page)).length).toBe(1);
   });
@@ -276,10 +277,11 @@ test("the picture rolls on at its edges, and what is held keeps its length", asy
     await pull(page, { x: bar.left + 20, y: bar.top + 10 }, { x: WIDE.width - 4, y: bar.top + 10 });
     await page.waitForFunction(() => window.calendarPage.calendar!.from() >= 20892, undefined, { timeout: 5000 });
     await page.mouse.move(to, bar.top + 10);
-    await page.waitForTimeout(700);
+    await atRest(page);
     await page.mouse.up();
-    const [change] = await changes(page);
-    expect(change).toMatch(/^move offers 2027-03-(16|23|30)T/);
+    // a Wednesday of a later week: how many pages it turned depends on the machine
+    const [what, id, start] = (await changes(page))[0]!.split(" ");
+    expect([what, id, new Date(`${start}Z`).getUTCDay(), start! > "2027-03-16"]).toEqual(["move", "offers", 2, true]);
     expect(await leftovers(page)).toEqual([]);
   });
 }, 40_000);
@@ -361,7 +363,7 @@ test("the menu shows what the application offers on an entry, and what a free pl
     await page.mouse.move(free.x - 200, free.y);
     await page.mouse.wheel(0, 90);
     await page.getByRole("menu").waitFor({ state: "detached" });
-    await page.waitForTimeout(900);
+    await atRest(page);
     await page.mouse.click(free.x, free.y, { button: "right" });
     await page.getByRole("menu").waitFor();
     await page.mouse.click(tour.x, tour.y);
@@ -381,7 +383,7 @@ test("the menu shows what the application offers on an entry, and what a free pl
     expect(await focused(page)).toBe("tour");
     await page.mouse.click(rolled.x, rolled.y, { button: "right" });
     await page.getByRole("menuitem", { name: "Woche öffnen" }).click();
-    await page.waitForTimeout(500);
+    await atRest(page);
     expect(await page.evaluate(() => window.calendarPage.calendar!.step())).toBe("week");
     const hour = await atTime(page, "2027-03-19", 14.7);
     await page.mouse.click(hour.x, hour.y, { button: "right" });

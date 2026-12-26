@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../test/browser";
-import { type At, changes, leftovers, newWindow, nextFrames, pinchAt } from "../../../test/time-calendar-hand";
+import { type At, atRest, changes, leftovers, newWindow, nextFrames, pinchAt } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
 import { keyOfDay } from "./days";
@@ -180,7 +180,7 @@ const play = async (seed: number, step: "week" | "month" | "day" | "2weeks", rou
     // After all of it a click still does what it says.
     await page.keyboard.press("Escape");
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-11" }));
-    await page.waitForTimeout(700);
+    await atRest(page);
     await settled(page);
     const { x, y } = await anEntry();
     await page.mouse.click(x, y);

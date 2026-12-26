@@ -5,6 +5,8 @@ import type { Page } from "playwright";
 import { launchHookMs, settled } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import {
+  type At,
+  atRest,
   atTime,
   boxes,
   changes,
@@ -16,9 +18,12 @@ import {
   marked,
   newWindow,
   nextFrames,
+  pageOfHours,
   pieces,
   pinchAt,
   pull,
+  runClock,
+  soon,
 } from "../../../test/time-calendar-hand";
 import { type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -142,7 +147,8 @@ test("days are drawn in both directions and over the edge of a week", async () =
     await page.keyboard.press("Escape");
     await page.mouse.up();
     await page.waitForTimeout(80);
-    expect([await newWindow(page), await leftovers(page), (await changes(page)).length]).toEqual([undefined, [], 2]);
+    expect(await soon(() => leftovers(page), [])).toEqual([]);
+    expect([await newWindow(page), (await changes(page)).length]).toEqual([undefined, 2]);
   });
 }, 30_000);
 
@@ -185,6 +191,39 @@ test("the hours offer a time by drawing, with a double click, with the + and on 
   });
 }, 30_000);
 
+test("drawing over the edges of the hours stays in its week, and that week is what gets saved", async () => {
+  // The pages only turn when the clock runs, so what goes sideways here is the browser's own scrolling of a selection.
+  await pages.open(week({ manual: true }), WIDE, async (page) => {
+    const before = await pageOfHours(page);
+    const draw = async (from: At, to: At, when: string, title: string) => {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 12 });
+      await runClock(page, 50);
+      await page.waitForTimeout(400);
+      await runClock(page, 50);
+      expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
+      await page.mouse.up();
+      await runClock(page, 50);
+      expect((await newWindow(page))?.when).toBe(when);
+      await page.keyboard.type(title);
+      await page.keyboard.press("Enter");
+      await nextFrames(page);
+      expect({ title, ...(await pageOfHours(page)) }).toEqual({ title, ...before });
+    };
+    const free = await atTime(page, "2027-03-10", 12.1);
+    const times = await atTime(page, "2027-03-10", 14.05);
+    await draw(free, { x: 40, y: times.y }, "Mi, 10. März, 12:00–14:00", "Über die Leiste");
+    const [head] = await boxes(page, '.k2-tcal-heads[data-front] [data-day="2027-03-08"]');
+    const y = head!.bottom - 8;
+    await draw({ x: head!.left + 60, y }, { x: WIDE.width + 60, y }, "8.–14. März · 7 Tage", "Über den Rand");
+    expect(await changes(page)).toEqual([
+      "create Über die Leiste 2027-03-10T11:00 2027-03-10T13:00",
+      "create Über den Rand 2027-03-07T23:00 2027-03-14T23:00 all day",
+    ]);
+  });
+}, 30_000);
+
 test("what was typed survives rolling, zooming, new events, another width and another view", async () => {
   await pages.open(week(), WIDE, async (page) => {
     const at = await atTime(page, "2027-03-11", 17.2);
@@ -224,12 +263,12 @@ test("what was typed survives rolling, zooming, new events, another width and an
     await page.waitForTimeout(200);
     expect(await scrolled()).toBe(before);
     const pagesOn = await swing(page, 320);
-    await page.waitForTimeout(700);
+    await atRest(page);
     expect(await state()).toEqual([start[0]!, start[1]!, (start[2] as number) + 7 * pagesOn]);
     // back again, by as many swipes as that takes
     for (let on = pagesOn; on !== 0; ) {
       on += await swing(page, on > 0 ? -320 : 320);
-      await page.waitForTimeout(700);
+      await atRest(page);
       expect(await state()).toEqual([start[0]!, start[1]!, (start[2] as number) + 7 * on]);
     }
     await same("swiped back");
@@ -246,9 +285,9 @@ test("what was typed survives rolling, zooming, new events, another width and an
     const [narrow] = await boxes(page, ".k2-tcal-window");
     expect(narrow!.left >= 8 && narrow!.right <= 512).toBe(true);
     await page.setViewportSize(WIDE);
-    await page.waitForTimeout(400);
+    await atRest(page);
     await page.evaluate(() => window.calendarPage.setPlace({ step: "month", date: "2027-03-10" }));
-    await page.waitForTimeout(500);
+    await atRest(page);
     expect((await state()).slice(0, 2)).toEqual(["Halb", "month"]);
     await page.locator(".k2-tcal-new-title").press("Enter");
     await nextFrames(page);
@@ -268,11 +307,12 @@ test("in the band the window goes along while it rolls, and nothing zooms", asyn
       return Math.round(form!.top - mark!.bottom);
     };
     // the window comes in for a moment
-    await page.waitForTimeout(250);
+    await atRest(page);
     const before = [await gap(), (await boxes(page, ".k2-tcal-mark"))[0]!.top] as const;
     await page.mouse.move(at.x, at.y - 200);
     await page.mouse.wheel(0, 90);
-    await page.waitForTimeout(900);
+    await page.waitForFunction((top) => document.querySelector(".k2-tcal-mark")!.getBoundingClientRect().top < top - 40, before[1]);
+    await atRest(page);
     const [mark] = await boxes(page, ".k2-tcal-mark");
     expect(mark!.top).toBeLessThan(before[1] - 40);
     expect([await gap(), await marked(page), await typed(page)]).toEqual([before[0], ["2027-03-17"], "Halb"]);

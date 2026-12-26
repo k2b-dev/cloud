@@ -257,6 +257,11 @@ export const createBand = (options: BandOptions) => {
 
     hold(at: Point | { offsetOf: Day }) {
       glide.finish();
+      // Still on its way to a week that was asked for: it counts, so the band stands there before anything takes hold of it.
+      if (target !== undefined) {
+        place(weekOf(target));
+        options.onMoved(true);
+      }
       if ("offsetOf" in at) {
         const row = Math.floor((at.offsetOf - base) / 7) + 0.5;
         anchor = { row, offset: clamp((row - position()) * height, 0, options.room()), pointer: false };
