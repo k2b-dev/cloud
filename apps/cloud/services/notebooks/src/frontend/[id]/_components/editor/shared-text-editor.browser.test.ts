@@ -366,6 +366,35 @@ describe("Notebook on the shared text editor", () => {
     }
   });
 
+  test("a selection keeps its colors in the text, a cell and the source of a table, without a rule for all below the focus", async () => {
+    const { page, close } = await open();
+    try {
+      const color = (selector: string) =>
+        page.evaluate((selector) => {
+          const probe = document.body.appendChild(document.createElement("div"));
+          probe.style.backgroundColor = "Highlight";
+          const highlight = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          const { backgroundColor } = getComputedStyle(document.querySelector(selector)!, "::selection");
+          return backgroundColor === highlight ? "Highlight" : backgroundColor;
+        }, selector);
+      await cell(page, 1, 0).click();
+      expect(await color(".k2b-ste-cell:focus")).toBe("Highlight");
+      expect(await color(".cm-line")).toBe("rgba(0, 0, 0, 0)");
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Edit as Markdown", exact: true }).click();
+      await page.locator(".k2b-ste-table-source .cm-focused").waitFor();
+      expect(await color(".k2b-ste-table-source .cm-line")).toBe("Highlight");
+      // Such a rule makes the browser style the whole note again whenever the focus leaves the text.
+      const wide = await page.evaluate(() =>
+        [...document.querySelectorAll("style")].flatMap((style) => style.textContent!.match(/^.*:focus ::selection.*$/gm) ?? []),
+      );
+      expect(wide).toEqual([]);
+    } finally {
+      await close();
+    }
+  });
+
   test("leaving a table cell for the style menu keeps keyboard focus and access to Undo", async () => {
     const { page, close } = await open();
     try {
