@@ -169,6 +169,12 @@ const openSurface = async (page: Page, inPart: Locator, part: Part, press: Press
   if (press === "a disabled entry") await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await settled(page);
   expect(await popups(page)).toBe(1);
+  if (press === "its edge") {
+    // A key makes the browser draw its ring around what has the focus; the surface itself never gets one.
+    await page.keyboard.press("Shift");
+    await settled(page);
+    expect(await surface.evaluate((element) => getComputedStyle(element).outlineStyle)).toBe("none");
+  }
   return opener;
 };
 

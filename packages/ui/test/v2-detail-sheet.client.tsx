@@ -5,7 +5,8 @@ import { Bar, Button, List, Pane, Row, Section, Text, Workspace } from "../src/v
 // A note's details as Notebooks shows them (cloud-dev/notebooks-details-v2, direction B): beside the note on a wide
 // screen, over it as a sheet on the phone (`Pane detail phone="sheet"`). The details are open from the start, as after
 // a reload with them in the address; their way back closes them, as a soft navigation would. `window.__k2Sheet` set
-// before it holds the variant: "bare" gives the details no head, so the way back names them.
+// before it holds the variant: "bare" gives the details no head, so the way back names them; "field" gives them a field
+// that empties itself on Escape.
 
 declare global {
   interface Window {
@@ -17,6 +18,7 @@ declare global {
 }
 
 const bare = (window.__k2Sheet ?? "").includes("bare");
+const field = (window.__k2Sheet ?? "").includes("field");
 const headings = Array.from({ length: 24 }, (_, index) => `Abschnitt ${index + 1}`);
 const root = document.getElementById("root");
 if (!root) throw new Error("detail-sheet: #root is missing");
@@ -67,6 +69,16 @@ render(() => {
             }
           >
             <Section title="Inhalt">
+              <Show when={field}>
+                <input
+                  aria-label="Filter"
+                  onKeyDown={(event) => {
+                    if (event.key !== "Escape" || !event.currentTarget.value) return;
+                    event.preventDefault();
+                    event.currentTarget.value = "";
+                  }}
+                />
+              </Show>
               <List>
                 <For each={headings}>{(heading) => <Row lines={[heading]} icon="hash" />}</For>
               </List>

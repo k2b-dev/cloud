@@ -7295,6 +7295,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-text);
   background: var(--k2b-surface-elevated);
   box-shadow: var(--k2b-shadow-float);
+  outline: none;
   /* Selection and action menus close synchronously. Host-level popover
      transitions must not retain a stale top-layer frame after hidePopover. */
   transition: none;
@@ -11137,6 +11138,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-text);
   background: var(--k2b-surface-elevated);
   box-shadow: var(--k2b-shadow-float);
+  outline: none;
 }
 
 .k2b-ui .k2b-period-picker__panel {
@@ -18652,6 +18654,7 @@ html[data-k2b-motion="reduced"] .k2b-ui *::backdrop {
   color: var(--k2b-text);
   background: var(--k2b-surface-elevated);
   box-shadow: var(--k2b-shadow-float);
+  outline: none;
 }
 
 .k2b-ui .k2b-emoji-picker-popover:not(:popover-open) {

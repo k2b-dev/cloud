@@ -1,3 +1,4 @@
+import { escapeLeft, holdEscape } from "../internal/open-layers";
 import { phoneQuery } from "./phone";
 
 /**
@@ -40,8 +41,15 @@ export const watchPaneSheet = (pane: HTMLElement): (() => void) => {
     const keydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === "Escape") {
-        event.preventDefault();
-        close();
+        // What the sheet holds decides first, also with a handler that Solid runs at the document. This listener comes
+        // after all of them there.
+        holdEscape(pane);
+        const last = (late: KeyboardEvent) => {
+          if (late !== event || !escapeLeft(event, pane)) return;
+          event.preventDefault();
+          close();
+        };
+        pane.ownerDocument.addEventListener("keydown", last, { once: true });
         return;
       }
       if (event.key !== "Tab") return;

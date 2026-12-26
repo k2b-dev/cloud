@@ -21,6 +21,7 @@ import {
   useContext,
 } from "solid-js";
 import { Dynamic } from "solid-js/web";
+import { escapeLeft, holdEscape } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { type Fold, InBarStart, refold, watchFold } from "./bar-fold";
@@ -1709,6 +1710,7 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
     event().onOpenChange?.(next);
   };
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Escape from a control inside the detail returns focus to its disclosure button.
     <div
       class="k2-event"
       ref={node}
@@ -1722,11 +1724,11 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
       data-tagged={event().tag ? "" : undefined}
       data-current={event().current ? "" : undefined}
       data-selected={event().selected ? "" : undefined}
-      // on the entry itself, not delegated: an overlay hears Escape on its own element, before the document
       on:keydown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented || e.isComposing || !props.timeline || !open()) return;
-        // a part of `@k2b/ui` with an open list or menu in the detail answers only at the document, after this
-        if (e.currentTarget.querySelector(":popover-open")) return;
+        if (e.key === "Escape" && props.timeline && open()) holdEscape(e.currentTarget);
+      }}
+      onKeyDown={(e) => {
+        if (!props.timeline || !open() || !escapeLeft(e, e.currentTarget)) return;
         e.preventDefault();
         e.stopPropagation();
         e.currentTarget.querySelector<HTMLButtonElement>(":scope > .k2-row > .k2-event-toggle")?.focus({ preventScroll: true });

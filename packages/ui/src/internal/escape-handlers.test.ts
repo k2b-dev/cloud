@@ -22,6 +22,8 @@ const late = new Map<string, [number, string]>([
   ["text-editor/TextEditor.tsx", [1, "its popup is a layer"]],
   ["v2/behavior/dnd.tsx", [1, "cards that move between the columns of a page, never in a dialog"]],
   ["v2/behavior/resize.tsx", [1, "leaves Escape to the drag"]],
+  ["v2/components.tsx", [1, "holds the key for what is inside the entry with `holdEscape`"]],
+  ["v2/content.tsx", [2, "holds the key for what is inside the row with `holdEscape`"]],
   ["v2/head-search.tsx", [1, "in the head of a page"]],
   ["v2/lightbox-frame.tsx", [1, "the Lightbox hears Escape later still, at the document"]],
   ["v2/progress-tray.tsx", [1, "in the corner of a page"]],
@@ -61,7 +63,8 @@ test("a part that uses Escape hears it before a dialog around it does", async ()
           : line.endsWith("{")
             ? block(code, after + line.length - 1)
             : line;
-      if ([handler, ...named(code, handler)].some((text) => /["']Escape["']/.test(text))) found[file] = (found[file] ?? 0) + 1;
+      if ([handler, ...named(code, handler)].some((text) => /["']Escape["']|\bescapeLeft\(/.test(text)))
+        found[file] = (found[file] ?? 0) + 1;
     }
   }
   expect(found, "hear Escape with `on:keydown` on the element itself, or say here why it may come after a dialog around it").toEqual(

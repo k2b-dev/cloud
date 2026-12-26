@@ -36,7 +36,7 @@ const allowed: Record<string, number> = {
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
   "internal/motif-frame.tsx": 413, // 330 B, the frame of one motif
-  "internal/open-layers.ts": 1_008, // 806 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, and a popover stays open below one, measured 25.12.2026
+  "internal/open-layers.ts": 1_437, // 1,149 B: the Lightbox stands above an open dialog, shared with the v1 surfaces, a popover stays open below one, and what an unfolded row or a sheet holds decides about Escape before it, measured 26.12.2026
   "internal/state-drawings.ts": 1_727, // 1,381 B with the motif of an unchosen detail, shared with the standalone Balance Flow frame
   "internal/state-action.tsx": 970, // 776 B
   "internal/state-sentence.tsx": 290, // 232 B: it keeps the mark after the action beside it, measured 23.12.2026

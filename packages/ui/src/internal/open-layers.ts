@@ -122,6 +122,27 @@ export const belowModal = (el: Element): boolean => {
  */
 export const closedByBrowser = ":popover-open:not([popover=manual])";
 /**
+ * For something that folds or closes around other things, such as the details of a row: everything inside `el` decides
+ * about an Escape first, also with Solid's `onKeyDown`, which runs at the document. The layers around `el`, such as a
+ * dialog, hear the key on their own element and thus earlier. Call it from `on:keydown` on `el`: until the page has heard
+ * this key, `el` is the topmost layer, so they leave it alone. Then ask `escapeLeft` at the document.
+ */
+export const holdEscape = (el: HTMLElement): void => {
+  const stack = openLayers();
+  if (!stack?.length) return;
+  const layer: OpenLayer = { el, active: () => true, contains: (target) => el.contains(target), modal: false };
+  stack.push(layer);
+  setTimeout(() => stack.splice(stack.indexOf(layer), 1));
+};
+
+/** Whether nothing inside `el` took this Escape, neither a handler nor the browser, which closes an open popover with it. */
+export const escapeLeft = (event: KeyboardEvent, el: Element): boolean =>
+  event.key === "Escape" &&
+  !event.defaultPrevented &&
+  !event.isComposing &&
+  [...document.querySelectorAll(closedByBrowser)].every((popover) => popover.contains(el));
+
+/**
  * Whether a popover is open in front of `el`. One that is a layer below it, such as the panel it was opened from, is not.
  * `popovers` selects the ones that count, see `closedByBrowser`.
  */

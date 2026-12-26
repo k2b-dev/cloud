@@ -127,6 +127,20 @@ test("at 390 the focus stays in the sheet, and what it holds scrolls inside whil
   });
 });
 
+test("at 390 a field in the sheet takes its Escape first, with a handler that Solid runs at the document", async () => {
+  await withPage(390, "field", async (page) => {
+    const filter = page.getByLabel("Filter");
+    await filter.fill("Rampe");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await filter.inputValue()).toBe("");
+    expect((await read(page)).open).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
+    expect((await read(page)).closed).toBe(1);
+  });
+});
+
 test("at 390 Escape, a tap on the dimmed note and a swipe down past a quarter close the sheet by its way back", async () => {
   await withPage(390, "", async (page) => {
     await page.keyboard.press("Escape");

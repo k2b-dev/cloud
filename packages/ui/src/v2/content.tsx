@@ -24,6 +24,7 @@ import {
 } from "solid-js";
 import { Dynamic, isServer } from "solid-js/web";
 import { renderSafeMarkdown } from "../content/MarkdownView";
+import { escapeLeft, holdEscape } from "../internal/open-layers";
 import { useLocale } from "../intl/locale";
 import { useUiMessages } from "../intl/messages";
 import { announce } from "./announce";
@@ -2399,15 +2400,18 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   const toggleDetail = (rowKey: string) => setOpenKey(openKey() === rowKey ? undefined : rowKey);
   /**
    * Escape in the open row or in its details closes them, and the focus goes back to the row's chevron. A control in
-   * the details that takes Escape itself (an open menu, a field that clears) keeps it; a part of `@k2b/ui` with an open
-   * list or menu answers only at the document, after this.
+   * the row or its details that takes Escape itself (an open menu, a field that clears) keeps it.
    */
-  const closeOnEscape = (event: KeyboardEvent, phone = false) => {
+  const inOpenRow = ({ target }: Event) =>
+    openKey() !== undefined &&
+    target instanceof Element &&
+    (target.closest(".k2-row-detail") ?? target.closest("tr, .k2-row")?.querySelector(".k2-row-expand[aria-expanded='true']")) != null;
+  const holdInOpenRow = (event: KeyboardEvent & { currentTarget: HTMLElement }) => {
+    if (event.key === "Escape" && inOpenRow(event)) holdEscape(event.currentTarget);
+  };
+  const closeOnEscape = (event: KeyboardEvent & { currentTarget: HTMLElement }, phone = false) => {
     const open = openKey();
-    if (event.key !== "Escape" || open === undefined || event.defaultPrevented || !(event.target instanceof Element)) return;
-    const detail = event.target.closest(".k2-row-detail");
-    const chevron = event.target.closest("tr, .k2-row")?.querySelector<HTMLElement>(".k2-row-expand[aria-expanded='true']");
-    if ((!detail && !chevron) || detail?.querySelector(":popover-open")) return;
+    if (open === undefined || !inOpenRow(event) || !escapeLeft(event, event.currentTarget)) return;
     event.preventDefault();
     setOpenKey(undefined);
     focusStayingRow(open, phone);
@@ -3707,9 +3711,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                 }
               });
             }}
-            // Escape on the element itself, not delegated: an overlay hears it on its own element, before the document
-            on:keydown={closeOnEscape}
-            onKeyDown={virtualKey}
+            on:keydown={holdInOpenRow}
+            onKeyDown={(event) => {
+              closeOnEscape(event);
+              virtualKey(event);
+            }}
           >
             <Show when={windowed.previousFailed()}>
               <tr>
@@ -3996,8 +4002,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // biome-ignore lint/a11y/noStaticElementInteractions: delegates linear navigation from the nested list row controls.
           <div
             class={retainingRows() ? "k2-table-phone k2-loading" : "k2-table-phone"}
-            on:keydown={(event) => closeOnEscape(event, true)}
-            onKeyDown={(event) => virtualKey(event, true)}
+            on:keydown={holdInOpenRow}
+            onKeyDown={(event) => {
+              closeOnEscape(event, true);
+              virtualKey(event, true);
+            }}
             onClick={unfoldPhoneRow}
             data-k2-fit={fitPx() === undefined ? undefined : fitId}
             data-virtual={virtualized() ? "" : undefined}
