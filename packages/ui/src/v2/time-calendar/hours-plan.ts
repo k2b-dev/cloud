@@ -108,7 +108,8 @@ const layGroup = (group: readonly Part[], room: number, day: Day, hourHeight: nu
   for (const part of group) {
     const free = lanes.findIndex((lane) => !lane.some((other) => meet(other, part)));
     part.lane = free < 0 ? lanes.length : free;
-    (lanes[part.lane] ??= []).push(part);
+    if (free < 0) lanes.push([part]);
+    else lanes[free]!.push(part);
   }
   const crowded = lanes.length > room ? group.filter((part) => part.lane >= room - 1) : [];
   const columns = Math.min(lanes.length, room);
