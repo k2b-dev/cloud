@@ -185,20 +185,34 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   const locale = useLocale();
   const words = createMemo(() => wordsFor(locale()));
   const zone = createMemo(() => createZone(props.timeZone));
-  const weekStart = createMemo((): WeekStart => props.weekStart ?? 1);
-  const times = createMemo(() => props.times ?? true);
+  /** What the application says about the picture. It changes together with the first day, so that no view is built between the two. */
+  const shapeOf = () => ({
+    weekStart: (props.weekStart ?? 1) as WeekStart,
+    times: props.times ?? true,
+    steps: props.steps && [...props.steps],
+  });
+  const [shape, setShape] = createSignal(untrack(shapeOf));
+  const weekStart = createMemo(() => shape().weekStart);
+  const times = createMemo(() => shape().times);
 
   /* ---- Time ---- */
   // From the server's clock on, so that both draw the same first picture and a wrong clock of the device does not matter.
-  const serverNow = createMemo(() => readTime(props.now, zone())?.instant ?? zone().instantOf(readTime(props.now, zone())?.minute ?? 0));
-  const [passed, setPassed] = createSignal(0);
-  const now = createMemo(() => zone().wallOf(serverNow() + passed()));
+  const givenNow = createMemo(() => props.now, undefined, {
+    equals: (a, b) => a === b || (a instanceof Date && b instanceof Date && +a === +b),
+  });
+  const serverNow = createMemo(() => readTime(givenNow(), zone())?.instant ?? zone().instantOf(readTime(givenNow(), zone())?.minute ?? 0));
+  /** When that time came, so that a newer one does not count what passed before it. */
+  const since = createMemo(() => {
+    givenNow();
+    return clock.wall();
+  });
+  const [ticked, setTicked] = createSignal(0);
+  const now = createMemo(() => zone().wallOf(serverNow() + Math.max(0, ticked() - since())));
   const today = createMemo(() => dayOfMinute(now()));
   onMount(() => {
-    const start = clock.now();
     let cancel = () => {};
     const tick = () => {
-      setPassed(clock.now() - start);
+      setTicked(clock.wall());
       cancel();
       cancel = clock.after(NOW_TICK, tick);
     };
@@ -228,15 +242,18 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   const [size, setSizeSignal] = createSignal<Size>();
   const sizeNow = () => size() ?? UNMEASURED;
   const phone = createMemo(() => sizeNow().width < PHONE_WIDTH);
-  const offered = createMemo(() => offeredSteps(sizeNow(), { steps: props.steps, times: times() }), undefined, {
+  const offered = createMemo(() => offeredSteps(sizeNow(), shape()), undefined, {
     equals: (a, b) => a.join() === b.join(),
   });
-  const first = untrack(() => props.place);
+  // A copy, because an application can change its own object in place.
+  const first = untrack(() => ({ ...props.place }));
   const [chosen, setChosen] = createSignal<TimeCalendarStep>(first.step);
   const [before, setBefore] = createSignal<ScaleStep>(first.step === "list" ? "month" : first.step);
   const step = createMemo(() => shownStep(chosen(), offered()));
   const view = createMemo(() => viewOf(step(), { phone: phone(), times: times() }));
-  const picture = createMemo(() => `${view()}${view() === "hours" ? ` ${step()}` : ""}${phone() ? " phone" : ""}`);
+  const picture = createMemo(
+    () => `${view()}${view() === "hours" ? ` ${step()}` : ""}${phone() ? " phone" : ""}${weekStart() === 0 ? " sunday" : ""}`,
+  );
   const bandRoom = createMemo(() => {
     const { height, head } = sizeNow();
     return Math.max(1, height - head - (phone() ? PHONE_WEEKDAYS_HEIGHT : WEEKDAYS_HEIGHT));
@@ -552,7 +569,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   };
   let areaTop = () => 0;
 
-  /** Another size: the same week, hour or year stays at the top. Only another picture finds its place anew. */
+  /** The first day for a picture of another shape. The same week, hour or year stays at the top; another picture finds its place anew. */
+  const refitted = (old: Lens): Day => {
+    const next = lens();
+    const same = next.view === old.view && next.step === old.step && next.weekStart === old.weekStart;
+    return same ? properFirst(next, from()) : firstDayFor(next, dayLookedAt(old, stand()));
+  };
+  /** Another size. */
   const measure = (next: Size, top: () => number) => {
     areaTop = top;
     untrack(() => {
@@ -561,10 +584,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
       const [oldLens, wasFirst] = [lens(), old === undefined];
       batch(() => {
         setSizeSignal(next);
-        const lensNow = lens();
-        if (wasFirst ? readDay(first.from) === undefined : lensNow.view !== oldLens.view || lensNow.step !== oldLens.step) {
-          setFrom(firstDayFor(lensNow, wasFirst ? day() : dayLookedAt(oldLens, stand())));
-        } else setFrom(properFirst(lensNow, from()));
+        if (!wasFirst) setFrom(refitted(oldLens));
+        else setFrom(readDay(first.from) === undefined ? firstDayFor(lens(), day()) : properFirst(lens(), from()));
       });
       // Where it opens is no change to tell the application about.
       if (wasFirst) reported = placeNow();
@@ -573,20 +594,41 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   };
   sizes.set(calendar, measure);
 
-  // Midnight: the list begins with the new day.
-  createEffect(on(today, () => view() === "list" && setFrom(today()), { defer: true }));
+  // Midnight, or another time from the server: the list begins with the new day, and that is another range to load.
   createEffect(
     on(
-      () => ({ ...props.place }),
-      (place) => {
+      today,
+      () => {
+        if (view() !== "list") return;
+        setFrom(today());
+        touch();
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(
+    on(
+      () => ({ place: { ...props.place }, shape: shapeOf() }),
+      ({ place, shape: nextShape }) => {
+        const old = lens();
         const fields = FIELDS.filter((field) => place[field] !== undefined || given[field] !== undefined);
         const moved = !samePlace(place, given) && !samePlace(place, reported, fields);
         given = place;
-        if (!moved) return;
+        if (!moved) {
+          batch(() => {
+            setShape(nextShape);
+            if (lens() !== old) setFrom(refitted(old));
+          });
+          if (lens() === old) return;
+          target = undefined;
+          return touch();
+        }
         handle()?.finish();
         batch(() => {
           setStretched(undefined);
           setEntrance({ inwards: 0 });
+          if (place.step === "list" && step() !== "list") setBefore(step() as ScaleStep);
+          setShape(nextShape);
           setChosen(place.step);
           const next = standOf(place);
           setDay(next.day);
@@ -605,9 +647,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock): Calendar
   );
   createEffect(
     on(
-      () => props.load,
-      () => {
-        const known = loadedStates(props.load);
+      // Reads every range, so that a store the application changes in place counts as well.
+      () => loadedStates(props.load),
+      (known) => {
         // From now on the application's own word on a retry counts, and what has arrived or failed is done.
         setRequests((before) =>
           before.filter(({ range }) => !isSettled(known, range)).map((request) => (request.again ? { ...request, again: false } : request)),

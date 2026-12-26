@@ -5,7 +5,13 @@ import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
 import { TimeCalendarFrame } from "../src/v2/time-calendar/TimeCalendar";
-import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps } from "../src/v2/time-calendar/types";
+import type {
+  TimeCalendarEvent,
+  TimeCalendarLoad,
+  TimeCalendarPlace,
+  TimeCalendarProps,
+  TimeCalendarRange,
+} from "../src/v2/time-calendar/types";
 import type { ViewEntry } from "../src/v2/time-calendar/view";
 import { views } from "../src/v2/time-calendar/views";
 import { type ManualClock, manualClock } from "./manual-clock";
@@ -23,6 +29,8 @@ export type CalendarScene = {
   weekStart?: 0 | 1;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
+  /** Answers every request after so many ms, and says until then that the days are loading. */
+  answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
   manual?: boolean;
 };
@@ -38,6 +46,7 @@ export type CalendarPage = {
   setPlace: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
+  setWeekStart: (day: 0 | 1) => void;
 };
 
 declare global {
@@ -66,9 +75,19 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
+  const [weekStart, setWeekStart] = createSignal(scene.weekStart);
   const clock = scene.manual ? manualClock() : undefined;
-  const page: CalendarPage = { places: [], ranges: [], needs: [], clock, setPlace, setLoad, setEvents };
+  const page: CalendarPage = { places: [], ranges: [], needs: [], clock, setPlace, setLoad, setEvents, setWeekStart };
   if (!isServer) window.calendarPage = page;
+  const need = ({ from, to }: TimeCalendarRange, signal: AbortSignal) => {
+    page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted });
+    if (scene.answers === undefined) return;
+    const loading: TimeCalendarLoad = { from, to, state: "loading" };
+    const without = (load: TimeCalendarLoad[] = []) => load.filter((range) => range !== loading);
+    setLoad((load = []) => [...load, loading]);
+    signal.addEventListener("abort", () => setLoad(without));
+    setTimeout(() => signal.aborted || setLoad((load) => [...without(load), { from, to, state: "loaded" }]), scene.answers);
+  };
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
       <TimeCalendarFrame
@@ -77,14 +96,14 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         events={events()}
         timeZone="Europe/Berlin"
         now="2027-03-10T09:24:00Z"
-        weekStart={scene.weekStart}
+        weekStart={weekStart()}
         steps={scene.steps}
         times={scene.times}
         place={place()}
         load={load()}
         onPlaceChange={(next, { history }) => page.places.push([next, history])}
         onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
-        onNeed={({ from, to }, signal) => page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted })}
+        onNeed={need}
       />
     </LocaleProvider>
   );
