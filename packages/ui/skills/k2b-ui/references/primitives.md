@@ -631,7 +631,7 @@ server's clock) and `place` (`{ step, date }`).
   day, and `loadDay(date, signal)` returns that whole day.
 - `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
   rejected one takes the ring back and shows the error, `false` takes it back
-  in silence.
+  in silence. A saved change stays until `events` shows it.
 
 ### Canvas
 

@@ -214,6 +214,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       width: at === chosen ? `calc(100% - ${rest}px)` : "15px",
     };
   };
+  /** The first picture does not know its width, so CSS takes the slider away where it would have one step only. */
+  const aloneBelow = (widths: readonly number[], touch: boolean) =>
+    calendar.measured()
+      ? undefined
+      : widths.filter((width) => calendar.offeredAt({ width: width - 1, height: calendar.size().height, touch }).length <= 1).at(-1);
   const before = () => steps().filter((step) => step === "day" || step === "week");
   const after = () => steps().filter((step) => step === "month" || step === "year");
   return (
@@ -224,6 +229,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       aria-label={calendar.words().messages.steps}
       data-listed={listed() ? "" : undefined}
       data-placed={widths() ? "" : undefined}
+      data-alone={aloneBelow([560, 640, 720], false)}
+      data-alone-touch={aloneBelow([960], true)}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}

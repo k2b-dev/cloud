@@ -93,7 +93,8 @@ export type TimeCalendarLoad = TimeCalendarRange & { state: "loaded" | "loading"
 
 /**
  * The answer to a change. The calendar shows the change at once and holds it until the promise settles:
- * - resolved: the change stands, and `events` shows it by then or soon after;
+ * - resolved: the change stands, and `events` shows it by then or soon after. Until then the calendar goes on showing it, also when
+ *   other events arrive that still hold the old state;
  * - resolved with `false`: the person changed their mind, such as in a question about a series; it goes back in silence;
  * - rejected: it goes back, and the calendar says so with the message of the error.
  */
