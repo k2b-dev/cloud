@@ -1,8 +1,9 @@
 import { expect } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
+import { shippedV2Sheet } from "../scripts/v2-island-css";
 import { launchBrowser, pageErrors, settled, waitInPage } from "./browser";
 import { bundleV2Entry } from "./v2-bundle";
 import type { CalendarScene } from "./v2-time-calendar.fixture";
@@ -19,7 +20,6 @@ export type CalendarPages = {
 };
 type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce" };
 
-const styles = ["v2.css", "time-calendar/time-calendar.css"];
 /** The trial views and the icons, whose font is not part of the library. */
 const trial = `
   html, body { height: 100%; margin: 0 }
@@ -41,7 +41,7 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   ]);
   await Bun.write(file, serverCode);
   const server: { render: (scene: CalendarScene) => string; script: string } = await import(file);
-  const css = styles.map((name) => readFileSync(resolve(import.meta.dir, "../src/v2", name), "utf8")).join("\n");
+  const css = shippedV2Sheet(resolve(import.meta.dir, ".."));
   return {
     async open(scene, { width, height = 820, touch = false, reducedMotion }, run, { early } = {}) {
       const page = await browser.newPage({
