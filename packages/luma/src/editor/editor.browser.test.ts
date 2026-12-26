@@ -54,6 +54,7 @@ const middle = ({ x, y, width, height }: { x: number; y: number; width: number; 
 });
 const save = async (page: Page) => {
   const before = await page.evaluate(() => window.host.saved.length);
+  await button(page, "Export").click();
   await button(page, "Save").click();
   await page.waitForFunction((before) => window.host.saved.length > before, before);
   return page.evaluate(() => {
@@ -77,8 +78,8 @@ describe(`the photo editor (${browserName})`, () => {
     // A value with a variable is only checked when the browser uses it, so every variable gets the value it has on the page.
     const values: Record<string, string> = {};
     const names = [...new Set(source.match(/(?<=var\()--[\w-]+/g))];
-    // The frame of a mark and the field for text have variables of their own.
-    for (const keys of [["3"], ["r", "Enter"], ["t", "Enter"]]) {
+    // The strip, the row of looks, the frame of a mark and the field for text have variables of their own.
+    for (const keys of [["2"], ["3"], ["r", "Enter"], ["t", "Enter"]]) {
       for (const key of keys) await page.keyboard.press(key);
       await settled(page);
       const found = await page.evaluate((names) => {
@@ -176,7 +177,7 @@ describe(`the photo editor (${browserName})`, () => {
     const { page, errors } = await open();
     const before = await shown(page);
     const look = (name: string) => page.getByRole("radio", { name, exact: true });
-    await look("Natural").focus();
+    await look("No look").focus();
     await page.keyboard.press("ArrowRight");
     expect(await look("Vivid").isChecked()).toBe(true);
     expect(await look("Vivid").evaluate((element) => element === document.activeElement)).toBe(true);
@@ -349,24 +350,21 @@ describe(`the photo editor (${browserName})`, () => {
     const { page, errors } = await open();
     const original = await save(page);
     expect(original).toMatchObject({ width: 1600, height: 1067, type: "image/jpeg" });
-    await page.getByRole("button", { name: "Output" }).click();
     await slider(page, "Quality").press("Home");
+    await page.getByRole("combobox", { name: "Size" }).click();
+    await page.getByRole("option", { name: "Long edge" }).click();
     const edge = page.getByRole("textbox", { name: "Long edge" });
     await edge.fill("800");
     await edge.press("Enter");
     await page.getByText("The saved picture has 800 × 534 px.").waitFor();
-    await page.keyboard.press("Escape");
     const small = await save(page);
     expect(small).toMatchObject({ width: 800, height: 534, type: "image/jpeg" });
     expect(small.size).toBeLessThan(original.size / 4);
-    await page.getByRole("button", { name: "Output" }).click();
     await page.getByRole("combobox", { name: "Format" }).click();
     await page.getByRole("option", { name: "PNG" }).click();
     expect(await slider(page, "Quality").count()).toBe(0);
     await page.getByText("A PNG keeps every pixel").waitFor();
-    await page.keyboard.press("Escape");
     expect(await save(page)).toMatchObject({ width: 800, height: 534, type: "image/png" });
-    expect(await page.evaluate(() => window.host.closed)).toBe(0);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -462,12 +460,10 @@ describe(`the photo editor (${browserName})`, () => {
       }
       await page.locator(".luma-mark-frame").waitFor();
       expect(await problems()).toEqual([]);
-      await page.getByRole("button", { name: lang === "de" ? "Ausgabe" : "Output" }).click();
-      await page.getByRole("combobox").waitFor();
+      await button(page, "Export").click();
+      await page.getByRole("combobox", { name: "Format" }).waitFor();
       expect(await problems()).toEqual([]);
       // The messages over the photo, with their buttons: a caller that refuses the file, then a preview that cannot be drawn.
-      await page.keyboard.press("Escape");
-      await page.getByRole("combobox").waitFor({ state: "hidden" });
       await page.evaluate(() => {
         window.host.answer = "refuse";
       });
@@ -523,30 +519,6 @@ describe(`the photo editor (${browserName})`, () => {
     expect(errors).toEqual([]);
     await page.close();
   });
-
-  for (const by of ["mouse", "keyboard"] as const)
-    test(`Escape after "Full size" by ${by} closes the panel and not the editor`, async () => {
-      const { page, errors } = await open();
-      const panel = page.getByRole("dialog", { name: "Output" });
-      const closed = () => page.evaluate(() => window.host.closed);
-      await page.getByRole("button", { name: "Output", exact: true }).click();
-      const edge = page.getByRole("textbox", { name: "Long edge" });
-      await edge.fill("800");
-      const full = panel.getByRole("button", { name: "Full size" });
-      if (by === "mouse") await full.click();
-      else {
-        await full.focus();
-        await page.keyboard.press("Enter");
-      }
-      await full.waitFor({ state: "detached" });
-      await page.keyboard.press("Escape");
-      await panel.waitFor({ state: "hidden" });
-      expect(await closed()).toBe(0);
-      await page.keyboard.press("Escape");
-      await page.waitForFunction(() => window.host.closed === 1);
-      expect(errors).toEqual([]);
-      await page.close();
-    });
 
   test("the key ? works where the list has its button, and is not kept for later elsewhere", async () => {
     const { page, errors } = await open({ file: "photo" }, { viewport: { width: 1000, height: 760 } });
@@ -751,7 +723,7 @@ describe(`the photo editor (${browserName})`, () => {
     const look = settings.getByRole("radio", { name: /^Look/ });
     const strength = settings.getByRole("radio", { name: /^Strength/ });
     const text = () => settings.innerText();
-    expect(await text()).toMatch(/Look\s+Natural[\s\S]*Strength\s+100 %/);
+    expect(await text()).toMatch(/Look\s+No look[\s\S]*Strength\s+100 %/);
     expect([await look.isChecked(), await strength.isDisabled()]).toEqual([true, true]);
     await page.getByRole("radio", { name: "Vivid", exact: true }).check({ force: true });
     expect(await text()).toMatch(/Look\s+Vivid/);
@@ -762,20 +734,19 @@ describe(`the photo editor (${browserName})`, () => {
     await page.close();
   });
 
-  test("in a low window the tools beside the photo scroll to their last slider and end above Save", async () => {
+  test("in a low window the tools beside the photo scroll to their last slider", async () => {
     const { page, errors } = await open({ file: "photo" }, { viewport: { width: 1440, height: 600 } });
     const tools = page.locator(".luma-tools");
-    const isAbove = async () => {
+    const isInSight = async () => {
       await settled(page);
       const grain = (await page.locator(".luma-tools .k2-field", { hasText: "Grain" }).boundingBox())!;
-      const [place, foot] = [await box(page, ".luma-tools"), await box(page, ".luma-foot")];
-      expect(place.bottom).toBeLessThanOrEqual(foot.y);
+      const place = await box(page, ".luma-tools");
+      expect(place.bottom).toBeLessThanOrEqual(588);
       return grain.y + grain.height <= place.bottom;
     };
-    expect(await isAbove()).toBe(false);
+    expect(await isInSight()).toBe(false);
     await tools.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
-    expect(await isAbove()).toBe(true);
-    expect((await box(page, ".luma-foot")).bottom).toBeLessThanOrEqual(600);
+    expect(await isInSight()).toBe(true);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -784,7 +755,7 @@ describe(`the photo editor (${browserName})`, () => {
     for (const options of [{}, phone]) {
       const { page, errors } = await open({ file: "photo" }, { ...options, dark: true });
       const before = await box(page, ".luma-picture");
-      for (const tool of ["Crop", "Mark up", "Adjust", "Mark up", "Crop"]) {
+      for (const tool of ["Crop", "Mark up", "Export", "Adjust", "Mark up", "Export", "Crop"]) {
         await button(page, tool).click();
         expect([tool, await box(page, ".luma-picture")]).toEqual([tool, before]);
       }

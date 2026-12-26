@@ -70,9 +70,13 @@ export const createPictures = (
     const format = await ownFormat(photo);
     if (signal.aborted) return photo.close();
     createRoot((dispose) => {
-      const edits = createEdits(photo, format, (saved, { signal }) => options.onSave(saved, { photo: find(source) ?? { source }, signal }));
-      const { saving } = edits;
       const isOpen = () => shown().source === source;
+      const edits = createEdits(photo, {
+        format,
+        onSave: (saved, { signal }) => options.onSave(saved, { photo: find(source) ?? { source }, signal }),
+        isExporting: () => isOpen() && area[0]() === "export",
+      });
+      const { saving } = edits;
       createEffect(on(saving.running, (running) => running && isOpen() && announce(t().saving), { defer: true }));
       const arrived = () => {
         const name = nameOf(source);

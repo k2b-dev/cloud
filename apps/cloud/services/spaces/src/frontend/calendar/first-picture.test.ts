@@ -35,7 +35,7 @@ test("the month's first picture keeps what a crowded cell can draw and counts th
   expect(picture.items.length).toBeLessThan(items.length);
   expect(picture.items.map(itemKey)).toContain(itemKey(quiet));
   expect(picture.omittedByDay).toEqual({ "2026-10-21": items.length - picture.items.length });
-  for (const view of ["day", "week", "list"] as const)
+  for (const view of ["day", "week", "2weeks", "3weeks", "4weeks", "list"] as const)
     expect(planCloudFirstPicture(items, view, "2026-10-21", viewWindow(view, "2026-10-21", dateConfig), dateConfig)).toEqual({ items });
   // an entry to keep, such as the one the status row names, stays and leaves its day's count
   const left = crowded.find((item) => !picture.items.includes(item));
