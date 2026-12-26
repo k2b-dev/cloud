@@ -94,6 +94,18 @@ const pointerTiming = ViewPlugin.define((view) => {
   };
 });
 
+/**
+ * CodeMirror adds the popup behind the text. The text is then no longer the last child, and any rule in the page such as
+ * `x:last-child > :last-child` makes the browser style the whole note again as the popup opens and closes. A last
+ * element that is always there keeps the text as it is.
+ */
+const lastChild = ViewPlugin.define((view) => {
+  const end = view.dom.ownerDocument.createElement("div");
+  end.hidden = true;
+  view.dom.append(end);
+  return { destroy: () => end.remove() };
+});
+
 const completion = (action: SlashAction, parsedParams?: RegExpMatchArray): SlashCompletion => ({
   label: `/${action.name}`,
   displayLabel: action.label,
@@ -217,6 +229,7 @@ const safe =
  */
 export const slashMenu = (options: SlashMenuOptions): Extension => [
   pointerTiming,
+  lastChild,
   // CodeMirror waits 100 ms after a typed character before it asks for options, but only 50 ms when it is told to ask.
   // It also stops querying after the last match disappears. Backspace alone does not activate a new query, even when
   // it restores the slash trigger.
