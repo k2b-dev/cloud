@@ -57,7 +57,7 @@ beforeAll(async () => {
   if (!entry) throw new Error("Missing head harness entry");
   entryPath = `/${basename(entry.path)}`;
   for (const output of build.outputs) scripts.set(`/${basename(output.path)}`, await output.text());
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Head stylesheet build failed");
   css = await styles.outputs[0]!.text();
   const iconPath = fileURLToPath(import.meta.resolve("@k2b/ui/icons/tabler.css"));

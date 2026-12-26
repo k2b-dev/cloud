@@ -95,7 +95,7 @@ export const start = async (pictures?: string) => {
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
   const css = [
     "@layer properties, theme, base, components, utilities;",
-    await buildCss(resolve(import.meta.dir, "../../../../../../../../styles.css")),
+    await buildCss(resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css")),
     await buildCss(resolve(import.meta.dir, "../../../styles/app.css")),
     v2Css,
   ].join("\n");

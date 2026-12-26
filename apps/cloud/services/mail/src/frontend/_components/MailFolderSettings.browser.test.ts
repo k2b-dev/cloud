@@ -111,7 +111,7 @@ const folders: MailAdminFolderView[] = [
 const harness = await buildHarness();
 const css =
   (await Bun.file(import.meta.resolve("@k2b/ui/v2.css").replace("file://", "")).text()) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css")));
 /** The displays the page stored, in order. */
 let stored: { folderId: string; display: FolderDisplay }[] = [];
