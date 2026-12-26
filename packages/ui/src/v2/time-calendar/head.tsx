@@ -128,7 +128,7 @@ export const Head = (props: { ref: (element: HTMLElement) => void; slider: (hand
       <Show when={calendar.offered().length > 1}>
         <Slider ref={props.slider} />
       </Show>
-      <Show when={calendar.props.steps?.includes("list") ?? true}>
+      <Show when={calendar.draws("list") && (calendar.props.steps?.includes("list") ?? true)}>
         <button
           type="button"
           class="k2-tcal-list-button"

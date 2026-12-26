@@ -22,6 +22,14 @@ export type CalendarScene = {
   weekStart?: 0 | 1;
   events?: TimeCalendarEvent[];
   load?: TimeCalendarLoad[];
+  omitted?: Record<string, number>;
+  /** The entry that the page has open. */
+  open?: string;
+  /** `false`: a click opens at once. */
+  card?: boolean;
+  /** The page has a way of its own to open and to check off. Without them only addresses are followed. */
+  opens?: boolean;
+  checks?: boolean;
 };
 
 /** What the page heard from the calendar, and how a test changes what it gives. */
@@ -29,11 +37,16 @@ export type CalendarPage = {
   places: [TimeCalendarPlace, string][];
   ranges: string[];
   needs: { range: string; aborted: () => boolean }[];
+  /** Ids of what was opened, and the days and checks that wait for an answer of the test. */
+  opened: string[];
+  days: { date: string; aborted: () => boolean; answer: (events: TimeCalendarEvent[]) => void; refuse: () => void }[];
+  checks: { id: string; done: boolean; answer: (value?: unknown) => void; refuse: (message: string) => void }[];
   /** The state behind the picture, as the parts of the calendar see it. */
   calendar?: Calendar;
   setPlace: (place: TimeCalendarPlace) => void;
   setLoad: (load: TimeCalendarLoad[]) => void;
   setEvents: (events: TimeCalendarEvent[]) => void;
+  setOpen: (id: string | undefined) => void;
 };
 
 declare global {
@@ -62,7 +75,19 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   const [place, setPlace] = createSignal<TimeCalendarPlace>({ step: scene.step ?? "week", date: scene.date ?? "2027-03-17" });
   const [load, setLoad] = createSignal(scene.load);
   const [events, setEvents] = createSignal(scene.events ?? []);
-  const page: CalendarPage = { places: [], ranges: [], needs: [], setPlace, setLoad, setEvents };
+  const [open, setOpen] = createSignal(scene.open);
+  const page: CalendarPage = {
+    places: [],
+    ranges: [],
+    needs: [],
+    opened: [],
+    days: [],
+    checks: [],
+    setPlace,
+    setLoad,
+    setEvents,
+    setOpen,
+  };
   if (!isServer) window.calendarPage = page;
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
@@ -76,6 +101,23 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
         times={scene.times}
         place={place()}
         load={load()}
+        omitted={scene.omitted}
+        loadDay={(date, signal) =>
+          new Promise((answer, refuse) =>
+            page.days.push({ date, aborted: () => signal.aborted, answer, refuse: () => refuse(new Error("offline")) }),
+          )
+        }
+        open={open()}
+        card={scene.card}
+        onOpen={scene.opens ? (event) => page.opened.push(event.id) : undefined}
+        onCheck={
+          scene.checks
+            ? (event, done) =>
+                new Promise((answer, refuse) =>
+                  page.checks.push({ id: event.id, done, answer, refuse: (message) => refuse(new Error(message)) }),
+                )
+            : undefined
+        }
         onPlaceChange={(next, { history }) => page.places.push([next, history])}
         onVisibleChange={({ from, to }) => page.ranges.push(`${from} ${to}`)}
         onNeed={({ from, to }, signal) => page.needs.push({ range: `${from} ${to}`, aborted: () => signal.aborted })}

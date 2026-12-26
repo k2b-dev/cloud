@@ -1,10 +1,14 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
+import { createChanges } from "./changes";
+import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
 import { EASE_CSS, GLIDE } from "./glide";
 import { Head } from "./head";
+import { watchKeys } from "./keys";
 import { asPhone } from "./phone-first";
 import type { SliderHandle } from "./slider";
+import { SmallWindows } from "./small-windows";
 import type { ScaleStep } from "./steps";
 import type { TimeCalendarProps } from "./types";
 import type { ViewEntry, ViewHandle } from "./view";
@@ -23,7 +27,8 @@ export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {..
 /** The frame around the views: it draws the head, holds one view at a time and hands the wheel to it. */
 export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
   const clock = props.clock ?? browserClock;
-  const calendar = createCalendar(props, clock);
+  const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
+  const save = createChanges(calendar);
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -102,7 +107,11 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     };
     listen(area, false);
     calendar.cover = (window) => listen(window, true);
+    const clicks = watchClicks(root, calendar, save);
+    const unwatchKeys = watchKeys(root, calendar, clicks);
     onCleanup(() => {
+      unwatchKeys();
+      clicks.dispose();
       watch.disconnect();
       touch.removeEventListener("change", measure);
     });
@@ -145,7 +154,9 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     });
   };
   // The server does not know the width. It draws both pictures of the band, and CSS shows the one that fits.
-  const both = createMemo(() => !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours"));
+  const both = createMemo(
+    () => calendar.draws("phone") && !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours"),
+  );
   return (
     <CalendarProvider value={calendar}>
       <section
@@ -169,6 +180,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
             </div>
           </Show>
         </div>
+        <SmallWindows />
       </section>
     </CalendarProvider>
   );

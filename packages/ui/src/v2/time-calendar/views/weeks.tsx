@@ -1,5 +1,429 @@
+import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { BAND_ROWS, type Band, createBand } from "../band";
+import { useCalendar } from "../calendar";
+import { rowsIn } from "../cards";
+import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf, weekNumberOf } from "../days";
+import { EntryLink } from "../entry";
+import { entryMessages } from "../entry-messages";
+import { bandSize, focusMonth, showsCards, topWeekFor, WEEKDAYS_HEIGHT } from "../measures";
+import { isStill } from "../TimeCalendar";
+import { createTextWidth, guessWidth, type TextWidth } from "../text-width";
 import type { ViewEntry, ViewProps } from "../view";
+import { anyForm, cardsForm, planWeek, rowsForm, sameItem, type WeekForm, type WeekItem, type WeekMore } from "../week-plan";
 
-const Weeks = (_props: ViewProps) => <div class="k2-tcal-weeks" />;
+/** A week that stands in the band, and how it is drawn right now. */
+type Week = { readonly start: Day; readonly form: Accessor<WeekForm>; readonly setForm: (form: WeekForm) => void };
+
+/** Weeks ready above and below the picture, how many of them a frame may draw, and how far away they are let go. */
+const STOCK_ABOVE = 5;
+const STOCK_BELOW = 5;
+const STOCK_A_FRAME = 2;
+const KEEP = 16;
+const COLUMNS = [0, 1, 2, 3, 4, 5, 6] as const;
+const RIGHT = 3;
+
+/** Weeks from two to a whole month, below each other without an end. Only the height of its rows tells them apart. */
+const Weeks = (props: ViewProps) => {
+  const { calendar } = props;
+  let root!: HTMLDivElement;
+  let head!: HTMLDivElement;
+  let scroller!: HTMLDivElement;
+  let snaps!: HTMLDivElement;
+  let text: TextWidth | undefined;
+  const words = () => entryMessages(calendar.words().locale);
+
+  const createWeek = (start: Day, first: WeekForm): Week => {
+    const [form, setForm] = createSignal(first, { equals: (a, b) => a.key === b.key });
+    return { start, form, setForm };
+  };
+  // Before the size is known only the weeks of the picture are drawn, and the style sheet gives them their height.
+  const firstForm = () => {
+    const { rowHeight } = calendar.band();
+    return showsCards(rowHeight, calendar.bandRoom()) ? cardsForm(rowHeight, calendar.columns().column, true) : anyForm;
+  };
+  const [weeks, setWeeks] = createSignal<readonly Week[]>(
+    calendar.measured() ? [] : Array.from({ length: calendar.weeks() }, (_, row) => createWeek(calendar.from() + 7 * row, firstForm())),
+  );
+  /** The first row's week; nothing before the band stands. */
+  const [base, setBase] = createSignal<Day>();
+  /** What is in the picture right now, also while the band glides past it on the way to `calendar.from()`. */
+  const [shown, setShown] = createSignal(
+    { from: calendar.from(), weeks: calendar.weeks() },
+    { equals: (a, b) => a.from === b.from && a.weeks === b.weeks },
+  );
+  const [fonts, setFonts] = createSignal(0);
+  /** Days of other months stand back while a whole month shows. */
+  const month = createMemo(() => (calendar.wholeMonth() ? focusMonth(shown().from, shown().weeks) : undefined));
+  /** The one day where the Tab key stops. */
+  const tabDay = createMemo(() => {
+    const { from, weeks: count } = shown();
+    const [day, inFocus] = [calendar.day(), month()];
+    if (day >= from && day < from + 7 * count) return day;
+    return inFocus === undefined ? from : Math.max(from, firstOfMonth(inFocus));
+  });
+
+  onMount(() => {
+    text = createTextWidth(root, "500 12px");
+    const arrived = () => {
+      text?.forget();
+      setFonts((count) => count + 1);
+    };
+    document.fonts?.addEventListener("loadingdone", arrived);
+
+    const standing = new Map<Day, Week>();
+    for (const week of weeks()) standing.set(week.start, week);
+    let view = { top: 0, weeks: 0, rowHeight: 0, stretching: false };
+    let cancelStock: (() => void) | undefined;
+    let band: Band | undefined;
+
+    const formNow = (): WeekForm =>
+      showsCards(view.rowHeight, calendar.bandRoom())
+        ? cardsForm(view.rowHeight, calendar.columns().column)
+        : rowsForm(rowsIn(view.rowHeight));
+    /** What is in the picture at once, and of the stock beside it only two weeks a frame. */
+    const fill = () => {
+      cancelStock?.();
+      cancelStock = undefined;
+      if (!band) return;
+      const form = formNow();
+      const from = band.weekAt(view.top);
+      let changed = false;
+      const stand = (start: Day) => {
+        const week = standing.get(start);
+        if (week) return week.setForm(form);
+        standing.set(start, createWeek(start, form));
+        changed = true;
+      };
+      const ready = (start: Day) => standing.get(start)?.form().key === form.key;
+      batch(() => {
+        for (let row = -1; row <= view.weeks; row++) stand(from + 7 * row);
+        if (!view.stretching) {
+          let left = STOCK_A_FRAME;
+          for (let away = 1; away <= Math.max(STOCK_ABOVE, STOCK_BELOW) && !cancelStock; away++) {
+            for (const start of [from + 7 * (view.weeks + away), from - 7 * (away + 1)]) {
+              if (ready(start)) continue;
+              if (left-- === 0) {
+                cancelStock = calendar.clock.frame(fill);
+                break;
+              }
+              stand(start);
+            }
+          }
+        }
+        for (const start of standing.keys()) {
+          if (start >= from - 7 * KEEP && start <= from + 7 * (view.weeks + KEEP)) continue;
+          standing.delete(start);
+          changed = true;
+        }
+        setShown({ from, weeks: view.weeks });
+        if (changed) setWeeks([...standing.values()].sort((a, b) => a.start - b.start));
+      });
+    };
+
+    const start = () => {
+      const rows = document.createDocumentFragment();
+      for (let row = 1; row <= BAND_ROWS; row++) {
+        const snap = document.createElement("div");
+        snap.style.gridRow = String(row);
+        rows.append(snap);
+      }
+      snaps.replaceChildren(rows);
+      band = createBand({
+        clock: calendar.clock,
+        still: isStill,
+        scroller,
+        head,
+        headHeight: WEEKDAYS_HEIGHT,
+        room: calendar.bandRoom,
+        onBase: setBase,
+        draw(next) {
+          view = next;
+          fill();
+        },
+        arrive: calendar.arrive,
+        onScrolled: () => calendar.closeWindow(),
+        onMoved: calendar.placeWindow,
+      });
+      return band;
+    };
+    // The size, or a step that did not come from a gesture. A gesture brings the band to its size by itself.
+    createEffect(
+      on([calendar.measured, calendar.band, calendar.bandRoom, calendar.columns], ([measured, size, room], before) => {
+        if (!measured) return;
+        if (band?.gliding() && before?.[2] === room) return;
+        const { from: wasFrom, weeks: count } = shown();
+        const first = !band;
+        (band ?? start()).resize(size, calendar.from());
+        // The entry that the page has open stays in the picture when it gets smaller.
+        const open = calendar.props.open === undefined ? undefined : calendar.index().get(calendar.props.open);
+        if (!first && open && open.first >= wasFrom && open.first < wasFrom + 7 * count) reveal(open.first);
+      }),
+    );
+    // Someone takes over in the middle of a glide: from here on it counts where they take it.
+    const takeOver = (event: Event) => {
+      if (event instanceof WheelEvent && (event.ctrlKey || !event.deltaY)) return;
+      if (band?.take()) calendar.take();
+    };
+    scroller.addEventListener("wheel", takeOver, { passive: true });
+    scroller.addEventListener("touchstart", takeOver, { passive: true });
+
+    const reveal = (day: Day) => {
+      if (!band) return;
+      const week = startOfWeek(day, calendar.weekStart());
+      const [first, count] = [band.leadsTo(), calendar.weeks()];
+      const to = week < first ? week : week >= first + 7 * count ? week - 7 * (count - 1) : undefined;
+      if (to === undefined) return;
+      band.place(to);
+      calendar.arrive(to, true);
+    };
+    props.ready({
+      show(how) {
+        if (how === "glide") band?.rollTo(calendar.from());
+        else band?.place(calendar.from());
+      },
+      spotAt(at, exact) {
+        if (!band) return undefined;
+        const { left, column } = calendar.columns();
+        const area = band.box();
+        const inRow = Math.floor((at.x - area.left - left) / column);
+        if (exact && (inRow < 0 || inRow > 6 || at.y < area.top || at.y >= area.bottom)) return undefined;
+        const y = Math.min(Math.max(at.y, area.top), area.bottom - 1);
+        return { day: band.weekAt(Math.floor(band.rowAt(y))) + Math.min(6, Math.max(0, inRow)) };
+      },
+      rectOf({ day, days = 1 }) {
+        if (!band) return undefined;
+        const { from, weeks: count } = shown();
+        const first = Math.max(day, from);
+        if (first >= Math.min(day + days, from + 7 * count)) return undefined;
+        const { left, column } = calendar.columns();
+        const row = band.rowOf(first);
+        const inRow = first - band.weekAt(row);
+        const area = band.box();
+        return new DOMRect(
+          area.left + left + inRow * column,
+          band.edgeOfRow(row),
+          Math.min(7 - inRow, day + days - first) * column,
+          band.rowHeight(),
+        );
+      },
+      rollAt(at, { time }) {
+        const by = band?.rollAt(at, time, calendar.columns().left) ?? 0;
+        if (by) calendar.roll(by);
+        return by !== 0;
+      },
+      reveal: ({ day }) => reveal(day),
+      finish: () => band?.finish(),
+      wheel: { tallRows: () => (band?.rowHeight() ?? 0) >= 170 },
+      stretch: {
+        hold(at) {
+          calendar.take();
+          band?.hold("day" in at ? { offsetOf: at.day } : at);
+        },
+        size: () => band?.rowHeight() ?? calendar.band().rowHeight,
+        limits() {
+          const [room, steps] = [calendar.bandRoom(), calendar.bandSteps()];
+          return { least: room / (steps.at(-1)?.weeks ?? 6), most: room / (steps[0]?.weeks ?? 1) };
+        },
+        to: (size) => band?.stretchTo(size),
+        rest(step) {
+          if (!band || !step) return undefined;
+          const size = bandSize(step, calendar.bandRoom(), false);
+          const own = step === "month" ? topWeekFor(calendar.day(), size.weeks, true, calendar.weekStart()) : undefined;
+          return band.restAt(size, own, () => {});
+        },
+      },
+    });
+    onCleanup(() => {
+      cancelStock?.();
+      band?.dispose();
+      document.fonts?.removeEventListener("loadingdone", arrived);
+    });
+  });
+
+  return (
+    <div
+      ref={root}
+      class="k2-tcal-weeks"
+      role="grid"
+      aria-label={calendar.props.label ?? calendar.words().messages.calendar}
+      data-first={calendar.measured() ? undefined : ""}
+      data-weeks={calendar.measured() ? undefined : calendar.wholeMonth() ? "month" : calendar.weeks()}
+      style={
+        calendar.measured()
+          ? { "--tcal-left": `${calendar.columns().left}px`, "--tcal-column": `${calendar.columns().column}px` }
+          : undefined
+      }
+    >
+      <div ref={head} class="k2-tcal-weekdays" role="row">
+        <span role="columnheader" aria-label={words().weekLong}>
+          {words().week}
+        </span>
+        <For each={COLUMNS}>
+          {(column) => {
+            const weekday = () => (column + calendar.weekStart()) % 7;
+            return (
+              <span role="columnheader" aria-label={calendar.words().weekdays[weekday()]}>
+                {calendar.words().shortWeekdays[weekday()]}
+              </span>
+            );
+          }}
+        </For>
+      </div>
+      <div ref={scroller} class="k2-tcal-band" role="rowgroup">
+        <div ref={snaps} class="k2-tcal-snaps" role="presentation" />
+        <For each={weeks()}>
+          {(week) => (
+            <WeekRow
+              week={week}
+              row={base() === undefined ? undefined : (week.start - base()!) / 7 + 1}
+              month={month()}
+              tabDay={tabDay()}
+              measure={(words) => (fonts() >= 0 && text ? text.measure(words) : guessWidth(words))}
+              fonts={fonts()}
+            />
+          )}
+        </For>
+      </div>
+    </div>
+  );
+};
+
+type RowProps = {
+  week: Week;
+  /** Its row in the band, or nothing while only the first picture stands. */
+  row: number | undefined;
+  month: number | undefined;
+  tabDay: Day;
+  measure: (text: string) => number;
+  /** Counts the fonts that arrived, because each of them makes titles wider or narrower. */
+  fonts: number;
+};
+
+/** One week: its number and seven days, each with the entries that begin there. */
+const WeekRow = (props: RowProps) => {
+  const calendar = useCalendar();
+  const { start, form } = props.week;
+  const days = COLUMNS.map((column) => start + column);
+  const keys = days.map(keyOfDay);
+  const omitted = createMemo(() => keys.map((key) => calendar.props.omitted?.[key] ?? 0), undefined, {
+    equals: (a, b) => a.every((count, column) => count === b[column]),
+  });
+  const plan = createMemo(
+    () => {
+      const entries = calendar.index().week(start);
+      const fonts = form().kind === "cards" ? props.fonts : 0;
+      return { ...planWeek(entries, start, form(), props.measure, omitted()), entries, omitted: omitted(), fonts };
+    },
+    undefined,
+    { equals: (a, b) => a.key === b.key && a.entries === b.entries && a.omitted === b.omitted && a.fonts === b.fonts },
+  );
+  /** Only the week with the Tab key's day hears when that day changes. */
+  const tab = createMemo(() => (props.tabDay >= start && props.tabDay < start + 7 ? props.tabDay : undefined));
+  const name = () => entryMessages(calendar.words().locale).openWeek({ week: weekNumberOf(start, calendar.weekStart()) });
+  const outside = (day: Day) => (props.month !== undefined && monthOfDay(day) !== props.month ? "" : undefined);
+  return (
+    <div class="k2-tcal-week" role="row" data-week={keys[0]} style={{ "grid-row": props.row }}>
+      <div class="k2-tcal-week-number" role="rowheader" data-outside={outside(start)}>
+        <Show when={calendar.offered().includes("week")} fallback={<span>{weekNumberOf(start, calendar.weekStart())}</span>}>
+          <button type="button" tabindex="-1" data-open-week={keys[0]} aria-label={name()} title={name()}>
+            {weekNumberOf(start, calendar.weekStart())}
+          </button>
+        </Show>
+      </div>
+      <For each={COLUMNS}>
+        {(column) => {
+          const day = days[column]!;
+          const items = createMemo(() => new Map(plan().days[column]!.items.map((item) => [item.entry.id, item])));
+          const ids = createMemo(() => [...items().keys()], undefined, {
+            equals: (a, b) => a.length === b.length && a.every((id, at) => id === b[at]),
+          });
+          const flow = () => plan().days[column]!.flow;
+          const today = () => day === calendar.today();
+          return (
+            <div
+              class="k2-tcal-day"
+              role="gridcell"
+              data-day={keys[column]}
+              data-first-of-month={partsOfDay(day)[2] === 1 ? "" : undefined}
+              data-weekend={weekdayOf(day) % 6 === 0 ? "" : undefined}
+              data-outside={outside(day)}
+              data-today={today() ? "" : undefined}
+              data-flow={flow() ? "" : undefined}
+              aria-label={
+                calendar.words().date(day, { weekday: "long" }) + (today() ? `, ${calendar.words().messages.today.toLowerCase()}` : "")
+              }
+              aria-current={today() ? "date" : undefined}
+              aria-selected={calendar.day() === day ? "true" : undefined}
+              tabindex={tab() === day ? 0 : -1}
+              style={
+                flow() ? { "--lanes": flow()!.lanes, "--wrapped": `${flow()!.wrapped}px`, "--placed": `${flow()!.placed}px` } : undefined
+              }
+            >
+              <span class="k2-tcal-number">
+                {partsOfDay(day)[2] === 1 ? calendar.words().date(day, { year: false, weekday: false }) : partsOfDay(day)[2]}
+              </span>
+              <For each={ids()}>
+                {(id) => {
+                  // An item that is about to go away keeps what it was.
+                  const item = createMemo((last: WeekItem | undefined) => items().get(id) ?? last, undefined, {
+                    equals: (a, b) => a === b || (!!a && !!b && sameItem(a, b)),
+                  });
+                  return (
+                    <Show when={item()}>
+                      {(shown) => <WeekEntry item={shown()} tab={tab() !== undefined && tab()! >= day && tab()! < day + shown().days} />}
+                    </Show>
+                  );
+                }}
+              </For>
+              <For each={plan().days[column]!.more}>{(more) => <More more={more} day={day} tab={tab() === day} />}</For>
+            </div>
+          );
+        }}
+      </For>
+    </div>
+  );
+};
+
+/** Px from the left edge of its cell, whose line stands before it. */
+const leftOf = (item: WeekItem) => (item.before ? 0 : 3);
+
+const WeekEntry = (props: { item: WeekItem; tab: boolean }) => (
+  <EntryLink
+    entry={props.item.entry}
+    look={props.item.form}
+    lines={props.item.lines}
+    place={props.item.place}
+    days={props.item.days}
+    before={props.item.before}
+    after={props.item.after}
+    tab={props.tab}
+    style={{
+      // The line above the week belongs to its height, but not to the cell.
+      top: `${props.item.top - 1}px`,
+      left: `${leftOf(props.item)}px`,
+      height: `${props.item.height}px`,
+      width: `calc(${props.item.days} * (100% + 1px) - ${leftOf(props.item) + 1 + (props.item.after ? 0 : RIGHT)}px)`,
+      "--rows": props.item.rows,
+    }}
+  />
+);
+
+const More = (props: { more: WeekMore; day: Day; tab: boolean }) => {
+  const calendar = useCalendar();
+  const t = () => calendar.words().messages;
+  return (
+    <button
+      type="button"
+      class="k2-tcal-more"
+      data-more={keyOfDay(props.day)}
+      aria-label={t().moreOn({ count: props.more.count, day: calendar.words().date(props.day, { weekday: "long", year: false }) })}
+      tabindex={props.tab ? 0 : -1}
+      style={{ top: `${props.more.top - 1}px`, "--rows": props.more.rows?.[0], "--most": props.more.rows?.[1] }}
+    >
+      <span>{t().more({ count: props.more.count })}</span>
+      <span aria-hidden="true">+{props.more.count}</span>
+    </button>
+  );
+};
 
 export const weeks: ViewEntry = { name: "weeks", view: Weeks };
