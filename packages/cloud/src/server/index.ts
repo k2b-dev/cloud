@@ -11,6 +11,7 @@ export { api as apiClient } from "./api-client";
 export { appAssetPath } from "./app-assets";
 export type { AppContext } from "./app-context";
 export { appKey } from "./app-key";
+export { type RequestCaller, requestCaller } from "./caller";
 export { clientIp, clientIpBucket } from "./client-ip";
 export { CodeOverviewError, codeOverview } from "./code-overview";
 export { type CodeOwnerAccountContext, readCodeOwnerAccount } from "./code-owner-account";

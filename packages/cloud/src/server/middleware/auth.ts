@@ -22,6 +22,7 @@ import type { ServiceAccount } from "../../services/service-accounts";
 import { type AuthenticatedSession, isAppPagePath, type SessionIdle, type SessionKind, session } from "../../services/session";
 import { createLoginRedirectUrl } from "../../shared/redirect";
 import { isAppSessionActor } from "../actor";
+import { type RequestCaller, requestCaller } from "../caller";
 import { hasCredentialScope } from "../credential-scope";
 import type { AccessSubject } from "../services/access";
 
@@ -36,6 +37,10 @@ export type InvocationProvenance = {
   invocationId: string;
   parentInvocationId?: string;
   requestId?: string | null;
+  /** The OAuth client of the original sign-in, also for a person. */
+  oauthClientId?: string;
+  /** The end of the original sign-in, never that of this invocation. */
+  credentialExpiresAt?: string;
   mandateId?: string;
   mandateRevision?: number;
   workloadType?: string;
@@ -542,6 +547,9 @@ const getAuthority = <E extends AuthContext>(c: Context<E>): RequestAuthority =>
   );
 };
 
+/** Who calls: the acting account, the person whose rights apply, and the original sign-in. Costs no query. */
+const getCaller = <E extends AuthContext>(c: Context<E>): RequestCaller => requestCaller(getAuthority(c));
+
 /**
  * True when the request acts through the mobile app's session, directly or through an
  * invocation made for one. Such requests cannot create authority that outlives the phone.
@@ -614,6 +622,7 @@ export const auth = {
   readOnly,
   readOnlyMiddleware,
   getAuthority,
+  getCaller,
   requireAccount,
   redirect,
   redirectToLogin,

@@ -1,0 +1,101 @@
+import type { User } from "../contracts/shared";
+import { originalSignIn } from "../services/identity/invocation-authority";
+import { serviceAccountAccess } from "../services/service-accounts";
+import type { RequestAuthority } from "./middleware/auth";
+
+/**
+ * Who calls, in separate facts: which account acts, whose rights apply, and how the request signed in.
+ *
+ * It describes the request and grants nothing. Rights are decided only by `accessSubject`.
+ */
+export type RequestCaller = {
+  /** The account that acts. A history shows this one. */
+  account:
+    | { kind: "person"; id: string; name: string; avatarHash: string | null }
+    | {
+        kind: "service_account";
+        id: string;
+        /**
+         * What people call the account. For Code this is the title that its owner gave it, not its technical key. Before
+         * you show it to someone who may not manage the owner, see `codeAccountPresenter`.
+         */
+        name: string;
+        /** Null while nobody changed the robot that Cloud draws from the account's id. */
+        avatarHash: string | null;
+        /** The person the account belongs to, only for display. It never says whose rights apply. */
+        ownerName: string | null;
+      };
+  /**
+   * The person whose rights apply. Null for every service account with rights of its own, also when it belongs to a
+   * person: their private things are then out of reach.
+   */
+  person: User | null;
+  /**
+   * The original sign-in. It stays the same when Cloud or an application passes the request on. Null when nobody signed
+   * in, because the call runs under a `mandate`.
+   */
+  credential: {
+    /** `session` is a browser, `mobile` the Cloud app on a paired phone. */
+    kind: "session" | "mobile" | "oauth" | "api_key";
+    /** The API key or the OAuth client. Null for `session` and `mobile`. */
+    id: string | null;
+    /** Upper limit of this sign-in. Null means no limit; an empty list allows nothing. */
+    scopes: string[] | null;
+    /**
+     * When the sign-in ends, not when a passed-on call does. Null for an API key without an end. The other kinds always
+     * end; for them null means that the end was not passed on, for example by an older Core.
+     */
+    expiresAt: string | null;
+  } | null;
+  /**
+   * The application that passed the request on, such as `core`. Set exactly when the request arrived as a Cloud
+   * invocation: Core forwards a capability call, a search, a widget or an administration call to this application, or
+   * another application asks this one. Null when the browser, phone or program sent the request here itself.
+   */
+  relayedBy: string | null;
+  /** The lasting order behind the call, such as an approved version of Code. */
+  mandate: { id: string; revision: number } | null;
+};
+
+/** The only place that derives these facts, so they cannot contradict the authority that the request was admitted with. */
+export const requestCaller = (authority: RequestAuthority): RequestCaller => {
+  const { actor } = authority;
+  const relay = authority.credentialKind === "invocation" ? actor.delegation : null;
+  if (relay === undefined) throw new Error("Missing invocation provenance");
+  const signedInWith = relay ? relay.credentialKind : authority.credentialKind;
+  const access = actor.kind === "user" ? "owner" : serviceAccountAccess(actor.serviceAccount);
+  const user = actor.kind === "user" ? actor.user : actor.delegatedUser;
+  const userName = user && (user.displayName || user.uid);
+
+  let credential: RequestCaller["credential"] = null;
+  if (signedInWith !== "mandate" && signedInWith !== "invocation") {
+    const signIn = originalSignIn(authority);
+    const mobile = signedInWith === "session" && actor.kind === "user" && actor.sessionKind === "app";
+    const keyId = actor.kind === "service_account" ? actor.credentialId : null;
+    // A key that acts with the full rights of its person carries no scopes.
+    const unlimited = signedInWith === "session" || (signedInWith === "api_key" && access === "owner" && authority.scopes.length === 0);
+    credential = {
+      kind: mobile ? "mobile" : signedInWith,
+      id: (signedInWith === "oauth" ? signIn.oauthClientId : keyId) ?? null,
+      scopes: unlimited ? null : [...authority.scopes],
+      expiresAt: signIn.expiresAt ?? null,
+    };
+  }
+
+  return {
+    account:
+      actor.kind === "user"
+        ? { kind: "person", id: actor.user.id, name: actor.user.displayName || actor.user.uid, avatarHash: actor.user.avatarHash }
+        : {
+            kind: "service_account",
+            id: actor.serviceAccount.id,
+            name: actor.serviceAccount.title ?? actor.serviceAccount.name,
+            avatarHash: actor.serviceAccount.avatarHash ?? null,
+            ownerName: userName,
+          },
+    person: access === "owner" ? user : null,
+    credential,
+    relayedBy: relay?.callingAppId ?? null,
+    mandate: relay?.mandateId && relay.mandateRevision ? { id: relay.mandateId, revision: relay.mandateRevision } : null,
+  };
+};

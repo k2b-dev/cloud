@@ -5,6 +5,7 @@ import { z } from "zod";
 import { useUnitClients } from "../../../../scripts/fixtures/unit-clients";
 import { compileCapabilities, invokeCompiledCapability } from "../_internal/capabilities";
 import { invokeCapabilityStream } from "../_internal/capability-streams";
+import { person } from "../_internal/define-app.test-fixture";
 import { CapabilityStreamSizeError } from "../capabilities/stream-body";
 import {
   CAPABILITY_MAX_REQUEST_BYTES,
@@ -255,6 +256,31 @@ test("forged, expired, wrong-direction and differently scoped grants never reach
   );
   expect((await dispatchCapabilityStream(request(expired), authority, "read", deps)).status).toBe(410);
   expect(calls).toBe(before);
+});
+test("a person reads their stream after the session was renewed, and another person never does", async () => {
+  const personAuthority = (id: string, sid: string, end: string): RequestAuthority => ({
+    actor: { kind: "user", user: { ...person, id } },
+    accessSubject: { type: "user", userId: id },
+    credentialKind: "session",
+    scopes: [],
+    credentialProof: { kind: "session", userId: id, sid, authEpoch: 0, expiresAt: end },
+  });
+  const inMinutes = (minutes: number) => new Date(Date.now() + minutes * 60_000).toISOString();
+  const mia = "44444444-4444-4444-8444-444444444444";
+  const ref = await sealCapabilityStream(
+    { id: "invoice-1", direction: "read", mediaType: "application/pdf", size: payload.length, expiresAt: expiresAt() },
+    {
+      appId: entry.appId,
+      kind: "queries",
+      capabilityId: "invoice.pdf",
+      schemaHash: compiled.queries.get("invoice.pdf")!.manifest.schemaHash,
+      authority: personAuthority(mia, "first", inMinutes(10)),
+      requestId: "renewed-session",
+    },
+  );
+  const read = (caller: RequestAuthority) => dispatchCapabilityStream(request(ref), caller, "read", deps);
+  expect((await read(personAuthority(mia, "second", inMinutes(20)))).status).toBe(200);
+  expect((await read(personAuthority("55555555-5555-4555-8555-555555555555", "first", inMinutes(10)))).status).toBe(403);
 });
 test("matching Read action stream binding denies before contacting its provider", async () => {
   if (authority.actor.kind !== "service_account") throw new Error("Missing service fixture");

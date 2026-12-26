@@ -12,6 +12,8 @@ import { buildProjectedUser, userProjectionJoin, userProjectionSql } from "./ses
 type ServiceAccountActorRow = Record<string, unknown> & {
   service_account_id: string;
   service_account_name: string;
+  service_account_title: string | null;
+  service_account_avatar_hash: string | null;
   service_account_kind: ServiceAccount["kind"];
   service_account_status: ServiceAccount["status"];
   delegated_user_id: string | null;
@@ -78,6 +80,8 @@ const uuidClaim = (payload: JWTPayload, key: string): string | null => {
 const mapServiceAccount = (row: ServiceAccountActorRow): ServiceAccount => ({
   id: row.service_account_id,
   name: row.service_account_name,
+  title: row.service_account_title,
+  avatarHash: row.service_account_avatar_hash,
   kind: row.service_account_kind,
   status: row.service_account_status,
   delegatedUserId: row.delegated_user_id,
@@ -114,6 +118,8 @@ export const resolveOAuthTokenActor = async (payload: JWTPayload, query: typeof 
       SELECT
         sa.id AS service_account_id,
         sa.name AS service_account_name,
+        sa.title AS service_account_title,
+        sa.avatar_hash AS service_account_avatar_hash,
         sa.kind AS service_account_kind,
         sa.status AS service_account_status,
         sa.delegated_user_id,

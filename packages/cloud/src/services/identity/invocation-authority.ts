@@ -1,6 +1,24 @@
 import type { RequestAuthority } from "../../server/middleware/auth";
 import type { CloudInvocationClaims, InvocationAuthority } from "./invocation-token";
 
+/**
+ * The OAuth client and the end of the original sign-in, the same at every hop. After an invocation only its provenance
+ * knows them: the actor's own `credentialExpiresAt` is then also cut to the short life of the invocation.
+ */
+export const originalSignIn = (authority: RequestAuthority): { oauthClientId?: string | null; expiresAt?: string | null } => {
+  const { actor, credentialProof: proof } = authority;
+  if (authority.credentialKind === "invocation")
+    return { oauthClientId: actor.delegation?.oauthClientId, expiresAt: actor.delegation?.credentialExpiresAt };
+  if (actor.kind === "service_account") return { oauthClientId: actor.oauthClientId, expiresAt: actor.credentialExpiresAt };
+  if (proof?.kind === "session") return { expiresAt: proof.expiresAt };
+  if (proof?.kind !== "oauth") return {};
+  const { client_id: clientId, exp } = proof.payload;
+  return {
+    oauthClientId: typeof clientId === "string" ? clientId : null,
+    expiresAt: typeof exp === "number" ? new Date(exp * 1_000).toISOString() : null,
+  };
+};
+
 export const invocationAuthorityFromRequest = (authority: RequestAuthority): InvocationAuthority => {
   if (authority.credentialKind === "invocation") {
     throw new Error("A Cloud invocation cannot be exchanged for another invocation");
@@ -11,6 +29,7 @@ export const invocationAuthorityFromRequest = (authority: RequestAuthority): Inv
       throw new Error("User request authority is inconsistent");
     }
     if (authority.credentialKind === "api_key") throw new Error("An API key must act through a service account");
+    const signIn = originalSignIn(authority);
     return {
       sub: authority.actor.user.id,
       principal_type: "user",
@@ -18,6 +37,8 @@ export const invocationAuthorityFromRequest = (authority: RequestAuthority): Inv
       access_subject_id: authority.actor.user.id,
       credential_kind: authority.credentialKind,
       ...(authority.credentialKind === "session" && authority.actor.sessionKind === "app" ? { session_kind: "app" as const } : {}),
+      ...(signIn.oauthClientId ? { oauth_client_id: signIn.oauthClientId } : {}),
+      ...(signIn.expiresAt ? { credential_expires_at: signIn.expiresAt } : {}),
       scopes: [...new Set(authority.scopes)].sort(),
     };
   }
@@ -79,6 +100,8 @@ export const authorityFromParentInvocation = (parent: CloudInvocationClaims): In
   credential_kind: parent.credential_kind,
   ...(parent.session_kind ? { session_kind: parent.session_kind } : {}),
   ...(parent.credential_id ? { credential_id: parent.credential_id } : {}),
+  ...(parent.oauth_client_id ? { oauth_client_id: parent.oauth_client_id } : {}),
+  ...(parent.credential_expires_at ? { credential_expires_at: parent.credential_expires_at } : {}),
   scopes: [...parent.scopes],
   ...(parent.mandate_id
     ? {
