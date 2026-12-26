@@ -296,7 +296,8 @@ describe(`saving a photo (${browserName})`, () => {
         { title: "the decoder gives an empty picture for image/jpeg", code: "too-large", offered: 1131, next: "too-large" },
         { title: "the decoder gives an empty picture for image/png", code: "too-large", offered: 1131, next: "too-large" },
       ],
-      canvases: 15,
+      // Seven of them are for text: of the five smaller pictures, and of the two in full size that fail only after their marks.
+      canvases: 22,
       leftCanvases: 0,
       bitmaps: 14,
       leftBitmaps: 0,
