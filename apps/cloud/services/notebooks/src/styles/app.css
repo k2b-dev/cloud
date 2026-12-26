@@ -193,7 +193,7 @@
 .notebook-document-surface
   :is(
     .cm-query-block-widget:has(.notebook-book-chart, .md-table-wrap),
-    .notebook-book-content > :is(.notebook-book-chart, .notebook-book-query:has(.md-table-wrap))
+    .notebook-book-content:not(.cm-query-block-preview) > :is(.notebook-book-chart, .notebook-book-query:has(.md-table-wrap))
   ) {
   margin-inline-end: calc(-1 * var(--notebook-room));
 }

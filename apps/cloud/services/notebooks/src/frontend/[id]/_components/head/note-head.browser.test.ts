@@ -180,28 +180,37 @@ for (const width of [1440, 880, 390])
     }
   }, 60_000);
 
-test("text ends at 820 px, tables use the room the note has, and nobody is asked for a width", async () => {
+test("text ends at 820 px, tables and charts use the room the note has, and nobody is asked for a width", async () => {
   const table = `| ${Array.from({ length: 9 }, (_, index) => `Column ${index + 1}`).join(" | ")} |\n| ${Array(9).fill("---").join(" | ")} |\n| ${Array(9).fill("A longer entry of the plan").join(" | ")} |`;
+  const chart = ":::chart\ntype: bar\ntitle: Cost\ncolumns: [Area, Cost]\nrows:\n  - [Stages, 42]\nx: Area\ny: Cost\n:::";
   const { tab, close } = await open(1800, {
     ...plan,
-    text: `# Plan\n\n${paragraph}\n\n${table}\n\n- ${paragraph}\n\n> ${paragraph}\n\nEnd`,
+    text: `# Plan\n\n${paragraph}\n\n${table}\n\n${chart}\n\n- ${paragraph}\n\n> ${paragraph}\n\nEnd`,
   });
   try {
+    await tab.locator(".cm-query-block-widget .notebook-book-chart__viewport").waitFor();
     const measured = await tab.evaluate(() => {
       const surface = document.querySelector(".notebook-document-surface")!.getBoundingClientRect();
       const lines = [...document.querySelectorAll(".cm-content > .cm-line")].map((line) => line.getBoundingClientRect());
       const grid = document.querySelector(".k2b-ste-table")!.getBoundingClientRect();
+      const block = document.querySelector(".cm-query-block-widget")!.getBoundingClientRect();
+      const drawing = document.querySelector(".cm-query-block-widget .notebook-book-chart__viewport")!.getBoundingClientRect();
       return {
         widest: Math.max(...lines.map((line) => line.width)),
         left: lines[0]!.left - surface.left,
         grid: grid.width,
         room: surface.right - grid.right,
+        chart: surface.right - block.right,
+        beside: [drawing.left - block.left, block.right - drawing.right],
       };
     });
     expect(measured.widest).toBe(820);
     expect(measured.left).toBe(48);
     expect(measured.grid).toBeGreaterThan(1200);
     expect(measured.room).toBeGreaterThanOrEqual(16);
+    expect(measured.chart).toBe(48);
+    // the drawing ends inside its frame, as far from it as it begins
+    expect(measured.beside).toEqual([9, 9]);
   } finally {
     await close();
   }
