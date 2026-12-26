@@ -24,7 +24,7 @@ export type WeekItem = {
   /** Only the first picture: it shows in a week with room for at least this many rows, and lower than this for cards. */
   readonly rows?: number;
   readonly below?: number;
-  /** Only the first picture: the row that stands for a card where its week is too low for cards at all. */
+  /** Only the first picture: the row of an entry where its week is too low for cards at all. */
   readonly low?: boolean;
 };
 
@@ -171,16 +171,13 @@ const anyCards = (entries: readonly Entry[], start: Day, measure: (text: string)
   // A week with fewer rows than this has no cards at all, but the rows of any low week.
   const enough = Math.max(1, all, ...days.map(({ lanes, waiting }) => lanes + (waiting > 0 ? 1 : 0)));
   const cardsFrom = heightOf(enough);
-  const [barsFrom, lowFrom] = [new Map<Entry, number>(), new Map<Entry, number>()];
+  const lowFrom = new Map<Entry, number>();
   let low: readonly Placed[] = [];
   for (let rows = 1; rows < enough; rows++) {
     const { shown, hidden, moreLane } = planRow(entries, start, rows, 7, omitted);
     // The last of them shows everything that any lower one does.
     low = shown;
-    for (const item of shown) {
-      const from = item.entry.bar ? barsFrom : lowFrom;
-      if (!from.has(item.entry)) from.set(item.entry, rows);
-    }
+    for (const { entry } of shown) if (!lowFrom.has(entry)) lowFrom.set(entry, rows);
     hidden.forEach((count, column) => {
       if (count > 0) days[column]!.more.push({ count, top: ROWS_TOP + moreLane * ROW_PITCH, rows: [rows, rows] });
     });
@@ -197,9 +194,9 @@ const anyCards = (entries: readonly Entry[], start: Day, measure: (text: string)
     if (lacking > 0) more.push({ count: lacking, top: top + timed.length * ROW_PITCH, rows: [Math.max(enough, lanes + waiting), 1000] });
     return {
       items: [
-        ...placed.filter((bar) => bar.from === column).map((bar) => ({ ...rowItem(bar), rows: barsFrom.get(bar.entry) ?? enough })),
+        ...placed.filter((bar) => bar.from === column).map((bar) => ({ ...rowItem(bar), rows: enough })),
         ...low
-          .filter((item) => !item.entry.bar && item.from === column)
+          .filter((item) => item.from === column)
           .map((item) => ({ ...rowItem(item), rows: lowFrom.get(item.entry), below: cardsFrom, low: true })),
         ...timed.map((entry, at): WeekItem => {
           const form = entry.task ? "line" : "flat";

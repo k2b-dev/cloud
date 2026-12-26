@@ -1,4 +1,5 @@
 import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { tipText } from "../../tips";
 import { BAND_ROWS, type Band, createBand } from "../band";
 import { useCalendar } from "../calendar";
 import { rowsIn } from "../cards";
@@ -332,7 +333,7 @@ const WeekRow = (props: RowProps) => {
     <div class="k2-tcal-week" role="row" data-week={keys[0]} style={{ "grid-row": props.row }}>
       <div class="k2-tcal-week-number" role="rowheader" data-outside={outside(start)}>
         <Show when={calendar.offered().includes("week")} fallback={<span>{weekNumberOf(start, calendar.weekStart())}</span>}>
-          <button type="button" tabindex="-1" data-open-week={keys[0]} aria-label={name()} title={name()}>
+          <button type="button" tabindex="-1" data-open-week={keys[0]} aria-label={name()} data-k2-tip={tipText()}>
             {weekNumberOf(start, calendar.weekStart())}
           </button>
         </Show>
