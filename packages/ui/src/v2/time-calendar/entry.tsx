@@ -94,7 +94,7 @@ export const EntryLink = (props: EntryLinkProps) => {
     const bar = isBar(entry);
     const [dots, flag] = busy ? [] : [event.dots, event.flag];
     const time = card && clockEnd !== undefined ? words.times(from, clockEnd) : words.time(from);
-    const where = card && place && !busy ? event.lines?.[0] : undefined;
+    const where = (card || look === "row") && place && !busy ? event.lines?.[0] : undefined;
     const mark = hasRing(entry) ? (
       <i class="k2-tcal-ring" />
     ) : look === "line" || (look === "row" && !bar) ? (
@@ -124,7 +124,7 @@ export const EntryLink = (props: EntryLinkProps) => {
     const spot = where ? <span class="k2-tcal-place">{where}</span> : undefined;
     const until =
       look === "bar" && after ? <span class="k2-tcal-until">{words.messages.until({ day: words.shortDate(last) })}</span> : undefined;
-    return [mark, before, sign, name, signs, below, spot, until];
+    return [mark, before, sign, name, !card && spot, signs, below, card && spot, until];
   });
   const name = createMemo(() => entryName(calendar, props.entry));
   const href = () => (props.entry.event.busy ? undefined : props.entry.event.href);

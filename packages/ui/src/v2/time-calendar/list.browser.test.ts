@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs, pressAcrossRebuild } from "../../../test/browser";
+import { hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
 import { axeFindings, type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -98,7 +98,7 @@ test("it draws a few days, draws on while someone scrolls, and Today goes back u
     await page.locator(".k2-tcal-list [data-entry]").first().click();
     expect(await page.locator(".k2-tcal-window").count()).toBe(1);
     await page.keyboard.press("Escape");
-    await page.locator(".k2-tcal-list").hover();
+    await hoverInPlace(page.locator(".k2-tcal-list"));
     for (let at = 0; at < 10; at++) await page.mouse.wheel(0, 2500);
     await page.waitForFunction((count) => document.querySelectorAll("[data-list-day]").length > count, first);
     const seen = await days(page);
@@ -201,6 +201,7 @@ test("the list passes axe, light and dark, and nothing sticks out on a narrow pa
   await pages.open(scene({ events: [...shopEvents(), ...signEvents(), long], checks: true }), WIDE, async (page) => {
     for (const width of [1126, 600, 390, 320]) {
       await page.setViewportSize({ width, height: 820 });
+      await settled(page);
       const over = await page.locator(".k2-tcal-list").evaluate((list) => list.scrollWidth - list.clientWidth);
       expect({ width, over }).toEqual({ width, over: 0 });
     }

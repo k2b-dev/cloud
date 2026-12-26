@@ -457,7 +457,7 @@ Use it to hide something most people do not need, such as the answer to a questi
 
 Use it when people plan: they look at two weeks, a whole month or a year, zoom in without losing the day they look at, and roll on without an end. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
 
-It shows 2, 3 and 4 weeks, the month and the year so far. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
+It shows 2, 3 and 4 weeks, the month, the year and a list of what comes next so far. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
 
 #### Details
 
@@ -465,6 +465,7 @@ It shows 2, 3 and 4 weeks, the month and the year so far. The slider offers no s
 - **Now:** pass the server's clock as `now`, so that server and browser draw the same today. `timeZone` is the zone of the days and times.
 - **Open an event:** a click shows a small card with title, time and place. "Open" in it calls `onOpen` or follows `href`. With `card={false}` the click opens at once. Give every event an `href`, so that Ctrl and the middle button open a new tab. Set `open` to the ID of the open one.
 - **Year:** twelve months fill the height, and one movement turns one year. Where the months do not fit, the years roll freely. A dot says that a day has events, and a click on a day or on the name of a month opens that month.
+- **List:** the button beside the slider shows what is planned from today on, only days with events. The same button or any step leads back. The list asks for more days as people scroll. Pass the day of the last event as `lastDay` when your server knows it: only then, or without `load`, the list says that nothing is planned after it.
 - **Phone:** in a place narrower than 560 px a small month with up to three dots a day stands above the events of the chosen day. The width of the calendar counts, not the one of the window.
 - **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
 - **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
