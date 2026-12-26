@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { pressUntil } from "../../../../scripts/fixtures/browser-smoke";
+import { pressUntil } from "../../../scripts/fixtures/browser-smoke";
 
 /** Creates a task, finds it after a reload and checks it off. */
 export default async (page: Page) => {

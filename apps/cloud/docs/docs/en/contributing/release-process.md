@@ -69,7 +69,7 @@ Mail shows a list subscription in the message header and can end it there.
 | A published package: `packages/cloud`, `ui`, `ssr`, `stdlib`, or `editor` | Names that package, such as `"@k2b/ui": patch` |
 | An application, a PWA, a website, the CLI, or `skills/cloud-cli` | Names `@k2b/cloud-product` |
 | Something else that can reach a release: public documentation, other skills, a Dockerfile, Compose, the lockfile, a patch, or an application's `package.json` | Any entry. If nothing is released, an entry without a package that gives the reason |
-| Only tests, `scripts/`, workflows, contributor pages, `AGENTS.md`, or a workspace that nobody releases yet (`unreleasedWorkspaces` in `scripts/workspace.ts`) | None |
+| Only tests, `scripts/`, workflows, contributor pages, `AGENTS.md`, `skills/verify-cloud`, or a workspace that nobody releases yet (`unreleasedWorkspaces` in `scripts/workspace.ts`) | None |
 
 An entry without a package looks like this:
 

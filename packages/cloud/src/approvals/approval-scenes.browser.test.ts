@@ -64,7 +64,7 @@ beforeAll(async () => {
   const [bundle, adminBundle, styles, coreStyles] = await Promise.all([
     buildHarness(),
     buildHarness(resolve(import.meta.dir, "../../../../tests/approval-review-admin.browser-harness.tsx")),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] }),
     Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../apps/cloud/services/core/src/styles/app.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");

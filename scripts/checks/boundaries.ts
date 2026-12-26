@@ -103,7 +103,7 @@ const checkUiPackageBoundaries = (workspaceRoot: string): Finding[] => {
     join(workspaceRoot, "packages", "ssr", "src"),
     join(workspaceRoot, "packages", "editor", "src"),
     join(workspaceRoot, "packages", "stdlib", "src"),
-    join(workspaceRoot, "fixtures", "ui-ssr", "src"),
+    join(workspaceRoot, "tests", "fixtures", "ui-ssr", "src"),
   ];
 
   for (const root of roots) {

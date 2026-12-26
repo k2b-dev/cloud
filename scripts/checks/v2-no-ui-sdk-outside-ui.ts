@@ -11,7 +11,7 @@ import type { Finding, Rule } from "./rule";
  * belongs in `packages/ui`.
  */
 const SCOPE = /^@ui-sdk\//;
-const ROOTS = ["packages", "apps", "scripts", "fixtures", "tests"];
+const ROOTS = ["packages", "apps", "scripts", "tests"];
 const OWNER = "packages/ui/";
 const sourcePattern = /\.(?:[cm]?[jt]sx?)$/;
 const replacement = "use the matching @k2b/ui/v2 primitive; only packages/ui imports ui-sdk";
