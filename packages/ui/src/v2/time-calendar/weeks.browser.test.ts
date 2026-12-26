@@ -825,6 +825,7 @@ test("the focus goes along with every jump of the keyboard, however far, and rol
     await press("ArrowRight");
     expect(await focused(page)).toBe("2027-08-02");
     // the wheel takes the week with the focus out of the band, and the next key still counts
+    await settled(page);
     const box = (await page.locator(".k2-tcal-band").boundingBox())!;
     await page.mouse.move(box.x + 300, box.y + 300);
     for (let at = 0; at < 24; at++) {
