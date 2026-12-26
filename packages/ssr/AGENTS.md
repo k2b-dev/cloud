@@ -86,6 +86,9 @@ bun run --cwd packages/ssr typecheck
   `cancelPageSwap()` before it does so. Otherwise an older navigation could still win.
 - Back and Forward are newer navigations too. They stop a `navigate()` or a `Link`
   handler that still waits.
+- A raw `pushState` or `replaceState` fires a `navigate` event too. Nav takes only a
+  change of the hash as a native navigation there. Otherwise an island that writes its
+  state would end the swap that is loading.
 - Nav listens to `popstate` in the capture phase. When it takes or absorbs one, it
   marks the event in `decisions`, stops it for later listeners, and forgets the
   departure. A second guard covers most of this, so tests stay green when one is missing.
