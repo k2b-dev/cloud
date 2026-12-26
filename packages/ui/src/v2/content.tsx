@@ -3487,6 +3487,11 @@ export const Table = <T,>(incoming: TableProps<T>) => {
             const index = Number(row.dataset.virtualIndex);
             return Number.isInteger(index) ? { phone, order: phone ? phoneItems() : items(), index } : undefined;
           },
+          again: ({ phone, order, index }) => {
+            const was = keyOf(order[index]);
+            const at = was === undefined ? -1 : (phone ? phoneItems() : items()).findIndex((item) => keyOf(item) === was);
+            return at < 0 ? undefined : (phone ? phoneBody : body)?.querySelector<HTMLElement>(`[data-virtual-index="${at}"]`);
+          },
           neighbour: ({ phone, order, index }) => {
             const current = phone ? phoneItems() : items();
             const now = new Map<unknown, number>();

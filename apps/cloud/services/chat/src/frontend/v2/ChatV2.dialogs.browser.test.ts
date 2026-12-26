@@ -475,13 +475,36 @@ for (const [width, height] of [
       const audience = dialog.getByRole("list", { name: "Discoverable by" });
       const entry = audience.locator('[data-k2-part="Row"]', { hasText: studio.name });
       await entry.getByText("Write", { exact: true }).waitFor();
-      // the level of one entry changes in its menu; on the phone the menu is a sheet that slides in
-      await entry.getByRole("button", { name: `Permission after joining: ${studio.name}` }).click();
-      await page.getByRole("menuitemradio", { name: "Read" }).waitFor();
+      // the audience is counted anew after each change, on a line that keeps its height: the dialog stays where it is
+      const counted = dialog.getByText("42 accounts can find this channel.");
+      await counted.waitFor();
       await settled(page);
-      await page.getByRole("menuitemradio", { name: "Read" }).click();
+      const places = await dialog.getByRole("button", { name: "New channel", exact: true }).evaluateHandle((button) => {
+        const seen = new Set<number>();
+        const look = () => {
+          if (!button.isConnected) return;
+          seen.add(Math.round(button.getBoundingClientRect().y));
+          requestAnimationFrame(look);
+        };
+        look();
+        return seen;
+      });
+      // the level of one entry changes in its menu; on the phone the menu is a sheet that slides in
+      const permission = entry.getByRole("button", { name: `Permission after joining: ${studio.name}` });
+      await permission.click();
+      const menu = page.getByRole("menu");
+      await menu.getByRole("menuitemradio", { name: "Read" }).waitFor();
+      await settled(page);
+      const recounted = page.waitForResponse((response) => response.url().endsWith("/api/chat/channels/preview"));
+      await menu.getByRole("menuitemradio", { name: "Read" }).click();
+      // The menu stands in the row and has a "Read" of its own: once it has left the page, the row says it. The row was
+      // drawn again with the choice, and its new button has the focus.
+      await menu.waitFor({ state: "detached" });
       await entry.getByText("Read", { exact: true }).waitFor();
-      await dialog.getByText("42 accounts can find this channel.").waitFor();
+      await page.waitForFunction((button) => button === document.activeElement, await permission.elementHandle());
+      await recounted;
+      await counted.waitFor();
+      expect(await places.evaluate((seen) => seen.size)).toBe(1);
       await settled(page);
       const layout = await measureV2Layout(page, { root: '[data-k2-part="Dialog"]' });
       expect({ width, problems: layout.problems }).toEqual({ width, problems: [] });
