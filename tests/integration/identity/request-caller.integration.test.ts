@@ -135,11 +135,12 @@ suiteFor(
     })
     .get("/unasked", (c) => c.body(null, 204));
 
-  const headersOf = (credential: { bearer: string } | { cookie: string }) =>
+  const headersOf = (credential: { bearer: string } | { cookie: string }): Record<string, string> =>
     "bearer" in credential
       ? { authorization: `Bearer ${credential.bearer}` }
       : { cookie: credential.cookie, "sec-fetch-mode": "cors", "sec-fetch-site": "same-origin" };
-  const signIn = (credential: Parameters<typeof headersOf>[0], route = "/") => direct.request(route, { headers: headersOf(credential) });
+  const signIn = async (credential: Parameters<typeof headersOf>[0], route = "/") =>
+    direct.request(route, { headers: headersOf(credential) });
 
   /** The rights stay where they were: `accessSubject` decides them, and `person` is exactly its user. */
   const expectSameRights = ({ caller, authority }: Seen) => {
