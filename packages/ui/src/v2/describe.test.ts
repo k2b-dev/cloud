@@ -231,6 +231,17 @@ describe("describeV2", () => {
     expect(text).not.toContain("stands alone");
   });
 
+  test("an ErrorScreen's ways out stand in its actions, but a button elsewhere in the screen stands alone", () => {
+    const button = (label: string) => `<button class="k2-btn" data-k2-part="Button">${label}</button>`;
+    const text = outline(
+      `<section class="k2-pane" data-k2-part="Pane" aria-label="404"><section class="k2-errorscreen" data-k2-part="ErrorScreen">` +
+        `<div class="k2-es-stack" data-slot="screen-words"><div class="k2-es-actions" data-slot="screen-actions">${button("Zur Startseite")}</div></div>` +
+        `<div class="k2-es-foot" data-slot="screen-foot">${button("Verirrt")}</div></section></section>`,
+    );
+    expect(text).not.toContain('Button "Zur Startseite" stands alone');
+    expect(text).toContain('- Button "Verirrt" stands alone in ErrorScreen');
+  });
+
   test("a column menu in the search line belongs to its filter bar", () => {
     const text = outline(
       `<section class="k2-pane" data-k2-part="Pane" aria-label="Liste"><div data-slot="status">` +
