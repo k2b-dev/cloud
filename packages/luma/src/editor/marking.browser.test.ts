@@ -44,7 +44,11 @@ const chooseFont = async (page: Page, name: string) => {
   await button(page, /^Font: /).click();
   await page.getByRole("dialog", { name: "Font" }).getByRole("button", { name, exact: true }).click();
   await button(page, `Font: ${name}`).waitFor();
+  await settled(page);
 };
+/** How many fonts of the editor are there. The page has those of its icons as well. */
+const fontsArrived = (page: Page, count: number) =>
+  page.waitForFunction((count) => [...document.fonts].filter(({ family }) => family.includes("Luma")).length === count, count);
 /** The rows of the list from the top. */
 const rows = (page: Page) => page.locator(".luma-layers .k2-row-title").allInnerTexts();
 const row = (page: Page, name: string) => page.locator(".luma-layers").getByRole("button", { name, exact: true });
@@ -724,8 +728,8 @@ describe(`marks in the photo editor (${browserName})`, () => {
   ];
   const some = everywhere.slice(0, 2);
   const inEveryFont = ["Serif", "Monospace", "Handwriting", "Felt-tip pen", "Headline"].flatMap((font): Written[] => [
-    [[0.2, 0.3], "Größe äöü ß €", "Bold", font],
-    [[0.94, 0.98], "Größe äöü ß €", "Medium", font],
+    [[0.2, 0.3], "Größe äöü ß €", "Extra bold", font],
+    [[0.94, 0.98], "Größe äöü ß €", "Bold", font],
   ]);
   test.each([
     ["1440 px", "as it is", everywhere],
@@ -871,7 +875,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
       await reached(/^Line color: /);
       await reached(/^Fill color: /);
       await button(page, /^Fill color: /).tap();
-      await page.getByRole("menuitemradio", { name: "Blue" }).tap();
+      await page.getByRole("dialog", { name: "Fill color" }).getByRole("button", { name: "Blue" }).tap();
       await button(page, "Fill color: Blue").waitFor();
       await swipe([0.3, 0.3], [0.7, 0.7]);
       await shownColors(page, [[0.5, 0.5]], ["blue"]);
@@ -998,7 +1002,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     const plain = await wide();
     await button(page, "Font: Plain").click();
     const names = page.getByRole("dialog", { name: "Font" }).getByRole("button");
-    await page.waitForFunction(() => document.fonts.size === 6);
+    await fontsArrived(page, 6);
     const families = await names.evaluateAll((names) =>
       names
         .filter((name) => name.hasAttribute("aria-pressed"))
@@ -1068,7 +1072,7 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await takeText(page);
     expect(fonts()).toEqual(["onest"]);
     await button(page, "Font: Plain").click();
-    await page.waitForFunction(() => document.fonts.size >= 6);
+    await fontsArrived(page, 6);
     expect(fonts().toSorted()).toEqual(["anton", "caveat", "geist-mono", "lora", "onest", "permanent-marker"]);
     expect(errors).toEqual([]);
     await page.close();

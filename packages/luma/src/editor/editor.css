@@ -929,6 +929,7 @@
   height: 100%;
   padding: 0;
   justify-content: center;
+  border: 0;
   border-radius: var(--k2-r-control);
   background: var(--k2-n50);
 }
@@ -947,7 +948,7 @@
   font-size: 12px;
 }
 .luma-mark-paint {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
 }
@@ -981,15 +982,19 @@
 .luma-mark-colors:has(> :nth-child(7)) {
   grid-template-columns: repeat(7, minmax(0, 1fr));
 }
-/* The font stands in a panel of its own, which is not a part of the editor for the page. */
-.luma-fonts {
+/* Fonts, and on a phone the two colors of a shape, stand in a panel of their own, which is no part of the editor for the page. */
+.luma-choices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+  padding-inline: var(--k2-edge);
 }
-.k2-ui .luma-fonts .k2-tile-button {
-  min-height: 48px;
+.luma-paints {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.k2-ui .luma-choices .k2-tile-button {
+  min-height: 44px;
   align-items: center;
+  padding-block: 8px;
 }
 .k2-ui .luma-fonts > * * {
   font-family: inherit;
@@ -1043,6 +1048,9 @@
 /* The rows reach from one edge of the tools to the other, as in every column. */
 .luma .luma-editor .luma-layers-list .k2-list {
   --k2-edge: 16px;
+}
+.luma-layers-list > .luma-hint {
+  display: block;
 }
 .luma-layers-list > :is(.luma-hint, .luma-head) {
   margin-inline: 16px;

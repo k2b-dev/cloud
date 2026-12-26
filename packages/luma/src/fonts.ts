@@ -20,6 +20,12 @@ export const fontFiles: Record<TextFont, { family: string; file: string }> = {
 /** The font as CSS and a canvas name it. Letters that its file lacks, such as Greek ones, come from the device. */
 export const fontFamily = (font: TextFont): string => `"${fontFiles[font].family}", sans-serif`;
 
+/** Makes a canvas write and measure in this font, with letters as wide as they are and not moved to whole pixels. */
+export const setFont = (context: CanvasRenderingContext2D, size: number, font: TextFont): void => {
+  context.font = `${size}px ${fontFamily(font)}`;
+  context.textRendering = "geometricPrecision";
+};
+
 const ready = new Set<TextFont>();
 const underway = new Map<TextFont, Promise<void>>();
 const load = async (font: TextFont) => {

@@ -27,7 +27,7 @@ export const FontChoice = () => {
       onOpenChange={(open) => void turn(open)}
       content={
         <>
-          <div class="luma-fonts">
+          <div class="luma-choices luma-fonts">
             <For each={textFonts}>
               {(font) => (
                 <div style={{ "font-family": fontFamily(font) }}>
@@ -52,7 +52,9 @@ export const FontChoice = () => {
       }
     >
       <span class="luma-unseen">{t().font}: </span>
-      <span style={{ "font-family": fontFamily(marking.font()) }}>{t()[fontNames[marking.font()]]}</span>
+      <span class="luma-font" style={{ "font-family": fontFamily(marking.font()) }}>
+        {t()[fontNames[marking.font()]]}
+      </span>
     </Popover>
   );
 };

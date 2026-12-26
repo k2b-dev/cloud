@@ -2,7 +2,7 @@ import { Icon, TileButton } from "@k2b/ui/v2";
 import { createUniqueId, For, type JSX, Match, Show, Switch } from "solid-js";
 import { FontChoice } from "./FontChoice";
 import { LayerList } from "./LayerList";
-import { ColorMenu, ColorTiles } from "./MarkColors";
+import { ColorChoice, ColorTiles } from "./MarkColors";
 import { type MarkTool, markSizes, markTools, withColor } from "./marks";
 import { useMessages } from "./messages";
 import { useModel } from "./model";
@@ -89,7 +89,7 @@ export const MarkPanel = () => {
                     }
                   >
                     <section class="luma-section">
-                      <ColorMenu none ring={ring} title={t()[title]} word={t()[word]} color={color()} onChange={change} />
+                      <ColorChoice none ring={ring} title={t()[title]} word={t()[word]} color={color()} onChange={change} />
                     </section>
                   </Show>
                 );

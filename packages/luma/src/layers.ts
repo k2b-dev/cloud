@@ -1,4 +1,4 @@
-import { fontFamily } from "./fonts";
+import { setFont } from "./fonts";
 import { outputSize, pictureMatrix, type Size, toPhoto, toPicture, turnedSize } from "./geometry";
 import { isInside, outlineOf } from "./shapes";
 import type { EditState, Mark, Point, Redaction, Rotation, TextFont, TextMark } from "./state";
@@ -70,7 +70,7 @@ const measure = (text: string, size: number, font: TextFont): TextMetrics | unde
     ruler = canvas.getContext("2d");
   }
   if (!ruler) return undefined;
-  ruler.font = `${size}px ${fontFamily(font)}`;
+  setFont(ruler, size, font);
   return ruler.measureText(text);
 };
 const textWidth = (text: string, size: number, font: TextFont): number => measure(text, size, font)?.width ?? 0;

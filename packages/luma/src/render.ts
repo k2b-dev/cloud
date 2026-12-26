@@ -1,5 +1,5 @@
 import { LumaError } from "./error";
-import { checkFonts, fontFamily } from "./fonts";
+import { checkFonts, setFont } from "./fonts";
 import { type Area, type Matrix, outputSize, pictureMatrix, type Section, type Size, sectionPixels, toPicture } from "./geometry";
 import { textLine } from "./layers";
 import { traceShape } from "./shapes";
@@ -52,25 +52,26 @@ export const canvasContext = (canvas: HTMLCanvasElement, { width, height }: Size
   return context;
 };
 
-/** From this size on, nobody sees that a browser moves letters to whole pixels. */
-const largeLetters = 256;
+/** Letters are never drawn larger than this only to make them smaller again. Large ones need it least. */
+const largestDrawn = 512;
 /**
  * Draws text at the origin. A browser moves small letters to whole pixels, so the words of a small preview would be wider or
  * narrower than those of the saved picture, and both would stand a little beside the place where a person wrote them. Small
- * letters are therefore drawn larger and then made smaller.
+ * letters are therefore drawn four times or twice as large. A browser makes them smaller by these numbers without a blur.
  */
 const drawText = (context: CanvasRenderingContext2D, { text, color, font }: TextMark, size: number, scale: number) => {
   const { baseline } = textLine(font);
-  const family = fontFamily(font);
   const write = (context: CanvasRenderingContext2D, size: number, at: number) => {
-    context.font = `${size}px ${family}`;
+    setFont(context, size, font);
     context.textBaseline = "alphabetic";
     context.fillStyle = color;
     context.fillText(text, at, at + baseline * size);
   };
-  const larger = Math.min(4 * scale * size, Math.max(size, largeLetters));
-  if (larger < 2 * scale * size) return write(context, size, 0);
-  context.font = `${larger}px ${family}`;
+  const seen = scale * size;
+  const times = [4, 2].find((times) => times * seen <= largestDrawn);
+  if (!times) return write(context, size, 0);
+  const larger = times * seen;
+  setFont(context, larger, font);
   // Some letters reach over their own box.
   const edge = Math.ceil(larger / 2);
   const width = Math.ceil(context.measureText(text).width) + 2 * edge;

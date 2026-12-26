@@ -79,8 +79,9 @@ const faults = (page: Page) =>
       if (!disabled && !(top && (control.contains(top) || top.contains(control))))
         wrong.push(`${name(control)} is covered by ${top ? name(top) : "nothing"}`);
       // The scale of a ruler runs on, and a busy button has a word for screen readers only. The name of a picture ends with
-      // "…", so its box counts. A small picture that is still being made, and the button of a row, have nothing in them.
-      const words = control.querySelector(".luma-names")?.getBoundingClientRect() ?? text(control);
+      // "…", so its box counts, and so does that of a word beside one for screen readers only. A small picture that is still being made, and the button of a row, have nothing in them.
+      const words =
+        control.querySelector(".luma-names, .luma-mark-tool, .luma-mark-paint, .luma-font")?.getBoundingClientRect() ?? text(control);
       if (!control.matches("input, .luma-ruler, [aria-busy]") && words.width > 0 && !inside(words, box))
         wrong.push(`${name(control)} is longer than its button`);
       for (const other of control.parentElement!.children)
@@ -148,7 +149,7 @@ describe(`the place of the editor (${browserName})`, () => {
     await page.keyboard.press("Shift+Digit0");
     // Three marks, one of them hidden, so that the list, its buttons and the notice before saving are there.
     await page.keyboard.press("3");
-    await page.keyboard.press("s");
+    await page.keyboard.press("a");
     for (let mark = 0; mark < 3; mark++) {
       await page.keyboard.press("Enter");
       await page.keyboard.press("Escape");
@@ -183,6 +184,11 @@ describe(`the place of the editor (${browserName})`, () => {
             for (const area of [t.crop, t.adjust, t.mark]) {
               await page.getByRole("button", { name: area, exact: true }).click();
               await look(place, area);
+            }
+            // A shape has two colors, and a text has a font.
+            for (const key of ["s", "t"]) {
+              await page.keyboard.press(key);
+              await look(place, `tool ${key}`);
             }
             await page.getByRole("button", { name: t.output }).click();
             await page.getByRole("textbox").fill("99999");

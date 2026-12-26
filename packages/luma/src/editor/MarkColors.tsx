@@ -1,5 +1,5 @@
-import { Icon, Menu, TileButton } from "@k2b/ui/v2";
-import { createUniqueId, For, Show } from "solid-js";
+import { Icon, Popover, TileButton } from "@k2b/ui/v2";
+import { createSignal, createUniqueId, For, Show } from "solid-js";
 import { colorName, markColors } from "./marks";
 import { useMessages } from "./messages";
 
@@ -49,23 +49,32 @@ export const ColorTiles = (props: Choice) => {
 };
 
 /** The colors behind a button, where a narrow place has no room for those of the line and of the fill side by side. */
-export const ColorMenu = (props: Choice & { title: string; word: string }) => {
+export const ColorChoice = (props: Choice & { title: string; word: string }) => {
   const t = useMessages();
+  const [open, setOpen] = createSignal(false);
   return (
-    <Menu
+    <Popover
+      title={props.title}
       variant="ghost"
-      items={[
-        {
-          title: props.title,
-          choice: props.color ?? "",
-          onChoose: (value) => props.onChange(value || null),
-          items: offered(props.none).map((color) => ({
-            value: color ?? "",
-            label: colorName(t(), color),
-            ...(color ? { color } : { icon: "ban" }),
-          })),
-        },
-      ]}
+      open={open()}
+      onOpenChange={setOpen}
+      content={
+        <div class="luma-choices luma-paints">
+          <For each={offered(props.none)}>
+            {(color) => (
+              <TileButton
+                label={colorName(t(), color)}
+                visual={<Swatch color={color} ring={props.ring} />}
+                pressed={props.color === color}
+                onClick={() => {
+                  setOpen(false);
+                  props.onChange(color);
+                }}
+              />
+            )}
+          </For>
+        </div>
+      }
     >
       <span class="luma-mark-paint">
         <Swatch color={props.color} ring={props.ring} />
@@ -74,6 +83,6 @@ export const ColorMenu = (props: Choice & { title: string; word: string }) => {
           {props.title}: {colorName(t(), props.color)}
         </span>
       </span>
-    </Menu>
+    </Popover>
   );
 };

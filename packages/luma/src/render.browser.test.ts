@@ -187,7 +187,8 @@ describe(`one calculation for the preview and the saved picture (${browserName})
     const { page } = await openPage(browser);
     const same = await page.evaluate(
       async (states) => {
-        const { bytesOf, draw, open, readState, savePhoto } = window.luma;
+        const { bytesOf, draw, loadFont, open, readState, savePhoto } = window.luma;
+        await loadFont("plain");
         const results: Record<string, boolean[]> = {};
         for (const name of ["photo", "logo"])
           for (const [title, state] of Object.entries(states)) {
@@ -234,7 +235,8 @@ describe(`one calculation for the preview and the saved picture (${browserName})
     const { page } = await openPage(browser);
     const [shown, hidden] = await page.evaluate(
       async ([shown, hidden]) => {
-        const { draw, difference, open, previewAgainstSaved } = window.luma;
+        const { draw, difference, loadFont, open, previewAgainstSaved } = window.luma;
+        await loadFont("plain");
         const photo = await open("photo");
         const without = draw(photo, { ...shown, marks: [] });
         return [
@@ -537,9 +539,9 @@ describe(`redactions (${browserName})`, () => {
     await page.close();
   });
 
-  test("a thick line has the same corner where an outline begins as on the other side", async () => {
+  test("a thick line has round corners at every tip, also where the outline begins", async () => {
     const { page } = await openPage(browser, { sheet: png(800, 800, () => [255, 255, 255, 255]) });
-    const apart = await page.evaluate(
+    const found = await page.evaluate(
       async ([state, shapes]) => {
         const photo = await window.luma.open("sheet");
         return shapes.map((shape) => {
@@ -549,20 +551,24 @@ describe(`redactions (${browserName})`, () => {
           ];
           const mark = { id: 1, tool: "shape" as const, shape, top: 0 as const, color: "#000000", fill: null, width: 60, points };
           const { data, width, height } = window.luma.draw(photo, { ...state, marks: [mark] });
-          let ink = 0;
-          let largest = 0;
+          const inkAt = (x: number, y: number) => 255 - data[(y * width + x) * 4]!;
+          const seen = { shape, isDrawn: false, outside: 0, apart: 0 };
+          // The line is 48 pixels wide, so its half reaches 24 pixels over the box from 160 to 640. A pointed corner goes further.
+          const isOutside = (at: number) => at < 135 || at > 664;
           for (let y = 0; y < height; y++)
-            for (let x = 0; x < width / 2; x++) {
-              const [left, right] = [data[(y * width + x) * 4]!, data[(y * width + width - 1 - x) * 4]!];
-              ink += 255 - left;
-              largest = Math.max(largest, Math.abs(left - right));
+            for (let x = 0; x < width; x++) {
+              const ink = inkAt(x, y);
+              if (ink > 200) seen.isDrawn = true;
+              if (isOutside(x) || isOutside(y)) seen.outside += ink;
+              // Every shape is the same when it is mirrored. A browser smooths the two sides a little differently.
+              seen.apart = Math.max(seen.apart, Math.abs(ink - inkAt(width - 1 - x, y)));
             }
-          return { shape, isDrawn: ink > 1_000_000, largest };
+          return seen;
         });
       },
       [plain, shapeNames] as const,
     );
-    for (const { shape, isDrawn, largest } of apart) expect([shape, isDrawn, largest < 24]).toEqual([shape, true, true]);
+    for (const { shape, isDrawn, outside, apart } of found) expect([shape, isDrawn, outside, apart < 80]).toEqual([shape, true, 0, true]);
     await page.close();
   });
 
