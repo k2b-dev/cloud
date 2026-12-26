@@ -1217,7 +1217,7 @@ const PanelDemo = () => {
     <DemoCard
       id="panel-dialog"
       chip={{ kind: "component", name: "PanelDialog", from: "@k2b/ui" }}
-      description="The header icon sits in a soft chip of the app color. Each section is a title above one tinted group; fields and muted fills such as segmented tracks inside it turn white. Scroll the bounded body: header and footer stay in view. Toggle the optional sections: their titles stay in place and edited values stay intact."
+      description="The header icon sits in a soft chip of the app color. Each section is a title above one tinted group; fields and muted fills inside it turn white. Scroll the bounded body: header and footer stay in view. Toggle the optional sections: their titles stay in place and edited values stay intact."
       code={`const [shared, setShared] = createSignal(true);
 const [baseUrl, setBaseUrl] = createSignal("");
 const [auth, setAuth] = createSignal("token");
