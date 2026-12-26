@@ -215,15 +215,20 @@ export const previewEdge = (photo: Photo, input: EditState): number => {
   return Math.max(width, height) * copyDensity(visibleArea(photo, state));
 };
 
-/** Draws the picture of a state onto a canvas in one go, and gives the canvas its size. */
-export const drawPreview = (photo: Photo, input: EditState, canvas: HTMLCanvasElement, options: PreviewOptions = {}): void => {
+const draw = (photo: Photo, input: EditState, canvas: HTMLCanvasElement, options: PreviewOptions, isDraft: boolean) => {
   const { maxEdge, format, section } = options;
   const state = readState(input);
   const placed = photo.placed.get(canvas) ?? {};
   photo.placed.set(canvas, placed);
   const source = copyFor(photo, visibleArea(photo, state, section));
-  for (const _ of render(source, state, { canvas, maxEdge, section, background: backgroundFor(format), placed }));
+  for (const _ of render(source, state, { canvas, maxEdge, section, background: backgroundFor(format), placed, isDraft }));
 };
+/** Draws the picture of a state onto a canvas in one go, and gives the canvas its size. */
+export const drawPreview = (photo: Photo, input: EditState, canvas: HTMLCanvasElement, options: PreviewOptions = {}): void =>
+  draw(photo, input, canvas, options, false);
+/** As `drawPreview`, for the editor: until the font of a text is there, the device writes in a font of its own. */
+export const drawDraft = (photo: Photo, input: EditState, canvas: HTMLCanvasElement, options: PreviewOptions = {}): void =>
+  draw(photo, input, canvas, options, true);
 
 /** What the preview still lacks, by photo. Only the newest wish for each copy counts, also for a reading on its way. */
 type Wish = { area: Area; density: number };
