@@ -1511,8 +1511,11 @@
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-time {
   min-width: 88px;
 }
+/* It only takes the room that the title leaves, so no title breaks because of a long place. */
 .k2-ui .k2-tcal-list .k2-tcal-entry > .k2-tcal-place {
+  flex: 1 1 0;
   min-width: 0;
+  max-width: max-content;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

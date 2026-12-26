@@ -192,6 +192,54 @@ test("all titles begin at the same place, with short and long times of every kin
   expect(wrong).toEqual([]);
 }, 40_000);
 
+test("the place gives way to the title, whose words break only when one is wider than all of the room", async () => {
+  const places = ["Main building, second floor, room 12", "Besprechungsraum im Nebengebäude an der Straße"];
+  const titles = ["Lunch", "Mittagessen", "Abstimmung", "Kalkulation für den Herbst", "Donaudampfschifffahrtsgesellschaftskapitänsmütze"];
+  const events = titles.flatMap((title, at) =>
+    places.map((place, other) => ({
+      id: `${at}-${other}`,
+      title,
+      start: `2027-03-1${at}T09:30`,
+      end: `2027-03-1${at}T10:15`,
+      lines: [place],
+    })),
+  );
+  const bar = { id: "bar", title: "Ferien im Frühling", start: "2027-03-20", end: "2027-03-28", lines: [places[1]!] };
+  for (const locale of ["de", "en"]) {
+    for (const width of [390, 320]) {
+      await pages.open(scene({ locale, events: [...events, bar] }), { width, height: 1400 }, async (page) => {
+        const rows = await page.locator(".k2-tcal-list [data-entry]").evaluateAll((all) =>
+          all.map((one) => {
+            const [title, place] = [".k2-tcal-title", ".k2-tcal-place"].map((name) => one.querySelector<HTMLElement>(name)!);
+            const text = [...title!.childNodes].find((node) => node.nodeType === Node.TEXT_NODE)!;
+            const broken = [...text.textContent!.matchAll(/\S+/g)].filter(({ 0: word, index }) => {
+              const range = document.createRange();
+              range.setStart(text, index);
+              range.setEnd(text, index + word.length);
+              return new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size > 1;
+            });
+            return {
+              title: text.textContent!,
+              broken: broken.length > 0,
+              lines: Math.round(title!.getBoundingClientRect().height / 22),
+              place: place!.getBoundingClientRect().width,
+              over: one.scrollWidth - one.clientWidth,
+            };
+          }),
+        );
+        expect(rows.length).toBe(11);
+        const wrong = rows.filter(({ title, broken, lines, place, over }) => {
+          const endless = title === titles.at(-1);
+          // a second line only once nothing of the place is left
+          return broken !== endless || over > 0 || (lines > 1 && place > 1) || (title === "Lunch" && place < 40);
+        });
+        expect({ locale, width, wrong }).toEqual({ locale, width, wrong: [] });
+        expect(await page.locator(".k2-tcal-list").evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0);
+      });
+    }
+  }
+}, 40_000);
+
 test("when all events were given, no gap is too long to show what comes after it", async () => {
   const far = (id: string, day: string) => ({ id, title: "Fern", start: `${day}T10:00`, end: `${day}T11:00` });
   const cases: { what: string; scene: CalendarScene; last: string; first: string }[] = [
