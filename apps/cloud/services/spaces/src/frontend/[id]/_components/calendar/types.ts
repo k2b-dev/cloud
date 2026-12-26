@@ -1,13 +1,17 @@
 import type { DateContext } from "@k2b/stdlib";
 import type { CalendarProps as UiCalendarProps } from "@k2b/ui";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
+import type { SpaceCalendarView } from "@/settings-context";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import type { SpaceSign } from "../shared/item-form/types";
 import type { CalendarTray } from "../workspace/workspace-types";
 import type { CalendarColorBy, CalendarFilter } from "./filter";
 import type { CalendarRange } from "./range";
 
-export type CalendarView = "day" | "week" | "month" | "year";
+/** Every step an address, the server and the remembered settings know. */
+export type CalendarView = SpaceCalendarView;
+/** The steps this calendar draws; `drawnCalendarView` names the one it opens for any other. */
+export type DrawnCalendarView = Extract<CalendarView, "day" | "week" | "month" | "year">;
 
 export type CalendarProps = {
   space: SpaceSign;
@@ -21,7 +25,7 @@ export type CalendarProps = {
   templates?: SpaceItemTemplate[];
   filter: CalendarFilter;
   selectedItemId?: string;
-  view: CalendarView;
+  view: DrawnCalendarView;
   date: Date;
   baseUrl: string;
   dateConfig?: DateContext;
@@ -54,7 +58,7 @@ export type CalendarProps = {
     setFilter: (patch: Partial<CalendarFilter>) => void;
     setColorBy: (colorBy: CalendarColorBy) => void;
     /** Another view on the day the reader scrolled to, as the calendar's own view links did. */
-    setView: (view: CalendarView) => void;
+    setView: (view: DrawnCalendarView) => void;
     choose: (choice: CreateMenuChoice) => void;
     /**
      * Completes or reopens a task as the grid's box does: the reader's claim goes with it, someone else's only after a

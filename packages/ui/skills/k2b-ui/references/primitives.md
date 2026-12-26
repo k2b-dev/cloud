@@ -1006,6 +1006,52 @@ Use `rowKey={(row) => row.id}` for quiet refreshes. New row objects with matchin
 
 Cell and `phone` callbacks receive the app's current object, preserving identity for `===`, `Set` and `indexOf`. Only a changed row object rerenders that row's callback contents during a refresh. The row-opening control keeps focus, but a rebuilt app-owned cell control can lose focus, and a menu created in the callback can close. Keep a context menu outside the callbacks when it must survive refreshes.
 
+An input of your own inside a cell is removed, with its focus, whenever the table renders that cell again. What the person typed is lost, and an input that saves on blur can store a half-typed value: Chrome sends the blur as the input leaves the page. Three things render a cell again:
+
+1. The cell callback reads a signal that changes, such as the whole list for a lookup by id.
+2. The app passes a `columns` array with new column objects. Every cell renders again.
+3. A row arrives as a new object. The cells of that row render again.
+
+For one value per cell use the column's `editor`, which keeps the draft itself. For an input of your own, pass the ids as rows and build the columns once. The cell callback reads only whether the input is shown. The input reads its value itself, once, and keeps it as a draft:
+
+```tsx typecheck
+import { Button, type Column, Input, Table } from "@k2b/ui/v2";
+import { createMemo, createSelector, createSignal } from "solid-js";
+
+type Article = { id: string; name: string; price: string };
+
+export function Prices(props: { articles: readonly Article[]; save: (id: string, price: string) => void }) {
+  const byId = createMemo(() => new Map(props.articles.map((article) => [article.id, article])));
+  const [editing, setEditing] = createSignal<string>();
+  const isEditing = createSelector(editing);
+
+  const PriceInput = (input: { id: string }) => {
+    // Read once: a refresh does not overwrite what the person types.
+    const [draft, setDraft] = createSignal(byId().get(input.id)?.price ?? "");
+    const save = () => {
+      props.save(input.id, draft());
+      setEditing(undefined);
+    };
+    return (
+      <span onFocusOut={save}>
+        <Input ref={(field) => queueMicrotask(() => field.focus())} label="Price" value={draft()} onInput={setDraft} />
+      </span>
+    );
+  };
+
+  const columns: Column<string>[] = [
+    { title: "Article", cell: (id) => byId().get(id)?.name },
+    {
+      title: "Price",
+      cell: (id) => (isEditing(id) ? <PriceInput id={id} /> : <Button onClick={() => setEditing(id)}>{byId().get(id)?.price}</Button>),
+    },
+  ];
+  return <Table label="Prices" rows={props.articles.map((article) => article.id)} rowKey={(id) => id} columns={columns} />;
+}
+```
+
+Development builds warn once for each table and column when a render replaces the input a person is in.
+
 Row keys must be unique. For a repeated key, the first row wins and development builds warn once per table. Matching group keys keep the mounted group action and its focus while the heading content updates.
 
 ### VirtualList
@@ -2586,6 +2632,22 @@ spacing and level-three section headings.
   below 1024 px the whole screen. The first text field takes the focus;
   Escape and a press outside close it. Content that takes Escape for a
   step back (`event.preventDefault()` on its own element) keeps it open.
+  Give it a `Pane` with a `SearchHead` as `head` and a `List results`.
+- `SearchHead`: the head of a `SearchDialog`, never an `Input` in a `Bar`
+  there. The whole 56 px line is one text field with the search symbol
+  before it and "Esc" at its end; below 1024 px "Cancel" stands there and
+  calls `onCancel`. `label`, `placeholder`, `value`, `onInput(value, event)`,
+  `onKeyDown`, `onCaret` (the caret may have moved), `maxLength`, `ref`,
+  `start` (what narrows the search, such as a scope), `end` (a sign that it
+  runs, which keeps its room) and `results: { controls, expanded, active }`:
+  the id of the list, whether it shows results, and the id of the marked one.
+- `List results={{ id, marked }}`: what such a field found. The focus stays in
+  the field, the row whose `value` is `marked` takes the blue tint, comes into
+  view and has the id `<id>-<value>` for `results.active`. The rows stay links
+  without an underline and hold no controls. In `onKeyDown`, ↑ and ↓ move the
+  mark and Enter opens the marked row, unless `isComposingKey(event)`; typing
+  marks the first row again. Wrap the found words in `Hit`: in a search window
+  they stand on yellow, as in the global search of Cloud.
 - `Dialog.confirm({ title, confirm, description?, cancel?, danger? })`:
   resolves `true` when the person agrees. `danger` makes the agreeing
   button red, for every deed that takes something away: it deletes, removes,

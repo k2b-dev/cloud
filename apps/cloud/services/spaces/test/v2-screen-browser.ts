@@ -19,6 +19,16 @@ export const wide: View = { width: 1440, height: 900, touch: false, name: "1440"
 export const narrow: View = { width: 1024, height: 768, touch: false, name: "1024" };
 export const phone: View = { width: 390, height: 844, touch: true, name: "390" };
 
+/** Only Date stands at `at` in every page that opens from here on; timers and animation frames stay real. */
+export const pinDate = (target: BrowserContext | Page, at: number) =>
+  target.addInitScript((now: number) => {
+    const Real = Date;
+    window.Date = new Proxy(Real, {
+      construct: (date, args) => new date(...((args.length > 0 ? args : [now]) as [number])),
+      get: (date, key) => (key === "now" ? () => now : Reflect.get(date, key)),
+    });
+  }, at);
+
 /** Answers one API call; return `undefined` to answer 404. */
 export type Api = (url: URL, route: Route) => Promise<unknown> | unknown;
 
@@ -87,6 +97,49 @@ export const createScreenBrowser = (entry: string) => {
     `<style>${css}</style><style>html,body{height:100%;margin:0}#root{position:fixed;inset:0;display:flex}</style></head>` +
     `<body class="k2b-ui k2-ui" ${pageMenu ? "data-k2-host-menu" : "data-k2-host-navigation"}><div id="root"></div><script type="module" src="/harness.js"></script></body></html>`;
 
+  /** What a page loads besides its document: the harness, the icons and the fonts. */
+  const asset = (path: string): Response | undefined => {
+    const typed = (body: BodyInit, type: string) => new Response(body, { headers: { "content-type": type } });
+    if (path === "/harness.js") return typed(harness, "text/javascript; charset=utf-8");
+    if (path === "/tabler-icons.css") return typed(icons.css, "text/css");
+    if (path === "/tabler-icons.woff2") return new Response(Bun.file(icons.font));
+    if (path === "/onest.css") return typed(plex, "text/css");
+    if (/^\/fonts\/[\w-]+\.woff2$/.test(path)) return new Response(Bun.file(fileURLToPath(new URL(`.${path}`, plexUrl))));
+  };
+
+  /**
+   * The same page from a server of its own, for what happens to a request once its page is gone: a routed request ends
+   * with its page. `answer` comes first, also for the pages of other apps; the harness is a page of `/app/spaces/`.
+   * Stop the server at the end of the test.
+   */
+  const serve = (answer: (url: URL, request: Request) => Promise<Response | undefined> | Response | undefined) => {
+    const server = Bun.serve({
+      hostname: "0.0.0.0",
+      port: 0,
+      async fetch(request) {
+        const url = new URL(request.url);
+        const own = await answer(url, request);
+        if (own) return own;
+        if (url.pathname.startsWith("/app/spaces/"))
+          return new Response(document("en", "usual", true).replaceAll(ORIGIN, ""), {
+            headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store" },
+          });
+        return asset(url.pathname) ?? Response.json({ message: "Not found" }, { status: 404 });
+      },
+    });
+    return { origin: `http://127.0.0.1:${server.port}`, stop: () => server.stop(true) };
+  };
+  const newContext = (view: View): Promise<BrowserContext> =>
+    browser.newContext({
+      viewport: { width: view.width, height: view.height },
+      deviceScaleFactor: 1,
+      isMobile: view.touch,
+      hasTouch: view.touch,
+      reducedMotion: "reduce",
+      colorScheme: "light",
+      timezoneId: "Europe/Berlin",
+    });
+
   /** Opens an address; `pages` are the paths the harness answers as a page, `api` answers everything under `/api/`. */
   const open = async (
     view: View,
@@ -102,24 +155,8 @@ export const createScreenBrowser = (entry: string) => {
       pageMenu?: boolean;
     },
   ) => {
-    const context: BrowserContext = await browser.newContext({
-      viewport: { width: view.width, height: view.height },
-      deviceScaleFactor: 1,
-      isMobile: view.touch,
-      hasTouch: view.touch,
-      reducedMotion: "reduce",
-      colorScheme: "light",
-      timezoneId: "Europe/Berlin",
-    });
-    // Only Date stands at the fixture time, as the server rendered it; timers and animation frames stay real.
-    if (options.now)
-      await context.addInitScript((at: number) => {
-        const Real = Date;
-        window.Date = new Proxy(Real, {
-          construct: (target, args) => new target(...((args.length > 0 ? args : [at]) as [number])),
-          get: (target, key) => (key === "now" ? () => at : Reflect.get(target, key)),
-        });
-      }, Date.parse(options.now));
+    const context = await newContext(view);
+    if (options.now) await pinDate(context, Date.parse(options.now));
     const tab = await context.newPage();
     tab.setDefaultTimeout(10_000);
     const errors = pageErrors(tab);
@@ -135,25 +172,16 @@ export const createScreenBrowser = (entry: string) => {
           body: document(options.locale ?? "en", options.state ?? "", options.pageMenu ?? false),
         });
       }
-      if (url.pathname === "/harness.js") return route.fulfill({ contentType: "text/javascript; charset=utf-8", body: harness });
-      if (url.pathname === "/tabler-icons.css") return route.fulfill({ contentType: "text/css", body: icons.css });
-      if (url.pathname === "/tabler-icons.woff2") return route.fulfill({ path: icons.font });
-      if (url.pathname === "/onest.css") return route.fulfill({ contentType: "text/css", body: plex });
-      if (/^\/fonts\/[\w-]+\.woff2$/.test(url.pathname)) {
-        return route.fulfill({ path: fileURLToPath(new URL(`.${url.pathname}`, plexUrl)) });
+      const answer = asset(url.pathname) ?? (answered ? await options.api?.(url, route) : undefined);
+      // A Response keeps its status, headers and bytes: JSON from `Response.json`, or media with its ranges.
+      if (answer instanceof Response) {
+        return route.fulfill({
+          status: answer.status,
+          headers: Object.fromEntries(answer.headers),
+          body: Buffer.from(await answer.arrayBuffer()),
+        });
       }
-      if (answered && options.api) {
-        const answer = await options.api(url, route);
-        // A Response keeps its status, headers and bytes: JSON from `Response.json`, or media with its ranges.
-        if (answer instanceof Response) {
-          return route.fulfill({
-            status: answer.status,
-            headers: Object.fromEntries(answer.headers),
-            body: Buffer.from(await answer.arrayBuffer()),
-          });
-        }
-        if (answer !== undefined) return route.fulfill({ json: answer });
-      }
+      if (answer !== undefined) return route.fulfill({ json: answer });
       return route.fulfill({ status: 404, json: { message: "Not found" } });
     });
     await tab.goto(`${ORIGIN}${address}`);
@@ -162,7 +190,7 @@ export const createScreenBrowser = (entry: string) => {
     await settled(tab);
     return { context, tab, errors, visited };
   };
-  return { start, stop, open };
+  return { start, stop, open, serve, newContext };
 };
 
 /** The rules of v2 on the resting page: no outline problem and no layout finding. */
