@@ -542,6 +542,25 @@ test(`${browserName}: a record never takes over the node of another key, also wh
   }
 });
 
+test(`${browserName}: a key that only the shown page repeats defers the refresh of text typed into one of its records`, async () => {
+  rows = ["a", "a"];
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#rows li").nth(1).locator("input").pressSequentially("second a");
+    rows = ["a"];
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["a", "second a"],
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: a fetched page that shows a typed record's key twice defers the refresh`, async () => {
   const context = await browser.newContext();
   try {
