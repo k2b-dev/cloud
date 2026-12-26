@@ -225,7 +225,7 @@ const textOf = (value: unknown): string => (Array.isArray(value) ? value.map(tex
 const hasWord = (text: string, word: string) => new RegExp(`(?<![\\p{L}\\p{N}])${word}\\p{L}{0,3}(?![\\p{L}\\p{N}])`, "iu").test(text);
 
 /** The button and link behavior shared by Button, the floating action and TileButton. */
-export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { current?: boolean } }) => {
+export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { current?: boolean; picture?: boolean } }) => {
   // the label is made once and read from here (reading `children` again would make its JSX again)
   const label = resolveChildren(() => props.children);
   // A row's closing × (a `closes` button without words) sets the row's own "…" right before itself, so the row reads
@@ -381,6 +381,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
       }}
       class={props.tile ? "k2-tile-button" : props.fab ? "k2-btn k2-fab" : "k2-btn"}
       data-k2-part={props.tile ? "TileButton" : "Button"}
+      data-picture={props.tile?.picture ? "" : undefined}
       data-busy={busy() ? "" : undefined}
       data-variant={props.variant && props.variant !== "secondary" ? props.variant : undefined}
       data-icon-only={iconOnly() ? "" : undefined}

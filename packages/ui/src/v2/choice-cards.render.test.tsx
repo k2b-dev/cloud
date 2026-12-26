@@ -13,7 +13,7 @@ const root = mkdtempSync(resolve(tmpdir(), "k2b-ui-choice-cards-"));
 registerSsrTestPlugin({ dev: true, rootDir: root });
 process.once("exit", () => rmSync(root, { recursive: true, force: true }));
 
-const { Choice } = await import("./index");
+const { Choice, Mark } = await import("./index");
 const options = [
   { value: "", label: "Leere Base", meta: "Noch ohne Tabellen", mark: { icon: "plus" } },
   { value: "inventar", label: "Inventar", meta: "Gegenstände, Bewegungen, Ausleihen", mark: { icon: "packages", color: "#b45309" } },
@@ -45,4 +45,34 @@ test("a choice of several keeps its boxes: cards are for one to choose", () => {
   expect(html).not.toContain("data-cards");
   expect(html).not.toContain("k2-tile-button");
   expect(html).toContain('type="checkbox"');
+});
+
+test("a card without a mark has no empty place for one, so its words keep the same distance to the edge", () => {
+  const html = renderToString(() =>
+    createComponent(Choice, { name: "kind", label: "Art", cards: true, options: [{ value: "a", label: "A", meta: "Erste" }, options[0]!] }),
+  );
+  expect([...html.matchAll(/class="k2-tile-button-visual"/g)]).toHaveLength(1);
+  expect(html).toContain('class="k2-mk"');
+  expect(html).not.toContain("data-picture");
+});
+
+test("a picture stands before the words, hidden from assistive technology, and takes the place of the mark", () => {
+  const html = renderToString(() =>
+    createComponent(Choice, {
+      name: "kind",
+      label: "Art",
+      cards: true,
+      value: "a",
+      get options() {
+        return [
+          { value: "a", label: "A", meta: "Erste", picture: createComponent(Mark, { icon: "folder" }) },
+          { value: "b", label: "B", meta: "Zweite", picture: createComponent(Mark, { icon: "file" }) },
+        ];
+      },
+    }),
+  );
+  expect(html).toContain('data-pictures="2"');
+  expect([...html.matchAll(/<span class="k2-tile-button-picture" aria-hidden="true">/g)]).toHaveLength(2);
+  expect([...html.matchAll(/class="k2-mk"/g)]).toHaveLength(2);
+  expect(html.indexOf("k2-tile-button-picture")).toBeLessThan(html.indexOf("k2-tile-button-copy"));
 });

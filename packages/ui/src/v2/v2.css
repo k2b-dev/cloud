@@ -9599,7 +9599,7 @@
 .k2-ui .k2-tile-button:is([aria-pressed="true"], [aria-current]) > .k2-tile-button-body > .k2-icon {
   color: var(--k2-blue);
 }
-.k2-ui .k2-tile-button:is(:focus-visible, :has(.k2-mark-input:focus-visible)) {
+.k2-ui .k2-tile-button:is(:focus-visible, [data-keyed], :has(.k2-mark-input:focus-visible)) {
   outline: 2px solid transparent;
   outline-offset: -2px;
   box-shadow: inset 0 0 0 2px var(--k2-blue);
@@ -9607,6 +9607,547 @@
 .k2-ui .k2-tile-button:is(:disabled, [aria-disabled="true"], [data-disabled], :has(input:disabled)) {
   opacity: 0.5;
   cursor: default;
+}
+/* A card with a picture above its words (`picture` of a Choice's option or of a TileButton), drawn from the shapes of
+   `Picture` below. The room of its group decides, not the window: cards stand below each other with their picture beside
+   the words until they have room beside each other. Two cards of a Choice are few enough for the picture on top there too. */
+.k2-ui :is(.k2-choices[data-pictures], .k2-inline[data-wrap]:has(> .k2-tile-button[data-picture])) {
+  container: k2-pictures / inline-size;
+  display: flex;
+  flex-flow: row wrap;
+  align-items: stretch;
+  gap: 12px;
+}
+.k2-ui .k2-tile-button[data-picture] {
+  /* what the picture stands on: a shape that lies over a line is filled with it */
+  --k2-pic-ground: var(--k2-n50);
+  /* beside the words; the groups below put it on top */
+  --k2-pic-wrap: nowrap;
+  --k2-pic-width: 144px;
+  --k2-pic-height: auto;
+  --k2-pic-zoom: 0.75;
+  position: relative;
+  flex: 1 1 100%;
+  flex-wrap: var(--k2-pic-wrap);
+  align-content: flex-start;
+  gap: 0;
+  min-height: 78px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--k2-surface);
+  box-shadow: none;
+}
+.k2-ui .k2-choices[data-pictures="2"] > .k2-tile-button[data-picture] {
+  --k2-pic-wrap: wrap;
+  --k2-pic-width: 100%;
+  --k2-pic-height: 84px;
+  --k2-pic-zoom: 1;
+}
+@container k2-pictures (width >= 416px) {
+  .k2-ui .k2-choices:is([data-pictures="2"], [data-pictures="4"]) > .k2-tile-button[data-picture],
+  .k2-ui .k2-inline[data-wrap] > .k2-tile-button[data-picture] {
+    --k2-pic-wrap: wrap;
+    --k2-pic-width: 100%;
+    --k2-pic-height: 104px;
+    --k2-pic-zoom: 1;
+    --k2-pic-pad: 14px;
+    flex-basis: calc(50% - 6px);
+  }
+}
+/* three in one line; tiles of an Inline up to four */
+@container k2-pictures (width >= 624px) {
+  .k2-ui .k2-choices[data-pictures="3"] > .k2-tile-button[data-picture] {
+    --k2-pic-wrap: wrap;
+    --k2-pic-width: 100%;
+    --k2-pic-height: 104px;
+    --k2-pic-zoom: 1;
+    --k2-pic-pad: 14px;
+    flex-basis: calc((100% - 24px) / 3);
+  }
+  .k2-ui .k2-inline[data-wrap] > .k2-tile-button[data-picture] {
+    flex-basis: 147px;
+  }
+}
+@container k2-pictures (width >= 836px) {
+  .k2-ui .k2-choices[data-pictures="4"] > .k2-tile-button[data-picture] {
+    flex-basis: calc((100% - 36px) / 4);
+  }
+}
+/* the edge lies over the picture, which fills the card up to it */
+.k2-ui .k2-tile-button[data-picture]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--k2-line);
+  pointer-events: none;
+}
+.k2-ui .k2-tile-button-picture {
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  flex: 0 0 var(--k2-pic-width);
+  box-sizing: border-box;
+  height: var(--k2-pic-height);
+  padding-inline: var(--k2-pic-pad, 10px);
+  background: var(--k2-pic-ground);
+}
+.k2-ui .k2-tile-button-scene {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  zoom: var(--k2-pic-zoom);
+}
+.k2-ui .k2-tile-button[data-picture] .k2-tile-button-copy {
+  flex: 1 1 0;
+  padding: 12px 14px 14px;
+}
+.k2-ui .k2-tile-button[data-picture] .k2-tile-button-title {
+  font-weight: 600;
+}
+.k2-ui .k2-tile-button[data-picture] > .k2-mark {
+  margin: 12px 14px 0 -4px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .k2-ui .k2-tile-button[data-picture]:where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover {
+    background: var(--k2-surface);
+  }
+  .k2-ui .k2-tile-button[data-picture]:where(:not(:disabled, [aria-disabled="true"], [data-disabled])):hover::after {
+    box-shadow: inset 0 0 0 1px var(--k2-n400);
+  }
+}
+.k2-ui .k2-tile-button[data-picture]:where(:not(:disabled, [aria-disabled="true"], [data-disabled])):active {
+  --k2-pic-ground: var(--k2-n100);
+}
+.k2-ui .k2-tile-button[data-picture]:is([data-checked], [aria-pressed="true"], [aria-current]) {
+  --k2-pic-ground: var(--k2-blue-tint);
+}
+.k2-ui .k2-tile-button[data-picture]:is([data-checked], [aria-pressed="true"], [aria-current])::after {
+  box-shadow: inset 0 0 0 2px var(--k2-blue);
+}
+/* a chosen card already has a blue edge, so the focus stands around it */
+.k2-ui .k2-tile-button[data-picture]:is(:focus-visible, [data-keyed], :has(.k2-mark-input:focus-visible)) {
+  outline: 2px solid var(--k2-blue);
+  outline-offset: 2px;
+  box-shadow: none;
+}
+
+/* ── Picture: the one set of shapes for the picture of a choice; flat, in tokens, so they follow the theme and the app */
+.k2-ui .k2-tile-button-scene {
+  --k2-pic-app: var(--k2-app, var(--k2-blue));
+  --k2-pic-app-fill: var(--k2-pic-app);
+}
+.k2-ui .k2-tile-button-scene svg {
+  display: block;
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.k2-ui .k2-pic-sign {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: var(--k2-surface);
+  color: var(--k2-n600);
+  box-shadow: inset 0 0 0 1px var(--k2-line-control);
+}
+.k2-ui .k2-pic-sign > .k2-icon {
+  font-size: 22px;
+}
+.k2-ui .k2-pic-sign[data-color] {
+  background: var(--k2-c-fill, var(--k2-c));
+  color: var(--k2-white);
+  box-shadow: none;
+}
+.k2-ui .k2-pic-corner {
+  position: absolute;
+  right: -9px;
+  bottom: -9px;
+  display: grid;
+}
+.k2-ui .k2-pic-row {
+  display: flex;
+  flex: none;
+  gap: 7px;
+}
+.k2-ui :is(.k2-pic-row, .k2-pic-house) .k2-pic-sign {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+}
+.k2-ui :is(.k2-pic-row, .k2-pic-house) .k2-pic-sign > .k2-icon {
+  font-size: 20px;
+}
+/* it gives way in a narrow card, never its ends */
+.k2-ui .k2-pic-arrow {
+  position: relative;
+  display: grid;
+  place-content: center;
+  flex: 0 1 104px;
+  min-width: 20px;
+  height: 16px;
+  margin-inline: 10px;
+  color: var(--k2-n600);
+}
+/* a house is wide, and its arrow leaves right at its wall */
+.k2-ui .k2-pic-house + .k2-pic-arrow {
+  margin-inline: 4px 6px;
+}
+.k2-ui .k2-pic-arrow::before {
+  content: "";
+  position: absolute;
+  inset: 7px 7px 7px 5px;
+  background: currentColor;
+}
+.k2-ui .k2-pic-arrow::after {
+  content: "";
+  position: absolute;
+  top: 4.5px;
+  left: 2px;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--k2-r-round);
+  background: currentColor;
+}
+.k2-ui .k2-pic-arrow > svg {
+  position: absolute;
+  top: 0;
+  right: 6px;
+  width: 9px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 2;
+}
+.k2-ui .k2-pic-arrow[data-from="right"]::before {
+  inset-inline: 7px 5px;
+}
+.k2-ui .k2-pic-arrow[data-from="right"]::after {
+  right: 2px;
+  left: auto;
+}
+.k2-ui .k2-pic-arrow[data-from="right"] > svg {
+  right: auto;
+  left: 6px;
+  transform: scaleX(-1);
+}
+.k2-ui .k2-pic-carried {
+  position: relative;
+  z-index: 1;
+  border-radius: 6px;
+  background: var(--k2-pic-ground);
+  box-shadow: 0 0 0 5px var(--k2-pic-ground);
+}
+.k2-ui .k2-pic-gap {
+  display: grid;
+  align-items: center;
+  flex: 0 1 46px;
+  min-width: 20px;
+  padding-inline: 8px;
+  box-sizing: border-box;
+}
+.k2-ui .k2-pic-gap[data-dotted]::before {
+  content: "";
+  border-top: 2px dotted var(--k2-n400);
+}
+.k2-ui .k2-pic-faces {
+  display: flex;
+  flex: none;
+  padding-inline-end: 7px;
+}
+.k2-ui .k2-pic-faces > :is(.k2-av, .k2-pic-unknown) {
+  width: 34px;
+  height: 34px;
+  margin-inline-end: -7px;
+  border-radius: var(--k2-r-round);
+  font-size: 12px;
+  box-shadow: 0 0 0 2px var(--k2-pic-ground);
+}
+.k2-ui .k2-pic-unknown {
+  display: grid;
+  place-items: center;
+  background: var(--k2-n200);
+  color: var(--k2-n400);
+}
+.k2-ui .k2-pic-unknown > .k2-icon {
+  font-size: 18px;
+}
+.k2-ui .k2-pic-bubble {
+  --k2-pic-ground: var(--k2-surface);
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  gap: 11px;
+  box-sizing: border-box;
+  width: 126px;
+  height: 54px;
+  border: 1.5px solid var(--k2-n400);
+  border-radius: 15px;
+  background: var(--k2-surface);
+}
+.k2-ui .k2-pic-bubble > svg:last-child {
+  position: absolute;
+  bottom: -10px;
+  left: 16px;
+  width: 14px;
+  height: 10px;
+}
+.k2-ui .k2-pic-bubble > .k2-mk {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+}
+.k2-ui .k2-pic-bubble > .k2-mk > .k2-icon {
+  font-size: 19px;
+}
+.k2-ui .k2-pic-seal {
+  display: grid;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  border-radius: var(--k2-r-round);
+  background: var(--k2-surface);
+  color: var(--k2-n600);
+  box-shadow: 0 0 0 1.5px var(--k2-n400);
+}
+.k2-ui .k2-pic-seal > .k2-icon {
+  font-size: 15px;
+}
+.k2-ui .k2-pic-house {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 78px;
+}
+.k2-ui .k2-pic-inside {
+  position: absolute;
+  inset: 28px 0 4px;
+  display: grid;
+  place-items: center;
+}
+.k2-ui .k2-pic-lines {
+  width: 50px;
+}
+.k2-ui .k2-pic-sheet {
+  width: 24px;
+  height: 30px;
+}
+.k2-ui .k2-pic-value {
+  width: 24px;
+  height: 24px;
+}
+.k2-ui .k2-pic-page {
+  width: 132px;
+  height: 84px;
+}
+.k2-ui .k2-pic-phone {
+  width: 52px;
+  height: 88px;
+}
+.k2-ui .k2-pic-monitor {
+  width: 132px;
+  height: 88px;
+}
+.k2-ui .k2-pic-view {
+  width: 110px;
+  height: 77px;
+}
+/* two cards below each other are lower: the tall pictures with them */
+@container k2-pictures (width < 416px) {
+  .k2-ui .k2-choices[data-pictures="2"] :is(.k2-pic-page, .k2-pic-phone, .k2-pic-monitor, .k2-pic-view, .k2-pic-house) {
+    zoom: 0.8;
+  }
+}
+/* the paints of the drawings */
+.k2-ui .k2-pic-paper {
+  fill: var(--k2-surface);
+  stroke: var(--k2-n400);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-edge {
+  stroke: var(--k2-n400);
+  stroke-width: 1.6;
+}
+.k2-ui .k2-pic-quiet {
+  stroke: var(--k2-n300);
+  stroke-width: 3;
+}
+.k2-ui .k2-pic-faint {
+  stroke: var(--k2-n200);
+  stroke-width: 4;
+}
+.k2-ui .k2-pic-view > .k2-pic-faint {
+  stroke: var(--k2-n300);
+}
+.k2-ui .k2-pic-bars {
+  stroke: var(--k2-data-blue);
+  stroke-width: 2.5;
+}
+.k2-ui .k2-pic-ground {
+  fill: var(--k2-surface);
+}
+.k2-ui .k2-pic-wall {
+  stroke: var(--k2-n600);
+  stroke-width: 2;
+}
+.k2-ui .k2-pic-app {
+  fill: color-mix(in srgb, var(--k2-pic-app) 16%, var(--k2-surface));
+  stroke: var(--k2-pic-app);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-app-line {
+  stroke: var(--k2-pic-app);
+  stroke-width: 2.5;
+}
+.k2-ui .k2-pic-app-fill {
+  fill: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-app-block {
+  fill: color-mix(in srgb, var(--k2-pic-app) 30%, var(--k2-surface));
+}
+.k2-ui .k2-pic-scroll {
+  stroke: var(--k2-n400);
+  stroke-width: 2.5;
+}
+.k2-ui .k2-pic-mount {
+  fill: var(--k2-n400);
+}
+.k2-ui .k2-pic-screen {
+  fill: var(--k2-terminal-hover);
+}
+.k2-ui .k2-pic-screen-title {
+  stroke: var(--k2-white);
+  stroke-width: 6;
+}
+.k2-ui .k2-pic-screen-line {
+  stroke: color-mix(in srgb, var(--k2-terminal-ink) 70%, var(--k2-terminal-hover));
+  stroke-width: 4;
+}
+.k2-ui .k2-pic-code-ground {
+  fill: var(--k2-white);
+}
+.k2-ui .k2-pic-code {
+  stroke: var(--k2-terminal);
+  stroke-width: 2.5;
+  stroke-linejoin: miter;
+  stroke-linecap: square;
+}
+.k2-ui .k2-pic-day {
+  width: 36px;
+  height: 40px;
+}
+.k2-ui .k2-pic-day > :is(rect, path) {
+  stroke: var(--k2-n300);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-day > rect {
+  fill: var(--k2-surface);
+}
+.k2-ui .k2-pic-day > text {
+  fill: var(--k2-n500);
+  font: 600 14px/1 var(--k2-font);
+}
+.k2-ui .k2-pic-day > text[data-long] {
+  font-size: 12px;
+}
+.k2-ui .k2-pic-day[data-tone="bad"] {
+  --k2-pic-app: var(--k2-data-red);
+  --k2-pic-app-fill: var(--k2-pic-bad-fill, var(--k2-data-red));
+}
+.k2-ui .k2-pic-day[data-state="included"] > :is(rect, path) {
+  stroke: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-day[data-state="included"] > rect {
+  fill: color-mix(in srgb, var(--k2-pic-app) 14%, var(--k2-surface));
+}
+.k2-ui .k2-pic-day[data-state="included"] > text {
+  fill: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-day[data-state="this"] > rect {
+  fill: var(--k2-pic-app-fill);
+  stroke: var(--k2-pic-app-fill);
+}
+.k2-ui .k2-pic-day[data-state="this"] > path {
+  stroke: color-mix(in srgb, var(--k2-white) 55%, var(--k2-pic-app-fill));
+}
+.k2-ui .k2-pic-day[data-state="this"] > text {
+  fill: var(--k2-white);
+}
+.k2-ui .k2-pic-file {
+  width: 36px;
+  height: 44px;
+  stroke: var(--k2-n300);
+  stroke-width: 1.5;
+}
+.k2-ui .k2-pic-file:not(:last-child) {
+  margin-inline-end: 5px;
+}
+.k2-ui .k2-pic-file > path:first-child {
+  fill: var(--k2-surface);
+}
+.k2-ui .k2-pic-file[data-state] {
+  stroke: var(--k2-pic-app);
+}
+.k2-ui .k2-pic-file[data-state] > path:first-child {
+  fill: color-mix(in srgb, var(--k2-pic-app) 14%, var(--k2-surface));
+}
+.k2-ui .k2-pic-file[data-state] > path:last-child {
+  stroke-width: 2;
+}
+.k2-ui .k2-pic-grid {
+  stroke: var(--k2-n200);
+  stroke-width: 1;
+}
+.k2-ui .k2-pic-view > .k2-pic-quiet {
+  stroke-width: 3;
+}
+.k2-ui .k2-pic-card {
+  fill: var(--k2-n100);
+  stroke: var(--k2-n300);
+  stroke-width: 1;
+}
+.k2-ui .k2-pic-view > [data-tone="zinc"] {
+  fill: var(--k2-data-zinc);
+}
+.k2-ui .k2-pic-view > [data-tone="blue"] {
+  fill: var(--k2-data-blue);
+}
+.k2-ui .k2-pic-view > [data-tone="emerald"] {
+  fill: var(--k2-data-emerald);
+}
+.k2-ui .k2-pic-view > [data-tone="violet"] {
+  fill: var(--k2-data-violet);
+}
+.k2-ui .k2-pic-view > [data-tone="amber"] {
+  fill: var(--k2-data-amber);
+}
+/* Any app colour stays readable: a filled shape keeps its white sign, and a line keeps its contrast to the surface; hue
+   and chroma stay the app's. A browser without relative colours draws the colour as it is. */
+@supports (color: oklch(from red l c h)) {
+  .k2-ui .k2-pic-sign[data-color] {
+    --k2-c-fill: oklch(from var(--k2-c) min(l, 0.62) c h);
+  }
+  .k2-ui .k2-tile-button-scene {
+    --k2-pic-app: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.6) c h);
+    --k2-pic-app-fill: oklch(from var(--k2-app, var(--k2-blue)) min(l, 0.6) c h);
+    --k2-pic-bad-fill: oklch(from var(--k2-data-red) min(l, 0.58) c h);
+  }
+  @media screen {
+    .dark .k2-ui:not([data-theme="light"], [data-theme="light"] .k2-ui) .k2-tile-button-scene,
+    .k2-ui.dark .k2-tile-button-scene,
+    .k2-ui[data-theme="dark"] .k2-tile-button-scene {
+      --k2-pic-app: oklch(from var(--k2-app, var(--k2-blue)) max(l, 0.7) c h);
+    }
+  }
 }
 /* in a column's flow a tile keeps the text edge, as a field does; its width of its own would reach past it */
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {

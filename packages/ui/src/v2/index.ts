@@ -337,6 +337,7 @@ export { Disclosure, type DisclosureProps, Group, type GroupProps, Section, type
 export type { TableEditor, TableSaveResult } from "./table-draft";
 export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
 export { tableOrder } from "./table-order";
+export { Picture } from "./picture";
 export { TileButton, type TileButtonProps } from "./tile-button";
 export { tipText } from "./tips";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";

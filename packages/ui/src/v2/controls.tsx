@@ -2888,6 +2888,12 @@ export type ChoiceOption =
       mark?: Pick<MarkProps, "icon" | "color">;
       /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
       meta?: string;
+      /**
+       * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
+       * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say the
+       * same. Every option has one, or none has; it takes the place of `mark`.
+       */
+      picture?: JSX.Element;
     };
 
 export type ChoiceProps = {
@@ -2916,7 +2922,8 @@ export type ChoiceProps = {
   | {
       multiple?: false;
       /**
-       * Presents the options as radio tiles in a two-column group, one per row on a phone.
+       * Presents the options as radio tiles in a two-column group, one per row on a phone. With a `picture` each, two
+       * stand side by side, three and four as soon as their column has the room.
        * Use individual TileButtons for other arrangements.
        */
       cards?: boolean;
@@ -2961,7 +2968,9 @@ const ChoiceGroup = (props: ChoiceProps) => {
   const cards = () => props.multiple !== true && props.cards === true;
   /** A row of chips instead of a column of points or boxes. */
   const inline = () => props.inline === true && !cards();
-  const options = () => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option));
+  // read once: an option may bring JSX, its picture
+  const options = createMemo(() => props.options.map((option) => (typeof option === "string" ? { value: option, label: option } : option)));
+  const pictures = () => cards() && options().some((option) => "picture" in option && option.picture !== undefined);
   const given = (): readonly string[] => (props.multiple ? (props.value ?? []) : props.value === undefined ? [] : [props.value]);
   // the values the choice started with: a form's reset puts them back (the inputs' default, and what the choice holds)
   const initial = untrack(given);
@@ -3014,6 +3023,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
       data-inline={inline() ? "" : undefined}
       data-wide={inline() && props.wide ? "" : undefined}
       data-cards={cards() ? "" : undefined}
+      data-pictures={pictures() ? String(options().length) : undefined}
     >
       <For each={options()}>
         {(option, index) => {
@@ -3045,19 +3055,20 @@ const ChoiceGroup = (props: ChoiceProps) => {
               onChange={(event) => choose(option.value, event.currentTarget.checked)}
             />
           );
-          if (cards())
-            return (
-              <TileOption
-                checked={on()}
-                content={{
-                  label: option.label,
-                  description: "meta" in option ? option.meta : undefined,
-                  disabled: props.disabled,
-                  visual: <Show when={"mark" in option && option.mark}>{(mark) => <Mark {...mark()} />}</Show>,
-                }}
-                input={box}
-              />
-            );
+          if (cards()) {
+            const mark = "mark" in option ? option.mark : undefined;
+            const picture = "picture" in option ? option.picture : undefined;
+            const content = {
+              // a card without a sign brings no empty place for one, so its words keep the distance to the edge
+              ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
+              label: option.label,
+              description: "meta" in option ? option.meta : undefined,
+              get disabled() {
+                return props.disabled;
+              },
+            };
+            return <TileOption checked={on()} content={content} input={box} />;
+          }
           return (
             <Show
               when={inline()}

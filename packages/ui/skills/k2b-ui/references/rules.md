@@ -194,6 +194,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a banner across the top of a page or detail (a place's picture); `slim` above a task | `Cover` directly in the `Pane` (no `src`: no band) | – |
 | a person's or agent's picture | `Person image` on `Avatar`, `RecordHead avatar`, `Row avatar` (initials stay while it loads or fails) | – |
 | an action under way (saving, sending) | `Button busy`, `busy` on an `Action`; an action that cannot be taken now: `disabled`, with `reason` saying why; an action that can never apply to this record is left out | `actions.tsx` |
+| two to four options whose difference people must understand before they choose | `Choice cards` with a `picture` per option, drawn from `Picture`; skill `cloud-ui`, "Choices in a dialog" | – |
 | an individual action or choice on a single surface | [TileButton](primitives.md#tilebutton) | `tile-buttons.tsx` |
 | a toggle that is on or off (favourite, reply to all) | `Button pressed` (`true` on, `false` off) | `actions.tsx` |
 | a token, key or ID to read and copy; a command or code to copy (a terminal's output) | `Facts` item with `mono` and `copy`; `Code` (`terminal`) | – |

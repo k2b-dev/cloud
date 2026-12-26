@@ -1540,7 +1540,9 @@ Use one tile for an action, destination or choice. The parent owns layout.
 Tiles may stand one below the other directly in a section, a dialog, its form or
 a popover: they keep the text edge there, as a field does. Put them in
 `Inline wrap` to share a line.
-Give it a `label`, optional `description` and either `icon` or `visual`.
+Give it a `label`, optional `description` and one of `icon`, `visual` or
+`picture` (above the words, drawn from `Picture`; every tile of the group has
+one or none has).
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
 
@@ -1991,8 +1993,19 @@ For mutation outcomes follow [Changes](data.md#changes).
   quiet line that wraps, never cut); the point stands at the card's end and
   the chosen card has the accent's edge. On the phone the cards are one
   list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
-  stop, arrows move, the form sends the value.
+  stop, arrows move, the form sends the value. An option's `picture`
+  (instead of `mark`, on every option or on none) stands above the words:
+  two or three cards share a line in a `wide` dialog, four stand two by
+  two, on the phone they stand below each other. When to use one: skill
+  `cloud-ui`, "Choices in a dialog".
   A Field's `error` also describes each Choice input and marks its checkbox or radio invalid, with a red border until the error clears.
+- `Picture`: the shapes of such a picture for `Choice` and `TileButton`,
+  written one after the other, no CSS: `Sign` (`icon`, `color`, `corner`),
+  `Arrow` (`from` the side that takes the first step; carries its children),
+  `Gap` (`dotted`), `Row`, `Faces` (`people`), `Bubble`, `House`, `Lines`,
+  `Sheet`, `Value`, `Seal` (`icon`, `tone`), `Page` (`shows`), `Phone`,
+  `Monitor`, `Day` (`text`, `state`, `tone`), `File` (`state`), `View`
+  (`kind`).
 - `SegmentedControl`: two to five short values side by side on one grey
   track, the chosen one raised in white, the only control with a shadow
   (a format, a unit): `options: { value, label, icon? }[]`,
