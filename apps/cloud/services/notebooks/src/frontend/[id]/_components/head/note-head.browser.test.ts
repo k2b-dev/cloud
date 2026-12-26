@@ -88,6 +88,20 @@ const plan: NotePage = {
   },
 };
 
+/** Waits until the server has these words; a failure shows the text it has. */
+const arrives = async (words: string) => {
+  for (let waited = 0; waited < 10_000 && !site.text().includes(words); waited += 20) await Bun.sleep(20);
+  expect(site.text()).toContain(words);
+};
+
+/** `settled` for a page that still loads: WebKit resolves `document.fonts.ready` only once the page has loaded. */
+const drawn = (tab: Page) =>
+  tab.evaluate(async () => {
+    const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    while (document.fonts.status !== "loaded") await frame();
+    for (let index = 0; index < 5; index++) await frame();
+  });
+
 const open = async (width: number, page: NotePage, options: { script?: boolean; held?: boolean } = {}) => {
   const context = await browser.newContext({
     viewport: { width, height: width < 600 ? 844 : 900 },
@@ -131,7 +145,7 @@ for (const width of [1440, 880, 390])
     const { tab, errors, release, ready, close } = await open(width, plan, { held: true });
     try {
       await tab.locator("#notebook-note-preview .nb-head").waitFor();
-      await settled(tab);
+      await drawn(tab);
       const boxes = () =>
         tab.evaluate(() =>
           [...document.querySelectorAll(".nb-head, .nb-part, .nb-contents, .nb-contents li")].map((element) => {
@@ -227,21 +241,54 @@ for (const width of [1440, 390])
     }
   }, 60_000);
 
-test("a press before the editor has loaded opens the panel, checks the task, and the text has it once it can be written", async () => {
-  const { tab, release, close } = await open(1440, plan, { held: true });
+test("a press before the editor has loaded opens the panel, and a task checked before the text can be written reaches it", async () => {
+  const { tab, errors, release, close } = await open(1440, plan, { held: true });
+  // the text the editor writes in comes later than its code
+  let answer = () => {};
+  const later = new Promise<void>((done) => {
+    answer = done;
+  });
+  await tab.route("**/notes/note01/document", async (route) => {
+    await later;
+    await route.continue();
+  });
   try {
     await part(tab, "tasks").waitFor();
     await part(tab, "tasks").click();
-    // the page was read before somebody else added a task above
-    site.write((content) => content.insert(content.toString().indexOf("- [ ] Ask the harbour office"), "- [ ] Print the map\n"));
     release();
     await panel(tab).getByRole("checkbox", { name: "Ask the harbour office" }).click();
+    await tab.waitForFunction(() => document.querySelector('.nb-head [data-nb-part="tasks"]')?.textContent?.includes("2 of 3"));
+    expect(site.text()).toBe(text);
+    // the page was read before somebody else added a task above
+    site.write((content) => content.insert(content.toString().indexOf("- [ ] Ask the harbour office"), "- [ ] Print the map\n"));
+    answer();
     await tab.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="tasks"]')?.textContent?.includes("2 of 4"));
-    while (!site.text().includes("- [x] Ask the harbour office")) await Bun.sleep(20);
-    expect(site.text()).toContain("- [ ] Print the map");
+    await arrives("- [ ] Print the map\n- [x] Ask the harbour office");
+    expect(errors).toEqual([]);
   } finally {
     release();
+    answer();
     await close();
+  }
+}, 60_000);
+
+test("a task checked as soon as the panel opens reaches the text, whatever the editor is doing", async () => {
+  // the box is pressed at another moment of the editor's start each time
+  for (const wait of [0, 30, 80, 160, 300]) {
+    const { tab, release, close } = await open(1440, plan, { held: true });
+    try {
+      await part(tab, "tasks").waitFor();
+      await part(tab, "tasks").click();
+      release();
+      const box = panel(tab).getByRole("checkbox", { name: "Ask the harbour office" });
+      await box.waitFor();
+      await tab.waitForTimeout(wait);
+      await box.click();
+      await arrives("- [x] Ask the harbour office");
+    } finally {
+      release();
+      await close();
+    }
   }
 }, 60_000);
 
@@ -256,7 +303,7 @@ test("a task checked in the panel changes the text for everybody while someone t
     await tab.locator(".cm-line", { hasText: "Everyone who helps" }).click();
     await tab.keyboard.press("End");
     await tab.keyboard.type(" Here.");
-    while (!site.text().includes("list. Here.")) await Bun.sleep(20);
+    await arrives("list. Here.");
     await part(tab, "tasks").click();
     const box = panel(tab).getByRole("checkbox", { name: /Order lanterns/ });
     await second.locator(".cm-line", { hasText: "Order lanterns" }).click();
@@ -265,7 +312,7 @@ test("a task checked in the panel changes the text for everybody while someone t
     await box.click();
     expect(await lineCount(tab)).toBe("2 of 3 done");
     await typing;
-    while (!site.text().includes("- [x] Order lanterns for both stages")) await Bun.sleep(20);
+    await arrives("- [x] Order lanterns for both stages");
     await second.waitForFunction(() => document.querySelector('.cm-content [data-nb-part="tasks"]')?.textContent?.includes("2 of 3"));
     // checked in the text, the panel follows
     await tab.waitForFunction(() => document.querySelector(".nb-panel-tasks")?.textContent?.includes("for both stages"));
@@ -273,7 +320,7 @@ test("a task checked in the panel changes the text for everybody while someone t
     await tab.keyboard.press("Escape");
     await tab.locator(".cm-content").focus();
     await tab.keyboard.press("ControlOrMeta+z");
-    while (!site.text().includes("- [ ] Order lanterns for both stages")) await Bun.sleep(20);
+    await arrives("- [ ] Order lanterns for both stages");
     expect(site.text()).toContain("list. Here.");
     // then this person's own words, however many steps their typing took
     const others = text.replace("Order lanterns", "Order lanterns for both stages");

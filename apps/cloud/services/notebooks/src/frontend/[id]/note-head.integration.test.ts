@@ -18,21 +18,23 @@ const { default: handler } = await import("./page");
 const suite = suiteFor("database", "nats", "valkey");
 
 suite("what stands under a note's title", () => {
-  test("two people with different rights: a note one of them may not open is in no number, list or sentence", async () => {
+  test("a note a person may not open is in no number, list or sentence, whether they read or write here", async () => {
     const identity = () => ({ id: crypto.randomUUID(), shortId: testShortId() });
     const [team, closed] = [identity(), identity()];
-    const [owner, reader] = [crypto.randomUUID(), crypto.randomUUID()];
+    const [owner, reader, writer] = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
     const access: string[] = [];
     try {
       await sql`INSERT INTO auth.users (id, uid, provider, profile, display_name) VALUES
         (${owner}::uuid, ${`head-owner-${owner}`}, 'local', 'user', 'Olga Owner'),
-        (${reader}::uuid, ${`head-reader-${reader}`}, 'local', 'user', 'Ray Reader')`;
+        (${reader}::uuid, ${`head-reader-${reader}`}, 'local', 'user', 'Ray Reader'),
+        (${writer}::uuid, ${`head-writer-${writer}`}, 'local', 'user', 'Wim Writer')`;
       await sql`INSERT INTO notebooks.notebooks (id, short_id, name) VALUES
         (${team.id}::uuid, ${team.shortId}, 'Team'), (${closed.id}::uuid, ${closed.shortId}, 'Closed room')`;
       for (const [notebook, user, permission] of [
         [team, owner, "write"],
         [closed, owner, "write"],
         [team, reader, "read"],
+        [team, writer, "write"],
       ] as const) {
         const id = crypto.randomUUID();
         access.push(id);
@@ -99,9 +101,11 @@ suite("what stands under a note's title", () => {
       };
 
       const byReader = await as(reader);
+      const byWriter = await as(writer);
       const hidden = [closed.shortId, "Closed room", "Secret salaries", "Secret review", "Hidden words"];
-      for (const [name, answer] of Object.entries(byReader))
-        for (const words of hidden) expect(answer.includes(words), `${name} tells the reader "${words}"`).toBe(false);
+      for (const [person, answers] of Object.entries({ reader: byReader, writer: byWriter }))
+        for (const [name, answer] of Object.entries(answers))
+          for (const words of hidden) expect(answer.includes(words), `${name} tells the ${person} "${words}"`).toBe(false);
       for (const name of ["readonly", "book"] as const) {
         // one note links here and one is linked, as far as the reader may know
         expect(byReader[name], name).toContain("<span>2 links</span>");
@@ -114,22 +118,21 @@ suite("what stands under a note's title", () => {
         data: [{ title: "Meeting", sentence: "We agreed on the plan at noon." }],
         pagination: { total: 1 },
       });
-      expect(JSON.parse(byReader.route).detail.head).toMatchObject({
-        backlinksTotal: 1,
-        outgoing: [{ title: "Stock list" }],
-        versions: null,
-      });
+      // only a person who writes opens another note in place, and reads what stands under its title that way
+      expect(JSON.parse(byReader.route)).toEqual({ kind: "fallback", reason: "readonly" });
+      expect(byWriter.write).toContain("<span>2 links</span>");
+      expect(JSON.parse(byWriter.route).state.detail.head).toMatchObject({ backlinksTotal: 1, outgoing: [{ title: "Stock list" }] });
 
       // the owner may open both notebooks and sees all four
       const byOwner = await as(owner);
       expect(byOwner.write).toContain("<span>4 links</span>");
       expect(JSON.parse(byOwner.backlinks)).toMatchObject({ pagination: { total: 2 } });
       expect(byOwner.backlinks).toContain("Hidden words before the plan and after.");
-      expect(JSON.parse(byOwner.route).detail.head.versions).not.toBeNull();
+      expect(JSON.parse(byOwner.route).state.detail.head).toMatchObject({ backlinksTotal: 2, versions: { total: expect.any(Number) } });
     } finally {
       await sql`DELETE FROM notebooks.notebooks WHERE id IN (${team.id}::uuid, ${closed.id}::uuid)`;
       for (const id of access) await sql`DELETE FROM auth.access WHERE id = ${id}::uuid`;
-      await sql`DELETE FROM auth.users WHERE id IN (${owner}::uuid, ${reader}::uuid)`;
+      await sql`DELETE FROM auth.users WHERE id IN (${owner}::uuid, ${reader}::uuid, ${writer}::uuid)`;
     }
   }, 60_000);
 });

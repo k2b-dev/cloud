@@ -1,12 +1,12 @@
 import { afterAll, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { createDomTestHarness } from "../../../../../../../../../packages/ui/test/dom";
-import { extractOutline, extractTasks } from "../../../../lib/note-insights";
 import { NOTE_HEAD_EVENT, type NoteHeadEventDetail, TASK_TOGGLE_EVENT, type TaskToggleEventDetail } from "./head-events";
-import { noteHeadOf } from "./note-head.fixture";
 
 const dom = createDomTestHarness();
+const { extractOutline, extractTasks } = await import("../../../../lib/note-insights");
 const { createNoteHead } = await import("./head-store");
+const { noteHeadOf } = await import("./note-head.fixture");
 afterAll(() => dom.cleanup());
 /** How often the page said that a press was not carried out. */
 const told = () => (dom.document.body.textContent ?? "").split("Not carried out").length - 1;
