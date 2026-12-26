@@ -247,14 +247,9 @@ condition in the page, use `waitInPage(page, what, condition, reported)` from
 `packages/ui/test/browser.ts`. A miss then fails with `what`, Playwright's
 reason, and what `reported()` returns, such as the page's errors. The
 `test-error-causes` check enforces this rule. A condition that returns a
-promise needs `waitInPageAsync(page, what, condition, { arg })`:
-`waitForFunction` takes the promise for a yes. The `test-waits` check rejects
-such a condition where the source shows the promise: `async`, `new Promise`,
-`then()`, a `fetch` or another promise call of the browser that the rule lists,
-and a function or value of this kind named in the file or by a relative import.
-It has no types, so a promise from any other call or property stays unseen, such
-as `window.harness.save()`, `response.json()` or `animation.finished`, and so
-does a value that is assigned later.
+promise needs `waitInPageAsync(page, what, condition, { arg })` from the same
+file: `waitForFunction` takes the promise for a yes and goes on at once, also
+when it resolves to `false`.
 
 Every page from `launchBrowser()` answers Cloud's own capability catalog read
 (`GET /api/capabilities/v1/catalog`) with an empty catalog, in the page and
