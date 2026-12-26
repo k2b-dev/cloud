@@ -57,7 +57,11 @@ render(
           </Field>
         ))}
         <Show when={picture()}>
-          <img alt="Vorschau" style={{ width: "200px", height: "auto", "align-self": "center" }} src={`data:image/svg+xml,${encodeURIComponent(svg)}`} />
+          <img
+            alt="Vorschau"
+            style={{ width: "200px", height: "auto", "align-self": "center" }}
+            src={`data:image/svg+xml,${encodeURIComponent(svg)}`}
+          />
         </Show>
       </Dialog>
     </Workspace>
