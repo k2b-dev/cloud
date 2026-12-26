@@ -57,9 +57,9 @@ bun run --cwd packages/ssr typecheck
 
 ### Build and adapters
 
-- Rewrite the exports of emitted chunks in production only, because it can change
-  the evaluation order of cyclic modules. Compute the manifest after it, so the
-  version describes the files that are served.
+- Bun can repeat an export in a shared chunk, so the build rewrites the exports. Do that
+  in production only, because it can change the evaluation order of cyclic modules.
+  Compute the manifest after it, so the version describes the files that are served.
 - The manifest lists for each entry every module that it imports statically, also
   through other chunks. The loader takes its preloads from this list.
 - Variants build one after another, so a build holds only one bundle in memory.
@@ -80,8 +80,9 @@ bun run --cwd packages/ssr typecheck
   a rollback that cannot finish, unless a newer swap already owns the entry. Call
   `reportFallback()` right before the load, or hosts do not count it. A new way to
   fail gets a `SwapFallbackReason` of its own.
-- A swap writes history at most once. Browsers limit how often a page may write
-  and then throw or drop the write.
+- A swap writes history at most once, and so does a push through nav's wrapper. Browsers
+  limit how often a page may write and then throw or drop the write. The departing
+  scroll stays in memory until `pagehide`.
 - A helper that moves history or loads a document calls `cancelIntent()` and
   `cancelPageSwap()` before it does so. Otherwise an older navigation could still win.
 - Back and Forward are newer navigations too. They stop a `navigate()` or a `Link`
@@ -97,6 +98,8 @@ bun run --cwd packages/ssr typecheck
   `fetch` and for `XMLHttpRequest`.
 - `state.shown` names the history entry of the visible column, also while a traversal
   loads and after a veto. Nav stores the scroll position of the column under that entry.
+- While `deferScrollRestore()` waits, `state.pendingScroll` replaces the measured scroll.
+  Its completion and every newer navigation clear it.
 - A swap restores scroll once, right after the synchronous mount. Do not add a retry loop
   for content that loads later. Nothing says when that content is complete, and the
   loop would work against the person's own scrolling.
