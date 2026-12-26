@@ -403,6 +403,7 @@ test("the check of the result keeps the countdown and the regions; the terminal 
     expect(await lead(page)).toContain("Ergebnis wird geprüft");
     expect(await lead(page)).toMatch(/noch ca\. [1-9]\d* s/);
     expect(await geometry(page)).toEqual(initial);
+    await page.evaluate(() => (Reflect.get(globalThis, "answerCheck") as () => void)());
     await page.clock.runFor(2_000);
     await settled(page);
     expect(await lead(page)).toMatch(/^Fertig nach/);
