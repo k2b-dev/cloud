@@ -5,8 +5,8 @@ import { rowsIn } from "../cards";
 import { type Day, firstOfMonth, keyOfDay, monthOfDay, partsOfDay, startOfWeek, weekdayOf, weekNumberOf } from "../days";
 import { EntryLink } from "../entry";
 import { entryMessages } from "../entry-messages";
+import { isStill } from "../glide";
 import { bandSize, focusMonth, showsCards, topWeekFor, WEEKDAYS_HEIGHT } from "../measures";
-import { isStill } from "../TimeCalendar";
 import { createTextWidth, guessWidth, type TextWidth } from "../text-width";
 import type { ViewEntry, ViewProps } from "../view";
 import {

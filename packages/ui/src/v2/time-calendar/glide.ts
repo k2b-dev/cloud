@@ -17,6 +17,9 @@ export type Glide = {
   running: () => boolean;
 };
 
+/** No motion: "reduce motion" is on, or the page is hidden and its frames never come. */
+export const isStill = (): boolean => matchMedia("(prefers-reduced-motion: reduce)").matches || document.hidden;
+
 /** `still` is true for "reduce motion" and for a hidden page, whose frames never come: then it stands at the end at once. */
 export const createGlide = (clock: Clock, still: () => boolean): Glide => {
   let under: { cancel: () => void; finish: () => void } | undefined;

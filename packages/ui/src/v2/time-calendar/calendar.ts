@@ -16,7 +16,7 @@ import { useLocale } from "../../intl/locale";
 import type { Clock } from "./clock";
 import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, startOfWeek, type WallMinute, type WeekStart } from "./days";
 import { createIndex, type EntryIndex } from "./entries";
-import { type DayRange, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
+import { type DayRange, isSettled, loadedStates, missingIn, overlaps, rangeKeys, stateOfRange, stockAround } from "./load";
 import {
   type BandSize,
   type BandStep,
@@ -312,8 +312,9 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   let given = first;
   let reported = first;
   let shownRange = "";
-  let request: { range: DayRange; abort: AbortController } | undefined;
-  const [asked, setAsked] = createSignal<DayRange>();
+  /** What the calendar asked for and has not got yet. `again` is a retry the application has not said anything about. */
+  type Request = { readonly range: DayRange; readonly abort: AbortController; readonly again: boolean };
+  const [requests, setRequests] = createSignal<readonly Request[]>([]);
 
   const placeNow = (): TimeCalendarPlace => {
     const natural = firstDayFor(lens(), day());
@@ -328,22 +329,27 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   };
   const stateOf = createMemo(() => {
     const known = loadedStates(props.load);
-    const waiting = asked();
+    const waiting = requests();
     return (at: Day) => {
       const state = known(at);
-      return waiting && state !== "loaded" && at >= waiting.from && at < waiting.to ? "loading" : state;
+      if (state === "loaded" || state === "loading") return state;
+      const asked = waiting.some(({ range, again }) => at >= range.from && at < range.to && (again || !state));
+      return asked ? "loading" : state;
     };
   });
-  const ask = (range: DayRange) => {
-    if (request && !overlaps(request.range, visible())) request.abort.abort();
-    request = { range, abort: new AbortController() };
-    setAsked(range);
-    props.onNeed?.(rangeKeys(range), request.abort.signal);
+  const ask = (range: DayRange, again = false) => {
+    const abort = new AbortController();
+    setRequests((before) => [...before, { range, abort, again }]);
+    props.onNeed?.(rangeKeys(range), abort.signal);
   };
   const need = () => {
     if (!props.load || !props.onNeed) return;
     const shown = visible();
-    const missing = missingIn(stateOf(), stockAround(view(), shown));
+    const stock = stockAround(view(), shown);
+    const left = requests().filter(({ range }) => !overlaps(range, stock));
+    if (left.length > 0) setRequests((before) => before.filter((request) => !left.includes(request)));
+    for (const { abort } of left) abort.abort();
+    const missing = missingIn(stateOf(), stock);
     if (missing) return ask(missing);
     // The years beside this one only once it is complete, because each of them is a lot.
     if (view() !== "year" || stateOfRange(stateOf(), shown) !== "loaded") return;
@@ -548,7 +554,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     retry: () =>
       untrack(() => {
         const missing = missingIn(stateOf(), visible(), true);
-        if (missing) ask(missing);
+        if (missing) ask(missing, true);
       }),
   };
   let areaTop = () => 0;
@@ -608,13 +614,11 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     on(
       () => props.load,
       () => {
-        const waiting = asked();
         const known = loadedStates(props.load);
-        // What was asked for has its own state by now.
-        if (waiting && !missingIn(known, waiting)) {
-          setAsked(undefined);
-          request = undefined;
-        }
+        // From now on the application's own word on a retry counts, and what has arrived or failed is done.
+        setRequests((before) =>
+          before.filter(({ range }) => !isSettled(known, range)).map((request) => (request.again ? { ...request, again: false } : request)),
+        );
         touch();
       },
       { defer: true },
@@ -623,7 +627,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   onMount(touch);
   onCleanup(() => {
     cancelRest();
-    request?.abort.abort();
+    for (const { abort } of untrack(requests)) abort.abort();
   });
   return calendar;
 };
