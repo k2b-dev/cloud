@@ -145,6 +145,8 @@ export type TimeCalendarController = {
 export type TimeCalendarProps = {
   /** The name of the calendar for a screen reader. Defaults to "Calendar". */
   label?: string;
+  /** The hex color of what the calendar belongs to, for the mark of today. Defaults to blue. */
+  accent?: string;
   /** Entries of the loaded days, in any order. A new array with the same contents draws nothing again. */
   events: readonly TimeCalendarEvent[];
 

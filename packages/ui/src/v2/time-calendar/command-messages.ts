@@ -1,0 +1,61 @@
+import { i18n } from "@k2b/stdlib";
+
+/** The words of the calendar's commands, of "Go to" and of the help with the shortcuts. */
+const messages = i18n.define({
+  baseLocale: "en",
+  messages: {
+    en: {
+      todayHelp: "Show today in the calendar",
+      next: "Next",
+      nextHelp: "Show the next day, week, month, or year",
+      previous: "Previous",
+      previousHelp: "Show the previous day, week, month, or year",
+      step: ({ name }: { name: string }) => `Show: ${name}`,
+      stepHelp: "Choose how much time the calendar shows",
+      zoomIn: "Zoom in",
+      zoomInHelp: "Show less time in more detail",
+      zoomOut: "Zoom out",
+      zoomOutHelp: "Show more time at once",
+      listHelp: "Show what comes next as a list",
+      newEventHelp: "Create an event at the day you used last",
+      newTaskHelp: "Create a task at the day you used last",
+      goTo: "Go to",
+      goToHelp: "Jump to a date or a week number",
+      goToPlaceholder: "Date, such as 3/15, Friday, March, or W 12",
+      goToHint: "Enter a date, a weekday, a month, or a week number.",
+      goToUnknown: "Not recognized.",
+      go: "Go",
+      shortcuts: "Keyboard shortcuts",
+      shortcutsNote: "Shortcuts work anywhere on this page, except while you type in a text field or a dialog is open.",
+      close: "Close",
+    },
+    de: {
+      todayHelp: "Im Kalender heute zeigen",
+      next: "Weiter",
+      nextHelp: "Nächsten Tag, nächste Woche, nächsten Monat oder nächstes Jahr zeigen",
+      previous: "Zurück",
+      previousHelp: "Vorigen Tag, vorige Woche, vorigen Monat oder voriges Jahr zeigen",
+      step: ({ name }) => `Zeigen: ${name}`,
+      stepHelp: "Wählen, wie viel Zeit der Kalender zeigt",
+      zoomIn: "Heranzoomen",
+      zoomInHelp: "Weniger Zeit und mehr Einzelheiten zeigen",
+      zoomOut: "Herauszoomen",
+      zoomOutHelp: "Mehr Zeit auf einmal zeigen",
+      listHelp: "Zeigen, was als Nächstes kommt, als Liste",
+      newEventHelp: "Einen Termin an dem Tag anlegen, den du zuletzt benutzt hast",
+      newTaskHelp: "Eine Aufgabe an dem Tag anlegen, den du zuletzt benutzt hast",
+      goTo: "Gehe zu",
+      goToHelp: "Zu einem Datum oder einer Kalenderwoche springen",
+      goToPlaceholder: "Datum, z. B. 15.3., Freitag, März oder KW 12",
+      goToHint: "Datum, Wochentag, Monat oder Kalenderwoche eingeben.",
+      goToUnknown: "Nicht erkannt.",
+      go: "Springen",
+      shortcuts: "Tastenkürzel",
+      shortcutsNote: "Kürzel wirken überall auf dieser Seite, nur nicht beim Tippen in einem Eingabefeld oder bei offenem Dialog.",
+      close: "Schließen",
+    },
+  },
+});
+
+export const commandMessages = (locale: string) => messages.resolve([locale]).t;
+export const checkCommandMessages = () => messages.check();

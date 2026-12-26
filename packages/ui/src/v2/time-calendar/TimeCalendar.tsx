@@ -1,8 +1,10 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
+import { accentStyle } from "../accent";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
 import { createChanges } from "./changes";
 import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
+import { CommandDialogs, createCommands } from "./commands";
 import { createEditing, EditingLayer } from "./editing";
 import { EASE_CSS, GLIDE, isStill } from "./glide";
 import { Head } from "./head";
@@ -29,6 +31,8 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
   const save = createChanges(calendar);
   const editing = createEditing(calendar, save);
+  let create = (_kind?: "event" | "task") => {};
+  const commands = createCommands(calendar, editing, (kind) => create(kind));
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -110,11 +114,8 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     const clicks = watchClicks(root, calendar, save, editing);
     const unwatchKeys = watchKeys(root, calendar, clicks, editing);
     const controller = editing.attach(root, area, clicks, clicks.press);
-    props.controller?.({
-      ...controller,
-      // The help comes with the calendar's commands (`onCommandsChange`).
-      openShortcuts: () => Promise.reject(new Error("TimeCalendar has no help with its shortcuts yet")),
-    });
+    create = controller.create;
+    props.controller?.({ ...controller, openShortcuts: commands.openShortcuts });
     onCleanup(() => {
       unwatchKeys();
       clicks.dispose();
@@ -160,11 +161,16 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     });
   };
   const both = createMemo(() => drawsBoth(calendar));
+  const today = createMemo(() => {
+    const colors = accentStyle(props.accent);
+    return colors && { "--k2-tcal-today": colors["--k2-primary"], "--k2-tcal-today-ink": colors["--k2-primary-ink"] };
+  });
   return (
     <CalendarProvider value={calendar}>
       <section
         ref={root}
         class="k2-tcal"
+        style={today()}
         aria-label={props.label ?? calendar.words().messages.calendar}
         data-step={calendar.step()}
         data-phone={calendar.phone() ? "" : undefined}
@@ -185,6 +191,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
         </div>
         <SmallWindows />
         <EditingLayer editing={editing} />
+        <CommandDialogs commands={commands} />
       </section>
     </CalendarProvider>
   );

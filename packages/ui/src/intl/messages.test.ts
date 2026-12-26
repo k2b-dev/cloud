@@ -103,6 +103,7 @@ const catalogs = {
   V2TimeCalendar: (await import("../v2/time-calendar/messages")).checkTimeCalendarMessages,
   TimeCalendarEntry: (await import("../v2/time-calendar/entry-messages")).checkEntryMessages,
   TimeCalendarEdit: (await import("../v2/time-calendar/edit-messages")).checkEditMessages,
+  TimeCalendarCommands: (await import("../v2/time-calendar/command-messages")).checkCommandMessages,
   TimeCalendarHours: (await import("../v2/time-calendar/hours-messages")).checkHoursMessages,
 };
 

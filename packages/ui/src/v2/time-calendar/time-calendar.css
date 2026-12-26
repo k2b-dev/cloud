@@ -530,7 +530,7 @@
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number {
   font-weight: 600;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui .k2-tcal-day[data-today] > .k2-tcal-number::before {
   content: "";
@@ -541,7 +541,7 @@
   width: 22px;
   height: 22px;
   border-radius: 11px;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-day[data-today][data-first-of-month] > .k2-tcal-number::before {
@@ -989,7 +989,7 @@
 }
 .k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number {
   margin-left: 5px;
-  color: #fff;
+  color: var(--k2-tcal-today-ink, #fff);
 }
 .k2-ui [data-today] > .k2-tcal-name > .k2-tcal-number::before {
   content: "";
@@ -1000,7 +1000,7 @@
   width: 24px;
   height: 24px;
   border-radius: 12px;
-  background: var(--k2-blue);
+  background: var(--k2-tcal-today, var(--k2-blue));
   transform: translate(-50%, -50%);
 }
 .k2-ui .k2-tcal-whole-days {
@@ -1729,4 +1729,19 @@
 }
 .k2-ui .k2-tcal-window[data-kind="new"] > .k2-tcal-window-foot > :first-child:not(:last-child) {
   margin-right: auto;
+}
+
+/* ---- The help with the shortcuts, in a dialog of the page ---- */
+.k2-ui .k2-tcal-keys {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+.k2-ui .k2-tcal-keys > div {
+  display: grid;
+  grid-template-columns: 88px 1fr;
+  align-items: baseline;
+}
+.k2-ui .k2-tcal-keys dd {
+  margin: 0;
 }
