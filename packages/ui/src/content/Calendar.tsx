@@ -656,7 +656,7 @@ const CalendarViewLinks = <V extends string>(props: {
                 onKeyDown: (event) => onKeyDown(event, index()),
               }}
             >
-              {option.label}
+              <span>{option.label}</span>
             </CalendarNavigationLink>
           );
         }}

@@ -128,11 +128,12 @@ test("the durations read in full in German and English, on a phone and a wide pa
   ] as const) {
     const page = await open("idle", width, lang);
     try {
-      const options = await page
-        .locator(".spd-meas .k2-seg-item")
-        .evaluateAll((nodes) =>
-          nodes.map((node) => ({ text: node.textContent?.trim(), clipped: node.scrollWidth > node.clientWidth + 1 })),
-        );
+      const options = await page.locator(".spd-meas .k2-seg-item").evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          text: node.textContent?.trim(),
+          clipped: [node, ...node.querySelectorAll(".k2-seg-label")].some((part) => part.scrollWidth > part.clientWidth + 1),
+        })),
+      );
       expect(options).toEqual(
         (lang === "de" ? ["Schnell · 14 s", "Genau · 29 s"] : ["Quick · 14 s", "Accurate · 29 s"]).map((text) => ({
           text,
