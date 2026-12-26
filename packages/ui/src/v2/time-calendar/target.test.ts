@@ -187,3 +187,28 @@ test("Alt and an arrow move by a day, a week or a quarter of an hour", () => {
   const fair = entryOf({ start: "2027-03-10", end: "2027-03-13" });
   expect(said(nudged(fair, "ArrowDown", { hours: true, end: false }, zone)!)).toBe("2027-03-17 00:00 – 2027-03-20 00:00 all day");
 });
+
+test("one hour is a real one in the nights in which the clock changes", () => {
+  const at = (name: string, day: string, minute: number) => said(oneHour(dayOfKey(day) * DAY_MINUTES + minute, createZone(name)));
+  for (const [name, day] of [
+    ["Europe/Berlin", "2027-03-28"],
+    ["America/New_York", "2027-03-14"],
+    ["Pacific/Auckland", "2027-09-26"],
+  ] as const) {
+    expect(at(name, day, 60)).toBe(`${day} 01:00 – ${day} 03:00`);
+    expect(at(name, day, 90)).toBe(`${day} 01:30 – ${day} 03:30`);
+    expect(at(name, day, 120)).toBe(`${day} 03:00 – ${day} 04:00`);
+  }
+  // the clock shows the hour from 2 to 3 twice
+  expect(at("Europe/Berlin", "2027-10-31", 90)).toBe("2027-10-31 01:30 – 2027-10-31 02:30");
+  expect(at("Europe/Berlin", "2027-10-31", 150)).toBe("2027-10-31 02:30 – 2027-10-31 03:30");
+  // in Greenland the last hour of a Saturday is missing, and in Lebanon the first one of a Sunday
+  expect(at("America/Nuuk", "2027-03-27", 1410)).toBe("2027-03-27 22:00 – 2027-03-28 00:00");
+  expect(at("Asia/Beirut", "2027-03-27", 1410)).toBe("2027-03-27 23:00 – 2027-03-28 01:00");
+  const quarterAt = (day: string, minute: number) => {
+    const from = dayOfKey(day) * DAY_MINUTES + Math.floor(minute / 15) * 15;
+    return said(targetOf({ kind: "new", by: "minutes", from }, { day: dayOfKey(day) }, zone));
+  };
+  expect(quarterAt("2027-03-28", 110)).toBe("2027-03-28 01:45 – 2027-03-28 03:00");
+  expect(quarterAt("2027-10-31", 170)).toBe("2027-10-31 02:45 – 2027-10-31 03:00");
+});

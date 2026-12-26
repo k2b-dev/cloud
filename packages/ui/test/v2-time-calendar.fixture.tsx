@@ -1,6 +1,10 @@
 import { createSignal, onMount, Show } from "solid-js";
 import { isServer } from "solid-js/web";
+import { prompts } from "../src/feedback/prompts";
 import { LocaleProvider } from "../src/intl/locale";
+import { Select } from "../src/v2/controls";
+import { Menu } from "../src/v2/menu";
+import { Dialog } from "../src/v2/overlays";
 import type { Calendar } from "../src/v2/time-calendar/calendar";
 import type { browserClock } from "../src/v2/time-calendar/clock";
 import type { watchPress } from "../src/v2/time-calendar/press";
@@ -53,6 +57,8 @@ export type CalendarScene = {
   more?: boolean;
   /** Entries of the application's own in the menus. */
   menus?: boolean;
+  /** The page has a menu and a select of its own beside the calendar. */
+  around?: boolean;
   /** Answers every request after so many ms, and says until then that the days are loading. */
   answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
@@ -102,6 +108,8 @@ export type CalendarPage = {
   setWrites: (writes: boolean) => void;
   /** Gives or takes the right to create. */
   setCreates: (allowed: boolean) => void;
+  /** The page asks something in front of the calendar, in the dialog of either generation. */
+  ask: (generation: "v1" | "v2") => void;
   /** Takes the calendar out of the page. */
   leave: () => void;
 };
@@ -161,6 +169,7 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
     setSteps,
     setWrites,
     setCreates,
+    ask: (generation) => void (generation === "v1" ? prompts.confirm("Sicher?") : Dialog.confirm({ title: "Sicher?", confirm: "Ja" })),
     leave: () => setThere(false),
   };
   if (!isServer) window.calendarPage = page;
@@ -263,6 +272,12 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
           onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
           onNeed={given() ? own(need) : undefined}
         />
+      </Show>
+      <Show when={scene.around}>
+        <div style={{ position: "fixed", bottom: "0", right: "0", width: "200px" }}>
+          <Menu label="Menü der Seite" items={[{ label: "Drucken", onClick: () => page.heard.push("print") }]} />
+          <Select label="Raum" options={["Laden", "Lager"]} value="Laden" onChange={(room) => page.heard.push(room)} />
+        </div>
       </Show>
       {/* The next page has the messages of its own frame. */}
       <Show when={!there()}>

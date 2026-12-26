@@ -9608,6 +9608,35 @@
   opacity: 0.5;
   cursor: default;
 }
+/* in a column's flow a tile keeps the text edge, as a field does; its width of its own would reach past it */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-group-body, .k2-board-body, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-tile-button {
+  width: auto;
+  margin-inline: var(--k2-edge);
+}
+/* A dialog, a form in it and a popover have no room at their sides: a control or a mark that stands there itself,
+   without a field or a line around it, takes the text edge too. */
+.k2-ui
+  :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body)
+  > :is(.k2-btn:not([data-flush]), .k2-split-btn, .k2-chip, .k2-stmt, .k2-presets, .k2-order, .k2-sh-search, .k2-tabs-nav, .k2-path, .k2-kbd, .k2-av, .k2-mk:not(.k2-preview), .k2-dot, .k2-icon, .k2-spark, .k2-ticks, .k2-range, .k2-progress, .k2-slider, .k2-code, .k2-codefield, .k2-dtinput, .k2-image, .k2-image-button, .k2-signature, .k2-qr-scanner) {
+  margin-inline: var(--k2-edge);
+}
+/* a code's boxes share what the column leaves between its edges */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-code {
+  max-width: calc(100% - 2 * var(--k2-edge));
+}
+/* a flush button keeps its words, not its box, on the edge */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-btn[data-flush] {
+  --k2-btn-edge: var(--k2-edge);
+  margin-inline-end: var(--k2-edge);
+}
+/* so does a part with a width of its own for its field, which without one would reach past the edge */
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-codefield, .k2-image-button) {
+  width: auto;
+}
+/* a select and an icon input are as wide as their field; without one, as wide as the column between its edges */
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-input:is([data-k2-part="Select"], [data-k2-part="IconInput"]) {
+  width: auto;
+}
 .k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > :is(.k2-choice, .k2-choices) {
   padding-inline: var(--k2-edge);
 }
@@ -22636,13 +22665,13 @@
 }
 /* In a dialog the lookup stands on the dialog's text edge, as its title and its buttons: the search field's box, the
    words of the heads, rows and states, and the hint; a row's hover keeps its 8 px around the words. */
-.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-search {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup > .k2-lookup-search {
   margin-inline: var(--k2-edge);
 }
-.k2-ui .k2-dialog-body > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup :is(.k2-lookup-list, .k2-lookup-state) {
   padding-inline: calc(var(--k2-edge) - 8px);
 }
-.k2-ui .k2-dialog-body > .k2-lookup > .k2-lookup-hint {
+.k2-ui :is(.k2-dialog-body, .k2-dialog-body > :where(form)) > .k2-lookup > .k2-lookup-hint {
   padding-inline: var(--k2-edge);
 }
 
@@ -23929,7 +23958,7 @@
   min-width: 0;
 }
 /* in a column's flow it keeps the text edge, as a field does */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-pop-body) > .k2-rowbox {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane, .k2-dialog-body, .k2-dialog-body > :where(form), .k2-pop-body) > .k2-rowbox {
   padding-inline: var(--k2-edge);
 }
 .k2-ui .k2-rowbox-in {

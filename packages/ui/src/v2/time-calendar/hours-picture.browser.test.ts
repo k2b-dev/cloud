@@ -141,6 +141,47 @@ test("the hours open at seven, or so that the time it is shows, and never move b
   });
 }, 30_000);
 
+test('"Today" leads to where the hours open, however many rows of whole days there are', async () => {
+  const whole = (count: number): TimeCalendarEvent[] =>
+    Array.from({ length: count }, (_, at) => ({ id: `w${at}`, title: "Messe", start: "2027-03-08", end: "2027-03-13" }));
+  /** Px from the time it is to the lower edge, and the minute above. */
+  const where = async (page: Page) => {
+    await settle(page);
+    const now = (await front(page, ".k2-tcal-now").boundingBox())!;
+    return { minute: await minuteAbove(page), below: Math.round(WIDE.height - now.y) };
+  };
+  for (const [stepName, count, now] of [
+    ["week", 4, "2027-03-10T20:40:00Z"],
+    ["week", 2, "2027-03-10T20:40:00Z"],
+    ["day", 4, "2027-03-10T20:40:00Z"],
+    ["week", 4, "2027-03-10T09:24:00Z"],
+  ] as const) {
+    await pages.open(scene({ step: stepName, now, events: whole(count) }), WIDE, async (page) => {
+      const opened = await where(page);
+      if (now.includes("T20")) expect(Math.abs(opened.below - 90)).toBeLessThanOrEqual(1);
+      else expect(opened.minute).toBeCloseTo(406, -0.5);
+      const today = async (from: string) => {
+        await page.locator(".k2-tcal-today").click();
+        await settle(page);
+        const seen = await where(page);
+        const away = Math.max(Math.abs(seen.minute - opened.minute), Math.abs(seen.below - opened.below));
+        expect({ stepName, count, now, from, away: away <= 1.5 ? 0 : away }).toEqual({ stepName, count, now, from, away: 0 });
+      };
+      await today("where it opened");
+      await page.mouse.move(600, 500);
+      await page.mouse.wheel(0, -2000);
+      await settle(page);
+      await today("midnight");
+      // near enough for a glide, from heads with one row, and too far for one
+      for (const date of [stepName === "week" ? "2027-03-17" : "2027-03-14", "2027-04-07"]) {
+        await page.evaluate(([step, date]) => window.calendarPage.setPlace({ step, date, minute: 0 }), [stepName, date] as const);
+        await settle(page);
+        await today(date);
+      }
+    });
+  }
+}, 60_000);
+
 /** Everything that lies wrong among the entries of the days in front, and how many of each day's entries show. */
 const faults = () => {
   const found: string[] = [];
@@ -281,6 +322,53 @@ test("a block keeps the same distance to both lines, and a task is a thin line e
       { id: "open-task", done: true },
     ]);
     expect(await page.locator(".k2-tcal-window").count()).toBe(0);
+  });
+}, 20_000);
+
+test("a task close to midnight keeps its line at its time and has its words above it", async () => {
+  const times = ["22:00", "23:30", "23:59"];
+  const events = times.map((time) => ({ id: time, title: "Abgabe", start: `2027-03-10T${time}`, kind: "task" as const }));
+  await pages.open(scene({ events: [...events, { ...events[2]!, id: "alone", start: "2027-03-12T23:59" }] }), WIDE, async (page) => {
+    for (const hourHeight of [30, 52, 100, 168]) {
+      await page.evaluate((hourHeight) => {
+        window.calendarPage.setPlace({ step: "week", date: "2027-03-10", minute: 1440, hourHeight });
+      }, hourHeight);
+      await settle(page);
+      const seen = await page.evaluate(() => {
+        const net = document.querySelector(".k2-tcal-net")!.getBoundingClientRect();
+        return [...document.querySelectorAll<HTMLElement>("[data-front] .k2-tcal-entry")].map((entry) => {
+          const [box, words, style] = [
+            entry.getBoundingClientRect(),
+            entry.querySelector(".k2-tcal-title")!.getBoundingClientRect(),
+            getComputedStyle(entry),
+          ];
+          const above = style.borderBottomWidth === "1px";
+          const [hours, minutes] = (entry.dataset.entry === "alone" ? "23:59" : entry.dataset.entry!).split(":").map(Number);
+          const right = ((hours! * 60 + minutes!) / 1440) * net.height;
+          return {
+            id: entry.dataset.entry!,
+            above,
+            // px between its line and its time
+            away: Math.abs((above ? box.bottom - 1 : box.top) - net.top - right),
+            lines: [style.borderTopWidth, style.borderBottomWidth].filter((width) => width === "1px").length,
+            inside: box.bottom <= net.bottom + 0.1 && words.top >= box.top - 0.1 && words.bottom <= box.bottom + 0.1,
+            left: box.left,
+            right: box.right,
+            top: box.top,
+            bottom: box.bottom,
+          };
+        });
+      });
+      expect({ hourHeight, count: seen.length }).toEqual({ hourHeight, count: 4 });
+      for (const { id, above, away, lines, inside } of seen) {
+        const right = { hourHeight, id, above: id !== "22:00" && (id !== "23:30" || hourHeight < 40), away: 0, lines: 1, inside: true };
+        expect({ hourHeight, id, above, away: away <= 1 ? 0 : away, lines, inside }).toEqual(right);
+      }
+      const over = seen.filter((a) =>
+        seen.some((b) => a !== b && a.left < b.right - 0.1 && b.left < a.right - 0.1 && a.top < b.bottom - 0.1 && b.top < a.bottom - 0.1),
+      );
+      expect({ hourHeight, over }).toEqual({ hourHeight, over: [] });
+    }
   });
 }, 20_000);
 

@@ -58,7 +58,7 @@ const drawn = (start: WallMinute, minute: number, zone: Zone): Times => {
   const at = begin + minute;
   const from = zone.existing(at >= start ? start : stepBefore(at));
   const to = at >= start ? Math.min(nearestStep(at), begin + DAY_MINUTES) : start + STEP_MINUTES;
-  return { from, to: Math.max(zone.existing(to), from + STEP_MINUTES), allDay: false };
+  return { from, to: Math.max(zone.existing(to), after(from, STEP_MINUTES, zone)), allDay: false };
 };
 
 /** In quarters of an hour. The time that an entry has now stays reachable, so that one put back never changes. */
@@ -119,10 +119,15 @@ export const sameTimes = (a: Times, b: Times): boolean => a.from === b.from && a
 
 export const wholeDay = (day: Day): Times => ({ from: day * DAY_MINUTES, to: (day + 1) * DAY_MINUTES, allDay: true });
 
-/** One hour from a time on, which begins earlier where the day has none left. */
+/** What the clock shows so many real minutes later. Where it goes back, that is what it would show without the change. */
+const after = (from: WallMinute, minutes: number, zone: Zone): WallMinute =>
+  Math.max(from + minutes, zone.wallOf(zone.instantOf(from) + minutes * 60_000));
+
+/** One real hour from a time on, which begins earlier where the day has none left. */
 export const oneHour = (from: WallMinute, zone: Zone): Times => {
-  const begin = zone.existing(Math.min(from, (dayOfMinute(from) + 1) * DAY_MINUTES - DEFAULT_MINUTES));
-  return { from: begin, to: begin + DEFAULT_MINUTES, allDay: false };
+  const midnight = zone.instantOf((dayOfMinute(from) + 1) * DAY_MINUTES);
+  const begin = zone.existing(Math.min(from, zone.wallOf(midnight - DEFAULT_MINUTES * 60_000)));
+  return { from: begin, to: after(begin, DEFAULT_MINUTES, zone), allDay: false };
 };
 
 /** The half hour in which a time lies. */

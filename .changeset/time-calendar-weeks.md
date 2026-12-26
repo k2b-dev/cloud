@@ -1,5 +1,5 @@
 ---
-"@k2b/ui": minor
+"@k2b/ui": patch
 ---
 
-`TimeCalendar` in `@k2b/ui/v2` is a new calendar for planning over two, three or four weeks and the month. People zoom with two fingers, the slider, or `+` and `-`, and the day they point at stays where it is. The weeks roll without pages. A click shows a small card, "+n more" lists the whole day, and tasks have a ring to check them off. The year and moving events follow.
+Adds the weeks and the month to the new calendar for v2. Nothing exports it yet, so nothing changes for an application.
