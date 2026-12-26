@@ -65,6 +65,9 @@ export const createBand = (options: BandOptions) => {
   let cancelRest = () => {};
   let cancelHeld = () => {};
   let cancelFrame: (() => void) | undefined;
+  /** A finger lies on the band, which then goes nowhere by itself. */
+  let touched = false;
+  const listening = new AbortController();
   let anchor = { row: 0, offset: 0, pointer: false };
 
   const weeksNow = () => (free ? Math.max(1, Math.round(options.room() / height)) : size.weeks);
@@ -106,8 +109,14 @@ export const createBand = (options: BandOptions) => {
     cancelHeld();
     cancelHeld = clock.frame(settleHeld);
   };
+  const isBetween = () => held === undefined && Math.abs(scroller.scrollTop - topRow() * height) >= 1;
   const settle = () => {
-    if (free) return;
+    if (free || touched) return;
+    if (isBetween()) {
+      cancelRest();
+      cancelRest = clock.after(GLIDE_REST, straighten);
+      return;
+    }
     target = undefined;
     const row = topRow();
     options.arrive(weekOf(row), true);
@@ -134,6 +143,17 @@ export const createBand = (options: BandOptions) => {
     restAfter(GLIDE_REST);
   };
 
+  /**
+   * The browser does not always snap: Safari leaves out some movements, and Chromium goes on to the old place when the
+   * height of a row changes in the middle of its glide. The band then goes to the nearest week itself.
+   */
+  const straighten = () => {
+    if (free || touched || !isBetween()) return;
+    if (target === undefined) rollTo(weekOf(topRow()));
+    else place(weekOf(target));
+    restAfter(GLIDE_REST);
+  };
+
   const scrolled = () => {
     if (free) return;
     restAfter(REST);
@@ -147,7 +167,19 @@ export const createBand = (options: BandOptions) => {
       else options.onScrolled();
     });
   };
-  scroller.addEventListener("scroll", scrolled, { passive: true });
+  scroller.addEventListener("scroll", scrolled, { passive: true, signal: listening.signal });
+  const lifted = (event: Event) => {
+    touched = event instanceof TouchEvent && event.touches.length > 0;
+    if (!touched) restAfter(REST);
+  };
+  const touch = ({ target }: TouchEvent) => {
+    touched = true;
+    // The week below the finger may leave the band meanwhile, and only the element itself still hears of the end then.
+    for (const end of ["touchend", "touchcancel"] as const) {
+      target?.addEventListener(end, lifted, { passive: true, signal: listening.signal });
+    }
+  };
+  scroller.addEventListener("touchstart", touch, { passive: true, signal: listening.signal });
 
   /** For as long as a gesture or its end lasts, the browser does not snap. */
   const release = () => {
@@ -259,7 +291,7 @@ export const createBand = (options: BandOptions) => {
       cancelRest();
       cancelHeld();
       cancelFrame?.();
-      scroller.removeEventListener("scroll", scrolled);
+      listening.abort();
     },
   };
 };
