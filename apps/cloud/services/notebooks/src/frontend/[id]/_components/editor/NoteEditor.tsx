@@ -873,6 +873,13 @@ function EditorInstance(
   const settling = () => !props.readOnly && !deviceReady() && !syncEnded.ended();
   // Tab indents unless the person prefers focus movement; Esc, then Tab always leaves the editor.
   addExtension(tabKeys.extension);
+  /** Something put the caret into the text since the editor came: a link to a heading, a selection, a press. */
+  let caretPlaced = false;
+  addExtension(
+    EditorView.updateListener.of((update) => {
+      if (update.selectionSet) caretPlaced = true;
+    }),
+  );
   // List keys work whatever the Tab preference; toolbar formats follow the caret.
   const [format, setFormat] = createSignal(caretFormat(EditorState.create()), { equals: sameCaretFormat });
   addExtension(() =>
@@ -1432,24 +1439,12 @@ function EditorInstance(
       if (startPosition && scrollPort) scrollToReadingPosition(view, scrollPort, startPosition);
       else drawFirstScreen(view);
     });
-    // A press or a selection the reader made just before the editor came (early-input.ts).
-    let selected = false;
+    // What the reader pressed or selected before the note could be written in (early-input.ts).
     const presses = followEarlyPresses({
       noteId: props.noteId,
       view: editorView,
-      writable: () => deviceReady() && !syncEnded.ended(),
+      writing: () => (settling() ? "soon" : props.readOnly || syncEnded.ended() ? "never" : "now"),
       lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
-    });
-    createEffect(() => {
-      const view = editorView();
-      if (!view) return;
-      deviceReady();
-      // After the first scroll position (above), and before the next paint.
-      queueMicrotask(() => {
-        if (disposed) return;
-        selected = takeEarlySelection(view, props.noteId) || selected;
-        presses.replay();
-      });
     });
     onCleanup(presses.stop);
     holdEarlyPresses(props.noteId);
@@ -1463,16 +1458,30 @@ function EditorInstance(
           initialFocusHandled = true;
           queueMicrotask(() => {
             if (disposed || document.activeElement !== document.body) return;
-            if (consumeInitialTitleSelection(props.noteId)) selectInitialTitle();
-            // What the reader selected in the early view stays selected.
-            else if (selected) editorView()?.focus();
-            // A reader who scrolled the preview keeps reading there; the caret still starts the note.
-            else if (!opensHeading) focusEditor(0, "start", !startPosition);
+            const newNote = consumeInitialTitleSelection(props.noteId);
+            // Where the reader went before stays: a heading they opened, or what they selected.
+            if (caretPlaced) editorView()?.focus();
+            else if (newNote) selectInitialTitle();
+            // A reader who scrolled keeps reading there; the caret still starts the note.
+            else if (!opensHeading) focusEditor(0, "start", !startPosition && !scrollPort?.scrollTop);
           });
         }),
       );
       scheduleCursorIdleHide();
     }
+    createEffect(() => {
+      const view = editorView();
+      if (!view) return;
+      deviceReady();
+      syncEnded.ended();
+      // After the first scroll position and the first focus (above), so that neither undoes what a press opened, and before
+      // the next paint.
+      queueMicrotask(() => {
+        if (disposed) return;
+        takeEarlySelection(view, props.noteId);
+        presses.replay();
+      });
+    });
     // First emit so the panel reflects the current doc immediately on mount,
     // not only after the first keystroke.
     emitDerivedDocState();

@@ -726,7 +726,9 @@ const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
     source.editor.dispatch({ effects: source.readOnly.reconfigure(EditorState.readOnly.of(!on || source.pending)) });
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
     const structure = view.state.facet(tableHost)?.structure;
-    button.disabled = !on || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
+    // A row can already be asked for while the document opens: the host keeps the press until then.
+    const usable = button.classList.contains("k2b-ste-addRow") ? looksEditable : on;
+    button.disabled = !usable || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
     button.hidden = !looksEditable;
   });
   wrap.querySelector("table")?.setAttribute("aria-readonly", String(!on));
@@ -808,7 +810,7 @@ const gridHtml = (t: T.Table, text: GridText | null, page?: (raw: string, row: n
   const plus = '<i class="ti ti-plus" aria-hidden="true"></i>';
   const row = label("addRow", "Row");
   // The parser of a page puts rows into a table body of its own.
-  return `<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table><div class="k2b-ste-table-add"${page ? " inert" : ""}><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn" aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
+  return `<table${page ? "" : ' role="grid"'}><tbody>${rows.join("")}</tbody></table><div class="k2b-ste-table-add"><button type="button" class="k2b-ste-addRow" aria-label="+ ${row}">${plus}${row}</button><button type="button" class="k2b-ste-addColumn"${page ? " disabled" : ""} aria-label="${label("addColumn", "Column")}">${plus}</button></div>`;
 };
 
 /**

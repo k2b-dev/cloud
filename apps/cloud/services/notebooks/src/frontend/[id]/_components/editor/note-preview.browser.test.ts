@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadCodeLanguages, SPECIAL_CHAR_REGEX } from "@k2b/editor/markdown";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, Locator, Page } from "playwright";
 import { toJSON } from "seroval";
@@ -20,6 +21,37 @@ import { NOTE_PREVIEW_ID } from "./note-preview";
 
 const { default: NotePreview } = await import("./NotePreview");
 const { titleMetaHtml, withTitleMeta } = await import("../title-meta");
+const { Canvas, Pane, Workspace } = await import("@k2b/ui/v2");
+
+/**
+ * The place of a note on its real page: Cloud's app bar, the notebook's sidebar and, while they are open, the details
+ * (NoteWorkspace.tsx, NoteDetails.tsx).
+ */
+const notePageHtml = (surface: string, details: boolean) => {
+  const mark = "the-note-stands-here";
+  const page = renderToString(() =>
+    createComponent(Workspace, {
+      sidebar: "Notes",
+      detail: details ? 300 : undefined,
+      get children() {
+        return createComponent(Pane.Split, {
+          get children() {
+            return [
+              createComponent(Pane, {
+                label: "Note",
+                get children() {
+                  return createComponent(Canvas, { label: "Text", height: "fill", children: mark });
+                },
+              }),
+              details && createComponent(Pane, { detail: true, phone: "sheet", label: "Details", width: { min: 300, default: 360 } }),
+            ];
+          },
+        });
+      },
+    }),
+  );
+  return page.replace(mark, () => surface);
+};
 
 const markdown = [
   "# Wochenplan",
@@ -206,7 +238,57 @@ const parityWords = [
   "Unter dem",
   "Ende der",
 ];
+// Everything a person can press in a note, on the first screen; the last heading is far below.
+const pressMarkdown = [
+  "# Drücken",
+  "",
+  ":::toc",
+  "min-depth: 2",
+  "max-depth: 2",
+  ":::",
+  "",
+  "- [ ] Erste Aufgabe",
+  "",
+  "Ein Satz mit #lager darin.",
+  "",
+  "#eins #zwei",
+  "",
+  "Siehe [Agenda](note://note02) und [Plan](https://example.test/plan).",
+  "",
+  "| Ort | Zahl | Doppelt |",
+  "| --- | --- | --- |",
+  "| Halle #tor | 1 | =Zahl * 2 |",
+  "| Rampe | 2 | |",
+  "",
+  "## Ein Abschnitt",
+  "",
+  "Dieser Text gehört dazu.",
+  "",
+  "## Lange Liste",
+  "",
+  ...Array.from({ length: 60 }, (_, index) => `Absatz ${index + 1} vor dem Ende.\n`),
+  "## Ganz unten",
+  "",
+  ...Array.from({ length: 60 }, (_, index) => `Absatz ${index + 1} nach der Überschrift.\n`),
+].join("\n");
+// Every character that the editor shows as a sign, each in a line of its own, and what looks like one but is none.
+const signs = Array.from({ length: 0x10000 }, (_, code) => String.fromCharCode(code)).filter(
+  (character) => character !== "\n" && character !== "\r" && character.search(SPECIAL_CHAR_REGEX) === 0,
+);
+const signsMarkdown = [
+  "# Zeichen",
+  "",
+  ...signs.map((sign) => `Vor${sign}nach`),
+  "Zwei\u00ad\u200bhintereinander und **fett\u00adgesetzt**",
+  "Ein\tTabulator und ein 👩‍👩‍👧 Emoji",
+  "שלום עולם und مرحبا",
+  "- Punkt mit\u200bZeichen",
+  "",
+  "Am Ende.",
+].join("\n");
 const notes = {
+  press: { text: pressMarkdown, snapshot: snapshot(pressMarkdown) },
+  signs: { text: signsMarkdown, snapshot: snapshot(signsMarkdown) },
   short: { text: "# Start\n\n", snapshot: snapshot("# Start\n\n") },
   markdown: { text: markdown, snapshot: snapshot(markdown) },
   chart: { text: chartMarkdown, snapshot: snapshot(chartMarkdown) },
@@ -327,9 +409,23 @@ beforeAll(async () => {
       }
       const { text: note, snapshot: served } =
         notes[
-          (["short", "many", "long", "headings", "chart", "bars5", "bars15", "bars30", "print", "parity", "kinds"] as const).find((name) =>
-            url.searchParams.has(name),
-          ) ?? "markdown"
+          (
+            [
+              "short",
+              "many",
+              "long",
+              "headings",
+              "chart",
+              "bars5",
+              "bars15",
+              "bars30",
+              "print",
+              "parity",
+              "kinds",
+              "press",
+              "signs",
+            ] as const
+          ).find((name) => url.searchParams.has(name)) ?? "markdown"
         ];
       // Only the page itself names the note; other requests, such as the icon, fall through to the default one.
       const inShell = url.pathname === "/app/notebooks/book01/notes/note01";
@@ -343,7 +439,9 @@ beforeAll(async () => {
       // The personal "Full width": the server renders the attribute from the cookie the editor reads at mount.
       const fullWidth = url.searchParams.has("fullWidth");
       // The note's page around it: its title's type and the line of its last change (note.port.css).
-      const notePage = url.searchParams.has("lastChange");
+      const wholePage = url.searchParams.has("page");
+      const notePage = wholePage || url.searchParams.has("lastChange");
+      const details = url.searchParams.has("details");
       // The server drew the note's blocks in time, or left them to the editor.
       const blocks = url.searchParams.has("late") ? null : blocksOf(note, readOnly ? "readonly" : "write");
       const early = { blocks, complete: blocks !== null, imageSizes: IMAGE_SIZES };
@@ -360,7 +458,8 @@ beforeAll(async () => {
         userId: "writer",
         displayName: "Writer",
         initialContent: note,
-        initialPanelOpen: false,
+        // A note opened for reading shows its details in any case, and the setting stays as it is (page.tsx).
+        initialPanelOpen: details && !readOnly,
         initialRichMode: mode,
         readOnly,
         canWrite: !readOnly,
@@ -398,7 +497,7 @@ beforeAll(async () => {
       }
       const titleMeta = notePage ? titleMetaHtml(change.lastChange, { ...change, locale: "en" }) : null;
       // With Cloud's fonts and page, as Book has them.
-      const parity = url.searchParams.has("parity") || url.searchParams.has("kinds");
+      const parity = wholePage || url.searchParams.has("parity") || url.searchParams.has("kinds");
       if (url.searchParams.has("book")) {
         // Book's own markup (BookReader.tsx), as the server sends it, in the same place of the page.
         const { html } = renderNotebookBook({ markdown: note, notebookId: "book01", noteId: "note01", locale: "en" });
@@ -412,6 +511,7 @@ beforeAll(async () => {
           { headers: { "content-type": "text/html; charset=utf-8" } },
         );
       }
+      await loadCodeLanguages(note);
       const view = earlyViewOf(note, {
         mode,
         titleMeta,
@@ -431,19 +531,29 @@ beforeAll(async () => {
       // The fonts come before the first frame, as on Cloud's own pages. WebKit paints nothing while they are missing and the
       // editor's code is held, so a person could not press anything.
       const pageFonts = parity ? `${fontPreloadLinks(preview).replaceAll("/public/fonts/", "/fonts/")}${fonts}` : "";
+      const surface = `<div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}${wholePage ? " data-comments" : ""}${details ? " data-detail-open" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize(props)}--></solid-client>${preview}</div>`;
+      const cookie = fullWidth && {
+        "set-cookie": `settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/`,
+      };
+      if (wholePage)
+        return new Response(
+          `<!doctype html><html lang="en"><head>
+        <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${v2}</style>
+        <style>solid-client,solid-island{display:contents}#layout{display:flex;gap:8px;box-sizing:border-box;height:100dvh;padding:8px}#bar{width:48px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0}@media(max-width:600px){#layout{padding:0}#bar{display:none}}</style>
+        </head><body class="k2b-ui" style="margin:0"><div id="layout" class="k2-ui"><nav id="bar"></nav><main id="main" style="container:k2b-app-area / inline-size">${notePageHtml(surface, details)}</main></div><script type="module" src="/editor.js"></script></body></html>`,
+          { headers: { "content-type": "text/html; charset=utf-8", ...cookie } },
+        );
       return new Response(
         `<!doctype html><html lang="en"${url.searchParams.has("dark") ? ' class="dark"' : ""}><head>
         <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${pageFonts}<style>${css}${parity ? v2 : ""}</style>
         <style>solid-client,solid-island{display:contents}#layout{display:flex;height:100dvh}#navigation{width:288px;flex:none}#main{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column}@media(max-width:600px){#navigation{display:none}}</style>
         </head><body class="k2b-ui" style="margin:0"><div id="layout"${parity ? ' class="k2-ui"' : ""}${inShell ? ' data-nav-shell="notebooks" data-nav-scope="/app/notebooks" data-nav-transition="none"' : ""}><nav id="navigation"><a href="/app/notebooks/book01/notes/note02">Agenda</a></nav><main id="main" data-nav-root${notePage ? ' style="container:k2b-app-area / inline-size"' : ""}>
-        <div class="notebook-document-surface${notePage ? " nb-note" : ""} flex flex-1 min-w-0 min-h-0 flex-col"${fullWidth ? " data-full-width" : ""}><solid-client data-id="note-editor"><!--ssr-props:${serialize(props)}--></solid-client>${preview}</div>
+        ${surface}
         </main></div><script type="module" src="/editor.js"></script></body></html>`,
         {
           headers: {
             "content-type": "text/html; charset=utf-8",
-            ...(fullWidth
-              ? { "set-cookie": `settings-app-notebooks=${encodeURIComponent(JSON.stringify({ fullWidth: true }))}; Path=/` }
-              : {}),
+            ...cookie,
           },
         },
       );
@@ -1145,6 +1255,8 @@ const rowsOnScreen = (page: Page): Promise<Seen[]> =>
     // The early view keeps its later rows in groups.
     const all = [...root.children].flatMap((row) => (row.matches(".notebook-note-preview__later") ? [...row.children] : [row]));
     for (const row of all) {
+      // Markdown's line numbers stand between the rows here and beside them in the editor.
+      if (row.matches(".notebook-note-preview__number")) continue;
       const box = row.getBoundingClientRect();
       const block = !row.matches(".cm-line, .notebook-note-preview__line");
       if (box.height > 0 && box.bottom > port.top && box.top < port.bottom && !row.matches(".cm-gap")) {
@@ -1185,6 +1297,20 @@ const rowsOnScreen = (page: Page): Promise<Seen[]> =>
     }
     return rows;
   }, LATER);
+
+/** The numbers beside the lines of Markdown, each with its place. */
+const numbersOnScreen = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll(".cm-lineNumbers .cm-gutterElement, .notebook-note-preview__number:not(.notebook-note-preview__spacer)")]
+      .filter((number) => getComputedStyle(number).visibility === "visible")
+      .map((number) => {
+        const range = document.createRange();
+        range.selectNodeContents(number);
+        const box = range.getBoundingClientRect();
+        return { number: number.textContent, left: box.left, top: box.top };
+      })
+      .filter(({ top }) => top < innerHeight),
+  );
 
 /** Holds the editor's code, so that a test looks at the early view as long as it likes. */
 const openEarly = async (page: Page, query: string, path = "") => {
@@ -1321,6 +1447,71 @@ for (const [width, height, mode, theme] of [
     }
     expect(found).toEqual([]);
   }, 120_000);
+
+// The page of a note as Cloud shows it: the sidebar and the details take their room, and the comments stand beside the text.
+// On a phone the details cover the note.
+const widths = {
+  1900: ["", "&details"],
+  1440: ["", "&details", "&fullWidth", "&fullWidth&details"],
+  1280: ["", "&details"],
+  1100: ["", "&details"],
+  390: [""],
+};
+for (const width of [1900, 1440, 1280, 1100, 390] as const)
+  test(`the editor takes over on the page of a note and nothing moves, with and without details: ${width}px`, async () => {
+    const found: string[] = [];
+    for (const [mode, look] of [
+      ["write", "rich"],
+      ["readonly", "rich"],
+      ["write", "source"],
+      ["readonly", "source"],
+    ] as const)
+      for (const details of widths[width]) {
+        const name = `${mode}, ${look}${details.replaceAll("&", ", ")}`;
+        // As high as the note, so one opening shows every row.
+        const page = await browser.newPage({ viewport: { width, height: 3600 }, isMobile: width === 390, hasTouch: width === 390 });
+        try {
+          const { takeOver } = await openEarly(page, `kinds&page&mode=${look}${mode === "readonly" ? "&readonly" : ""}${details}`);
+          const [before, numbers] = [await rowsOnScreen(page), await numbersOnScreen(page)];
+          expect(before.length).toBeGreaterThan(40);
+          expect(numbers.length > 40).toBe(look === "source");
+          await takeOver();
+          if (mode === "write") await page.locator('.cm-content[contenteditable="true"]').waitFor();
+          await settle(page);
+          found.push(...differences(before, await rowsOnScreen(page)).map((what) => `${name}: ${what}`));
+          const after = await numbersOnScreen(page);
+          if (after.length !== numbers.length) found.push(`${name}: ${numbers.length} numbers before, ${after.length} after`);
+          for (const [index, there] of after.entries()) {
+            const here = numbers[index];
+            if (here && (here.number !== there.number || Math.abs(here.left - there.left) > 1 || Math.abs(here.top - there.top) > 1))
+              found.push(`${name}: number ${JSON.stringify(here)} before, ${JSON.stringify(there)} after`);
+          }
+        } finally {
+          await page.close();
+        }
+      }
+    expect(found.slice(0, 20)).toEqual([]);
+  }, 180_000);
+
+test("the early view shows a sign for every character that the editor shows one for", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 3600 } });
+  try {
+    const { takeOver } = await openEarly(page, "signs&page");
+    const drawnSigns = () =>
+      page.locator(".cm-specialChar").evaluateAll((all) => all.map((sign) => `${sign.outerHTML} ${getComputedStyle(sign).color}`));
+    const [before, drawn] = [await rowsOnScreen(page), await drawnSigns()];
+    expect(before.at(-1)!.glyphs.join()).toContain("Am Ende.");
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await settle(page);
+    // The editor marks each of its own as not editable.
+    expect(drawn).toEqual((await drawnSigns()).map((sign) => sign.replace(' contenteditable="false"', "")));
+    expect(drawn.length).toBe(signs.length + 4);
+    expect(differences(before, await rowsOnScreen(page))).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 /** The rows on the screen in every painted frame from now on, each different picture once: where a row stands and its text. */
 const recordFrames = (page: Page) =>
@@ -1501,7 +1692,8 @@ const finger = (page: Page, [x, y]: readonly [number, number], ...types: ("point
   page.evaluate(
     ({ types, x, y }) => {
       for (const type of types) {
-        const at = { bubbles: true, cancelable: true, detail: type === "click" ? 1 : 0, clientX: x, clientY: y, pointerType: "touch" };
+        const place = { clientX: x, clientY: y, pointerType: "touch", isPrimary: true };
+        const at = { bubbles: true, cancelable: true, detail: type === "click" ? 1 : 0, ...place };
         document.elementFromPoint(x, y)!.dispatchEvent(new PointerEvent(type, at));
       }
     },
@@ -1769,3 +1961,235 @@ for (const pointer of ["mouse", "finger"] as const)
       await context.close();
     }
   }, 30_000);
+
+/** How a press on each thing of a note begins, and what stands there once it is done. */
+type Pressable = { element: (view: Locator) => Locator; done: (page: Page) => Promise<unknown> };
+const PRESSABLE: Record<string, Pressable> = {
+  "a task": {
+    element: (view) => view.locator('input[type="checkbox"]').first(),
+    done: (page) => page.waitForFunction((selector) => document.querySelector<HTMLInputElement>(selector)?.checked === true, FINISHED),
+  },
+  "the x of a tag": {
+    element: (view) => view.locator('[data-line]:has-text("Ein Satz"), .cm-line:has-text("Ein Satz")').locator(".cm-tag-remove"),
+    done: (page) => page.locator(".cm-line").filter({ hasText: "Ein Satz mit darin" }).waitFor(),
+  },
+  "the x of a tag in a table": {
+    element: (view) => view.locator(".k2b-ste-table .cm-tag-remove"),
+    done: (page) => page.locator(".cm-content .k2b-ste-table .cm-tag-remove").waitFor({ state: "detached" }),
+  },
+  "the button for one more tag": {
+    element: (view) => view.locator(".cm-tag-add").first(),
+    done: (page) => page.locator(".nb-tag-picker").waitFor(),
+  },
+  "a link to a note": {
+    element: (view) => view.getByText("Agenda", { exact: true }),
+    done: (page) => page.waitForURL("**/app/notebooks/book01/notes/note02", { waitUntil: "commit" }),
+  },
+  "a link to the web": {
+    element: (view) => view.locator(".cm-link-icon").first(),
+    done: (page) => page.waitForFunction(() => Reflect.get(window, "openedLink") === "https://example.test/plan"),
+  },
+  "a link of the contents": {
+    element: (view) => view.locator(".notebook-book-toc a", { hasText: "Ganz unten" }),
+    done: async (page) => {
+      await page.locator('.cm-content[contenteditable="true"]').waitFor();
+      await page.waitForTimeout(500);
+      await settle(page);
+      const heading = page.locator(".cm-line").filter({ hasText: /^Ganz unten$/ });
+      const { top, scrolled } = await heading.evaluate((line) => {
+        const port = line.closest(".k2b-scroll-area")!;
+        return { top: line.getBoundingClientRect().top - port.getBoundingClientRect().top, scrolled: port.scrollTop };
+      });
+      expect(scrolled).toBeGreaterThan(1000);
+      expect(top).toBeGreaterThanOrEqual(0);
+      expect(top).toBeLessThan(900);
+    },
+  },
+  "+ Row": {
+    element: (view) => view.locator(".k2b-ste-addRow"),
+    done: (page) => page.locator(".cm-content .k2b-ste-table tr").nth(3).waitFor(),
+  },
+  "the button that copies a result": {
+    element: (view) => view.locator(".cm-notebook-formula-copy"),
+    // The button says how it went.
+    done: (page) => page.locator(".cm-content .cm-notebook-formula-copy").filter({ hasText: /cop/i }).waitFor(),
+  },
+  "the arrow of a section": {
+    element: (view) =>
+      view.locator('[data-line]:has-text("Ein Abschnitt"), .cm-line:has-text("Ein Abschnitt")').locator(".note-section-arrow"),
+    done: (page) => page.locator(".cm-line").filter({ hasText: "Dieser Text gehört dazu." }).waitFor({ state: "detached" }),
+  },
+};
+
+for (const moment of ["the early view", "an editor whose document is still opening"] as const) {
+  /** The note of everything a person can press, in this moment; `open` lets the person write. */
+  const openPressable = async (page: Page) => {
+    let open = () => {};
+    const held = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    await page.route("**/notes/note01/document**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.addInitScript(() => {
+      window.open = (url) => {
+        Reflect.set(window, "openedLink", String(url));
+        return null;
+      };
+    });
+    const { preview, takeOver } = await openEarly(page, "press&page");
+    if (moment === "the early view") return { view: preview, takeOver, open };
+    await takeOver();
+    await settle(page);
+    expect(await page.locator('.cm-content[contenteditable="true"]').count()).toBe(0);
+    return { view: page.locator(".cm-content"), takeOver: async () => {}, open };
+  };
+  for (const [name, { element, done }] of Object.entries(PRESSABLE))
+    test(`a press is done and never lost: ${name} in ${moment}`, async () => {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+      const errors = collectErrors(page);
+      let letWrite = () => {};
+      try {
+        const { view, takeOver, open } = await openPressable(page);
+        letWrite = open;
+        await element(view).click();
+        if (name !== "a link to a note") {
+          await takeOver();
+          open();
+        }
+        await done(page);
+        expect(await page.getByText("The note changed here while it was opening.").count()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        letWrite();
+        await page.close();
+      }
+    }, 30_000);
+
+  test(`"+ Column" shows only where it can be pressed: not in ${moment}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    let letWrite = () => {};
+    try {
+      const { view, open } = await openPressable(page);
+      letWrite = open;
+      await view.locator(".k2b-ste-table").hover();
+      await page.waitForFunction(() => document.querySelector(".k2b-ste-table:hover") !== null);
+      const column = view.locator(".k2b-ste-addColumn");
+      expect(await column.isDisabled()).toBe(true);
+      expect(await column.evaluate((button) => getComputedStyle(button).opacity)).toBe("0");
+    } finally {
+      letWrite();
+      await page.close();
+    }
+  }, 30_000);
+}
+
+test("several presses are all done: in one row, above a new row of a table, and before a jump far away", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    const { preview, takeOver } = await openEarly(page, "press&page");
+    await preview.locator(".k2b-ste-addRow").click();
+    await preview.locator(".k2b-ste-table .cm-tag-remove").click();
+    const group = preview.locator("[data-line]", { hasText: "#eins" }).locator(".cm-tag-remove");
+    await group.first().click();
+    await group.last().click();
+    await preview.locator('input[type="checkbox"]').first().click();
+    await preview.locator(".notebook-book-toc a", { hasText: "Ganz unten" }).click();
+    await takeOver();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await PRESSABLE["a link of the contents"]!.done(page);
+    // The rows above are drawn again on the way back.
+    await page.locator(".notebook-comments-host").evaluate((host) => host.closest(".k2b-scroll-area")!.scrollTo(0, 0));
+    for (const name of ["+ Row", "the x of a tag in a table", "a task"]) await PRESSABLE[name]!.done(page);
+    expect(await page.locator(".cm-content").innerText()).not.toMatch(/#eins|#zwei/);
+    expect(await page.getByText("The note changed here while it was opening.").count()).toBe(0);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+test("where a reader scrolled and what they selected stays when the note can be written in", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  let open = () => {};
+  const held = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  try {
+    await page.route("**/notes/note01/document**", async (route) => {
+      await held;
+      await route.continue();
+    });
+    const { takeOver } = await openEarly(page, "press&page");
+    await takeOver();
+    await settle(page);
+    const port = page.locator(".notebook-editor-frame .k2b-scroll-area");
+    await port.evaluate((port) => {
+      port.scrollTop = 1400;
+    });
+    await settle(page);
+    const line = page.locator(".cm-line").filter({ hasText: "vor dem Ende" });
+    await line.nth(Math.floor((await line.count()) / 2)).dblclick({ position: { x: 20, y: 10 } });
+    const now = async () => ({
+      words: await page.evaluate(() => document.getSelection()!.toString().trim()),
+      scrolled: await port.evaluate((port) => Math.round(port.scrollTop)),
+    });
+    const before = await now();
+    expect(before.words).toBe("Absatz");
+    expect(before.scrolled).toBeGreaterThan(1000);
+    open();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+    await page.waitForTimeout(500);
+    await settle(page);
+    expect(await now()).toEqual(before);
+  } finally {
+    open();
+    await page.close();
+  }
+}, 30_000);
+
+/** The ways in which a press in the text ends without a release that the page hears of. */
+type PressEvent = { type: string; init?: Pick<PointerEventInit, "button" | "buttons" | "isPrimary">; onWindow?: boolean };
+const press: PressEvent = { type: "pointerdown", init: { buttons: 1 } };
+const UNHEARD: Record<string, PressEvent[]> = {
+  "the right button opens the browser's menu": [{ type: "pointerdown", init: { button: 2, buttons: 2 } }, { type: "contextmenu" }],
+  "a long press opens the browser's menu": [press, { type: "contextmenu" }],
+  "the browser takes the pointer to scroll": [press, { type: "pointercancel" }],
+  "a text or a link is dragged": [press, { type: "dragstart" }],
+  "the person changes to another window": [press, { type: "blur", onWindow: true }],
+  "a second finger comes": [press, { type: "pointerdown", init: { isPrimary: false, buttons: 1 } }],
+  "the mouse lets go outside the window": [press, { type: "pointermove", init: { buttons: 0 } }],
+  "nothing is heard of it for ten seconds": [press],
+};
+for (const [name, events] of Object.entries(UNHEARD))
+  test(`the editor comes without another press: ${name}`, async () => {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+    try {
+      const { preview, release } = await openEarly(page, "press&page");
+      await preview.locator("[data-line]", { hasText: "Ein Satz mit" }).evaluate((line, events) => {
+        for (const { type, init, onWindow } of events)
+          (onWindow ? window : line).dispatchEvent(
+            new PointerEvent(type, { bubbles: true, cancelable: true, isPrimary: true, pointerType: "mouse", ...init }),
+          );
+      }, events);
+      release();
+      await page.locator('.cm-content[contenteditable="true"]').waitFor({ timeout: 20_000 });
+      expect(await preview.count()).toBe(0);
+    } finally {
+      await page.close();
+    }
+  }, 40_000);
+
+test("a right click with a real mouse does not keep the editor away", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  try {
+    const { preview, release } = await openEarly(page, "press&page");
+    await preview.locator("[data-line]", { hasText: "Ein Satz mit" }).hover();
+    // The button stays down, as it does for the page when the browser's menu takes the release.
+    await page.mouse.down({ button: "right" });
+    release();
+    await page.locator('.cm-content[contenteditable="true"]').waitFor();
+  } finally {
+    await page.close();
+  }
+}, 30_000);

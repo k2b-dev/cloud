@@ -198,6 +198,8 @@
 .k2b-ui .k2b-ste-table[data-source] { box-sizing: border-box; }
 .k2b-ui .k2b-ste-table[data-readonly="1"] .k2b-ste-cell[data-placeholder]:empty::before { content: none; }
 .k2b-ui .k2b-ste-table-add button:disabled { color: var(--k2b-text-muted); cursor: default; }
+/* What cannot be pressed now does not show on hover either; its room stays. */
+.k2b-ui .k2b-ste-table .k2b-ste-addColumn:disabled, .k2b-ui .k2b-ste-grip:disabled { opacity: 0; }
 .k2b-ui .k2b-ste-table[data-source] { mask-image: none; }
 .k2b-ui .k2b-ste-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
 
