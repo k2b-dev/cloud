@@ -10,7 +10,7 @@ const closest = (target: EventTarget | null, name: string): HTMLElement | undefi
 
 /**
  * What a click means, for every view and the small windows: an entry shows its card, a ring checks off, "+n more" lists
- * its day, a week opens, and a free day is chosen. Elements only say in `data-*` what they are.
+ * its day, a week or a month opens, and a free day is chosen. Elements only say in `data-*` what they are.
  */
 export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveChange) => {
   const entryOf = (id: string): Entry | undefined => calendar.index().get(id) ?? calendar.lentEntry(id);
@@ -94,6 +94,11 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     if (week) {
       const [start, day] = [dayOfKey(week.dataset.openWeek!), calendar.day()];
       calendar.open("week", { day: day >= start && day < start + 7 ? day : start });
+      return refocus();
+    }
+    const month = closest(target, "open-month");
+    if (month) {
+      calendar.open("month", { day: dayOfKey(month.dataset.openMonth!) });
       return refocus();
     }
     const day = closest(target, "day");

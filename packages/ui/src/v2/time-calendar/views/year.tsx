@@ -1,5 +1,248 @@
+import { type Accessor, batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount } from "solid-js";
+import type { Calendar } from "../calendar";
+import { columnOf, type Day, firstOfMonth, keyOfDay, type Month, monthLength, monthOfDay, startOfWeek, weekdayOf } from "../days";
+import { isStill } from "../glide";
+import { eventTone, type Tone, toneOf, toneStyle } from "../tones";
 import type { ViewEntry, ViewProps } from "../view";
+import { createYearPages, YEAR_PAGES, yearOf } from "../year-pages";
+import { yearSize } from "../year-size";
+import { yearMessages } from "./year-messages";
 
-const Year = (_props: ViewProps) => <div />;
+/** A year that stands in the document, with as many of its months as are drawn. */
+type Year = { readonly year: number; readonly drawn: Accessor<number>; readonly setDrawn: (months: number) => void };
 
-export const year: ViewEntry = { name: "year", view: Year };
+/** The years beside the one in the picture come at rest, this many months a frame. */
+const STOCK_A_FRAME = 3;
+/** Further away than this a year is let go. */
+const KEEP = 3;
+const MONTHS = Array.from({ length: 12 }, (_, month) => month);
+const COLUMNS = [0, 1, 2, 3, 4, 5, 6] as const;
+
+/** A whole year at the height of the calendar, and the years below each other without an end. */
+const YearView = (props: ViewProps) => {
+  const { calendar } = props;
+  let scroller!: HTMLDivElement;
+  const createYear = (year: number, months: number): Year => {
+    const [drawn, setDrawn] = createSignal(months);
+    return { year, drawn, setDrawn };
+  };
+  const [years, setYears] = createSignal<readonly Year[]>(calendar.measured() ? [] : [createYear(yearOf(calendar.from()), 12)]);
+  /** The year of the first page; nothing before the pages stand. */
+  const [base, setBase] = createSignal<number>();
+  const room = () => calendar.size().height - calendar.size().head;
+  const size = createMemo(() => yearSize(calendar.size().width, room(), calendar.phone()));
+
+  onMount(() => {
+    const standing = new Map<number, Year>();
+    for (const year of years()) standing.set(year.year, year);
+    const places = document.createDocumentFragment();
+    for (let page = 1; page <= YEAR_PAGES; page++) {
+      const place = document.createElement("div");
+      place.style.gridRow = String(page);
+      places.append(place);
+    }
+    scroller.prepend(places);
+
+    let cancelStock = () => {};
+    const show = () => setYears([...standing.values()].sort((a, b) => a.year - b.year));
+    /** Draws some more months of a year; false when it has all of them. */
+    const stand = (year: number, months: number): boolean => {
+      const there = standing.get(year);
+      if (there && there.drawn() === 12) return false;
+      if (there) there.setDrawn(Math.min(12, there.drawn() + months));
+      else {
+        standing.set(year, createYear(year, months));
+        show();
+      }
+      return true;
+    };
+    const stock = (from: number, to: number) => {
+      cancelStock = calendar.clock.frame(() => {
+        if (stand(to + 1, STOCK_A_FRAME) || stand(from - 1, STOCK_A_FRAME)) stock(from, to);
+      });
+    };
+    const pages = createYearPages({
+      calendar,
+      still: isStill,
+      scroller,
+      onBase: setBase,
+      draw(from, to, resting) {
+        cancelStock();
+        batch(() => {
+          for (let year = from; year <= to; year++) stand(year, 12);
+          if (!resting) return;
+          const far = [...standing.keys()].filter((year) => year < from - KEEP || year > to + KEEP);
+          for (const year of far) standing.delete(year);
+          if (far.length > 0) show();
+        });
+        if (resting) stock(from, to);
+      },
+    });
+    let first = true;
+    createEffect(
+      on([calendar.measured, size, room], ([measured, next, height]) => {
+        if (!measured) return;
+        pages.resize(next, height, first);
+        first = false;
+      }),
+    );
+    const cellOf = (day: Day) => scroller.querySelector<HTMLElement>(`[data-day="${keyOfDay(day)}"]`);
+    props.ready({
+      show: pages.show,
+      spotAt(at, exact) {
+        const under = document.elementFromPoint(at.x, at.y);
+        const day = under && scroller.contains(under) ? under.closest<HTMLElement>("[data-month]") : null;
+        if (!day) return exact ? undefined : { day: calendar.day() };
+        const date = under!.closest<HTMLElement>("[data-day]");
+        const month = Number(day.dataset.month);
+        if (date) return { day: firstOfMonth(month) + Number(date.dataset.date) - 1 };
+        // Between the days of a month it is that month, with the chosen day where it has it.
+        return { day: monthOfDay(calendar.day()) === month ? calendar.day() : firstOfMonth(month) };
+      },
+      rectOf: ({ day }) => cellOf(day)?.getBoundingClientRect(),
+      rollAt: () => false,
+      reveal: ({ day }) => pages.reveal(day),
+      finish: pages.finish,
+      get wheel() {
+        return size().loose ? undefined : { pages: { axis: "y" as const, swipe: pages.swipe } };
+      },
+      stretch: pages.stretch,
+    });
+    onCleanup(() => {
+      cancelStock();
+      pages.dispose();
+    });
+  });
+
+  return (
+    <div class="k2-tcal-year-frame" data-first={calendar.measured() ? undefined : ""}>
+      <div
+        ref={scroller}
+        class="k2-tcal-year"
+        role="group"
+        aria-label={calendar.props.label ?? calendar.words().messages.calendar}
+        data-loose={calendar.measured() && size().loose ? "" : undefined}
+        style={
+          calendar.measured()
+            ? {
+                "--tcal-page": `${size().page}px`,
+                "--tcal-months": size().columns,
+                "--tcal-row": `${size().rowHeight}px`,
+                "--tcal-mark": `${size().mark}px`,
+              }
+            : undefined
+        }
+      >
+        <For each={years()}>
+          {(year) => (
+            <section
+              class="k2-tcal-year-page"
+              data-year={year.year}
+              aria-label={String(year.year)}
+              style={base() === undefined ? undefined : { "grid-row": String(year.year - base()! + 1) }}
+            >
+              <For each={MONTHS.slice(0, year.drawn())}>
+                {(month) => <MonthOfYear calendar={calendar} month={year.year * 12 + month} />}
+              </For>
+            </section>
+          )}
+        </For>
+      </div>
+    </div>
+  );
+};
+
+/** What a day says of its entries: how many there are, and the color of the first. */
+type Mark = { count: number; tone: Tone };
+
+const MonthOfYear = (props: { calendar: Calendar; month: Month }) => {
+  const { calendar, month } = props;
+  const words = () => calendar.words();
+  const first = firstOfMonth(month);
+  const length = monthLength(month);
+  const dates = Array.from({ length }, (_, at) => at);
+  const index = month - Math.floor(month / 12) * 12;
+  const marks = createMemo(
+    () => {
+      const found: (Mark | undefined)[] = dates.map((at) => {
+        const count = calendar.props.omitted?.[keyOfDay(first + at)];
+        return count ? { count, tone: toneOf(undefined) } : undefined;
+      });
+      const seen = new Set<string>();
+      for (let week = startOfWeek(first, calendar.weekStart()); week < first + length; week += 7) {
+        for (const entry of calendar.index().week(week)) {
+          if (seen.has(entry.id)) continue;
+          seen.add(entry.id);
+          const tone = eventTone(entry.event);
+          for (let day = Math.max(entry.first, first); day <= Math.min(entry.last, first + length - 1); day++) {
+            const known = found[day - first];
+            found[day - first] = known ? { ...known, count: known.count + 1 } : { count: 1, tone };
+          }
+        }
+      }
+      return found;
+    },
+    undefined,
+    { equals: (a, b) => a.every((mark, at) => mark?.count === b[at]?.count && mark?.tone === b[at]?.tone) },
+  );
+  /** Only the month with the chosen day, and the one with today, hear when those change. */
+  const inMonth = (day: Day) => (day >= first && day < first + length ? day : undefined);
+  const chosen = createMemo(() => inMonth(calendar.day()));
+  const today = createMemo(() => inMonth(calendar.today()));
+  const name = () => words().month(month);
+  return (
+    <section class="k2-tcal-year-month" data-month={month}>
+      <h3>
+        <button
+          type="button"
+          data-open-month={keyOfDay(first)}
+          aria-label={yearMessages(words().locale).openMonth({ month: name() })}
+          tabindex="-1"
+        >
+          {words().months[index]}
+          {index === 0 && <span class="k2-tcal-year-name"> {Math.floor(month / 12)}</span>}
+        </button>
+      </h3>
+      <div class="k2-tcal-dates">
+        <For each={COLUMNS}>{(column) => <span aria-hidden="true">{words().shortWeekdays[(column + calendar.weekStart()) % 7]}</span>}</For>
+        <For each={dates}>
+          {(at) => {
+            const day = first + at;
+            const key = keyOfDay(day);
+            const mark = () => marks()[at];
+            const label = () => {
+              const count = mark()?.count;
+              return (
+                words().date(day, { weekday: "long" }) +
+                (today() === day ? `, ${words().messages.today.toLowerCase()}` : "") +
+                (count ? `, ${words().messages.events({ count })}` : "")
+              );
+            };
+            return (
+              <button
+                type="button"
+                class="k2-tcal-date k2-tcal-tone"
+                data-day={key}
+                data-date={at + 1}
+                data-open-month={key}
+                data-busy={mark() ? "" : undefined}
+                data-weekend={weekdayOf(day) % 6 === 0 ? "" : undefined}
+                aria-current={today() === day ? "date" : undefined}
+                aria-label={label()}
+                tabindex={chosen() === day ? 0 : -1}
+                style={{
+                  ...(at === 0 && { "grid-column": String(columnOf(day, calendar.weekStart()) + 1) }),
+                  ...(mark() && toneStyle(mark()!.tone)),
+                }}
+              >
+                {at + 1}
+              </button>
+            );
+          }}
+        </For>
+      </div>
+    </section>
+  );
+};
+
+export const year: ViewEntry = { name: "year", view: YearView };

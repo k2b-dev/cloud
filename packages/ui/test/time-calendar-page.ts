@@ -90,7 +90,8 @@ export const calendarPages = async (): Promise<CalendarPages> => {
 const likeTrackpad = () => {
   const steps: { time: number; way: number }[] = [];
   Reflect.set(window, "wheelSteps", steps);
-  window.addEventListener("wheel", ({ timeStamp, deltaX }) => steps.push({ time: timeStamp, way: deltaX }), {
+  const longer = ({ deltaX, deltaY }: WheelEvent) => (Math.abs(deltaY) > Math.abs(deltaX) ? deltaY : deltaX);
+  window.addEventListener("wheel", (event) => steps.push({ time: event.timeStamp, way: longer(event) }), {
     capture: true,
     passive: true,
   });
@@ -136,9 +137,14 @@ export const swing = (page: Page, across: number, down = 0, steps = 12): Promise
  * came since the last one as a single one. Returns the pages it has to turn.
  */
 export const swingWithHangs = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaX");
+/** The same swipe upwards or down. */
+export const swingDown = (page: Page, target: string, peak: number, hangs: readonly number[]): Promise<number> =>
+  strongSwing(page, target, peak, hangs, "deltaY");
+const strongSwing = (page: Page, target: string, peak: number, hangs: readonly number[], axis: "deltaX" | "deltaY"): Promise<number> =>
   pagesOf(page, () =>
     page.evaluate(
-      async ({ target, peak, hangs }) => {
+      async ({ target, peak, hangs, axis }) => {
         const element = document.querySelector(target)!;
         const box = element.getBoundingClientRect();
         const [clientX, clientY] = [box.left + box.width / 2, box.top + box.height / 2];
@@ -155,12 +161,12 @@ export const swingWithHangs = (page: Page, target: string, peak: number, hangs: 
           } else await new Promise((done) => setTimeout(done, start + 8 * (at + 1) - performance.now()));
           const come = Math.min(steps.length, Math.floor((performance.now() - start) / 8));
           if (come <= at) continue;
-          const deltaX = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
-          element.dispatchEvent(new WheelEvent("wheel", { deltaX, clientX, clientY, bubbles: true, cancelable: true }));
+          const way = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
+          element.dispatchEvent(new WheelEvent("wheel", { [axis]: way, clientX, clientY, bubbles: true, cancelable: true }));
           at = come;
         }
       },
-      { target, peak, hangs },
+      { target, peak, hangs, axis },
     ),
   );
 

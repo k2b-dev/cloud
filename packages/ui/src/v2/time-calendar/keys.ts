@@ -1,7 +1,7 @@
 import { createEffect, on } from "solid-js";
 import type { Calendar } from "./calendar";
 import type { Clicks } from "./clicks";
-import { addMonths, dayOfKey, startOfWeek } from "./days";
+import { addMonths, dayOfKey, partsOfDay, startOfWeek } from "./days";
 import { stepBeside } from "./steps";
 import type { TimeCalendarStep } from "./types";
 import type { Point } from "./zoom";
@@ -83,6 +83,24 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
     else target.click();
     return true;
   };
+  /** Keys on a day of the year. Enter and the space bar press it, which opens its month. */
+  const inYear = (event: KeyboardEvent, target: HTMLElement): boolean => {
+    const key = target.dataset.day;
+    if (key === undefined || calendar.view() !== "year") return false;
+    const at = dayOfKey(key);
+    const week = startOfWeek(at, calendar.weekStart());
+    const page = event.key === "PageUp" ? -12 : event.key === "PageDown" ? 12 : 0;
+    const way = WAY[event.key];
+    const to = way !== undefined ? at + way : page ? addMonths(at, page) : { Home: week, End: week + 6 }[event.key];
+    if (to === undefined) return false;
+    if (partsOfDay(to)[0] !== partsOfDay(at)[0]) calendar.goTo(to, { glide: true });
+    else {
+      calendar.choose(to);
+      calendar.handle()?.reveal({ day: to });
+    }
+    root.querySelector<HTMLElement>(`.k2-tcal-area [data-day="${clicks.keyOf(to)}"]`)?.focus({ preventScroll: true });
+    return true;
+  };
   const down = (event: KeyboardEvent) => {
     if (isTyping(event.target)) return;
     delete root.dataset.pointer;
@@ -97,7 +115,7 @@ export const watchKeys = (root: HTMLElement, calendar: Calendar, clicks: Clicks)
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey || !(event.target instanceof HTMLElement)) return;
-    if (inBand(event, event.target)) return done();
+    if (inBand(event, event.target) || inYear(event, event.target)) return done();
     if ((event.key === "Enter" || event.key === " ") && pressEntry(event)) return;
     if (event.repeat || (event.shiftKey && event.key !== "+")) return;
     const run = everywhere(event.key.toLowerCase());
