@@ -613,8 +613,9 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
 ### TimeCalendar
 
 Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning over 2, 3 or 4
-weeks and the month: people zoom with two fingers, the slider or `+` and `-`,
-and roll without pages. For a plain month use [`Calendar`](#calendar).
+weeks, the month and the year: people zoom with two fingers, the slider or `+`
+and `-`, and roll on without an end. Narrower than 560 px it is a small month
+above the events of the chosen day. For a plain month use [`Calendar`](#calendar).
 It fills the height of its place. Required: `events`, `timeZone`, `now` (the
 server's clock) and `place` (`{ step, date }`).
 

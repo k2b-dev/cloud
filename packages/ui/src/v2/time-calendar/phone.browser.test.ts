@@ -4,6 +4,8 @@ import { browserName, launchHookMs, pressAcrossRebuild } from "../../../test/bro
 import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
 import { axeFindings, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+import { dayOfKey, monthOfDay } from "./days";
+import { wordsFor } from "./words";
 
 let pages: CalendarPages;
 beforeAll(async () => {
@@ -156,7 +158,8 @@ test("the month rolls week by week, sideways nothing happens, and rolling choose
     const after = await top(page);
     expect(after.off).toBe(0);
     expect(after.week! >= "2027-03-15").toBe(true);
-    expect(await title(page)).toBe("April 2027");
+    // the month that has most of the days, which is always the one in the middle of the picture
+    expect(await title(page)).toBe(wordsFor("de").month(monthOfDay(dayOfKey(after.week!) + 20)));
     expect((await list(page))[0]).toBe("Mittwoch, 10. März");
     await page.locator(".k2-tcal-today").click();
     await rested(page);

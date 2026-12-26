@@ -107,9 +107,6 @@ export const EntryLink = (props: EntryLinkProps) => {
         <span class="k2-tcal-title" data-lines={card() ? props.lines : undefined}>
           {title()}
         </span>
-        <Show when={row() && props.place && !event().busy && event().lines?.[0]}>
-          {(place) => <span class="k2-tcal-place">{place()}</span>}
-        </Show>
         <Show when={event().repeats || (!event().busy && (event().dots?.length || event().flag))}>
           <span class="k2-tcal-signs">
             <Show when={event().repeats}>

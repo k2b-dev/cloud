@@ -455,21 +455,23 @@ Use it to hide something most people do not need, such as the answer to a questi
 
 ### TimeCalendar
 
-Use it when people plan: they look at two weeks or a whole month, zoom in without losing the day they look at, and roll through the year without pages. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
+Use it when people plan: they look at two weeks, a whole month or a year, zoom in without losing the day they look at, and roll on without an end. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
 
-It shows 2, 3 and 4 weeks and the month so far. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
+It shows 2, 3 and 4 weeks, the month and the year so far. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
 
 #### Details
 
 - **Where it stands:** `place` says where it opens. From there it moves by itself and calls `onPlaceChange` once it rests. Put that into the address: `push` for another step, `replace` for everything else. A new `place` moves it, such as after Back.
 - **Now:** pass the server's clock as `now`, so that server and browser draw the same today. `timeZone` is the zone of the days and times.
 - **Open an event:** a click shows a small card with title, time and place. "Open" in it calls `onOpen` or follows `href`. With `card={false}` the click opens at once. Give every event an `href`, so that Ctrl and the middle button open a new tab. Set `open` to the ID of the open one.
+- **Year:** twelve months fill the height, and one movement turns one year. Where the months do not fit, the years roll freely. A dot says that a day has events, and a click on a day or on the name of a month opens that month.
+- **Phone:** in a place narrower than 560 px a small month with up to three dots a day stands above the events of the chosen day. The width of the calendar counts, not the one of the window.
 - **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
 - **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
 - **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets the rest from `loadDay`.
 - **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. If the promise is rejected, it goes back and the message of the error shows.
 - **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
-- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month. The space bar lists the day or checks a task off. Enter shows the card. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
+- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
 
 <Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad" />
 

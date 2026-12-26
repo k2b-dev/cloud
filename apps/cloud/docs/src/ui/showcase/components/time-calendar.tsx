@@ -27,13 +27,11 @@ const start: TimeCalendarEvent[] = [
   { id: "15", title: "Planning", start: "2027-01-05T10:00", end: "2027-01-05T12:00", tone: "violet", lines: ["Small hall"] },
 ];
 
-const steps = ["2weeks", "3weeks", "4weeks", "month"] as const;
-
 export default showcase(TimeCalendar, {
-  lead: "Weeks and months in one picture that people zoom and roll through.",
+  lead: "Weeks, months and years in one picture that people zoom and roll through.",
   start: { step: "month", content: "events", card: true, sunday: false },
   options: [
-    { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
+    { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month", year: "Year" } },
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
     { name: "sunday", label: "Weeks start on Sunday" },
@@ -43,6 +41,7 @@ export default showcase(TimeCalendar, {
     "4 weeks": { step: "4weeks" },
     "3 weeks": { step: "3weeks" },
     "2 weeks": { step: "2weeks" },
+    Year: { step: "year" },
     Empty: { content: "none" },
   },
   defaults: { card: true },
@@ -60,7 +59,19 @@ export default showcase(TimeCalendar, {
         timeZone="Europe/Berlin"
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}
-        place={{ step: steps.find((step) => step === p.step) ?? "month", date: "2026-12-17" }}
+        place={{
+          step:
+            p.step === "2weeks"
+              ? "2weeks"
+              : p.step === "3weeks"
+                ? "3weeks"
+                : p.step === "4weeks"
+                  ? "4weeks"
+                  : p.step === "year"
+                    ? "year"
+                    : "month",
+          date: "2026-12-17",
+        }}
         card={p.card}
         open={open()}
         onOpen={(event) => setOpen(event.id)}

@@ -827,7 +827,8 @@ test("the band, the small card and the list of a day pass axe, light and dark", 
         document.body.setAttribute("data-theme", name);
         document.body.style.background = "var(--k2-surface)";
         // The days fade to their new color, and axe would measure one in between.
-        return Promise.all(document.getAnimations().map(({ finished }) => finished)).then(() => {});
+        const fades = document.getAnimations().filter(({ timeline }) => timeline === document.timeline);
+        return Promise.all(fades.map(({ finished }) => finished)).then(() => {});
       }, theme);
       await rested(page);
       await check(theme);
