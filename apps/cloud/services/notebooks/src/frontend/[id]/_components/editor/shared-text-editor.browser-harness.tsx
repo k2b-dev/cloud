@@ -34,6 +34,7 @@ import { notebookListOptions, notebookMermaidOptions, notebookUrlOptions } from 
 import { createQueryBlockPreviews } from "../../../lib/editor/query-blocks";
 import { cellFormattingKeys, outsideTable, tableCellPresence, tableCellSearch } from "../../../lib/editor/shared-editor";
 import { notebookWorkspaceMessages } from "../../messages";
+import { drawnBesideNew } from "./drawn-beside-new.browser-harness";
 import EditorToolbar, { formattingKeymap } from "./EditorToolbar";
 import { caretFormat, insertTable, sameCaretFormat, startTagAtEnd } from "./editor-actions";
 import { countEditorWork, type EditorWork, mountBareEditor, timeKeys, timeUntil, watchTasks } from "./editor-work.browser-harness";
@@ -310,6 +311,18 @@ function Harness() {
         if (at < 0) throw new Error(`Missing peer target: ${after}`);
         text.insert(at + after.length, insert);
       },
+      edit(from, to, insert, by) {
+        if (by === "peer") {
+          peer.transact(() => {
+            const text = peer.getText("codemirror");
+            text.delete(from, to - from);
+            text.insert(from, insert);
+          });
+          return;
+        }
+        view()!.dispatch({ changes: { from, to, insert }, selection: { anchor: from + insert.length }, userEvent: "input.type" });
+      },
+      besideNew: () => drawnBesideNew(view()!),
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
         const text = peer.getText("codemirror");
@@ -436,6 +449,10 @@ export type NoteHarness = {
   uploads: () => string[];
   undo: () => Promise<void>;
   peerType: (after: string, insert: string) => void;
+  /** One edit in the text, by this person or by the second one. */
+  edit: (from: number, to: number, insert: string, by: "me" | "peer") => void;
+  /** What the editor draws now, and what one shows that is built from the same text and selection. */
+  besideNew: () => { open: string[]; built: string[] };
   peerCursor: (inside: string, color?: string) => void;
   insertTable: (rows: number, cols: number) => Promise<void>;
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;
