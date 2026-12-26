@@ -56,6 +56,18 @@ test.each([
   expect(swapped).toHaveBeenCalledTimes(1);
 });
 
+test("the document load of a confirmed swap still asks for an input that did not agree", async () => {
+  let late = false;
+  disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => true }));
+  disposers.push(protectUnsavedInput({ dirty: () => late, confirm: () => false }));
+  swapped.mockImplementation(async () => {});
+  expect(leave()).toBe(false);
+  await settle();
+  expect(asksBeforeUnload()).toBe(false);
+  late = true;
+  expect(asksBeforeUnload()).toBe(true);
+});
+
 test("a confirmed swap that another guard vetoes protects the input again", async () => {
   disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => true }));
   let vetoes = 0;

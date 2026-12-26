@@ -2220,6 +2220,38 @@ test("a hash navigation after a dialog Back that nav never saw departs from the 
   }
 });
 
+test.each([
+  ["a push", () => window.history.pushState(null, "", "/app/old?tab=B")],
+  [
+    "Back within the page",
+    () => {
+      const first = window.history.state;
+      window.history.pushState(null, "", "/app/old?tab=B");
+      arrive(first);
+    },
+  ],
+  [
+    "a jump to a fragment",
+    () => {
+      click("/app/old#part");
+      History.prototype.pushState.call(window.history, null, "", "/app/old#part");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    },
+  ],
+])("while a traversal loads, the scroll belongs to the entry that the page shows after %s", (_name, move) => {
+  install();
+  let y = 0;
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  move();
+  const { page, position } = window.history.state[markerKey];
+  deferredFetch(true);
+  arrive({ [markerKey]: { page: "other", position: position + 5 } }, "/app/other");
+  y = 640;
+  window.dispatchEvent(new Event("pagehide"));
+  const stored = new Map<string, { window: { y: number } }>(JSON.parse(window.sessionStorage.getItem(scrollKey)!));
+  expect(stored.get(`${page}:${position}`)?.window.y).toBe(640);
+});
+
 test("scrolling the shown page while a traversal loads keeps that scroll for Forward", async () => {
   install();
   let y = 0;

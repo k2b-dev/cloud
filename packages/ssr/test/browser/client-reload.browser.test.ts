@@ -38,12 +38,14 @@ const flushPromises = async () => {
 
 class FakeLockManager {
   requests = 0;
+  readonly names = new Set<string>();
   active = 0;
   maxActive = 0;
   private queue: Promise<unknown> = Promise.resolve();
 
   request(name: string, options: { signal?: AbortSignal }, callback: (lock: { mode: "exclusive"; name: string }) => unknown) {
     this.requests += 1;
+    this.names.add(name);
     const request = this.queue.then(async () => {
       if (options.signal?.aborted) throw new DOMException("Aborted", "AbortError");
       this.active += 1;
@@ -216,6 +218,8 @@ describe("SSR dev reload client", () => {
       expect(reload).toHaveBeenCalledTimes(1);
       expect(lockManager.maxActive).toBe(1);
       expect(lockManager.requests).toBe(5);
+      // Tabs of another application on the same origin elect an owner of their own.
+      expect([...lockManager.names]).toEqual(["_ssr:/docs/_ssr:reload-lock"]);
     } finally {
       // Suspending alone is insufficient: another test can dispatch pageshow.
       window.dispatchEvent(new Event("pagehide"));

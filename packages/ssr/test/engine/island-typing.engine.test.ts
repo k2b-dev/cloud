@@ -78,13 +78,21 @@ beforeAll(async () => {
       const note = url.searchParams.has("note") ? `<input type="text" aria-label="Note" id="note">` : "";
       // A second field of the same type, name and label, which the island does not render.
       const twin = url.searchParams.has("twin") ? `<input type="text" aria-label="Code" id="twin">` : "";
+      // The field "Code" as the island renders it, or with another identity.
+      const code =
+        {
+          type: `<input type="email" aria-label="Code" id="code">`,
+          name: `<input type="text" name="other" aria-label="Code" id="code">`,
+          label: `<input type="text" aria-label="Other" id="code">`,
+          tag: `<textarea aria-label="Code" id="code"></textarea>`,
+        }[url.searchParams.get("code") ?? ""] ?? `<input type="text" aria-label="Code" id="code">`;
       const props = `<!--ssr-props:${JSON.stringify(toJSON({}))}-->`;
       const another = url.searchParams.has("repeat")
         ? `<solid-island data-id="${nameId}"><!--ssr-props:${JSON.stringify(toJSON({ id: "another" }))}--><input type="text" aria-label="Name" id="another"></solid-island>`
         : "";
       return new Response(
         `<!doctype html><html><body><script>${TYPED_INPUT_SCRIPT}</script>
-        <solid-island data-id="${formId}">${props}<form>${note}${twin}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password"><input type="text" aria-label="Code" id="code"></form></solid-island>
+        <solid-island data-id="${formId}">${props}<form>${note}${twin}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password">${code}</form></solid-island>
         <solid-island data-id="${nameId}">${props}<input type="text" aria-label="Name" id="name"></solid-island>
         ${another}
         <script type="module">window.mountIslands = () => Promise.all([import('/_ssr/v1/${formId}.js'), import('/_ssr/v1/${nameId}.js')]);</script>
@@ -250,6 +258,21 @@ test("a disabled counterpart and a value that no person typed take nothing", asy
     expect([result.code, result.search, result.heard.codeInput, result.heard.searchInput]).toEqual(["", "Lager", undefined, undefined]);
   } finally {
     await page.close();
+  }
+});
+
+test("text goes nowhere when the island's field has another type, name, label or tag", async () => {
+  for (const other of ["type", "name", "label", "tag"]) {
+    const page = await open(`?code=${other}`, async (page) => {
+      await page.focus("#code");
+      await page.keyboard.insertText("4711");
+    });
+    try {
+      const result = await state(page);
+      expect([other, result.code, result.heard.codeInput]).toEqual([other, "", undefined]);
+    } finally {
+      await page.close();
+    }
   }
 });
 
