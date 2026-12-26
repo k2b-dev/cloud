@@ -14,6 +14,7 @@ import { type Locale, locales, pageHref, siteFor } from "./site";
 import { encryptionMessages } from "./tools/encryption/messages";
 
 const { tools } = await import("./tools");
+const { words } = await import("./tools/pdf/fixtures");
 const { startMeasurementServer } = await import("./tools/speedtest/test-server");
 
 /** What the search has to find, from the list of tools, so a new tool needs no change here. */
@@ -345,6 +346,9 @@ test("nothing a person enters is in an address, a request, stored data or the de
     "dialog-0816",
     "urlaub-2207",
     "73119",
+    "vertrag-5521",
+    "kennzahl-6642",
+    "ablage-7763",
     "strand-5309",
   ];
   const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
@@ -390,6 +394,17 @@ test("nothing a person enters is in an address, a request, stored data or the de
     await page.getByRole("button", { name: "Foto öffnen" }).click();
     await (await photoChooser).setFiles([{ name: "strand-5309.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") }]);
     await page.locator(".luma-name").filter({ hasText: "strand-5309.png" }).waitFor();
+    await open(page, "/de/pdf/");
+    const pdfs = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "PDF-Dateien hinzufügen" }).first().click();
+    const contract = Buffer.from(await words(["kennzahl-6642", "zwei"]));
+    await (await pdfs).setFiles([{ name: "vertrag-5521.pdf", mimeType: "application/pdf", buffer: contract }]);
+    await page.locator(".pdf-grid img").first().waitFor();
+    await page.getByRole("button", { name: "PDF speichern" }).last().click();
+    await page.getByRole("textbox", { name: "Name des neuen PDFs" }).fill("ablage-7763.pdf");
+    const changed = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Herunterladen" }).click();
+    expect((await changed).suggestedFilename()).toBe("ablage-7763.pdf");
     expect(leaked(await stored(page))).toEqual([]);
     await open(page, "/de/");
     await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("suche-0815");

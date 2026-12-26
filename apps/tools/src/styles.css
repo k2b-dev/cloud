@@ -17,15 +17,3 @@ noscript p { margin: 1rem; font: 14px/20px "Onest", "Onest Fallback", system-ui,
 /* 404.html holds both languages, because one file answers every unknown address. */
 [data-not-found] { display: none; }
 html[lang="de"] [data-not-found="de"], html[lang="en"] [data-not-found="en"] { display: contents; }
-
-/* While a photo is open, every button of the head takes a finger on 44 px, as the editor's buttons below it do: an
-   invisible area around it. The head of the shared workspace stands on 36 px. */
-@media (any-pointer: coarse) {
-  body.k2-ui:has(.luma) .k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn { position: relative; }
-  body.k2-ui:has(.luma) .k2-ws-main > [data-slot="head"] > .k2-bar .k2-btn::after,
-  body.k2-ui:has(.luma) .k2-ws-main > [data-slot="head"] > .k2-btn.k2-ws-toggle::after {
-    content: "";
-    position: absolute;
-    inset: min(0px, calc((100% - 44px) / 2));
-  }
-}

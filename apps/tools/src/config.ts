@@ -23,7 +23,7 @@ export const escapeHtml = (value: string) =>
 
 /**
  * A page talks to nobody: no request but for its own files, and no form that could send something. Only a tool that
- * needs a server names that one origin in `connect`. A tool with `wasmWorker` also gets `'wasm-unsafe-eval'`, which
+ * needs a server names that one origin in `connect`. A tool with `wasmWorker`, such as the picture converter or the PDF tool, also gets `'wasm-unsafe-eval'`, which
  * lets WebAssembly compile and nothing else, and workers from `blob:` addresses. Such a worker keeps this policy, so it
  * cannot send anything either.
  */

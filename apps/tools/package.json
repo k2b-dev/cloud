@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit --pretty false"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "2.11.1",
     "@k2b/luma": "workspace:*",
     "@k2b/speedtest": "workspace:*",
     "@k2b/ssr": "workspace:*",
@@ -16,6 +17,7 @@
     "@k2b/ui": "workspace:*",
     "lean-qr": "catalog:",
     "libheif-js": "catalog:",
+    "pdfjs-dist": "6.5.438",
     "solid-js": "catalog:"
   },
   "devDependencies": {

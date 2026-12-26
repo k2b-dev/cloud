@@ -780,6 +780,48 @@ test("the settings page keeps the same draft when the account switches move betw
   );
 });
 
+test("on the phone the sidebar's button that floats alone takes no press from what stands beside and under it", async () => {
+  await withPage(
+    "settings",
+    async (page) => {
+      const found = await page.evaluate(() => {
+        const toggle = document.querySelector<HTMLElement>(".k2-ws-toggle")!;
+        const taken: string[] = [];
+        const parts = [...document.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, label")];
+        for (const part of parts) {
+          // a switch's box stands for its hidden input
+          const shown = part.matches("input") ? part.parentElement! : part;
+          if (part === toggle || !shown.checkVisibility({ visibilityProperty: true })) continue;
+          shown.scrollIntoView({ block: "start" });
+          const box = shown.getBoundingClientRect();
+          const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
+          const own = toggle.getBoundingClientRect();
+          // what lies under the button itself is covered, as before
+          if (x >= own.left && x <= own.right && y >= own.top && y <= own.bottom) continue;
+          if (toggle.contains(document.elementFromPoint(x, y))) taken.push(shown.outerHTML.slice(0, 120));
+        }
+        window.scrollTo(0, 0);
+        for (const scroller of document.querySelectorAll(".k2-scroll")) scroller.scrollTop = 0;
+        const own = toggle.getBoundingClientRect();
+        const [x, y] = [own.left + own.width / 2, own.top + own.height / 2];
+        const beyond = [
+          [own.left - 2, y],
+          [own.right + 2, y],
+          [x, own.top - 2],
+          [x, own.bottom + 2],
+        ].filter(([left, top]) => toggle.contains(document.elementFromPoint(left!, top!))).length;
+        return { alone: toggle.parentElement!.hasAttribute("data-toggle-only"), checked: parts.length, taken, beyond };
+      });
+      expect(found.alone).toBe(true);
+      expect(found.checked).toBeGreaterThan(3);
+      expect(found.taken).toEqual([]);
+      expect(found.beyond).toBe(0);
+    },
+    390,
+    true,
+  );
+});
+
 test("the states of an entry stand whole under its lines and wrap; rows without states keep their height", async () => {
   for (const width of [1440, 390])
     await withPage(
