@@ -553,29 +553,35 @@ test("each number says the same in the first view, in the editor and in its pane
   }
 }, 60_000);
 
-test("every kind of code counts under the title and in the panels as the editor draws it", async () => {
-  const ids = ["Above1", "Below1", "Inside"];
-  const names = ["FileA1", "FileB1", "FileIn"];
-  const { tab, close } = await open(1440, {
-    text: "# Plan\n\nWords.",
-    notes: ids.map((id) => link(id, id, null)),
-    files: names.map((name) => file(name, `${name}.txt`, "text/plain")),
-  });
-  try {
-    await tab.evaluate((event) => {
-      window.addEventListener(event, (read) => {
-        document.documentElement.dataset.read = (read as CustomEvent<{ outline: { text: string }[] }>).detail.outline[0]?.text;
-      });
-    }, NOTE_HEAD_EVENT);
-    // the first edit of the page opens its connection
-    await tab.locator(".cm-line", { hasText: "Words." }).click();
-    await tab.keyboard.press("End");
-    await tab.keyboard.type(" Here.");
-    await arrives("Words. Here.");
-    await stopWriting(tab);
-    for (const [kind, code] of Object.entries(CODE_KINDS))
-      for (const apart of [true, false]) {
-        const title = `Code, ${kind}${apart ? "" : ", close by"}`;
+const kinds = Object.entries(CODE_KINDS);
+const firstInline = kinds.findIndex(([kind]) => kind === "one backtick at the start");
+for (const [which, apart, codes] of [
+  ["blocks of code count as the editor draws them, in the panels too", true, kinds.slice(0, firstInline)],
+  ["code inside a line counts as the editor draws it, in the panels too", true, kinds.slice(firstInline)],
+  ["every kind of code counts as the editor draws it, also with links and tasks close by", false, kinds],
+] as const)
+  test(which, async () => {
+    const ids = ["Above1", "Below1", "Inside"];
+    const names = ["FileA1", "FileB1", "FileIn"];
+    const { tab, close } = await open(1440, {
+      text: "# Plan\n\nWords.",
+      notes: ids.map((id) => link(id, id, null)),
+      files: names.map((name) => file(name, `${name}.txt`, "text/plain")),
+    });
+    try {
+      await tab.evaluate((event) => {
+        window.addEventListener(event, (read) => {
+          document.documentElement.dataset.read = (read as CustomEvent<{ outline: { text: string }[] }>).detail.outline[0]?.text;
+        });
+      }, NOTE_HEAD_EVENT);
+      // the first edit of the page opens its connection
+      await tab.locator(".cm-line", { hasText: "Words." }).click();
+      await tab.keyboard.press("End");
+      await tab.keyboard.type(" Here.");
+      await arrives("Words. Here.");
+      await stopWriting(tab);
+      for (const [kind, code] of codes) {
+        const title = `Code, ${kind}`;
         site.write((content) => {
           content.delete(0, content.length);
           content.insert(0, `# ${title}\n\n${aroundCode(code("Inside", "FileIn"), apart)}`);
@@ -616,19 +622,18 @@ test("every kind of code counts under the title and in the panels as the editor 
           await part(tab, name).click();
           const shown = panel(tab).and(tab.locator(`[data-part="${name}"]`));
           await shown.waitFor();
-          const found = await shown.locator(selector).evaluateAll((all) => all.map((entry) => entry.textContent!.trim()));
-          await tab.keyboard.press("Escape");
-          await shown.waitFor({ state: "detached" });
-          return found;
+          return shown.locator(selector).evaluateAll((all) => all.map((entry) => entry.textContent!.trim()));
         };
         expect([title, await entries("links", ".nb-link .nb-nm")]).toEqual([title, drawn.links]);
         expect([title, await entries("files", ".nb-file .nb-nm")]).toEqual([title, drawn.files.map((name) => `${name}.txt`)]);
         expect([title, (await entries("tasks", "[role=checkbox], input[type=checkbox]")).length]).toEqual([title, drawn.boxes.length]);
+        await tab.keyboard.press("Escape");
+        await panel(tab).waitFor({ state: "detached" });
       }
-  } finally {
-    await close();
-  }
-}, 90_000);
+    } finally {
+      await close();
+    }
+  }, 90_000);
 
 for (const name of ["links", "files", "tasks"])
   test(`${name}: opening a code block and closing it again changes the counts together, and the panel stays at its button`, async () => {

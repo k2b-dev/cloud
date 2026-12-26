@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { escapeLikePattern, logger, toPgTextArray } from "@k2b/cloud/services";
-import { linkSentence } from "../lib/link-sentence";
+import { linkSentence, linkSentenceOf, SENTENCE_REACH } from "../lib/link-sentence";
 import { readNoteText } from "../lib/note-code";
 import { extractNoteLinks } from "../lib/note-links";
 import { buildNotebookVisibleAccessCondition, mayReadAcrossNotebooks } from "./access";
@@ -28,16 +28,6 @@ export type Backlink = {
   icon?: string | null;
   /** In a page of backlinks: the words around the first link, or null where the line says no more than the link. */
   sentence?: string | null;
-};
-
-/** Characters read before and after the first link of a source, for its sentence. */
-const SENTENCE_REACH = 400;
-
-/** The same characters around the first link that is no example in code, for a source that names the note more than once. */
-const excerptOutsideCode = (contentMd: string, noteId: string): string => {
-  const { text, shown } = readNoteText(contentMd);
-  const at = shown.indexOf(`note://${noteId}`);
-  return at < 0 ? "" : text.slice(Math.max(0, at - SENTENCE_REACH), at + SENTENCE_REACH);
 };
 
 export type NoteRelation = {
@@ -232,6 +222,7 @@ export const listBacklinks = async (params: {
         FROM GREATEST(1, strpos(source.content_md, 'note://' || linked.target_short_id) - ${SENTENCE_REACH}::int)
         FOR ${2 * SENTENCE_REACH}::int
       ) AS excerpt,
+      -- a source that names the note more than once may do so in code first
       CASE WHEN length(source.content_md) - length(replace(source.content_md, 'note://' || linked.target_short_id, ''))
         > length('note://' || linked.target_short_id) THEN source.content_md END AS repeated
     FROM (
@@ -265,9 +256,8 @@ export const listBacklinks = async (params: {
       notebookName: r.notebook_name,
       updatedAt: r.updated_at.toISOString(),
       icon: r.icon,
-      sentence: r.target_short_id
-        ? linkSentence(r.repeated ? excerptOutsideCode(r.repeated, r.target_short_id) : r.excerpt, r.target_short_id)
-        : null,
+      sentence:
+        r.target_short_id && (r.repeated ? linkSentenceOf(r.repeated, r.target_short_id) : linkSentence(r.excerpt, r.target_short_id)),
       notebookTotal: r.notebook_total,
     })),
   };

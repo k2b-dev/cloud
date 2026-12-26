@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { linkSentence } from "./link-sentence";
+import { linkSentence, linkSentenceOf } from "./link-sentence";
 
 const id = "Abc123";
 
@@ -52,4 +52,18 @@ test("a long line is cut between words around the link", () => {
 test("only the link to this note counts, and nothing of another line is told", () => {
   const text = `Other line with [Wages](note://Zzz999)\nMeet at [Plan](note://${id}) today\nThird line`;
   expect(linkSentence(text, id)).toBe("Meet at Plan today");
+});
+
+test("a note that shows the link in code first gives the words around the real link", () => {
+  const real = "Count the `boxes` on the [`stock`](note://note01) page.";
+  for (const code of [
+    "```md\nSee [stock](note://note01) here.\n```\n\n",
+    "> ~~~\n> Or [stock](note://note01) here.\n\n",
+    "    An [old](note://note01) one.\n\n",
+  ])
+    expect(linkSentenceOf(`# Guide\r\n\r\n${code}${real}`, "note01")).toBe("Count the boxes on the stock page.");
+  expect(linkSentenceOf("Write `[stock](note://note01)` for the [stock](note://note01) page.", "note01")).toBe(
+    "Write stock for the stock page.",
+  );
+  expect(linkSentenceOf("Write `[stock](note://note01)` or `note://note01`.", "note01")).toBeNull();
 });
