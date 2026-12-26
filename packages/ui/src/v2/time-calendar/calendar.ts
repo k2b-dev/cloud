@@ -104,6 +104,13 @@ export type Calendar = CalendarWindows & {
   /** The time at the upper edge of the hours; nothing before they were ever shown. Not a signal, it changes in every frame. */
   minute: number | undefined;
 
+  /**
+   * Every jump begins with it: what still stretches comes to rest first, so that it does not bring back the old place
+   * afterwards. With `there` a glide to another page ends as well.
+   */
+  begin: (there?: boolean) => void;
+  /** Ends zooming that nobody has let go of yet. The frame holds it and sets this. */
+  endZoom: () => void;
   /** One page on or back. Quick clicks add up. */
   turn: (by: number) => void;
   /** Some weeks on or back in the band, without choosing another day. */
@@ -428,21 +435,33 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     lookedAt: () => dayLookedAt(lens(), stand()),
     hourHeight,
     minute: first.minute === undefined ? undefined : clamp(first.minute, 0, DAY_MINUTES),
+    begin: (there) =>
+      untrack(() => {
+        calendar.endZoom();
+        handle()?.finish(there);
+      }),
+    // The frame holds the gestures and sets this.
+    endZoom: () => {},
     turn: (by) =>
       untrack(() => {
         if (keeps() > 0 && view() !== "hours") return;
-        handle()?.finish();
+        calendar.begin();
         move(turned(lens(), stand(), by), true);
       }),
-    roll: (count) => untrack(() => move({ from: from() + 7 * count, day: day() }, true)),
+    roll: (count) =>
+      untrack(() => {
+        calendar.begin();
+        move({ from: from() + 7 * count, day: day() }, true);
+      }),
     goTo: (to, { glide = false, minute } = {}) =>
       untrack(() => {
-        handle()?.finish();
+        calendar.begin();
         if (view() === "list") return handle()?.show(glide ? "glide" : "jump");
         move({ from: firstDayFor(lens(), to), day: to }, glide, minute);
       }),
     goToNow: () => {
       if (untrack(keeps) > 0) return;
+      calendar.begin();
       const { height, head } = sizeNow();
       // The heads of the days take about this much of the height; the view knows its own height better, but not by much.
       const room = height - head - 62;
@@ -452,13 +471,13 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     open: (next, { at, day: wanted } = {}) =>
       untrack(() => {
         if (keeps() > 0 || (next === "list" && !draws(next))) return;
+        calendar.begin(true);
         const wish = next === "list" ? next : shownStep(next, offered());
         if (wish === step() && stretched() === undefined) {
           setChosen(wish);
           if (wanted !== undefined) calendar.goTo(wanted);
           return touch();
         }
-        handle()?.finish();
         const spot = at && handle()?.spotAt(at, true);
         const looked = wanted ?? spot?.day ?? calendar.lookedAt();
         if (wish === "list" && step() !== "list") setBefore(step() as ScaleStep);
@@ -598,7 +617,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
         const moved = !samePlace(place, given) && !samePlace(place, reported, fields);
         given = place;
         if (!moved) return;
-        handle()?.finish();
+        calendar.begin();
         batch(() => {
           setStretched(undefined);
           setEntrance({ inwards: 0 });

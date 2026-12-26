@@ -123,10 +123,11 @@ export const createBand = (options: BandOptions) => {
     cancelHeld();
     cancelHeld = clock.frame(settleHeld);
   };
-  const isBetween = () => held === undefined && Math.abs(scroller.scrollTop - topRow() * height) >= 1;
+  /** Between two weeks, or at another one than it glides to: a busy Safari drops the glide on its way. */
+  const isAway = () => held === undefined && Math.abs(scroller.scrollTop - (target ?? topRow()) * height) >= 1;
   const settle = () => {
     if (free || touched) return;
-    if (isBetween()) {
+    if (isAway()) {
       cancelRest();
       cancelRest = clock.after(GLIDE_REST, straighten);
       return;
@@ -162,7 +163,7 @@ export const createBand = (options: BandOptions) => {
    * height of a row changes in the middle of its glide. The band then goes to the nearest week itself.
    */
   const straighten = () => {
-    if (free || touched || !isBetween()) return;
+    if (free || touched || !isAway()) return;
     if (target === undefined) rollTo(weekOf(topRow()));
     else place(weekOf(target));
     restAfter(GLIDE_REST);
@@ -218,6 +219,12 @@ export const createBand = (options: BandOptions) => {
     takes();
     options.onMoved(true);
   };
+  /** Still on its way to a week that was asked for: it counts, so the band stands there before anything takes hold of it. */
+  const getThere = () => {
+    if (target === undefined) return;
+    place(weekOf(target));
+    options.onMoved(true);
+  };
   const position = () => scroller.scrollTop / height;
   const box = () => scroller.getBoundingClientRect();
   const edges = createEdgeSteps(WEEK_PACE);
@@ -245,7 +252,10 @@ export const createBand = (options: BandOptions) => {
     },
     /** The end of a stretch still glides, and sets its size itself. */
     gliding: glide.running,
-    finish: glide.finish,
+    finish(there = false) {
+      glide.finish();
+      if (there) getThere();
+    },
     /** Someone takes the band over in the middle of a glide of its own. */
     take() {
       const taken = target !== undefined;
@@ -265,6 +275,7 @@ export const createBand = (options: BandOptions) => {
 
     hold(at: Point | { offsetOf: Day }) {
       glide.finish();
+      getThere();
       if ("offsetOf" in at) {
         const row = Math.floor((at.offsetOf - base) / 7) + 0.5;
         anchor = { row, offset: clamp((row - position()) * height, 0, options.room()), pointer: false };

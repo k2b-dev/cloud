@@ -133,7 +133,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       drag.release = calendar.hold();
       swallow = true;
       root.setPointerCapture(drag.id);
-      calendar.handle()?.finish();
+      calendar.begin();
     }
     const place = sliderPlace(event.clientX - drag.left, slotsFor(undefined));
     const step = steps()[Math.round(place)]!;
@@ -173,6 +173,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     event.preventDefault();
     event.stopPropagation();
     if (calendar.kept()) return;
+    calendar.endZoom();
     const now = stop();
     const next = (now && stepBeside(now, steps(), by)) ?? steps().at(by > 0 ? 0 : -1);
     if (!next) return;
