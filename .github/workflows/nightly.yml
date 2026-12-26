@@ -12,8 +12,10 @@ on:
 permissions:
   contents: read
 
+# One group for each branch: GitHub keeps one waiting run per group, so a run for
+# a line would otherwise push out the one of main, or the other way round.
 concurrency:
-  group: nightly
+  group: nightly-${{ github.ref }}
   cancel-in-progress: false
 
 env:
@@ -584,7 +586,8 @@ jobs:
 
   test-weights:
     # scripts/test-weights.json plans the shards of ci.yml. Outdated weights load a shard with more than planned
-    # while every run stays green (#6641), so compare them with the last three merge queue runs.
+    # while every run stays green (#6641), so compare them with the last three merge queue runs of main. The queue of a
+    # line runs the same jobs, but with changes that main does not have.
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -605,7 +608,8 @@ jobs:
           TITLE: Test weights are stale
         run: |
           set -euo pipefail
-          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=3" --jq '.workflow_runs[].id')
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?event=merge_group&status=success&per_page=100" \
+            --jq '[.workflow_runs[] | select(.head_branch | startswith("gh-readonly-queue/main/")).id][:3][]')
           stale=$(bun scripts/test-weights.ts --check --run $runs)
           echo "${stale:-No shard takes more than 1.2 times its planned time.}"
           if [[ -z "$stale" ]]; then exit 0; fi

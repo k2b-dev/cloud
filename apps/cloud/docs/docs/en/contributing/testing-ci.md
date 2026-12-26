@@ -97,6 +97,41 @@ For the same reason, the lock does not stop somebody with write access who
 removes it on purpose. The `ci-gate` check fails when a change drops the lock
 from the workflow by accident.
 
+### A line beside main
+
+A line is a branch `line/<name>` for a long piece of work that is not ready for
+`main`. The name holds only lowercase letters, digits, and hyphens. The settings
+on GitHub decide which line has a merge queue. That queue runs the same jobs as
+the one of `main` and asks for the same statuses, with the critical paths from
+`factory.json` on `main`. The review lock refuses the queue of any other branch.
+Pull requests land on a line with a merge commit, so the commits of `main` keep
+their identity there. The queue compares each entry with the state right before it.
+
+To bring `main` into a line, merge it on a branch and open a pull request to the
+line:
+
+```bash
+git fetch origin
+git switch --create next-main origin/line/next
+git merge origin/main
+bun scripts/check-changeset.ts --base origin/line/next --target line/next
+```
+
+What comes from `main` needs no release entry again, also after a release. If you
+change more than a conflict requires, that change needs an entry. Versions change
+only on `main`: on a line, every version, and the changelog of each changed one,
+must be those of the newest commit of `main` that the pull request contains. In a
+conflict, take both from `main`.
+
+Start the nightly run for a line by hand:
+
+```bash
+gh workflow run nightly.yml --ref line/next
+```
+
+It does not wait for the nightly run of `main` or replace it. It skips
+`gateway-load` and changes no issue, so read its result on the page of the run.
+
 The full `gate` runs `bun run check`, `bun run test`, and the
 integration suites against PostgreSQL 17, NATS JetStream, Valkey,
 Gotenberg, and Stalwart 1.0.0 for JMAP. Path-filtered jobs, such as the Grids
@@ -353,7 +388,7 @@ only 480 seconds of weights.
 ### Outdated weights
 
 The nightly `test-weights` job takes the median time of every suite over the
-last three successful merge queue runs and sums it for each shard of the full
+last three successful merge queue runs of `main` and sums it for each shard of the full
 set. When a shard takes more than 1.2 times its weights, the job opens the issue
 "Test weights are stale", or adds to the open one, with the shards and their
 most grown suites. It compares shards, not whole tables: one grown suite hardly
