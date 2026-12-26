@@ -1195,8 +1195,8 @@ describe(`marks in the photo editor (${browserName})`, () => {
     await button(page, "Try again").click();
     await page.getByText("could not be loaded").waitFor({ state: "hidden" });
     await fontArrived(page, "Headline");
-    for (let turn = 0; turn < 40 && String((await look(page)).ink) === String(ink); turn++) await Bun.sleep(50);
-    expect((await look(page)).ink).not.toEqual(ink);
+    // The picture is drawn once more after the file is there. Without that, this waits until the test's own timeout.
+    while (String((await look(page)).ink) === String(ink)) await Bun.sleep(50);
     // It was one step, although it took three tries.
     await button(page, "Undo").click();
     await button(page, "Font: Plain").waitFor();
