@@ -370,21 +370,23 @@ const WeekRow = (props: RowProps) => {
                   <span>{calendar.words().shortDate(day)}</span>
                 </Show>
               </span>
-              <For each={ids()}>
-                {(id) => {
-                  // An item that is about to go away keeps what it was.
-                  const item = createMemo((last: WeekItem | undefined) => items().get(id) ?? last, undefined, {
-                    equals: (a, b) => a === b || (!!a && !!b && sameItem(a, b)),
-                  });
-                  return (
-                    <Show when={item()}>
-                      {(shown) => <WeekEntry item={shown()} tab={tab() !== undefined && tab()! >= day && tab()! < day + shown().days} />}
-                    </Show>
-                  );
-                }}
-              </For>
-              <Show when={cards()}>{(first) => <Cards cards={first()} />}</Show>
-              <For each={plan().days[column]!.more}>{(more) => <More more={more} day={day} tab={tab() === day} />}</For>
+              <div class="k2-tcal-entries">
+                <For each={ids()}>
+                  {(id) => {
+                    // An item that is about to go away keeps what it was.
+                    const item = createMemo((last: WeekItem | undefined) => items().get(id) ?? last, undefined, {
+                      equals: (a, b) => a === b || (!!a && !!b && sameItem(a, b)),
+                    });
+                    return (
+                      <Show when={item()}>
+                        {(shown) => <WeekEntry item={shown()} tab={tab() !== undefined && tab()! >= day && tab()! < day + shown().days} />}
+                      </Show>
+                    );
+                  }}
+                </For>
+                <Show when={cards()}>{(first) => <Cards cards={first()} />}</Show>
+                <For each={plan().days[column]!.more}>{(more) => <More more={more} day={day} tab={tab() === day} />}</For>
+              </div>
             </div>
           );
         }}

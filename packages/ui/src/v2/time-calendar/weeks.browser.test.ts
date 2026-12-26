@@ -829,6 +829,7 @@ test("the band, the small card and the list of a day pass axe, light and dark", 
         // The days fade to their new color, and axe would measure one in between.
         return Promise.all(document.getAnimations().map(({ finished }) => finished)).then(() => {});
       }, theme);
+      await rested(page);
       await check(theme);
       await entry(page, "costs").click();
       await check(`${theme}, card`);
