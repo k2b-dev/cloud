@@ -14,7 +14,6 @@
  *  - every structural action is one transaction, so one undo step.
  */
 import { history, historyKeymap, isolateHistory } from "@codemirror/commands";
-import { syntaxTree } from "@codemirror/language";
 import {
   type ChangeDesc,
   ChangeSet,
@@ -35,6 +34,7 @@ import { type InlineFormat, inlineFormat } from "./format";
 import { markdownLanguage } from "./language";
 import * as T from "./markdown-table";
 import { textEditorMessages } from "./messages";
+import { followTables, sameTable } from "./table-scan";
 
 export type TableTarget = { tableFrom: number; rowFrom: number; columnFrom: number; row: number; column: number };
 /** Resolve a server-returned identity against the current document immediately before focus. */
@@ -134,17 +134,27 @@ const rebuilding = new WeakSet<EditorView>();
 const targeted = new WeakSet<EditorView>();
 const refreshTables = StateEffect.define<null>();
 
+const scans = new WeakMap<Text, T.TableScan>();
+const scanText = (doc: Text): T.TableScan => {
+  const cached = scans.get(doc);
+  if (cached) return cached;
+  const scan = T.scanTables(doc.toString());
+  scans.set(doc, scan);
+  return scan;
+};
+/** The note's tables, followed through every change; only a change that can make or end a block reads the text again. */
+export const tableScan = StateField.define<T.TableScan>({
+  create: (state) => scanText(state.doc),
+  update: (scan, tr) => (tr.docChanged ? (followTables(scan, tr.changes, tr.startState.doc, tr.newDoc) ?? scanText(tr.newDoc)) : scan),
+});
+const scanOf = (state: EditorState) => state.field(tableScan, false) ?? scanText(state.doc);
+/** Problems in the tables of this document that must stay visible before formatted output is sent. */
+export const tableIssuesIn = (state: EditorState) => T.tableIssues(scanOf(state));
+
 // Browsers write a trailing or doubled space as U+00A0; a typed no-break space between words stays.
 
-const parsedTables = new WeakMap<EditorState["doc"], T.Table[]>();
 /** Shared table coordinates for this immutable document. Treat the result as read-only. */
-export const tablesIn = (state: EditorState): T.Table[] => {
-  const cached = parsedTables.get(state.doc);
-  if (cached) return cached;
-  const tables = T.findTables(state.doc.toString());
-  parsedTables.set(state.doc, tables);
-  return tables;
-};
+export const tablesIn = (state: EditorState): T.Table[] => scanOf(state).tables;
 
 const currentTable = (view: EditorView, dom: HTMLElement): T.Table | null => {
   if (!dom.isConnected || !view.dom.contains(dom)) return null;
@@ -331,12 +341,15 @@ class GridWidget extends WidgetType {
     readonly table: T.Table,
     readonly readOnly: boolean,
     readonly drawn: DrawnHeight,
+    /** Changes with every requested refresh: a shape deferred during composition is patched although the table is equal. */
+    readonly refresh: object | null,
   ) {
     super();
   }
-  // Always update the existing DOM on document/refresh transactions. A shape
-  // deferred during composition must be patched even when the next table value
-  // is equal; app-owned formulas may also depend on cells outside this table.
+  // An edit elsewhere leaves the grid as it is drawn; its place in the text is read from the DOM when it matters.
+  override eq(other: GridWidget) {
+    return other.readOnly === this.readOnly && other.refresh === this.refresh && sameTable(other.table, this.table);
+  }
   override toDOM(view: EditorView) {
     const wrap = document.createElement("div");
     wrap.className = "k2b-ste-table";
@@ -397,7 +410,8 @@ class GridWidget extends WidgetType {
     const refreshPresentation = renderedDocuments.get(dom) !== view.state.doc;
     patchGrid(view, this.table, dom, refreshPresentation);
     renderedDocuments.set(dom, view.state.doc);
-    setEditable(dom, !this.readOnly, view);
+    if (dom.dataset.readonly !== (this.readOnly ? "1" : "0")) setEditable(dom, !this.readOnly, view);
+    else setAddColumn(dom, !this.readOnly, view);
     return true;
   }
   override destroy(dom: HTMLElement) {
@@ -715,16 +729,23 @@ export const editTableSource = (view: EditorView, wrap: HTMLElement) => {
   source.focus();
 };
 
+const setAddColumn = (wrap: HTMLElement, on: boolean, view: EditorView) => {
+  const structure = view.state.facet(tableHost)?.structure;
+  const button = wrap.querySelector<HTMLButtonElement>(".k2b-ste-addColumn");
+  const disabled = !on || (!!structure && !structure.available());
+  if (button && button.disabled !== disabled) button.disabled = disabled;
+};
+
 const setEditable = (wrap: HTMLElement, on: boolean, view: EditorView) => {
   wrap.dataset.readonly = on ? "0" : "1";
   const source = sources.get(wrap);
   if (source && source.editor.state.readOnly !== (!on || source.pending))
     source.editor.dispatch({ effects: source.readOnly.reconfigure(EditorState.readOnly.of(!on || source.pending)) });
   wrap.querySelectorAll<HTMLButtonElement>(".k2b-ste-grip, .k2b-ste-table-add button").forEach((button) => {
-    const structure = view.state.facet(tableHost)?.structure;
-    button.disabled = !on || (button.classList.contains("k2b-ste-addColumn") && !!structure && !structure.available());
+    if (!button.classList.contains("k2b-ste-addColumn")) button.disabled = !on;
     button.hidden = !on;
   });
+  setAddColumn(wrap, on, view);
   wrap.querySelector("table")?.setAttribute("aria-readonly", String(!on));
   wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => {
     cell.setAttribute("aria-readonly", String(!on));
@@ -868,11 +889,24 @@ const patchGrid = (view: EditorView, t: T.Table, dom: HTMLElement, refreshPresen
     const c = Number(el.dataset.c);
     const raw = grid[r]?.[c] ?? "";
     const parent = el.parentElement as HTMLElement;
-    parent.style.textAlign = t.align[c] ?? "left";
-    el.setAttribute("aria-label", view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`);
-    if (c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c) parent.dataset.extra = "1";
-    else delete parent.dataset.extra;
-    if (el.dataset.raw === raw && !(refreshPresentation && view.state.facet(tableHost)?.renderCell)) return;
+    const align = t.align[c] ?? "left";
+    if (parent.style.textAlign !== align) parent.style.textAlign = align;
+    const label = view.state.facet(tableHost)?.cellLabel(r, c, T.displayCell(grid[0]?.[c] ?? "")) ?? `${r + 1}, ${c + 1}`;
+    if (el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
+    const extra = c >= t.columns && (T.gridLine(t, r)?.cells.length ?? 0) > c;
+    if (extra !== (parent.dataset.extra === "1")) {
+      if (extra) parent.dataset.extra = "1";
+      else delete parent.dataset.extra;
+    }
+    if (el.dataset.raw === raw) {
+      if (!refreshPresentation || !view.state.facet(tableHost)?.renderCell) return;
+      // Another cell of this table changed: only a result that depends on it is drawn again.
+      if (el.dataset.editing !== "1") {
+        const next = el.cloneNode(false) as HTMLElement;
+        renderCell(view, next, raw, t, r, c);
+        if (next.isEqualNode(el)) return;
+      }
+    }
     el.dataset.raw = raw;
     if (el.dataset.editing === "1") {
       // The focused cell is refreshed after the update, with mapped caret (see `followChanges`).
@@ -1086,6 +1120,12 @@ const followChanges = EditorView.updateListener.of((update) => {
   if (current) current.selection = [offset(anchor), offset(head)];
 });
 
+/** The one cell of a grid that Tab enters. */
+const enterCell = (wrap: HTMLElement, el: HTMLElement) => {
+  for (const cell of wrap.querySelectorAll<HTMLElement>('.k2b-ste-cell[tabindex="0"]')) if (cell !== el) cell.tabIndex = -1;
+  if (el.tabIndex !== 0) el.tabIndex = 0;
+};
+
 const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "start" | "end" = "end") => {
   const index = active.get(view)?.index ?? -1;
   const target = wrap.isConnected ? wrap : findWrap(view, index);
@@ -1093,7 +1133,7 @@ const move = (view: EditorView, wrap: HTMLElement, r: number, c: number, edge: "
   if (el) {
     focusCell(el, edge === "start" ? 0 : T.displayCell(el.dataset.raw ?? "").length);
     if (target) {
-      target.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => (cell.tabIndex = cell === el ? 0 : -1));
+      enterCell(target, el);
       const bounds = target.getBoundingClientRect();
       const box = el.getBoundingClientRect();
       const frozen = c > 0 ? (target.querySelector("tr > :first-child")?.getBoundingClientRect().width ?? 0) : 0;
@@ -1397,7 +1437,7 @@ const wire = (view: EditorView, el: HTMLElement, wrap: HTMLElement) => {
       }
     }
     active.set(view, { index: tableIndex(view, wrap), ...pos(), composing: false });
-    wrap.querySelectorAll<HTMLElement>(".k2b-ste-cell").forEach((cell) => (cell.tabIndex = cell === el ? 0 : -1));
+    enterCell(wrap, el);
     wrap.dataset.activeR = el.dataset.r;
     wrap.dataset.activeC = el.dataset.c;
     // Without hover, a phone shows the grips of the focused cell's row and column.
@@ -1829,17 +1869,20 @@ export const htmlTableGrid = (html: string): string[][] | null => {
   return rows.filter((row) => row.length).length ? rows.filter((row) => row.length) : null;
 };
 
-const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc): DecorationSet => {
+const decorate = (state: EditorState, previous: DecorationSet = Decoration.none, changes?: ChangeDesc, refresh?: object): DecorationSet => {
   const drawn = new Map<number, DrawnHeight>();
+  let last = refresh ?? null;
   for (const cursor = previous.iter(); cursor.value; cursor.next()) {
     const widget = cursor.value.spec.widget;
-    if (widget instanceof GridWidget) drawn.set(changes ? changes.mapPos(cursor.from, 1) : cursor.from, widget.drawn);
+    if (!(widget instanceof GridWidget)) continue;
+    drawn.set(changes ? changes.mapPos(cursor.from, 1) : cursor.from, widget.drawn);
+    last ??= widget.refresh;
   }
   return Decoration.set(
     tablesIn(state).map((t) => {
       const shape = shapeOf(t);
       const known = drawn.get(t.from);
-      const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null });
+      const widget = new GridWidget(t, state.readOnly, known?.shape === shape ? known : { shape, height: null }, last);
       return Decoration.replace({ widget, block: true }).range(t.from, t.to);
     }),
     true,
@@ -1881,15 +1924,15 @@ export const tableGrid = (): Extension => [
       },
     };
   }),
+  tableScan,
   StateField.define<DecorationSet>({
     create: (state) => decorate(state),
-    update: (value, tr) =>
-      tr.docChanged ||
-      tr.effects.some((e) => e.is(refreshTables)) ||
-      tr.startState.readOnly !== tr.state.readOnly ||
-      syntaxTree(tr.startState) !== syntaxTree(tr.state)
-        ? decorate(tr.state, value, tr.changes)
-        : value,
+    update: (value, tr) => {
+      const refresh = tr.effects.some((e) => e.is(refreshTables)) ? {} : undefined;
+      return tr.docChanged || refresh || tr.startState.readOnly !== tr.state.readOnly
+        ? decorate(tr.state, value, tr.changes, refresh)
+        : value;
+    },
     provide: (field) => [EditorView.decorations.from(field), EditorView.atomicRanges.of((view) => view.state.field(field))],
   }),
   followChanges,

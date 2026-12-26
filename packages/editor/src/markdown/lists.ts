@@ -1,6 +1,7 @@
 import type { EditorState, Extension, Range, Transaction } from "@codemirror/state";
 import { StateField } from "@codemirror/state";
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, WidgetType } from "@codemirror/view";
+import { lineEdit } from "@k2b/ui/text-editor/model";
 import { changedMarkdownBlocks, intersectsMarkdownSpans } from "./_lib/changed-blocks";
 import { markdownEditorFocused, revealedSelection, treeOrDocChanged } from "./_lib/cursor-zone-field";
 import {
@@ -185,34 +186,6 @@ const build = (state: EditorState, cached?: readonly ExcludedSpan[], incremental
   };
 };
 
-const linePrefix = (line: string) => line.match(/^\s*(?:(?:[-+*]|\d+[.)]|#{1,6})(?:\s+|$))*(?:[=*_~-]+\s*$)?/)?.[0] ?? "";
-
-const exclusionSyntax = (line: string) => /:::|`{3}|~{3}|[@#<>|\r]/.test(line) || /^\s*(?:[-*_]\s*){3,}$/.test(line);
-
-const exclusionsChanged = (tr: Transaction): boolean => {
-  let changed = false;
-  tr.changes.iterChangedRanges((fromA, toA, fromB, toB) => {
-    if (changed) return;
-    const before = tr.startState.doc.lineAt(fromA);
-    const after = tr.newDoc.lineAt(fromB);
-    // Splitting/joining lines changes container boundaries and named-block lookahead.
-    if (tr.startState.doc.lineAt(toA).number !== before.number || tr.newDoc.lineAt(toB).number !== after.number) {
-      changed = true;
-      return;
-    }
-    // literalMarkdownLines also consumes lists, quotes, HTML and indented code.
-    // Their boundaries can change even when an edit is far from a directive.
-    const beforePrefix = linePrefix(before.text);
-    const afterPrefix = linePrefix(after.text);
-    changed =
-      exclusionSyntax(before.text) ||
-      exclusionSyntax(after.text) ||
-      beforePrefix !== afterPrefix ||
-      (before.text.slice(beforePrefix.length).trim().length === 0) !== (after.text.slice(afterPrefix.length).trim().length === 0);
-  });
-  return changed;
-};
-
 export const listStateField = StateField.define<ListState>({
   create: build,
   update(value, tr) {
@@ -223,7 +196,8 @@ export const listStateField = StateField.define<ListState>({
         from: tr.changes.mapPos(span.from, -1),
         to: tr.changes.mapPos(span.to, 1),
       }));
-      return exclusionsChanged(tr) ? build(tr.state) : build(tr.state, excluded, { value, tr });
+      // Lists, quotes, HTML and code decide where a directive counts, so any other change reads the text again.
+      return lineEdit(tr.changes, tr.startState.doc, tr.newDoc) ? build(tr.state, excluded, { value, tr }) : build(tr.state);
     }
     // Parser progress changes the list tree, but not the source-scanned spans.
     if (treeOrDocChanged(tr)) return build(tr.state, value.excluded, { value, tr });
