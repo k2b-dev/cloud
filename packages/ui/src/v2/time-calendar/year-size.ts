@@ -19,8 +19,9 @@ const MOST_MARK = 32;
 export type YearSize = {
   /** Months beside each other. */
   readonly columns: number;
-  /** The height of a week, and of the mark around a number: always even, so the number stands in its middle. */
+  /** The height of a week. */
   readonly rowHeight: number;
+  /** The mark around a number: always even, so that the number stands in its middle. */
   readonly mark: number;
   /** The height of a whole year. */
   readonly page: number;

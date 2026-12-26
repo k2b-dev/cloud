@@ -162,7 +162,10 @@ const strongSwing = (page: Page, target: string, peak: number, hangs: readonly n
           const come = Math.min(steps.length, Math.floor((performance.now() - start) / 8));
           if (come <= at) continue;
           const way = steps.slice(at, come).reduce((sum, step) => sum + step, 0);
-          element.dispatchEvent(new WheelEvent("wheel", { [axis]: way, clientX, clientY, bubbles: true, cancelable: true }));
+          const event = new WheelEvent("wheel", { [axis]: way, clientX, clientY, bubbles: true, cancelable: true });
+          // A browser says when the fingers took the last of these steps, not when the page got to hear of it.
+          Object.defineProperty(event, "timeStamp", { value: start + 8 * come });
+          element.dispatchEvent(event);
           at = come;
         }
       },
