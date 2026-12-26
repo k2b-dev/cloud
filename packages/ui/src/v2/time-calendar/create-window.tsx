@@ -183,7 +183,7 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
       </Show>
       <div class="k2-tcal-window-foot">
         <Show when={calendar.props.onCreateMore} fallback={<span>{creating.when()}</span>}>
-          <Button variant="text" disabled={creating.busy()} onClick={creating.more}>
+          <Button variant="text" disabled={creating.busy() || !creating.allowed()} onClick={creating.more}>
             {t().moreDetails}
           </Button>
         </Show>

@@ -1,4 +1,4 @@
-import { type Accessor, createSignal, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createEffect, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { Calendar } from "./calendar";
 import { CalendarMenu } from "./calendar-menu";
 import type { SaveChange } from "./changes";
@@ -71,6 +71,8 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
   const attach = (root: HTMLElement, area: HTMLElement, clicks: Clicks) => {
     setAttached({ root, area, clicks });
     createPlus(root, area, calendar, creating);
+    // The browser may tell nobody that a finger let go of something that the page has hidden.
+    createEffect(on(calendar.appeared, () => clicks.press.cancel(), { defer: true }));
     const unwatch = watchDoubleClicks(
       area,
       calendar.clock,
