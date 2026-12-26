@@ -118,12 +118,6 @@ const PLACE_KINDS: Record<string, Places> = {
   },
 };
 
-const other = (() => {
-  const draft = new Draft("plain");
-  draft.page();
-  return draft.build();
-})();
-
 for (const [places, put] of Object.entries(PLACE_KINDS))
   describe(places, () => {
     for (const [kind, write] of Object.entries(VALUES))
@@ -140,8 +134,6 @@ for (const [places, put] of Object.entries(PLACE_KINDS))
           inspect: () => pdf.inspect(bytes),
           rotatePages: () => pdf.rotatePages(bytes, { degrees: 90 }),
           reorderPages: () => pdf.reorderPages(bytes, order),
-          "append in front": () => pdf.append([bytes, other]),
-          "append behind": () => pdf.append([other, bytes]),
         };
         const wrong: Record<string, string> = {};
         for (const [call, run] of Object.entries(calls)) {

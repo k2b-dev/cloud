@@ -6,21 +6,13 @@ import { type PdfFile, type PdfNotice, type PdfResult, pdf } from ".";
 
 setDefaultTimeout(60_000);
 
-const plain = (pages: number) => {
-  const draft = new Draft("plain");
-  for (let page = 0; page < pages; page++) draft.page();
-  return draft.build();
-};
-const [one, three] = [plain(1), plain(3)];
 const data = <T>(result: PdfResult<T>): T => {
   if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
   return result.data;
 };
-/** Every function that writes a file, in each place that the file can have. `form`: only the first file can have fields. */
-const results = async (file: Uint8Array, { order = [2, 1], form = false } = {}): Promise<Record<string, PdfFile>> => ({
-  first: data(await pdf.append([file, one])),
-  ...(form ? {} : { second: data(await pdf.append([three, file])), twice: data(await pdf.append([file, file])) }),
-  moved: data(await pdf.reorderPages(file, order)),
+/** Every function that writes a file. In `moved`, page 2 stands in front of page 1. */
+const results = async (file: Uint8Array) => ({
+  moved: data(await pdf.reorderPages(file, [2, 1])),
   turned: data(await pdf.rotatePages(file, { degrees: 90 })),
 });
 const textOf = (file: PdfFile) => Buffer.from(file.bytes).toString("latin1");
@@ -31,7 +23,7 @@ const TYPES = [
   ...["Annot", "Action", "Filespec", "XObject", "OCG", "MCR", "Mine"],
 ];
 /** Every kind of object that a file can have, each with entries that only a program knows. Gives the names of the objects. */
-const withOwn = (type: string, form: boolean) => {
+const withOwn = (type: string) => {
   const draft = new Draft("own");
   const { pdf: raw } = draft;
   const holders: string[] = [];
@@ -81,9 +73,9 @@ const withOwn = (type: string, form: boolean) => {
     add(`/Type /Annot /Subtype /FileAttachment /Rect [0 0 9 9] /FS ${file("pin.txt")} ${own("pin")}`),
   ];
   const parent = raw.reserve();
-  const widget = `${raw.add(`<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /Parent ${parent} 0 R ${form ? own("widget") : ""} >>`)} 0 R`;
-  raw.set(parent, `<< /FT /Tx /T (field) /V (value) /Kids [${widget}] ${form ? own("field") : ""} >>`);
-  if (form) annotations.push(widget);
+  const widget = `${raw.add(`<< /Type /Annot /Subtype /Widget /Rect [0 0 9 9] /Parent ${parent} 0 R ${own("widget")} >>`)} 0 R`;
+  raw.set(parent, `<< /FT /Tx /T (field) /V (value) /Kids [${widget}] ${own("field")} >>`);
+  annotations.push(widget);
   draft.page(
     {
       annotations,
@@ -123,13 +115,13 @@ const withOwn = (type: string, form: boolean) => {
     `/URI << /Base (https://example.com/) ${own("addresses")} >>`,
     `/OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (mark) ${own("intent")} >>]`,
     `/Metadata ${stream(`/Type /Metadata /Subtype /XML ${own("metadata")}`, "<x/>")}`,
-    form ? `/AcroForm << /Fields [${parent} 0 R] ${own("form")} >>` : "",
+    `/AcroForm << /Fields [${parent} 0 R] ${own("form")} >>`,
     own("catalog"),
   ];
   const info = add("/Title (own)");
   return { file: draft.build(catalog.join(" "), { trailer: `/Info ${info} ${own("trailer")}` }, own("level of pages")), holders };
 };
-/** The notices that name a loss: `entry` of `document_entry_removed`, or another code. In every other object the data stays. */
+/** The `entry` of the notices that name a loss. In every other object the data stays. */
 const NAMED: Record<string, string> = {
   page: "Page.ACME_*",
   catalog: "ACME_*",
@@ -137,67 +129,49 @@ const NAMED: Record<string, string> = {
   form: "AcroForm.ACME_*",
   trailer: "Trailer.ACME_*",
   "level of pages": "Pages.ACME_*",
-  bookmarks: "Outlines.ACME_*",
   places: "Names.Dests.ACME_*",
   "some places": "Names.Dests.ACME_*",
   files: "Names.EmbeddedFiles.ACME_*",
   label: "PageLabels.ACME_*",
   labels: "PageLabels.ACME_*",
-  layers: "OCProperties.ACME_*",
-  "view of layers": "OCProperties.D.ACME_*",
-  addresses: "URI.ACME_*",
-  article: "Threads",
-  bead: "Threads",
   mailing: "DPartRoot",
   letters: "DPartRoot",
   letter: "DPartRoot",
-  preferences: "ViewerPreferences",
-  intent: "OutputIntents",
-  metadata: "metadata_removed",
-  ...Object.fromEntries(
-    ["tag", "tag without a type", "part of a tag", "object of a tag", "tree of tags", "tags", "mark"].map((part) => [part, "tags_removed"]),
-  ),
 };
-/** Parts that go only from another file than the first, or only when pages move or files come together. */
-const ONLY_SECOND = ["bookmarks", "layers", "view of layers", "article", "bead", "preferences", "intent", "metadata"];
 const namesLoss = (notices: readonly PdfNotice[], loss: string) =>
   ["Data", "Object", "List"].every((entry) =>
-    notices.some((notice) =>
-      notice.code === "document_entry_removed" ? notice.entry === loss.replace("*", entry) : (notice.code as string) === loss,
-    ),
+    notices.some((notice) => notice.code === "document_entry_removed" && notice.entry === loss.replace("*", entry)),
   );
 
 describe("what a program adds to any object stays, or a notice names it", () => {
-  for (const form of [false, true])
-    for (const type of TYPES)
-      test(`data of the type ${type}${form ? ", with a form" : ""}`, async () => {
-        const { file, holders } = withOwn(type, form);
-        expect(holders.length).toBeGreaterThan(60);
-        for (const [place, result] of Object.entries(await results(file, { form }))) {
-          const written = textOf(result);
-          let kept = 0;
-          for (const holder of holders)
-            for (const part of ["inside", "object", "list"]) {
-              if (written.includes(`(kept ${holder} ${part}.)`)) {
-                kept++;
-                continue;
-              }
-              const loss = NAMED[holder] ?? "none";
-              expect({ place, holder, part, loss, named: namesLoss(result.notices, loss) }).toMatchObject({ named: true });
-              if (place !== "second") expect(ONLY_SECOND).not.toContain(holder);
-              // Only new trees and lists cannot have such entries after a rotation.
-              if (place === "turned") expect(loss).toMatch(/^(Trailer|Pages|PageLabels|Names\.\w+)\./);
+  for (const type of TYPES)
+    test(`data of the type ${type}`, async () => {
+      const { file, holders } = withOwn(type);
+      expect(holders.length).toBeGreaterThan(60);
+      for (const [place, result] of Object.entries(await results(file))) {
+        const written = textOf(result);
+        let kept = 0;
+        for (const holder of holders)
+          for (const part of ["inside", "object", "list"]) {
+            if (written.includes(`(kept ${holder} ${part}.)`)) {
+              kept++;
+              continue;
             }
-          const count = (text: string) => written.split(text).length - 1;
-          // Some objects stand twice in a result, and each of them is complete.
-          expect({ place, all: count("(word)") / WORDS.length, deep: count("(deep)") }).toEqual({
-            place,
-            all: count("(kept "),
-            deep: count("(kept "),
-          });
-          expect(kept).toBeGreaterThan(place === "second" ? 100 : 150);
-        }
-      });
+            const loss = NAMED[holder] ?? "none";
+            expect({ place, holder, part, loss, named: namesLoss(result.notices, loss) }).toMatchObject({ named: true });
+            // Only new trees and lists cannot have such entries after a rotation.
+            if (place === "turned") expect(loss).toMatch(/^(Trailer|Pages|PageLabels|Names\.\w+)\./);
+          }
+        const count = (text: string) => written.split(text).length - 1;
+        // Some objects stand twice in a result, and each of them is complete.
+        expect({ place, all: count("(word)") / WORDS.length, deep: count("(deep)") }).toEqual({
+          place,
+          all: count("(kept "),
+          deep: count("(kept "),
+        });
+        expect(kept).toBeGreaterThan(150);
+      }
+    });
 });
 
 describe("a link stays a link, whatever else names it", () => {
@@ -258,21 +232,13 @@ describe("a link stays a link, whatever else names it", () => {
         const file = draft.build(`/URI << /Base (https://example.com/docs/) >> ${catalog}`, { trailer });
         for (const [where, result] of Object.entries(await results(file))) {
           const { pages } = await readPdfjs(result.bytes);
-          const [at, goal] = { second: [4, 5], moved: [2, 1] }[where] ?? [1, 2];
-          const found = pages[at! - 1]!.annotations.map((annotation) => annotation.target);
-          expect({ where, found }).toEqual({ where, found: [target(goal!)] });
+          const [at, goal] = where === "moved" ? [2, 1] : [1, 2];
+          const found = pages[at - 1]!.annotations.map((annotation) => annotation.target);
+          expect({ where, found }).toEqual({ where, found: [target(goal)] });
           expect(result.notices.map(({ code }) => code)).not.toContain("links_removed");
         }
       });
     }
-  test("the script of a link that looks like a tag is reported", async () => {
-    const draft = new Draft("script");
-    draft.page({ annotations: [`<< /Subtype /Link /Rect [0 0 9 9] /P 0 /S /D /A << /S /JavaScript /JS (go\\(\\)) >> >>`] });
-    draft.page();
-    const { first, second } = await results(draft.build());
-    for (const [document, result] of [first, second].entries())
-      expect(result!.notices).toContainEqual({ code: "document_entry_shared", document, entry: "JavaScript" });
-  });
 });
 
 describe("a page that was taken out never comes back without a notice", () => {
@@ -316,9 +282,7 @@ describe("a page that was taken out never comes back without a notice", () => {
               const written = textOf({ notices, ...result });
               expect({ where, place, holder, secret: written.includes("secret") }).toEqual({ where, place, holder, secret: false });
               const named = notices.some(
-                (notice) =>
-                  (holder === "tag" && notice.code === "tags_removed") ||
-                  (notice.code === "document_entry_removed" && ["Private", "Page.ACME_Data"].includes(notice.entry)),
+                (notice) => notice.code === "document_entry_removed" && ["Private", "Page.ACME_Data"].includes(notice.entry),
               );
               expect({ where, place, holder, named }).toEqual({ where, place, holder, named: true });
             }
@@ -334,7 +298,7 @@ describe("a page that was taken out never comes back without a notice", () => {
   });
 });
 
-test("private data keeps what an old tag says, or a notice names it", async () => {
+test("private data keeps what an old tag says", async () => {
   for (const type of TYPES) {
     const draft = new Draft("tag");
     const [root, page] = [draft.pdf.reserve(), draft.pdf.reserve()];
@@ -346,8 +310,7 @@ test("private data keeps what an old tag says, or a notice names it", async () =
     draft.pdf.set(root, `<< /Type /StructTreeRoot /K << /Type /StructElem /S /P /P ${root} 0 R /Pg ${page} 0 R >> >>`);
     for (const [where, result] of Object.entries(await results(draft.build(`/StructTreeRoot ${root} 0 R`)))) {
       const kept = ["(se)", "(dest)", "(keep-mark)", "(keep-own)"].filter((mark) => textOf(result).includes(mark)).length;
-      if (where === "second") expect(result.notices).toContainEqual({ code: "document_entry_removed", document: 1, entry: "Private" });
-      else expect({ type, where, kept }).toEqual({ type, where, kept: 4 });
+      expect({ type, where, kept }).toEqual({ type, where, kept: 4 });
     }
   }
 });
@@ -396,20 +359,14 @@ test("what programs write at the top of the page tree stays if no page moves", a
     draft.pages[0] = level;
     return draft.build("", undefined, "/ProcSet [/PDF /Text] /ITXT (top)");
   };
-  const removed = (document: number, ...entries: string[]) =>
-    entries.map((entry) => ({ code: "document_entry_removed", document, entry: `Pages.${entry}` }));
+  const removed = (...entries: string[]) =>
+    entries.map((entry): PdfNotice => ({ code: "document_entry_removed", entry: `Pages.${entry}` }));
   const plainLevel = await results(file(""));
-  expect(textOf(plainLevel.turned!)).toMatch(/\/ProcSet \[ ?\/PDF \/Text ?\]/);
-  expect(textOf(plainLevel.turned!)).toContain("/ITXT (top)");
-  expect(plainLevel.turned!.notices).toEqual([]);
-  for (const [place, document] of [
-    ["first", 0],
-    ["second", 1],
-    ["moved", 0],
-  ] as const) {
-    expect(plainLevel[place]!.notices).toEqual(expect.arrayContaining(removed(document, "ProcSet", "ITXT")));
-    expect(textOf(plainLevel[place]!)).not.toContain("(top)");
-  }
+  expect(textOf(plainLevel.turned)).toMatch(/\/ProcSet \[ ?\/PDF \/Text ?\]/);
+  expect(textOf(plainLevel.turned)).toContain("/ITXT (top)");
+  expect(plainLevel.turned.notices).toEqual([]);
+  expect(plainLevel.moved.notices).toEqual(expect.arrayContaining(removed("ProcSet", "ITXT")));
+  expect(textOf(plainLevel.moved)).not.toContain("(top)");
   // A level below the top is written anew.
-  expect((await results(file("/Below (gone)"))).turned!.notices).toEqual(removed(0, "Below") as PdfNotice[]);
+  expect((await results(file("/Below (gone)"))).turned.notices).toEqual(removed("Below"));
 });

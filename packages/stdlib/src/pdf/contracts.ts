@@ -8,9 +8,7 @@ import type { Result, ServiceError } from "../result";
  * - `UNSUPPORTED`: the pages of the file are built by a form program (dynamic XFA) and are not in the file, or the file
  *   is packed or protected in a way that the library does not know, for example with a certificate.
  * - `TOO_LARGE`, `TOO_MANY_PAGES`: a limit was reached.
- * - `FORM_NOT_FIRST`: one file has form fields and is not the first one. It works when this file, `document`, comes first.
- * - `SEVERAL_FORMS`: more than one file has form fields. Only one can. `document` is the second of them.
- * - `INVALID_INPUT`: the call names no file, a page that does not exist, or an impossible rotation.
+ * - `INVALID_INPUT`: the call names no page, a page that does not exist, or an impossible rotation.
  * - `ABORTED`: the signal stopped the work.
  * - `UNAVAILABLE`: the optional package `@cantoo/pdf-lib` is not installed.
  */
@@ -21,74 +19,40 @@ export type PdfErrorCode =
   | "UNSUPPORTED"
   | "TOO_LARGE"
   | "TOO_MANY_PAGES"
-  | "FORM_NOT_FIRST"
-  | "SEVERAL_FORMS"
   | "INVALID_INPUT"
   | "ABORTED"
   | "UNAVAILABLE";
 
-/** `document` is the zero-based position of the file in the call, when one file is the reason. */
-export type PdfError = ServiceError<PdfErrorCode> & { document?: number };
+export type PdfError = ServiceError<PdfErrorCode>;
 export type PdfResult<T> = Result<T, PdfError>;
 
 export type PdfOptions = {
-  /** Largest size of all files of the call together, in bytes. Default 100 MiB. */
+  /** Largest size of the file in bytes. Default 100 MiB. */
   maxBytes?: number;
-  /** Largest number of pages of all files of the call together. Default 5000. */
+  /** Largest number of pages. Default 5000. */
   maxPages?: number;
   signal?: AbortSignal;
 };
 
-/**
- * Something that the result does not carry on as it was in `document`, the zero-based position of the file in the call.
- * Texts for people belong to the caller.
- */
-export type PdfNotice = { document: number } & (
+/** Something that the result does not carry on as it was. Texts for people belong to the caller. */
+export type PdfNotice =
   | /** The file was signed. The field is still there, but its signature no longer fits the content. */ {
       code: "signature_invalidated";
       field: string;
     }
-  | /**
-   * Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form.
-   * Only the first file keeps its form.
-   */ { code: "comment_look_changed" }
-  | /** Files that belonged to something that is not in the result, for example to a tag of an appended file. */ {
+  | /** Files that belonged to something that is not in the result, or that nothing in the document shows. */ {
       code: "attachments_removed";
       files: string[];
     }
   | /** The second description of the form (XFA) is gone. The normal form fields are kept. */ { code: "xfa_removed" }
   | /** Bookmarks whose page or other target is not in the result. */ { code: "bookmarks_removed"; count: number }
-  | /** Links and actions that lost what they name, for example a page or an article, or that could act on another file. */ {
-      code: "links_removed";
-      count: number;
-    }
-  | /** Named places that another file already uses, that one list has twice, or whose page is not in the result. */ {
-      code: "destinations_removed";
-      count: number;
-    }
-  | /** The tags for screen readers of an appended file. */ { code: "tags_removed" }
+  | /** Links and actions that lost what they name, for example a page. */ { code: "links_removed"; count: number }
+  | /** Named places that one list has twice, or whose page is not in the result. */ { code: "destinations_removed"; count: number }
   | /** Screen readers still follow the order before the pages moved. */ { code: "reading_order_unchanged" }
-  | /** Title, author and other data about an appended file. */ { code: "metadata_removed" }
   | /**
-   * Another setting of the document, named as in the PDF standard, for example `Names.JavaScript`. An entry of a page that
-   * the standard does not know has `Page.` in front of its name.
-   */ {
-      code: "document_entry_removed";
-      entry: string;
-    }
-  | /**
-   * This setting or action of the file, named as in the PDF standard, now also counts for the pages of the other files.
-   * Examples are `Lang`, `OutputIntents` and `JavaScript`.
-   */ { code: "document_entry_shared"; entry: string }
-  | /** The first file claims a standard such as `PDF/A-3B`. Nobody checked whether the result still meets it. */ {
-      code: "standard_unverified";
-      standard: string;
-    }
-  | /** The result holds several electronic invoices, so it is no valid electronic invoice. `document` is the first file. */ {
-      code: "multiple_invoices";
-      files: string[];
-    }
-);
+   * Another setting of the document, named as in the PDF standard, for example `Perms`. An entry of a page that the standard
+   * does not know has `Page.` in front of its name.
+   */ { code: "document_entry_removed"; entry: string };
 
 export type PdfFile = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[] };
 

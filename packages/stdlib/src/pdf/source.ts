@@ -25,7 +25,6 @@ export class Refusal extends Error {
   constructor(
     readonly code: PdfErrorCode,
     message: string,
-    readonly document?: number,
   ) {
     super(message);
   }
@@ -77,7 +76,7 @@ export type Key = PDFName | PDFString | PDFHexString;
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 /** Gives each byte a letter of its own. */
 const LATIN1 = new TextDecoder("latin1");
-/** The only way here to read a text, so that two files with the same name in different encodings mean the same name. */
+/** The only way here to read a text, so that the same name in different encodings means the same. */
 export const textOf = (value: PDFString | PDFHexString): string => {
   const bytes = value.asBytes();
   let text: string | undefined;
@@ -127,7 +126,7 @@ const MIB = 1024 * 1024;
  * it. The limits grow with the size of the file, so a small file can never be as much work as a large one.
  */
 class Cost {
-  /** Unpacked size of all packed objects, cross-reference tables and metadata of a file. */
+  /** Unpacked size of all packed objects and cross-reference tables of a file. */
   private static readonly UNPACKED = { start: 16 * MIB, each: 32, most: 128 * MIB };
   /** Values, names, and rows of the cross-reference tables. Each takes about 100 bytes of memory. */
   private static readonly PARTS = { start: 1_000_000, each: 4 };
@@ -594,7 +593,6 @@ export class Source {
   /** The file packs its objects, so the result does too. */
   readonly packed: boolean;
   private readonly lookup: (ref: PDFRef) => PDFObject | undefined;
-  private readonly decode: (stream: PDFRawStream) => Uint8Array;
   readonly refs: () => Iterable<PDFRef>;
   /** Objects that hold the description of an attached file. */
   readonly carriers: PDFRef[] = [];
@@ -610,20 +608,16 @@ export class Source {
   /** Lists of page content that are fine. Pages can share one. */
   private readonly contents = new Set<PDFObject>();
   private readonly texts = new Map<PDFObject, string>();
-  private readonly addresses = new Map<PDFObject, string>();
   private readonly raw = new Map<PDFObject, string>();
   private steps = 0;
   private growth = 0;
   private readonly cost: Cost;
-  /** The position of the file in the call, for errors that show up while several files are at work. */
-  document?: number;
 
   private constructor(parts: {
     trailer: PDFDict;
     version: [number, number];
     packed: boolean;
     lookup: (ref: PDFRef) => PDFObject | undefined;
-    decode: (stream: PDFRawStream) => Uint8Array;
     refs: () => Iterable<PDFRef>;
     cost: Cost;
   }) {
@@ -631,7 +625,6 @@ export class Source {
     this.trailer = parts.trailer;
     this.packed = parts.packed;
     this.lookup = parts.lookup;
-    this.decode = parts.decode;
     this.refs = parts.refs;
     const catalog = this.dict(this.trailer.get(name("Root")));
     if (!catalog || this.get(catalog.get(name("Type"))) !== name("Catalog")) throw damaged("The file has no catalog.");
@@ -937,7 +930,7 @@ export class Source {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const parts = { trailer, packed, lookup, decode, refs, cost, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const parts = { trailer, packed, lookup, refs, cost, version: [Number(header[1]), Number(header[2])] as [number, number] };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but its parser knows no limits: it unpacks everything and goes over the same bytes again and
@@ -1044,7 +1037,7 @@ export class Source {
   /** Many pages can share one long list. Without a limit, a small file would then keep the thread busy for hours. */
   spend(steps: number) {
     this.steps += steps;
-    if (this.steps > MAX_STEPS) throw new Refusal("TOO_LARGE", "The file repeats its parts too often.", this.document);
+    if (this.steps > MAX_STEPS) throw new Refusal("TOO_LARGE", "The file repeats its parts too often.");
   }
 
   /** Bytes that the result may get from this file. */
@@ -1054,11 +1047,11 @@ export class Source {
   /** Counts what goes into the result. A small file can have thousands of links that all get the same long text. */
   grow(size: number) {
     this.growth += size;
-    if (this.growth > this.room) throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.", this.document);
+    if (this.growth > this.room) throw new Refusal("TOO_LARGE", "The result would repeat a part of the file too often.");
   }
 
   damaged(message: string) {
-    return new Refusal("DAMAGED", message, this.document);
+    return damaged(message);
   }
   /** The value behind a reference. `null` counts as missing, as the standard says. */
   get(value: PDFObject | undefined): PDFObject | undefined {
@@ -1068,19 +1061,10 @@ export class Source {
       try {
         value = this.lookup(value);
       } catch (error) {
-        throw error instanceof Refusal ? new Refusal(error.code, error.message, this.document) : this.damaged("The file is damaged.");
+        throw error instanceof Refusal ? error : this.damaged("The file is damaged.");
       }
     }
     return value === PDFNull ? undefined : value;
-  }
-  /** The content of a stream, or undefined when it is damaged or packed in an unknown way. */
-  unpack(stream: PDFRawStream): Uint8Array | undefined {
-    try {
-      return this.decode(stream);
-    } catch (error) {
-      if (error instanceof Refusal && error.code === "TOO_LARGE") throw new Refusal(error.code, error.message, this.document);
-      return undefined;
-    }
   }
   dict(value: PDFObject | undefined): PDFDict | undefined {
     const found = this.get(value);
@@ -1122,11 +1106,6 @@ export class Source {
     const found = this.get(value);
     return isText(found) ? this.shown(found) : undefined;
   }
-  /** A name as the characters that its bytes stand for. */
-  word(value: PDFObject | undefined): string | undefined {
-    const found = this.get(value);
-    return found instanceof PDFName ? this.nameOf(found) : undefined;
-  }
   nameOf(key: PDFName): string {
     return this.once(this.texts, key, (word) => word.decodeText());
   }
@@ -1137,11 +1116,6 @@ export class Source {
   /** The bytes of a name or a text, one letter for each. Inside a file, two names are the same only if their bytes are. */
   bytes(value: Key): string {
     return this.once(this.raw, value, (word) => LATIN1.decode(word.asBytes()));
-  }
-  /** The address of a link, which is no text for people. */
-  address(value: PDFObject | undefined): string | undefined {
-    const found = this.get(value);
-    return isText(found) ? this.once(this.addresses, found, (text) => new TextDecoder().decode(text.asBytes())) : undefined;
   }
   /** Decoding is slow, and thousands of entries can refer to one long text. So each text is decoded once, and each use counts. */
   private once<T extends Key>(known: Map<PDFObject, string>, value: T, decode: (value: T) => string) {
@@ -1186,7 +1160,7 @@ export class Source {
         return found;
       }
       if (top || !(value instanceof PDFRef) || (type && type !== name("Page"))) throw damaged("The page tree is damaged.");
-      if (pages.length >= limit) throw new Refusal("TOO_MANY_PAGES", "The files have more pages than allowed.");
+      if (pages.length >= limit) throw new Refusal("TOO_MANY_PAGES", "The file has more pages than allowed.");
       const count = (places.get(dict) ?? 0) + 1;
       if (count > MAX_REPEATS) throw new Refusal("TOO_LARGE", `The file shows one page in more than ${MAX_REPEATS} places.`);
       places.set(dict, count);
