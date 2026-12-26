@@ -632,9 +632,28 @@ server's clock) and `place` (`{ step, date }`).
 - `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
   rejected one takes the ring back and shows the error, `false` takes it back
   in silence. A saved change stays until `events` shows it.
-- Creating, moving, copying, changing the length, the menus and the commands
-  follow: `onCreate`, `onMove`, `onCopy`, `onResize`, `eventMenu`, `freeMenu`,
-  `onCommandsChange` and `controller` do nothing yet.
+- Each callback turns one thing on, and without it nothing on the screen
+  offers it: `onMove(event, times)` and `onResize(event, times)` for dragging
+  an event and its ends, `onCopy(event, times)` for a copy with Alt, and
+  `onCreate({ title, kind, start, end, allDay })` for new ones. Return a
+  promise as for `onCheck`, and pass the changed `events`. `can` on an event
+  takes single rights away.
+- Resolve `onCreate` and `onCopy` with the event you made, or `{ id }`. What
+  the calendar shows stays until `events` holds that ID. Without one it can
+  only look for a new event with the same title and time. If `events`
+  never holds it, such as behind a filter, it goes 30 seconds after the
+  answer, once other events have come.
+- `createKinds={["event", "task"]}` offers tasks in the small window for new
+  ones, and `onCreateMore(draft)` leads to your own form.
+- `eventMenu(event)` returns the menu entries of an event. `freeMenu(times)`
+  adds entries to the menu of a free day or hour.
+- `controller` gives you `create()` for your own button, `createTimes()` for
+  your own form, and `dragIn(pointerEvent, item, onDrop)` for things that are
+  dragged in from beside the calendar.
+- Undo comes with the calendar, except for events with `repeats` and copies.
+  Do not build a second one.
+- The commands follow: `onCommandsChange` does nothing yet, and
+  `openShortcuts` of the controller rejects.
 
 ### Canvas
 
