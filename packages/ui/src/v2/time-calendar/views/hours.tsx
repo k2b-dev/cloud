@@ -5,7 +5,7 @@ import { clamp, DAY_MINUTES, type Day, dayOfMinute, keyOfDay, partsOfDay, weekda
 import { createEdgeSteps, edgeOf, edgeScroll, PAGE_PACE } from "../edge";
 import { EntryLink } from "../entry";
 import { isStill } from "../glide";
-import { createHourPages, HOUR_PAGES, type HourPages } from "../hour-pages";
+import { createHourPages, type DrawHow, HOUR_PAGES, type HourPages } from "../hour-pages";
 import { hoursMessages } from "../hours-messages";
 import {
   besideIn,
@@ -26,12 +26,22 @@ import { openingMinute } from "../measures";
 import type { ViewEntry, ViewProps } from "../view";
 
 /** A day or a week that is drawn, and the height of an hour that its entries are laid out for. */
-type Page = { readonly start: Day; readonly hourHeight: Accessor<number>; readonly setHourHeight: (height: number) => void };
-
-const createPage = (start: Day, height: number): Page => {
-  const [hourHeight, setHourHeight] = createSignal(height);
-  return { start, hourHeight, setHourHeight };
+type Page = {
+  readonly start: Day;
+  readonly hourHeight: Accessor<number>;
+  readonly setHourHeight: (height: number) => void;
+  /** The columns whose entries are drawn, from the first to before the last. */
+  readonly drawn: Accessor<readonly [number, number]>;
+  readonly setDrawn: (columns: readonly [number, number]) => void;
 };
+
+const createPage = (start: Day, height: number, columns: readonly [number, number]): Page => {
+  const [hourHeight, setHourHeight] = createSignal(height);
+  const [drawn, setDrawn] = createSignal(columns);
+  return { start, hourHeight, setHourHeight, drawn, setDrawn };
+};
+/** A page that comes in is filled by so many days a frame, because a whole week of entries at once holds up the swipe. */
+const DAYS_A_FRAME = 2;
 
 /** Pages this far beside the picture are let go. */
 const KEEP = 2;
@@ -63,7 +73,7 @@ const Hours = (props: ViewProps) => {
   let times!: HTMLDivElement;
   let snaps!: HTMLDivElement;
 
-  const [pages, setPages] = createSignal<readonly Page[]>([createPage(calendar.from(), calendar.hourHeight())]);
+  const [pages, setPages] = createSignal<readonly Page[]>([createPage(calendar.from(), calendar.hourHeight(), [0, days])]);
   /** The first day of the first page; nothing before the pages stand. */
   const [base, setBase] = createSignal<Day>();
   const pageOf = (start: Day) => (base() === undefined ? 0 : (start - base()!) / days);
@@ -96,36 +106,54 @@ const Hours = (props: ViewProps) => {
     snaps.replaceChildren(snapping);
 
     const standing = new Map<Day, Page>(pages().map((page) => [page.start, page]));
-    let cancelStock: (() => void) | undefined;
+    let cancelFill: (() => void) | undefined;
     let engine: HourPages;
     const stand = (start: Day): boolean => {
       const page = standing.get(start);
       if (page) page.setHourHeight(engine.hour());
-      else standing.set(start, createPage(start, engine.hour()));
+      else {
+        // The side that comes in first is drawn first.
+        const edge = start < untrack(calendar.from) ? days : 0;
+        standing.set(start, createPage(start, engine.hour(), [edge, edge]));
+      }
       return !page;
     };
     const show = () => setPages([...standing.values()].sort((a, b) => a.start - b.start));
-    /** What is in the picture at once. Once it rests the pages beside it follow, one a frame. */
-    const draw = (from: Day, to: Day, resting: boolean) => {
-      cancelStock?.();
-      cancelStock = undefined;
+    /** The pages to fill: those in the picture, and at rest the ones beside it. */
+    let wanted: readonly Day[] = [];
+    const fill = () => {
+      cancelFill = undefined;
+      const isDone = (page: Page | undefined) => {
+        if (page?.hourHeight() !== engine.hour()) return false;
+        const [first, last] = page.drawn();
+        return first === 0 && last === days;
+      };
+      const start = untrack(() => wanted.find((day) => !isDone(standing.get(day))));
+      if (start === undefined) return;
+      batch(() => {
+        if (stand(start)) show();
+        const page = standing.get(start)!;
+        const [first, last] = untrack(page.drawn);
+        page.setDrawn(first > 0 ? [Math.max(0, first - DAYS_A_FRAME), last] : [0, Math.min(days, last + DAYS_A_FRAME)]);
+      });
+      cancelFill = calendar.clock.frame(fill);
+    };
+    const draw = (from: Day, to: Day, how: DrawHow) => {
+      const shown: Day[] = [];
+      for (let start = from; start <= to; start += days) shown.push(start);
+      wanted = how === "moving" ? shown : [...shown, to + days, from - days];
       batch(() => {
         let changed = false;
-        for (let start = from; start <= to; start += days) changed = stand(start) || changed;
+        for (const start of shown) {
+          changed = stand(start) || changed;
+          if (how === "now") standing.get(start)!.setDrawn([0, days]);
+        }
         for (const start of standing.keys()) {
           if (start < from - KEEP * days || start > to + KEEP * days) changed = standing.delete(start) || changed;
         }
         if (changed) show();
       });
-      if (!resting) return;
-      const beside = [to + days, from - days];
-      const next = () => {
-        const start = beside.shift();
-        if (start === undefined) return;
-        if (stand(start)) show();
-        cancelStock = calendar.clock.frame(next);
-      };
-      cancelStock = calendar.clock.frame(next);
+      cancelFill ??= calendar.clock.frame(fill);
     };
     engine = createHourPages({
       calendar,
@@ -291,7 +319,7 @@ const Hours = (props: ViewProps) => {
     });
     onCleanup(() => {
       endPull();
-      cancelStock?.();
+      cancelFill?.();
       engine.dispose();
     });
   });
@@ -525,7 +553,9 @@ const Columns = (props: { page: Page; days: number; at: number }) => {
       style={{ left: leftOfPage(props.at) }}
     >
       <For each={Array.from({ length: days }, (_, column) => start + column)}>
-        {(day) => <HourDay day={day} page={page} front={front()} />}
+        {(day, column) => (
+          <HourDay day={day} page={page} front={front()} drawn={column() >= page.drawn()[0] && column() < page.drawn()[1]} />
+        )}
       </For>
       <Show when={days > 1 && today() >= start && today() < start + days}>
         <div class="k2-tcal-now-week" role="presentation" style={{ top: nowTop() }} />
@@ -534,22 +564,26 @@ const Columns = (props: { page: Page; days: number; at: number }) => {
   );
 };
 
-const HourDay = (props: { day: Day; page: Page; front: boolean }) => {
+const NOTHING = { items: [], more: [] };
+
+const HourDay = (props: { day: Day; page: Page; front: boolean; drawn: boolean }) => {
   const calendar = useCalendar();
   const { day, page } = props;
   const key = keyOfDay(day);
   const week = createMemo(() => calendar.index().week(day));
   const room = createMemo(() => besideIn(calendar.columns().column));
-  const plan = createMemo(() =>
-    calendar.measured()
+  const drawn = createMemo(() => props.drawn);
+  const plan = createMemo(() => {
+    if (!drawn()) return NOTHING;
+    return calendar.measured()
       ? planHours(week(), day, { hourHeight: page.hourHeight(), room: room() })
-      : planFirstHours(week(), day, page.hourHeight()),
-  );
+      : planFirstHours(week(), day, page.hourHeight());
+  });
   const items = createMemo(() => new Map(plan().items.map((item) => [item.entry.id + (item.fits ? ` ${item.fits}` : ""), item])));
   const more = createMemo(() => new Map(plan().more.map((item) => [`${item.from} ${item.fits ?? ""}`, item])));
   const change = createMemo(() => calendar.zone().changeOn(day));
   const today = () => calendar.today() === day;
-  const tab = () => props.front && calendar.day() === day;
+  const tab = createMemo(() => props.front && calendar.day() === day);
   const name = () => {
     const t = calendar.words();
     return t.date(day, { weekday: "long" }) + (today() ? `, ${t.messages.today.toLowerCase()}` : "");

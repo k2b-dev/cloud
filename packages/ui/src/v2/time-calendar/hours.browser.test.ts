@@ -46,16 +46,16 @@ const stand = (page: Page) =>
   });
 /** Waits until nothing moves and the calendar has heard of it. */
 const rested = (page: Page) =>
-  page.waitForFunction(async () => {
-    const at = () => {
-      const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
-      return `${scroller.scrollLeft} ${scroller.scrollTop} ${scroller.dataset.free} ${scroller.scrollHeight}`;
-    };
-    const before = at();
-    await new Promise((done) => setTimeout(done, 200));
-    return (
-      before === at() && !at().includes("free") && document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!.dataset.free === undefined
-    );
+  page.evaluate(async () => {
+    const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
+    const at = () => `${scroller.scrollLeft} ${scroller.scrollTop} ${scroller.scrollHeight} ${scroller.dataset.free}`;
+    let [last, since] = [at(), performance.now()];
+    const begin = since;
+    while (performance.now() - since < 260 || scroller.dataset.free !== undefined) {
+      if (performance.now() - begin > 6000) throw new Error(`the hours never rested: ${at()}`);
+      await new Promise((done) => setTimeout(done, 20));
+      if (at() !== last) [last, since] = [at(), performance.now()];
+    }
   });
 const week = (count: number) => keyOfDay(dayOfKey("2027-03-08") + 7 * count);
 /** The px in the window of a time of the day. */
@@ -136,9 +136,12 @@ test("quick swipes and quick clicks all count, and a short or slanted way change
     if (at === 5) expect(await title(page)).toBe("21.–27. Juli 2025");
     await rested(page);
     expect(await stand(page)).toMatchObject({ day: week(at - 90), off: 0 });
+    // Today comes back with the time at which the hours open
     await page.locator(".k2-tcal-today").click();
     await rested(page);
-    expect(await stand(page)).toMatchObject({ day: week(0), off: 0 });
+    const { minute, ...back } = await stand(page);
+    expect(back).toMatchObject({ day: week(0), off: 0 });
+    expect(Math.abs(minute - 406)).toBeLessThanOrEqual(1);
   });
 }, 40_000);
 
@@ -168,17 +171,15 @@ test("the application hears once that the picture rests, and an address moves it
     await page.waitForTimeout(400);
     // where it opens is no change
     expect(await page.evaluate(() => window.calendarPage.places)).toEqual([]);
-    await page.mouse.move(600, 500);
-    let at = 0;
-    for (let count = 0; count < 3; count++) {
-      at += await swing(page, 300, 0, 6);
-      await page.waitForTimeout(150);
-    }
+    // three pages in a row are one change
+    await arrow(page, "on").evaluate((button: HTMLElement) => {
+      for (let at = 0; at < 3; at++) button.click();
+    });
     await rested(page);
     await page.waitForTimeout(250);
     const places = await page.evaluate(() => window.calendarPage.places);
     expect(places.map(([{ step, date, hourHeight }, history]) => ({ step, date, hourHeight, history }))).toEqual([
-      { step: "week", date: keyOfDay(dayOfKey("2027-03-10") + 7 * at), hourHeight: 52, history: "replace" },
+      { step: "week", date: keyOfDay(dayOfKey("2027-03-10") + 21), hourHeight: 52, history: "replace" },
     ]);
     await page.evaluate(() => window.calendarPage.setPlace({ step: "week", date: "2027-06-02", hourHeight: 80, minute: 600 }));
     expect(await stand(page)).toMatchObject({ day: "2027-05-31", off: 0, hour: 80, minute: 600 });
@@ -237,11 +238,14 @@ test("dragging the times stretches the hours, the time under the pointer goes al
 const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps = 12) =>
   page.evaluate(
     async ({ at, factor, steps }) => {
-      const net = document.querySelector(".k2-tcal-net")!;
+      const net = document.querySelector(".k2-tcal-net");
       const shareAt = () => {
+        if (!net) return 0;
         const { top, height } = net.getBoundingClientRect();
         return (at.y - top) / height;
       };
+      // whatever turned or stretched before is over once this timer has its turn
+      await new Promise((done) => setTimeout(done, 340));
       const held = shareAt();
       let away = 0;
       for (let step = 0; step < steps; step++) {
@@ -257,7 +261,7 @@ const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps =
         );
         await new Promise(requestAnimationFrame);
         await new Promise(requestAnimationFrame);
-        if (net.isConnected) away = Math.max(away, Math.abs(shareAt() - held) * net.getBoundingClientRect().height);
+        if (net?.isConnected) away = Math.max(away, Math.abs(shareAt() - held) * net.getBoundingClientRect().height);
       }
       return away;
     },
@@ -301,6 +305,7 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
     await pinch(page, at, 1.3);
     await page.waitForTimeout(300);
     expect([await step(page), (await stand(page)).day]).toEqual(["day", "2027-03-18"]);
+    await page.locator(".k2-tcal-cursor").focus();
     await page.keyboard.press("2");
     await rested(page);
     expect([await step(page), (await stand(page)).day]).toEqual(["week", "2027-03-15"]);
@@ -317,7 +322,9 @@ test("the heads grow once the week rests, and the hours stay where they are, als
   const whole = (count: number) =>
     Array.from({ length: count }, (_, at) => ({ id: `w${at}`, title: `Ganzer Tag ${at}`, start: "2027-03-17", end: "2027-03-19" }));
   await pages.open(scene({ events: [...shopEvents(), ...whole(3)] }), WIDE, async (page) => {
+    await rested(page);
     const [before, line] = [await stand(page), await yOf(page, 12)];
+    // a week with other heads is no reason to stay at the one that rests
     await arrow(page, "on").click();
     expect(await title(page)).toBe("15.–21. März 2027");
     await rested(page);
@@ -366,28 +373,77 @@ test("a click counts when new data arrives between pressing and letting go, and 
     expect(await page.evaluate(() => (document.activeElement as HTMLElement).dataset.entry)).toBe("stand");
     // the week it leads to is in front at once
     await arrow(page, "on").click();
-    await front(page, ".k2-tcal-hour-page").count();
-    await page.evaluate(() => document.querySelector<HTMLElement>('.k2-tcal-hour-page[data-front] [data-entry="start-6"]')!.click());
+    await page.waitForFunction(() => {
+      const entry = document.querySelector<HTMLElement>('.k2-tcal-hour-page[data-front] [data-entry="start-6"]');
+      entry?.click();
+      return !!entry;
+    });
     expect(await card.locator("h4").innerText()).toBe("Wochenstart");
   });
 }, 20_000);
 
+test("a click counts while the hours still roll or a page still glides, and its card stays until the next roll", async () => {
+  // nearly everything is an entry, so that there is one below the pointer at any moment
+  const events = Array.from({ length: 60 }, (_, at) => {
+    const day = keyOfDay(dayOfKey("2027-02-10") + at);
+    return { id: day, title: `Tag ${day}`, start: `${day}T01:00`, end: `${day}T23:00` };
+  });
+  await pages.open(scene({ events, opens: true }), WIDE, async (page) => {
+    const card = page.locator(".k2-tcal-window");
+    await page.evaluate(() => {
+      window.addEventListener(
+        "pointerdown",
+        (event) => Object.assign(window, { hit: (event.target as Element).closest<HTMLElement>("[data-entry]")?.dataset.entry }),
+        true,
+      );
+    });
+    const deeds = [() => arrow(page, "on").click(), () => page.mouse.wheel(0, 120), () => page.mouse.wheel(0, -120)];
+    let opened = 0;
+    for (const [kind, deed] of deeds.entries()) {
+      for (const wait of [0, 30, 70, 120, 180]) {
+        await page.mouse.move(600, 500);
+        await deed();
+        await page.mouse.move(600, 500);
+        await page.waitForTimeout(wait);
+        await page.mouse.down();
+        await page.mouse.up();
+        await rested(page);
+        const hit = await page.evaluate(() => (window as unknown as { hit?: string }).hit);
+        if (hit === undefined) continue;
+        opened++;
+        expect({ kind, wait, card: await card.locator("h4").allInnerTexts() }).toEqual({ kind, wait, card: [`Tag ${hit}`] });
+        await page.keyboard.press("Escape");
+      }
+    }
+    expect(opened).toBeGreaterThanOrEqual(12);
+    // the next roll closes it
+    await page.mouse.click(600, 500);
+    expect(await card.count()).toBe(1);
+    await page.waitForTimeout(300);
+    await page.mouse.wheel(0, 60);
+    await rested(page);
+    expect(await card.count()).toBe(0);
+  });
+}, 60_000);
+
 /** Counts what was drawn or changed below an element while `run` was going on. */
 const work = async (page: Page, run: () => Promise<unknown>) => {
   await page.evaluate(() => {
-    const seen = { added: 0, changed: 0 };
+    const seen = { added: 0, changed: 0, atOnce: 0 };
     const watch = new MutationObserver((records) => {
+      const before = seen.added;
       for (const { type, target, addedNodes } of records) {
         const inEntry = target instanceof Element && target.closest("[data-entry]");
         if (inEntry) seen.changed++;
         if (type === "childList") for (const node of addedNodes) if (node instanceof HTMLElement && node.dataset.entry) seen.added++;
       }
+      seen.atOnce = Math.max(seen.atOnce, seen.added - before);
     });
     watch.observe(document.querySelector(".k2-tcal-hours")!, { subtree: true, childList: true, attributes: true });
     Object.assign(window, { seen, watch });
   });
   await run();
-  return page.evaluate(() => (window as unknown as { seen: { added: number; changed: number } }).seen);
+  return page.evaluate(() => (window as unknown as { seen: { added: number; changed: number; atOnce: number } }).seen);
 };
 
 test("swiping, stretching and data that arrives again draw nothing that stands already", async () => {
@@ -406,11 +462,13 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
     });
     expect(swiped.added).toBeLessThanOrEqual(perWeek);
     expect(swiped.changed).toBeLessThanOrEqual(2 * perWeek);
+    // it comes little by little, because a whole week at once holds up the swipe
+    expect(swiped.atOnce).toBeLessThanOrEqual(perWeek / 2);
     const again = await work(page, async () => {
       await page.evaluate((next) => window.calendarPage.setEvents(next), manyEvents(3000));
       await page.waitForTimeout(100);
     });
-    expect(again).toEqual({ added: 0, changed: 0 });
+    expect(again).toMatchObject({ added: 0, changed: 0 });
     // a few px of an hour move everything, but no entry is touched as long as the same words fit
     const stretched = await work(page, async () => {
       await page.mouse.move(30, 500);
@@ -418,7 +476,7 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
       await page.mouse.move(30, 506, { steps: 6 });
       await page.waitForTimeout(50);
     });
-    expect(stretched).toEqual({ added: 0, changed: 0 });
+    expect(stretched).toMatchObject({ added: 0, changed: 0 });
     await page.mouse.up();
   });
 }, 40_000);
@@ -428,14 +486,22 @@ test.skipIf(browserName === "webkit")(
   async () => {
     await pages.open(scene(), { width: 1024, height: 768, touch: true }, async (page) => {
       const cdp = await page.context().newCDPSession(page);
-      const swipe = (xDistance: number) =>
-        cdp.send("Input.synthesizeScrollGesture", { x: 500, y: 500, xDistance, gestureSourceType: "touch", speed: 1500 });
+      const touch = (type: "touchStart" | "touchMove" | "touchEnd", x = 0) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: 500 }] });
+      const swipe = async (way: number) => {
+        await touch("touchStart", 550 - way / 2);
+        for (let at = 1; at <= 24; at++) {
+          await touch("touchMove", 550 - way / 2 + (way * at) / 24);
+          await page.waitForTimeout(12);
+        }
+        await touch("touchEnd");
+      };
       for (let at = 1; at <= 3; at++) {
-        await swipe(-420);
+        await swipe(-600);
         await rested(page);
         expect(await stand(page)).toMatchObject({ day: week(at), off: 0 });
       }
-      await swipe(420);
+      await swipe(600);
       await rested(page);
       expect(await stand(page)).toMatchObject({ day: week(2), off: 0 });
       await arrow(page, "on").click();

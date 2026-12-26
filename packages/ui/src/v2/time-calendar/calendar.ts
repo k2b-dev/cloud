@@ -232,12 +232,15 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Size and steps ---- */
   const [size, setSizeSignal] = createSignal<Size>();
   const sizeNow = () => size() ?? UNMEASURED;
-  const phone = createMemo(() => draws("phone") && sizeNow().width < PHONE_WIDTH);
+  const narrow = createMemo(() => sizeNow().width < PHONE_WIDTH);
+  const phone = createMemo(() => draws("phone") && narrow());
   const offered = createMemo(
     () =>
-      offeredSteps(sizeNow(), { steps: props.steps, times: times() }).filter((step) =>
-        draws(viewOf(step, { phone: phone(), times: times() })),
-      ),
+      offeredSteps(sizeNow(), { steps: props.steps, times: times() }).filter((step) => {
+        const view = viewOf(step, { phone: phone(), times: times() });
+        // Seven days with their hours have no room on a phone, whatever it shows instead.
+        return draws(view) && !(view === "hours" && narrow());
+      }),
     undefined,
     { equals: (a, b) => a.join() === b.join() },
   );

@@ -407,7 +407,7 @@ Put it in a [Popover](/en/ui/v2/actions-and-menus/popover) or a [Dialog](/en/ui/
 
 ### Calendar
 
-Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
+Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between a day, weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
 
 Your app holds the `month` and loads the events for all visible weeks, which include days of the months before and after. Pass `today` from the server in the same `timeZone`.
 
@@ -457,7 +457,7 @@ Use it to hide something most people do not need, such as the answer to a questi
 
 Use it when people plan: they look at a day, a week with its hours, some weeks or a whole month, and zoom in without losing the day they look at. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
 
-It shows the day, the week, 2, 3 and 4 weeks and the month so far. The day needs a width of 640 px, and the week with hours 560 px. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
+It shows the day, the week, 2, 3 and 4 weeks and the month so far. The day needs a width of 640 px, and the week with hours 560 px. In a narrower place the month shows instead, and the chosen step comes back with more room. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
 
 #### Details
 

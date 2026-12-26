@@ -27,7 +27,7 @@ const start: TimeCalendarEvent[] = [
   { id: "15", title: "Planning", start: "2027-01-05T10:00", end: "2027-01-05T12:00", tone: "violet", lines: ["Small hall"] },
 ];
 
-const steps = ["2weeks", "3weeks", "4weeks", "month"] as const;
+const steps = ["day", "week", "2weeks", "3weeks", "4weeks", "month"] as const;
 
 export default showcase(TimeCalendar, {
   lead: "Hours, weeks and months in one picture that people zoom and roll through.",

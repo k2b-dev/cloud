@@ -167,7 +167,7 @@ The recipes are in `recipes/`. [Recipes](recipes.md) describes each one.
 | a period in a filter, a report or a column header | Use `field.dateRange` in a list query, `PeriodPicker` for a standalone pill or `PeriodPanel` for a custom trigger. | `period-picker.tsx` |
 | saved views of a list | `FilterBar views` with the app's `ViewStore`s (cookie, own table, none); leave it out and nothing is saved | – |
 | a month of events, an agenda in a narrow pane | `Calendar` directly in a `Pane` | `calendar.tsx` |
-| planning over some weeks up to a month, with zoom and without pages | `TimeCalendar` directly in a `Pane` | – |
+| planning from a day and a week with hours up to a month, with zoom | `TimeCalendar` directly in a `Pane` | – |
 | a list beside the open entry | `Pane.Split` with a `Pane detail` | `list-detail.tsx` |
 | a record (customer, contact); one whose tall head scrolls away and leaves its line (on the phone it goes whole, its actions at the way back) | `RecordHead` in the head, `Tabs`, `Pane side`; what its `kinds` say also stands in `Facts` (on the phone kinds give way to the name); `Pane headScrolls` with `RecordHead` as its `head`; over a table that scrolls itself (`Table virtual` or `sticky`) the head gives way to the rows down to its 60 px line on its own, no prop (on the phone it scrolls away with the rows); paging through the list it came from: `RecordHead pager` | `record.tsx`, `record-scroll.tsx` (state `paged`) |
 | a record's record with a quiet line (a run) | `RecordHead mark meta`: the mark, the name, a quiet line under it ("Job · Mail · mail:import") in the head's 56 px; the line gives way on the phone | – |
