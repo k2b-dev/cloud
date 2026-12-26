@@ -141,6 +141,11 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         IF ${row.isAppAccount} THEN
           -- Two starts of an app at the same time: the second one sees the account of the first.
           PERFORM pg_advisory_xact_lock(hashtextextended('auth.service_accounts.app:' || NEW.app_id, 0));
+          -- The default is the time at which the transaction began. An older version takes the oldest account of an app
+          -- for its own, so the time counts from here: the first account is then also the oldest one.
+          IF TG_OP = 'INSERT' AND NEW.created_at = now() THEN
+            NEW.created_at := clock_timestamp();
+          END IF;
         END IF;
         -- A writer that names one of the facts names all of them; the constraints then compare.
         IF TG_OP = 'INSERT' THEN

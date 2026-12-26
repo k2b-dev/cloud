@@ -539,6 +539,23 @@ databaseSuite()("the facts about a service account", () => {
     expect(await serviceAccounts.getOrCreateResourceBound(binding)).toMatchObject({ ok: true, data: { id: byHand } });
   });
 
+  test("the account of an app is its oldest one, also when a transaction that began earlier adds another one later", async () => {
+    // An older version takes the oldest account for its own, so both versions must mean the same one.
+    const slow = await sql.begin(async (tx) => {
+      await tx`SELECT now()`;
+      await sql`INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
+        VALUES ('First', 'resource_bound', 'slowstart', 'cloud.app', 'slowstart')`;
+      const [row] = await tx<{ id: string }[]>`INSERT INTO auth.service_accounts(name, kind, app_id, resource_type, resource_id)
+        VALUES ('Second', 'resource_bound', 'slowstart', 'cloud.app', 'slowstart') RETURNING id`;
+      return row!.id;
+    });
+    const rows = await sql<{ id: string; name: string }[]>`SELECT id, name FROM auth.service_accounts
+      WHERE app_id = 'slowstart' ORDER BY created_at`;
+    expect(rows.map((row) => row.name)).toEqual(["First", "Second"]);
+    expect(await facts(rows[0]!.id)).toEqual(own("cloud.app/slowstart", "slowstart"));
+    expect(await facts(slow)).toEqual(own("cloud.app/slowstart"));
+  });
+
   test("of two writers from before at the same app exactly one gets the account of the app", async () => {
     const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
     const row: Before = { name: "Old start", kind: "resource_bound", binding: ["oldstart", "cloud.app", "oldstart"] };
