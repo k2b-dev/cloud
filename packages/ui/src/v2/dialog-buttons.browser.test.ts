@@ -4,9 +4,9 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../test/browser";
 import { bundleV2Entry } from "../../test/v2-bundle";
-import type {} from "../../test/v2-dialog-late.client";
+import type {} from "../../test/v2-dialog-buttons.client";
 
-// The buttons of a dialog's foot (v2-dialog-late.client.tsx): those that do not fit side by side stand below each other,
+// The buttons of a dialog's foot (v2-dialog-buttons.client.tsx): those that do not fit side by side stand below each other,
 // the main one last, and every label is read whole.
 
 const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
@@ -15,13 +15,13 @@ const testCss = "html, body { margin: 0; height: 100%; } #root { position: fixed
 let browser: Browser;
 let client: string;
 beforeAll(async () => {
-  [client, browser] = await Promise.all([bundleV2Entry("v2-dialog-late.client.tsx", "dom"), launchBrowser()]);
+  [client, browser] = await Promise.all([bundleV2Entry("v2-dialog-buttons.client.tsx", "dom"), launchBrowser()]);
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
 });
 
-type State = Window["__k2LateStart"];
+type State = Window["__k2ButtonsStart"];
 
 const withPage = async (width: number, start: State, run: (page: Page) => Promise<void>) => {
   const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 } });
@@ -31,7 +31,7 @@ const withPage = async (width: number, start: State, run: (page: Page) => Promis
       `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style><style>${testCss}</style></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.evaluate((state) => {
-      window.__k2LateStart = state;
+      window.__k2ButtonsStart = state;
     }, start);
     await page.addScriptTag({ content: client });
     await page.getByRole("dialog").waitFor({ state: "visible" });

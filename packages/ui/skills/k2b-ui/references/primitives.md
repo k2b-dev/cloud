@@ -2532,13 +2532,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   place: the dialog grows down while it has air, then the content gives
   room and scrolls, never past the end of the focused field; past that the
   dialog moves up, then the content scrolls as little as shows the field.
-  A sheet keeps its height (growing would move the field under the
-  finger): its content gives the room and scrolls, and a status that goes
-  leaves its room free over the buttons. All of this is for a status that
-  changes alone: content of another height (it has loaded) sizes the
-  dialog anew, whether the status came before it or with it, so a late
-  status needs no placeholder. There is no other place for a status: never
-  a second one above the foot.
+  A sheet keeps its box (growing would move the field under the finger):
+  its content gives the room and scrolls. There is no other
+  place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.

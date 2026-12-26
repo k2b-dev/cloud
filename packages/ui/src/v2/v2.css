@@ -15571,10 +15571,6 @@
    the room the others leave. A status stands on a line of its own above them, short or long, so its coming or going
    (a failed save) leaves every button its size and place; the sheet stands on the window's bottom, so the foot grows
    up. A docked UnsavedBar keeps its own line. */
-/* a sheet held higher than its parts (a status that left, see keepBox) keeps its buttons at its bottom */
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar {
-  margin-top: auto;
-}
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
