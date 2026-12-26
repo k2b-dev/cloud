@@ -80,6 +80,8 @@ export type ZoomOptions = {
   open: (step: ScaleStep, at: Point) => void;
   /** Lets the band come to rest at one of its own steps. */
   rest: (step: ScaleStep) => void;
+  /** Holds back what the calendar reports until the returned function runs, so that one gesture is one step in the history. */
+  hold: () => () => void;
   /** The number of weeks changes with the gesture, or nothing once it is over: the slider's face goes along. */
   stretched?: (weeks: number | undefined) => void;
 };
@@ -92,6 +94,7 @@ type Gesture = {
   size: number;
   factor: number;
   done: boolean;
+  release: () => void;
   cancelEnd: () => void;
   cancelFrame?: () => void;
 };
@@ -130,12 +133,7 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
     if (g.view === "weeks") options.stretched?.(options.band().room / held);
   };
 
-  const end = () => {
-    const g = gesture;
-    if (!g) return;
-    g.cancelEnd();
-    if (g.cancelFrame) draw(g);
-    gesture = undefined;
+  const comeToRest = (g: Gesture) => {
     const picture = options.picture();
     const rule = RULES[g.view];
     if (g.view === "weeks") options.stretched?.(undefined);
@@ -157,13 +155,32 @@ export const createZoom = (clock: Clock, options: ZoomOptions): Zoom => {
     stretch.rest();
   };
 
+  const end = () => {
+    const g = gesture;
+    if (!g) return;
+    g.cancelEnd();
+    if (g.cancelFrame) draw(g);
+    gesture = undefined;
+    comeToRest(g);
+    g.release();
+  };
+
   return {
     by(factor, at, whole = false) {
       const picture = options.picture();
       if (!gesture) {
         if (!picture?.stretch || !RULES[picture.view]) return;
         picture.stretch.hold(at);
-        gesture = { id: picture.id, view: picture.view, at, size: picture.stretch.size(), factor: 1, done: false, cancelEnd: () => {} };
+        gesture = {
+          id: picture.id,
+          view: picture.view,
+          at,
+          size: picture.stretch.size(),
+          factor: 1,
+          done: false,
+          release: options.hold(),
+          cancelEnd: () => {},
+        };
       }
       const g = gesture;
       g.cancelEnd();

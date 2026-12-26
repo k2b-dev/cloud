@@ -292,6 +292,58 @@ test("a swipe that hesitates after its first steps is still one page", async () 
   });
 }, 20_000);
 
+/** One strong swipe on a trackpad that rolls out for 70 steps. After the step `after` something else happens. */
+const swipeWith = (page: Page, axis: "X" | "Y", after: number, between: "next" | "previous" | "today" | "day" | "year") =>
+  page.evaluate(
+    ({ axis, after, between }) => {
+      const { clock, calendar } = window.calendarPage;
+      const area = document.querySelector(".k2-tcal-area")!;
+      const arrow = (at: number) => document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[at]!.click();
+      clock!.run(1000);
+      for (let at = 0; at < 78; at++) {
+        const way = at < 8 ? 5 * (at + 1) : 40 * 0.945 ** (at - 8);
+        const event = new WheelEvent("wheel", { [`delta${axis}`]: way, bubbles: true, cancelable: true });
+        clock!.run(8);
+        // The time of the steps is the test's own as well, so a busy machine changes nothing.
+        Object.defineProperty(event, "timeStamp", { value: clock!.now() });
+        area.dispatchEvent(event);
+        if (at !== after) continue;
+        if (between === "next") arrow(1);
+        else if (between === "previous") arrow(0);
+        else if (between === "today") document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
+        else calendar!.open(between);
+      }
+      clock!.run(1000);
+    },
+    { axis, after, between },
+  );
+
+test("a click or another view while a swipe still rolls out counts once, and the rest of the swipe does nothing", async () => {
+  await pages.open({ step: "week", date: "2027-06-16", manual: true }, wide, async (page) => {
+    let week = "2027-06-14";
+    const weeksOn = (count: number) => keyOfDay(dayOfKey(week) + 7 * count);
+    // The page turns after 21 steps, and from there on the swipe only rolls out.
+    for (const after of [24, 30, 45, 60]) {
+      for (const between of ["next", "previous", "today"] as const) {
+        week = { next: weeksOn(2), previous: week, today: "2027-03-08" }[between];
+        await swipeWith(page, "X", after, between);
+        await settled(page);
+        expect([after, between, await shown(page), await from(page)]).toEqual([after, between, [week, true], week]);
+      }
+    }
+    await swipeWith(page, "X", 30, "day");
+    await settled(page);
+    // The day someone looked at in the week after.
+    expect([await step(page), await shown(page), await from(page)]).toEqual(["day", ["2027-03-17", true], "2027-03-17"]);
+  });
+  // The wheel rolls the weeks, and the pages of a year lie below each other too.
+  await pages.open({ step: "month", date: "2027-06-16", manual: true }, wide, async (page) => {
+    await swipeWith(page, "Y", 30, "year");
+    await settled(page);
+    expect(await shown(page)).toEqual(["2027-01-01", true]);
+  });
+}, 40_000);
+
 test("steps that come at uneven times stay one swipe", async () => {
   await pages.open({ step: "week" }, wide, async (page) => {
     const short = Array.from({ length: 12 }, (_, at) => Math.round((400 * Math.sin((Math.PI * (at + 0.6)) / 12.2) * 1.57) / 12));
@@ -397,6 +449,27 @@ test("Ctrl and the wheel go one step a notch, and one pinch changes the view onc
     expect(await page.evaluate(() => [window.scrollX, window.scrollY, visualViewport!.scale])).toEqual([0, 0, 1]);
   });
 }, 30_000);
+
+test("a wheel that is turned calmly with Ctrl is one step back in the history", async () => {
+  await pages.open({ step: "month", manual: true }, wide, async (page) => {
+    const told = await page.evaluate(() => {
+      const { clock, places } = window.calendarPage;
+      const area = document.querySelector(".k2-tcal-area")!;
+      const zoom = (notches: number, deltaY: number) => {
+        for (let notch = 0; notch < notches; notch++) {
+          area.dispatchEvent(new WheelEvent("wheel", { deltaY, ctrlKey: true, clientX: 560, clientY: 400, cancelable: true }));
+          clock!.run(250);
+        }
+        clock!.run(1000);
+      };
+      clock!.run(1000);
+      zoom(3, -120);
+      zoom(2, 120);
+      return places.map(([place, history]) => `${history} ${place.step}`);
+    });
+    expect(told).toEqual(["push 2weeks", "push 4weeks"]);
+  });
+}, 20_000);
 
 test("the head says that days are missing only after a moment, and a failure offers to try again", async () => {
   const load = [{ from: "2027-03-15", to: "2027-03-22", state: "loading" as const }];

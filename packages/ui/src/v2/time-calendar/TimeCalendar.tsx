@@ -57,6 +57,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
       band: () => ({ steps: calendar.bandSteps(), room: calendar.bandRoom() }),
       open: (step, at) => calendar.open(step, { at }),
       rest: calendar.restBand,
+      hold: calendar.hold,
       stretched: (weeks) => {
         calendar.setStretched(weeks);
         slider?.lean(weeks === undefined ? undefined : placeOfWeeks(weeks, calendar.bandSteps()));
