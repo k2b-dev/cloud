@@ -55,9 +55,12 @@ export const watchClicks = (root: HTMLElement, calendar: Calendar, save: SaveCha
     );
     return true;
   };
-  const listDay = (key: string, back?: HTMLElement) => {
-    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => dayCell(key)?.getBoundingClientRect() }, () =>
-      back?.isConnected ? back : (dayCell(key) ?? anyDay()),
+  /** The window stands at the cell that was pressed. A button outside of a cell, as in the list, is its own place. */
+  const listDay = (key: string, pressed?: HTMLElement) => {
+    const free = pressed && !pressed.closest("[data-day]");
+    const place = () => (free ? (root.querySelector<HTMLElement>(`.k2-tcal-area [data-more="${key}"]`) ?? undefined) : dayCell(key));
+    calendar.openWindow({ kind: "day", day: dayOfKey(key), anchor: () => place()?.getBoundingClientRect() }, () =>
+      pressed?.isConnected ? pressed : (place() ?? anyDay()),
     );
   };
 

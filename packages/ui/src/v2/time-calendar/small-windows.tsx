@@ -175,9 +175,10 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
   const [state, setState] = createSignal<"ready" | "loading" | "failed">("ready");
   let list!: HTMLDivElement;
   let request: AbortController | undefined;
+  const counted = () => calendar.props.omitted?.[key] ?? 0;
   const load = () => {
     const from = calendar.props.loadDay;
-    if (!from || !(calendar.props.omitted?.[key] ?? 0)) return;
+    if (!from || !counted()) return;
     request?.abort();
     const mine = new AbortController();
     request = mine;
@@ -248,8 +249,18 @@ const DayList = (props: { shown: Extract<SmallWindow, { kind: "day" }> }) => {
             );
           }}
         </For>
-        <Show when={state() === "ready" && entries().length === 0 && !missing()}>
-          <p>{entryMessages(calendar.words().locale).noEvents}</p>
+        <Show
+          when={counted() > 0 && !answer()}
+          fallback={
+            <Show when={state() === "ready" && entries().length === 0 && !missing()}>
+              <p>{entryMessages(calendar.words().locale).noEvents}</p>
+            </Show>
+          }
+        >
+          {/* Without `loadDay` nobody can say which ones they are, only that they are there. */}
+          <Show when={!calendar.props.loadDay}>
+            <p>{t().more({ count: counted() })}</p>
+          </Show>
         </Show>
       </div>
       <Show when={state() === "loading" || (missing() && calendar.loading() === "loading")}>

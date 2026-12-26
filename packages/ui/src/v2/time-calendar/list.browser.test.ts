@@ -234,6 +234,40 @@ test("when all events were given, no gap is too long to show what comes after it
   }
 }, 40_000);
 
+test('"+n more" opens the day where the button is, and the focus comes back to it', async () => {
+  for (const width of [1126, 390]) {
+    await pages.open(scene({ omitted: { "2027-03-13": 2 } }), { width, height: 820 }, async (page) => {
+      const more = page.locator('[data-list-day="2027-03-13"] [data-more]');
+      expect(await more.innerText()).toBe("+2 weitere");
+      await more.click();
+      const window = page.locator('.k2-tcal-window[data-kind="day"]');
+      expect(await window.locator("h4").innerText()).toBe("Samstag, 13. März");
+      const known = await window.locator("[data-entry]").count();
+      const [button, box] = [(await more.boundingBox())!, (await window.boundingBox())!];
+      expect({
+        width,
+        beside: Math.abs(button.x - 8 - box.x) <= 1,
+        above: box.y <= button.y,
+        below: box.y + box.height > button.y,
+      }).toEqual({
+        width,
+        beside: true,
+        above: true,
+        below: true,
+      });
+      const at = (id: string, title: string) => ({ id, title, start: "2027-03-13T17:00", end: "2027-03-13T18:00" });
+      await page.evaluate((events) => globalThis.window.calendarPage.days[0]!.answer(events), [at("one", "Eins"), at("two", "Zwei")]);
+      await page.waitForFunction(
+        () => document.querySelectorAll('.k2-tcal-window :is([data-entry="one"], [data-entry="two"])').length === 2,
+      );
+      expect(await window.locator("[data-entry]").count()).toBe(known + 2);
+      await page.keyboard.press("Escape");
+      expect(await window.count()).toBe(0);
+      expect(await more.evaluate((button) => button === document.activeElement)).toBe(true);
+    });
+  }
+}, 20_000);
+
 test("scrolling closes the card, and a click counts when new data arrives before letting go", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     const window = page.locator(".k2-tcal-window");
