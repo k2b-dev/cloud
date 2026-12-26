@@ -223,6 +223,12 @@ DATEV's pinned schemas, and original CII invoices. The scripts download their
 pinned inputs and verify their SHA-256. The unit tests of `@k2b/stdlib` run in
 the `unit` shards; its DATEV schema tests also fetch the pinned DATEV archives.
 
+In the `unit` job, `TMPDIR` of the test run is a memory file system of at most
+2 GiB, so a test that replaces a file never waits for the runner's disk. The
+test files sampled for it each used about 150 MB at most. A test that fills the file
+system fails with `ENOSPC: no space left on device`. Run locally, the tests use
+your usual temporary directory and need no setup.
+
 The path-filtered `ui` job builds and typechecks `@k2b/ui` and its standalone
 fixture. UI tests run in the existing unfiltered `unit` shards, including the
 package's test parts, behavior suite, standalone fixture render test, and
