@@ -127,7 +127,9 @@ queries and links look as they do in the editor. You can read, scroll, select
 text and follow links while the editor still loads. If you press a task or a
 button before the editor is ready, Notebooks does it as soon as you can write.
 If the note changed there in the meantime, a message asks you to press again.
-If you leave the note before that, Notebooks or your browser asks first.
+You can also click into the text and type: your words appear at that place as
+soon as you can write. If you leave the note before that, Notebooks or your
+browser asks first.
 
 If the editor cannot load, the note stays readable. Choose **Retry** above the
 text to load the editor again.
