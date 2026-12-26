@@ -19,10 +19,11 @@ const keys = (t: EditorMessages, area: EditorArea, closes: boolean): Shortcut[] 
       { label: t.keysOrder, keys: ["alt+arrowup", "alt+arrowdown"] },
       { label: t.keysDelete, keys: ["delete"] },
     ],
+    export: [],
   };
   return [
     ...own[area],
-    { label: t.keysAreas, keys: ["1", "2", "3"] },
+    { label: t.keysAreas, keys: ["1", "2", "3", "4"] },
     { label: t.keysSave, keys: ["mod+s"] },
     ...(closes ? [{ label: t.close, keys: ["escape"] }] : []),
     { label: t.undo, keys: ["mod+z"] },
@@ -109,19 +110,21 @@ export const ViewBar = () => {
           open={model.keysShown()}
           onOpenChange={model.showKeys}
           content={
-            <Facts
-              items={keys(t(), model.area(), model.close !== undefined).map(({ label, keys }) => ({
-                label,
-                value:
-                  typeof keys === "string" ? (
-                    keys
-                  ) : (
-                    <span class="luma-keys">
-                      <For each={keys}>{(keys) => <Kbd keys={keys} />}</For>
-                    </span>
-                  ),
-              }))}
-            />
+            <div class="luma-shortcuts">
+              <Facts
+                items={keys(t(), model.area(), model.close !== undefined).map(({ label, keys }) => ({
+                  label,
+                  value:
+                    typeof keys === "string" ? (
+                      keys
+                    ) : (
+                      <span class="luma-keys">
+                        <For each={keys}>{(keys) => <Kbd keys={keys} />}</For>
+                      </span>
+                    ),
+                }))}
+              />
+            </div>
           }
         />
       </Show>

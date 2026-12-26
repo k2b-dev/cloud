@@ -56,7 +56,7 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
   Write that message for people and in their language. The `signal` ends when
   the editor or this photo goes away. Edits that a person makes in the meantime
   are not marked as saved. Where nothing says whether the file arrived, as after
-  a download, resolve to `"started"`: the button then says that the download was
+  a download, resolve to `"started"`: the editor then says that the download was
   started, not that the file is saved, and another press hands it over again.
 - **`onClose` is called after the question.** The editor asks before a person
   loses something: unsaved edits, or a file that is still being made or that
@@ -80,8 +80,52 @@ const PhotoEditor = lazy(async () => ({ default: (await import("@k2b/luma/editor
 The texts are in English and German, after the `LocaleProvider` of `@k2b/ui` or
 the language of the page.
 
-This version can crop, rotate, straighten, adjust, mark up, compare, and save.
+This version can crop, rotate, straighten, adjust, mark up, compare, and export.
 Redactions are part of the calculation, but the editor does not offer them yet.
+
+### Mark up
+
+The first tool is the hand: a drag moves the photo, and a click or a tap on a mark
+selects it. The others draw with a pen or a marker, make an arrow or a shape, and
+write text. The tool for shapes has a menu with rectangle, ellipse, triangle, star,
+and heart. It shows and makes the shape that was chosen last. One list shows all
+marks. The top row is drawn on top. The list selects, hides, sorts, and deletes marks.
+A hidden mark is not saved, and the editor says so at the top and beside "Save".
+
+Everything works with the keyboard alone:
+
+| Key | What it does |
+| --- | --- |
+| `3` | Opens "Mark up" |
+| `H` `P` `M` `A` `S` `T` | Chooses the tool |
+| Enter | Places a mark in the middle of what is seen of the picture and selects it, unless the hand is chosen. With "Text", it opens the field there. On selected text, it opens its words |
+| Arrow keys | Move the selected mark. With Shift, they change its size |
+| `[` and `]` | Make the line or the text smaller and larger |
+| Alt with up or down | Moves the mark in the list |
+| Delete | Deletes the mark |
+| Escape | Takes back a drag or the text in the field, then clears the selection, then closes the editor |
+
+In the list, up, down, Home, and End go from row to row.
+
+### Export
+
+The fourth area holds the format, the quality, the size, and "Save". It says which
+size the file will have, that hidden marks are missing in it, and that details such
+as the location are removed.
+
+The size is the original one, or the person limits the long edge, the width, the
+height, or width and height. With both, the picture fits inside them. It keeps its
+shape and never becomes larger than the crop.
+
+| Key | What it does |
+| --- | --- |
+| `4` | Opens "Export" |
+| Ctrl+S or Cmd+S | Saves from every area |
+
+With Ctrl+S, the person stays in the area where they are. "Saving…" and "Saved"
+stand beside the name of the photo. If the save fails, a message stands over the
+photo and offers another try or a smaller size. Only a number that is no size of the
+picture opens "Export", because the mistake is in the field there.
 
 ### Several photos
 
@@ -103,57 +147,6 @@ opens a panel with all of them.
 
 In the strip, the left and right arrow keys, Home, and End move the focus, and
 Enter opens the photo. In the panel, up and down go from row to row.
-
-### Mark up
-
-The first tool is the hand: a drag moves the photo, and a click or a tap on a mark
-selects it. The others draw with a pen or a marker, make an arrow or a shape, and
-write text. The tool for shapes has a menu with rectangle, ellipse, triangle, star,
-and heart. It shows and makes the shape that was chosen last. One list shows all
-marks. The top row is drawn on top. The list selects, hides, sorts, and deletes marks.
-A hidden mark is not saved, and the editor says so beside "Save".
-
-With the pen, the marker, the arrow, and a shape, a drag on the picture draws. A click
-selects the topmost mark there, and the frame around it moves and resizes it. A drag of
-the hand on a mark without a frame moves the photo. With "Text", every
-click writes: in the text that is there, or in a new one. A text stands exactly where a
-person sees it while they write. At an edge it moves back when it grows, by more
-words, by a larger size, or by another font, and when the photo is turned or mirrored. So
-it stays in the picture as long as it is narrower than the picture. Only moving the text,
-or straightening or cutting the photo, brings it over the edge. In an enlarged photo, the
-view follows the words. Beside the picture, a drag still moves the photo.
-
-Color, size, and font are those of the next mark and of the selected one. A text that is
-open for writing counts as selected. A shape has two colors, one for its line and one
-for its area, and the size is that of the line. Each color can be "None", but nobody
-could see a shape without both. So when a person takes away the last one, its color goes
-over to the other part. A shape with a fill is selected anywhere on its area, one
-without a fill only at its line. A drag, a text, a color, or a series of arrow keys is
-one step to undo. Selecting is no step.
-
-**Six fonts come with the package**, so a text looks the same on every device. Their
-files are loaded only when a person needs them: the one for a text with the tool for
-text, and the others when the person opens the choice, where each name stands in its own
-font. While a file is on its way, the person can go on, also with the same text, which
-gets its font as soon as the file is there. If a file cannot be loaded, the editor says
-so, keeps the text and its font, and offers another try. Your build writes the font
-files beside its code. Deliver them from there too, and allow this address in `font-src`
-if the page has a content security policy.
-
-Everything works with the keyboard alone:
-
-| Key | What it does |
-| --- | --- |
-| `3` | Opens "Mark up" |
-| `H` `P` `M` `A` `S` `T` | Chooses the tool |
-| Enter | Places a mark in the middle of what is seen of the picture and selects it, unless the hand is chosen. With "Text", it opens the field there. On selected text, it opens its words |
-| Arrow keys | Move the selected mark. With Shift, they change its size |
-| `[` and `]` | Make the line or the text smaller and larger |
-| Alt with up or down | Moves the mark in the list |
-| Delete | Deletes the mark |
-| Escape | Takes back a drag or the text in the field, then clears the selection, then closes the editor |
-
-In the list, up, down, Home, and End go from row to row.
 
 ## Use the calculation
 
@@ -238,7 +231,9 @@ The history holds states and never pictures. It reaches 50 edits back
 - **A camera held sideways** needs no edit: the photo is upright in the preview,
   and the saved pixels are upright too.
 - **The size** is that of the crop. The package makes a picture smaller only when
-  the caller passes `maxEdge`.
+  the caller passes `maxEdge`, the long edge in pixels. For a width, a height, or
+  both, `fitEdge(outputSize(photo, state), { width: 1200, height: 800 })` gives the
+  `maxEdge` with which the picture fits inside them.
 - Of an animation, only the first frame is saved.
 
 `supportedFormats()` says what this browser can save. JPEG and PNG work

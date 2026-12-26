@@ -18,24 +18,32 @@ export type CalendarRange = { from: string; to: string };
 /** The day and week views scroll through their days and load them in blocks. */
 export const isScrollingCalendarView = (view: CalendarView): view is "day" | "week" => view === "day" || view === "week";
 
-/** Views that load calendar days in blocks as the reader scrolls. Timed-day policy remains day/week only. */
-export const isBlockLoadingCalendarView = (view: CalendarView): view is "day" | "week" | "month" =>
-  isScrollingCalendarView(view) || view === "month";
+/** The weeks the steps between a week and a month show, the week of their date on top. */
+export const CALENDAR_STEP_WEEKS = { "2weeks": 2, "3weeks": 3, "4weeks": 4 } as const;
+export const isWeeksCalendarView = (view: CalendarView): view is keyof typeof CALENDAR_STEP_WEEKS => view in CALENDAR_STEP_WEEKS;
 
-/** Month loads eight weeks at once; timed views load one. */
-export const calendarBlockDays = (view: "day" | "week" | "month") => (view === "month" ? 56 : CALENDAR_BLOCK_DAYS);
+/** Every view but the year loads its days in blocks as the reader scrolls. Timed-day policy remains day/week only. */
+export type BlockLoadingCalendarView = Exclude<CalendarView, "year">;
+export const isBlockLoadingCalendarView = (view: CalendarView): view is BlockLoadingCalendarView => view !== "year";
+
+/** The weeks, the month and the list load eight weeks at once; timed views load one. */
+const LONG_BLOCK_DAYS = 56;
+export const calendarBlockDays = (view: BlockLoadingCalendarView) =>
+  isScrollingCalendarView(view) ? CALENDAR_BLOCK_DAYS : LONG_BLOCK_DAYS;
 
 const midnight = (date: Date, days: number, dateConfig?: DateContext) =>
   dates.addDays(dates.startOfDay(date, dateConfig), days, dateConfig).toISOString();
 
 /**
  * The days the first snapshot of a day or week view loads around its date: a week before and three after the day, or
- * the week before and the two after the week. Month loads five weeks before the first's week and eleven after it.
+ * the week before and the two after the week. The month loads five weeks before its first week and eleven from it on, and
+ * two to four weeks the same around the week of their date. The list only looks ahead, one block from its date.
  */
-export const calendarWindow = (view: "day" | "week" | "month", date: Date, dateConfig?: DateContext): CalendarRange => {
+export const calendarWindow = (view: BlockLoadingCalendarView, date: Date, dateConfig?: DateContext): CalendarRange => {
   if (view === "day") return { from: midnight(date, -7, dateConfig), to: midnight(date, 22, dateConfig) };
-  if (view === "month") {
-    const start = dates.startOfWeek(dates.startOfMonth(date, dateConfig), dateConfig);
+  if (view === "list") return { from: midnight(date, 0, dateConfig), to: midnight(date, LONG_BLOCK_DAYS, dateConfig) };
+  if (view !== "week") {
+    const start = dates.startOfWeek(view === "month" ? dates.startOfMonth(date, dateConfig) : date, dateConfig);
     return { from: midnight(start, -35, dateConfig), to: midnight(start, 77, dateConfig) };
   }
   const start = dates.startOfWeek(date, dateConfig);

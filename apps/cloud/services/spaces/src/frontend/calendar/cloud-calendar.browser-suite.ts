@@ -14,6 +14,7 @@ import {
   type CalendarSourceView,
   calendarKey,
   defaultSelection,
+  drawnCloudCalendarRoute,
   drawnSource,
   itemInRange,
   itemInView,
@@ -86,7 +87,7 @@ const serverBody = (data: Case, href: string) => {
   setSystemTime(NOW);
   try {
     const dateConfig = dateConfigFor(data.locale);
-    const route = parseCloudCalendarRoute(new URL(href, "http://spaces.local"), dateConfig);
+    const route = drawnCloudCalendarRoute(parseCloudCalendarRoute(new URL(href, "http://spaces.local"), dateConfig));
     const range = viewWindow(route.view, route.date, dateConfig);
     const sources = data.catalogFails ? null : (data.sources ?? SOURCES);
     const selection = route.selection ?? defaultSelection(sources ?? []);

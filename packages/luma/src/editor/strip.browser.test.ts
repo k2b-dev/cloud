@@ -61,6 +61,16 @@ const brighter = (page: Page, steps = 1) =>
       for (let step = 1; step < steps; step++) await page.getByRole("slider", { name: "Brightness" }).press("ArrowRight");
     });
 const value = (page: Page) => page.getByRole("slider", { name: "Brightness" }).inputValue();
+/** Saving works from every area, and the word about it stands beside the name. */
+const isSaved = (page: Page) => page.locator(".luma-state", { hasText: "Saved" }).waitFor();
+/** Limits one length in "Export", and goes back to the sliders. */
+const limit = async (page: Page, name: string, value: string) => {
+  await button(page, "Export").click();
+  await page.getByRole("combobox", { name: "Size" }).click();
+  await page.getByRole("option", { name, exact: true }).click();
+  await page.getByRole("textbox", { name }).fill(value);
+  await button(page, "Adjust").click();
+};
 const saved = (page: Page) =>
   page.evaluate(() => window.host.savedAs.map((name, at) => `${name} ${window.host.saved[at]!.width} × ${window.host.saved[at]!.height}`));
 const answers = (page: Page, next: Record<string, "take" | "refuse" | "wait">) =>
@@ -320,12 +330,12 @@ describe(`the edits of several pictures (${browserName})`, () => {
     }
     // The first one is stored at once.
     await go(page, 1);
-    await button(page, "Save").click();
-    await button(page, "Saved").waitFor();
+    await page.keyboard.press("Control+s");
+    await isSaved(page);
     // The second one is still being stored when the person goes on, and an edit there does not end it.
     await answers(page, { "photo-2": "wait", "photo-3": "refuse" });
     await go(page, 2);
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     await page.waitForFunction(() => window.host.savedAs.at(-1) === "photo-2");
     await go(page, 3);
     await brighter(page);
@@ -334,7 +344,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     await page.waitForFunction(() => document.querySelectorAll(".luma-tile .luma-dot").length === 3);
     expect(await page.evaluate(() => window.host.signal!.aborted)).toBe(false);
     // The third one fails while the fourth one is open.
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     await tile(page, 4).click();
     await ready(page, 4);
     await page.getByText("“photo-3” is not saved.").waitFor();
@@ -357,7 +367,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     expect(await value(page)).toBe("4");
     await answers(page, { "photo-3": "take" });
     await button(page, "Try again").click();
-    await button(page, "Saved").waitFor();
+    await isSaved(page);
     await go(page, 4);
     await button(page, "Undo").click();
     expect(await value(page)).toBe("3");
@@ -365,8 +375,8 @@ describe(`the edits of several pictures (${browserName})`, () => {
     expect((await marks(page)).unsaved).toEqual([4, 5]);
     for (const number of [4, 5]) {
       await go(page, number);
-      await button(page, "Save").click();
-      await button(page, "Saved").waitFor();
+      await page.keyboard.press("Control+s");
+      await isSaved(page);
     }
     await button(page, "Close").click();
     await page.waitForFunction(() => window.host.closed === 1);
@@ -378,7 +388,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
   test("the saved pixels are those of the photo that was open at the press, also when the person goes on at once", async () => {
     const { page, errors } = await open(3);
     await brighter(page, 10);
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     await tile(page, 2).click();
     await ready(page, 2);
     await page.keyboard.press("Control+s");
@@ -408,11 +418,11 @@ describe(`the edits of several pictures (${browserName})`, () => {
     const { page, errors } = await open(3);
     await answers(page, { "photo-1": "refuse", "photo-2": "refuse" });
     const refused = page.getByText("There is no space left in this folder.");
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     await refused.waitFor();
     await go(page, 2);
     await page.getByText("“photo-1” is not saved.").waitFor();
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     await refused.waitFor();
     await go(page, 3);
     await page.getByText("“photo-1” and 1 more are not saved.").waitFor();
@@ -420,7 +430,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     for (const _ of [1, 2]) {
       await button(page, "Open the picture").click();
       await button(page, "Try again").click();
-      await button(page, "Saved").waitFor();
+      await isSaved(page);
     }
     expect(await page.getByText("not saved").count()).toBe(0);
     expect((await saved(page)).slice(2)).toEqual(["photo-1 300 × 200", "photo-2 310 × 200"]);
@@ -430,10 +440,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
 
   test("each photo keeps its output settings, the tools stay open, and a drag on its way counts", async () => {
     const { page, errors } = await open(2);
-    await button(page, "Output").click();
-    await page.getByRole("textbox", { name: "Long edge" }).fill("100");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Escape");
+    await limit(page, "Long edge", "100");
     await page.keyboard.press("1");
     await settled(page);
     const { x, y } = (await page.locator('.luma-crop-handle[data-handle="nw"]').boundingBox())!;
@@ -451,6 +458,48 @@ describe(`the edits of several pictures (${browserName})`, () => {
     expect(await page.locator(".luma-size").first().innerText()).toMatch(/^(100 × \d+|\d+ × 100) px$/);
     await button(page, "Undo").click();
     expect((await marks(page)).unsaved).toEqual([]);
+    expect(errors).toEqual([]);
+    await page.close();
+  });
+
+  test('"Export" shows and changes the settings of the open photo only', async () => {
+    const { page, errors } = await open(3);
+    const settings = async () => ({
+      format: (await page.getByRole("combobox", { name: "Format" }).innerText()).trim(),
+      size: (await page.getByRole("combobox", { name: "Size" }).innerText()).trim(),
+      fields: await page.getByRole("textbox").evaluateAll((all) => (all as HTMLInputElement[]).map(({ value }) => value)),
+    });
+    const choose = async (name: string, option: string | RegExp) => {
+      await page.getByRole("combobox", { name }).click();
+      await page.getByRole("option", { name: option }).click();
+    };
+    await page.keyboard.press("4");
+    const untouched = await settings();
+    await choose("Size", /^Width and height/);
+    await page.getByRole("textbox", { name: "Width" }).fill("150");
+    await page.getByRole("textbox", { name: "Height" }).fill("80");
+    // The area stays, with the settings of the next photo. What stood in a field counts, also without a word from the browser.
+    await go(page, 2);
+    expect(await settings()).toEqual(untouched);
+    await choose("Format", /^JPEG/);
+    await choose("Size", /^Width$/);
+    await page.getByRole("textbox", { name: "Width" }).fill("9999");
+    await go(page, 3);
+    expect(await settings()).toEqual(untouched);
+    await button(page, "Save").click();
+    await button(page, "Saved").waitFor();
+    await go(page, 1);
+    expect(await settings()).toEqual({ ...untouched, size: "Width and height", fields: ["150", "80"] });
+    await button(page, "Save").click();
+    await button(page, "Saved").waitFor();
+    // The wrong number is still there, and only this photo is held back.
+    await go(page, 2);
+    expect(await settings()).toEqual({ format: "JPEG", size: "Width", fields: ["9999"] });
+    await page.getByText("Enter a whole number from 1 to 310.").waitFor();
+    await page.keyboard.press("2");
+    await page.keyboard.press("Control+s");
+    await page.locator('.luma-export [aria-invalid="true"]:focus').waitFor();
+    expect(await saved(page)).toEqual(["photo-3 320 × 200", "photo-1 120 × 80"]);
     expect(errors).toEqual([]);
     await page.close();
   });
@@ -553,7 +602,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
   test("while another photo is being stored, leaving asks as well, and names it", async () => {
     const { page, errors } = await open(2, { query: { nav: "yes" } });
     await answers(page, { "photo-1": "wait" });
-    await button(page, "Save").click();
+    await page.keyboard.press("Control+s");
     // A picture without an edit is a file as well.
     await page.waitForFunction(() => window.host.savedAs.length === 1);
     await go(page, 2);
@@ -563,7 +612,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     await question.getByRole("button", { name: "Keep saving" }).click();
     await page.evaluate(() => window.host.release());
     await go(page, 1);
-    await button(page, "Saved").waitFor();
+    await isSaved(page);
     await button(page, "Close").click();
     await page.waitForFunction(() => window.host.closed === 1);
     expect(errors).toEqual([]);
@@ -574,11 +623,8 @@ describe(`the edits of several pictures (${browserName})`, () => {
     const { page, errors } = await open(4);
     // Only a setting of the file, so this photo has nothing unsaved of its own.
     await answers(page, { "photo-1": "wait" });
-    await button(page, "Output").click();
-    await page.getByRole("textbox", { name: "Long edge" }).fill("100");
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("Escape");
-    await button(page, "Save").click();
+    await limit(page, "Long edge", "100");
+    await page.keyboard.press("Control+s");
     await page.waitForFunction(() => window.host.savedAs.length === 1);
     await go(page, 2);
     await brighter(page);
@@ -598,7 +644,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     // Once it is stored, only the edits are left.
     await page.evaluate(() => window.host.release());
     await go(page, 1);
-    await button(page, "Saved").waitFor();
+    await isSaved(page);
     await button(page, "Close").click();
     expect(await question.innerText()).not.toContain("photo-1");
     await question.getByRole("button", { name: "Discard" }).click();
@@ -615,7 +661,7 @@ describe(`the edits of several pictures (${browserName})`, () => {
     const kept = page.getByText("Your edits are still here.");
     const failed = strip(page).getByRole("button", { name: /^photo-1.*could not be saved$/ });
     const fail = async () => {
-      await button(page, "Save").click();
+      await page.keyboard.press("Control+s");
       await refused.waitFor();
     };
     // Every edit is taken back.
@@ -630,19 +676,13 @@ describe(`the edits of several pictures (${browserName})`, () => {
     expect([await message.count(), await failed.count()]).toEqual([0, 0]);
     // Only a setting of the file: the message stays without a word about edits, until the setting is taken back.
     await go(page, 1);
-    const longEdge = async (value: string) => {
-      await button(page, "Output").click();
-      await page.getByRole("textbox", { name: "Long edge" }).fill(value);
-      await page.keyboard.press("Enter");
-      await page.keyboard.press("Escape");
-    };
-    await longEdge("100");
+    await limit(page, "Long edge", "100");
     await fail();
     await go(page, 2);
     await message.waitFor();
     expect([await failed.count(), await kept.count()]).toEqual([1, 0]);
     await go(page, 1);
-    await longEdge("");
+    await limit(page, "Long edge", "");
     await refused.waitFor({ state: "detached" });
     // With edits, the message can be put away, and the edits stay marked.
     await brighter(page);

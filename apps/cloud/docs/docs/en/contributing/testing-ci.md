@@ -324,18 +324,14 @@ fifteen shards at 10.97 minutes, leaving too little room for new browser files:
 adding one file in [#2810](https://github.com/k2b-dev/cloud/pull/2810) tipped
 the runner guard to 660.45 seconds against its 660-second target.
 
-The current weights are the medians of seven green merge queue runs of
-24 December 2026, [51585063714](https://github.com/k2b-dev/cloud/actions/runs/51585063714)
-to [51600177665](https://github.com/k2b-dev/cloud/actions/runs/51600177665).
-The unit suites take 346.5 minutes in total and the WebKit files 595.8 minutes.
-With the 15% reserve this gives 28 unit shards of at most 12.7 minutes and
-64 WebKit shards of at most 9.6 minutes.
-The parts `workspace` and `workspace-item` of Spaces and the WebKit files
-`space-screen-leaving*` are newer. Their weights are estimates from run
-[51840914046](https://github.com/k2b-dev/cloud/actions/runs/51840914046) until
-the next refresh. With them, a unit shard takes at most 13.0 minutes.
-These are historical planning estimates, not new CI wall times or a guarantee
-for files of any size. Keep contexts isolated between tests, as required above.
+`scripts/test-weights.json` holds the current weights, and the pull request that
+last changed it names the runs they come from. The shard counts follow from that
+table and the files in the checkout, with a 15% reserve:
+`bun scripts/affected-workspaces.ts --all` prints the matrix of the full set.
+A new suite or part may carry a weight estimated from an
+earlier run until the next refresh measures it.
+These are planning estimates, not new CI wall times or a guarantee for files of
+any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;
 keep the execution budget at 20 minutes.
 
@@ -351,9 +347,8 @@ suites with their weights:
 
 At the slowest 1 % a unit shard stays within 20 minutes with up to 882 seconds of
 weights, and a WebKit shard with up to 886 seconds beside its warm-up of 22
-seconds. The full set needs 25 unit and 41 WebKit jobs for that, fewer than it
-uses; its heaviest shards weigh 778 and 576 seconds. No cut covers the rare
-slowest machines: at 2.5x a shard could hold only 480 seconds of weights.
+seconds. No cut covers the rare slowest machines: at 2.5x a shard could hold
+only 480 seconds of weights.
 
 ### Outdated weights
 
@@ -575,6 +570,11 @@ add the image to that pull step in `.github/workflows/ci.yml` and
 `.github/workflows/nightly.yml`. The `mirror-images` check cannot see which job
 runs a test file, so it does not report a missing image there; without it, the
 job pulls a Docker Hub image from Docker Hub.
+
+A file server that a test starts keeps its data in memory, at most 256 MiB. On
+the runner's disk every delete waits until the disk has written it, so a disk
+that stalls runs a test into its time limit. The Files suites create such a
+volume with `apps/cloud/services/filesv2/test/memory-volume.ts`.
 
 Tests that read a rendered PDF call Poppler's `pdftotext`, `pdfinfo`, `pdffonts`, and
 `pdfimages` from `PATH`; locally, install Poppler (`poppler-utils` on Debian

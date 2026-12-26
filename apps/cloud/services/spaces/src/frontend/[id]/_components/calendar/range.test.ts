@@ -178,6 +178,50 @@ describe("Spaces month blocks", () => {
     );
     expect({ from: held.from, to: held.to }).toEqual({ from: "2026-02-22T23:00:00.000Z", to: "2027-01-24T23:00:00.000Z" });
   });
+  // October 25, 2026, is the day the clocks go back in Berlin; the week of December 28 crosses New Year.
+  test.each(["2weeks", "3weeks", "4weeks"] as const)("%s loads five weeks before the week of its date and eleven from it on", (view) => {
+    expect(calendarWindow(view, new Date("2026-10-08T22:00:00Z"), berlin)).toEqual({
+      from: "2026-08-30T22:00:00.000Z",
+      to: "2026-12-20T23:00:00.000Z",
+    });
+    // Sunday, October 25, belongs to the week of Monday the 19th.
+    expect(calendarWindow(view, new Date("2026-10-24T22:00:00Z"), berlin)).toEqual({
+      from: "2026-09-13T22:00:00.000Z",
+      to: "2027-01-03T23:00:00.000Z",
+    });
+    // Friday, January 1, 2027, belongs to the week of December 28.
+    expect(calendarWindow(view, new Date("2026-12-31T23:00:00Z"), berlin)).toEqual({
+      from: "2026-11-22T23:00:00.000Z",
+      to: "2027-03-14T23:00:00.000Z",
+    });
+  });
+
+  test("the list loads eight weeks from its date on, never a day before it", () => {
+    expect(calendarWindow("list", new Date("2026-10-24T22:00:00Z"), berlin)).toEqual({
+      from: "2026-10-24T22:00:00.000Z",
+      to: "2026-12-19T23:00:00.000Z",
+    });
+    expect(calendarWindow("list", new Date("2026-12-30T23:00:00Z"), berlin)).toEqual({
+      from: "2026-12-30T23:00:00.000Z",
+      to: "2027-02-24T23:00:00.000Z",
+    });
+  });
+
+  test.each(["2weeks", "3weeks", "4weeks", "list"] as const)("%s adds whole blocks of eight weeks and holds at most a year", (view) => {
+    expect(isBlockLoadingCalendarView(view)).toBe(true);
+    // The hours of a day belong to the day and the week alone.
+    expect(isScrollingCalendarView(view)).toBe(false);
+    const days = calendarBlockDays(view);
+    expect(days).toBe(56);
+    let held = { ...calendarWindow(view, new Date("2026-10-24T22:00:00Z"), berlin), items: [] as CalendarItem[] };
+    for (let step = 0; step < 8; step++) {
+      const block = calendarBlock(held, "later", days, berlin);
+      expect(block.from).toBe(held.to);
+      held = holdCalendarDays(mergeCalendarItems(held, { ...block, items: [] }, berlin), "later", days, berlin);
+      expect((Date.parse(held.to) - Date.parse(held.from)) / 86_400_000).toBeLessThanOrEqual(CALENDAR_MAX_DAYS);
+    }
+  });
+
   test("month uses block loading without acquiring timed-day deadline or count policy", () => {
     expect(isBlockLoadingCalendarView("month")).toBe(true);
     expect(isScrollingCalendarView("month")).toBe(false);
