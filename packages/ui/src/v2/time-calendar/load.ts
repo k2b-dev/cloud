@@ -62,4 +62,10 @@ export const missingIn = (stateOf: (day: Day) => State, { from, to }: DayRange, 
   return first === undefined ? undefined : { from: first, to: last + 1 };
 };
 
+/** Every day has arrived or failed. */
+export const isSettled = (stateOf: (day: Day) => State, range: DayRange): boolean => {
+  for (let day = range.from; day < range.to; day++) if (stateOf(day) !== "loaded" && stateOf(day) !== "failed") return false;
+  return true;
+};
+
 export const overlaps = (a: DayRange, b: DayRange): boolean => a.from < b.to && b.from < a.to;
