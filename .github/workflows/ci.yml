@@ -290,10 +290,18 @@ jobs:
         # the test then reuses Bun's cached target runtime.
         timeout-minutes: 7
         run: CLD_TARGETS=linux_x64 CLD_OUTPUT_DIR="$RUNNER_TEMP/cld-runtime" .github/retry.sh timeout 120s bun run apps/cloud/cli/scripts/build.ts
+      # On disk, replacing a file waits until the new one is written out, so a runner whose disk stalls
+      # ran CLI tests into their time limit (#6885). A full file system fails a test with ENOSPC.
+      - name: Keep the temporary folders of the tests in memory
+        run: |
+          set -euo pipefail
+          sudo mkdir /mnt/test-tmp
+          sudo mount -t tmpfs -o size=2g,mode=1777 tmpfs /mnt/test-tmp
       - run: bun run test --shard ${{ matrix.shard }}/${{ strategy.job-total }} --workspaces "${{ needs.changes.outputs.workspaces }}" --max-minutes 20
         env:
           # Unit tests of encrypted settings and grants derive keys from the application secret.
           APP_SECRET: ${{ env.TEST_SECRET }}
+          TMPDIR: /mnt/test-tmp
 
   # The browser tests again in WebKit, the engine of Safari and of every
   # browser on iOS. The Playwright image of the catalog's version serves it
