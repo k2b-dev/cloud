@@ -84,7 +84,7 @@ test("a title replaces the technical name, and a person without a name shows the
   expect(requestCaller(unnamed).account.name).toBe("mmuster");
 });
 
-test("the end of the sign-in and the short life of an invocation stay apart, and a call without provenance is refused", () => {
+test("the end of the sign-in and the short life of an invocation stay apart", () => {
   const authority = key("standalone", { scopes: ["read"] });
   const relayed: RequestAuthority = {
     ...authority,
@@ -106,5 +106,4 @@ test("the end of the sign-in and the short life of an invocation stay apart, and
     relayedBy: "core",
     mandate: null,
   });
-  expect(() => requestCaller({ ...authority, credentialKind: "invocation" })).toThrow("Missing invocation provenance");
 });

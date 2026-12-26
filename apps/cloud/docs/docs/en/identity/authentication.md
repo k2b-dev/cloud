@@ -181,8 +181,7 @@ An agent has no user and no resource binding. Read
 ## Ask who calls
 
 `actor` mixes three questions. `auth.getCaller(c)` answers them one by one,
-without another database query. In a capability, call
-`requestCaller(context.authority)` from `@k2b/cloud/server`.
+without another database query.
 
 ```ts
 const { account, person, credential } = auth.getCaller(c);
@@ -196,6 +195,24 @@ if (!person) return c.json({ message: "Drafts belong to a person" }, 400);
 const drafts = await loadDrafts(person.id);
 ```
 
+A capability gets the same facts from `requestCaller`:
+
+```ts
+import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { err, fail, ok, requestCaller } from "@k2b/cloud/server";
+
+const historyEntry = (context: CapabilityExecutionContext) => {
+  if (!context.authority) return fail(err.forbidden("Request authority required"));
+  const { account, credential } = requestCaller(context.authority);
+  return ok({ accountId: account.id, name: account.name, signedInWith: credential?.kind ?? null });
+};
+```
+
+Cloud supplies `context.authority` to every review, execution, and stream
+handler that serves a person or a service account. It is missing only when your
+own code calls the handler with a context that it built without one. Refuse
+such a call.
+
 | Fact | Answers |
 | --- | --- |
 | `account` | Who acts and appears in a history: a person or a service account, with `id`, `name`, and `avatarHash`. The account of a person's API key also has `ownerName`, only for display |
@@ -205,6 +222,11 @@ const drafts = await loadDrafts(person.id);
 | `mandate` | `id` and `revision` of the lasting order behind the call, such as an approved version of Code. `credential` is then null, because nobody signed in |
 
 When Core or an application passes a request on, only `relayedBy` changes.
+
+Cloud also runs the reader of an event's place itself, to learn which accounts
+may read there. `account` and `person` then name the account it asks about.
+`credential`, `relayedBy`, and `mandate` are null, because nobody signed in and
+nobody sent a request.
 
 These facts describe the request and grant nothing. Rights are decided only by
 `accessSubject`, see [Authorization](/en/docs/identity/authorization).

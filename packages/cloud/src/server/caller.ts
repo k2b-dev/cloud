@@ -17,7 +17,8 @@ export type RequestCaller = {
         id: string;
         /**
          * What people call the account. For Code this is the title that its owner gave it, not its technical key. Before
-         * you show it to someone who may not manage the owner, see `codeAccountPresenter`.
+         * you show it to someone who may not manage the owner, see `codeAccountPresenter`. When Cloud itself checks an
+         * account, nobody sees the answer, and this is the technical key.
          */
         name: string;
         /** Null while nobody changed the robot that Cloud draws from the account's id. */
@@ -32,7 +33,7 @@ export type RequestCaller = {
   person: User | null;
   /**
    * The original sign-in. It stays the same when Cloud or an application passes the request on. Null when nobody signed
-   * in, because the call runs under a `mandate`.
+   * in: the call runs under a `mandate`, or Cloud itself checks whether this account may read the place of an event.
    */
   credential: {
     /** `session` is a browser, `mobile` the Cloud app on a paired phone. */
@@ -48,9 +49,10 @@ export type RequestCaller = {
     expiresAt: string | null;
   } | null;
   /**
-   * The application that passed the request on, such as `core`. Set exactly when the request arrived as a Cloud
+   * The application that passed the request on, such as `core`. Set exactly when a request arrived as a Cloud
    * invocation: Core forwards a capability call, a search, a widget or an administration call to this application, or
-   * another application asks this one. Null when the browser, phone or program sent the request here itself.
+   * another application asks this one. Null when the browser, phone or program sent the request here itself, and when
+   * Cloud itself checks an account.
    */
   relayedBy: string | null;
   /** The lasting order behind the call, such as an approved version of Code. */
@@ -60,8 +62,8 @@ export type RequestCaller = {
 /** The only place that derives these facts, so they cannot contradict the authority that the request was admitted with. */
 export const requestCaller = (authority: RequestAuthority): RequestCaller => {
   const { actor } = authority;
-  const relay = authority.credentialKind === "invocation" ? actor.delegation : null;
-  if (relay === undefined) throw new Error("Missing invocation provenance");
+  // Without provenance Cloud asks itself, such as whether an account may read the place of an event.
+  const relay = authority.credentialKind === "invocation" ? actor.delegation : undefined;
   const signedInWith = relay ? relay.credentialKind : authority.credentialKind;
   const access = actor.kind === "user" ? "owner" : serviceAccountAccess(actor.serviceAccount);
   const user = actor.kind === "user" ? actor.user : actor.delegatedUser;

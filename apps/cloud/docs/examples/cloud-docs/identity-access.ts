@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import type { PendingAccessEntry } from "@k2b/cloud/access/v2";
-import type { CloudResourceRef, CodeOwnerAccount, User } from "@k2b/cloud/contracts";
+import type { CapabilityExecutionContext, CloudResourceRef, CodeOwnerAccount, User } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
   type AccessSubject,
@@ -17,6 +17,7 @@ import {
   type ResourceAccessAdapter,
   type Result,
   readCodeOwnerAccount,
+  requestCaller,
 } from "@k2b/cloud/server";
 import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
@@ -30,6 +31,12 @@ export function ownerCodeAccount(c: Context, owner: CloudResourceRef) {
     signal: c.req.raw.signal,
   });
 }
+
+export const historyEntry = (context: CapabilityExecutionContext) => {
+  if (!context.authority) return fail(err.forbidden("Request authority required"));
+  const { account, credential } = requestCaller(context.authority);
+  return ok({ accountId: account.id, name: account.name, signedInWith: credential?.kind ?? null });
+};
 
 export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
   return account?.status === "active" ? [{ principal: account.principal, permission: "write", display: account.display }] : [];
