@@ -20,7 +20,7 @@ import {
   SpaceWormholeSchema,
 } from "@/contracts";
 import { EventInvitationContextSchema } from "@/integration";
-import { SpaceUserSettingsSchema } from "@/settings-context";
+import { SpaceCalendarViewSchema, SpaceUserSettingsSchema } from "@/settings-context";
 import { TaskWorkSchema } from "../../../../work-contracts";
 import { type CalendarFilter, CalendarFilterSchema, writeCalendarFilter } from "../calendar/filter";
 import { TASK_TRAY_SIZE } from "../calendar/tray";
@@ -37,7 +37,6 @@ const WorkspaceAccessDeniedSchema = z.object({
 });
 
 const WorkspaceTitleSchema = z.array(z.object({ title: z.string(), href: z.string().optional() }));
-const CalendarViewSchema = z.enum(["day", "week", "month", "year"]);
 /** The days a calendar snapshot loaded items for, from midnight to midnight; the day and week views extend it while the reader scrolls. */
 const CalendarRangeSchema = z.object({ from: z.string().datetime(), to: z.string().datetime() });
 /** One part of the tray below the day view: its first tasks and how many it holds in all. */
@@ -49,13 +48,13 @@ const CalendarTrayListSchema = z.object({
 const CalendarTraySchema = z.object({ overdue: CalendarTrayListSchema, undated: CalendarTrayListSchema }).nullable();
 export type CalendarTray = NonNullable<z.infer<typeof CalendarTraySchema>>;
 /**
- * The month's and the week's overdue line: how many open tasks of the calendar's filter are past their day, and the
- * one due longest ago. Null in the other views and while the calendar shows only events.
+ * The overdue line of every view but the day and the year: how many open tasks of the calendar's filter are past their
+ * day, and the one due longest ago. Null in those two and while the calendar shows only events.
  */
 const CalendarOverdueSchema = z.object({ total: z.number().int().nonnegative(), firstTitle: z.string().nullable() }).nullable();
 export type CalendarOverdue = NonNullable<z.infer<typeof CalendarOverdueSchema>>;
 /**
- * Set when the first HTML of the day, week, or month carries only the entries of the days it shows (#4487), and of a
+ * Set when the first HTML of any view but the year carries only the entries of the days it shows (#4487), and of a
  * crowded day in the month only those its cell can draw, with the rest counted per `YYYY-MM-DD` day. The
  * browser loads the whole window once it took over.
  */
@@ -129,7 +128,7 @@ export const SpacesViewSnapshotSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("kanban"), buckets: z.array(KanbanBucketInitialSchema), wormholes: z.array(SpaceWormholeSchema) }),
   z.object({
     kind: z.literal("calendar"),
-    view: CalendarViewSchema,
+    view: SpaceCalendarViewSchema,
     date: z.string().datetime(),
     filter: CalendarFilterSchema,
     range: CalendarRangeSchema,
@@ -166,7 +165,7 @@ const SpacesWorkspaceStateSchema = z.discriminatedUnion("kind", [
     snapshotAt: z.string().datetime().optional(),
     itemsResult: ItemListResultSchema,
     kanbanBuckets: z.array(KanbanBucketInitialSchema),
-    calendarView: CalendarViewSchema,
+    calendarView: SpaceCalendarViewSchema,
     calendarDate: z.string().datetime(),
     calendarFilter: CalendarFilterSchema,
     calendarRange: CalendarRangeSchema,

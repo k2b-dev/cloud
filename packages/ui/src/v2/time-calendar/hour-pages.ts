@@ -142,6 +142,8 @@ export const createHourPages = (options: HourPagesOptions) => {
     // Never further than a page, however far away it is.
     if (Math.abs(target - left) > 2 * width) setLeft(target - Math.sign(target - left) * width);
     const [fromLeft, fromTop, at] = [left, top, left / width];
+    // Once for the whole glide: a frame that comes late in it is no new movement.
+    calendar.rolled();
     options.draw(
       first(Math.min(Math.floor(at + 0.001), page)),
       first(Math.max(Math.ceil(at - 0.001), page)),
@@ -153,7 +155,7 @@ export const createHourPages = (options: HourPagesOptions) => {
       (share) => {
         setLeft(share === 1 ? target : fromLeft + (target - fromLeft) * share);
         if (rolls) setTop(fromTop + (topOf(minute!) - fromTop) * share);
-        moved();
+        calendar.placeWindow();
         // The application hears of it once the page stands, not on its way.
         calendar.touch();
       },
