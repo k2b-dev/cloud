@@ -1,4 +1,4 @@
-import { createContext, createMemo, createSignal, useContext } from "solid-js";
+import { createContext, createEffect, createMemo, createSignal, untrack, useContext } from "solid-js";
 import { outputSize, turnedSize } from "../geometry";
 import type { Edits } from "./edits";
 import { createMarking } from "./marking";
@@ -7,7 +7,7 @@ import { createPlace } from "./place";
 import type { StripRoom } from "./stripRoom";
 import { createView } from "./view";
 
-export type EditorArea = "crop" | "adjust" | "mark";
+export type EditorArea = "crop" | "adjust" | "mark" | "export";
 const whole = { x: 0, y: 0, width: 1, height: 1 };
 
 /** Everything that the parts of the editor share about one open photo. The parts only show it and call it. */
@@ -31,6 +31,15 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     const id = marking.writing()?.id;
     return id === undefined ? framed() : { ...framed(), marks: framed().marks.filter((mark) => mark.id !== id) };
   });
+  const goTo = (next: EditorArea) => {
+    marking.finish();
+    session.settle();
+    setArea(next);
+  };
+  // A save found a wrong number. Its field is in "Export" and takes the focus there.
+  createEffect(() => {
+    if (output.size.pointedAt()) untrack(() => goTo("export"));
+  });
 
   return {
     photo,
@@ -45,11 +54,7 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     room: options.room,
     close: options.close,
     area,
-    setArea: (next: EditorArea) => {
-      marking.finish();
-      session.settle();
-      setArea(next);
-    },
+    setArea: goTo,
     shown,
     /** Size of the shown picture in pixels of the photo. */
     picture,
@@ -57,6 +62,8 @@ export const createModel = (edits: Edits, options: { pictures: Pictures; room: S
     turned: () => turnedSize(photo, session.state()),
     /** Format, quality and size of the file. */
     output,
+    /** Whether the file will lack a mark, because the person hid it. */
+    lacksMarks: () => session.state().marks.some((mark) => mark.hidden),
     split: () => (area() === "crop" ? undefined : split()),
     setSplit,
     compare: () => setSplit((split) => (split === undefined ? 0.5 : undefined)),

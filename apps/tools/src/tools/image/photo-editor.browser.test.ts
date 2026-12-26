@@ -160,9 +160,11 @@ const turn = async (page: Page) => {
   await page.keyboard.press("2");
   await page.locator(".luma-dot").waitFor();
 };
-const save = async (page: Page) => {
+/** The area with the format, the size and the button that saves. */
+const exporting = (page: Page) => page.locator(".luma-tabs").getByRole("button", { name: "Export", exact: true }).click();
+const save = async (page: Page, press: () => Promise<void>) => {
   const download = page.waitForEvent("download");
-  await page.getByRole("button", { name: /^(Save|Speichern)$/ }).click();
+  await press();
   const file: Download = await download;
   const path = join(files, `download-${crypto.randomUUID()}`);
   await file.saveAs(path);
@@ -276,7 +278,8 @@ test("a saved file shows what the preview shows, for a turned JPEG, a transparen
     for (const { file, name, width, height } of cases) {
       await open(page, file);
       await turn(page);
-      const saved = await save(page);
+      await exporting(page);
+      const saved = await save(page, () => page.getByRole("button", { name: "Save", exact: true }).click());
       expect(saved.name).toBe(name);
       const result = await compare(page, saved.bytes);
       expect([result.width, result.height], file.name).toEqual([width, height]);
@@ -439,6 +442,7 @@ test("a download that the browser refuses is never called saved, and can be made
   await visit({ acceptDownloads: false }, async ({ page }) => {
     await open(page, jpeg);
     await turn(page);
+    await exporting(page);
     for (const label of ["Save", "Download started"]) {
       const download = page.waitForEvent("download");
       await page.getByRole("button", { name: label, exact: true }).click();
@@ -461,6 +465,7 @@ test("a photo whose file could not be made stays unsaved, says so, and is asked 
     await page.evaluate(() => {
       HTMLCanvasElement.prototype.toBlob = (callback) => callback(null);
     });
+    await exporting(page);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("Not saved.", { exact: true }).waitFor();
     await page.locator(".luma-dot").waitFor();
@@ -489,6 +494,7 @@ test("where the browser asks for the place, only a written file counts as saved"
   await visit({ init }, async ({ page }) => {
     await open(page, jpeg);
     await turn(page);
+    await exporting(page);
     await page.getByRole("button", { name: "Save", exact: true }).click();
     await page.getByText("No file was chosen, so nothing was saved.").waitFor();
     await page.locator(".luma-dot").waitFor();
@@ -567,10 +573,10 @@ test("the editor fills the window below the head at every size, and nothing is c
           expect(small, at).toEqual([]);
         }
         await picture("open");
-        // The longest words of the save button leave the name of the photo readable.
+        // The longest words about a save, which stand beside the name of the photo, leave it readable.
         await turn(page);
-        await save(page);
-        await page.getByRole("button", { name: /^(Download started|Download gestartet)$/ }).waitFor();
+        await save(page, () => page.keyboard.press("Control+s"));
+        await page.locator(".luma-state", { hasText: /^(Download started|Download gestartet)$/ }).waitFor();
         await settled(page);
         expect(await page.locator(".luma-name").evaluate((name) => name.getBoundingClientRect().width), at).toBeGreaterThan(40);
         expect((await measureV2Layout(page)).problems, at).toEqual([]);
