@@ -95,11 +95,11 @@ for (const width of [1440, 390])
       for (const top of lines)
         expect(Math.min(...found.deeds.filter((deed) => deed.top === top).map((deed) => deed.left))).toBe(found.wordsLeft);
       if (width < 1024) {
-        // two to a line, the lines one gap apart
+        // two to a line; on a touch screen the lines stand 16 px apart, so the areas of their deeds do not overlap
         expect(lines.length).toBe(2);
         expect(found.deeds.filter((deed) => deed.top === lines[0]).length).toBe(2);
         const first = found.deeds.filter((deed) => deed.top === lines[0]);
-        expect(lines[1]! - lines[0]!).toBe(Math.max(...first.map((deed) => deed.height)) + 8);
+        expect(lines[1]! - lines[0]!).toBe(Math.max(...first.map((deed) => deed.height)) + 16);
       } else expect(lines.length).toBe(1);
       expect((await measureV2Layout(page, { root: ".k2-ws" })).problems).toEqual([]);
     });
