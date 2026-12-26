@@ -2924,6 +2924,9 @@ The workspace supplies its own detail motif. Leave quiet lines to the shared con
   `keys` names). A page
   that could not open: the code large as an outline, alone, centred, no head;
   stand it alone in a `Pane`. `compact` for a narrow column of words (a visitor page): at its start, smaller, the ways out at full width.
+  An overlay that plays over the screen finds the parts at `[data-slot="screen-words"]`
+  (with `screen-code`, `screen-title`, `screen-text` and `screen-actions`) and
+  `[data-slot="screen-foot"]`.
 - Use `Done` immediately after the last task. Only screen readers hear
   its `label`. For a visible completion sentence use
   `Empty` with `<Illustration name="done" />`.

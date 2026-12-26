@@ -134,8 +134,9 @@ export function describeV2(root: Element, options: DescribeV2Options = {}): stri
   const inFlow = (element: Element) => {
     const parent = parentOf(element);
     if (!parent) return false;
-    // the places of a column; the FilterBar's statements and end are named for tests, inside the bar
-    const place = parent.hasAttribute("data-slot") && !parent.matches(":is(.k2-fbar, .k2-fbar-line) > [data-slot]");
+    // the places of a column; the FilterBar's statements and end are named for tests, inside the bar, and the
+    // ErrorScreen's ways out for an overlay, inside the screen
+    const place = parent.hasAttribute("data-slot") && !parent.matches(":is(.k2-fbar, .k2-fbar-line) > [data-slot], .k2-es-actions");
     if (parent.classList.contains("k2-scroll") || parent.classList.contains("k2-ws-main") || place) return true;
     // the content of an open folded group, and of an open disclosure, stands in their flow
     if (parent.classList.contains("k2-group-body") || parent.classList.contains("k2-disc-body")) return true;

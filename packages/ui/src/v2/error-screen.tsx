@@ -13,7 +13,7 @@ export type ErrorScreenProps = {
    * full width on the phone.
    */
   actions: JSX.Element;
-  /** A quiet invitation at the foot of the page, such as the waiting game; it never moves what stands above. */
+  /** A quiet invitation at the foot of the page, such as a mini game; it never moves what stands above. */
   foot?: JSX.Element;
   /**
    * The screen in a narrow column of words, such as the Empfang frame of a visitor page: at the column's start, the code
@@ -25,12 +25,9 @@ export type ErrorScreenProps = {
 /**
  * A page that stands in for one that could not open (403, 404, 5xx): the code as a large hairline numeral, the title,
  * one sentence and the ways out, in the middle of its place, with a quiet foot below. It has no head of its own; the
- * shell around it says where the person is. Stand it alone in a `Pane`.
- *
- * Its place is a stage too: a layer that plays in it (such as the waiting game, appended to the screen) sets
- * `data-k2-stage` on the screen and anchors below `[data-k2-stage-anchor]`, the words. The code then steps aside, the
- * words move to the top and stay above the layer and reachable, and the foot gives way; the layer has the room below
- * the ways out.
+ * shell around it says where the person is. Stand it alone in a `Pane`. An application that plays something over the
+ * screen finds its parts by `data-slot`: `screen-words` with `screen-code`, `screen-title`, `screen-text` and
+ * `screen-actions`, then `screen-foot`.
  */
 const ErrorScreenRoot = (props: ErrorScreenProps) => {
   const title = createUniqueId();
@@ -39,20 +36,25 @@ const ErrorScreenRoot = (props: ErrorScreenProps) => {
   const foot = resolveChildren(() => props.foot);
   return (
     <section class="k2-errorscreen" data-k2-part="ErrorScreen" data-compact={props.compact ? "" : undefined} aria-labelledby={title}>
-      {/* the words: where a layer that plays on the screen's stage anchors below them */}
-      <div class="k2-es-stack" data-k2-stage-anchor="">
+      <div class="k2-es-stack" data-slot="screen-words">
         {/* a drawing of the code, like an avatar's initials: it has no type role of the text around it */}
-        <div class="k2-es-code" aria-hidden="true" data-k2-glyph="">
+        <div class="k2-es-code" data-slot="screen-code" aria-hidden="true" data-k2-glyph="">
           {props.code}
         </div>
-        <h1 class="k2-es-title k2-t-figure" id={title}>
+        <h1 class="k2-es-title k2-t-figure" data-slot="screen-title" id={title}>
           {props.title}
         </h1>
-        <p class="k2-es-text">{props.text}</p>
-        <div class="k2-es-actions">{props.actions}</div>
+        <p class="k2-es-text" data-slot="screen-text">
+          {props.text}
+        </p>
+        <div class="k2-es-actions" data-slot="screen-actions">
+          {props.actions}
+        </div>
       </div>
       <Show when={foot()}>
-        <div class="k2-es-foot">{foot()}</div>
+        <div class="k2-es-foot" data-slot="screen-foot">
+          {foot()}
+        </div>
       </Show>
     </section>
   );
@@ -103,6 +105,6 @@ const ErrorScreenInvite = (props: ErrorScreenInviteProps) => (
 
 /**
  * A page that stands in for one that could not open (403, 404, 5xx); `ErrorScreen.Invite` is the quiet invitation for
- * its foot, such as the waiting game.
+ * its foot, such as a mini game.
  */
 export const ErrorScreen = Object.assign(ErrorScreenRoot, { Invite: ErrorScreenInvite });

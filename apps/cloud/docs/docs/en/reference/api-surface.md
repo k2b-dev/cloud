@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-25
+updated: 2026-12-26
 ---
 
 # API surface
@@ -574,7 +574,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/ai/live` | Supported, server-only | `aiLive`: the cursor of AI live updates for server-rendered state; Core mounts its socket | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates) |
 | `@k2b/cloud/ai/live-events` | Supported, browser and server | `AiInvalidationSchema` and `AI_INVALIDATION_DOMAINS`, the data of AI live updates | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming#ai-live-updates) |
 | `@k2b/cloud/ai/question-text` | Platform-owned, browser and server | The plain-text form of an Assistant question (`approvalCard`, `actionCardText`, `actionQuestionLines`) that `cld`, notifications, and Cloud Login show | [Tools and approvals](/en/docs/ai/tools-and-approvals) |
-| `@k2b/cloud/maintenance-game` | Platform-owned, browser source | The waiting game the gateway maintenance page inlines and the generic 404 and 5xx pages load, with its message catalog and the rule which error pages may offer it | [Maintenance mode](/en/docs/operations/maintenance-mode) |
+| `@k2b/cloud/maintenance-game` | Platform-owned, browser source | The mini game that the maintenance page of the gateway and the generic 404 and 5xx pages offer: its invitation, its message catalog, and the rule which error pages may offer it. The game itself loads only when someone starts it | [Maintenance mode](/en/docs/operations/maintenance-mode) |
 | `@k2b/cloud/ai/app-frame` | Platform-owned, browser/runner | Lightweight chart, native-view and text-AI contracts for the chat SDK, without the full `ai/browser` entrypoint | [Studio retirement](/en/docs/operations/studio-retirement) |
 | `@k2b/cloud/ai/runtime` | Platform-owned, server-only | Core-owned conversation runtime, turn submission and transactional background message delivery | [Chat and streaming](/en/docs/ai/chat-runtime-and-streaming) |
 | `@k2b/cloud/ai/server` | Supported, server-only | Load place state with `loadPlaceAssistant(c, scope)` and `PlaceAssistantState`; read current resource summaries/routes with `readAiResourcePresentations`, `AI_RESOURCE_PRESENTATION_LIMIT`, `AI_RESOURCE_PRESENTATION_TIMEOUT_MS` and `CloudAiPresentedResource` | [Assistant at a place](/en/docs/ai/assistant-places) |

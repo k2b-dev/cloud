@@ -5,7 +5,7 @@ section: Frontend
 order: 810
 description: Render application pages on the server and map them to explicit routes.
 tags: [ssr, routing, solidjs]
-updated: 2026-12-12
+updated: 2026-12-26
 ---
 
 # SSR pages and routing
@@ -148,12 +148,12 @@ missing and inaccessible resources apart. Other HTTP error statuses are
 preserved and receive generic failure copy. This does not catch exceptions.
 
 The generic `404` and `5xx` pages, without your own `title`, `description`, or
-`action` and outside `/admin` and `"pwa"`, show the waiting game of the
-maintenance page below the home link: a robot on a road that starts a round
-with Space or a tap, never on its own. Its space is part of the first paint, and
-its code loads right after the page. Pages with your own copy never show it,
-and neither do `403` and other client errors: there the person has a problem to
-solve.
+`action` and outside `/admin` and `"pwa"`, offer the mini game of the
+maintenance page at their foot: a robot on a button that starts a round with
+Space or a tap, never on its own. The offer is part of the first paint, and the
+game's code loads only when someone starts it. Pages with your own copy never
+offer it, and neither do `403` and other client errors: there the person has a
+problem to solve.
 
 The optional third argument accepts `title`, `description`,
 `action: { label, href, icon? }`, and `layout: "cloud" | "minimal" | "pwa"`

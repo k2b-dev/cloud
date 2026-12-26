@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Hono } from "hono";
 import { registerSsrTestPlugin } from "../../../ui/test/ssr-test-plugin";
 import type { User } from "../contracts/shared";
+import { maintenanceGameMessages } from "../maintenance-game";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { announcements } from "../services/announcements";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
@@ -138,8 +139,12 @@ describe("shared page access and error responses", () => {
     const page = pageErrorMessages.resolve(locale).t;
     const code = codePageMessages.resolve(locale).t;
     const pwa = appPwaMessages.resolve(locale).t;
+    const game = maintenanceGameMessages.resolve(locale).t;
     for (const message of [
       ...Object.values(page),
+      game.start,
+      game.play,
+      game.touch,
       code.noAccessDescription({ name: "Lager" }),
       code.personalNoAccessDescription,
       pwa.workerFailed,
@@ -278,10 +283,11 @@ describe("shared page access and error responses", () => {
     for (const sheet of ["fonts.css", "tabler-icons.css", "v2.css"])
       expect(head).toMatch(new RegExp(`<link rel="stylesheet" href="/public/${sheet.replace(".", "\\.")}(\\?[^"]*)?">`));
     expect(head).toMatch(/<link rel="preload" href="\/public\/fonts\/onest-[^"]+\.woff2" as="font"/);
-    // motif 34: the way home with its symbol, the play sign, and the key as a key cap
+    // motif 34: the way home with its symbol; and the mini game's invitation with the key and the finger's words
     expect(html).toContain('class="ti ti-home k2-icon"');
-    expect(html).toContain('class="ti ti-player-play k2-icon"');
-    expect(html).toContain('<kbd class="k2-es-key">Leertaste</kbd> drücken, um zu spielen');
+    expect(html).toContain('<button type="button" class="mini-game-start" aria-label="Mini-Spiel starten">');
+    expect(html).toContain('<b data-gesture="key">Leertaste</b><span data-gesture="key">spielen</span>');
+    expect(html).toContain('<span data-gesture="finger">Tippen zum Spielen</span>');
   });
   test("error responses returned inside SSR retain security headers", async () => {
     const response = await server.request("/status");
@@ -302,12 +308,11 @@ describe("shared page access and error responses", () => {
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(await response.text()).toContain("503");
   });
-  test("only the generic not-found and server-failure pages show the waiting game", async () => {
+  test("only the generic not-found and server-failure pages offer the mini game", async () => {
     const offered = async (path: string, init?: RequestInit) => {
       const body = await (await server.request(path, init)).text();
-      // the game is an invitation at the foot of the error screen, in the shell and in the Empfang frame alike, and
-      // opens over it when asked
-      return body.includes('class="k2-es-foot"');
+      // an invitation at the foot of the error screen, in the shell and in the Empfang frame alike
+      return body.includes('class="mini-game-invitation"');
     };
     expect(await offered("/nested/missing")).toBe(true);
     expect(await offered("/minimal")).toBe(true);

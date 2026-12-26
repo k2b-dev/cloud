@@ -1,14 +1,13 @@
+/**
+ * What the server needs to offer the mini game: words, the invitation, and the rule where it stands. In the browser
+ * `./offer` brings the invitation to life, and `./game` is the game itself, loaded only when somebody starts it. The
+ * gateway bundles both from `./offer-entry` and `./entry`.
+ */
+export { INVITATION_CSS, invitationHtml } from "./invitation";
 export { type MaintenanceGameTexts, maintenanceGameMessages } from "./messages";
-export {
-  LAUF_CSS,
-  LAUF_SCRIPT,
-  type MaintenanceGameController,
-  type MaintenanceGameFactory,
-  type MaintenanceGameOptions,
-} from "./source";
 
 /**
- * Error pages that may offer the waiting game: the generic „not found“ and the generic server failure, and only
+ * Error pages that may offer the mini game: the generic „not found“ and the generic server failure, and only
  * outside the mobile app and administration. Pages with their own words or their own way out (an app's own error,
  * a login, „access denied“, a failed save or payment) never offer it, because the person has a problem to solve.
  */

@@ -2,10 +2,11 @@ import { ButtonLink, Illustration, Placeholder } from "@k2b/ui";
 import type { Context } from "hono";
 import type { PageErrorOptions, PageErrorStatus } from "../_internal/page-responses";
 import { PWA_SCOPE } from "../contracts/pwa";
-import { maintenanceGameMessages, offersMaintenanceGame } from "../maintenance-game";
+import { invitationHtml, maintenanceGameMessages, offersMaintenanceGame } from "../maintenance-game";
 import { getLocale } from "../server/locale";
 import { resolveAppPresentation } from "../shared/app-presentation";
 import ErrorPageGame from "./ErrorPageGame.island";
+import { ERROR_PAGE_GAME_CSS } from "./error-page-game-styles";
 import Layout from "./Layout";
 import MinimalLayout from "./MinimalLayout";
 import PageErrorScreen, { PageErrorContent } from "./PageErrorScreen";
@@ -43,9 +44,18 @@ export const renderPageError = (c: Context, status: PageErrorStatus, options: Pa
           : t.failedDescription);
   const action = options.action ?? { label: t.home, href: "/" };
   c.get("page").title = title;
-  // Only the generic „not found“ and server failure show the waiting game, below the way out.
+  // Only the generic „not found“ and server failure offer the mini game, below the way out.
   const offered = offersMaintenanceGame(status, { ...options, path: c.req.path });
-  const game = () => maintenanceGameMessages.resolve([getLocale(c)]).t;
+  const game = () => {
+    const words = maintenanceGameMessages.resolve([getLocale(c)]).t;
+    return (
+      <>
+        <style innerHTML={ERROR_PAGE_GAME_CSS} />
+        <div innerHTML={invitationHtml(words)} />
+        <ErrorPageGame t={words} />
+      </>
+    );
+  };
 
   if (options.layout === "pwa") {
     const pwa = pwaMessages.resolve([getLocale(c)]).t;
@@ -74,14 +84,7 @@ export const renderPageError = (c: Context, status: PageErrorStatus, options: Pa
     // never a protocol-relative address: `//elsewhere.example/a` stays on this Cloud
     retryHref: `${c.req.path.replace(/^\/+/, "/")}${new URL(c.req.url).search}`,
     labels: { retry: t.retry, search: t.search, home: t.home },
-    game: offered ? (
-      <ErrorPageGame
-        t={game()}
-        keys={t.inviteKeys}
-        touch={t.inviteTouch}
-        compact={options.layout === "minimal" ? { key: t.inviteKey } : undefined}
-      />
-    ) : undefined,
+    game: offered ? game() : undefined,
   };
   return () =>
     options.layout === "minimal" ? (
