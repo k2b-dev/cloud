@@ -1,0 +1,142 @@
+/**
+ * Counts the work of one key and one click in a long note instead of timing it, so every run can hold it (#6943). A key
+ * may change the editor once, must not read the whole note again, and leaves every other block as it is drawn. The
+ * nightly run times the same note (`typing-budget.test-fixture.ts`).
+ */
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Browser, Page } from "playwright";
+import { launchBrowser, pageErrors } from "../../../../../../../../../packages/ui/test/browser";
+import type { EditorWork } from "./editor-work.browser-harness";
+import { openNote } from "./long-note.browser";
+import { longNote, writingLine } from "./long-note.fixture";
+import { startNotebookEditorFixture } from "./shared-text-editor.browser-fixture";
+
+let browser: Browser;
+let server: Awaited<ReturnType<typeof startNotebookEditorFixture>>;
+beforeAll(async () => {
+  server = await startNotebookEditorFixture();
+  browser = await launchBrowser();
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  server?.stop();
+});
+
+const KEYS = "steady";
+/** Longer than the pause after which the previews read the note once more. */
+const PAUSE = 700;
+
+const pause = (page: Page) => page.evaluate((time) => new Promise<void>((resolve) => setTimeout(resolve, time)), PAUSE);
+
+/** The start of a cell: its middle can hold a tag, which opens on a click. */
+const ON_WORDS = { x: 14, y: 12 };
+
+const count = async (page: Page, act: () => Promise<void>): Promise<EditorWork> => {
+  const running = await page.evaluateHandle(() => window.noteHarness.countWork());
+  await act();
+  return running.evaluate((stop) => stop());
+};
+
+/** What typing costs, and what follows once the person pauses. */
+const typed = async (page: Page) => {
+  await page.keyboard.type(" ");
+  await pause(page);
+  const keys = await count(page, () => page.keyboard.type(KEYS, { delay: 40 }));
+  const after = await count(page, () => pause(page));
+  return { keys: summary(keys), partsRead: keys.partsRead / KEYS.length, after: summary(after) };
+};
+
+const READS_AFTER_A_PAUSE = 6;
+/** The caret lands in the cell's tag, which then shows its source. */
+const READS_FOR_A_CLICK = 1;
+/** The toolbar checks that its tab stop is still shown, once for each state it takes; it has 26 controls. */
+const BOXES_FOR_A_CLICK = 4;
+/** A new line can end or begin any block, so each kind of block that is found in the text looks for its own once. */
+const READS_FOR_A_LINE = 7;
+
+/** The previews and the draft read the text after the pause; nothing that is drawn changes. */
+const expectPause = (after: ReturnType<typeof summary>) => {
+  expect(after).toEqual({ ...NOTHING, noteReads: expect.any(Number) });
+  expect(after.noteReads).toBeLessThanOrEqual(READS_AFTER_A_PAUSE);
+};
+
+const NOTHING = { updates: 0, selections: 0, noteReads: 0, blocks: {}, surface: 0, toolbarBoxes: 0 };
+
+/** Tall enough that every kind of block below the paragraph is drawn. */
+const open = async () => {
+  const page = await openNote(browser, server.url, longNote, writingLine(3), { width: 1280, height: 2600 });
+  return { page, errors: pageErrors(page) };
+};
+
+test("a key in the text changes the editor once, reads no whole note and leaves every other block alone", async () => {
+  const { page, errors } = await open();
+  try {
+    await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
+    const { keys, partsRead, after } = await typed(page);
+    expect(keys).toEqual({ ...NOTHING, updates: KEYS.length, selections: KEYS.length });
+    // The visible lines may be read, but all reads of a key together stay below the length of the note.
+    expect(partsRead).toBeLessThan(1);
+    expectPause(after);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a key in a table cell changes the editor once, reads no whole note and leaves every other block alone", async () => {
+  const { page, errors } = await open();
+  try {
+    await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
+    await page.locator(".k2b-ste-cell", { hasText: "Part 3.2" }).click({ position: ON_WORDS });
+    const { keys, partsRead, after } = await typed(page);
+    expect(keys).toEqual({ ...NOTHING, updates: KEYS.length, selections: KEYS.length });
+    // The visible lines may be read, but all reads of a key together stay below the length of the note.
+    expect(partsRead).toBeLessThan(1);
+    expectPause(after);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a click into a table cell places the caret once and measures only the toolbar's tab stop", async () => {
+  const { page, errors } = await open();
+  try {
+    await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
+    const cell = page.locator(".k2b-ste-cell", { hasText: "Part 3.2" });
+    // The pointer is there first: its hover shows the table's grips.
+    await cell.hover({ position: ON_WORDS });
+    await pause(page);
+    const counted = await count(page, () => cell.click({ position: ON_WORDS }).then(() => pause(page)));
+    const { toolbarBoxes, ...click } = summary(counted);
+    // The press, the caret and the release; the blocks wait for the release so nothing moves under the pointer.
+    expect(click).toEqual({ updates: 3, selections: 1, noteReads: expect.any(Number), blocks: {}, surface: 0 });
+    expect(click.noteReads).toBeLessThanOrEqual(READS_FOR_A_CLICK);
+    expect(toolbarBoxes).toBeLessThanOrEqual(BOXES_FOR_A_CLICK);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a new line above the blocks moves them and draws none of them again", async () => {
+  const { page, errors } = await open();
+  try {
+    await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
+    await page.keyboard.type(" ");
+    await pause(page);
+    const { updates, noteReads, blocks } = summary(await count(page, () => page.keyboard.press("Enter")));
+    expect({ updates, blocks }).toEqual({ updates: 1, blocks: {} });
+    expect(noteReads).toBeLessThanOrEqual(READS_FOR_A_LINE);
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+/** The counts that are held for every key, with the blocks by name, so a failure names each one once. */
+const summary = ({ otherBlocks, suggestions: _suggestions, partsRead: _partsRead, ...counts }: EditorWork) => {
+  const blocks: Record<string, number> = {};
+  for (const name of otherBlocks) blocks[name] = (blocks[name] ?? 0) + 1;
+  return { ...counts, blocks };
+};
