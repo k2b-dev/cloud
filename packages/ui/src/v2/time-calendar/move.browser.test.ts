@@ -353,7 +353,9 @@ test("the mark of a task shows the place that it gets, also just before midnight
   const task = { id: "late", title: "Kasse", kind: "task" as const, start: "2027-03-10T21:00" };
   for (const hour of [21.5, 23, 23.75]) {
     await pages.open(week({ events: [task] }), WIDE, async (page) => {
-      await page.locator(".k2-tcal-hours-scroll").evaluate((scroll) => scroll.scrollTo(0, scroll.scrollHeight));
+      await page.locator(".k2-tcal-hours-scroll").evaluate((scroll) => {
+        scroll.scrollTop = scroll.scrollHeight;
+      });
       await atRest(page);
       const [from, to] = [await atTime(page, "2027-03-10", 21), await atTime(page, "2027-03-11", hour)];
       await pull(page, { x: from.x, y: from.y + 6 }, { x: to.x, y: to.y + 6 });
