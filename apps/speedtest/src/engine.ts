@@ -144,19 +144,24 @@ export class Measurement {
 
 /** The shortest time the shown speed is averaged over. */
 const SPAN_MS = 1_000;
+/** A browser hands over what it put into its buffers at the start in the first one or two windows. */
+const FILL_MS = 2 * WINDOW_MS;
 
 /**
  * The speed to show while a phase runs. A browser reports an upload in large blocks, so one window of 250 ms gets a
  * whole block and the next ones get nothing. This averages between the last report that brought new bytes and one at
- * least a second before it: a block counts for the whole time since the block before. The first block of a phase only
- * fills buffers and is the starting point. It holds about one second of reports, however fast or long the test is.
+ * least a second before it: a block counts for the whole time since the block before. The first block of a phase, all
+ * that arrives within half a second of its first report, only fills buffers and is the starting point. It holds about
+ * one second of reports, however fast or long the test is.
  */
 export class CalmSpeed {
   private bytes = 0;
   private seenAt = 0;
+  private firstAt: number | undefined;
   private points: { at: number; bytes: number }[] = [];
   count(bytes: number, at: number): void {
     if (bytes <= 0) return;
+    this.firstAt ??= at;
     this.bytes += bytes;
     this.seenAt = at;
   }
@@ -164,8 +169,9 @@ export class CalmSpeed {
   read(now: number): number | null {
     const last = this.points.at(-1);
     if (this.bytes > (last?.bytes ?? 0)) {
+      const filling = this.points.length === 1 && this.seenAt - this.firstAt! < FILL_MS;
       // Parts of one block that fell into two windows stay one block: a few milliseconds are no time to divide by.
-      if (last && this.seenAt - last.at < WINDOW_MS / 2) this.points.pop();
+      if (last && (filling || this.seenAt - last.at < WINDOW_MS / 2)) this.points.pop();
       this.points.push({ at: this.seenAt, bytes: this.bytes });
     }
     const newest = this.points.at(-1);

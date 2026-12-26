@@ -55,6 +55,12 @@ describe("calm speed", () => {
     const values = readings([[200, 50_000_000], ...blocks(8, 500, 500_000, 700)], 4_500);
     for (const speed of speeds(values)) expect(speed).toBeCloseTo(8, 5);
   });
+  test("buffers that a browser fills over two windows are no speed", () => {
+    // Chromium handed over 34 MB and then 4.4 MB before the line of 8 Mbit/s took over
+    const values = readings([[200, 34_000_000], [450, 4_400_000], ...blocks(5, 1_500, 1_400_000, 1_700)], 8_000);
+    for (const speed of speeds(values)) expect(speed).toBeLessThan(real * 1.21);
+    for (const speed of speeds(values, 3_200)) expect(speed).toBeCloseTo(real, 5);
+  });
   test("one block every 3 s reads as its speed and never 0", () => {
     const values = readings(blocks(6, 3_000, 375_000), 17_000);
     for (const speed of speeds(values)) expect(speed).toBeCloseTo(1, 5);
