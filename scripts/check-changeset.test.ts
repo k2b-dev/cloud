@@ -276,6 +276,139 @@ describe("the release pull request", () => {
   });
 });
 
+describe("a pull request to a line", () => {
+  const target = "line/next";
+  const inUi = "packages/ui/src/index.ts";
+  const text = (...lines: string[]) => `${lines.join("\n\n\n\n")}\n`;
+  /**
+   * A line with an unreleased change of its own that began before a release of main. Since then, main released
+   * `@k2b/ui`, changed it once more and removed the entry that the line still has.
+   */
+  const start = () => {
+    repository.commit("ui", { [inUi]: text("first", "second", "third"), ".changeset/ui.md": entry({ "@k2b/ui": "patch" }) });
+    repository.git("branch", target);
+    writeRelease(repository.root);
+    repository.commit("release");
+    repository.commit("editor", { "packages/editor/src/a.ts": "", ".changeset/editor.md": entry({ "@k2b/editor": "patch" }) });
+    repository.commit("more ui", { [inUi]: text("first", "second", "main"), ".changeset/more.md": entry({ "@k2b/ui": "patch" }) });
+    repository.git("update-ref", "refs/remotes/origin/main", "main");
+    repository.git("checkout", "--quiet", target);
+    repository.commit("line", { [inUi]: text("line", "second", "third"), ".changeset/line.md": entry({ "@k2b/ui": "minor" }) });
+    repository.git("checkout", "--quiet", "-b", "topic");
+  };
+  const bringMain = () => repository.git("merge", "--quiet", "--no-ff", "--message", "bring main", "main");
+  /** Merges the topic into the line, as GitHub does for the pull request and for the queue, and checks the result. */
+  const land = async (options: { event?: string; target?: string } = {}) => {
+    repository.git("checkout", "--quiet", target);
+    repository.git("merge", "--quiet", "--no-ff", "--message", "land", "topic");
+    return checkChangesets({ root: repository.root, base: "HEAD^1", target, ...options });
+  };
+  const read = (file: string) => readFileSync(join(repository.root, file), "utf8");
+  const versionOf = (name: string, commit: string) => JSON.parse(repository.git("show", `${commit}:packages/${name}/package.json`)).version;
+  const setVersion = (name: string, version: string) =>
+    read(`packages/${name}/package.json`).replace(/("version": ")[^"]+/, (_, before) => `${before}${version}`);
+
+  test("may bring main along with a release, on the pull request and in the queue", async () => {
+    start();
+    bringMain();
+    const before = repository.git("rev-parse", target);
+    const { release, findings, notes, next } = await land();
+    expect({ release, findings, notes }).toEqual({ release: false, findings: [], notes: [] });
+    // The next release of main would hold the change of the line on top of the version that main has now.
+    expect(next.find(({ name }) => name === "@k2b/ui")?.version).toBe(bumped(versionOf("ui", "main"), "minor"));
+    expect(versionOf("ui", "main")).not.toBe(versionOf("ui", before));
+    const queued = { root: repository.root, base: "HEAD^1", event: "merge_group" };
+    expect((await checkChangesets({ ...queued, target: `refs/heads/${target}` })).findings).toEqual([]);
+    // The same pull request to main would be a release made by hand.
+    expect((await checkChangesets({ ...queued, target: "refs/heads/main" })).findings).not.toEqual([]);
+  });
+
+  test("a version changed by hand is refused, with and without main", async () => {
+    for (const main of [false, true]) {
+      start();
+      if (main) bringMain();
+      const right = versionOf("ui", main ? "main" : target);
+      repository.commit("by hand", { "packages/ui/package.json": setVersion("ui", "9.0.0") });
+      const refused = `@k2b/ui is 9.0.0, but ${right} on main. Only main releases; take the version and the changelog from there.`;
+      expect((await land()).findings).toEqual(expect.arrayContaining([refused]));
+      expect((await checkChangesets({ root: repository.root, base: "HEAD^1", event: "merge_group", target })).findings).toEqual([refused]);
+      repository.remove();
+      repository = releaseRepository();
+    }
+  });
+
+  test("the version of main without the commit of main is refused", async () => {
+    start();
+    repository.commit("by hand", {
+      "packages/ui/package.json": setVersion("ui", versionOf("ui", "main")),
+      "packages/ui/CHANGELOG.md": repository.git("show", "main:packages/ui/CHANGELOG.md"),
+    });
+    expect((await land({ event: "merge_group" })).findings).toEqual([
+      expect.stringContaining(`@k2b/ui is ${versionOf("ui", "main")}, but ${versionOf("ui", target + "^1")} on main.`),
+    ]);
+  });
+
+  test("a line cannot release, not even with the release script", async () => {
+    start();
+    writeRelease(repository.root);
+    repository.commit("release on the line");
+    const { release, findings } = await land({ event: "merge_group" });
+    expect(release).toBeFalse();
+    expect(findings).toContainEqual(expect.stringMatching(/^@k2b\/ui is .* on main\. Only main releases;/));
+  });
+
+  test("main without its release is refused: an old version, or another changelog", async () => {
+    start();
+    const old = read("packages/ui/package.json");
+    bringMain();
+    const right = read("packages/ui/package.json");
+    repository.commit("old version", { "packages/ui/package.json": old });
+    expect((await land({ event: "merge_group" })).findings).toContainEqual(expect.stringMatching(/^@k2b\/ui is .* on main\./));
+    repository.git("reset", "--quiet", "--hard", "HEAD^1");
+    repository.git("checkout", "--quiet", "topic");
+    const changelog = `${read("packages/ui/CHANGELOG.md")}\nBy hand.\n`;
+    repository.commit("changelog", { "packages/ui/package.json": right, "packages/ui/CHANGELOG.md": changelog });
+    expect((await land({ event: "merge_group" })).findings).toEqual([
+      `packages/ui/CHANGELOG.md is not the one that main has for @k2b/ui ${versionOf("ui", "main")}. Take it from there.`,
+    ]);
+  });
+
+  test("a change beside main needs an entry like any other", async () => {
+    start();
+    bringMain();
+    repository.commit("own change", { "packages/ssr/src/own.ts": "" });
+    const { findings } = await land();
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toStartWith("packages/ssr/src/own.ts changed, but no entry of this pull request names @k2b/ssr.");
+  });
+
+  test("a solved conflict needs no entry", async () => {
+    start();
+    repository.git("checkout", "--quiet", "main");
+    repository.commit("conflict", { [inUi]: text("main", "second", "main") });
+    repository.git("update-ref", "refs/remotes/origin/main", "main");
+    repository.git("checkout", "--quiet", "topic");
+    expect(bringMain).toThrow("CONFLICT");
+    repository.commit("bring main", { [inUi]: text("line and main", "second", "main") });
+    expect((await land()).findings).toEqual([]);
+  });
+
+  test("behind main in the queue, only its own commits count", async () => {
+    start();
+    repository.git("branch", "behind");
+    bringMain();
+    expect((await land({ event: "merge_group" })).findings).toEqual([]);
+    repository.git("checkout", "--quiet", "behind");
+    repository.commit("one", { "packages/ssr/src/one.ts": "" });
+    repository.commit("two", { "packages/ssr/src/two.ts": "" });
+    repository.git("branch", "--force", "topic", "behind");
+    const { findings } = await land();
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toStartWith("packages/ssr/src/one.ts and 1 more changed, but no entry of this pull request names @k2b/ssr.");
+    expect((await checkChangesets({ root: repository.root, base: "HEAD^1", target, event: "merge_group" })).findings).toEqual([]);
+  });
+});
+
 test("every kind of path has one owner", () => {
   const units = releaseUnits();
   const owner = (file: string) => {
