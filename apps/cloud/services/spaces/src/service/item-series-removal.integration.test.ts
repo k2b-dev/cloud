@@ -1,26 +1,46 @@
-import { afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, expect, setDefaultTimeout, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import type { User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
+import * as settings from "@k2b/cloud/services/settings";
 import type { DateContext } from "@k2b/stdlib";
 import { testAuthority } from "@/permissions.test-fixture";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import spacesApi from "../api";
+import { spacesCapabilities } from "../capabilities";
 import { newShortId } from "../lib/short-id";
 import * as comments from "./comments";
 import { generate } from "./ical";
 import * as items from "./items";
+import { spacesApiErrorMessage } from "./messages";
 
 const suite = databaseSuite();
 setDefaultTimeout(30_000);
 
-const created = { spaces: [] as string[], users: [] as string[] };
+const created = { spaces: [] as string[], users: [] as string[], accounts: [] as string[] };
 
-beforeEach(() => setSystemTime(new Date("2027-03-01T08:00:00Z")));
+/** The zone of the installation, without writing the setting other test files read. */
+let installationZone = "UTC";
+const readSetting = settings.get;
+const settingsSpy = spyOn(settings, "get").mockImplementation(async <T>(key: string) =>
+  key === "app.timezone" ? (installationZone as T) : readSetting<T>(key),
+);
+afterAll(() => settingsSpy.mockRestore());
+
+beforeEach(() => {
+  installationZone = "UTC";
+  setSystemTime(new Date("2027-03-01T08:00:00Z"));
+});
 afterEach(async () => {
   setSystemTime();
   for (const id of created.spaces.splice(0)) await sql`DELETE FROM spaces.spaces WHERE id = ${id}::uuid`;
   for (const id of created.users.splice(0)) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+  for (const id of created.accounts.splice(0)) {
+    await sql`DELETE FROM auth.service_account_credentials WHERE service_account_id = ${id}::uuid`;
+    await sql`DELETE FROM auth.access WHERE service_account_id = ${id}::uuid`;
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${id}::uuid`;
+  }
 });
 
 const person = async (spaceId: string, permission: "read" | "write") => {
@@ -109,16 +129,14 @@ const rows = async (space: Board) =>
   );
 const exclusions = async (seriesId: string) => (await items.get({ id: seriesId }))?.recurrence?.exdate;
 
-const remove = (space: Board, seriesId: string, recurrenceId: string, scope: "this" | "following", dateConfig?: DateContext) =>
+const remove = (space: Board, seriesId: string, recurrenceId: string, scope: "this" | "following") =>
   items.removeRecurrence({
     id: seriesId,
     data: { recurrenceId, scope },
     expectedSpaceId: space.id,
     access: space.user.authority,
-    dateConfig,
   });
-const deleteItem = (space: Board, id: string, dateConfig?: DateContext) =>
-  items.remove({ id, expectedSpaceId: space.id, access: space.user.authority, dateConfig });
+const deleteItem = (space: Board, id: string) => items.remove({ id, expectedSpaceId: space.id, access: space.user.authority });
 const done = (removed = true, seriesDeleted = false) => ({ ok: true as const, data: { removed, seriesDeleted } });
 
 /** Five weeks with week 2 and week 4 changed on their own, and a comment on weeks 2, 3 and 4. */
@@ -143,6 +161,62 @@ const commented = async (seriesId: string) =>
   (await sql<{ content: string }[]>`SELECT content FROM spaces.comments WHERE item_id = ${seriesId}::uuid ORDER BY content`).map(
     (row) => row.content,
   );
+
+const shortId = async (id: string) =>
+  (await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${id}::uuid`)[0]!.short_id;
+
+/** An API token of an agent that may write in the Space; the Space's deletion and the afterEach leave nothing of it. */
+const apiToken = async (space: Board) => {
+  const [account] = await sql<{ id: string }[]>`
+    INSERT INTO auth.service_accounts (name, kind) VALUES (${`Series ${newShortId()}`}, 'agent') RETURNING id
+  `;
+  created.accounts.push(account!.id);
+  const [access] = await sql<{ id: string }[]>`
+    INSERT INTO auth.access (service_account_id, permission) VALUES (${account!.id}::uuid, 'write') RETURNING id
+  `;
+  await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space.id}::uuid, ${access!.id}::uuid)`;
+  const token = await serviceAccountCredentials.createApiToken({
+    serviceAccountId: account!.id,
+    name: "series",
+    scopes: ["read", "write"],
+  });
+  if (!token.ok) throw new Error(token.error.message);
+  return token.data.token;
+};
+
+/** A call of the Assistant for the person of the board. */
+const capabilityContext = async (space: Board) => {
+  const user: User = {
+    id: space.user.id,
+    uid: "series-user",
+    roles: ["user"],
+    provider: "local",
+    profile: "user",
+    givenname: "Series",
+    sn: "User",
+    displayName: "Series User",
+    mail: "series@example.test",
+    avatarHash: null,
+    ipa: null,
+    accountExpires: null,
+    lastLoginLocal: null,
+    memberofGroup: [],
+    memberofGroupIds: [],
+    manages: [],
+    managesGroupIds: [],
+  };
+  return {
+    actor: { kind: "user" as const, user },
+    accessSubject: { type: "user" as const, userId: user.id },
+    user,
+    authority: space.user.authority,
+    locale: "en",
+    requestId: "spaces-series-test",
+    origin: "assistant" as const,
+    target: { type: "spaces.space", id: space.short_id },
+    signal: new AbortController().signal,
+  };
+};
 
 suite("Spaces series removal", () => {
   test("only this one: the date leaves the series and the other events stay", async () => {
@@ -278,28 +352,30 @@ suite("Spaces series removal", () => {
     expect(await calendar(space)).toHaveLength(5);
   });
 
-  test("keeps the wall time across summer time, in the zone of the request", async () => {
+  test("keeps the wall time across summer time, in the zone of the installation", async () => {
     const space = await board();
-    const dateConfig: DateContext = { timeZone: "Europe/Berlin" };
+    installationZone = "Europe/Berlin";
+    const dateConfig: DateContext = { timeZone: installationZone };
     // 09:00 in Berlin is 08:00 UTC before 28 March and 07:00 UTC after it.
     const id = await series(space, { startsAt: "2027-03-16T08:00:00.000Z", rrule: "FREQ=WEEKLY;COUNT=5", dateConfig });
     await change(space, id, "2027-04-06T07:00:00.000Z", "2027-04-06T12:00:00.000Z", dateConfig);
 
-    expect(await remove(space, id, "2027-03-30T08:00:00.000Z", "this", dateConfig)).toMatchObject({ ok: false, status: 404 });
-    expect(await remove(space, id, "2027-03-30T07:00:00.000Z", "this", dateConfig)).toEqual(done());
+    expect(await remove(space, id, "2027-03-30T08:00:00.000Z", "this")).toMatchObject({ ok: false, status: 404 });
+    expect(await remove(space, id, "2027-03-30T07:00:00.000Z", "this")).toEqual(done());
     expect(await calendar(space, dateConfig)).toEqual([
       "Standup 2027-03-16T08:00:00.000Z",
       "Standup 2027-03-23T08:00:00.000Z",
       "Changed 2027-04-06T12:00:00.000Z",
       "Standup 2027-04-13T07:00:00.000Z",
     ]);
-    expect(await remove(space, id, "2027-04-06T07:00:00.000Z", "following", dateConfig)).toEqual(done());
+    expect(await remove(space, id, "2027-04-06T07:00:00.000Z", "following")).toEqual(done());
     expect(await calendar(space, dateConfig)).toEqual(["Standup 2027-03-16T08:00:00.000Z", "Standup 2027-03-23T08:00:00.000Z"]);
   });
 
   test("handles all-day series and series whose anchor differs from their first event", async () => {
     const space = await board();
-    const dateConfig: DateContext = { timeZone: "America/New_York" };
+    installationZone = "America/New_York";
+    const dateConfig: DateContext = { timeZone: installationZone };
     const allDay = await series(space, {
       startsAt: "2027-03-12T05:00:00.000Z",
       endsAt: "2027-03-13T05:00:00.000Z",
@@ -308,11 +384,12 @@ suite("Spaces series removal", () => {
       dateConfig,
     });
     // Midnight in New York, across the change on 14 March.
-    expect(await remove(space, allDay, "2027-03-14T05:00:00.000Z", "this", dateConfig)).toEqual(done());
-    expect(await remove(space, allDay, "2027-03-15T04:00:00.000Z", "following", dateConfig)).toEqual(done());
+    expect(await remove(space, allDay, "2027-03-14T05:00:00.000Z", "this")).toEqual(done());
+    expect(await remove(space, allDay, "2027-03-15T04:00:00.000Z", "following")).toEqual(done());
     expect(await calendar(space, dateConfig)).toEqual(["Standup 2027-03-12T05:00:00.000Z", "Standup 2027-03-13T05:00:00.000Z"]);
     expect((await deleteItem(space, allDay)).ok).toBe(true);
 
+    installationZone = "UTC";
     const anchored = await series(space, { startsAt: week(3), dtstart: week(1), rrule: "FREQ=WEEKLY;COUNT=4" });
     expect(await remove(space, anchored, week(2), "this")).toEqual(done());
     expect(await remove(space, anchored, week(4), "following")).toEqual(done());
@@ -337,7 +414,9 @@ suite("Spaces series removal", () => {
     const full = Array.from({ length: 1000 }, (_, index) => new Date(Date.UTC(2020, 0, 1 + index)).toISOString());
     await sql`UPDATE spaces.items SET recurrence_exdate = ${`{${full.join(",")}}`}::timestamptz[] WHERE id = ${id}::uuid`;
 
-    expect(await remove(space, id, week(3), "this")).toMatchObject({ ok: false, status: 400 });
+    const refused = await remove(space, id, week(3), "this");
+    expect(refused).toMatchObject({ ok: false, status: 400 });
+    if (!refused.ok) expect(spacesApiErrorMessage(400, "de", refused.error)).toContain("höchstens 1000 Termine");
     expect(await deleteItem(space, own)).toMatchObject({ ok: false, status: 400 });
     expect(await rows(space)).toEqual(["Changed", "Standup"]);
     expect(await exclusions(id)).toHaveLength(1000);
@@ -380,37 +459,109 @@ suite("Spaces series removal", () => {
   test("the route takes the public ids of the series and answers what was deleted", async () => {
     const { space, id } = await prepared();
     const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${id}::uuid`;
-    const [account] = await sql<{ id: string }[]>`
-      INSERT INTO auth.service_accounts (name, kind) VALUES (${`Series ${newShortId()}`}, 'agent') RETURNING id
-    `;
-    const [access] = await sql<{ id: string }[]>`
-      INSERT INTO auth.access (service_account_id, permission) VALUES (${account!.id}::uuid, 'write') RETURNING id
-    `;
-    try {
-      await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${space.id}::uuid, ${access!.id}::uuid)`;
-      const token = await serviceAccountCredentials.createApiToken({
-        serviceAccountId: account!.id,
-        name: "series",
-        scopes: ["read", "write"],
+    const token = await apiToken(space);
+    const post = (body: unknown) =>
+      spacesApi.request(`/${space.short_id}/items/${row!.short_id}/recurrence/remove`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+        body: JSON.stringify(body),
       });
-      if (!token.ok) throw new Error(token.error.message);
-      const post = (body: unknown) =>
-        spacesApi.request(`/${space.short_id}/items/${row!.short_id}/recurrence/remove`, {
-          method: "POST",
-          headers: { authorization: `Bearer ${token.data.token}`, "content-type": "application/json" },
-          body: JSON.stringify(body),
-        });
 
-      const response = await post({ recurrenceId: week(3), scope: "following" });
-      expect(response.status).toBe(200);
-      expect(await response.json()).toEqual({ removed: true, seriesDeleted: false });
-      expect((await post({ recurrenceId: week(1, 10), scope: "this" })).status).toBe(404);
-      expect((await post({ recurrenceId: week(1), scope: "all" })).status).toBe(400);
-      expect(await rows(space)).toEqual(["Changed", "Standup"]);
-    } finally {
-      await sql`DELETE FROM auth.service_account_credentials WHERE service_account_id = ${account!.id}::uuid`;
-      await sql`DELETE FROM auth.access WHERE service_account_id = ${account!.id}::uuid`;
-      await sql`DELETE FROM auth.service_accounts WHERE id = ${account!.id}::uuid`;
-    }
+    const response = await post({ recurrenceId: week(3), scope: "following" });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ removed: true, seriesDeleted: false });
+    expect((await post({ recurrenceId: week(1, 10), scope: "this" })).status).toBe(404);
+    expect((await post({ recurrenceId: week(1), scope: "all" })).status).toBe(400);
+    expect(await rows(space)).toEqual(["Changed", "Standup"]);
+  });
+
+  test("a request from any time zone removes the same events", async () => {
+    installationZone = "Europe/Berlin";
+    const berlin: DateContext = { timeZone: installationZone };
+    const zones = ["Europe/Berlin", "UTC", "Asia/Tokyo", "America/New_York"];
+    // 09:00 in Berlin, weekly and five times: once with the change of the clocks on 28 March inside, once after it.
+    const starts = [
+      { dates: ["03-16T08", "03-23T08", "03-30T07", "04-06T07", "04-13T07"], calendars: [installationZone] },
+      { dates: ["04-06T07", "04-13T07", "04-20T07", "04-27T07", "05-04T07"], calendars: zones },
+    ];
+    for (const zone of zones)
+      for (const { dates, calendars } of starts)
+        for (const changed of [false, true])
+          for (const action of ["this", "following", "delete"] as const) {
+            const all = dates.map((date) => `2027-${date}:00:00.000Z`);
+            const target = all[3]!;
+            const moved = target.replace("T07", "T12");
+            const space = await board();
+            const id = await series(space, { startsAt: all[0], dateConfig: berlin });
+            const own = changed ? await change(space, id, target, moved, berlin) : null;
+            const token = await apiToken(space);
+            const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${own ?? id}::uuid`;
+            const headers = { authorization: `Bearer ${token}`, cookie: `cloud.timezone=${encodeURIComponent(zone)}` };
+            const path = `/${space.short_id}/items/${row!.short_id}`;
+            const response =
+              action === "delete"
+                ? await spacesApi.request(path, { method: "DELETE", headers })
+                : await spacesApi.request(`${path.replace(row!.short_id, await shortId(id))}/recurrence/remove`, {
+                    method: "POST",
+                    headers: { ...headers, "content-type": "application/json" },
+                    body: JSON.stringify({ recurrenceId: target, scope: action }),
+                  });
+            const name = `${zone}, from ${all[0]}, ${changed ? "changed" : "generated"}, ${action}`;
+            expect(response.status, name).toBeLessThan(300);
+            const without = all.filter((date) => date !== target);
+            const left = action === "following" ? all.slice(0, 3) : action === "delete" && !changed ? [] : without;
+            for (const timeZone of calendars)
+              expect(await calendar(space, { timeZone }), `${name}, seen in ${timeZone}`).toEqual(left.map((date) => `Standup ${date}`));
+          }
+  }, 120_000);
+
+  test("a changed event made in another zone keeps its original time out, and a second request changes nothing", async () => {
+    const tokyo: DateContext = { timeZone: "Asia/Tokyo" };
+    const space = await board();
+    const id = await series(space, { startsAt: "2027-03-16T08:00:00.000Z", dateConfig: tokyo });
+    const own = await change(space, id, "2027-04-06T08:00:00.000Z", "2027-04-06T12:00:00.000Z", tokyo);
+    installationZone = "Europe/Berlin";
+
+    expect((await deleteItem(space, own)).ok).toBe(true);
+    expect(await exclusions(id)).toEqual(["2027-04-06T08:00:00.000Z"]);
+
+    const later = await change(space, id, "2027-04-13T08:00:00.000Z", "2027-04-13T12:00:00.000Z", tokyo);
+    expect((await items.get({ id: later }))?.recurrenceId).toBe("2027-04-13T08:00:00.000Z");
+    expect(await remove(space, id, "2027-04-13T08:00:00.000Z", "following")).toEqual(done());
+    expect(await remove(space, id, "2027-04-13T08:00:00.000Z", "following")).toEqual(done(false));
+  });
+
+  test("removing from an event that outlasts the end of its series does not make the series longer", async () => {
+    const space = await board();
+    const id = await series(space);
+    await change(space, id, week(4), week(4, 11));
+    await sql`UPDATE spaces.items SET recurrence_rrule = 'FREQ=WEEKLY;COUNT=2' WHERE id = ${id}::uuid`;
+
+    expect(await remove(space, id, week(4), "following")).toEqual(done());
+    expect(await calendar(space)).toEqual([`Standup ${week(1)}`, `Standup ${week(2)}`]);
+    expect(await rows(space)).toEqual(["Standup"]);
+  });
+
+  test("the capability removes the same events as the route", async () => {
+    installationZone = "Europe/Berlin";
+    const berlin: DateContext = { timeZone: installationZone };
+    const space = await board();
+    const id = await series(space, { startsAt: "2027-03-16T08:00:00.000Z", dateConfig: berlin });
+    const own = await change(space, id, "2027-04-06T07:00:00.000Z", "2027-04-06T12:00:00.000Z", berlin);
+    const context = await capabilityContext(space);
+    const action = spacesCapabilities.actions["item.delete"];
+
+    const changed = await action.run(action.input.parse({ itemId: await shortId(own) }), context);
+    const generated = await action.run(
+      action.input.parse({ itemId: await shortId(id), occurrence: { recurrenceId: "2027-03-30T07:00:00.000Z", scope: "this" } }),
+      context,
+    );
+
+    expect([changed.ok, generated.ok]).toEqual([true, true]);
+    expect(await calendar(space, berlin)).toEqual([
+      "Standup 2027-03-16T08:00:00.000Z",
+      "Standup 2027-03-23T08:00:00.000Z",
+      "Standup 2027-04-13T07:00:00.000Z",
+    ]);
   });
 });

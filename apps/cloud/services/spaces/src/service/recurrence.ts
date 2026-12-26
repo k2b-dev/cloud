@@ -370,6 +370,17 @@ export const shiftRecurrenceRule = (rrule: string, milliseconds: number): string
 };
 
 /**
+ * The rule and exclusions of a series that ends before the event at `recurrenceId`. It names the end as an instant, so
+ * no time zone is needed to find the event.
+ */
+export const endRecurrenceBefore = (rrule: string, exdate: string[], recurrenceId: string): { rrule: string; exdate: string[] } => ({
+  rrule: [...withoutRecurrenceBounds(recurrenceParts(rrule)), `UNTIL=${compactUtc(new Date(new Date(recurrenceId).getTime() - 1))}`].join(
+    ";",
+  ),
+  exdate: exdate.filter((value) => value < recurrenceId),
+});
+
+/**
  * Splits a recurring event immediately before one generated occurrence.
  *
  * The old series keeps preceding exceptions. The new series keeps and shifts
@@ -395,8 +406,6 @@ export const splitRecurringEvent = (params: {
   const shiftMilliseconds = nextStart.getTime() - recurrenceDate.getTime();
   const rule = parseRecurrenceRule(params.event.recurrence.rrule);
   const parts = withoutRecurrenceBounds(recurrenceParts(params.event.recurrence.rrule));
-  const previousRrule = [...parts, `UNTIL=${compactUtc(new Date(recurrenceDate.getTime() - 1))}`].join(";");
-
   const ordinalEvents = expandRecurringEvents({
     events: [
       {
@@ -426,10 +435,12 @@ export const splitRecurringEvent = (params: {
   ].join(";");
   const exdates = (params.event.recurrence.exdate ?? []).map(sameInstantKey);
 
+  const previous = endRecurrenceBefore(params.event.recurrence.rrule, exdates, occurrence.recurrenceId);
+
   return {
     isFirstOccurrence: ordinal === 0,
-    previousRrule,
-    previousExdate: exdates.filter((value) => value < occurrence.recurrenceId),
+    previousRrule: previous.rrule,
+    previousExdate: previous.exdate,
     nextRrule,
     nextExdate: exdates.filter((value) => value >= occurrence.recurrenceId).map((value) => shiftIso(value, shiftMilliseconds)),
   };

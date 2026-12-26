@@ -2219,7 +2219,7 @@ const runItemDelete = async (input: z.infer<typeof ItemDeleteInputSchema>, conte
     const { item, proof, internalId } = resolved.data;
     const t = spacesMessages(context.locale);
     const series = seriesDeleteMessages(context.locale);
-    const change = { access: context.authority, actor: spaceActivityActor(context), dateConfig: await capabilityDateConfig(context) };
+    const change = { access: context.authority, actor: spaceActivityActor(context) };
     const deleted = (summary: string) =>
       ok({ data: { itemId: input.itemId, deleted: true as const }, summary: boundedCapabilitySummary(summary) });
 

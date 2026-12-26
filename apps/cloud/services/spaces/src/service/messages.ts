@@ -510,6 +510,10 @@ export const spacesApiErrorMessage = (status: number, locale?: string | null, ba
       "Dieser Space hat schon die größtmögliche Zahl an Vorlagen dieser Art.",
     "A checklist is only available for tasks": "Eine Checkliste gibt es nur bei Aufgaben.",
     "An event needs a date": "Ein Termin braucht ein Datum.",
+    "Recurring occurrence not found": "Diesen Termin gibt es in der Serie nicht.",
+    "Item is not a recurring series": "Der Eintrag ist keine Serie.",
+    "A series can leave out at most 1000 events. Delete this and the following events, or the whole series.":
+      "Eine Serie kann höchstens 1000 Termine auslassen. Lösche diesen und die folgenden Termine oder die ganze Serie.",
     "Pass either a date or no date, not both": "Gib entweder ein Datum oder kein Datum an, nicht beides.",
     "Title changed; reload and review the current title": "Der Titel wurde geändert. Lade die Aufgabe neu und prüfe den aktuellen Titel.",
     "Request key was already used with different input": "Die Anfrage-Kennung gehört schon zu anderen Eingaben.",

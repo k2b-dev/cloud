@@ -44,10 +44,10 @@ if (process.env.SPACES_CLI_CHILD !== "1") {
   let userId = "";
   let cleanup: () => Promise<void> = async () => undefined;
 
-  const cld = async (args: string[]) => {
+  const cld = async (args: string[], timeZone = "Europe/Berlin") => {
     const proc = Bun.spawn({
       cmd: [process.execPath, "run", cliEntry, "--server", serverUrl, "--token", "cli-test", ...args],
-      env: { ...process.env, CLD_LOCALE: "en", XDG_CONFIG_HOME: cliHome, TZ: "Europe/Berlin" },
+      env: { ...process.env, CLD_LOCALE: "en", XDG_CONFIG_HOME: cliHome, TZ: timeZone },
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
@@ -246,6 +246,69 @@ if (process.env.SPACES_CLI_CHILD !== "1") {
       const today = await cldJson<{ items: Item[] }>(["ls", space.id, "--due", "today"]);
       expect(today.items.map((entry) => entry.id)).toEqual([item.id]);
     }, 60_000);
+
+    test.each(["UTC", "Asia/Tokyo"])(
+      "rm from a terminal in %s removes the events the installation's zone names",
+      async (terminal) => {
+        const settings = await import("@k2b/cloud/services/settings");
+        const read = settings.get;
+        const installation = spyOn(settings, "get").mockImplementation(async <T>(key: string) =>
+          key === "app.timezone" ? ("Europe/Berlin" as T) : read<T>(key),
+        );
+        try {
+          const items = await import("./service/items");
+          const space = await cldJson<{ id: string }>(["create", `Series ${crypto.randomUUID().slice(0, 6)}`]);
+          const [column] = await sql<{ id: string; space_id: string }[]>`
+            SELECT c.id::text, c.space_id::text FROM spaces.columns c JOIN spaces.spaces s ON s.id = c.space_id
+            WHERE s.short_id = ${space.id} ORDER BY c.rank LIMIT 1`;
+          const create = async (data: { startsAt: string; recurringEventId?: string; recurrenceId?: string }) => {
+            const result = await items.create({
+              spaceId: column!.space_id,
+              createdBy: userId,
+              dateConfig: { timeZone: "Europe/Berlin" },
+              data: {
+                columnId: column!.id,
+                title: "Standup",
+                endsAt: new Date(Date.parse(data.startsAt) + 30 * 60_000).toISOString(),
+                ...(data.recurrenceId ? {} : { recurrence: { rrule: "FREQ=WEEKLY;COUNT=5", dtstart: data.startsAt, exdate: [] } }),
+                ...data,
+              },
+            });
+            if (!result.ok) throw new Error(result.error);
+            const [row] = await sql<{ short_id: string }[]>`SELECT short_id FROM spaces.items WHERE id = ${result.data.id}::uuid`;
+            return { id: result.data.id, shortId: row!.short_id };
+          };
+          // 09:00 in Berlin, across the change of the clocks on 28 March.
+          const series = await create({ startsAt: "2027-03-16T08:00:00.000Z" });
+          const changed = await create({
+            startsAt: "2027-04-06T12:00:00.000Z",
+            recurringEventId: series.id,
+            recurrenceId: "2027-04-06T07:00:00.000Z",
+          });
+
+          for (const args of [
+            [changed.shortId],
+            [series.shortId, "--occurrence", "2027-03-30T09:00:00+02:00"],
+            [series.shortId, "--occurrence", "2027-04-13T09:00:00+02:00", "--following"],
+          ]) {
+            const removed = await cld(["spaces", "rm", ...args, "--yes"], terminal);
+            expect(removed.exitCode, removed.stderr).toBe(0);
+          }
+
+          const [left] = await sql<{ rrule: string; exdate: string[] }[]>`
+            SELECT recurrence_rrule AS rrule, array_to_json(recurrence_exdate) AS exdate FROM spaces.items
+            WHERE id = ${series.id}::uuid`;
+          expect(left!.rrule).toContain("UNTIL=20270413T065959Z");
+          expect(left!.exdate.map((date) => new Date(date).toISOString()).sort()).toEqual([
+            "2027-03-30T07:00:00.000Z",
+            "2027-04-06T07:00:00.000Z",
+          ]);
+        } finally {
+          installation.mockRestore();
+        }
+      },
+      60_000,
+    );
 
     test("an item ID in a space without access resolves like a missing item", async () => {
       const [foreign] = await sql<{ id: string }[]>`
