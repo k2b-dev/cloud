@@ -100,6 +100,10 @@ const catalogs = {
   V2Steps: (await import("../v2/steps-messages")).checkStepsMessages,
   V2RowBox: (await import("../v2/row-box-messages")).checkRowBoxMessages,
   V2Reveal: (await import("../v2/reveal-messages")).checkRevealMessages,
+  V2TimeCalendar: (await import("../v2/time-calendar/messages")).checkTimeCalendarMessages,
+  TimeCalendarEntry: (await import("../v2/time-calendar/entry-messages")).checkEntryMessages,
+  TimeCalendarList: (await import("../v2/time-calendar/views/list-messages")).checkListMessages,
+  TimeCalendarYear: (await import("../v2/time-calendar/views/year-messages")).checkYearMessages,
 };
 
 describe("@k2b/ui message catalogs", () => {

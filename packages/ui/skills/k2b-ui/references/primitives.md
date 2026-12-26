@@ -610,6 +610,30 @@ use `Calendar` from `@k2b/ui` in a [`Canvas`](#canvas).
   in its own container the calendar lists the month's events by day,
   including today when empty. Use `empty` for an empty today or agenda.
 
+### TimeCalendar
+
+Use `TimeCalendar` from `@k2b/ui/v2` in a `Pane` for planning over 2, 3 or 4
+weeks, the month and the year, with a list of what comes next: people zoom with
+two fingers, the slider or `+` and `-`, and roll on without an end. Narrower
+than 560 px it is a small month above the events of the chosen day. For a plain
+month use [`Calendar`](#calendar).
+It fills the height of its place. Required: `events`, `timeZone`, `now` (the
+server's clock) and `place` (`{ step, date }`).
+
+- Write `onPlaceChange(place, { history })` into the address with that
+  `history` (`push` or `replace`). A changed `place` moves the calendar.
+- An event has `id`, `title`, `start` and an exclusive `end`. Give it an
+  `href`; the first of its `lines` is the place. A click shows a small card,
+  and "Open" calls `onOpen(event)` or follows `href`. `card={false}` opens at
+  once. `open` is the open event's ID.
+- `load` names the loaded, loading and failed days, and `onNeed(range,
+  signal)` asks for more. `omitted` counts what the first page left out per
+  day, and `loadDay(date, signal)` returns that whole day. `lastDay` is the day
+  of the last event, if the server knows it: then the list says where it ends.
+- `kind: "task"` shows a ring. `onCheck(event, done)` returns a promise: a
+  rejected one takes the ring back and shows the error, `false` takes it back
+  in silence. A saved change stays until `events` shows it.
+
 ### Canvas
 
 The only place for own drawing and own CSS (a map, a chart). `label`

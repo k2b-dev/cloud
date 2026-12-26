@@ -1,0 +1,353 @@
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { Page } from "playwright";
+import { browserName, hoverInPlace, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
+import { manyEvents, shopEvents, signEvents } from "../../../test/time-calendar-events";
+import { axeFindings, type CalendarPages, calendarPages, swing } from "../../../test/time-calendar-page";
+import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
+import { dayOfKey, monthOfDay } from "./days";
+import { wordsFor } from "./words";
+
+let pages: CalendarPages;
+beforeAll(async () => {
+  pages = await calendarPages();
+}, launchHookMs);
+afterAll(() => pages?.close());
+
+const PHONE = { width: 390, height: 780 };
+const scene = (rest: CalendarScene = {}): CalendarScene => ({
+  views: "real",
+  step: "month",
+  date: "2027-03-10",
+  events: shopEvents(),
+  ...rest,
+});
+const title = (page: Page) => page.locator(".k2-tcal-heading h2").innerText();
+const day = (page: Page, key: string) => page.locator(`[data-day="${key}"]`);
+const entry = (page: Page, id: string) => page.locator(`.k2-tcal-chosen [data-entry="${id}"]`);
+/** The words of the list, a line for each entry. */
+const list = (page: Page) =>
+  page
+    .locator(".k2-tcal-chosen :is(h3, .k2-tcal-entry, p)")
+    .evaluateAll((all) => all.map((one) => (one as HTMLElement).innerText.replace(/\s+/g, " ").trim()));
+/** The first week in the picture, how far it is from the upper edge, and how many show. */
+const top = (page: Page) =>
+  page.locator(".k2-tcal-band").evaluate((band) => {
+    const { top, bottom } = band.getBoundingClientRect();
+    const rows = [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].map((row) => ({ row, box: row.getBoundingClientRect() }));
+    const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
+    return { week: inside[0]!.row.dataset.week, off: Math.round(inside[0]!.box.top - top), weeks: inside.length };
+  });
+const rested = async (page: Page) => {
+  await page.evaluate(async () => {
+    const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+    for (let tries = 0, before = Number.NaN; tries < 20; tries++) {
+      const row = Number.parseFloat(band.style.gridAutoRows);
+      if (before === band.scrollTop && Math.abs(band.scrollTop - Math.round(band.scrollTop / row) * row) < 1) return;
+      before = band.scrollTop;
+      await new Promise((done) => setTimeout(done, 300));
+    }
+    throw new Error("the small month never rested");
+  });
+  await settled(page);
+};
+
+/** What someone sees: numbers, dots, and every line of the list, with their places. */
+const picture = () => {
+  const band = [...document.querySelectorAll(".k2-tcal-phone .k2-tcal-band")].find((one) => one.clientHeight > 0)!.getBoundingClientRect();
+  const parts = ".k2-tcal-weekdays > span, .k2-tcal-number, .k2-tcal-dots > i, .k2-tcal-chosen :is(h3, .k2-tcal-entry, .k2-tcal-title, p)";
+  return [...document.querySelectorAll<HTMLElement>(`.k2-tcal-phone :is(${parts})`)].flatMap((element) => {
+    const box = element.getBoundingClientRect();
+    if (box.width === 0 || (element.closest(".k2-tcal-band") && (box.bottom < band.top || box.top > band.bottom))) return [];
+    const { color, backgroundColor } = getComputedStyle(element);
+    const place = [box.left, box.top, box.width, box.height].map(Math.round).join(" ");
+    return [`${element.innerText.replace(/\s+/g, " ").trim()} ${place} ${color} ${backgroundColor}`];
+  });
+};
+
+test("the first picture of the server stands where the browser goes on, on a high and on a low phone", async () => {
+  for (const { step, width, height, locale } of [
+    { step: "month", width: 390, height: 780, locale: "de" },
+    { step: "month", width: 361, height: 540, locale: "en" },
+    { step: "week", width: 390, height: 780, locale: "de" },
+    // there are no hours on a phone, so a day opens its week
+    { step: "day", width: 430, height: 780, locale: "en" },
+  ] as const) {
+    let server: string[] = [];
+    await pages.open(
+      scene({ step, locale }),
+      { width, height },
+      async (page) => {
+        expect({ step, width, seen: await page.evaluate(picture) }).toEqual({ step, width, seen: server });
+        expect(server.length).toBeGreaterThan(15);
+        expect((await top(page)).weeks).toBe(step === "month" ? 6 : 1);
+        const row = await page.locator(".k2-tcal-week").first().boundingBox();
+        expect(row!.height).toBe(height < 600 ? 40 : 46);
+      },
+      {
+        early: async (page) => {
+          server = await page.evaluate(picture);
+        },
+      },
+    );
+  }
+}, 40_000);
+
+test("days carry up to three dots of different colors, and the chosen day lists its entries", async () => {
+  await pages.open(scene(), PHONE, async (page) => {
+    const dots = (key: string) => day(page, key).locator(".k2-tcal-dots > i").count();
+    // four events in three colors, one in one, and none
+    expect([await dots("2027-03-09"), await dots("2027-03-24"), await dots("2027-03-21")]).toEqual([3, 1, 0]);
+    expect(await list(page)).toEqual([
+      "Mittwoch, 10. März",
+      "Angebote einholen 9.–10. März",
+      "09:30–11:00 Kalkulation für den Herbst",
+      "16:00–16:30 Gespräch mit der Druckerei",
+    ]);
+    await day(page, "2027-03-13").click();
+    expect((await list(page))[0]).toBe("Samstag, 13. März");
+    expect(await list(page)).toContain("09:30–10:15 Rundgang durch das Lager");
+    // the delivery began the evening before
+    expect(await list(page)).toContain("bis 01:00 Lieferung am Abend");
+    await day(page, "2027-03-21").click();
+    expect(await list(page)).toEqual(["Sonntag, 21. März", "Keine Termine an diesem Tag."]);
+    expect(await day(page, "2027-03-10").getAttribute("aria-label")).toBe("Mittwoch, 10. März 2027, heute, 3 Termine");
+    expect(
+      await page.locator('[data-day][aria-selected="true"]').evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.day)),
+    ).toEqual(["2027-03-21"]);
+    // the application hears of it once the picture rests, on a slow machine also of the day before
+    await page.waitForFunction(() => window.calendarPage.places.at(-1)?.[0].date === "2027-03-21");
+    expect(await page.evaluate(() => window.calendarPage.places.at(-1))).toEqual([{ step: "month", date: "2027-03-21" }, "replace"]);
+  });
+}, 20_000);
+
+test("every number stands in the middle of its circle, and targets are large enough for a finger", async () => {
+  const events = [...shopEvents(), ...signEvents()];
+  await pages.open(scene({ events, checks: true, date: "2027-03-11" }), { ...PHONE, touch: true }, async (page) => {
+    const off = await page.locator(".k2-tcal-day").evaluateAll((days) =>
+      days.flatMap((cell) => {
+        const text = document.createRange();
+        text.selectNodeContents(cell.querySelector(".k2-tcal-number")!);
+        const [number, box] = [text.getBoundingClientRect(), cell.getBoundingClientRect()];
+        const away = Math.abs((number.left + number.right) / 2 - (box.left + box.right) / 2);
+        return away > 0.5 ? [`${cell.textContent} ${away}`] : [];
+      }),
+    );
+    expect(off).toEqual([]);
+    const small = await page.locator(".k2-tcal-chosen :is([data-entry], [data-check])").evaluateAll((all) =>
+      all.flatMap((one) => {
+        const { width, height } = one.getBoundingClientRect();
+        return width >= 43.99 && height >= 43.99 ? [] : [`${one.outerHTML.slice(0, 80)} ${width} ${height}`];
+      }),
+    );
+    expect(small).toEqual([]);
+    // a finger on the ring checks off, and beside it opens the card
+    await page.locator('[data-check="open-task"]').tap();
+    expect(await page.evaluate(() => window.calendarPage.checks.map(({ id, done }) => [id, done]))).toEqual([["open-task", true]]);
+    expect(await page.locator(".k2-tcal-window").count()).toBe(0);
+    await entry(page, "sketch").tap();
+    expect(await page.locator(".k2-tcal-window h4").innerText()).toBe("Stand skizzieren");
+  });
+}, 20_000);
+
+test("the month rolls week by week, sideways nothing happens, and rolling chooses no other day", async () => {
+  await pages.open(scene(), PHONE, async (page) => {
+    expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
+    await hoverInPlace(day(page, "2027-03-17"));
+    await swing(page, 300);
+    await rested(page);
+    expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
+    await swing(page, 0, 130, 12);
+    await rested(page);
+    const after = await top(page);
+    expect(after.off).toBe(0);
+    expect(after.week! >= "2027-03-15").toBe(true);
+    // the month that has most of the days, which is always the one in the middle of the picture
+    expect(await title(page)).toBe(wordsFor("de").month(monthOfDay(dayOfKey(after.week!) + 20)));
+    expect((await list(page))[0]).toBe("Mittwoch, 10. März");
+    await page.locator(".k2-tcal-today").click();
+    await rested(page);
+    expect(await top(page)).toEqual({ week: "2027-03-01", off: 0, weeks: 6 });
+    // twelve quick clicks are twelve months, and the list goes along
+    await page
+      .locator(".k2-tcal-arrow")
+      .last()
+      .evaluate((button: HTMLElement) => {
+        for (let at = 0; at < 12; at++) button.click();
+      });
+    await rested(page);
+    expect(await title(page)).toBe("März 2028");
+    expect((await list(page))[0]).toBe("Mittwoch, 1. März");
+  });
+}, 30_000);
+
+test("a card that opens while the month still rolls stays open, and the next roll closes it", async () => {
+  await pages.open(scene(), PHONE, async (page) => {
+    const card = page.locator(".k2-tcal-window");
+    const month = page.locator(".k2-tcal-small");
+    await hoverInPlace(month);
+    await swing(page, 0, 130, 12);
+    await entry(page, "costs").click();
+    await rested(page);
+    expect(await card.locator("h4").innerText()).toBe("Kalkulation für den Herbst");
+    // a roll in the same moment would still belong to the last one
+    await page.waitForTimeout(300);
+    await hoverInPlace(month);
+    await swing(page, 0, 130, 12);
+    await rested(page);
+    expect(await card.count()).toBe(0);
+  });
+}, 20_000);
+
+test("a week is one row with the same list, and the other steps keep the day", async () => {
+  await pages.open(scene({ date: "2027-03-25", steps: ["week", "month"] }), PHONE, async (page) => {
+    expect(await page.locator(".k2-tcal-step:visible").allInnerTexts()).toEqual(["Woche", "Monat"]);
+    await page.locator('.k2-tcal-step[data-step="week"]').click();
+    await settled(page);
+    expect(await top(page)).toEqual({ week: "2027-03-22", off: 0, weeks: 1 });
+    expect((await list(page))[0]).toBe("Donnerstag, 25. März");
+    await page.locator(".k2-tcal-arrow").last().click();
+    await rested(page);
+    expect(await top(page)).toEqual({ week: "2027-03-29", off: 0, weeks: 1 });
+    expect((await list(page))[0]).toBe("Donnerstag, 1. April");
+    await page.locator('.k2-tcal-step[data-step="month"]').click();
+    await settled(page);
+    expect((await top(page)).week).toBe("2027-03-29");
+    expect(await title(page)).toBe("April 2027");
+    // wider and narrower again: the same day stays
+    await page.setViewportSize({ width: 900, height: 780 });
+    await page.locator(".k2-tcal-weeks").waitFor();
+    expect(await day(page, "2027-04-01").getAttribute("aria-selected")).toBe("true");
+    await page.setViewportSize(PHONE);
+    await page.locator(".k2-tcal-phone").waitFor();
+    expect((await list(page))[0]).toBe("Donnerstag, 1. April");
+  });
+}, 30_000);
+
+test("a click counts when new data arrives between pressing and letting go, and the list stays where it was scrolled to", async () => {
+  const events = manyEvents(75 * 20);
+  const later = events.map((event) => (event.start === "2027-03-10T07:00" ? { ...event, title: `${event.title} neu` } : event));
+  await pages.open(scene({ events }), PHONE, async (page) => {
+    const scrolled = () => page.locator(".k2-tcal-chosen-list").evaluate((one) => one.scrollTop);
+    await page.locator(".k2-tcal-chosen-list").evaluate((one) => {
+      one.scrollTop = 120;
+    });
+    const target = page.locator(".k2-tcal-chosen [data-entry]").nth(4);
+    const id = await target.getAttribute("data-entry");
+    await pressAcrossRebuild(page, target, () => page.evaluate((next) => window.calendarPage.setEvents(next), later));
+    expect(await page.locator(".k2-tcal-window h4").innerText()).toStartWith(`Termin ${id!.slice(1)}`);
+    expect(await scrolled()).toBe(120);
+    await page.keyboard.press("Escape");
+    await day(page, "2027-03-11").click();
+    expect(await scrolled()).toBe(0);
+  });
+}, 20_000);
+
+test("choosing and new data draw only what changed", async () => {
+  const events = manyEvents(600);
+  await pages.open(scene({ events }), PHONE, async (page) => {
+    await page.waitForTimeout(200);
+    const work = async (run: () => Promise<unknown>) => {
+      await page.evaluate(() => {
+        const weeks = new Set<string>();
+        const watch = new MutationObserver((records) => {
+          for (const { target } of records) weeks.add((target as Element).closest<HTMLElement>(".k2-tcal-week")?.dataset.week ?? "band");
+        });
+        watch.observe(document.querySelector(".k2-tcal-band")!, { subtree: true, childList: true });
+        Object.assign(window, { weeks });
+      });
+      await run();
+      await page.waitForTimeout(100);
+      return page.evaluate(() => [...(window as unknown as { weeks: Set<string> }).weeks]);
+    };
+    expect(await work(() => day(page, "2027-03-18").click())).toEqual([]);
+    expect(await work(() => page.evaluate((next) => window.calendarPage.setEvents(next), events))).toEqual([]);
+    const one = events.map((event) => (String(event.start).startsWith("2027-03-18") ? { ...event, tone: "violet" as const } : event));
+    expect(await work(() => page.evaluate((next) => window.calendarPage.setEvents(next), one))).toEqual(["2027-03-15"]);
+  });
+}, 20_000);
+
+test("a day that is not loaded claims nothing, and one with more says how many", async () => {
+  const load = [{ from: "2027-03-01", to: "2027-03-15", state: "loaded" as const }];
+  await pages.open(scene({ events: [], load, omitted: { "2027-03-11": 4 } }), PHONE, async (page) => {
+    expect((await list(page))[1]).toBe("Keine Termine an diesem Tag.");
+    await day(page, "2027-03-11").click();
+    expect(await list(page)).toEqual(["Donnerstag, 11. März"]);
+    await page.getByRole("button", { name: "+4 weitere" }).click();
+    expect(await page.locator('.k2-tcal-window[data-kind="day"]').getByRole("status").innerText()).toBe("lädt …");
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => window.calendarPage.needs.length > 0);
+    await day(page, "2027-03-24").click();
+    expect((await list(page))[1]).toBe("lädt …");
+    await page.evaluate(() =>
+      window.calendarPage.setLoad([
+        { from: "2027-01-01", to: "2027-03-01", state: "failed" },
+        { from: "2027-03-01", to: "2027-03-15", state: "loaded" },
+        { from: "2027-03-15", to: "2027-08-01", state: "failed" },
+      ]),
+    );
+    expect((await list(page))[1]).toStartWith("Der Rest dieses Tages wurde nicht geladen.");
+  });
+}, 20_000);
+
+test("the keyboard goes from day to day and into the list", async () => {
+  await pages.open(scene({ weekStart: 0 }), PHONE, async (page) => {
+    const focused = () =>
+      page.evaluate(() => (document.activeElement as HTMLElement).dataset.day ?? (document.activeElement as HTMLElement).dataset.entry);
+    await day(page, "2027-03-10").focus();
+    for (const [key, to] of [
+      ["ArrowRight", "2027-03-11"],
+      ["ArrowDown", "2027-03-18"],
+      ["Home", "2027-03-14"],
+      ["End", "2027-03-20"],
+      ["PageDown", "2027-04-20"],
+      ["PageUp", "2027-03-20"],
+    ] as const) {
+      await page.keyboard.press(key);
+      expect(await focused()).toBe(to);
+    }
+    for (let at = 0; at < 4; at++) await page.keyboard.press("ArrowUp");
+    expect(await focused()).toBe("2027-02-20");
+    expect((await list(page))[0]).toBe("Samstag, 20. Februar");
+    await day(page, "2027-03-10").click();
+    await day(page, "2027-03-10").focus();
+    await page.keyboard.press("Space");
+    expect(await page.locator(".k2-tcal-window").count()).toBe(0);
+    await entry(page, "costs").focus();
+    await page.keyboard.press("Space");
+    expect(await page.locator(".k2-tcal-window h4").innerText()).toBe("Kalkulation für den Herbst");
+    await page.keyboard.press("Escape");
+    expect(await focused()).toBe("costs");
+  });
+}, 20_000);
+
+test("two fingers never zoom the page", async () => {
+  await pages.open(scene(), { ...PHONE, touch: true }, async (page) => {
+    // Browsers take what every element up to the page allows, and none here allows a pinch.
+    const allows = await page.locator(".k2-tcal").evaluate((root) => getComputedStyle(root).touchAction);
+    expect(allows).toBe("pan-x pan-y");
+    if (browserName === "webkit") return;
+    const cdp = await page.context().newCDPSession(page);
+    const box = (await page.locator(".k2-tcal-band").boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await cdp.send("Input.synthesizePinchGesture", { x, y, scaleFactor: 2, gestureSourceType: "touch" });
+    expect(await page.evaluate(() => visualViewport!.scale)).toBe(1);
+    expect(await page.locator(".k2-tcal").getAttribute("data-step")).toBe("month");
+  });
+}, 20_000);
+
+test("less motion: a page is there at once", async () => {
+  await pages.open(scene(), { ...PHONE, reducedMotion: "reduce" }, async (page) => {
+    await page.locator(".k2-tcal-arrow").last().click();
+    // settled: without motion the page stands with the click
+    expect(await top(page)).toEqual({ week: "2027-03-29", off: 0, weeks: 6 });
+  });
+}, 20_000);
+
+test("the phone passes axe, light and dark", async () => {
+  await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), PHONE, async (page) => {
+    for (const key of ["2027-03-10", "2027-03-11"]) {
+      await day(page, key).click();
+      expect(await axeFindings(page)).toEqual([]);
+    }
+  });
+}, 40_000);
