@@ -685,63 +685,63 @@ describe(`Spaces month view in ${browserName}`, () => {
     }
   }, 60_000);
 
-  for (const [name, view] of [
-    ["desktop", desktop],
-    ["phone", phone],
+  // One step on each device; filter.test.ts names the view of every step.
+  for (const [name, view, step] of [
+    ["desktop", desktop, "3weeks"],
+    ["phone", phone, "list"],
   ] as const)
     test(`${name}: a link to a step this calendar cannot draw opens the month and leaves the remembered view alone`, async () => {
-      for (const step of ["2weeks", "3weeks", "4weeks", "list"]) {
-        const asked = viewRequests.length;
-        const page = await open(view, { href: monthHref("2026-10-09", step), firstPicture: true });
-        try {
-          const opened = page.url();
-          const showsMonth = () =>
-            page
-              .locator(".k2b-calendar-header")
-              .getByRole("button", { name: /Month$/ })
-              .waitFor();
-          await showsMonth();
-          expect(await rememberedCalendarView(page)).toBeNull();
-          await shoot(page, `${name}-${view.width}-en-opened-as-${step}`);
-          // The Space was left in the day; the month that stands in for the step is nobody's choice.
-          await page.evaluate(() => {
-            const settings = { spaces: { Space1: { view: "calendar", hideSettings: false, calendarView: "day" } } };
-            document.cookie = `settings-app-spaces=${encodeURIComponent(JSON.stringify(settings))}; path=/`;
-          });
-          await page.reload();
-          await showsMonth();
-          await page.waitForLoadState("networkidle");
-          expect(page.url()).toBe(opened);
-          expect(await rememberedCalendarView(page)).toBe("day");
-          // Its menu offers what the calendar draws, and a choice there is remembered.
-          await page
+      const asked = viewRequests.length;
+      const page = await open(view, { href: monthHref("2026-10-09", step), firstPicture: true });
+      try {
+        const opened = page.url();
+        const showsMonth = () =>
+          page
             .locator(".k2b-calendar-header")
             .getByRole("button", { name: /Month$/ })
-            .click();
-          const menu = page.locator('[data-k2-part="Menu"]');
-          await menu.getByText("Week", { exact: true }).waitFor();
-          expect((await menu.getByRole("menuitemradio").allTextContents()).map((text) => text.trim())).toEqual([
-            "Day",
-            "Week",
-            "Month",
-            "Year",
-          ]);
-          await menu.getByText("Week", { exact: true }).click();
-          await page.waitForURL(/cv=week/);
-          expect(await rememberedCalendarView(page)).toBe("week");
-          await page.goBack();
-          await showsMonth();
-          expect(page.url()).toBe(opened);
-          expect(await rememberedCalendarView(page)).toBe("week");
-          // Every read asked for the days of a view the page draws.
-          const views = viewRequests.slice(asked).map((href) => new URL(href, "http://spaces.local").searchParams.get("cv"));
-          expect(views.length).toBeGreaterThan(0);
-          expect(views.filter((read) => read !== "month" && read !== "week")).toEqual([]);
-        } finally {
-          await page.context().close();
-        }
+            .waitFor();
+        await showsMonth();
+        expect(await rememberedCalendarView(page)).toBeNull();
+        await page.waitForLoadState("networkidle");
+        await shoot(page, `${name}-${view.width}-en-opened-as-${step}`);
+        // The Space was left in the day; the month that stands in for the step is nobody's choice.
+        await page.evaluate(() => {
+          const settings = { spaces: { Space1: { view: "calendar", hideSettings: false, calendarView: "day" } } };
+          document.cookie = `settings-app-spaces=${encodeURIComponent(JSON.stringify(settings))}; path=/`;
+        });
+        await page.reload();
+        await showsMonth();
+        await page.waitForLoadState("networkidle");
+        expect(page.url()).toBe(opened);
+        expect(await rememberedCalendarView(page)).toBe("day");
+        // Its menu offers what the calendar draws, and a choice there is remembered.
+        await page
+          .locator(".k2b-calendar-header")
+          .getByRole("button", { name: /Month$/ })
+          .click();
+        const menu = page.locator('[data-k2-part="Menu"]');
+        await menu.getByText("Week", { exact: true }).waitFor();
+        expect((await menu.getByRole("menuitemradio").allTextContents()).map((text) => text.trim())).toEqual([
+          "Day",
+          "Week",
+          "Month",
+          "Year",
+        ]);
+        await menu.getByText("Week", { exact: true }).click();
+        await page.waitForURL(/cv=week/);
+        expect(await rememberedCalendarView(page)).toBe("week");
+        await page.goBack();
+        await showsMonth();
+        expect(page.url()).toBe(opened);
+        expect(await rememberedCalendarView(page)).toBe("week");
+        // Every read asked for the days of a view the page draws.
+        const views = viewRequests.slice(asked).map((href) => new URL(href, "http://spaces.local").searchParams.get("cv"));
+        expect(views.length).toBeGreaterThan(0);
+        expect(views.filter((read) => read !== "month" && read !== "week")).toEqual([]);
+      } finally {
+        await page.context().close();
       }
-    }, 120_000);
+    }, 60_000);
 
   for (const [name, view] of [
     ["desktop", desktop],
