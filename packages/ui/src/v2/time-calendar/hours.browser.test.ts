@@ -647,6 +647,68 @@ test("swiping, stretching and data that arrives again draw nothing that stands a
   });
 }, 40_000);
 
+for (const step of ["week", "day"] as const) {
+  test(`${step}: a place that is set out of sight shows with its time once the calendar is seen again, and nothing is told before`, async () => {
+    await pages.open(scene({ step, load: [] }), WIDE, async (page) => {
+      await rested(page);
+      const told = () =>
+        page.evaluate(() => {
+          const { places, ranges, needs } = window.calendarPage;
+          return { places: places.length, ranges: ranges.length, needs: needs.length, last: ranges.at(-1) };
+        });
+      const display = (value: string) =>
+        page.evaluate((value) => {
+          document.getElementById("root")!.style.display = value;
+        }, value);
+      const shows = async (day: string, minute: number) => {
+        await rested(page);
+        const now = await stand(page);
+        expect({ day: now.day, off: now.off }).toEqual({ day, off: 0 });
+        expect(Math.abs(now.minute - minute)).toBeLessThanOrEqual(1);
+        const seen = await front(page, "[data-day]").first().boundingBox();
+        expect(seen!.width).toBeGreaterThan(50);
+      };
+      // rolled by hand, hidden and shown: it stands where it stood
+      await page.mouse.move(600, 500);
+      await page.mouse.wheel(0, 90);
+      await rested(page);
+      const rolled = await stand(page);
+      await display("none");
+      await page.waitForTimeout(400);
+      await display("");
+      await shows(rolled.day, rolled.minute);
+      for (const { date, first, minute, width } of [
+        { date: "2029-06-13", first: "2029-06-11", minute: 180, width: WIDE.width },
+        { date: "2029-06-20", first: "2029-06-18", minute: 480, width: WIDE.width },
+        { date: "2027-03-10", first: "2027-03-08", minute: 60, width: 900 },
+      ]) {
+        const day = step === "week" ? first : date;
+        const before = await told();
+        await display("none");
+        await page.waitForTimeout(50);
+        await page.evaluate(([step, date, minute]) => window.calendarPage.setPlace({ step, date, minute }), [step, date, minute] as const);
+        await page.setViewportSize({ width, height: WIDE.height });
+        await page.waitForTimeout(400);
+        expect(await told()).toEqual(before);
+        await display("");
+        await shows(day, minute);
+        const after = await told();
+        // it was told where to go, so it only says which days show
+        expect({ places: after.places, last: after.last!.split(" ")[0] }).toEqual({ places: before.places, last: day });
+        if (date === "2029-06-13") expect(after.needs).toBeGreaterThan(before.needs);
+      }
+      // the other step for the first time while nobody sees it
+      const other = step === "week" ? ("day" as const) : ("week" as const);
+      await display("none");
+      await page.waitForTimeout(50);
+      await page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2028-02-16", minute: 300 }), other);
+      await page.waitForTimeout(400);
+      await display("");
+      await shows(other === "week" ? "2028-02-14" : "2028-02-16", 300);
+    });
+  }, 40_000);
+}
+
 test.skipIf(browserName === "webkit")(
   "a finger swipes one page, and the browser itself snaps it",
   async () => {

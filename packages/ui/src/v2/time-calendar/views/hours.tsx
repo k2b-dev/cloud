@@ -174,8 +174,9 @@ const Hours = (props: ViewProps) => {
 
     let opened = false;
     createEffect(
-      on([calendar.measured, calendar.columns, calendar.size], ([measured, { left, column }], before) => {
-        if (!measured) return;
+      on([calendar.measured, calendar.columns, calendar.size, calendar.hidden], ([measured, { left, column }, , hidden], before) => {
+        // Out of sight nothing has a size, and the browser takes no place to scroll to. Both follow once it shows again.
+        if (!measured || hidden) return;
         root.style.setProperty("--tcal-left", `${left}px`);
         root.style.setProperty("--tcal-column", `${column}px`);
         const height = scroller.clientHeight;
@@ -274,7 +275,8 @@ const Hours = (props: ViewProps) => {
 
     const edge = createEdgeSteps(PAGE_PACE);
     props.ready({
-      show: (how, minute) => engine.show(how, minute),
+      // Before it was ever seen it has no place yet, and finds the one of the calendar then.
+      show: (how, minute) => opened && engine.show(how, minute),
       spotAt({ x, y }, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();

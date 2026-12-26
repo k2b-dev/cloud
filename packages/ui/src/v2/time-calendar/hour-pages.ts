@@ -205,6 +205,8 @@ export const createHourPages = (options: HourPagesOptions) => {
   /* ---- What the browser scrolls by itself: the hours, and on a screen for fingers the pages as well ---- */
   const scrolled = () => {
     cancelFrame = undefined;
+    // Out of sight the browser forgets where it stood, and that is no movement.
+    if (!scroller.clientWidth) return;
     const [toLeft, toTop] = [scroller.scrollLeft, scroller.scrollTop];
     // Px that the browser rounded away are no movement.
     const [sideways, upwards] = [Math.abs(toLeft - left) > 1, Math.abs(toTop - top) > 1];

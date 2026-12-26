@@ -37,9 +37,8 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     const measure = () => {
       const [width, height] = [root.clientWidth, root.clientHeight];
       // A hidden page has no size. What stood there stays, and the next one that shows is measured.
-      if (width && height) {
-        measureCalendar(calendar, { width, height, head: head.offsetHeight, touch: touch.matches }, () => area.getBoundingClientRect().top);
-      }
+      const size = width && height ? { width, height, head: head.offsetHeight, touch: touch.matches } : undefined;
+      measureCalendar(calendar, size, () => area.getBoundingClientRect().top);
     };
     measure();
     const watch = new ResizeObserver(measure);

@@ -288,6 +288,57 @@ test("the time it is: a strong line today, a fine one over the week, and the lab
   }
 }, 30_000);
 
+test("at midnight the time it is goes on in the next day, and the picture stays where it is", async () => {
+  const seen = (page: Page) =>
+    page.evaluate(() => {
+      const shown = document.querySelector(".k2-tcal-hour-page[data-front]")!;
+      const line = shown.querySelector<HTMLElement>(".k2-tcal-now");
+      return {
+        first: shown.querySelector<HTMLElement>("[data-day]")!.dataset.day,
+        today: shown.querySelector<HTMLElement>('[aria-current="date"]')?.dataset.day,
+        minute: line && Math.round((Number.parseFloat(line.style.top) / 100) * 1440),
+        label: document.querySelector(".k2-tcal-times > b")!.hasAttribute("data-shown"),
+      };
+    });
+  for (const { step, now, before, after, next } of [
+    {
+      step: "week",
+      now: "2027-03-10T22:50:00Z",
+      before: { first: "2027-03-08", today: "2027-03-10", minute: 1430, label: true },
+      after: { first: "2027-03-08", today: "2027-03-11", minute: 10, label: true },
+    },
+    {
+      step: "week",
+      now: "2027-03-14T22:50:00Z",
+      before: { first: "2027-03-08", today: "2027-03-14", minute: 1430, label: true },
+      after: { first: "2027-03-08", today: undefined, minute: null, label: false },
+      next: { first: "2027-03-15", today: "2027-03-15", minute: 10, label: true },
+    },
+    {
+      step: "day",
+      now: "2027-03-14T22:50:00Z",
+      before: { first: "2027-03-14", today: "2027-03-14", minute: 1430, label: true },
+      after: { first: "2027-03-14", today: undefined, minute: null, label: false },
+      next: { first: "2027-03-15", today: "2027-03-15", minute: 10, label: true },
+    },
+  ] as const) {
+    await pages.open(scene({ step, now, date: before.today, manual: true }), WIDE, async (page) => {
+      const run = (ms: number) => page.evaluate((ms) => window.calendarPage.clock!.run(ms), ms);
+      await run(1000);
+      // settled: the time of the calendar only runs when the test says so
+      expect(await seen(page)).toEqual(before);
+      await run(1_200_000);
+      // settled: as above
+      expect(await seen(page)).toEqual(after);
+      if (!next) return;
+      await page.locator(".k2-tcal-arrow").last().click();
+      await run(1000);
+      // settled: as above
+      expect(await seen(page)).toEqual(next);
+    });
+  }
+}, 30_000);
+
 test("on days when the clocks change every event stands at its time, in every zone", async () => {
   const place = (page: Page, day: string) =>
     page.evaluate((key) => {
