@@ -26,7 +26,15 @@ type Sound =
   | "task"
   | "find"
   | "mile"
-  | "pop";
+  | "pop"
+  | "tock"
+  | "wake"
+  | "gust"
+  | "crunch"
+  | "burst"
+  | "honk"
+  | "quack"
+  | "spell";
 /**
  * Soft tones from one scale of five notes, so whatever sounds at the same time fits together. There is no audio
  * context until `on()`, and `on()` only follows a key press or a click.
@@ -38,7 +46,8 @@ export const band = () => {
   let device: Device | null = null,
     live = false,
     windNow = 0,
-    lampAt = -1;
+    lampAt = -1,
+    spellAt = -1;
   const pitch = (n: number) => 220 * 2 ** (nth([0, 2, 4, 7, 9], ((n % 5) + 5) % 5) / 12 + Math.floor(n / 5));
   type Tone = { to?: number; late?: number; type?: OscillatorType; soft?: number; curve?: Float32Array<ArrayBuffer> };
   /** One tone: it glides from `f` to `to`, swells for a moment and fades. */
@@ -165,6 +174,37 @@ export const band = () => {
     fall: () => {
       ring(330, 0.55, 0.16, { to: 82, type: "triangle", soft: 0.012 });
       breath(900, 140, 0.4, 0.16);
+    },
+    /* Watch, umbrella, snowball, horn and magic hat. */
+    tock: () => ring(pitch(6), 0.05, 0.05, { to: pitch(5), type: "triangle", soft: 0.003 }),
+    wake: () => {
+      ring(pitch(0), 0.45, 0.09, { to: pitch(5), type: "triangle", soft: 0.05 });
+      breath(200, 900, 0.4, 0.06);
+    },
+    gust: () => {
+      breath(420, 1500, 0.26, 0.2);
+      ring(420, 0.16, 0.07, { to: 700, type: "triangle", soft: 0.02 });
+    },
+    crunch: (n: number) => {
+      breath(700, 260, 0.13, 0.24);
+      ring(pitch(Math.min(n, 9) - 2), 0.2, 0.09, { type: "triangle" });
+    },
+    burst: () => {
+      breath(1300, 180, 0.4, 0.3);
+      ring(210, 0.2, 0.12, { to: 80, type: "triangle" });
+    },
+    honk: () => {
+      for (const f of [233, 294, 349]) ring(f, 0.46, 0.05, { to: f * 0.985, type: "sawtooth", soft: 0.02 });
+    },
+    quack: () => {
+      for (const late of [0, 0.13]) ring(430, 0.1, 0.09, { to: 250, late, type: "sawtooth", soft: 0.006 });
+    },
+    spell() {
+      const now = device?.a.currentTime ?? 0;
+      if (now - spellAt < 0.12) return;
+      spellAt = now;
+      bell(8, 0.05);
+      bell(10, 0.05, 0.06);
     },
     tick: (k: number) => ring(pitch(Math.floor(k * 5)), 0.05, 0.035),
     record: () => {

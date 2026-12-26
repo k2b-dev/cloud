@@ -35,10 +35,15 @@ export type Press = "left" | "right" | "jump" | "duck";
 export type Kind = "l" | "g" | "h" | "b";
 export type Gift = "battery" | "spring" | "jet";
 /** What helps for a while, and what the robot only wears for its looks. */
-export type Helper = "helmet" | "balloons" | "paint";
+export type Helper = "helmet" | "balloons" | "paint" | "watch" | "umbrella" | "snow" | "horn" | "hat";
+/** What runs out by itself. */
+export type Timed = "paint" | "watch" | "umbrella" | "snow" | "hat";
 export type Gear = Helper | "cap" | "goggles" | "propeller" | "crown";
 export type TaskKind = "lamps" | "jump" | "near" | "boost" | "duck" | "row" | "far" | "smash";
-/** `seen` and `mine`: when it last was right ahead, and whether it ever was. `gone`: when it was knocked over, and which `way`. */
+/**
+ * `seen` and `mine`: when it last was right ahead, and whether it ever was. `gone`: when it was knocked over, and which
+ * `way`; `fled` ran away from the horn, `stuck` hangs on the snowball, `full` closed a gap. `duck`: when it became one.
+ */
 export type Obstacle = {
   d: number;
   lane: number;
@@ -50,6 +55,10 @@ export type Obstacle = {
   way: number;
   tip: number;
   mine?: boolean;
+  fled?: boolean;
+  stuck?: boolean;
+  full?: "snow" | "water";
+  duck?: number;
 };
 /** A gap reaches from `a` to `b`. */
 export type Gap = Obstacle & { a: number; b: number };
@@ -57,7 +66,7 @@ export type Lamp = { d: number; x: number; y: number; born?: number; got?: boole
 export type Find<Name> = { d: number; lane: number; x: number; y: number; kind: Name; got: boolean };
 /** A gift at work: from where to where, and for the spring where each hop starts and ends. */
 export type Boost = { kind: Gift; from: number; to: number; y: number; v: number; hops: [number, number][]; warned: number };
-export type Robot = {
+export type Robot = Record<Timed, number> & {
   d: number;
   v: number;
   lane: number;
@@ -84,7 +93,12 @@ export type Robot = {
   helmet: boolean;
   balloons: number;
   float: number;
-  paint: number;
+  horn: number;
+  /** How many things hang on the snowball. */
+  ball: number;
+  /** The umbrella has just hopped, the horn has just sounded. */
+  gust: boolean;
+  honk: boolean;
   at?: Obstacle | null;
 };
 type Task = { kind: TaskKind; goal: number; from: number; now: number };
@@ -101,14 +115,16 @@ export type Lesson = {
 };
 /** What happened since the last picture, for the eye and the ear. */
 export type GameEvent =
-  | { kind: "lamp" | "smash" | "near" | Gear; won: number; d: number; x: number; y: number; chain: number; how?: Move }
+  | { kind: "lamp" | "smash" | "near" | "stick" | "quack" | Gear; won: number; d: number; x: number; y: number; chain: number; how?: Move }
   | { kind: "land" | "hop"; impact: number }
-  | { kind: "end" | "warn"; what: Gift }
+  | { kind: "end"; what: Gift }
+  | { kind: "warn"; what: Gift | Timed }
+  | { kind: "spent"; what: Timed }
   | { kind: "gift"; what: Gift; d: number; x: number; y: number }
   | { kind: "lesson" | "helped" | "learned"; what: Move }
   | { kind: "mile" | "beyond"; d: number }
   | { kind: "task"; what: TaskKind; goal: number }
-  | { kind: "pop" | "saved" | "fall"; d: number; x: number; y: number };
+  | { kind: "pop" | "saved" | "fall" | "honk" | "gust" | "spell"; d: number; x: number; y: number };
 /** The robot has picked something up that helps it or that it wears. */
 export const isFind = (e: GameEvent): e is GameEvent & { kind: Gear; won: number } => GEAR.some((q) => q === e.kind);
 /**
@@ -180,13 +196,27 @@ export const taskAt = (n: number): Task => {
 /** Every so often a gate stands over the road, and behind it another land begins. */
 export const MILE = 500;
 /**
- * What lies on the road now and then. It belongs to this round only. The first three help, and each shows how long: the
- * helmet takes one fall, every balloon carries one big jump, and the paint doubles all points until its trail runs dry.
+ * What lies on the road now and then. It belongs to this round only. Everything in the first list helps in a way of its
+ * own, and the robot shows how long: the helmet takes one fall, every balloon carries one big jump, the paint doubles all
+ * points until its trail runs dry, the watch slows everything down, the umbrella glides and hops on in the air,
+ * the snowball rolls up what stands in the way, and at every sound of the horn the barriers run away. The magic hat is
+ * for long rounds: it turns what comes into rubber ducks. The rest is only for looks.
  */
-export const HELPERS: Helper[] = ["helmet", "balloons", "paint"],
-  GEAR: Gear[] = [...HELPERS, "cap", "goggles", "propeller", "crown"];
-export const PAINT = 10,
-  FLOAT = 2.4;
+export const HELPERS: Helper[] = ["helmet", "balloons", "paint", "watch", "umbrella", "snow", "horn"],
+  GEAR: Gear[] = [...HELPERS, "hat", "cap", "goggles", "propeller", "crown"];
+/** What runs out by itself, and after how many seconds. */
+export const LONG: Record<Timed, number> = { paint: 10, watch: 4.5, umbrella: 9, snow: 7, hat: 8 },
+  TIMED: Timed[] = ["paint", "watch", "umbrella", "snow", "hat"];
+/**
+ * How high a balloon carries, how fast an umbrella sinks, how strong its hops are and how high they lead, and how many
+ * seconds ahead horn and hat reach.
+ */
+export const FLOAT = 2.4,
+  SINK = 1.5,
+  GUST = 6.2,
+  ROOF = 2.2,
+  LOUD = 1.35,
+  SPELL = 1.3;
 
 /**
  * One round. `r` is the robot; `things`, `gaps`, `lamps` and `gifts` are the course, which grows ahead of it.
@@ -230,6 +260,10 @@ export type Round = {
   up: (q?: Robot) => void;
   press: (what: Press) => boolean;
   drop: (kind: Gear) => boolean;
+  /** Something found on the road: what it does begins at once. */
+  give: (kind: Gear) => void;
+  /** How fast the time of the round runs: a lesson and the watch slow it down. */
+  speed: () => number;
   tick: () => void;
 };
 const isGap = (o: Obstacle | Gap): o is Gap => o.kind === "g";
@@ -402,6 +436,14 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
     balloons: 0,
     float: 0,
     paint: 0,
+    watch: 0,
+    umbrella: 0,
+    snow: 0,
+    hat: 0,
+    horn: 0,
+    ball: 0,
+    gust: false,
+    honk: false,
   };
   /** Every action is remembered until it can happen: the lane at once, a jump until the wheel is down, a duck too. */
   const side = (s: number, q = r) => {
@@ -438,9 +480,14 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
   const gapAt = (q: Robot) => {
     for (const g of gaps) {
       if (g.a > q.d) return false;
-      if (q.d > g.a + 0.12 && q.d < g.b - 0.2 && Math.abs(q.x - g.x) < LANE * 0.42) return true;
+      if (!g.gone && q.d > g.a + 0.12 && q.d < g.b - 0.2 && Math.abs(q.x - g.x) < LANE * 0.42) return true;
     }
     return false;
+  };
+  /** Behind a row and with time to see the next one: here the snowball may fall apart. */
+  const rest = (q: Robot) => {
+    const free = (from: number, to: number) => to < q.d - 0.3 || from > q.d + q.v * 0.5;
+    return things.every((o) => o.gone || free(o.d, o.d)) && gaps.every((o) => o.gone || free(o.a, o.b));
   };
   /* ---- gifts ---- */
   const flies = (b: Boost | null): b is Boost => !!b && b.kind !== "battery";
@@ -502,7 +549,7 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
     guide = lane;
     line(b.to + v * 0.45, b.to + v * 1.25, lane, 0.5);
     lamps.sort((p, q) => p.d - q.d);
-    Object.assign(r, { boost: b, duck: 0, dive: false, held: false, wish: 0, hop: 0, float: 0 });
+    Object.assign(r, { boost: b, duck: 0, dive: false, held: false, wish: 0, hop: 0, float: 0, snow: 0 });
     g.lesson = null;
     g.tempo = 1;
   }
@@ -528,7 +575,18 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
   function move(q: Robot) {
     q.t += STEP;
     if (q.safe > 0) q.safe -= STEP;
-    if (q.paint > 0) q.paint -= STEP;
+    /* The last glide under the umbrella always ends well, and the snowball carries the robot until there is a good place. */
+    for (const n of TIMED) {
+      if (q[n] > STEP) q[n] -= STEP;
+      else if (q[n] > 0) {
+        if (n === "umbrella" && q.air) q.safe = 0.35;
+        else if (n !== "snow" || rest(q)) {
+          q[n] = 0;
+          if (n === "snow") q.safe = 0.35;
+        }
+      }
+    }
+    const firm = q.safe > 0 || q.snow > 0;
     q.since += STEP;
     q.moved += STEP;
     q.landed = -1;
@@ -567,10 +625,11 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
     if (q.duck > 0 && !(q.held && q.duck < STEP * 2)) q.duck -= STEP;
     if (q.air) {
       q.vy -= (q.float || FALL) * STEP;
+      if (q.umbrella && !q.float) q.vy = Math.max(q.vy, -SINK);
       if (q.dive) q.vy = Math.min(q.vy, -DIVE);
       q.y += q.vy * STEP;
       if (q.y <= 0) {
-        if (!b && !q.float && q.safe <= 0 && (gapAt(q) || q.y < -0.3)) {
+        if (!b && !q.float && !firm && (gapAt(q) || q.y < -0.3)) {
           if (q.y < -0.34) q.hit = "gap";
         } else {
           q.landed = -q.vy;
@@ -587,29 +646,37 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
           }
         }
       }
-    } else if (!b && q.safe <= 0 && gapAt(q)) {
+    } else if (!b && !firm && gapAt(q)) {
       q.air = true;
       q.jumped = false;
       q.since = 0;
       q.vy = 0;
       q.duck = 0;
     }
-    if (q.wish > 0 && q.wait <= 0 && !q.hit && (!q.air || (!q.jumped && q.since < LATE))) {
-      q.vy = JUMP;
+    /* Under the umbrella every press is another hop, until its time is over. */
+    const again = q.umbrella > STEP && q.air && q.vy < 2 && !q.dive && !q.float;
+    if (q.wish > 0 && q.wait <= 0 && !q.hit && (again || !q.air || (!q.jumped && q.since < LATE))) {
+      q.vy = again ? Math.min(GUST, Math.sqrt(2 * FALL * Math.max(0.05, ROOF - q.y))) : JUMP;
       q.y = Math.max(0, q.y);
       q.air = q.jumped = true;
       q.since = q.wish = q.duck = 0;
       q.dive = false;
-      if (q.balloons && !b) soar(q);
+      q.gust = again;
+      if (!again && q.balloons && !b) soar(q);
+      if (!again && q.horn && !b && !q.snow) {
+        q.horn--;
+        q.honk = true;
+      }
     }
-    if (b || q.float || q.safe > 0) return;
+    if (b || q.float || firm) return;
     const kind = 1 - 0.6 * gentle(q.d),
       deep = DEEP * kind,
       low = OVER * kind;
     for (const o of things) {
       if (o.d > q.d + deep) break;
-      if (o.gone || o.d < q.d - deep || Math.abs(o.x - q.x) > SIDE) continue;
-      if (o.kind === "l" ? q.y < low : o.kind === "b" ? q.duck <= 0 || q.y > 0.2 : true) {
+      if (o.gone || o.duck || o.d < q.d - deep || Math.abs(o.x - q.x) > SIDE) continue;
+      /* Only hops under the umbrella go over a beam or a high barrier. */
+      if (o.kind === "l" ? q.y < low : o.kind === "b" ? (q.duck <= 0 || q.y > 0.2) && q.y < 1.45 : q.y < 1.7) {
         q.hit = "barrier";
         q.at = o;
       }
@@ -653,12 +720,22 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
     factor,
     press,
     drop,
+    give,
+    speed,
     tick,
   };
   function factor() {
     return (1 + Math.min(4, Math.floor(g.chain / 6))) * (r.paint > 0 ? 2 : 1);
   }
-  const earn = (kind: "lamp" | "smash" | "near" | Gear, points: number, links: number, d: number, x: number, y: number, how?: Move) => {
+  const earn = (
+    kind: "lamp" | "smash" | "near" | "stick" | "quack" | Gear,
+    points: number,
+    links: number,
+    d: number,
+    x: number,
+    y: number,
+    how?: Move,
+  ) => {
     g.chain += links;
     g.best = Math.max(g.best, g.chain);
     g.hot = 4;
@@ -668,6 +745,71 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
   };
   let had: Boost | null = null,
     floating = 0;
+  const left: Record<Timed, number> = { paint: 0, watch: 0, umbrella: 0, snow: 0, hat: 0 };
+  function give(kind: Gear) {
+    if (kind === "helmet") r.helmet = true;
+    else if (kind === "balloons" || kind === "horn") r[kind] = 3;
+    else for (const n of TIMED) if (n === kind) r[n] = LONG[n];
+    if (kind !== "snow") return;
+    r.ball = 0;
+    g.lesson = null;
+    g.tempo = 1;
+  }
+  function speed() {
+    return g.tempo * (1 - 0.45 * ease(clamp(Math.min((LONG.watch - r.watch) / 0.25, r.watch / 0.4), 0, 1)));
+  }
+  const near = (o: Obstacle, q: number) => Math.abs(o.d - r.d) < q && Math.abs(o.x - r.x) < SIDE;
+  /** What snowball, horn and magic hat do to the things on the road. */
+  function wonders() {
+    if (r.honk) {
+      r.honk = false;
+      events.push({ kind: "honk", d: r.d, x: r.x, y: r.y });
+      for (const o of things)
+        if (!o.gone && o.d > r.d - 0.2 && o.d < r.d + r.v * LOUD) {
+          o.gone = r.t;
+          o.fled = true;
+          o.way = o.lane - 1 || (hash(o.d | 0, 78) < 0.5 ? -1 : 1);
+        }
+    }
+    if (r.gust) {
+      r.gust = false;
+      events.push({ kind: "gust", d: r.d, x: r.x, y: r.y });
+    }
+    if (r.hat)
+      for (const o of [...things, ...gaps]) {
+        if (o.gone || o.duck || o.d < r.d - 1 || o.d > r.d + r.v * SPELL) continue;
+        if (isGap(o)) {
+          o.gone = r.t;
+          o.full = "water";
+        } else o.duck = r.t;
+        events.push({ kind: "spell", d: o.d, x: o.x, y: 0.5 });
+      }
+    /* The ball takes along what it touches, every piece for a little more, and fills the gaps it rolls over. */
+    if (r.snow && !r.boost)
+      for (const o of [...things, ...gaps]) {
+        if (o.gone || (isGap(o) ? o.a > r.d + 0.3 || o.b < r.d || Math.abs(o.x - r.x) > SIDE : !near(o, 0.55))) continue;
+        o.gone = r.t;
+        if (isGap(o)) {
+          o.full = "snow";
+          continue;
+        }
+        o.stuck = true;
+        r.ball++;
+        count.smash++;
+        earn("stick", 10 + 5 * Math.min(r.ball, 10), 1, o.d, o.x, 0.6);
+      }
+    for (const o of things)
+      if (o.duck && !o.gone && near(o, 0.55) && r.y < 0.9) {
+        o.gone = r.t;
+        o.way = o.lane - 1 || (o.x < r.x ? -1 : 1);
+        earn("quack", 25, 1, o.d, o.x, 0.6);
+      }
+    for (const n of TIMED) {
+      if (left[n] && !r[n]) events.push({ kind: "spent", what: n });
+      else if (r[n] && r[n] < 1.26 && Math.floor(r[n] / 0.42) < Math.floor(left[n] / 0.42)) events.push({ kind: "warn", what: n });
+      left[n] = r[n];
+    }
+  }
   function judge() {
     g.score += r.v * STEP * 1.5;
     if (floating && !r.float) events.push({ kind: "pop", d: r.d, x: r.x, y: r.y });
@@ -696,10 +838,9 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
       if (q.got || Math.abs(q.d - r.d) > 0.6 || Math.abs(q.x - r.x) > SIDE || Math.abs(q.y - r.y - 0.5) > 1.2) continue;
       q.got = true;
       earn(q.kind, 50, 2, q.d, q.x, q.y);
-      if (q.kind === "helmet") r.helmet = true;
-      if (q.kind === "balloons") r.balloons = 3;
-      if (q.kind === "paint") r.paint = PAINT;
+      give(q.kind);
     }
+    wonders();
     /* What touches the protected robot flies aside. */
     if (b || r.float || r.safe > 0)
       for (const o of things) {
@@ -732,7 +873,7 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
     for (const o of [...things, ...gaps]) {
       const gap = isGap(o) ? o : null,
         start = gap ? gap.a : o.d;
-      if (o.done || o.gone || b || start > r.d + r.v * 1.2) continue;
+      if (o.done || o.gone || o.duck || b || start > r.d + r.v * 1.2) continue;
       const beside = Math.abs(o.x - r.x) > SIDE;
       if (!beside && start > r.d) {
         o.mine = true;
@@ -740,11 +881,11 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
       }
       if ((gap && !beside ? gap.b : start + DEEP) > r.d) continue;
       o.done = true;
-      const help = beside ? "side" : HELP[o.kind];
+      const help = beside ? "side" : r.y > 1 ? "jump" : HELP[o.kind];
       if (!beside) used(help);
       else if (o.mine) made("side");
       const since = help === "side" ? r.t - o.seen : help === "duck" ? r.t - r.ducked : r.since;
-      if (r.float || r.safe > 0 || g.lesson) continue;
+      if (r.float || r.safe > 0 || r.snow || g.lesson) continue;
       if (since - (r.d - (help === "jump" ? o.d : start)) / r.v < CLOSE[help]) {
         count.near++;
         earn("near", 25, 2, r.d, o.x, 1, help);
@@ -807,8 +948,7 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
   }
   /* ---- learning ---- */
   /** What stands in a lane at this distance. */
-  const cell = (d: number, lane: number) =>
-    things.find((o) => o.d === d && o.lane === lane && !o.gone) || gaps.find((o) => o.d === d && o.lane === lane);
+  const cell = (d: number, lane: number) => [...things, ...gaps].find((o) => o.d === d && o.lane === lane && !o.gone && !o.duck);
   /**
    * The first thing of a kind slows time down until it all but stands still at the last good moment, and waits for the
    * right key. The lesson is over when the row is passed. Every kind comes once in a round.
@@ -816,8 +956,8 @@ export function rules(seed: number, calm: boolean, known = ALL, done = 0, far = 
   function teach() {
     let l = g.lesson;
     if (!l) {
-      if ((g.known | g.taught) === ALL || r.boost) return;
-      const q = [...things, ...gaps].find((o) => o.lane === r.lane && !o.gone && o.d > r.d && o.d - r.d < r.v * 0.95);
+      if ((g.known | g.taught) === ALL || r.boost || r.snow) return;
+      const q = [...things, ...gaps].find((o) => o.lane === r.lane && !o.gone && !o.duck && o.d > r.d && o.d - r.d < r.v * 0.95);
       if (!q || (g.known | g.taught) & BIT[HELP[q.kind]]) return;
       l = g.lesson = { d: q.d, lane: r.lane, first: HELP[q.kind], what: HELP[q.kind], ways: [], show: false, done: false, early: false };
     }

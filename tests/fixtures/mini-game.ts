@@ -1,4 +1,5 @@
 import type { Page } from "playwright";
+import type { Gear, Kind, Obstacle, Round } from "../../packages/cloud/src/maintenance-game/rules";
 
 // The mini game in a real browser, for the tests of the pages that offer it: frames advance only when the test steps
 // them and chance is seeded, so every round plays the same way on every run.
@@ -149,3 +150,98 @@ export const swipe = (page: Page, dx: number, dy: number): Promise<void> =>
     },
     [dx, dy] as const,
   );
+
+/**
+ * Bundles the game like the gateway does and leaves the current round in the page as `__round`, so a test can put
+ * something on the road. The game itself is the one that ships.
+ */
+export const gameWithRound = async (): Promise<string> => {
+  const source = new URL("../../packages/cloud/src/maintenance-game/", import.meta.url).pathname;
+  const built = await Bun.build({
+    entrypoints: [`${source}entry.ts`],
+    target: "browser",
+    format: "iife",
+    minify: true,
+    env: "disable",
+    plugins: [
+      {
+        name: "round-in-the-page",
+        setup(build) {
+          build.onResolve({ filter: /^\.\/rules$/ }, ({ importer }) =>
+            importer.endsWith("/game.ts") ? { path: "rules", namespace: "watched" } : undefined,
+          );
+          build.onLoad({ filter: /.*/, namespace: "watched" }, () => ({
+            loader: "ts",
+            contents: `import { rules as real } from ${JSON.stringify(`${source}rules.ts`)};
+export * from ${JSON.stringify(`${source}rules.ts`)};
+export const rules = (...options) => {
+  const round = real(...options);
+  Reflect.set(window, "__round", round);
+  return round;
+};`,
+          }));
+        },
+      },
+    ],
+  });
+  const [script] = built.outputs;
+  if (!built.success || !script) throw new AggregateError(built.logs, "Could not bundle the game.");
+  return script.text();
+};
+
+/** What a test sees of the round. `near` is the thing it has put on the road last. */
+type Seen = Pick<Round["r"], "y" | "vy" | "watch" | "umbrella" | "snow" | "horn" | "hat" | "ball"> & {
+  speed: number;
+  score: number;
+  near: Pick<Obstacle, "fled" | "stuck" | "duck" | "gone"> | null;
+};
+/** Runs before the page and needs `gameWithRound`: the road stays free, apart from what the test puts on it. */
+export const freeRoad = () => {
+  const round = (): Round => Reflect.get(window, "__round");
+  const own = new WeakSet<object>();
+  let near: Obstacle | null = null;
+  const clear = <T extends { d: number }>(list: T[], to: number) => {
+    for (let i = list.length; i--; ) {
+      const thing = list[i];
+      if (thing && thing.d < to && !own.has(thing)) list.splice(i, 1);
+    }
+  };
+  Reflect.set(window, "__road", {
+    drive(count: number) {
+      for (let i = 0; i < count; i++) {
+        const { r, things, gaps, gifts, finds } = round();
+        clear(things, r.d + r.v * 1.6);
+        clear(gaps, r.d + r.v * 1.6);
+        clear(gifts, Infinity);
+        clear(finds, Infinity);
+        Reflect.get(window, "__stepFrames")(1);
+      }
+    },
+    find(kind: Gear) {
+      const { r, finds } = round();
+      const find = { d: r.d + r.v * 0.4, lane: r.lane, x: r.x, y: 0.62, kind, got: false };
+      own.add(find);
+      finds.push(find);
+    },
+    block(kind: Exclude<Kind, "g">, seconds: number) {
+      const { r, things } = round();
+      near = { d: r.d + r.v * seconds, lane: r.lane, x: r.x, kind, tip: 0, seen: -9, done: false, gone: 0, way: 0 };
+      own.add(near);
+      things.push(near);
+      things.sort((a, b) => a.d - b.d);
+    },
+    look: (): Seen => {
+      const { r, speed, score } = round();
+      const { y, vy, watch, umbrella, snow, horn, hat, ball } = r;
+      return { y, vy, watch, umbrella, snow, horn, hat, ball, speed: speed(), score, near };
+    },
+  });
+};
+/** Drives `count` frames on the free road. */
+export const drive = (page: Page, count: number): Promise<void> => page.evaluate((n) => Reflect.get(window, "__road").drive(n), count);
+/** Puts something to collect right in front of the robot. */
+export const putFind = (page: Page, kind: Gear): Promise<void> => page.evaluate((k) => Reflect.get(window, "__road").find(k), kind);
+/** Puts something in the robot's way, so many seconds ahead. */
+export const putBlock = (page: Page, kind: Exclude<Kind, "g">, seconds: number): Promise<void> =>
+  page.evaluate(([k, s]) => Reflect.get(window, "__road").block(k, s), [kind, seconds] as const);
+export const look = (page: Page): Promise<Seen> => page.evaluate(() => Reflect.get(window, "__road").look());

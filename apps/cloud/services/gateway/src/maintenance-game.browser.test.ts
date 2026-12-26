@@ -4,13 +4,19 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
 import {
+  drive,
   faded,
+  freeRoad,
+  gameWithRound,
   inviting,
+  look,
   made,
   mode,
   pinGame,
   playing,
   playUntilOver,
+  putBlock,
+  putFind,
   quiet,
   releaseTimer,
   said,
@@ -89,8 +95,17 @@ afterAll(async () => {
   server.stop(true);
 });
 
-type Options = { path?: string; calm?: boolean; touch?: boolean; width?: number; height?: number; known?: number };
-const open = async ({ path = "/", calm = false, touch = false, width = 1440, height = 900, known = 7 }: Options = {}) => {
+type Options = {
+  path?: string;
+  calm?: boolean;
+  touch?: boolean;
+  width?: number;
+  height?: number;
+  known?: number;
+  /** One more script before the page. */
+  ready?: () => void;
+};
+const open = async ({ path = "/", calm = false, touch = false, width = 1440, height = 900, known = 7, ready }: Options = {}) => {
   status = RUNNING;
   replaced = false;
   asked = [];
@@ -101,6 +116,7 @@ const open = async ({ path = "/", calm = false, touch = false, width = 1440, hei
     hasTouch: touch,
   });
   await context.addInitScript(pinGame, { at: NOW, known, hold: APP_LONG_AFTER_MS });
+  if (ready) await context.addInitScript(ready);
   const page = await context.newPage();
   const errors = pageErrors(page);
   await page.goto(new URL(path, server.url).href);
@@ -338,6 +354,144 @@ test("a game that cannot load is said and offered again; the page works on", asy
     await close();
   }
 });
+
+// Everything the robot finds on the road and that does something, collected and used as in a round.
+type Seen = Awaited<ReturnType<typeof look>>;
+const FINDS: {
+  kind: "watch" | "umbrella" | "snow" | "horn" | "hat";
+  de: string;
+  en: string;
+  /** Uses it and checks what it does. */
+  use: (page: Page, found: Seen) => Promise<void>;
+}[] = [
+  {
+    kind: "watch",
+    de: "Taschenuhr: alles läuft langsamer",
+    en: "Pocket watch: everything slows down",
+    use: async (page) => {
+      await drive(page, 30);
+      expect((await look(page)).speed).toBeCloseTo(0.55, 2);
+    },
+  },
+  {
+    kind: "umbrella",
+    de: "Regenschirm: gleiten und in der Luft weiterspringen",
+    en: "Umbrella: glide, and keep jumping in the air",
+    use: async (page) => {
+      await page.keyboard.press(" ");
+      await drive(page, 45);
+      const gliding = await look(page);
+      expect(gliding.y).toBeGreaterThan(0);
+      expect(gliding.vy).toBeGreaterThanOrEqual(-1.5);
+      await page.keyboard.press(" ");
+      await drive(page, 6);
+      const again = await look(page);
+      expect(again.vy).toBeGreaterThan(0);
+      expect(again.y).toBeGreaterThan(gliding.y);
+    },
+  },
+  {
+    kind: "snow",
+    de: "Schneeball: rollt über alles, was im Weg steht",
+    en: "Snowball: rolls over everything in the way",
+    use: async (page, found) => {
+      await putBlock(page, "h", 0.7);
+      await drive(page, 60);
+      const after = await look(page);
+      expect(after.near?.stuck).toBe(true);
+      expect(after.ball).toBe(1);
+      expect(after.score).toBeGreaterThan(found.score);
+    },
+  },
+  {
+    kind: "horn",
+    de: "Hupe: bei drei Sprüngen laufen die Absperrungen davon",
+    en: "Horn: for three jumps the barriers run away",
+    use: async (page, found) => {
+      expect(found.horn).toBe(3);
+      await putBlock(page, "h", 1);
+      await page.keyboard.press(" ");
+      await drive(page, 12);
+      const after = await look(page);
+      expect(after.horn).toBe(2);
+      expect(after.near?.fled).toBe(true);
+    },
+  },
+  {
+    kind: "hat",
+    de: "Zauberhut: aus Hindernissen werden Quietscheenten",
+    en: "Magic hat: turns obstacles into rubber ducks",
+    use: async (page) => {
+      await putBlock(page, "h", 1);
+      await drive(page, 30);
+      const waiting = await look(page);
+      expect(waiting.near?.duck).toBeGreaterThan(0);
+      expect(waiting.near?.gone).toBe(0);
+    },
+  },
+];
+let watched = "";
+for (const [lang, width, height] of [
+  ["de", 1440, 900],
+  ["en", 390, 844],
+] as const)
+  for (const { kind, use, ...words } of FINDS)
+    test(`${words.en.split(":")[0]} at ${width} px in ${lang}: found, named, used up, and left in the middle without a trace`, async () => {
+      watched ||= await gameWithRound();
+      const { page, errors, close } = await open({ path: `/?lang=${lang}`, width, height, touch: width === 390, ready: freeRoad });
+      try {
+        await page.route(`**${GAME_SCRIPT_PATH}`, (route) => route.fulfill({ contentType: "text/javascript", body: watched }));
+        const before = await waiting(page);
+        const nodes = () => page.evaluate(() => document.querySelectorAll("*").length);
+        const size = await nodes();
+        const find = async () => {
+          await page.keyboard.press(" ");
+          await playing(page);
+          await page.keyboard.press("m");
+          await drive(page, 150);
+          expect((await look(page))[kind]).toBe(0);
+          await putFind(page, kind);
+          await drive(page, 45);
+          const found = await look(page);
+          expect(found[kind]).toBeGreaterThan(0);
+          expect(await said(page)).toBe(words[lang]);
+          return found;
+        };
+        const found = await find();
+        await faded(page);
+        await shot(page, `find-${kind}-${width}-${lang}`);
+        await use(page, found);
+        await shot(page, `find-${kind}-${width}-${lang}-used`);
+        // It ends: the horn after its third jump, everything else by itself. The round goes on without it.
+        for (let time = 0; time < 20 && (await look(page))[kind] > 0; time++) {
+          if (kind === "horn") await page.keyboard.press(" ");
+          await drive(page, 60);
+        }
+        const after = await look(page);
+        expect(after[kind]).toBe(0);
+        await drive(page, 90);
+        expect((await look(page)).speed).toBe(1);
+        expect(await mode(page)).toBe("run");
+        await page.keyboard.press("Escape");
+        await step(page, 60);
+        await quiet(page, before);
+        // Once more, and now somebody leaves while it still works.
+        await page.keyboard.press(" ");
+        await playing(page);
+        await drive(page, 60);
+        await putFind(page, kind);
+        await drive(page, 45);
+        expect((await look(page))[kind]).toBeGreaterThan(0);
+        await page.keyboard.press("Escape");
+        await step(page, 60);
+        expect(await mode(page)).toBe("closed");
+        await quiet(page, before);
+        expect(await nodes()).toBe(size);
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    });
 
 test("an app page offers the game only once the restart takes longer than usual", async () => {
   const { page, errors, close } = await open({ path: "/app" });

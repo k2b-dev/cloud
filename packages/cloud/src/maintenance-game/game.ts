@@ -12,6 +12,7 @@ import {
   LANE,
   type Lamp,
   type Lesson,
+  LONG,
   MILE,
   type Move,
   type Obstacle,
@@ -19,6 +20,7 @@ import {
   rules,
   STEP,
   type TaskKind,
+  type Timed,
 } from "./rules";
 import { type Colour, colours, css, heavens, mix, ORANGE, SCENES, type SceneName, tone, WHITE } from "./sky";
 import { band } from "./sound";
@@ -264,9 +266,9 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     wear: Gear | "" = "",
     helpTo = 0;
   const used = new Set<Move>();
-  /** The trail of the paint: distance, place across the road and width; and the helmet that just flew off. */
+  /** The trail of the paint: distance, place across the road and width; and what has just flown off the robot. */
   let trail: ([d: number, x: number, wide: number] | null)[] = [],
-    lost: { from: number; s: number } | null = null;
+    lost: { kind: Gear; from: number; s: number } | null = null;
   /** 0 is the quiet page, 1 the whole world. In between the world unrolls from the robot to the horizon. */
   let grow = 0;
   const was = { d: 0, x: 0, y: 0 };
@@ -289,6 +291,11 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     coil: 0,
     jet: 0,
     volt: 0,
+    open: 0,
+    time: 0,
+    ball: 0,
+    honk: 0,
+    roll: 0,
     until: 0,
   };
   let mood: Mood = "";
@@ -370,15 +377,18 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     play = rules(seed, CALM, mine.known, mine.done, mine.far);
     play.r.v = speed;
     sky = heavens(seed, sky.first);
-    /* Every second or third find is only for looks; everything else helps. Each one comes once before one comes again. */
+    /* Every third find is only for looks; everything else helps. Each one comes once before one comes again. */
     const aid = mixed(HELPERS, 71),
       looks = mixed<Gear>(["cap", "goggles", "propeller"], 72);
-    treats = [{ d: 1050, kind: "crown" }];
+    treats = [
+      { d: 1050, kind: "crown" },
+      { d: lerp(1900, 2300, hash(seed, 76)), kind: "hat" },
+    ];
     wear = "";
     trail = [];
     lost = null;
     for (let i = 0, n = 0, d = lerp(80, 125, hash(seed, 73)); i < 30; i++, d += lerp(130, 200, hash(seed + i, 75)))
-      treats.push({ d, kind: (i % 3 === 1 && looks.pop()) || nth(aid, n++ % 3) });
+      treats.push({ d, kind: (i % 3 === 1 && looks.pop()) || nth(aid, n++ % aid.length) });
     treats.sort((a, b) => a.d - b.d);
     helpTo = mine.known === ALL ? 11 : 22;
     used.clear();
@@ -389,7 +399,23 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     guestAt = clock + lerp(9, 15, hash(seed, 74));
     Object.assign(result, { party: 0, shot: 0, solved: 0 });
     Object.assign(was, { d: 0, x: 0, y: 0 });
-    Object.assign(feel, { until: 0, sus: 0, susV: 0, sit: 0, duck: 0, lean: 0, shake: 0, glanceAt: -9, coil: 0, jet: 0, volt: 0 });
+    Object.assign(feel, {
+      until: 0,
+      sus: 0,
+      susV: 0,
+      sit: 0,
+      duck: 0,
+      lean: 0,
+      shake: 0,
+      glanceAt: -9,
+      coil: 0,
+      jet: 0,
+      volt: 0,
+      open: 0,
+      time: 0,
+      ball: 0,
+      honk: 0,
+    });
     mood = "";
     Object.assign(view, { x: 0, y: 0, dr: 0 });
     bank = 0;
@@ -568,14 +594,16 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         jobText.textContent = toDo(q.kind, q.goal);
         jobSince = play.r.t;
         jobBar.style.setProperty("--lauf-teile", String(Math.min(q.goal, 10)));
+        put(jobNow, ofAll(q.goal, q.goal)); // measured with the longest number it will show
       }
       measure();
     }
     if (!q) return;
     marks(q.now / q.goal);
-    put(jobNow, number(q.now) + "\u202f/\u202f" + number(q.goal));
+    put(jobNow, ofAll(q.now, q.goal));
     job.classList.toggle("lauf-kurz", play.r.t - jobSince > 6);
   }
+  const ofAll = (now: number, goal: number) => `${number(now)}\u202f/\u202f${number(goal)}`;
   /** One mark after the other gets its paint. */
   function marks(k: number) {
     const clip = `inset(0 ${(100 - 100 * k).toFixed(1)}% 0 0)`;
@@ -817,11 +845,13 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       .map((q): Box => [q.left - b.left - 10, q.top - b.top - 6, q.right - b.left + 10, q.bottom - b.top + 6]);
     cam.hint = help.getBoundingClientRect().top - b.top;
   }
+  /** Room for the longest task, so that nothing in the sky has to give way when the next one comes. */
+  const ROOM = 330;
   /** Sun and moon stay below the title and below the task beside them. `k`: how much of the way they go in this picture. */
   function settle(k: number) {
     const task = last(texts);
     cam.low = lerp(cam.low, title()[3], k);
-    cam.side = lerp(cam.side, task[2], k);
+    cam.side = lerp(cam.side, Math.max(task[2], task[0] + ROOM), k);
     cam.foot = lerp(cam.foot, task[3], k);
   }
   function fit() {
@@ -1028,10 +1058,10 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     const [a, , b] = title(),
       under = b ? clamp(Math.min(b + 30 - sx + r, sx + r + 30 - a) / 40, 0, 1) : 0,
       free = lerp(high, Math.max(high, cam.low + r + 4), under),
-      beside = clamp((cam.side + 14 - sx + r) / 40, 0, 1),
+      beside = clamp((cam.side + 34 - sx + r) / 40, 0, 1),
       sy = lerp(free, Math.max(free, cam.foot + r + 4), beside);
     moonAt = moon ? [sx, sy, r] : null;
-    glow(sx, sy, r * (moon ? 6 : 8), C.glow, moon ? 0.34 : isDark ? 0.5 : 0.8);
+    glow(sx, sy, r * (moon ? 6 : 8), C.glow, moon ? 0.34 : isDark ? 0.36 : 0.8);
     disc(sx, sy, r, css(C.sun));
     if (moon) {
       x.save();
@@ -1306,6 +1336,42 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     x.fillStyle = css(paved(far[3]), 0.9);
     x.fillRect(far[0], far[1], farR[0] - far[0], Math.max(1, 0.09 * k));
     x.restore();
+    for (let q: Gap | undefined = g; q; q = joined(q, 1)) if (q.full) filling(q);
+  }
+  /** What a snowball or the magic hat left in a gap: packed snow, or a pond. */
+  function filling(g: Gap) {
+    const snow = g.full === "snow",
+      l = g.lane === 0 ? -ROAD : g.x - LANE / 2,
+      r = g.lane === 2 ? ROAD : g.x + LANE / 2;
+    const near = at(g.a - 0.05, l, 0),
+      nearR = at(g.a - 0.05, r, 0),
+      far = at(g.b + 0.05, l, 0),
+      farR = at(g.b + 0.05, r, 0),
+      mid = at(g.d, g.x, 0);
+    /* Side by side they are one pond: only the outer shores are round. */
+    const shore = (s: number) => (joined(g, s)?.full === g.full ? 0.02 : -0.12) * s * mid[2];
+    x.globalAlpha = ease(clamp((play.r.t - g.gone) * 7, 0, 1));
+    x.fillStyle = snow ? css(frost()) : tone(lit([64, 158, 226]), C.glow, 0.12);
+    x.beginPath();
+    x.moveTo(near[0], near[1]);
+    x.quadraticCurveTo(lerp(near[0], far[0], 0.5) + shore(-1), mid[1], far[0], far[1]);
+    x.lineTo(farR[0], farR[1]);
+    x.quadraticCurveTo(lerp(nearR[0], farR[0], 0.5) + shore(1), mid[1], nearR[0], nearR[1]);
+    x.quadraticCurveTo(mid[0], near[1] + (snow ? 0.1 : -0.04) * near[2], near[0], near[1]);
+    x.fill();
+    pen(snow ? tone(C.earth, frost(), 0.72) : css(WHITE, 0.6), Math.max(1, 0.035 * mid[2]));
+    x.beginPath();
+    for (const [q, u] of [
+      [-0.3, 0.3],
+      [0.22, 0.55],
+      [-0.1, 0.8],
+    ] as const) {
+      const p = at(lerp(g.a, g.b, u), g.x + q * LANE, 0);
+      x.moveTo(p[0] - 0.2 * p[2], p[1]);
+      x.quadraticCurveTo(p[0], p[1] - 0.05 * p[2], p[0] + 0.2 * p[2], p[1]);
+    }
+    x.stroke();
+    x.globalAlpha = 1;
   }
 
   /* ---- things beside the road ---- */
@@ -2129,16 +2195,24 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   /** Things come out of the haze one after the other. Close to the crest nothing stands in front of something else yet. */
   const haze = (z: number, from: number, whole: number) => clamp((from - z) / (from - whole), 0, 1);
   /** A thing the battery has hit flies ahead of the robot for a moment. */
-  const flown = (q: Obstacle) => (q.gone && q.way ? (play.r.t - q.gone) * play.r.v * 1.2 : 0);
+  const flown = (q: Obstacle) => (q.gone && q.way && !q.fled ? (play.r.t - q.gone) * play.r.v * 1.2 : 0);
   function thing(q: Obstacle) {
     const away = q.gone ? play.r.t - q.gone : 0,
-      fly = away * q.way;
-    if (away > (q.way ? 0.75 : 0.3)) return;
-    const [px, py, k, z] = at(q.d + flown(q), q.x + fly * 7, fly ? 5.5 * away - 6 * away * away : 0),
+      fly = q.fled ? 0 : away * q.way,
+      flee = q.fled ? away : 0,
+      last = flee ? 0.95 : 0.75;
+    if (q.stuck || away > (q.way ? last : 0.3)) return;
+    /* What the horn has scared stands still for a moment, then it runs off the road on two small feet. */
+    const lat = q.x + fly * 7 + q.way * 11 * Math.max(0, flee - 0.12) ** 1.6,
+      [px, py, k, z] = at(
+        q.d + flown(q),
+        lat,
+        fly ? 5.5 * away - 6 * away * away : flee && !CALM ? Math.abs(Math.sin(flee * 19)) * 0.2 : 0,
+      ),
       n = C.night,
       up = popped(py) * (away && !q.way ? 1 - away / 0.3 : 1);
     if (z < -3 || up <= 0 || z > 44) return;
-    const veil = (z < -1 ? clamp((z + 3) / 2, 0, 1) : haze(z, 44, 37)) * (fly ? clamp((0.75 - away) * 5, 0, 1) : 1),
+    const veil = (z < -1 ? clamp((z + 3) / 2, 0, 1) : haze(z, 44, 37)) * (fly || flee ? clamp((last - away) * 5, 0, 1) : 1),
       ink = tone([39, 39, 46], [134, 146, 182], n * 0.6),
       white = tone(WHITE, [220, 227, 248], n),
       orange = tone(ORANGE, [255, 122, 40], n);
@@ -2146,7 +2220,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     x.globalAlpha = veil;
     /* The sun stands ahead, so every shadow falls towards us. */
     const long = q.kind === "l" ? 0.7 : 1.5,
-      s = at(q.d - long, q.x - 0.22, 0);
+      s = at(q.d - long, lat - 0.22, 0);
     x.fillStyle = css(C.earth, fly ? 0 : lerp(0.2, 0.3, n));
     x.beginPath();
     x.moveTo(px - 0.6 * k, py);
@@ -2164,9 +2238,19 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       x.rotate(fly * 9);
       x.translate(0, 0.6 * k);
     }
+    if (flee) x.rotate(q.way * 0.16 * clamp(flee * 6, 0, 1));
     x.scale(k, k * up);
     x.lineCap = "round";
-    if (q.kind === "b") {
+    if (flee)
+      for (const s of [-1, 1]) {
+        const a = Math.sin(flee * 38) * s,
+          foot = s * 0.24 + a * 0.16,
+          low = 0.16 - Math.max(0, a) * 0.12;
+        stroke(0.09, ink, s * 0.24, -0.2, foot, low);
+        stroke(0.09, ink, foot, low, foot + q.way * 0.13, low);
+      }
+    if (q.duck) rubber(q, q.duck);
+    else if (q.kind === "b") {
       x.fillStyle = ink;
       for (const s of [-1, 1]) {
         x.beginPath();
@@ -2200,15 +2284,53 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         }
       } else board(-0.62, -0.62, 1.24, 0.46, white, orange);
     }
+    if (flee)
+      for (const s of [-1, 1]) {
+        const y = q.kind === "l" ? -0.6 : q.kind === "b" ? -1.34 : -1.6;
+        disc(s * 0.17, y, 0.15, "#fff");
+        disc(s * 0.17 + q.way * 0.05, y, 0.065, "#10131f");
+      }
     x.restore();
-    if (q.kind === "h" && !away) {
+    if (q.kind === "h" && !away && !q.duck) {
       const s = CALM || (clock * 1.5) % 1 < 0.55 ? 1 : -1;
       x.globalAlpha = veil;
       glow(px + s * 0.42 * k, py - 1.76 * k * up, k * 0.45, [255, 160, 50], lerp(0.45, 0.7, n));
       x.globalAlpha = 1;
     }
   }
+  /** The magic hat was here: a rubber duck, as large as the barrier it was. It looks to the middle of the road. */
+  function rubber(q: Obstacle, since: number) {
+    const s = (CALM ? 1 : spring(clamp((play.r.t - since) * 2.6, 0, 1))) * (q.kind === "h" ? 1.3 : 1),
+      to = q.lane === 2 ? -1 : 1,
+      body = css(lit([255, 214, 48], 0.4));
+    x.scale(s * to, s);
+    if (!CALM) x.rotate(Math.sin(clock * 5 + q.d) * 0.06);
+    x.fillStyle = body;
+    x.beginPath();
+    x.moveTo(-0.58, -0.56);
+    x.quadraticCurveTo(-0.52, -0.02, 0, -0.02);
+    x.quadraticCurveTo(0.5, -0.02, 0.48, -0.36);
+    x.quadraticCurveTo(0.42, -0.6, 0.1, -0.56);
+    x.quadraticCurveTo(-0.3, -0.5, -0.58, -0.56);
+    x.fill();
+    disc(0.16, -0.78, 0.29, body);
+    x.fillStyle = css(lit([240, 170, 24], 0.4));
+    x.beginPath();
+    x.ellipse(-0.1, -0.3, 0.24, 0.13, 0.25, 0, TAU);
+    x.fill();
+    x.fillStyle = css(lit([255, 122, 40], 0.4));
+    x.beginPath();
+    x.ellipse(0.47, -0.74, 0.15, 0.07, 0.1, 0, TAU);
+    x.fill();
+    disc(0.25, -0.87, 0.06, "#10131f");
+    disc(0.27, -0.89, 0.02, "#fff");
+    x.fillStyle = css(WHITE, 0.5);
+    x.beginPath();
+    x.ellipse(0.04, -0.95, 0.09, 0.05, -0.6, 0, TAU);
+    x.fill();
+  }
   function beacon(g: Gap) {
+    if (g.full) return;
     const [px, py, k, z] = at(g.a - 0.12, 0, 0),
       up = popped(py);
     if (z < -3 || z > 44) return;
@@ -2453,6 +2575,119 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     x.ellipse(cx - r * 0.32, cy - r * 0.45, r * 0.16, r * 0.26, 0.5, 0, TAU);
     x.fill();
   }
+  /** An umbrella with its handle at (0, 0). `open` 0 is a slim stick, 1 a wide roof. */
+  function roof(open: number) {
+    const w = lerp(0.075, 0.6, open),
+      h = lerp(0.5, 0.3, open),
+      low = -0.62;
+    stroke(0.032, "#6b4a2e", 0, 0.02, 0, low - h - 0.06);
+    pen("#6b4a2e", 0.036);
+    x.beginPath();
+    x.arc(-0.055, 0.02, 0.055, 0, Math.PI);
+    x.stroke();
+    x.save();
+    x.beginPath();
+    x.moveTo(-w, low);
+    x.bezierCurveTo(-w, low - h * 0.8, -w * 0.45, low - h, 0, low - h);
+    x.bezierCurveTo(w * 0.45, low - h, w, low - h * 0.8, w, low);
+    for (let i = 3; i > -3; i--) x.quadraticCurveTo((w * (i - 0.5)) / 3, low - 0.09 * open, (w * (i - 1)) / 3, low);
+    x.fillStyle = "#e8445a";
+    x.fill();
+    x.clip();
+    x.fillStyle = "#fff3e4";
+    for (const i of [-2, 1]) {
+      x.beginPath();
+      x.moveTo((w * i) / 3, low + 0.02);
+      x.lineTo((w * (i + 1)) / 3, low + 0.02);
+      x.lineTo(0, low - h);
+      x.fill();
+    }
+    x.fillStyle = css(WHITE, 0.16);
+    x.beginPath();
+    x.ellipse(-w * 0.45, low - h * 0.55, w * 0.22, h * 0.3, 0.5, 0, TAU);
+    x.fill();
+    x.restore();
+  }
+  /** The pocket watch around (0, 0). `left` 1…0 is what remains of it. */
+  function dial(left: number) {
+    pen("#b57a12", 0.05);
+    x.beginPath();
+    x.arc(0, -0.36, 0.06, 0, TAU);
+    x.stroke();
+    block(-0.04, -0.32, 0.08, 0.07, 0.02, "#e0a52a");
+    disc(0, 0, 0.27, "#e0a52a");
+    disc(0, 0, 0.225, "#fffaf0");
+    x.fillStyle = css(ORANGE, 0.85);
+    x.beginPath();
+    x.moveTo(0, 0);
+    x.arc(0, 0, 0.205, -Math.PI / 2, -Math.PI / 2 + TAU * left);
+    x.fill();
+    for (let i = 0; i < 4; i++) disc(Math.cos((i * Math.PI) / 2) * 0.17, Math.sin((i * Math.PI) / 2) * 0.17, 0.017, "#2a2f45");
+    const a = TAU * left - Math.PI / 2;
+    stroke(0.034, "#2a2f45", 0, 0, Math.cos(a) * 0.17, Math.sin(a) * 0.17);
+    disc(0, 0, 0.03, "#2a2f45");
+  }
+  /** Three brass pipes from one foot at (0, 0); each sound costs one. */
+  function pipes(n: number) {
+    for (let i = n; i--; ) {
+      const h = 0.44 - i * 0.05;
+      x.save();
+      x.rotate(-0.25 + i * 0.42);
+      x.fillStyle = "#e9b13a";
+      x.beginPath();
+      x.moveTo(-0.022, 0);
+      x.lineTo(-0.03, -h * 0.7);
+      x.quadraticCurveTo(-0.045, -h * 0.9, -0.115, -h);
+      x.lineTo(0.115, -h);
+      x.quadraticCurveTo(0.045, -h * 0.9, 0.03, -h * 0.7);
+      x.lineTo(0.022, 0);
+      x.fill();
+      x.fillStyle = "#7a4d10";
+      x.beginPath();
+      x.ellipse(0, -h, 0.115, 0.036, 0, 0, TAU);
+      x.fill();
+      pen("#ffdf8e", 0.016);
+      x.beginPath();
+      x.moveTo(-0.004, -0.04);
+      x.lineTo(-0.008, -h * 0.68);
+      x.stroke();
+      x.restore();
+    }
+    disc(0, 0.02, 0.07, "#c23b3b");
+  }
+  /** A ball of snow with its foot at (0, 0). It rolls away from us, and what it took along sticks to it. */
+  function snowball(r: number, took: number, roll: number) {
+    const c = frost(),
+      low = mix(c, C.earth, 0.3),
+      g = x.createRadialGradient(-r * 0.35, -r * 1.45, r * 0.1, 0, -r, r * 1.05);
+    g.addColorStop(0, css(mix(c, WHITE, 0.6)));
+    g.addColorStop(0.6, css(c));
+    g.addColorStop(1, css(low));
+    disc(0, -r, r, g);
+    x.fillStyle = css(low, 0.75);
+    for (let i = 0; i < 11; i++) {
+      const a = (hash(i, 301) * TAU + roll) % TAU,
+        up = Math.sin(a),
+        s = r * lerp(0.06, 0.13, hash(i, 302)),
+        lat = (hash(i, 303) * 1.6 - 0.8) * Math.abs(up);
+      if (up < 0.1) continue;
+      x.beginPath();
+      x.ellipse(lat * r, -r + Math.cos(a) * r * 0.94, s * 1.6, s * up, 0, 0, TAU);
+      x.fill();
+    }
+    for (let i = 0; i < Math.min(took, 7); i++) {
+      const a = (i * 2.4 + roll) % TAU,
+        up = Math.sin(a);
+      if (up < 0.3) continue;
+      x.save();
+      x.translate((hash(i, 304) - 0.5) * r * 1.5 * up, -r + Math.cos(a) * r * 0.95);
+      x.scale(0.62, 0.62 * up);
+      x.rotate(hash(i, 305) * 2.4 - 1.2);
+      if (i % 3) board(-0.44, -0.12, 0.88, 0.25, tone(WHITE, [220, 227, 248], C.night), css(ORANGE));
+      else board(-0.44, -0.12, 0.88, 0.25, tone([255, 196, 38], [255, 206, 84], C.night), "#27272e");
+      x.restore();
+    }
+  }
   /** What the robot wears, around the middle of its ball (radius 0.3). `fz` 1 is the front, -1 the back; `alone` lies on the road. */
   function dress(kind: Gear, fz: number, alone = false) {
     const run = mode === "run";
@@ -2567,6 +2802,56 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         x.fill();
       }
       disc(0, -0.035, 0.036, "#ffd45e");
+    } else if (kind === "watch") {
+      x.scale(1.15, 1.15);
+      x.translate(0, 0.06);
+      dial(1);
+    } else if (kind === "umbrella") {
+      x.rotate(0.3);
+      x.scale(0.8, 0.8);
+      x.translate(0, 0.56);
+      roof(1);
+    } else if (kind === "snow") {
+      x.translate(0, 0.32);
+      snowball(0.31, 0, clock * 1.5);
+    } else if (kind === "horn") {
+      x.scale(1.2, 1.2);
+      x.translate(-0.05, 0.24);
+      pipes(3);
+    } else if (kind === "hat") {
+      if (alone) x.translate(0, 0.42);
+      else x.rotate(-0.07);
+      x.fillStyle = "#2b2350";
+      x.beginPath();
+      x.moveTo(-0.2, -0.25);
+      x.lineTo(-0.235, -0.66);
+      x.quadraticCurveTo(0, -0.72, 0.235, -0.66);
+      x.lineTo(0.2, -0.25);
+      x.fill();
+      x.fillStyle = "#3c3170";
+      x.beginPath();
+      x.ellipse(0, -0.665, 0.235, 0.05, 0, 0, TAU);
+      x.fill();
+      x.fillStyle = "#ffc94a";
+      x.beginPath();
+      x.moveTo(-0.203, -0.27);
+      x.lineTo(-0.21, -0.36);
+      x.quadraticCurveTo(0, -0.32, 0.21, -0.36);
+      x.lineTo(0.203, -0.27);
+      x.quadraticCurveTo(0, -0.22, -0.203, -0.27);
+      x.fill();
+      x.fillStyle = "#2b2350";
+      x.beginPath();
+      x.ellipse(0, -0.245, 0.37, 0.07, 0, 0, TAU);
+      x.fill();
+      x.fillStyle = "#ffe08a";
+      x.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2,
+          q = i % 2 ? 0.036 : 0.085;
+        x.lineTo(Math.cos(a) * q, -0.5 + Math.sin(a) * q);
+      }
+      x.fill();
     }
   }
 
@@ -2695,6 +2980,24 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       dress("propeller", fz);
       x.restore();
     }
+    if (!over && play.r.umbrella) {
+      const end = play.r.umbrella < 1.26 && !CALM ? Math.sin(clock * 34) * 0.09 : 0;
+      x.save();
+      x.translate(0.12 * (1 - feel.open), by + 0.08);
+      x.rotate(lerp(0.3, feel.ant * 0.25, feel.open) + end);
+      x.scale(0.94, 0.94);
+      roof(feel.open);
+      x.restore();
+    }
+    if (!over && play.r.horn) {
+      const s = 1 + feel.honk * 0.35;
+      x.save();
+      x.translate(0.24, by - 0.12);
+      x.rotate(0.45);
+      x.scale(s, s);
+      pipes(play.r.horn);
+      x.restore();
+    }
     /* The balloons are tied to its back. One is already lifting it while it soars. */
     const tied = over ? 0 : play.r.balloons + (play.r.float ? 1 : 0);
     for (let i = 0; i < tied; i++) {
@@ -2774,6 +3077,10 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         block(0.17, -0.06, 0.035, 0.1, 0.012, css([226, 232, 246]));
         block(-0.145, -0.095, Math.max(0.03, 0.29 * left), 0.17, 0.03, css(TINT.battery));
         bolt(0, -0.01, 0.075, "#fff");
+      } else if (feel.time > 0.02) {
+        x.scale(feel.time * 0.72, feel.time * 0.72);
+        x.translate(0, 0.03);
+        dial(play.r.watch / LONG.watch);
       }
       x.restore();
     }
@@ -2803,7 +3110,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     x.beginPath();
     x.arc(0, 0, 0.268, Math.PI * 1.12, Math.PI * 1.44);
     x.stroke();
-    if (play.r.helmet) dress("helmet", fz);
+    if (play.r.hat && !over) dress("hat", fz);
+    else if (play.r.helmet) dress("helmet", fz);
     else if (wear && wear !== "propeller") dress(wear, fz);
     x.restore();
     if (feel.jet > 0.02) {
@@ -2901,6 +3209,9 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       sunk = r.hit === "gap" && mode === "over";
     const kk = lerp(SMALL, k * BODY, come),
       hop = CALM || come >= 1 ? 0 : Math.sin(come * Math.PI) * cam.h * 0.05;
+    /* On the snowball it stands a little in the snow; a jump leaves the ball on the road. */
+    const ball = feel.ball * come;
+    ry += ball * 1.8;
     if (party() && !CALM && !sunk) ry += Math.abs(Math.sin((clock - result.party) * 5.07)) * 0.34;
     const bx = lerp(cam.w / 2, px, come),
       by = lerp(cam.h - FOOT, py, come);
@@ -2918,8 +3229,16 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       x.save();
       x.translate(bx, py + 1);
       x.scale(1, 0.24);
-      glow(0, 0, kk * 0.56 * (0.6 + near * 0.4), [8, 12, 32], 0.55 * near);
+      glow(0, 0, kk * (0.56 + ball) * (0.6 + near * 0.4), [8, 12, 32], 0.55 * near);
       x.restore();
+      if (feel.time > 0.02) ticks(bx, py, kk);
+      if (ball > 0.03) {
+        x.save();
+        x.translate(bx, py);
+        x.scale(kk, kk);
+        snowball(ball, r.ball, feel.roll);
+        x.restore();
+      }
     }
     robot(bx, by - ry * k * come - hop, kk, C.night * come);
     x.restore();
@@ -2930,8 +3249,22 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     x.translate(bx + lost.s * kk * 1.7 * away, by - kk * (ry + 0.95 + 2.6 * away - 3.4 * away * away));
     x.rotate(lost.s * away * 8);
     x.scale(kk, kk);
-    dress("helmet", 1, true);
+    dress(lost.kind, 1, true);
     x.restore();
+  }
+  /** The watch throws its hours on the road, all around the robot. They go out one by one. */
+  function ticks(cx: number, cy: number, k: number) {
+    const left = (play.r.watch / LONG.watch) * 12,
+      c = layer.dataset.weg === "dark" ? WHITE : INK,
+      r = k * 1.05;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU - Math.PI / 2;
+      pen(css(c, 0.8 * clamp(left - i, 0.12, 1) * feel.time), Math.max(2, k * (i % 3 ? 0.035 : 0.06)));
+      x.beginPath();
+      x.moveTo(cx + Math.cos(a) * r * 0.86, cy + Math.sin(a) * r * 0.232);
+      x.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.27);
+      x.stroke();
+    }
   }
   /** What the painted wheel leaves behind. The trail gets thin before it ends. */
   function rainbow() {
@@ -3017,6 +3350,14 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       ["volt", "battery"],
     ] as const)
       feel[part] += ((boost === kind ? 1 : 0) - feel[part]) * toward(14, dt);
+    /* What was found: the umbrella opens when the robot sinks, the ball grows with time and with all it takes along. */
+    for (const [part, goal, fast] of [
+      ["open", run && r.umbrella && r.air && r.vy < 1.5 && !r.float && !r.dive ? 1 : 0, 20],
+      ["time", run && r.watch > 0.3 ? 1 : 0, 7],
+      ["ball", run && r.snow ? 0.3 + 0.012 * (LONG.snow - r.snow) + 0.034 * Math.min(r.ball, 8) : 0, r.snow ? 9 : 16],
+    ] as const)
+      feel[part] += (goal - feel[part]) * toward(fast, dt);
+    feel.honk = Math.max(0, feel.honk - dt * 2.4);
     const arms = happy
       ? 2.3 + (CALM ? 0 : 0.35 * Math.sin(clock * 11))
       : over
@@ -3025,18 +3366,23 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
           : 0.75
         : boost === "jet"
           ? 0.55
-          : r.air
-            ? r.vy > 0
-              ? 0.9
-              : 1.5
-            : feel.duck > 0.5
-              ? 0.9
-              : run
-                ? 0.3 + 0.08 * Math.sin(r.d * 1.7)
-                : 0;
+          : r.snow
+            ? 1.4 + 0.3 * Math.sin(clock * 7)
+            : r.air
+              ? r.vy > 0
+                ? 0.9
+                : 1.5
+              : feel.duck > 0.5
+                ? 0.9
+                : run
+                  ? 0.3 + 0.08 * Math.sin(r.d * 1.7)
+                  : 0;
     feel.arm += (arms - feel.arm) * toward(12, dt);
     feel.duck += ((run && r.duck > 0 ? 1 : 0) - feel.duck) * toward(26, dt);
-    feel.lean += ((run ? clamp(r.vx * 0.05, -0.36, 0.36) : over && since < 0.3 ? -0.22 : 0) - feel.lean) * toward(16, dt);
+    feel.lean +=
+      ((run ? clamp(r.vx * 0.05, -0.36, 0.36) + (r.snow && !CALM ? 0.09 * Math.sin(clock * 4.3) : 0) : over && since < 0.3 ? -0.22 : 0) -
+        feel.lean) *
+      toward(16, dt);
     feel.sit += ((over && !sunk && !happy && since > 0.28 ? 1 : 0) - feel.sit) * toward(over ? 13 : 30, dt);
     /* It shows its face while it waits and after a fall, and looks over its shoulder when something was close. */
     const glance = run && clock - feel.glanceAt < 0.42;
@@ -3046,8 +3392,24 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     feel.flash = Math.max(0, feel.flash - dt * 4);
   }
   function turn(dt: number) {
-    const v = mode === "run" ? play.r.v * play.tempo * warm : mode === "over" && !CALM ? 6 * Math.exp((overAt - clock) * 1.4) : 0;
+    const v = mode === "run" ? play.r.v * play.speed() * warm : mode === "over" && !CALM ? 6 * Math.exp((overAt - clock) * 1.4) : 0;
     feel.wheel = rolled(feel.wheel, v, dt);
+    feel.roll = (feel.roll + Math.min(0.34, dt * v * 0.9)) % TAU;
+  }
+  /** Something flies off the robot and is gone. */
+  const lose = (kind: Gear) => {
+    lost = { kind, from: clock, s: Math.random() < 0.5 ? -1 : 1 };
+  };
+  /** Its time is over: the ball bursts, the paint runs dry, everything else flies off. */
+  function spent(what: Timed) {
+    const { d, x: px } = play.r;
+    music.play(what === "snow" ? "burst" : what === "watch" ? "wake" : "end");
+    if (what === "snow") {
+      feel.shake = CALM ? 0 : 0.6;
+      puff(d, px, 0.6, 34, 5, frost());
+      puff(d, px, 0.6, 12, 4.5, ORANGE, true);
+    } else if (what !== "paint") lose(what);
+    if (what === "hat") cheer(24);
   }
   function react() {
     const r = play.r;
@@ -3086,7 +3448,30 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         music.play("smash");
         puff(e.d, e.x, 0.7, 16, 5, [255, 150, 60], true);
         puff(e.d, e.x, 0.5, 10, 3, stir());
-      } else if (e.kind === "warn") music.play("warn");
+      } else if (e.kind === "stick") {
+        music.play("crunch", r.ball);
+        feel.susV += 1.2;
+        feel.shake = CALM ? 0 : Math.max(feel.shake, 0.22);
+        puff(e.d, e.x, 0.5, 14, 3.4, frost());
+        notes.push({ text: "+" + e.won, side: r.ball % 2 ? 1 : -1, t: 0, big: false, colour: WHITE });
+      } else if (e.kind === "quack") {
+        music.play("quack");
+        puff(e.d, e.x, 0.6, 9, 3.4, [255, 226, 110], true);
+        notes.push({ text: "+" + e.won, side: e.x < r.x ? -1 : 1, t: 0, big: false, colour: [255, 226, 110] });
+      } else if (e.kind === "honk") {
+        music.play("honk");
+        feel.honk = 1;
+        feel.shake = CALM ? 0 : 0.4;
+        puff(e.d, e.x + 0.4, 1.1, 8, 3.5, WHITE, true);
+        if (!r.horn) lose("horn");
+      } else if (e.kind === "gust") {
+        music.play("gust");
+        puff(e.d, e.x, e.y, 10, 2.4, WHITE);
+      } else if (e.kind === "spell") {
+        music.play("spell");
+        puff(e.d, e.x, e.y, 9, 3, nth(BOW, Math.floor(Math.random() * 6)), true);
+      } else if (e.kind === "spent") spent(e.what);
+      else if (e.kind === "warn") music.play(e.what === "watch" ? "tock" : "warn");
       else if (e.kind === "end") {
         music.play("end");
         puff(r.d, r.x, r.y + 0.4, 12, 2.6, TINT[e.what], true);
@@ -3114,7 +3499,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         notes.push({ text: t.beyond, side: 0, t: 0, big: true, colour: [255, 214, 94] });
         cheer(40);
       } else if (isFind(e)) {
-        music.play("find");
+        music.play(e.kind === "watch" ? "slow" : "find");
         feel.flash = 1;
         feelMood("happy", 1);
         puff(e.d, e.x, e.y, 24, 4, [255, 214, 94], true);
@@ -3128,7 +3513,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         music.play("saved");
         feel.shake = CALM ? 0 : 0.8;
         feelMood("wide", 1);
-        lost = { from: clock, s: Math.random() < 0.5 ? -1 : 1 };
+        lose("helmet");
         say.textContent = t.saved;
         puff(e.d, e.x, 0.8, 20, 4.5, [255, 206, 84], true);
         notes = [{ text: t.saved, side: 0, t: 0, big: true, colour: [255, 214, 94] }];
@@ -3173,7 +3558,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         life: 0.8,
         fade: 2.2,
         r: lerp(0.02, 0.055, Math.random()),
-        colour: stir(),
+        colour: r.snow ? frost() : stir(),
         light: false,
       });
     for (const p of dust) p.life -= dt * p.fade;
@@ -3320,6 +3705,11 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
       x.fillStyle = g;
       x.fillRect(-12, -12, cam.w + 24, low + 12);
     }
+    /* While the watch runs, the world is a little bluer, like in a dream. */
+    if (feel.time > 0.02 && mode === "run") {
+      x.fillStyle = css([70, 96, 200], 0.12 * feel.time);
+      x.fillRect(-12, -12, cam.w + 24, cam.h + 24);
+    }
     if (dim < 0.01) return;
     const [px, py, k] = at(rd + 0.6, rx, ry + 0.6),
       far = Math.hypot(cam.w, cam.h) * 0.62,
@@ -3400,7 +3790,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   function track() {
     const { d, x: px, y, paint } = play.r,
       end = trail.at(-1);
-    if (paint > 0 && y < 0.03 && !play.r.boost) {
+    if (paint > 0 && y < 0.03 && !play.r.boost && !play.r.snow) {
       if (!end || d - end[0] > 0.22) trail.push([d, px, 0.3 * Math.min(1, paint / 2.5)]);
     } else if (end) trail.push(null);
     while (trail.length && (!trail[0] || trail[0][0] < d - 8)) trail.shift();
@@ -3499,11 +3889,11 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     rush();
     stage(dt, rd, rx, ry);
     fireworks();
-    particles(dt * (mode === "run" ? play.tempo : 1));
+    particles(dt * (mode === "run" ? play.speed() : 1));
     x.restore();
     lesson(dt, rd, rx, ry);
     gauge();
-    words(dt, rd, rx, ry);
+    words(dt, rd, rx, ry + feel.ball * 1.8);
   }
   function draw(dt: number) {
     const k = clamp(bank / STEP, 0, 1),
@@ -3612,7 +4002,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     if (mode !== "idle" && texts.length) settle(toward(2, dt));
     const from = play.r.d;
     if (mode === "run" || mode === "over") {
-      bank += dt * warm * (mode === "run" ? play.tempo : 1);
+      bank += dt * warm * (mode === "run" ? play.speed() : 1);
       while (bank >= STEP) {
         const r = play.r;
         was.d = r.d;
