@@ -15575,6 +15575,26 @@
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: var(--k2-h-control);
 }
+/* Buttons that do not fit side by side stand below each other, in the order they are in: the keyboard goes down them,
+   and the main one, the last, is nearest the thumb. Each line is filled, and a label longer than a line wraps in its
+   button, so every label is read whole. */
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  row-gap: 12px;
+  max-width: 100%;
+}
+.k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:not([data-icon-only]) {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--k2-h-control);
+  padding-block: 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
 /* a dialog without buttons (`foot={null}`) ends one edge under its content, with no empty bar under it */
 .k2-ui
   .k2-dialog:not([data-stage])
@@ -15627,11 +15647,17 @@
   min-width: 0;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn {
-  height: 48px;
+  min-height: 48px;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) > .k2-btn:last-child {
-  flex: 1 1 auto;
-  min-width: 0;
+  /* beside the others it takes the room they leave; only a button alone on its line fills that line too */
+  flex-grow: 10000;
+}
+/* Stacked buttons must not push the field in use out of a low sheet (a small phone with the keyboard open): the foot
+   leaves the head and one field their room, is never held below a foot of one row with a status, and scrolls. */
+.k2-ui .k2-dialog[data-presentation="sheet"]:not([data-stage]) > [data-slot="foot"] > .k2-bar {
+  max-height: max(148px, calc(var(--visual-viewport-height, 100dvh) - 200px));
+  overflow-y: auto;
 }
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
@@ -24858,7 +24884,8 @@
   min-width: 0;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) > [data-slot="foot"] .k2-bar-end > .k2-btn:last-child {
-  flex: 1 1 auto;
+  /* beside the others it takes the room they leave, as on the phone's sheet */
+  flex: 10000 1 auto;
   min-width: 0;
 }
 .k2-ui .k2-ws[data-k2-touch] .k2-dialog:not([data-stage]) .k2-dialog-title {
