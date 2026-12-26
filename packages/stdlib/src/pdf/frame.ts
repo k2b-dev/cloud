@@ -1,4 +1,5 @@
 import { PDFArray, type PDFContext, PDFDict, type PDFName, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
+import { partOf } from "./roles";
 import { eachPart, name, type Pace, partsOf, Refusal, type Source, type SourcePage } from "./source";
 
 /**
@@ -39,14 +40,16 @@ export const frameOf = async (
   const add = (value: PDFObject | undefined, part: string, whole = false, marks?: readonly PDFName[]) => {
     if (!(value instanceof PDFRef) || frame.has(value)) return;
     const found = source.peek(value);
-    if (marks && found instanceof PDFDict && !source.frame.has(value) && !marks.some((key) => found.has(key))) return;
+    // In a damaged file, a comment or its action can stand in the place of such a part. It stays what it is.
+    if (found instanceof PDFDict && source.roles.has(found, "annotation", "action")) return;
+    if (marks && found instanceof PDFDict && !source.roles.frame.has(value) && !marks.some((key) => found.has(key))) return;
     const type = found instanceof PDFDict ? source.peekValue(found.get(TYPE)) : undefined;
-    if (!(found instanceof PDFDict || found instanceof PDFArray) || (type && !source.frame.has(value))) return;
+    if (!(found instanceof PDFDict || found instanceof PDFArray) || (type && !source.roles.frame.has(value))) return;
     frame.set(value, { part, whole });
   };
   const { catalog } = source;
   for (const key of REBUILT) add(catalog.get(name(key)), key, true);
-  for (const [ref, kind] of source.frame) {
+  for (const [ref, kind] of source.roles.frame) {
     const part = KINDS.get(kind);
     if (part) add(ref, part, true);
     else if (unmailed && MAILING.has(kind)) add(ref, "DPartRoot");
@@ -106,20 +109,15 @@ export const frameOf = async (
 
 /**
  * Checks the finished result once more: one catalog, only the pages that belong to it, and nothing that no part of the
- * file refers to. Gives all dictionaries that the result has. A `Type` in one of the `free` ones is no part of the document.
+ * file refers to. Gives all dictionaries that the result has.
  */
 export const checkFrame = async (
   out: PDFContext,
-  {
-    root,
-    info,
-    pages,
-    levels,
-    free,
-  }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef>; free: readonly ReadonlySet<PDFDict>[] },
+  { root, info, pages, levels }: { root: PDFRef; info?: PDFObject; pages: readonly PDFRef[]; levels: ReadonlySet<PDFRef> },
   pace: Pace,
 ): Promise<ReadonlySet<PDFDict>> => {
   const own = new Set(pages);
+  const get = (value: PDFObject | undefined) => (value instanceof PDFRef ? out.lookup(value) : value);
   const reached = new Set<PDFRef>([root]);
   const dicts = new Set<PDFDict>();
   if (info instanceof PDFRef) reached.add(info);
@@ -133,9 +131,8 @@ export const checkFrame = async (
         return;
       }
       dicts.add(part);
-      if (free.some((set) => set.has(part))) return;
-      const type = part.get(TYPE);
-      const kind = type instanceof PDFRef ? out.lookup(type) : type;
+      // Private data can have a `Type` with the same name.
+      const kind = partOf(part, get);
       const at = part === top ? ref : undefined;
       const fits =
         kind === name("Catalog") ? at === root : kind === name("Pages") ? at && levels.has(at) : kind === PAGE ? at && own.has(at) : true;

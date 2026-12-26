@@ -12,7 +12,7 @@ import {
 } from "@cantoo/pdf-lib";
 import type { PdfAttachmentInfo, PdfFile, PdfInfo, PdfNotice, PdfPageInfo } from "./contracts";
 import { altered, Copier } from "./copy";
-import { countsForAll, decisionOf, entriesOf, PAGE_ENTRIES, sameValue } from "./entries";
+import { addedEntries, countsForAll, decisionOf, entriesOf, PAGE_ENTRIES, sameValue } from "./entries";
 import { type Files, findFiles, listedFiles } from "./files";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import {
@@ -278,7 +278,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
     set("StructTreeRoot", tags);
     const start = base.catalog.get(name("OpenAction"));
     if (start) {
-      const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start, true);
+      const place = base.get(start) instanceof PDFArray ? first.place(start) : first.action(start);
       if (place) set("OpenAction", first.copy(place));
       else if (base.get(start) instanceof PDFArray) first.lostLinks++;
     }
@@ -379,8 +379,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   await drain();
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
-  const free = copiers.map((copier) => copier.free);
-  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels, free }, pace);
+  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
   // The copy leaves such files out. This looks at the result itself, in case one found another way.
   const seen = copiers.flatMap((copier) =>
     [...copier.files].filter(([copy]) => written.has(copy)).map(([, file]) => copier.isLostFile(file)),
@@ -388,8 +387,9 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   if (seen.includes(true) || !hasOnlyShownFiles(out, written)) throw new Refusal("DAMAGED", "The file hides an attached file.");
 
   const entries = opened.map(({ source }) => entriesOf(source));
+  const layered = opened.findIndex(({ source }) => source.dict(source.catalog.get(name("OCProperties"))));
   for (const [document, { source }] of opened.entries())
-    await step(document, () => {
+    await step(document, async () => {
       const copier = copiers[document]!;
       if (copier.lostLinks > 0) notify({ code: "links_removed", document, count: copier.lostLinks });
       const { files } = opened[document]!;
@@ -404,6 +404,8 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
         said.add(entry);
       };
       for (const entry of copier.lostEntries) dropped(entry);
+      const added = { first: document === 0 && catalog.has(name("Outlines")), layers: document === layered, several };
+      for (const entry of await addedEntries(source, added, pace)) dropped(entry);
       if (document > 0 && source.entries(source.dict(source.trailer.get(name("Info")))).length > 0) dropped("Metadata");
       for (const [entry, value] of entries[document]!) {
         const decision = decisionOf(entry, strict);

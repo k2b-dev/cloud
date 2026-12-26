@@ -1,17 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
 import { Draft } from "../../test/pdf/collection";
+import { KEYS, WORDS } from "../../test/pdf/words";
 import { type PdfFile, type PdfResult, pdf } from ".";
-import { NAME_LISTS } from "./source";
 
-/** Everything in the code that can be a key of a PDF. A key that somebody adds later is in this list as well. */
-const KEYS = [
-  ...new Set(
-    readdirSync(import.meta.dir)
-      .filter((file) => file.endsWith(".ts") && !file.endsWith(".test.ts"))
-      .flatMap((file) => [...readFileSync(`${import.meta.dir}/${file}`, "utf8").matchAll(/"([A-Z][A-Za-z0-9]*)"/g)].map(([, key]) => key!)),
-  ),
-].sort();
+/** All lists whose keys are names that a program or a person chose. */
+const LISTS = [
+  ...["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"],
+  ...["CharProcs", "N", "R", "D", "Colorants", "Solidities", "DotGain", "SpectralData", "FD", "RoleMap", "RoleMapNS", "ClassMap"],
+  ...["PieceInfo", "Extensions", "Schema", "InitialFields", "CI", "I", "PTEX.InfoDict", "DPM", "Dests", "HT"],
+];
 
 /**
  * A file that uses `key` as a freely chosen name in every list that allows such names: once written inside the object that
@@ -162,8 +159,7 @@ describe("a name that somebody chose never means what the same key means elsewhe
     for (const key of ["SE", "StructParent", "P", "B", "EF", "JS", "S", "D", "Dest", "Type", "Kids", "AA", "Next"])
       expect(KEYS).toContain(key);
     const text = Buffer.from(withName("Mine", false)).toString("latin1");
-    const lists = [...NAME_LISTS].flatMap(([key, inside]) => (inside.length > 0 ? inside : [key]));
-    for (const key of [...lists, "Dests", "HT"]) expect(text).toMatch(new RegExp(`/${key} <<[^<]*?/Mine `));
+    for (const key of LISTS) expect(text).toMatch(new RegExp(`/${key} <<[^<]*?/Mine `));
   });
   for (const apart of [false, true]) {
     const where = apart ? "lists that are objects of their own" : "lists inside other objects";
@@ -199,7 +195,6 @@ describe("a name that somebody chose never means what the same key means elsewhe
   }
 });
 
-const WORDS = KEYS.filter((key) => key !== "Type");
 /** These say how a stream is stored, whoever wrote it. */
 const IN_STREAMS = ["Length", "Filter", "DecodeParms", "F"];
 /**

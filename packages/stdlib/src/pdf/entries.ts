@@ -1,5 +1,5 @@
 import { PDFArray, PDFDict, type PDFObject } from "@cantoo/pdf-lib";
-import { name, type Source } from "./source";
+import { name, type Pace, type Source } from "./source";
 
 /**
  * What becomes of an entry that stands once in a file and can count for all of its pages:
@@ -162,6 +162,68 @@ export const entriesOf = (source: Source): Map<string, PDFObject> => {
   };
   add(source.catalog);
   for (const part of ["Names", "AcroForm"]) add(source.dict(source.catalog.get(name(part))), `${part}.`);
+  return found;
+};
+
+/**
+ * Parts that the result does not take over but writes anew, with the entries that this looks at. A program can add others.
+ * They go with a notice.
+ */
+const WRITTEN = {
+  Trailer: "Size Prev Root Encrypt Info ID XRefStm Type W Index Length Filter DecodeParms DocChecksum",
+  Pages: "Type Parent Kids Count Resources MediaBox CropBox Rotate",
+  Outlines: "Type First Last Count",
+  OCProperties: "OCGs D Configs",
+  "OCProperties.D": "Name Creator BaseState ON OFF Intent AS Order ListMode RBGroups Locked",
+  URI: "Base",
+  PageLabels: "Kids Nums Limits Type S P St",
+  "Names.Dests": "Kids Names Limits",
+  "Names.EmbeddedFiles": "Kids Names Limits",
+};
+const KNOWN = new Map(Object.entries(WRITTEN).map(([part, keys]) => [part, new Set(keys.split(" "))]));
+
+/**
+ * What programs added to such parts. `first`: the file keeps the entries of its list of bookmarks. `layers`: also those of its
+ * list of layers. `several`: the start of relative links is gone.
+ */
+export const addedEntries = async (
+  source: Source,
+  { first, layers, several }: { first: boolean; layers: boolean; several: boolean },
+  pace: Pace,
+): Promise<ReadonlySet<string>> => {
+  const found = new Set<string>();
+  const seen = new Set<PDFDict>();
+  const look = (part: keyof typeof WRITTEN, dict: PDFDict | undefined) => {
+    if (!dict || seen.has(dict)) return false;
+    seen.add(dict);
+    for (const [key] of source.entries(dict)) if (!KNOWN.get(part)!.has(source.nameOf(key))) found.add(`${part}.${source.nameOf(key)}`);
+    return true;
+  };
+  const { catalog } = source;
+  look("Trailer", source.trailer);
+  for (const level of source.levels) look("Pages", level);
+  if (!first) look("Outlines", source.dict(catalog.get(name("Outlines"))));
+  if (!layers) {
+    const list = source.dict(catalog.get(name("OCProperties")));
+    look("OCProperties", list);
+    look("OCProperties.D", source.dict(list?.get(name("D"))));
+  }
+  if (several) look("URI", source.dict(catalog.get(name("URI"))));
+  const names = source.dict(catalog.get(name("Names")));
+  const trees = [
+    ["PageLabels", catalog.get(name("PageLabels"))],
+    ["Names.Dests", names?.get(name("Dests"))],
+    ["Names.EmbeddedFiles", names?.get(name("EmbeddedFiles"))],
+  ] as const;
+  for (const [part, top] of trees) {
+    const open = [top];
+    while (open.length > 0) {
+      const node = source.dict(open.pop());
+      if (look(part, node)) for (const kid of source.array(node!.get(name("Kids")))) open.push(kid);
+      if (pace.due) await pace.pause();
+    }
+  }
+  for (const [, label] of source.tree(trees[0][1], "Nums")) look("PageLabels", source.dict(label));
   return found;
 };
 

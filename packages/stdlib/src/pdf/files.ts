@@ -66,9 +66,6 @@ export const pageOfTag = (source: Source, value: PDFObject | undefined, known: M
   return found;
 };
 
-/** Leads to other pages, or back to what holds the object. */
-const AWAY = new Set(["Parent", "P", "Pg", "B", "DPart", "Ref", "Pages", "StructTreeRoot", "ParentTree", "IDTree"].map(name));
-
 /**
  * Finds every attached file that something in the document refers to. A file can hang on any object, so this follows all
  * references. It starts at the files and goes back up to the pages first, so that it looks only at objects in between.
@@ -108,7 +105,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     while (open.length > 0) {
       let value = open.pop();
       if (value instanceof PDFRef) {
-        if (!near.has(value) || stops.has(value) || seen.has(value) || (inside && source.frame.has(value))) continue;
+        if (!near.has(value) || stops.has(value) || seen.has(value) || (inside && source.roles.frame.has(value))) continue;
         seen.add(value);
         // Thousands of pages can share one list of files. A visit costs far more than a look at a part of a list.
         source.spend(50);
@@ -118,7 +115,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
       const parts = source.array(dict);
       if (dict instanceof PDFDict) {
         if (source.hasFile(dict) && source.dict(dict.get(EF))) files.set(dict, fileName(source, dict) ?? "");
-        for (const [key, part] of source.entries(dict)) if (!AWAY.has(key) || source.named.has(dict)) parts.push(part);
+        for (const [key, part] of source.entries(dict)) if (!source.roles.leadsAway(dict, key)) parts.push(part);
       }
       for (const part of parts.toReversed()) open.push(part);
       if (pace.due) await pace.pause();
@@ -150,7 +147,7 @@ export const findFiles = async (source: Source, pages: readonly SourcePage[], pa
     if (type === name("MCR") || type === name("OBJR")) continue;
     const own = tag.get(PG);
     const page = own instanceof PDFRef ? own : next.page;
-    const parts = source.entries(tag).flatMap(([key, part]) => (key === K || AWAY.has(key) ? [] : [part]));
+    const parts = source.entries(tag).flatMap(([key, part]) => (key === K || source.roles.leadsAway(tag, key) ? [] : [part]));
     const files: Names = new Map();
     await collect(parts, files);
     if (files.size > 0) {

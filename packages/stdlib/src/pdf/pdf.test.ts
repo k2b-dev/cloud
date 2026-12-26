@@ -50,7 +50,7 @@ const frameOf = async (bytes: Uint8Array) => {
   const { source } = await Source.read(bytes, new Pace());
   if (!source) throw new Error("the result is protected");
   await source.load(new Pace());
-  const kinds: string[] = [...source.frame.values()].map((kind) => kind.decodeText());
+  const kinds: string[] = [...source.roles.frame.values()].map((kind) => kind.decodeText());
   for (const kind of ["Outlines", "StructTreeRoot", "DPartRoot"]) expect(kinds.filter((other) => other === kind).length).toBeLessThan(2);
   const count = (kind: string) => kinds.filter((other) => other === kind).length;
   return { Catalog: count("Catalog"), Page: count("Page") };
@@ -494,11 +494,15 @@ const contents = (bytes: Uint8Array) => {
 };
 test("an object that names the whole document brings no second one", async () => {
   const { bytes, notices } = data(await pdf.rotatePages(file("tangled"), { degrees: 90 }));
-  // Only what the private entries say about single parts of the old bookmarks and lists of names has no counterpart.
-  expect(notices.filter(({ code }) => code !== "signature_invalidated")).toEqual([
-    { code: "document_entry_removed", document: 0, entry: "Outlines" },
-    { code: "document_entry_removed", document: 0, entry: "Names" },
-  ]);
+  // What the private entries say about the page that was taken out, and about single parts of the old bookmarks and lists of
+  // names, has no counterpart. The lists that are written anew have no such entries.
+  expect(notices.filter(({ code }) => code !== "signature_invalidated")).toEqual(
+    ["Private", "Outlines", "Names", "PageLabels.Unknown", "Names.Dests.Unknown"].map((entry) => ({
+      code: "document_entry_removed",
+      document: 0,
+      entry,
+    })),
+  );
   const text = contents(bytes);
   for (const kept of ["/Unlisted", "/ParentTree", "var kept = 1;", "/Threads", "/DPartRoot", ...[1, 2, 3].map(markOf)])
     expect(text).toContain(kept);
@@ -784,7 +788,7 @@ describe("limits, page numbers and cancelling", () => {
       "the start of links that begin at the root": (text) =>
         links(() => "/A << /S /URI /URI (/page) >>", "null", `/URI << /Base (https://example.com/${text}/) >>`),
       "the name of a place": (text) => links((long) => `/A << /S /GoTo /D ${long} 0 R >>`, `/${text}`),
-      "the kind of an action": (text) => links((long) => `/Other << /S ${long} 0 R >>`, `/${text}`),
+      "the kind of an action": (text) => links((long) => `/A << /S ${long} 0 R >>`, `/${text}`),
       "the text in front of page numbers": (text) => {
         const draft = new Draft("long");
         const long = [0, 1].map(() => draft.pdf.add(`(${text})`));

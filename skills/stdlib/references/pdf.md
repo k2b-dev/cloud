@@ -59,8 +59,10 @@ Entries of the document and of pages that the PDF standard does not know are gon
 files, also from the first one, with `document_entry_removed`.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
 `OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
-`document_entry_removed` with `Private` says that data which a program stored for itself named a
-page or another part that the file no longer has. All other private data stays as it is.
+`document_entry_removed` with `Private` says that data which a program stored for itself held or
+named a page or another part that is not in the result. All other private data stays as it is, in
+any object. Only parts that every function writes anew, such as the list of pages and the trailer,
+lose what a program added to them, with an entry such as `Pages.Example`.
 `document_entry_removed` with `URI` says that relative links of that file, for example to
 `terms.pdf`, lost the start of their address.
 

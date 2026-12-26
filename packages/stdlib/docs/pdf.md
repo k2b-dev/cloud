@@ -90,7 +90,7 @@ An empty list means that nothing in the table below happened.
 | `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
 | `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry of a page that the standard does not know is named like `Page.Example`. `Private` means that data which a program stored for itself named a page or another part that the file no longer has. The rest of this data stays. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. |
 | `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
 | `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result does. |
 | `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
@@ -169,11 +169,23 @@ reported. Tags of the first file that describe it stay, and so does everything e
 the document still refers to. So a result may still tell something about a page that
 another program took out.
 
-Data that a program stored for itself (`PieceInfo`), properties of marked content, the
-attributes of tags and the data of a mailing stay as they are, whatever words they use. A
-page, link or tag that they name keeps its meaning. One thing goes: the content of an
-attached file that no description in the PDF names, because nobody could find it in the
-result. `attachments_removed` then has an empty name.
+Programs can store data of their own in a PDF, for example as `PieceInfo`, as properties of
+marked content, or under a name of their own in any object. This data stays as it is,
+whatever words it uses. A page, link or tag that it names keeps its meaning. There are three
+exceptions, each with a notice:
+
+- A page that was taken out of the document goes, also when only such data still names it.
+  Something counts as a page if it says so (`Type` is `Page`) and has a size, content or a
+  place in the list of pages. Without that type it needs both a size and content, or a place in
+  the list. Older versions of the catalog, the list of pages, the bookmarks and the root of the
+  tags go as well. The notice is `document_entry_removed` with `Private`.
+- The content of an attached file that no description in the PDF names goes, because nobody
+  could find it in the result. `attachments_removed` then has an empty name.
+- The list of pages, the page numbers, the named places, the list of attached files and the
+  trailer are written anew, by every function. So data that a program added to one of them
+  goes. The notice is `document_entry_removed`, for example with `Pages.Example` or
+  `Trailer.Example`. When you append, this also holds for the lists of bookmarks and layers of
+  the other files, and for `URI`.
 
 ## Handle errors
 
