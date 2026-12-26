@@ -62,8 +62,8 @@ beforeAll(async () => {
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   // Cloud's styles and the app's own stylesheets, as a Weather page loads them (its drawings, the phone's week, the admin screen)
   const sheets = await Promise.all(
-    [resolve(import.meta.dir, "../../../../../../styles.css"), resolve(import.meta.dir, "../styles/app.css")].map((entry) =>
-      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
+    [resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css"), resolve(import.meta.dir, "../styles/app.css")].map(
+      (entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
   for (const sheet of sheets) if (!sheet.success) throw new AggregateError(sheet.logs, "Weather styles failed");

@@ -1,5 +1,5 @@
 import type { Page } from "playwright";
-import { pressUntil } from "../../../../scripts/fixtures/browser-smoke";
+import { pressUntil } from "../../../scripts/fixtures/browser-smoke";
 
 /** Reads the conversation, writes a reply and finds the draft again after a reload. Nothing is sent. */
 export default async (page: Page) => {

@@ -19,12 +19,18 @@ TARGET_DIRS=(
   "${CLAUDE_HOME:-$HOME/.claude}/skills"
 )
 
+# A skill with `metadata: internal: true` is only for work on this repository; `bunx skills add` leaves it out too.
+is_internal() {
+  awk 'NR > 1 && /^---$/ { exit } /^  internal: true$/ { found = 1 } END { exit !found }' "$1/SKILL.md"
+}
+
 status=0
 for target_dir in "${TARGET_DIRS[@]}"; do
   mkdir -p "$target_dir"
 
   for skill_dir in "${SKILL_DIRS[@]}"; do
     [ -d "$skill_dir" ] || continue
+    if is_internal "$skill_dir"; then continue; fi
 
     skill_name="$(basename "$skill_dir")"
     target_path="$target_dir/$skill_name"

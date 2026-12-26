@@ -49,7 +49,7 @@ const buildCss = async (entry: string): Promise<string> => {
 const harness = await buildHarness();
 const stylesheets: Record<string, string> = {
   "/app.css": await buildCss(resolve(import.meta.dir, "../../styles/app.css")),
-  "/global.css": await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")),
+  "/global.css": await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")),
 };
 const server = Bun.serve({
   port: 0,

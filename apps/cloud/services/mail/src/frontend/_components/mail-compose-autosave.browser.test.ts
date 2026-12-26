@@ -50,7 +50,7 @@ const harness = await buildHarness();
 const css =
   "@layer properties, theme, base, components, utilities;" +
   (await buildCss(resolve(import.meta.dir, "../../styles/app.css"))) +
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../styles.css")));
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")));
 const now = "2026-10-11T10:00:00.000Z";
 const initial = (): MailDraft => ({
   id: "Draft1",
