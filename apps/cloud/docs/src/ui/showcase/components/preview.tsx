@@ -13,17 +13,19 @@ const page = drawing(
 
 export default showcase(Preview, {
   lead: "The large picture of a file or a thing, at the top of its details.",
-  start: { image: "photo", icon: "photo", color: "#be185d", label: "Photo of the lake house", kind: "", emptyText: "" },
+  start: { image: "photo", icon: "photo", color: "#be185d", label: "Photo of the lake house", kind: "", count: "", emptyText: "" },
   options: [
     { name: "image", values: { photo: "Photo", page: "Page of a PDF", none: "None", broken: "Failed" } },
     "icon",
     { name: "color", values: { "": "None", "#be185d": "Rose", "#dc2626": "Red", "#0e7490": "Cyan" } },
     { name: "kind", label: "Type or length" },
+    { name: "count", label: "Number of photos" },
     { name: "emptyText", label: "Text without a picture" },
     "label",
   ],
   variants: {
     Photo: {},
+    "Several photos": { count: "6 photos" },
     PDF: { image: "page", icon: "file-type-pdf", color: "#dc2626", label: "First page of the quote", kind: "PDF" },
     "No picture": { image: "none", icon: "movie", color: "#0e7490", label: "Video of the tour", kind: "2:14" },
     "With a text": { image: "none", icon: "camera", color: "", label: "Product photo", emptyText: "No photo yet" },
@@ -37,6 +39,7 @@ export default showcase(Preview, {
       color={p.color || undefined}
       image={p.image === "photo" ? photo : p.image === "page" ? page : p.image === "broken" ? "data:image/png;base64,broken" : undefined}
       kind={p.kind}
+      count={p.count}
       emptyText={p.emptyText}
     />
   ),
