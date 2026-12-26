@@ -28,10 +28,10 @@ const start: TimeCalendarEvent[] = [
 ];
 
 export default showcase(TimeCalendar, {
-  lead: "Weeks, months and years in one picture that people zoom and roll through.",
+  lead: "Weeks and months in one picture that people zoom and roll through.",
   start: { step: "month", content: "events", card: true, sunday: false },
   options: [
-    { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month", year: "Year", list: "List" } },
+    { name: "step", values: { "2weeks": "2 weeks", "3weeks": "3 weeks", "4weeks": "4 weeks", month: "Month" } },
     { name: "content", values: { events: "Events", none: "None" } },
     { name: "card", label: "Small card on click" },
     { name: "sunday", label: "Weeks start on Sunday" },
@@ -41,8 +41,6 @@ export default showcase(TimeCalendar, {
     "4 weeks": { step: "4weeks" },
     "3 weeks": { step: "3weeks" },
     "2 weeks": { step: "2weeks" },
-    Year: { step: "year" },
-    List: { step: "list" },
     Empty: { content: "none" },
   },
   defaults: { card: true },
@@ -61,18 +59,7 @@ export default showcase(TimeCalendar, {
         now="2026-12-17T10:24"
         weekStart={p.sunday ? 0 : undefined}
         place={{
-          step:
-            p.step === "2weeks"
-              ? "2weeks"
-              : p.step === "3weeks"
-                ? "3weeks"
-                : p.step === "4weeks"
-                  ? "4weeks"
-                  : p.step === "year"
-                    ? "year"
-                    : p.step === "list"
-                      ? "list"
-                      : "month",
+          step: p.step === "2weeks" ? "2weeks" : p.step === "3weeks" ? "3weeks" : p.step === "4weeks" ? "4weeks" : "month",
           date: "2026-12-17",
         }}
         card={p.card}
