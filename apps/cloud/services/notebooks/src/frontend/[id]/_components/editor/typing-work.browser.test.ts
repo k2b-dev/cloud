@@ -31,8 +31,8 @@ const pause = (page: Page) => page.evaluate((time) => new Promise<void>((resolve
 /** The start of a cell: its middle can hold a tag, which opens on a click. */
 const ON_WORDS = { x: 14, y: 12 };
 
-const count = async (page: Page, act: () => Promise<void>): Promise<EditorWork> => {
-  const running = await page.evaluateHandle(() => window.noteHarness.countWork());
+const count = async (page: Page, act: () => Promise<void>, { typing = false } = {}): Promise<EditorWork> => {
+  const running = await page.evaluateHandle((typing) => window.noteHarness.countWork(typing), typing);
   await act();
   return running.evaluate((stop) => stop());
 };
@@ -41,7 +41,7 @@ const count = async (page: Page, act: () => Promise<void>): Promise<EditorWork> 
 const typed = async (page: Page) => {
   await page.keyboard.type(" ");
   await pause(page);
-  const keys = await count(page, () => page.keyboard.type(KEYS, { delay: 40 }));
+  const keys = await count(page, () => page.keyboard.type(KEYS, { delay: 40 }), { typing: true });
   const after = await count(page, () => pause(page));
   return { keys: summary(keys), partsRead: keys.partsRead / KEYS.length, after: summary(after) };
 };
@@ -60,7 +60,7 @@ const expectPause = (after: ReturnType<typeof summary>) => {
   expect(after.noteReads).toBeLessThanOrEqual(READS_AFTER_A_PAUSE);
 };
 
-const NOTHING = { updates: 0, selections: 0, noteReads: 0, blocks: {}, surface: 0, toolbarBoxes: 0 };
+const NOTHING = { updates: 0, withoutEdit: [], selections: 0, cellCarets: 0, noteReads: 0, blocks: {}, surface: 0, toolbarBoxes: 0 };
 
 /** Tall enough that every kind of block below the paragraph is drawn. */
 const open = async () => {
@@ -110,7 +110,16 @@ test("a click into a table cell places the caret once and measures only the tool
     const counted = await count(page, () => cell.click({ position: ON_WORDS }).then(() => pause(page)));
     const { toolbarBoxes, ...click } = summary(counted);
     // The press, the caret and the release; the blocks wait for the release so nothing moves under the pointer.
-    expect(click).toEqual({ updates: 3, selections: 1, noteReads: expect.any(Number), blocks: {}, surface: 0 });
+    // The cell shows its source instead of the tag, which takes one caret; the browser has set every other one.
+    expect(click).toEqual({
+      updates: 3,
+      withoutEdit: expect.any(Array),
+      selections: 1,
+      cellCarets: 1,
+      noteReads: expect.any(Number),
+      blocks: {},
+      surface: 0,
+    });
     expect(click.noteReads).toBeLessThanOrEqual(READS_FOR_A_CLICK);
     expect(toolbarBoxes).toBeLessThanOrEqual(BOXES_FOR_A_CLICK);
     expect(errors).toEqual([]);
@@ -125,7 +134,7 @@ test("a new line above the blocks moves them and draws none of them again", asyn
     await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
     await page.keyboard.type(" ");
     await pause(page);
-    const { updates, noteReads, blocks } = summary(await count(page, () => page.keyboard.press("Enter")));
+    const { updates, noteReads, blocks } = summary(await count(page, () => page.keyboard.press("Enter"), { typing: true }));
     expect({ updates, blocks }).toEqual({ updates: 1, blocks: {} });
     expect(noteReads).toBeLessThanOrEqual(READS_FOR_A_LINE);
     expect(errors).toEqual([]);
@@ -134,8 +143,31 @@ test("a new line above the blocks moves them and draws none of them again", asyn
   }
 }, 60_000);
 
+test("the menu after / on a new line reads no whole note and draws no block again", async () => {
+  const { page, errors } = await open();
+  try {
+    await page.evaluate((line) => window.noteHarness.placeCaret(line, line.length), writingLine(3));
+    await page.keyboard.press("Enter");
+    await pause(page);
+    const { noteReads, blocks } = summary(
+      await count(
+        page,
+        async () => {
+          await page.keyboard.press("/");
+          await page.locator(".cm-tooltip-autocomplete li").first().waitFor();
+        },
+        { typing: true },
+      ),
+    );
+    expect({ noteReads, blocks }).toEqual({ noteReads: 0, blocks: {} });
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 /** The counts that are held for every key, with the blocks by name, so a failure names each one once. */
-const summary = ({ otherBlocks, suggestions: _suggestions, partsRead: _partsRead, ...counts }: EditorWork) => {
+const summary = ({ otherBlocks, suggestions: _suggestions, lateParses: _lateParses, partsRead: _partsRead, ...counts }: EditorWork) => {
   const blocks: Record<string, number> = {};
   for (const name of otherBlocks) blocks[name] = (blocks[name] ?? 0) + 1;
   return { ...counts, blocks };

@@ -12,13 +12,13 @@ const CLICKS = 5;
 const RUNS = 3;
 
 /**
- * Medians in milliseconds that a long note may not exceed: what #6943 reached, measured with four browsers at once on a
- * shared machine. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for a key, 50 ms for everything else.
+ * Medians in milliseconds that a long note may not exceed: what #6943 reached, measured with several browsers at once on
+ * a shared machine. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for a key, 50 ms for everything else.
  * Whoever makes a value smaller lowers it here.
  */
 const REACHED = {
-  chromium: { textKey: 28, cellKey: 27, cellClick: 132, columnMenu: 157, slashMenu: 183, longestWhileTyping: 50 },
-  webkit: { textKey: 28, cellKey: 37, cellClick: 334, columnMenu: 262, slashMenu: 250, longestWhileTyping: 61 },
+  chromium: { textKey: 28, cellKey: 27, cellClick: 102, columnMenu: 131, slashMenu: 116, longestWhileTyping: 50 },
+  webkit: { textKey: 28, cellKey: 37, cellClick: 262, columnMenu: 262, slashMenu: 250, longestWhileTyping: 61 },
 };
 
 let browser: Browser;
@@ -57,7 +57,7 @@ const typeTimed = async (page: Page) => {
 const timed = async (page: Page, kind: "click" | "key", shown: string, act: () => Promise<void>) => {
   const time = await page.evaluateHandle(
     ({ kind, shown }) => ({
-      done: window.editorTimes.until(kind === "click" ? "pointerdown" : "keydown", kind === "click" ? "pointerup" : "input", () =>
+      done: window.editorTimes.until(kind === "click" ? "pointerdown" : "keydown", () =>
         [...document.querySelectorAll(shown)].some((element) => element.getClientRects().length > 0),
       ),
     }),

@@ -8,13 +8,19 @@ export type EditorWork = {
   updates: number;
   /** How often the caret was set. */
   selections: number;
+  /** How often a cell's caret was set in the page; each time forces a layout. */
+  cellCarets: number;
   /** Changes in which CodeMirror's suggestions say that they found nothing, 100 ms after the last key. */
   suggestions: number;
+  /** Changes in which CodeMirror's parser says how far it came: on a slow machine it goes on after the key. */
+  lateParses: number;
+  /** What the other changes without an edit or a caret carried, for a failure that explains itself. */
+  withoutEdit: string[];
   /** Reads that took most of the note at once. */
   noteReads: number;
   /** Everything else that was read, such as the visible lines, as a share of the note. */
   partsRead: number;
-  /** Drawn blocks that changed besides the one with the caret, one entry for each change. */
+  /** Drawn blocks that changed besides the one with the caret, one entry for each change and what it was. */
   otherBlocks: string[];
   /** Changed attributes of the text area itself, besides the height that CodeMirror holds during its own updates. */
   surface: number;
@@ -60,9 +66,61 @@ const foundNothing = ({ docChanged, selection, effects }: Transaction) =>
   effects[0]!.value.length > 0 &&
   effects[0]!.value.every((source) => typeof source?.source === "function" && source.hasResult?.() === false);
 
-/** Starts counting; the returned function ends it. `sources` are further copies of the note's text, such as the shared one. */
-export const countEditorWork = (view: EditorView, toolbar: () => Element | null, sources: ReadsNote[] = []): (() => EditorWork) => {
-  const work = { updates: 0, selections: 0, suggestions: 0, noteReads: 0, characters: 0, surface: 0, toolbarBoxes: 0 };
+/** The parser's state is not exported either: a tree and the context that reads on. */
+const parsedOn = ({ docChanged, selection, effects }: Transaction) =>
+  !docChanged && !selection && effects.length === 1 && !!effects[0]!.value?.tree && !!effects[0]!.value?.context;
+
+/** The previews read the text 300 ms after the last key. */
+const PREVIEW_PAUSE = 300;
+
+/**
+ * Holds back what waits for a pause until the count ends. On a slow machine the pause could otherwise fall between two
+ * keys, and the count would depend on the machine.
+ */
+const holdPauses = () => {
+  const { setTimeout: start, clearTimeout: clear } = window;
+  const held = new Map<number, () => number>();
+  const released = new Map<number, number>();
+  let last = 0;
+  const hold = (run: () => void, delay = 0) => {
+    if (delay < PREVIEW_PAUSE) return start(run, delay);
+    held.set(--last, () => start(run, delay));
+    return last;
+  };
+  window.setTimeout = Object.assign(hold, start);
+  window.clearTimeout = (id) => {
+    const timer = Number(id);
+    if (!held.delete(timer)) clear(released.get(timer) ?? timer);
+  };
+  return () => {
+    window.setTimeout = start;
+    for (const [id, release] of held) released.set(id, release());
+    held.clear();
+  };
+};
+
+/**
+ * Starts counting; the returned function ends it. `sources` are further copies of the note's text, such as the shared
+ * one. With `typing`, the work that waits for a pause starts after the count.
+ */
+export const countEditorWork = (
+  view: EditorView,
+  toolbar: () => Element | null,
+  sources: ReadsNote[],
+  typing: boolean,
+): (() => EditorWork) => {
+  const work = {
+    updates: 0,
+    selections: 0,
+    cellCarets: 0,
+    suggestions: 0,
+    lateParses: 0,
+    withoutEdit: [] as string[],
+    noteReads: 0,
+    characters: 0,
+    surface: 0,
+    toolbarBoxes: 0,
+  };
   const otherBlocks: string[] = [];
   const length = view.state.doc.length;
   const readCharacters = (count: number) => {
@@ -83,15 +141,27 @@ export const countEditorWork = (view: EditorView, toolbar: () => Element | null,
     }
   };
   const restore = [
+    ...(typing ? [holdPauses()] : []),
     wrap(
       view,
       "update",
       (original) =>
         function (this: EditorView, transactions) {
           const edits = transactions as readonly Transaction[];
+          if (edits.length > 0 && edits.every(parsedOn)) {
+            const { noteReads } = work;
+            original.call(this, transactions);
+            work.lateParses++;
+            work.noteReads = noteReads;
+            return;
+          }
           if (edits.length > 0 && edits.every(foundNothing)) work.suggestions++;
           else if (edits.length > 0) work.updates++;
           if (edits.some((transaction) => transaction.selection)) work.selections++;
+          if (!edits.every(foundNothing))
+            for (const { docChanged, selection, effects } of edits)
+              if (!docChanged && !selection)
+                work.withoutEdit.push(effects.map(({ value }) => value?.constructor?.name ?? `${value}`).join(" "));
           return original.call(this, transactions);
         },
     ),
@@ -166,6 +236,16 @@ export const countEditorWork = (view: EditorView, toolbar: () => Element | null,
         ),
       ),
     ]),
+    // CodeMirror sets its own caret in another way.
+    wrap(
+      Selection.prototype,
+      "setBaseAndExtent",
+      (original) =>
+        function (this: Selection, ...range) {
+          work.cellCarets++;
+          return original.apply(this, range);
+        },
+    ),
     wrap(
       Element.prototype,
       "getClientRects",
@@ -196,12 +276,17 @@ export const countEditorWork = (view: EditorView, toolbar: () => Element | null,
       if (record.target === view.contentDOM) {
         // CodeMirror sets and removes `height`; the older value tells a lock of our own beside it.
         if (record.type === "attributes" && (record.attributeName !== "style" || record.oldValue?.includes("min-height"))) work.surface++;
-        for (const node of [...record.addedNodes, ...record.removedNodes])
-          if (node instanceof HTMLElement && node !== edited && !node.classList.contains("cm-line")) otherBlocks.push(node.className);
+        for (const [change, nodes] of [
+          ["added", record.addedNodes],
+          ["removed", record.removedNodes],
+        ] as const)
+          for (const node of nodes)
+            if (node instanceof HTMLElement && node !== edited && !node.classList.contains("cm-line"))
+              otherBlocks.push(`${node.className} ${change}`);
         continue;
       }
       const block = blockOf(view, record.target);
-      if (block && block !== edited) otherBlocks.push(block.className);
+      if (block && block !== edited) otherBlocks.push(`${block.className} ${record.attributeName ?? record.type}`);
     }
   };
   const observer = new MutationObserver(collect);
@@ -256,18 +341,27 @@ export const timeKeys = () => {
   };
 };
 
-/** Times from the press to the frame that shows the result and follows the release. */
-export const timeUntil = (event: "pointerdown" | "keydown", release: "pointerup" | "input", shown: () => boolean) =>
+/**
+ * Times from the press, by the time the browser gave the event, to the frame that shows the result. Everything is read
+ * in the page. A result that waits for the release of the mouse does not count how long the test held the button.
+ */
+export const timeUntil = (event: "pointerdown" | "keydown", shown: () => boolean) =>
   new Promise<number>((resolve, reject) => {
-    let released = false;
-    setTimeout(() => reject(new Error(`No result after ${event}; ${release}: ${released}, shown: ${shown()}`)), 5000);
+    setTimeout(() => reject(new Error(`No result after ${event}; shown: ${shown()}`)), 5000);
     addEventListener(
       event,
-      () => {
-        const start = performance.now();
-        addEventListener(release, () => (released = true), { capture: true, once: true });
+      ({ timeStamp }) => {
+        let start = timeStamp;
+        if (event === "pointerdown") {
+          let handled = 0;
+          afterTask(() => (handled = performance.now()));
+          const release = (up: PointerEvent) => {
+            if (handled) start += Math.max(0, up.timeStamp - handled);
+          };
+          addEventListener("pointerup", release, { capture: true, once: true });
+        }
         const look = () => {
-          if (released && shown()) afterTask(() => resolve(performance.now() - start));
+          if (shown()) afterTask(() => resolve(performance.now() - start));
           else requestAnimationFrame(look);
         };
         requestAnimationFrame(look);

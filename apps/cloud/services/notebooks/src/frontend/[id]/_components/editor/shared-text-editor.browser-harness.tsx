@@ -279,7 +279,7 @@ function Harness() {
         mode = next;
       },
       posts: () => posts,
-      countWork: () => countEditorWork(view()!, () => document.querySelector(".notebooks-editor-toolbar"), [ytext]),
+      countWork: (typing) => countEditorWork(view()!, () => document.querySelector(".notebooks-editor-toolbar"), [ytext], typing),
       blockDrift() {
         const current = view();
         if (!current) throw new Error("Editor not ready");
@@ -429,7 +429,7 @@ export type NoteHarness = {
   setServer: (mode: ServerMode) => void;
   posts: () => number;
   /** Counts the editor's work until the returned function is called. */
-  countWork: () => () => EditorWork;
+  countWork: (typing: boolean) => () => EditorWork;
   /** Drawn blocks whose position or height differs from CodeMirror's height map, in whole pixels. */
   blockDrift: () => { block: string; top: number | null; height: number | null }[];
   mounts: () => number;
