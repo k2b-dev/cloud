@@ -645,6 +645,7 @@ const HourDay = (props: { day: Day; hourHeight: number; front: boolean }) => {
             class="k2-tcal-hour-more"
             data-more={key}
             data-fits={item().fits}
+            data-flat={item().flat ? "" : undefined}
             aria-label={moreName(calendar, item().count, day)}
             tabindex={tab() ? 0 : -1}
             style={spotStyle(item(), false)}

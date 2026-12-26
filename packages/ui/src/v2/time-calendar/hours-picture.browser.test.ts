@@ -217,6 +217,48 @@ test("events side by side never cover one another, at any width and height of an
   }
 }, 60_000);
 
+test('"+n" stands in one line with the titles beside it, however high its box and an hour are', async () => {
+  const events = [
+    ["08:00", "08:15"],
+    ["10:00", "10:30"],
+    ["12:00", "12:45"],
+    ["14:00", "15:30"],
+    ["17:00", "20:00"],
+  ].flatMap(([from, to]) =>
+    Array.from({ length: 12 }, (_, at) => ({ id: `${from}-${at}`, title: "Runde", start: `2027-03-09T${from}`, end: `2027-03-09T${to}` })),
+  );
+  await pages.open(scene({ events }), { width: 1126, height: 700 }, async (page) => {
+    for (const hourHeight of [26, 40, 52, 100]) {
+      await page.evaluate((hourHeight) => window.calendarPage.setPlace({ step: "week", date: "2027-03-10", hourHeight }), hourHeight);
+      await settle(page);
+      const seen = await page.evaluate(() => {
+        const middle = (element: Element) => {
+          const words = document.createRange();
+          words.selectNodeContents(element);
+          const { top, bottom } = words.getClientRects()[0]!;
+          return (top + bottom) / 2;
+        };
+        const all = (name: string) => [...document.querySelectorAll<HTMLElement>(`[data-front] ${name}`)];
+        const titles = all(".k2-tcal-entry").map((entry) => ({
+          top: entry.getBoundingClientRect().top,
+          middle: middle(entry.querySelector(".k2-tcal-title")!),
+        }));
+        return {
+          hour: document.querySelector(".k2-tcal-net")!.getBoundingClientRect().height / 24,
+          away: all(".k2-tcal-hour-more").map((more) => {
+            const { top, height } = more.getBoundingClientRect();
+            const beside = titles.filter((title) => Math.abs(title.top - top) < 1).map((title) => Math.abs(title.middle - middle(more)));
+            return { height: Math.round(height), titles: beside.length > 0, inLine: Math.max(...beside) <= 1 };
+          }),
+        };
+      });
+      expect(seen.hour).toBe(hourHeight);
+      expect({ hourHeight, count: seen.away.length }).toEqual({ hourHeight, count: 5 });
+      expect({ hourHeight, wrong: seen.away.filter(({ titles, inLine }) => !titles || !inLine) }).toEqual({ hourHeight, wrong: [] });
+    }
+  });
+}, 20_000);
+
 test("a block keeps the same distance to both lines, and a task is a thin line exactly at its time", async () => {
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true }), WIDE, async (page) => {
     const at = (selector: string) =>

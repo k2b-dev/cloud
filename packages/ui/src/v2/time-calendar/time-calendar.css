@@ -1301,8 +1301,10 @@
   font-weight: 500;
   color: var(--k2-muted);
 }
-.k2-ui .k2-tcal-hours[data-scale="low"] .k2-tcal-hour-more {
-  padding-top: 0;
+/* Its number stands where the title of an entry of the same height does. */
+.k2-ui .k2-tcal-hour-more[data-flat] {
+  align-items: center;
+  padding-top: 0.2px;
 }
 /* A task takes no time: a fine line exactly at its hour, with its ring and title below. */
 .k2-ui .k2-tcal-entry[data-look="due"] {
