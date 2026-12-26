@@ -1,7 +1,7 @@
 /**
  * Dragging the navigation's resize handle beside an open note: the editor stays mounted, its rendered blocks stay the
  * same elements, and the text at the top of the page stays in place in every painted frame while lines above it
- * rewrap. Uses the Notebook editor composition in the notebook page's workspace, with "Full width" so the column
+ * rewrap. Uses the Notebook editor composition in the notebook page's workspace, in a window where the column
  * follows the drag.
  */
 import { afterAll, beforeAll, expect, test } from "bun:test";

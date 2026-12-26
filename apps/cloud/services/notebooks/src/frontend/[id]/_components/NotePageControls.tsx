@@ -163,7 +163,7 @@ export function NotePagePill(props: NotePageProps) {
           <PageFaces people={others()} />
         </span>
       </Show>
-      {props.contents?.()}
+      <Show when={props.contents}>{(contents) => <span class="nb-bar-contents">{contents()()}</span>}</Show>
       <Show when={props.hasDetails}>
         <button type="button" class="nb-det" aria-pressed={open() ? "true" : "false"} title={t().detailPanel} onClick={toggleDetails}>
           <i class="ti ti-layout-sidebar-right" aria-hidden="true" />

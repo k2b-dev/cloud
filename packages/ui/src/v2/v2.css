@@ -17521,7 +17521,8 @@
 .k2-ui .k2-pop {
   --k2-edge: 16px;
   white-space: normal;
-  width: var(--k2-pop-w, 280px);
+  --k2-pop-w: 280px;
+  width: var(--k2-pop-w);
   max-width: calc(100vw - 16px);
   max-height: min(calc(100dvh - 16px), var(--available-height, 100dvh));
   overflow-y: auto;

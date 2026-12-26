@@ -98,10 +98,12 @@ export default function BookBar(props: BookBarProps) {
             </a>
           </Show>
           <Show when={shown().head}>
-            <ContentsButton
-              headings={headings}
-              onOpen={(id) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }))}
-            />
+            <span class="nb-bar-contents">
+              <ContentsButton
+                headings={headings}
+                onOpen={(id) => window.dispatchEvent(new CustomEvent(TOC_SCROLL_EVENT, { detail: { id } }))}
+              />
+            </span>
           </Show>
           <NoteViewMenu
             mode="read"

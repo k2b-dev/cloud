@@ -31,7 +31,7 @@
 .notebook-book-document {
   display: flex;
 }
-/* Book's own scroller inside its Canvas: the reading position and full width measure it. */
+/* Book's own scroller inside its Canvas: the reading position measures it. */
 .notebook-book-main {
   flex: 1;
   min-width: 0;
@@ -1518,6 +1518,11 @@
   .notebook-document-surface :is(.notebook-comments-host .cm-content, .notebook-note-preview__content) {
     max-width: min(100% - 5rem, var(--notebook-measure));
     --notebook-room: calc(100cqi - 2 * var(--notebook-inset) - min(100cqi - 7rem, var(--notebook-measure)));
+  }
+  /* Markdown's preview holds the line numbers too: the text beside them gets the editor's width, not the whole grid. */
+  .notebook-document-surface [data-mode="source"] .notebook-note-preview__content.notebook-note-preview__content {
+    grid-template-columns: auto minmax(0, min(100% + var(--notebook-inset) - 6rem, var(--notebook-measure)));
+    max-width: none;
   }
 }
 @container notebook-surface (min-width: 73rem) {

@@ -1,8 +1,8 @@
 import { saveFiles, saveFilesLabel } from "@k2b/cloud/browser/files";
 import { type DateContext, dates, fileIcons } from "@k2b/stdlib";
 import { fileKindLabel, formatFileViewSize, personColor, useLocale } from "@k2b/ui";
-import { Button, Canvas, Failed, Menu, type MenuEntry, Popover } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, Index, type JSX, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
+import { Button, Canvas, Failed, Menu, type MenuEntry, Popover, VirtualList, type VirtualPaging } from "@k2b/ui/v2";
+import { createEffect, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch } from "solid-js";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import type { PresentationMode } from "../../../../lib/presentation-mode";
 import type { Backlink } from "../../../../service/links";
@@ -68,7 +68,7 @@ const ChangePanel = (props: Props) => {
         : actor.displayName;
   const rows = () => (all() ? activity.items() : activity.items().slice(0, NEWEST_ACTIVITY));
   const hidden = () => activity.items().length - rows().length;
-  const complete = () => activity.loaded() && !activity.failed() && !activity.hasMore() && hidden() === 0;
+  const nothing = () => activity.loaded() && !activity.failed() && !activity.hasMore() && rows().length === 0;
   const minutes = () => Math.max(1, Math.round(props.head.words() / WORDS_PER_MINUTE));
   const versions = () => (props.canWrite ? props.head.versions.shown() : null);
   return (
@@ -80,14 +80,14 @@ const ChangePanel = (props: Props) => {
               {t().versions}
               <span>{t().versionCount({ count: shown().total })}</span>
             </h3>
-            <ul class="nb-panel-events">
+            <ul>
               <For each={shown().items}>
                 {(version) => {
                   const by = () => version.contributors[0] ?? null;
                   const names = () => version.contributors.map((person) => name(person)).join(", ") || t().automatic;
                   return (
                     <li>
-                      <a href={buildVersionsUrl(props.head.notebookId, props.head.noteId(), version.id)}>
+                      <a class="nb-event" href={buildVersionsUrl(props.head.notebookId, props.head.noteId(), version.id)}>
                         <Face actor={by()} name={by()?.displayName ?? names()} />
                         <span class="nb-nm">{names()}</span>
                         <time dateTime={version.createdAt}>{dayAndTime(version.createdAt, props.dateConfig)}</time>
@@ -106,27 +106,33 @@ const ChangePanel = (props: Props) => {
           {t().allVersions}
         </a>
       </Show>
-      <Show when={rows().length > 0 || !complete()}>
-        <section aria-labelledby="nb-panel-activity">
+      <Show when={!nothing()}>
+        <section aria-labelledby="nb-panel-activity" aria-busy={activity.loading()}>
           <h3 id="nb-panel-activity">{t().activity}</h3>
           <Show when={activity.failed() && !activity.loading() && rows().length === 0}>
             <Failed text={t().activityNotLoaded} onRetry={activity.retry} />
           </Show>
-          <ul class="nb-panel-events" aria-busy={activity.loading()}>
-            <For each={rows()}>
-              {(item) => (
-                <li>
-                  <Face actor={item.actor} name={item.actor.displayName} />
+          <Show when={rows().length > 0}>
+            {/* Opened, the list loads its older pages at its end. */}
+            <VirtualList
+              items={rows()}
+              rowKey={(item) => item.id}
+              label={t().activity}
+              rowHeight={32}
+              paging={all() ? activity : undefined}
+              row={(item) => (
+                <div class="nb-event">
+                  <Face actor={item().actor} name={item().actor.displayName} />
                   <span class="nb-nm">
-                    <b>{name(item.actor)}</b> · {describeNoteActivityEntry(item.action, locale())}
-                    {item.occurrenceCount > 1 ? ` ${t().times({ count: item.occurrenceCount })}` : ""}
+                    <b>{name(item().actor)}</b> · {describeNoteActivityEntry(item().action, locale())}
+                    {item().occurrenceCount > 1 ? ` ${t().times({ count: item().occurrenceCount })}` : ""}
                   </span>
-                  <time dateTime={item.lastOccurredAt}>{shortWhen(item.lastOccurredAt, props.dateConfig)}</time>
-                </li>
+                  <time dateTime={item().lastOccurredAt}>{shortWhen(item().lastOccurredAt, props.dateConfig)}</time>
+                </div>
               )}
-            </For>
-          </ul>
-          <Show when={activity.failed() && !activity.loading() && rows().length > 0}>
+            />
+          </Show>
+          <Show when={activity.failed() && activity.read() === "fresh" && !activity.loading() && rows().length > 0}>
             <p class="nb-panel-failed" role="alert">
               {t().activityLoadShort}
               <Button variant="text" icon="refresh" onClick={activity.retry}>
@@ -134,14 +140,9 @@ const ChangePanel = (props: Props) => {
               </Button>
             </p>
           </Show>
-          <Show when={!activity.failed() && !complete()}>
-            <button
-              type="button"
-              class="nb-panel-more"
-              aria-busy={activity.loadingMore()}
-              onClick={() => (all() ? void activity.loadMore() : setAll(true))}
-            >
-              {hidden() > 0 ? t().showMore({ count: hidden() }) : t().showOlder}
+          <Show when={all() || hidden() > 0 || (activity.loaded() && activity.hasMore())}>
+            <button type="button" class="nb-panel-more" onClick={() => setAll((before) => !before)}>
+              {all() ? t().showLess : hidden() > 0 ? t().showMore({ count: hidden() }) : t().showOlder}
             </button>
           </Show>
         </section>
@@ -164,50 +165,40 @@ const LinksPanel = (props: Props) => {
   const locale = useLocale();
   const t = () => notebookWorkspaceMessages.resolve([locale()]).t;
   const links = props.head.links;
-  const Rows = (rows: { label: string; items: Backlink[]; children?: JSX.Element }) => (
+  const Rows = (rows: { label: string; items: Backlink[]; paging?: VirtualPaging }) => (
     <Show when={rows.items.length > 0}>
       <section aria-label={rows.label}>
         <h4>{rows.label}</h4>
-        <ul class="nb-panel-links">
-          <For each={rows.items}>
-            {(link) => (
-              <li>
-                <a href={buildNoteUrl(link.notebookId, link.noteId, props.presentationMode)}>
-                  <span class="nb-mark" aria-hidden="true">
-                    <NoteSymbolGlyph icon={link.icon ?? null} fallback="ti ti-file-text" />
-                  </span>
-                  <span class="nb-lines">
-                    <span class="nb-nm">{link.title || t().untitled}</span>
-                    <Show when={link.sentence}>
-                      <small>{link.sentence}</small>
-                    </Show>
-                    <Show when={link.notebookId !== props.head.notebookId}>
-                      <small>{link.notebookName}</small>
-                    </Show>
-                  </span>
-                </a>
-              </li>
-            )}
-          </For>
-        </ul>
-        {rows.children}
+        <VirtualList
+          items={rows.items}
+          rowKey={(link) => link.noteId}
+          label={rows.label}
+          lines={2}
+          rowHeight="auto"
+          paging={rows.paging}
+          row={(link) => (
+            <a class="nb-link" href={buildNoteUrl(link().notebookId, link().noteId, props.presentationMode)}>
+              <span class="nb-mark" aria-hidden="true">
+                <NoteSymbolGlyph icon={link().icon ?? null} fallback="ti ti-file-text" />
+              </span>
+              <span class="nb-lines">
+                <span class="nb-nm">{link().title || t().untitled}</span>
+                <Show when={link().sentence}>
+                  <small>{link().sentence}</small>
+                </Show>
+                <Show when={link().notebookId !== props.head.notebookId}>
+                  <small>{link().notebookName}</small>
+                </Show>
+              </span>
+            </a>
+          )}
+        />
       </section>
     </Show>
   );
   return (
     <>
-      <Rows label={t().linkedBy} items={links.here()}>
-        <Show when={links.error()}>
-          <p class="nb-panel-failed" role="alert">
-            {t().backlinksLoadShort}
-          </p>
-        </Show>
-        <Show when={links.hasMore()}>
-          <button type="button" class="nb-panel-more" aria-busy={links.loadingMore()} onClick={links.loadMore}>
-            {links.error() ? t().retry : t().moreLinks}
-          </button>
-        </Show>
-      </Rows>
+      <Rows label={t().linkedBy} items={links.here()} paging={links.pages} />
       <Rows label={t().linksTo} items={links.out()} />
     </>
   );

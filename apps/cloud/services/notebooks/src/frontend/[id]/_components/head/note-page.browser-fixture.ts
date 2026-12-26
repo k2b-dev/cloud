@@ -6,6 +6,7 @@ import tailwind from "bun-plugin-tailwind";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import * as Y from "yjs";
+import { fontPreloadLinks } from "../../../../../../../../../scripts/fixtures/cloud-font-head";
 import type { Annotation } from "../../../../lib/annotation-contracts";
 import { notebooksYjs } from "../../../../lib/yjs";
 import type { NoteHeadData } from "../../../../service/note-head";
@@ -170,7 +171,8 @@ export const startNotePage = async () => {
     );
     return (
       `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-      `<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
+      // as the real page: WebKit paints nothing while the fonts are missing and the page's code is held back
+      `${fontPreloadLinks(page).replaceAll("/public/fonts/", "/fonts/")}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
       `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex;container:k2b-app-area / inline-size">${page}</div>` +
       `<script type="module" src="/harness.js"></script></body></html>`
     );

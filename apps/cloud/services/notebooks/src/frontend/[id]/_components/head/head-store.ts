@@ -344,6 +344,8 @@ export const createNoteHead = (options: Options) => {
       read: activityRead,
       hasMore: () => activityLoaded() && activity.hasMore(),
       loadingMore: activity.loadingMore,
+      /** Only what older pages failed with: they say so at the end of the list. */
+      error: () => (activityRead() === "older" ? activity.error() : null),
       loadMore: () => {
         setActivityRead("older");
         return activity.loadMore();
@@ -360,10 +362,7 @@ export const createNoteHead = (options: Options) => {
     links: {
       here: linksHere,
       out: () => data().outgoing,
-      hasMore: linkPages.hasMore,
-      loadingMore: linkPages.loadingMore,
-      error: linkPages.error,
-      loadMore: () => void linkPages.loadMore(),
+      pages: linkPages,
     },
     files: { shown: files, error: fileQuery.error, retry: () => void fileQuery.refresh() },
     showFile: (id: string) => window.dispatchEvent(new CustomEvent(SHOW_FILE_EVENT, { detail: { id } })),

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { NOW, type NotePage, startNotePage } from "./note-page.browser-fixture";
 
 let site: Awaited<ReturnType<typeof startNotePage>>;
@@ -13,6 +13,23 @@ afterAll(async () => {
   await browser?.close();
   site?.stop();
 });
+
+/** The page's clock starts at the pinned time and runs; its timers and animation frames stay the browser's own. */
+const pinPageClock = (at: number) => {
+  const RealDate = Date;
+  const offset = at - RealDate.now(); // real clock: the page's distance to the pinned instant
+  class PinnedDate extends RealDate {
+    constructor(...args: ConstructorParameters<DateConstructor> | []) {
+      if (args.length === 0)
+        super(RealDate.now() + offset); // real clock: flows from the pinned instant
+      else super(...(args as ConstructorParameters<DateConstructor>));
+    }
+    static override now() {
+      return RealDate.now() + offset; // real clock: flows from the pinned instant
+    }
+  }
+  globalThis.Date = PinnedDate as DateConstructor;
+};
 
 const paragraph = "The crew keeps the paths free and tells the office about changes before leaving. ".repeat(6);
 const text = [
@@ -81,7 +98,7 @@ const open = async (width: number, page: NotePage, options: { script?: boolean; 
   });
   const tab = await context.newPage();
   const errors = pageErrors(tab);
-  await tab.clock.setFixedTime(NOW);
+  await tab.addInitScript(pinPageClock, Date.parse(NOW));
   let release = () => {};
   if (options.held) {
     const gate = new Promise<void>((done) => {
@@ -134,7 +151,7 @@ for (const width of [1440, 880, 390])
         "1 of 3 done",
       ]);
       // from three headings on; a page of up to 880 px has them in the bar at the bottom instead
-      expect(await tab.locator(".nb-contents").isVisible()).toBe(width > 880);
+      await tab.locator(".nb-contents").waitFor({ state: width > 880 ? "visible" : "hidden" });
       await stopWriting(tab);
       await tab
         .locator(".nb-bar-contents button")
@@ -200,7 +217,7 @@ for (const width of [1440, 390])
         await panel(tab).waitFor({ state: "hidden" });
         await tab.waitForFunction((name) => (document.activeElement as HTMLElement).dataset.nbPart === name, name);
         // the focus under the title is no writing: a phone's bar keeps its page half
-        if (width === 390) expect(await tab.locator(".nb-bar-contents button").first().isVisible()).toBe(true);
+        if (width === 390) await tab.locator(".nb-bar-contents button").first().waitFor();
       }
       expect(errors).toEqual([]);
     } finally {
@@ -256,9 +273,12 @@ test("a task checked in the panel changes the text for everybody while someone t
     await tab.keyboard.press("ControlOrMeta+z");
     while (!site.text().includes("- [ ] Order lanterns for both stages")) await Bun.sleep(20);
     expect(site.text()).toContain("list. Here.");
-    await tab.keyboard.press("ControlOrMeta+z");
-    while (site.text().includes("Here.")) await Bun.sleep(20);
-    expect(site.text()).toBe(text.replace("Order lanterns", "Order lanterns for both stages"));
+    // then this person's own words, however many steps their typing took
+    const others = text.replace("Order lanterns", "Order lanterns for both stages");
+    while (site.text() !== others) {
+      await tab.keyboard.press("ControlOrMeta+z");
+      await tab.waitForTimeout(50);
+    }
   } finally {
     await other.close();
     await close();
@@ -294,7 +314,7 @@ test("out of view the contents become lines at the edge; a line and its entry ma
     const line = (await strokes.locator('[data-stroke="rule-6"]').boundingBox())!;
     await tab.mouse.move(line.x + line.width - 2, line.y + line.height / 2);
     await strokes.locator('button[data-nb-stroke-to="rule-6"][data-marked]').waitFor();
-    await strokes.locator('button[data-nb-stroke-to="rule-3"]').hover();
+    await hoverInPlace(strokes.locator('button[data-nb-stroke-to="rule-3"]'));
     expect(await strokes.locator("[data-stroke][data-marked]").getAttribute("data-stroke")).toBe("rule-3");
     await strokes.locator('button[data-nb-stroke-to="rule-7"]').click();
     const heading = tab.locator(".cm-line", { hasText: "Rule 7" });
@@ -330,7 +350,7 @@ for (const width of [880, 390])
         return line !== undefined && line.top >= port.top && line.top < port.top + 80;
       });
       await tab.locator(".nb-panel-contents").waitFor({ state: "detached" });
-      expect(await tab.locator(".nb-strokes").isVisible()).toBe(false);
+      await tab.locator(".nb-strokes").waitFor({ state: "hidden" });
     } finally {
       await close();
     }
@@ -418,20 +438,16 @@ test("activity that could not be read is asked for again, and older entries foll
     while (asked.length < 1) await Bun.sleep(20);
     await retry.click();
     await panel(tab).locator("section", { hasText: "Activity" }).getByText("Ada Renz").waitFor();
-    // the first press shows what is there, the next one asks for more
-    const older = panel(tab).getByRole("button", { name: "Show older" });
-    while (!asked.includes("older")) {
-      await older.click();
-      await tab.waitForTimeout(50);
-    }
+    await panel(tab).getByRole("button", { name: "Show older" }).click();
     await panel(tab).getByText("Ben Falk").waitFor();
-    expect(await older.count()).toBe(0);
+    expect(asked).toContain("older");
+    await panel(tab).getByRole("button", { name: "Show less" }).waitFor();
   } finally {
     await close();
   }
 }, 60_000);
 
-test("more than a page of links loads on demand, and a failure keeps those that stand there", async () => {
+test("more than a page of links loads at the end of the list, and a failure keeps those that stand there", async () => {
   const { tab, close } = await open(1440, { ...plan, head: { ...plan.head, backlinksTotal: 2 } });
   try {
     let asked = 0;
@@ -444,12 +460,12 @@ test("more than a page of links loads on demand, and a failure keeps those that 
     );
     expect((await part(tab, "links").innerText()).trim()).toBe("3 links");
     await part(tab, "links").click();
-    await panel(tab).getByRole("button", { name: "Show more links" }).click();
-    await panel(tab).getByRole("alert").waitFor();
+    const retry = panel(tab).getByRole("button", { name: "Retry" });
+    await retry.waitFor();
     expect(await panel(tab).innerText()).toContain("Meeting");
-    await panel(tab).getByRole("button", { name: "Retry" }).click();
+    await retry.click();
     await panel(tab).getByText("Read the Plan first.").waitFor();
-    expect(await panel(tab).getByRole("alert").count()).toBe(0);
+    expect(await retry.count()).toBe(0);
   } finally {
     await close();
   }
