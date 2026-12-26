@@ -1,9 +1,10 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, createUniqueId, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { Portal, render } from "solid-js/web";
 import { Button, IconButton } from "../actions/Button";
 import { cssColor } from "../internal/color";
 import { returnFocus, ringOnReturn } from "../internal/focus-return";
-import { openLayers, standAbove } from "../internal/open-layers";
+import { coveredForEscape, noteOpened, openLayers, standAbove } from "../internal/open-layers";
 import { getK2bPortalRoot } from "../internal/portal";
 import { inheritUiScope } from "../internal/portal-scope";
 import { RenderErrorBoundary } from "../internal/render-error";
@@ -320,8 +321,9 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
       setPlaced(fit({ ...size, x: area.x + (area.width - size.width) / 2, y: area.y + (area.height - size.height) / 2 }));
     }
     const escape = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.key !== "Escape" || state() === "minimized") return;
+      if (event.defaultPrevented || event.key !== "Escape" || isComposingKey(event) || state() === "minimized") return;
       if (!(event.target instanceof Node && frame?.contains(event.target))) return;
+      if (host && coveredForEscape(host)) return;
       event.preventDefault();
       if (state() === "maximized" && !mobile()) changeState("normal");
       else close();
@@ -590,6 +592,7 @@ export default function FloatingWindow(props: FloatingWindowProps): JSX.Element 
       mount={typeof document === "undefined" ? undefined : getK2bPortalRoot(props.resolveScope?.())}
       ref={(element) => {
         host = element;
+        noteOpened(element);
       }}
     >
       {view}

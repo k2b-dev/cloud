@@ -1445,7 +1445,8 @@ export const TimeGap = (props: {
           })}
           title={view.messages().calendarCreateAt({ start: view.clock(proposal()[0]), end: view.clock(proposal()[1]) })}
           aria-keyshortcuts="Shift+ArrowDown Shift+ArrowUp"
-          onKeyDown={(event) => {
+          // on the button itself: a dialog around it hears Escape before Solid's delegated handlers
+          on:keydown={(event) => {
             if (event.altKey || event.ctrlKey || event.metaKey) return;
             if (event.shiftKey && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
               // The arrows with Shift change the length here instead of moving to the next stop.

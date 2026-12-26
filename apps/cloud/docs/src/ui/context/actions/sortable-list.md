@@ -118,7 +118,8 @@ const move = (id: string, index: number, move: SortableMove) => {
   stays 8 px inside the viewport; near the lower edge it flips above the
   pointer and the line.
 - **Cancel.** Escape, or letting go outside every list of the group, puts the
-  row back. There is no separate cancel area.
+  row back. There is no separate cancel area. Escape goes no further: a dialog,
+  popover, or window around the list stays open, with what was typed in it.
 - **Keyboard.** On a focused grip, Space or Enter lifts the row. While it is
   lifted, ArrowUp and ArrowDown choose the place, Home and End the first or
   last place, ArrowLeft and ArrowRight the column before or after; Enter or

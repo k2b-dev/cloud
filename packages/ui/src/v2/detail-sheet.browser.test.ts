@@ -127,6 +127,68 @@ test("at 390 the focus stays in the sheet, and what it holds scrolls inside whil
   });
 });
 
+test("at 390 a field in the sheet takes its Escape first, with a handler that Solid runs at the document", async () => {
+  await withPage(390, "field", async (page) => {
+    const filter = page.getByLabel("Filter");
+    await filter.fill("Rampe");
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await filter.inputValue()).toBe("");
+    expect((await read(page)).open).toBe(true);
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
+    expect((await read(page)).closed).toBe(1);
+  });
+});
+
+test("at 390 a list of suggestions in the sheet closes before it", async () => {
+  await withPage(390, "field", async (page) => {
+    await page.getByLabel("Ort").fill("R");
+    const list = page.getByRole("option", { name: "Rampe" });
+    await list.waitFor();
+    // the first Escape closes the list, the second one gives back the text before, and the third one is the sheet's
+    for (const text of ["R", ""]) {
+      await page.keyboard.press("Escape");
+      await settled(page);
+      expect(await list.count()).toBe(0);
+      expect(await page.getByLabel("Ort").inputValue()).toBe(text);
+      expect((await read(page)).open).toBe(true);
+    }
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
+    expect((await read(page)).closed).toBe(1);
+  });
+});
+
+test("at 390 a popover in a dialog from the sheet closes first, then the dialog, then the sheet", async () => {
+  await withPage(390, "field", async (page) => {
+    const press = async (name: string) => {
+      await page.getByRole("button", { name, exact: true }).focus();
+      await page.keyboard.press("Enter");
+    };
+    await press("Umbenennen");
+    await page.getByLabel("Name").fill("Rampe 2");
+    await press("Farbe");
+    await page.getByLabel("Ton").fill("Blau");
+
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.getByLabel("Ton").count()).toBe(0);
+    expect(await page.getByLabel("Name").inputValue()).toBe("Rampe 2");
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Farbe");
+
+    await page.keyboard.press("Escape");
+    await settled(page);
+    expect(await page.getByLabel("Name").count()).toBe(0);
+    expect((await read(page)).open).toBe(true);
+    expect(await page.evaluate(() => document.activeElement?.textContent)).toContain("Umbenennen");
+
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => !document.querySelector(".k2-pane[data-detail]"));
+    expect((await read(page)).closed).toBe(1);
+  });
+});
+
 test("at 390 Escape, a tap on the dimmed note and a swipe down past a quarter close the sheet by its way back", async () => {
   await withPage(390, "", async (page) => {
     await page.keyboard.press("Escape");

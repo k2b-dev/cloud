@@ -217,8 +217,9 @@ export const Combobox = (incoming: ComboboxProps) => {
             // Enter with no suggestion marked takes the typed text with `allowCustom` (a marked one is a choice)
             if (event.key === "Enter" && custom() && !input.getAttribute("aria-activedescendant")) commit();
             // Escape on a closed list (an open one only closes) goes back to the last text taken and ends the edit, and
-            // goes no further: a dialog around the field stays open
+            // goes no further: a dialog around the field stays open, and so does a popover that the browser closes
             if (event.key === "Escape" && input.getAttribute("aria-expanded") !== "true") {
+              event.preventDefault();
               event.stopPropagation();
               back();
             }

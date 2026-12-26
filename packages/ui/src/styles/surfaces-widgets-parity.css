@@ -2143,6 +2143,7 @@
   color: var(--k2b-text);
   background: var(--k2b-surface-elevated);
   box-shadow: var(--k2b-shadow-float);
+  outline: none;
 }
 
 .k2b-ui .k2b-avatar-stack__popover:popover-open {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createComponent, createSignal } from "solid-js";
-import { isServer, render } from "solid-js/web";
+import { delegateEvents, isServer, render } from "solid-js/web";
 import type { AutocompleteSelectSearchResult } from "../src/inputs/AutocompleteSelect";
 import { createDomTestHarness, type DomTestHarness } from "./dom";
 
@@ -328,6 +328,8 @@ describe("AutocompleteSelect browser behavior", () => {
         }),
       dom.root,
     );
+    // The module registered its delegated events on the document of the first test.
+    delegateEvents(["keydown"], dom.document);
 
     const input = dom.root.querySelector<HTMLInputElement>('[role="combobox"]')!;
     input.focus();

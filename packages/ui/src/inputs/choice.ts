@@ -312,9 +312,10 @@ export function createChoicePopover(
       const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? options.clientHeight : 1;
       options.scrollTop += event.deltaY * unit;
     };
-    // The focus stays on the trigger or the search field, so the keys, Escape too, keep working after a press beside the options.
+    // The focus stays on the trigger or the search field, so the keys, Escape too, keep working after a press beside the
+    // options or on a disabled one.
     const keepFocus = (event: PointerEvent) => {
-      if (event.target instanceof Element && !event.target.closest("input, button, textarea, a")) event.preventDefault();
+      if (event.target instanceof Element && !event.target.closest("input, button:enabled, textarea, a")) event.preventDefault();
     };
     popoverElement.addEventListener("toggle", syncOpenState);
     popoverElement.addEventListener("pointerdown", keepFocus);

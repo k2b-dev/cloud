@@ -429,7 +429,7 @@ Use a `Table` when people compare values across rows: amounts, dates, states. Fo
 - If the rows start with a person, set `loadingShape={{ lead: "avatar" }}`.
 - Content above the table, such as a summary, goes into the same `Pane` and scrolls away. The column headings and the current group stay in view.
 
-**Rows that unfold.** `expand` shows more about a row directly below it. It needs a `rowKey`, and one row is open at a time. Escape closes it.
+**Rows that unfold.** `expand` shows more about a row directly below it. It needs a `rowKey`, and one row is open at a time. Escape closes it. An open list, or a field of yours that calls `event.preventDefault()` in its `onKeyDown`, takes the key first, in the row and in the details.
 
 - `content(row)` is built only while its row is open, and again when the row gets a new object. Keep typed text or an open menu in your own state if it must survive a refresh.
 - `when(row)` leaves out the arrow for rows without details.

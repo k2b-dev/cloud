@@ -309,6 +309,8 @@ export function AvatarStack(props: AvatarStackProps): JSX.Element {
         ref={popover}
         id={popoverId}
         popover="auto"
+        // A press beside the people focuses the list, so closing it brings the focus back to the stack.
+        tabIndex={-1}
         role="dialog"
         aria-labelledby={titleId}
         class="k2b-avatar-stack__popover"
