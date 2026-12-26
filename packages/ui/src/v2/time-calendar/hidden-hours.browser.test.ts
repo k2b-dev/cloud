@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { launchHookMs } from "../../../test/browser";
+import { launchHookMs, settled } from "../../../test/browser";
 import { shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -100,7 +100,10 @@ declare global {
     hoursTools: HoursTools;
   }
 }
-const rest = (page: Page) => page.evaluate(() => window.hoursTools.rest());
+const rest = async (page: Page) => {
+  await settled(page);
+  return page.evaluate(() => window.hoursTools.rest());
+};
 const hide = (page: Page) => page.evaluate(() => window.hoursTools.hide());
 const show = (page: Page) => page.evaluate(() => window.hoursTools.show());
 const heard = (page: Page) => page.evaluate(() => window.hoursTools.heard());
@@ -246,14 +249,16 @@ const play = async (page: Page, step: HourStep, move: Move, hidden?: { after: nu
     },
     [step, step === "week" ? "2027-03-17" : "2027-03-11"] as const,
   );
-  if (move === "wheel") for (let turn = 0; turn < 4; turn++) await page.mouse.wheel(0, 60);
   if (move === "pull") {
+    await settled(page);
     const times = (await page.locator(".k2-tcal-times").boundingBox())!;
     await page.mouse.move(times.x + 10, 400);
     await page.mouse.down();
     await page.mouse.move(times.x + 10, 380, { steps: 2 });
     await page.mouse.move(times.x + 10, 360, { steps: 2 });
   }
+  if (move === "wheel") for (let turn = 0; turn < 4; turn++) await page.mouse.wheel(0, 60);
+  // settled: the calendar gets hidden in the middle of its movement, and `rest` waits for the end
   const first = await page.evaluate(
     async ({ move, hidden }) => {
       const { hide, show, wait, frame } = window.hoursTools;
