@@ -292,10 +292,10 @@ test("a swipe that hesitates after its first steps is still one page", async () 
   });
 }, 20_000);
 
-/** One strong swipe on a trackpad that rolls out for 70 steps. After 30 of them something else happens. */
-const swipeWith = (page: Page, axis: "X" | "Y", between: "next" | "previous" | "today" | "day" | "year") =>
+/** One strong swipe on a trackpad that rolls out for 70 steps. After the step `after` something else happens. */
+const swipeWith = (page: Page, axis: "X" | "Y", after: number, between: "next" | "previous" | "today" | "day" | "year") =>
   page.evaluate(
-    ({ axis, between }) => {
+    ({ axis, after, between }) => {
       const { clock, calendar } = window.calendarPage;
       const area = document.querySelector(".k2-tcal-area")!;
       const arrow = (at: number) => document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[at]!.click();
@@ -307,7 +307,7 @@ const swipeWith = (page: Page, axis: "X" | "Y", between: "next" | "previous" | "
         // The time of the steps is the test's own as well, so a busy machine changes nothing.
         Object.defineProperty(event, "timeStamp", { value: clock!.now() });
         area.dispatchEvent(event);
-        if (at !== 30) continue;
+        if (at !== after) continue;
         if (between === "next") arrow(1);
         else if (between === "previous") arrow(0);
         else if (between === "today") document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
@@ -315,25 +315,30 @@ const swipeWith = (page: Page, axis: "X" | "Y", between: "next" | "previous" | "
       }
       clock!.run(1000);
     },
-    { axis, between },
+    { axis, after, between },
   );
 
 test("a click or another view while a swipe still rolls out counts once, and the rest of the swipe does nothing", async () => {
-  for (const [between, wanted] of [
-    ["next", "2027-06-28"],
-    ["previous", "2027-06-14"],
-    ["today", "2027-03-08"],
-    ["day", "2027-06-23"],
-  ] as const) {
-    await pages.open({ step: "week", date: "2027-06-16", manual: true }, wide, async (page) => {
-      await swipeWith(page, "X", between);
-      await settled(page);
-      expect([between, await shown(page), await from(page)]).toEqual([between, [wanted, true], wanted]);
-    });
-  }
+  await pages.open({ step: "week", date: "2027-06-16", manual: true }, wide, async (page) => {
+    let week = "2027-06-14";
+    const weeksOn = (count: number) => keyOfDay(dayOfKey(week) + 7 * count);
+    // The page turns after 21 steps, and from there on the swipe only rolls out.
+    for (const after of [24, 30, 45, 60]) {
+      for (const between of ["next", "previous", "today"] as const) {
+        week = { next: weeksOn(2), previous: week, today: "2027-03-08" }[between];
+        await swipeWith(page, "X", after, between);
+        await settled(page);
+        expect([after, between, await shown(page), await from(page)]).toEqual([after, between, [week, true], week]);
+      }
+    }
+    await swipeWith(page, "X", 30, "day");
+    await settled(page);
+    // The day someone looked at in the week after.
+    expect([await step(page), await shown(page), await from(page)]).toEqual(["day", ["2027-03-17", true], "2027-03-17"]);
+  });
   // The wheel rolls the weeks, and the pages of a year lie below each other too.
   await pages.open({ step: "month", date: "2027-06-16", manual: true }, wide, async (page) => {
-    await swipeWith(page, "Y", "year");
+    await swipeWith(page, "Y", 30, "year");
     await settled(page);
     expect(await shown(page)).toEqual(["2027-01-01", true]);
   });
