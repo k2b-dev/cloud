@@ -274,37 +274,40 @@ const Hours = (props: ViewProps) => {
     root.addEventListener("mousedown", onPress);
 
     const edge = createEdgeSteps(PAGE_PACE);
+    const startOfPage = (day: Day): Day => calendar.from() + Math.floor((day - calendar.from()) / days) * days;
     props.ready({
       // Before it was ever seen it has no place yet, and finds the one of the calendar then.
       show: (how, minute) => opened && engine.show(how, minute === "now" ? untrack(opening) : minute),
       spotAt({ x, y }, exact) {
         const { left, column } = calendar.columns();
         const box = engine.box();
-        const inside = engine.at(x - box.left - left, clamp(y - box.top, 0, box.height));
+        const [across, width] = [x - box.left - left, days * column];
+        if (exact && (across < 0 || across >= width || y < box.top + NAMES_HEIGHT || y >= box.bottom)) return undefined;
+        const inside = engine.at(clamp(across, 0, width - 1), clamp(y - box.top, 0, box.height));
+        // While a page glides in, the days of the one it takes the place of are in the picture as well.
         const at = Math.floor(inside.x / column);
-        if (exact && (at < 0 || at >= days || y < box.top + NAMES_HEIGHT || y >= box.bottom)) return undefined;
-        const day = calendar.from() + clamp(at, 0, days - 1);
+        const day = calendar.from() + (Math.abs(engine.shift()) > 1 ? at : clamp(at, 0, days - 1));
         if (y < box.top + engine.headEnd()) return { day };
         return { day, minute: clamp(inside.minute, 0, DAY_MINUTES - 1) };
       },
       rectOf({ day, days: count = 1, from, to }) {
-        const first = Math.max(day, calendar.from());
-        const last = Math.min(day + (from === undefined ? count : 1), calendar.from() + days);
-        if (first >= last) return undefined;
         const { left, column } = calendar.columns();
+        const end = day + (from === undefined ? count : 1);
+        const placeOfPage = (start: Day) => engine.shift() + (start - calendar.from()) * column;
+        let start = startOfPage(day);
+        while (start < end && Math.abs(placeOfPage(start)) >= days * column) start += days;
+        if (start >= end) return undefined;
+        const [first, last] = [Math.max(day, start), Math.min(end, start + days)];
         const box = engine.box();
         const [top, bottom] =
           from === undefined ? [NAMES_HEIGHT, engine.headEnd()] : [engine.yOf(from), engine.yOf(to ?? Math.min(DAY_MINUTES, from + 60))];
-        return new DOMRect(
-          box.left + left + engine.shift() + (first - calendar.from()) * column,
-          box.top + top,
-          (last - first) * column,
-          bottom - top,
-        );
+        return new DOMRect(box.left + left + placeOfPage(first), box.top + top, (last - first) * column, bottom - top);
       },
       layerOf: ({ day, from }) =>
         root.querySelector<HTMLElement>(
-          from === undefined ? ".k2-tcal-heads[data-front]" : `[data-front] > [data-day="${keyOfDay(day)}"]`,
+          from === undefined
+            ? `.k2-tcal-heads[data-start="${keyOfDay(startOfPage(day))}"]`
+            : `.k2-tcal-hour-page > [data-day="${keyOfDay(day)}"]`,
         ) ?? undefined,
       rollAt({ x, y }, { time, ms }) {
         const box = engine.box();
@@ -434,6 +437,7 @@ const Heads = (props: { start: Day; days: number; page: number }) => {
     <div
       class="k2-tcal-heads"
       role="presentation"
+      data-start={keyOfDay(start)}
       data-front={front() ? "" : undefined}
       aria-hidden={front() ? undefined : "true"}
       style={{ left: leftOfPage(props.page) }}
