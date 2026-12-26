@@ -204,6 +204,11 @@ Compare with `=` and `<>`, join text with `&` and write a power with `^`. A
 decimal comma works outside the parentheses of a function, for example
 `=Price * 0,05`. Inside the parentheses, `,` and `;` separate the values.
 
+`&` and `JOIN` write a value as its cell shows it, for example `98,34 EUR` for
+`=C2 & " EUR"`. A progress bar becomes its label, such as `50%`. To compare with
+a cell in `SUMIFS` or `COUNTIFS`, join it to the sign: `">" & C2`. If that cell
+is empty, the formula shows an error.
+
 | To | Use | Example |
 | --- | --- | --- |
 | Multiply a column or a range | `PRODUCT` | `=PRODUCT(D2:D5)` |

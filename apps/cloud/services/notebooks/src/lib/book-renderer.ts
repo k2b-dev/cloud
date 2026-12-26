@@ -129,7 +129,7 @@ export const renderNotebookBook = (
   const tocResult = parseNotebookTocBlocks(markdown);
   const queries = new Map(queryResult.blocks.map((block) => [block.line, block]));
   const tocs = new Map(tocResult.blocks.map((block) => [block.line, block]));
-  const chartResult = parseNotebookChartBlocks(markdown, notebookChartOptions);
+  const chartResult = parseNotebookChartBlocks(markdown, { ...notebookChartOptions, locale });
   const charts = new Map(chartResult.blocks.map((block) => [block.line, block.input]));
   const chartSlots: string[] = [];
   const mapResult = parseNotebookMapBlocks(markdown);
