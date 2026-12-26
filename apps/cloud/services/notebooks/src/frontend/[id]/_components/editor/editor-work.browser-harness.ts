@@ -100,6 +100,27 @@ const holdPauses = () => {
 };
 
 /**
+ * Lets the clock stand still while a piece of work runs. CodeMirror stops its parser after 20 ms: on a busy machine that
+ * comes in the middle of a key, and the blocks below are drawn without their Markdown until the rest arrives.
+ */
+const steadyClock = () => {
+  const { now } = Date;
+  let time: number | null = null;
+  Date.now = () => {
+    if (time === null) {
+      time = now();
+      queueMicrotask(() => {
+        time = null;
+      });
+    }
+    return time;
+  };
+  return () => {
+    Date.now = now;
+  };
+};
+
+/**
  * Starts counting; the returned function ends it. `sources` are further copies of the note's text, such as the shared
  * one. With `typing`, the work that waits for a pause starts after the count.
  */
@@ -142,6 +163,7 @@ export const countEditorWork = (
   };
   const restore = [
     ...(typing ? [holdPauses()] : []),
+    steadyClock(),
     wrap(
       view,
       "update",
