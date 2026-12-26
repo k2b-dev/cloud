@@ -106,7 +106,7 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     // The queue owner's table migration, not a hand-kept copy (its live triggers need the full AI schema).
     await migrateAiQueuedMessagesTable();
     await sql`INSERT INTO auth.users VALUES(${user}::uuid,'one','One'),(${other}::uuid,'two','Two')`;
-    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${service}::uuid,'Service','agent'),(${codeService}::uuid,'code:demo.item:build','code')`;
+    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${service}::uuid,'Service','agent'),(${codeService}::uuid,'Build service','code')`;
     await sql`INSERT INTO auth.groups VALUES(${group}::uuid,'Parent','local'),(${child}::uuid,'Child','local')`;
     await sql`INSERT INTO auth.user_groups_v2 VALUES(${user}::uuid,${child}::uuid)`;
     await sql`INSERT INTO auth.group_groups_v2 VALUES(${group}::uuid,${child}::uuid)`;
