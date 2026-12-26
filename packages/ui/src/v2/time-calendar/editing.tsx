@@ -73,11 +73,14 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
     let cancelOpen = () => {};
     let outside: Press | undefined;
     createPlus(root, area, calendar, creating);
+    // A slow page answers a tap itself and swallows the click that comes after it, so letting go counts as well.
     const touch = (event: Event) => {
+      if (event instanceof PointerEvent && event.button !== 0) return;
       if (event.target instanceof Element && event.target.closest(".k2-tcal-area [data-day]")) touched = true;
     };
     area.addEventListener("dblclick", createAt);
     area.addEventListener("click", touch);
+    area.addEventListener("pointerup", touch);
     area.addEventListener("keydown", touch, true);
     const controller: Pick<TimeCalendarController, "create" | "createTimes" | "dragIn"> = {
       create: (kind) => creating.open(nextTimes(calendar, chosen()), kind && { kind }),
@@ -95,6 +98,7 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       outside?.dispose();
       area.removeEventListener("dblclick", createAt);
       area.removeEventListener("click", touch);
+      area.removeEventListener("pointerup", touch);
       area.removeEventListener("keydown", touch, true);
       marks.clear();
     });

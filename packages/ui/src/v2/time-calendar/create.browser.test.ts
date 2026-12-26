@@ -340,6 +340,17 @@ test("an application adds tasks and more details, and its page can open the wind
   });
 }, 30_000);
 
+test("the page creates on the day someone tapped, also when no click of the browser follows the tap", async () => {
+  await pages.open(scene(), { ...WIDE, touch: true }, async (page) => {
+    const at = await inDay(page, "2027-03-23");
+    await finger(page, "pointerdown", at);
+    await finger(page, "pointerup", at);
+    await page.locator('[data-day="2027-03-23"][aria-selected="true"]').waitFor();
+    await page.evaluate(() => window.calendarPage.controller!.create());
+    expect((await newWindow(page))?.when).toBe("Di, 23. März");
+  });
+}, 20_000);
+
 test("the keyboard creates on the chosen day and hour, and gets the focus back", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await page.locator('[data-day="2027-03-17"]').focus();
