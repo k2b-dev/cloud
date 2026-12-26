@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { Page } from "playwright";
-import { browserName, launchHookMs, pressAcrossRebuild } from "../../../test/browser";
+import { browserName, launchHookMs, pressAcrossRebuild, settled } from "../../../test/browser";
 import { manyEvents, shopEvents } from "../../../test/time-calendar-events";
 import { type CalendarPages, calendarPages, swing, swingUnevenly, swingWithHangs } from "../../../test/time-calendar-page";
 import type { CalendarScene } from "../../../test/v2-time-calendar.fixture";
@@ -45,8 +45,8 @@ const stand = (page: Page) =>
     };
   });
 /** Waits until nothing moves and the calendar has heard of it. */
-const rested = (page: Page) =>
-  page.evaluate(async () => {
+const rested = async (page: Page) => {
+  await page.evaluate(async () => {
     const scroller = document.querySelector<HTMLElement>(".k2-tcal-hours-scroll")!;
     const at = () => `${scroller.scrollLeft} ${scroller.scrollTop} ${scroller.scrollHeight} ${scroller.dataset.free}`;
     let [last, since] = [at(), performance.now()];
@@ -57,6 +57,9 @@ const rested = (page: Page) =>
       if (at() !== last) [last, since] = [at(), performance.now()];
     }
   });
+  await settled(page);
+};
+
 const week = (count: number) => keyOfDay(dayOfKey("2027-03-08") + 7 * count);
 /** The px in the window of a time of the day. */
 const yOf = (page: Page, hour: number) =>
@@ -68,6 +71,7 @@ const yOf = (page: Page, hour: number) =>
 test("one swipe is one week, thirty times on and thirty times back, and the time above stays", async () => {
   await pages.open(scene(), WIDE, async (page) => {
     await page.mouse.move(600, 500);
+    await settled(page);
     const { minute, head } = await stand(page);
     let at = 0;
     for (const way of [1, -1]) {
@@ -212,6 +216,7 @@ test("dragging the times stretches the hours, the time under the pointer goes al
       await page.mouse.move(x, start + at * 7);
       await page.evaluate(() => new Promise(requestAnimationFrame));
       await page.evaluate(() => new Promise(requestAnimationFrame));
+      // settled: the time has to stay under the pointer while the hours still stretch
       away.push(Math.abs((await yOf(page, 12)) - start - at * 7));
     }
     expect(Math.max(...away)).toBeLessThanOrEqual(1.6);
@@ -285,6 +290,7 @@ test("pinching and Ctrl with the wheel keep the time under the pointer and rest 
   await pages.open(scene(), WIDE, async (page) => {
     const at = { x: 620, y: await yOf(page, 13) };
     await page.mouse.move(at.x, at.y);
+    await settled(page);
     expect(await pinch(page, at, 1.6)).toBeLessThanOrEqual(1.6);
     await rested(page);
     expect((await stand(page)).hour).toBe(84);
@@ -308,8 +314,10 @@ test("zooming leads from the weeks into the week and the day under the pointer, 
     const box = (await page.locator('.k2-tcal-week [data-day="2027-03-18"]').boundingBox())!;
     const at = { x: box.x + 90, y: box.y + box.height / 2 };
     await page.mouse.move(at.x, at.y);
+    await settled(page);
     await pinch(page, at, 1.8);
     await page.waitForTimeout(300);
+    await settled(page);
     expect([await step(page), (await stand(page)).day]).toEqual(["week", "2027-03-15"]);
     // further in: first to the tallest hours, then into the day
     await pinch(page, at, 4);
@@ -357,6 +365,7 @@ test("swiping over the small card turns the page below it", async () => {
     const card = page.locator(".k2-tcal-window");
     expect(await card.locator("h4").innerText()).toBe("Kalkulation für den Herbst");
     // it stands beside its block
+    await settled(page);
     const [box, block] = [(await card.boundingBox())!, (await front(page, '[data-entry="costs"]').boundingBox())!];
     expect(box.x >= block.x + block.width || box.x + box.width <= block.x).toBe(true);
     await page.mouse.move(box.x + 40, box.y + 20);
@@ -569,8 +578,9 @@ test.skipIf(browserName === "webkit")(
 test("another size keeps the week and the time, and less motion stands at once", async () => {
   await pages.open(scene(), { ...WIDE, reducedMotion: "reduce" }, async (page) => {
     await arrow(page, "on").click();
-    expect(await stand(page)).toMatchObject({ day: week(1), off: 0 });
-    const { minute } = await stand(page);
+    // settled: without motion the page stands with the click
+    const { minute, ...there } = await stand(page);
+    expect(there).toMatchObject({ day: week(1), off: 0 });
     for (const size of [
       { width: 800, height: 700 },
       { width: 1500, height: 820 },
