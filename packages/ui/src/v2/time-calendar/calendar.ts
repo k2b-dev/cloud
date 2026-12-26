@@ -4,6 +4,7 @@ import {
   createContext,
   createEffect,
   createMemo,
+  createSelector,
   createSignal,
   on,
   onCleanup,
@@ -32,6 +33,7 @@ import { along, dayLookedAt, daysInView, firstDayFor, isNear, type Lens, properF
 import { offeredSteps, PHONE_WIDTH, type Room, SCALE, type ScaleStep, shownStep, type ViewName, viewOf, WEEKS_OF } from "./steps";
 import type { TimeCalendarEvent, TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
 import type { ViewHandle } from "./view";
+import { type CalendarWindows, createWindows } from "./windows";
 import { type Words, wordsFor } from "./words";
 import { createZone, readDay, readTime, type Zone } from "./zone";
 import type { Point } from "./zoom";
@@ -51,7 +53,7 @@ const NOW_TICK = 20_000;
  * movement at most. What changes in every frame, such as a scroll position or a height while it is stretched, stays in
  * the view and goes straight to its elements; the view reports only the result (`arrive`).
  */
-export type Calendar = {
+export type Calendar = CalendarWindows & {
   readonly props: TimeCalendarProps;
   readonly clock: Clock;
   readonly words: Accessor<Words>;
@@ -149,6 +151,8 @@ export type Calendar = {
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
+  /** Whether this is the entry that the page has open (`open`). */
+  readonly isOpen: (id: string) => boolean;
 
   /** Whether there is a picture of this kind. */
   readonly draws: (view: ViewName) => boolean;
@@ -528,6 +532,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     cover: () => () => {},
     changed,
     setChanged,
+    isOpen: createSelector(() => props.open),
+    ...createWindows(),
     draws,
     handle,
     attach: setHandle,

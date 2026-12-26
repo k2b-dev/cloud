@@ -1,10 +1,14 @@
 import { createEffect, createMemo, on, onCleanup, onMount, Show } from "solid-js";
 import { type Calendar, CalendarProvider, createCalendar, measureCalendar } from "./calendar";
+import { createChanges } from "./changes";
+import { watchClicks } from "./clicks";
 import { browserClock, type Clock } from "./clock";
 import { EASE_CSS, GLIDE } from "./glide";
 import { Head } from "./head";
+import { watchKeys } from "./keys";
 import { asPhone } from "./phone-first";
 import type { SliderHandle } from "./slider";
+import { SmallWindows } from "./small-windows";
 import type { ScaleStep } from "./steps";
 import type { TimeCalendarProps } from "./types";
 import type { ViewEntry, ViewHandle } from "./view";
@@ -24,6 +28,7 @@ export const TimeCalendar = (props: TimeCalendarProps) => <TimeCalendarFrame {..
 export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly ViewEntry[]; clock?: Clock }) => {
   const clock = props.clock ?? browserClock;
   const calendar = createCalendar(props, clock, (view) => props.views.some(({ name }) => name === view));
+  const save = createChanges(calendar);
   let root!: HTMLElement;
   let head!: HTMLElement;
   let area!: HTMLDivElement;
@@ -102,7 +107,11 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
     };
     listen(area, false);
     calendar.cover = (window) => listen(window, true);
+    const clicks = watchClicks(root, calendar, save);
+    const unwatchKeys = watchKeys(root, calendar, clicks);
     onCleanup(() => {
+      unwatchKeys();
+      clicks.dispose();
       watch.disconnect();
       touch.removeEventListener("change", measure);
     });
@@ -171,6 +180,7 @@ export const TimeCalendarFrame = (props: TimeCalendarProps & { views: readonly V
             </div>
           </Show>
         </div>
+        <SmallWindows />
       </section>
     </CalendarProvider>
   );
