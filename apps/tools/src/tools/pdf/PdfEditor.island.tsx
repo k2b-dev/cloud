@@ -24,6 +24,7 @@ import {
   useToast,
 } from "@k2b/ui/v2";
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { askBeforeLeaving } from "../../frame/leave-page";
 import ToolScreen from "../../frame/ToolScreen";
 import type { Site } from "../../site";
 import type { ComposeNotice } from "./compose";
@@ -281,13 +282,27 @@ export default function PdfEditor(props: { site: Site }) {
     toast(t().downloaded, { status: "ok" });
   };
 
+  // A changed arrangement exists only in this tab. Once the person said to leave, nothing asks a second time.
+  let leaving = false;
+  const unsaved = () => !leaving && history().before.length > 1;
+  askBeforeLeaving(unsaved, async () => {
+    leaving = await Dialog.confirm({ title: t().leaveTitle, description: t().leaveText, confirm: t().leave });
+    return leaving;
+  });
   onMount(() => {
-    // a changed arrangement exists only in this tab
     const warn = (event: BeforeUnloadEvent) => {
-      if (history().before.length > 1) event.preventDefault();
+      if (unsaved()) event.preventDefault();
+    };
+    // a page that comes back from the browser's memory asks again
+    const shown = () => {
+      leaving = false;
     };
     addEventListener("beforeunload", warn);
-    onCleanup(() => removeEventListener("beforeunload", warn));
+    addEventListener("pageshow", shown);
+    onCleanup(() => {
+      removeEventListener("beforeunload", warn);
+      removeEventListener("pageshow", shown);
+    });
   });
   onCleanup(() => {
     cancelReading();

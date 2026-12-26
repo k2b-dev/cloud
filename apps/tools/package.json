@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@cantoo/pdf-lib": "2.11.1",
+    "@k2b/luma": "workspace:*",
     "@k2b/speedtest": "workspace:*",
     "@k2b/ssr": "workspace:*",
     "@k2b/stdlib": "workspace:*",

@@ -58,12 +58,14 @@ const messages = i18n.define({
       pictureUnsaved: "not saved",
       pictureFailed: "could not be saved",
       savedOther: ({ name }: { name: string }) => `“${name}” is saved`,
+      startedOther: ({ name }: { name: string }) => `Download of “${name}” started`,
       notSavedOther: ({ count, name }: { count: number; name: string }) =>
         count > 1 ? `“${name}” and ${count - 1} more are not saved.` : `“${name}” is not saved.`,
 
       save: "Save",
       saving: "Saving…",
       saved: "Saved",
+      started: "Download started",
       metadata: "Location and other details about the photo are removed.",
       notSaved: "Not saved.",
       editsKept: "Your edits are still here.",
@@ -205,12 +207,14 @@ const messages = i18n.define({
       pictureUnsaved: "nicht gespeichert",
       pictureFailed: "konnte nicht gespeichert werden",
       savedOther: ({ name }) => `„${name}“ ist gespeichert`,
+      startedOther: ({ name }) => `Download von „${name}“ gestartet`,
       notSavedOther: ({ count, name }) =>
         count > 1 ? `„${name}“ und ${count - 1} weitere sind nicht gespeichert.` : `„${name}“ ist nicht gespeichert.`,
 
       save: "Speichern",
       saving: "Wird gespeichert …",
       saved: "Gespeichert",
+      started: "Download gestartet",
       metadata: "Der Ort und andere Angaben zum Foto werden entfernt.",
       notSaved: "Nicht gespeichert.",
       editsKept: "Deine Änderungen sind noch da.",

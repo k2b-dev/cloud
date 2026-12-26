@@ -198,6 +198,23 @@ test("pages are chosen, moved, turned and taken back, and the saved PDF has them
   });
 }, 120_000);
 
+test("a changed arrangement is asked about before the page is left through a link", async () => {
+  await visit({}, async ({ page, add }) => {
+    await add(await letters());
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("r");
+    const link = page.getByRole("link", { name: "Speed test" }).first();
+    await link.click();
+    const question = page.getByRole("dialog", { name: "Leave this page?" });
+    await question.getByRole("button", { name: "Cancel" }).click();
+    await question.waitFor({ state: "hidden" });
+    expect(await order(page)).toBe("a1 a2 a3 b1 b2");
+    await link.click();
+    await question.getByRole("button", { name: "Leave page" }).click();
+    await page.waitForURL((url) => !url.pathname.endsWith("/pdf/"));
+  });
+}, 90_000);
+
 test("a finger drags a page after a short rest and only chooses it with a tap", async () => {
   await visit({ viewport: { width: 390, height: 844 }, hasTouch: true }, async ({ page, add }) => {
     await add(await letters());

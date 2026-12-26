@@ -277,6 +277,7 @@ test("nothing a person enters is in an address, a request, stored data or the de
     "vertrag-5521",
     "kennzahl-6642",
     "ablage-7763",
+    "strand-5309",
   ];
   const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
   await visit({}, async (page, seen) => {
@@ -316,6 +317,11 @@ test("nothing a person enters is in an address, a request, stored data or the de
     await page.getByRole("button", { name: "1 Bild exportieren" }).last().click();
     expect((await picture).suggestedFilename()).toMatch(/^urlaub-2207\./);
     expect(leaked(await stored(page))).toEqual([]);
+    await open(page, "/de/image/");
+    const photoChooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Foto öffnen" }).click();
+    await (await photoChooser).setFiles([{ name: "strand-5309.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") }]);
+    await page.locator(".luma-name").filter({ hasText: "strand-5309.png" }).waitFor();
     await open(page, "/de/pdf/");
     const pdfs = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "PDF-Dateien hinzufügen" }).first().click();
