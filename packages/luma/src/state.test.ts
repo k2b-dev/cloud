@@ -24,7 +24,20 @@ const full: EditState = {
       ],
       hidden: true,
     },
-    { id: 2, tool: "text", color: "#fff", width: 40, points: [{ x: 0.5, y: 0.5 }], text: "“Grüße” \n 🎞" },
+    { id: 2, tool: "text", color: "#fff", width: 40, points: [{ x: 0.5, y: 0.5 }], text: "“Grüße” \n 🎞", font: "serif" },
+    {
+      id: 4,
+      tool: "shape",
+      shape: "star",
+      top: 90,
+      color: null,
+      fill: "blue",
+      width: 4,
+      points: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.2, y: 0.3 },
+      ],
+    },
   ],
   redactions: [
     {
@@ -111,6 +124,12 @@ describe("the editing state as plain data", () => {
       { ...full, marks: [{ ...full.marks[0], points: [] }] },
       { ...full, marks: [{ ...full.marks[0], tool: "redact" }] },
       { ...full, marks: [{ ...full.marks[1], text: undefined }] },
+      { ...full, marks: [{ ...full.marks[1], font: "Arial" }] },
+      { ...full, marks: [{ ...full.marks[1], color: null }] },
+      { ...full, marks: [{ ...full.marks[2], shape: "cube" }] },
+      { ...full, marks: [{ ...full.marks[2], top: 45 }] },
+      // Nobody would see a shape without a line and without a fill.
+      { ...full, marks: [{ ...full.marks[2], fill: null }] },
       { ...full, redactions: [{ ...full.redactions[0], points: [{ x: 0, y: 0 }] }] },
       {
         ...full,

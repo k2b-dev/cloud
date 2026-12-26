@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { connect } from "node:net";
 import { kernelConnections } from "./kernel-connections";
-import { openSilentAddress } from "./silent-address.test-fixture";
+import { holdAddress, onOnePort, openSilentAddress } from "./silent-address.test-fixture";
 import { fetchUpstream } from "./upstream";
 
 // These tests wait for the kernel's own timers, up to 3.6 s, so a loaded machine needs more than Bun's 5 s.
@@ -18,11 +18,11 @@ const target = (name: string, port: number, addresses = [FIRST, OTHER]) => {
   answers.set(`${name}.invalid`, addresses);
   return new URL(`http://${name}.invalid:${port}/`);
 };
-const ready = () => {
+const ready = (port = 0) => {
   const requests: string[] = [];
   const server = Bun.serve({
     hostname: OTHER,
-    port: 0,
+    port,
     fetch: (req) => {
       requests.push(req.method);
       return new Response("other");
@@ -52,8 +52,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
   afterAll(() => lookup.mockRestore());
 
   test("only GET and HEAD without a body leave a silent address, and only for another one", async () => {
-    const other = ready();
-    const silent = await openSilentAddress(FIRST, other.port);
+    const [other, silent] = await onOnePort(ready, (port) => openSilentAddress(FIRST, port));
     try {
       await Promise.all([
         ...["POST", "PUT", "PATCH", "DELETE", "OPTIONS"].map((method) =>
@@ -72,8 +71,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
   });
 
   test("an attempt that starts late is still recognized", async () => {
-    const other = ready();
-    const silent = await openSilentAddress(FIRST, other.port);
+    const [other, silent] = await onOnePort(ready, (port) => openSilentAddress(FIRST, port));
     const original = globalThis.fetch;
     // A loaded gateway may open the connection only after its first look.
     const send = spyOn(globalThis, "fetch").mockImplementationOnce(
@@ -98,8 +96,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
   });
 
   test("a request in the full queue of a busy app is not sent again", async () => {
-    const other = ready();
-    const busy = await openSilentAddress(FIRST, other.port, { room: true });
+    const [other, busy] = await onOnePort(ready, (port) => openSilentAddress(FIRST, port, { room: true }));
     const waiting = expectWaiting(target("busy", other.port));
     // The request took the last place, so every new connection stays silent, also a probe.
     const deadline = performance.now() + 1_000;
@@ -124,36 +121,42 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
     { name: "waits for something", work: "await Bun.sleep(2800);" },
     { name: "stops listening and finishes", work: "server.stop(); await Bun.sleep(2800);" },
   ])("an app that accepts the request and then $name gets it once", async ({ name, work }) => {
-    const other = ready();
-    const script = `const server = Bun.serve({ hostname: "${FIRST}", port: ${other.port}, idleTimeout: 0, fetch: async () => {
-      console.log("request"); ${work} return new Response("slow"); } }); console.log("listening");`;
-    const app = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" });
-    const output: string[] = [];
-    const listening = Promise.withResolvers<void>();
-    const read = (async () => {
-      for await (const chunk of app.stdout.pipeThrough(new TextDecoderStream())) {
-        output.push(chunk);
-        listening.resolve();
-      }
-    })();
+    const script = `const server = Bun.serve({ hostname: "${FIRST}", port: 0, idleTimeout: 0, fetch: async () => {
+      console.log("request"); ${work} return new Response("slow"); } }); console.log("listening", server.port);`;
+    const startApp = async () => {
+      const app = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" });
+      const output: string[] = [];
+      const listening = Promise.withResolvers<number>();
+      const read = (async () => {
+        for await (const chunk of app.stdout.pipeThrough(new TextDecoderStream())) {
+          output.push(chunk);
+          const port = /listening (\d+)/.exec(output.join(""))?.[1];
+          if (port) listening.resolve(Number(port));
+        }
+        listening.reject(new Error("The app ended before it listened"));
+      })();
+      const stop = async () => {
+        app.kill();
+        await app.exited;
+      };
+      return { port: await listening.promise, output, read, stop };
+    };
+    const [app, other] = await onOnePort(startApp, ready);
     try {
-      await listening.promise;
       const response = await fetchUpstream(target(`slow-${name.replaceAll(" ", "-")}`, other.port), { keepalive: false }, 0);
       expect(await response.text()).toBe("slow");
       expect(other.requests).toEqual([]);
-      app.kill();
-      await read;
-      expect(output.join("").match(/request/g)).toHaveLength(1);
+      await app.stop();
+      await app.read;
+      expect(app.output.join("").match(/request/g)).toHaveLength(1);
     } finally {
-      app.kill();
-      await app.exited;
+      await app.stop();
       await other.stop();
     }
   });
 
   test("a person who leaves ends the attempt at the silent address at once", async () => {
-    const other = ready();
-    const silent = await openSilentAddress(FIRST, other.port);
+    const [other, silent] = await onOnePort(ready, (port) => openSilentAddress(FIRST, port));
     const person = new AbortController();
     const outcome = fetchUpstream(target("leaving", other.port), { keepalive: false, signal: person.signal }, 0).catch(
       (error: unknown) => error,
@@ -177,9 +180,11 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
   });
 
   test("the request goes back to the silent address when every other one refuses", async () => {
-    const other = ready();
-    await other.stop();
-    const silent = await openSilentAddress(FIRST, other.port);
+    // The number on the other address stays held and unused, so it refuses.
+    const [other, silent] = await onOnePort(
+      () => holdAddress(OTHER),
+      (port) => openSilentAddress(FIRST, port),
+    );
     const send = spyOn(globalThis, "fetch");
     try {
       await expectWaiting(target("only-refusals", other.port));
@@ -187,6 +192,7 @@ describe.skipIf(process.platform !== "linux")("a request that waits for a connec
     } finally {
       send.mockRestore();
       silent.close();
+      other.stop();
     }
   });
 });

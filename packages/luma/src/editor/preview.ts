@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, on, onCleanup, untrack } from "solid-js";
 import { LumaError, type LumaErrorCode } from "../error";
 import { outputSize, type Section, sectionPixels } from "../geometry";
-import { drawPreview, type Photo, sharpenPreview } from "../photo";
+import { drawDraft, type Photo, sharpenPreview } from "../photo";
 import type { EditState } from "../state";
 
 /**
@@ -51,7 +51,7 @@ export const createPreview = (drawing: Drawing) => {
     const { width, height } = section ? sectionPixels(size, section) : size;
     const factor = moving() ? Math.min(1, Math.sqrt(movingPixels / (width * height))) : 1;
     const maxEdge = Math.max(1, Math.round(Math.max(size.width, size.height) * factor));
-    drawPreview(photo, next, canvas, { maxEdge, section, format: format?.() });
+    drawDraft(photo, next, canvas, { maxEdge, section, format: format?.() });
   };
   const draw = () => {
     cancelAnimationFrame(frame);
