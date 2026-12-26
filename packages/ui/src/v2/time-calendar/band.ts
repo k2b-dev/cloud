@@ -115,10 +115,11 @@ export const createBand = (options: BandOptions) => {
     cancelHeld();
     cancelHeld = clock.frame(settleHeld);
   };
-  const isBetween = () => held === undefined && Math.abs(scroller.scrollTop - topRow() * height) >= 1;
+  /** Between two weeks, or at another one than it glides to: a busy Safari drops the glide on its way. */
+  const isAway = () => held === undefined && Math.abs(scroller.scrollTop - (target ?? topRow()) * height) >= 1;
   const settle = () => {
     if (free || touched) return;
-    if (isBetween()) {
+    if (isAway()) {
       cancelRest();
       cancelRest = clock.after(GLIDE_REST, straighten);
       return;
@@ -154,7 +155,7 @@ export const createBand = (options: BandOptions) => {
    * height of a row changes in the middle of its glide. The band then goes to the nearest week itself.
    */
   const straighten = () => {
-    if (free || touched || !isBetween()) return;
+    if (free || touched || !isAway()) return;
     if (target === undefined) rollTo(weekOf(topRow()));
     else place(weekOf(target));
     restAfter(GLIDE_REST);
