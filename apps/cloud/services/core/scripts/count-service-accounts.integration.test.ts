@@ -87,6 +87,7 @@ const checksum = async () => {
     "auth.service_accounts",
     "auth.service_account_credentials",
     "auth.app_workload_instances",
+    "auth.directory_shares",
     "oauth.clients",
   ]) {
     const [row] = await sql.unsafe(
@@ -104,7 +105,7 @@ const expected = String.raw`SERVICE ACCOUNTS AND API KEYS OF THIS CLOUD
 
 This output contains names of people. Only administrators may see it. Nothing was changed.
 All times are UTC. Names stand in quotes, and unusual characters in them are written as \u{...}.
-The groups add up: each of the 27 service accounts and 39 keys is in exactly one group.
+The groups add up: each of the 28 service accounts and 41 keys is in exactly one group.
 
 1. PEOPLE AND SERVICE ACCOUNTS
 
@@ -117,11 +118,11 @@ The groups add up: each of the 27 service accounts and 39 keys is in exactly one
   At an object (resource_bound): notebooks / notebook             1        0          1                  0             1
   At an object (resource_bound): spaces / space                   2        2          0                  1             1
   Of an app (resource_bound at cloud.app)                         6        5          1                  4             2
-  Of the organization (standalone)                                2        2          0                  2             0
+  Of the organization (standalone)                                3        3          0                  3             0
   Of the organization (agent)                                     2        1          1                  1             1
   Of Code (code)                                                  3        2          1                  1             2
   Unknown                                                         3        2          1                  2             1
-  All service accounts                                           27       21          6                 15            12
+  All service accounts                                           28       22          6                 16            12
     of these, unknown with the kind resource_bound: 1
     of these, unknown with the kind robot: 1
     of these, unknown with the kind standalone: 1
@@ -141,13 +142,20 @@ The groups add up: each of the 27 service accounts and 39 keys is in exactly one
                                           all   valid
   Full access (read, write, and admin)      2       2
   Only AI models (ai:inference)             1       1
-  admin without read and without write      2       1
-  admin with only one of read and write     1       1
+  admin without read and without write      3       1
+  admin with only one of read and write     2       2
   Any other scopes                          3       2
 
-  A key with admin but without read or write can do today what a full key can do, because
-  Cloud counts only the highest level of a key. There is one exception: the search in the
-  shared directory refuses a key without read. Apps that are not part of Cloud were not checked.
+  Counted above: keys of the organization with admin but without read
+                                                       all   valid
+  All of them                                            4       2
+  At an account with entries in the shared directory     2       1
+
+  Keys of the organization with admin go on after the changeover and count as full access.
+  Today they can already do what a full key can do, because Cloud counts only the highest
+  level of a key. There is one exception: the search in the shared directory refuses a key
+  without read. It opens with the changeover, so only the keys in the last line above can do
+  more than today. Apps that are not part of Cloud were not checked.
 
   Keys at objects, by app, type, and highest level
                                                            all   valid
@@ -173,7 +181,7 @@ The groups add up: each of the 27 service accounts and 39 keys is in exactly one
 
   Total
              all   valid
-  All keys    39      26
+  All keys    41      27
   Unknown      6       5
     of these, unknown with the kind api_token at an account of the kind code: 1
     of these, unknown with the kind api_token at an account of the kind resource_bound: 1
@@ -216,13 +224,18 @@ The groups add up: each of the 27 service accounts and 39 keys is in exactly one
     created 2020-06-07 10:00, last used never, expires never
     ends because it has only these scopes: read
 
-  Not in this number: valid keys of the organization with admin but without read or write: 2
-  Such a key goes on if the changeover treats admin alone as full access.
+  Not in this number: valid keys of the organization with admin but without read or write: 3
+  They go on and count as full access.
 
   "Only admin"
     of the organization, account "Backup"
     created 2020-06-28 10:00, last used 2026-05-05 08:00, expires never
     its scopes: admin
+
+  "Admin and write"
+    of the organization, account "Directory reader"
+    created 2020-07-11 10:00, last used never, expires never
+    its scopes: admin, write
 
   "Admin and read"
     of the organization, account "Backup"
@@ -390,6 +403,14 @@ databaseSuite()("count-service-accounts", () => {
     await addAccount({ kind: "standalone", status: "paused" });
     await addAccount({ kind: "standalone" }, { kind: "app_key" }, { kind: "ssh_key", scopes: FULL }, { status: "paused", scopes: FULL });
     await addAccount({ kind: "code" }, { scopes: FULL });
+    // The one account with entries in the shared directory
+    const directoryReader = await addAccount(
+      { kind: "standalone", name: "Directory reader" },
+      { name: "Admin and write", scopes: ["admin", "write"] },
+      { scopes: ["admin"], expires: PAST },
+    );
+    await sql`INSERT INTO auth.directory_shares(recipient_id, user_id)
+      VALUES (${directoryReader.account}::uuid, ${user(1)}::uuid), (${directoryReader.account}::uuid, ${user(2)}::uuid)`;
 
     for (const [name, serviceAccount] of [
       ["person", personWithClient.account],
@@ -436,7 +457,9 @@ databaseSuite()("count-service-accounts", () => {
   });
 
   test("says which table is missing and counts the rest", async () => {
-    await sql.unsafe("ALTER SCHEMA oauth RENAME TO oauth_away; ALTER TABLE auth.app_workload_instances RENAME TO workload_away");
+    await sql.unsafe(
+      "ALTER SCHEMA oauth RENAME TO oauth_away; ALTER TABLE auth.app_workload_instances RENAME TO workload_away; ALTER TABLE auth.directory_shares RENAME TO shares_away",
+    );
     try {
       const result = await run([script], { DATABASE_URL: database.url });
       expect(result.stderr).toBe("");
@@ -445,10 +468,14 @@ databaseSuite()("count-service-accounts", () => {
       expect(result.stdout).toContain(
         "The table auth.app_workload_instances does not exist, so runtime keys cannot be told from keys issued by hand.",
       );
+      expect(result.stdout).toContain("The table auth.directory_shares does not exist, so no account has entries in the shared directory.");
+      expect(result.stdout).toMatch(/All of them +4 +2\n {2}At an account with entries in the shared directory +0 +0\n/);
       expect(result.stdout).toMatch(/With a workload scope \(identity:invoke\), by hand or of a running app +4 +3\n/);
       expect(result.stdout).toMatch(/Runtime keys of running apps +0 +0\n/);
     } finally {
-      await sql.unsafe("ALTER SCHEMA oauth_away RENAME TO oauth; ALTER TABLE auth.workload_away RENAME TO app_workload_instances");
+      await sql.unsafe(
+        "ALTER SCHEMA oauth_away RENAME TO oauth; ALTER TABLE auth.workload_away RENAME TO app_workload_instances; ALTER TABLE auth.shares_away RENAME TO directory_shares",
+      );
     }
   });
 

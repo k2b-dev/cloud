@@ -72,6 +72,8 @@ type Data = {
   clients: Map<string, number> | null;
   /** Keys that belong to a running app. Null when the table does not exist. */
   runtimeKeys: Set<string> | null;
+  /** Accounts that can search entries of the shared directory. Null when the table does not exist. */
+  directoryAccounts: Set<string> | null;
 };
 
 type Key = KeyRow & { account: Account | undefined; valid: boolean; group: string };
@@ -90,11 +92,12 @@ export function readOnly<T>(db: SQL, read: (tx: SQL) => Promise<T>): Promise<T> 
 
 /** Never selects secret_hash, token_prefix, public_key or fingerprint, so no output and no error can show them. */
 async function load(tx: SQL): Promise<Data> {
-  const [tables] = await tx<{ core: boolean; clients: boolean; runtime: boolean }[]>`
+  const [tables] = await tx<{ core: boolean; clients: boolean; runtime: boolean; directory: boolean }[]>`
     SELECT to_regclass('auth.users') IS NOT NULL AND to_regclass('auth.service_accounts') IS NOT NULL
         AND to_regclass('auth.service_account_credentials') IS NOT NULL AS core,
       to_regclass('oauth.clients') IS NOT NULL AS clients,
-      to_regclass('auth.app_workload_instances') IS NOT NULL AS runtime`;
+      to_regclass('auth.app_workload_instances') IS NOT NULL AS runtime,
+      to_regclass('auth.directory_shares') IS NOT NULL AS directory`;
   if (!tables?.core)
     throw new CommandError("This database has no Cloud service accounts: let DATABASE_URL point to the database that Core uses.");
   const [people] = await tx<Data["people"][]>`
@@ -127,6 +130,9 @@ async function load(tx: SQL): Promise<Data> {
         SELECT credential_id::text AS id FROM auth.app_workload_instances
         UNION SELECT previous_credential_id::text FROM auth.app_workload_instances WHERE previous_credential_id IS NOT NULL`
     : null;
+  const directoryAccounts = tables.directory
+    ? await tx<{ id: string }[]>`SELECT DISTINCT recipient_id::text AS id FROM auth.directory_shares`
+    : null;
   return {
     people: people ?? { total: 0, active: 0 },
     totals: totals ?? { accounts: 0, keys: 0 },
@@ -134,6 +140,7 @@ async function load(tx: SQL): Promise<Data> {
     keys,
     clients: clients && new Map(clients.map((row) => [row.id, row.count])),
     runtimeKeys: runtimeKeys && new Set(runtimeKeys.map((row) => row.id)),
+    directoryAccounts: directoryAccounts && new Set(directoryAccounts.map((row) => row.id)),
   };
 }
 
@@ -327,10 +334,24 @@ function report(data: Data): string {
   section("2. KEYS");
   lines.push("  Keys of people", ...table(head, personRows), "");
   lines.push("  Keys of the organization (standalone and agent)", ...table(head, organizationRows), "");
+  const adminWithoutRead = [...inGroup("organization.admin"), ...inGroup("organization.admin-partly")].filter(
+    (key) => !key.scopes.includes("read"),
+  );
   lines.push(
-    "  A key with admin but without read or write can do today what a full key can do, because",
-    "  Cloud counts only the highest level of a key. There is one exception: the search in the",
-    "  shared directory refuses a key without read. Apps that are not part of Cloud were not checked.",
+    "  Counted above: keys of the organization with admin but without read",
+    ...table(head, [
+      keyRow("All of them", adminWithoutRead),
+      keyRow(
+        "At an account with entries in the shared directory",
+        adminWithoutRead.filter((key) => data.directoryAccounts?.has(key.service_account_id)),
+      ),
+    ]),
+    "",
+    "  Keys of the organization with admin go on after the changeover and count as full access.",
+    "  Today they can already do what a full key can do, because Cloud counts only the highest",
+    "  level of a key. There is one exception: the search in the shared directory refuses a key",
+    "  without read. It opens with the changeover, so only the keys in the last line above can do",
+    "  more than today. Apps that are not part of Cloud were not checked.",
     "",
   );
   lines.push("  Keys at objects, by app, type, and highest level", ...(objectRows.length ? table(head, objectRows) : ["  None"]), "");
@@ -364,7 +385,7 @@ function report(data: Data): string {
   // 3. Keys that end
   const validIn = (...groups: string[]) => keys.filter((key) => key.valid && groups.includes(key.group));
   const ending = validIn("person.models", "person.other", "organization.models", "organization.other");
-  const undecided = validIn("organization.admin", "organization.admin-partly");
+  const goingOn = validIn("organization.admin", "organization.admin-partly");
   const entry = (key: Key, reason: string) => {
     const account = key.account;
     const owner =
@@ -392,10 +413,10 @@ function report(data: Data): string {
     );
   lines.push(
     "",
-    `  Not in this number: valid keys of the organization with admin but without read or write: ${undecided.length}`,
-    "  Such a key goes on if the changeover treats admin alone as full access.",
+    `  Not in this number: valid keys of the organization with admin but without read or write: ${goingOn.length}`,
+    "  They go on and count as full access.",
   );
-  for (const key of undecided) lines.push("", ...entry(key, `its scopes: ${showScopes(key.scopes)}`));
+  for (const key of goingOn) lines.push("", ...entry(key, `its scopes: ${showScopes(key.scopes)}`));
 
   // 4. Apps with several accounts
   const activeApps = ofSort("app").filter((account) => account.status === "active");
@@ -476,6 +497,9 @@ function report(data: Data): string {
     ...(data.runtimeKeys
       ? []
       : ["The table auth.app_workload_instances does not exist, so runtime keys cannot be told from keys issued by hand."]),
+    ...(data.directoryAccounts
+      ? []
+      : ["The table auth.directory_shares does not exist, so no account has entries in the shared directory."]),
     `The groups add up: each of the ${data.totals.accounts} service accounts and ${data.totals.keys} keys is in exactly one group.`,
     ...lines,
   ].join("\n");
