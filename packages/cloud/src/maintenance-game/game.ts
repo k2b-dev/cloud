@@ -345,7 +345,8 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   let C = colours(false, sky),
     isDark = false;
 
-  const isHelper = (kind: Gear): kind is Helper => HELPERS.some((q) => q === kind);
+  /** Not only for looks. The magic hat is none of HELPERS, because it comes in long rounds only, but it helps too. */
+  const isHelper = (kind: Gear): kind is Helper => kind === "hat" || HELPERS.some((q) => q === kind);
   const show = (m: Mode) => {
     mode = m;
     if (m === "idle") delete root.dataset.miniGame;
