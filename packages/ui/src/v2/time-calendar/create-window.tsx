@@ -1,5 +1,6 @@
+import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, on, onCleanup, onMount, Show, untrack } from "solid-js";
-import { standAbovePopover } from "../../internal/open-layers";
+import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
 import { SegmentedControl } from "../segmented";
 import { useCalendar } from "./calendar";
@@ -30,7 +31,7 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
   onMount(() => {
     const frame = root.closest(".k2-tcal")!;
     root.showPopover();
-    standAbovePopover(root);
+    onCleanup(standAbove(root, () => root.matches(":popover-open")));
     const place = () => {
       creating.mark();
       const anchor = marks.rect() ?? (calendar.handle()?.layerOf ? undefined : untrack(creating.draft)?.near);
@@ -104,7 +105,7 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
     for (const type of ["mousedown", "click", "dblclick", "contextmenu"])
       document.addEventListener(type, blocked, { capture: true, signal });
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      if (event.key !== "Escape" || event.defaultPrevented || isComposingKey(event)) return;
       event.preventDefault();
       creating.close(true);
     };
@@ -121,8 +122,8 @@ const Open = (props: { creating: Creating; marks: Marks }) => {
   });
 
   const entered = (event: KeyboardEvent) => {
-    // While an input method puts a sign together, Enter belongs to it. Safari only says so with this number.
-    if (event.key === "Enter" && (event.isComposing || event.keyCode === 229 || !creating.typed())) event.preventDefault();
+    // While an input method puts a sign together, Enter belongs to it.
+    if (event.key === "Enter" && (isComposingKey(event) || !creating.typed())) event.preventDefault();
   };
   return (
     <form

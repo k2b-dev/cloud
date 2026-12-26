@@ -27,7 +27,6 @@ export const createPlus = (root: HTMLElement, area: HTMLElement, calendar: Calen
   const spotBelow = (at: Point): Spot | undefined => {
     const below = document.elementFromPoint(at.x, at.y);
     if (!below || !area.contains(below)) return undefined;
-    // On the "+" itself it stays where it is.
     const handle = calendar.handle();
     if (below.closest(".k2-tcal-corner, .k2-tcal-times")) return undefined;
     if (calendar.view() === "weeks") return handle?.spotAt(at, true);

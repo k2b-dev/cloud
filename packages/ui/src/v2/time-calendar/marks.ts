@@ -121,6 +121,10 @@ export const createMarks = (calendar: Calendar) => {
               drawn.dataset.look = "bar";
               drawn.dataset.drawn = "";
               drawn.append(element("span", "k2-tcal-title", title));
+              if (after) {
+                drawn.dataset.days = String(stop - day);
+                drawn.append(element("span", "k2-tcal-until", words.messages.until({ day: words.shortDate(end) })));
+              }
               return [area, place(drawn, { left: before ? 1 : 4, right: after ? 0 : 3, top: marked.top ?? 0, height: 20 })];
             },
           });

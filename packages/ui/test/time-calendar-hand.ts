@@ -78,3 +78,54 @@ export const leftovers = (page: Page): Promise<string[]> =>
     return left;
   });
 export const toast = (page: Page) => page.locator(".k2-toast");
+
+/** The window for something new: what is typed into it, for when, and what its button allows. */
+export const newWindow = (page: Page) =>
+  page.evaluate(() => {
+    const form = document.querySelector<HTMLFormElement>(".k2-tcal-window[data-kind='new']");
+    if (!form) return undefined;
+    const foot = form.querySelector(".k2-tcal-window-foot > span")?.textContent;
+    return {
+      text: form.querySelector("input")!.value,
+      when: foot ?? form.querySelector("p")!.textContent,
+      ready: !form.querySelector<HTMLButtonElement>("button[type='submit']")!.disabled,
+      typing: document.activeElement === form.querySelector("input"),
+    };
+  });
+/** What is marked right now: the days of the band, or the times that a block in the hours names. */
+export const marked = (page: Page): Promise<string[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>(".k2-tcal-mark, .k2-tcal-entry[data-look='block'][data-drawn]")].map((mark) => {
+      const { left, right, top, height } = mark.getBoundingClientRect();
+      if (mark.dataset.drawn !== undefined) return mark.querySelector(".k2-tcal-long")!.textContent!;
+      const cells = [...document.querySelectorAll<HTMLElement>("[data-front] [data-day], .k2-tcal-week [data-day]")].filter((cell) => {
+        const box = cell.getBoundingClientRect();
+        const middle = top + height / 2;
+        return box.left + box.width / 2 > left && box.left + box.width / 2 < right && middle > box.top && middle < box.bottom;
+      });
+      const days = [...new Set(cells.map((cell) => cell.dataset.day!))].sort();
+      return days.length > 1 ? `${days[0]} – ${days.at(-1)}` : `${days[0]}`;
+    }),
+  );
+/** Two fingers on a trackpad: above 1 they move apart. */
+export const pinchAt = (page: Page, at: At, factor: number, steps = 8) =>
+  page.evaluate(
+    async ({ at, deltaY, steps }) => {
+      for (let step = 0; step < steps; step++) {
+        const init = { ctrlKey: true, deltaY, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true };
+        document.elementFromPoint(at.x, at.y)!.dispatchEvent(new WheelEvent("wheel", init));
+        await new Promise(requestAnimationFrame);
+      }
+    },
+    { at, deltaY: (-75 * Math.log(factor)) / steps, steps },
+  );
+/** One finger, as the browser reports it. Playwright itself can only tap. */
+export const finger = (page: Page, type: "pointerdown" | "pointermove" | "pointerup" | "pointercancel", at: At) =>
+  page.evaluate(
+    ({ type, at }) => {
+      const init = { pointerId: 7, pointerType: "touch", isPrimary: true, button: 0, buttons: type === "pointerup" ? 0 : 1 };
+      const target = document.elementFromPoint(at.x, at.y) ?? document.body;
+      target.dispatchEvent(new PointerEvent(type, { ...init, clientX: at.x, clientY: at.y, bubbles: true, cancelable: true }));
+    },
+    { type, at },
+  );
