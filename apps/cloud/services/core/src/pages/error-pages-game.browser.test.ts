@@ -14,7 +14,7 @@ import { buildIslands } from "../../../../../../packages/ssr/src/build";
 import { launchBrowser, launchHookMs, pageErrors } from "../../../../../../packages/ui/test/browser";
 import { plexPreloads } from "../../../../../../packages/ui/test/plex-preloads";
 import { registerSsrTestPlugin } from "../../../../../../packages/ui/test/ssr-test-plugin";
-import { faded, inviting, mode, pinGame, playing, quiet, said, step, waiting } from "../../../../../../tests/fixtures/mini-game";
+import { covered, faded, inviting, mode, pinGame, playing, quiet, said, step, waiting } from "../../../../../../tests/fixtures/mini-game";
 
 // The mini game on Core's error pages, as people meet it: the page of the server with its running island, in the Cloud
 // shell and in the frame of a page outside it. Pictures with CLOUD_ERROR_SHOTS.
@@ -177,6 +177,9 @@ describe("the mini game on the error pages", () => {
     ["1440", desk],
     ["390", phone],
     ["844x390", { width: 844, height: 390, touch: true }],
+    ["390x480", { width: 390, height: 480, touch: true }],
+    ["390x400", { width: 390, height: 400, touch: true }],
+    ["320x568", { width: 320, height: 568, touch: true }],
   ] as const)
     for (const path of ["/gone", "/visitor", "/broken"])
       test(`${path} at ${name} px: offers the game, plays it, and offers it again`, async () => {
@@ -208,6 +211,8 @@ describe("the mini game on the error pages", () => {
           expect(title.y + title.height).toBeLessThan(host.y + 100);
           expect(title.x).toBeGreaterThanOrEqual(0);
           expect(title.x + title.width).toBeLessThanOrEqual(view.width);
+          expect(await covered(page)).toEqual([]);
+          expect(await page.locator(".lauf-auftrag").isVisible()).toBe(true);
           await page.locator(".k2-es-actions .k2-btn").first().waitFor({ state: "hidden" });
           await shot(page, `${path.slice(1)}-${name}-run`);
           await page.keyboard.press("Escape");
@@ -278,6 +283,72 @@ describe("the mini game on the error pages", () => {
       await close();
     }
   });
+
+  /** Puts something of the page over the round, like the search or the menus of the shell. */
+  const PLACES = {
+    field: () => document.body.append(Object.assign(document.createElement("input"), { id: "elsewhere" })),
+    text: () =>
+      document.body.append(Object.assign(document.createElement("div"), { id: "elsewhere", contentEditable: "true", tabIndex: 0 })),
+    dialog: () => {
+      const dialog = Object.assign(document.createElement("dialog"), { innerHTML: '<input id="elsewhere">' });
+      document.body.append(dialog);
+      dialog.showModal();
+    },
+    menu: () => {
+      const menu = Object.assign(document.createElement("div"), { popover: "auto", innerHTML: '<button id="elsewhere">Menü</button>' });
+      document.body.append(menu);
+      menu.showPopover();
+    },
+  };
+  for (const [name, appear] of Object.entries(PLACES))
+    test(`a round waits while the keys belong to a ${name} of the page`, async () => {
+      const { page, errors, close } = await open("/gone");
+      try {
+        await alive(page);
+        await page.keyboard.press(" ");
+        await playing(page);
+        await step(page, 90);
+        const state = () =>
+          page.evaluate(() => ({
+            score: document.querySelector(".lauf-stand b")?.textContent,
+            sound: document.querySelector(".lauf-ton")?.getAttribute("aria-pressed"),
+            stored: localStorage.getItem("k2b-wartespiel-spuren-ton"),
+          }));
+        await page.evaluate(appear);
+        const place = page.locator("#elsewhere");
+        await place.focus();
+        await step(page, 1);
+        expect(await mode(page)).toBe("pause");
+        const before = await state();
+        expect(before).toMatchObject({ sound: "false", stored: null });
+        // All keys of the game: "m" for the sound and "h" for the help too. In a menu, Space and Enter are its own.
+        for (const key of ["m", "e", "h", "r", "a", "w", "ArrowLeft", "ArrowUp", "ArrowDown", "ArrowRight"]) await page.keyboard.press(key);
+        if (name !== "menu") await page.keyboard.press(" ");
+        await step(page, 30);
+        expect(await mode(page)).toBe("pause");
+        expect(await state()).toEqual(before);
+        expect((await waiting(page)).sounds).toBe(0);
+        if (name !== "menu")
+          expect(await place.evaluate((at) => (at instanceof HTMLInputElement ? at.value : at.textContent))).toMatch(/^[mehraw\s]{7}$/);
+        // Escape belongs there as well: it closes the window, and the round is still there.
+        await page.keyboard.press("Escape");
+        expect(await mode(page)).toBe("pause");
+        if (name === "field" || name === "text") await place.evaluate((at) => at.remove());
+        else await place.waitFor({ state: "hidden" });
+        await step(page, 12);
+        expect(await mode(page)).toBe("pause");
+        await page.keyboard.press(" ");
+        await playing(page);
+        await page.keyboard.press("m");
+        expect(await state()).toMatchObject({ sound: "true", stored: "1" });
+        await page.keyboard.press("Escape");
+        await step(page, 60);
+        expect(await mode(page)).toBe("closed");
+        expect(errors).toEqual([]);
+      } finally {
+        await close();
+      }
+    });
 
   test("a round writes no history, so Back still leaves the page", async () => {
     const { page, errors, close } = await open("/gone");

@@ -219,6 +219,7 @@ body{position:relative}.stage{position:absolute;inset:0;z-index:1}
 .foot{font-size:13px;color:var(--subtle);margin:0}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media (max-width:640px){.mp{padding:16px 22px 22px}.brand{font-size:26px;line-height:30px}[data-offer] .brand{padding:0}h1{font-size:23px}.live{flex-wrap:wrap;align-content:flex-start}.t{flex:1 1 calc(100% - 30px)}.btn{margin-left:30px}[data-offer] .mid{padding:0;margin-top:22px}[data-lauf=run] h1{top:66px}.mid.ended{top:58px;margin:0}[data-lauf=run]:has(.ended) .lauf-auftrag{top:108px}}
+@media (max-width:640px) and (max-height:400px){[data-lauf=run] h1{visibility:hidden}[data-lauf=run] .ended h1{visibility:visible}}
 ${INVITATION_CSS}`;
 
 /**

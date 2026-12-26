@@ -125,6 +125,41 @@ export const playUntilOver = async (page: Page): Promise<void> => {
 export const made = (page: Page): Promise<boolean[]> =>
   page.locator(".lauf-hilfe > div").evaluateAll((ways) => ways.map((way) => way.classList.contains("lauf-weg")));
 
+/**
+ * Which words and buttons on the screen cover each other, the page's title and everything of the game: none should. Asks
+ * for the place of the words themselves, since the box of a title is as wide as the page. Wait for `faded` before.
+ */
+export const covered = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const parts = [
+      "h1",
+      ".ended .btn",
+      ".lauf-stand",
+      ".lauf-auftrag",
+      ".lauf-exit",
+      ".lauf-ton",
+      ".lauf-frage",
+      ".lauf-hilfe > div",
+      ".lauf-ende > span",
+      ".lauf-ende > b",
+      ".lauf-ende > dl",
+      ".lauf-los",
+    ].flatMap((name) => [...document.querySelectorAll<HTMLElement>(name)].map((element) => ({ name, element })));
+    const seen = parts.flatMap(({ name, element }) => {
+      if (!element.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return [];
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const box = (element.matches("button, .btn") ? element : range).getBoundingClientRect();
+      return box.width && box.height ? [{ name, box }] : [];
+    });
+    return seen.flatMap(({ name, box: a }, i) =>
+      seen
+        .slice(i + 1)
+        .filter(({ box: b }) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+        .map((other) => `${name} and ${other.name}`),
+    );
+  });
+
 /** A stroke of a finger from the middle of the road. */
 export const swipe = (page: Page, dx: number, dy: number): Promise<void> =>
   page.locator(".lauf canvas").evaluate(

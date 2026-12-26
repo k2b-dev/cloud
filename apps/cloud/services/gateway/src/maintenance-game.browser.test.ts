@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors } from "../../../../../packages/ui/test/browser";
 import {
+  covered,
   drive,
   faded,
   freeRoad,
@@ -589,6 +590,8 @@ for (const [width, height] of [
   [390, 844],
   [844, 390],
   [390, 480],
+  [390, 400],
+  [320, 568],
 ] as const)
   for (const lang of ["de", "en"])
     test(`the page and the round fit ${width} × ${height} in ${lang}`, async () => {
@@ -606,8 +609,6 @@ for (const [width, height] of [
               const { left, top, right, bottom } = (element.textContent?.trim() ? range : element).getBoundingClientRect();
               return { left, top, right, bottom };
             });
-        type Box = Awaited<ReturnType<typeof box>>;
-        const crosses = (a: Box, b: Box) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
         // The robot never stands on the page's words.
         expect((await box(".lauf-robot")).top).toBeGreaterThanOrEqual((await box(".live")).bottom);
@@ -623,16 +624,22 @@ for (const [width, height] of [
           expect(at.right).toBeLessThanOrEqual(width);
           expect(at.bottom).toBeLessThanOrEqual(height);
         }
-        for (const other of [".lauf-stand", ".lauf-frage"]) expect(crosses(await box("h1"), await box(other))).toBe(false);
+        expect(await covered(page)).toEqual([]);
+        expect(await page.locator(".lauf-auftrag").isVisible()).toBe(true);
         await shot(page, `run-${width}x${height}-${lang}`);
+        await page.evaluate(() => dispatchEvent(new Event("blur")));
+        await faded(page);
+        expect(await covered(page)).toEqual([]);
+        await shot(page, `pause-${width}x${height}-${lang}`);
+        await page.locator(".lauf-los").click();
+        await playing(page);
         // „Maintenance finished · Continue“ takes the title's place, between the score and the buttons.
         await updateDone(page);
         await page.locator(".ended").waitFor();
         await step(page, 10);
         await faded(page);
-        const [over, next, score, help] = [await box("h1"), await box(".ended .btn"), await box(".lauf-stand"), await box(".lauf-frage")];
-        for (const part of [over, next]) for (const other of [score, help]) expect(crosses(part, other)).toBe(false);
-        expect(next.right).toBeLessThanOrEqual(width);
+        expect(await covered(page)).toEqual([]);
+        expect((await box(".ended .btn")).right).toBeLessThanOrEqual(width);
         await shot(page, `ended-${width}x${height}-${lang}`);
         expect(errors).toEqual([]);
       } finally {

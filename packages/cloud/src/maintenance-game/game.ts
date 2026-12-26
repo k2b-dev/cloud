@@ -699,6 +699,25 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
     } as const),
   );
   const keyOf = (e: KeyboardEvent) => (e.key.length === 1 ? e.key.toLowerCase() : e.key);
+  /**
+   * Somebody types in a field of the page, or a window such as the search of the Cloud is open. Every key belongs there
+   * then, and the round waits. The game itself has neither.
+   */
+  const WINDOWS = `dialog[open], [aria-modal="true"], :is([popover=""], [popover="auto"]):popover-open`;
+  const busyElsewhere = () => {
+    const at = document.activeElement;
+    if (at instanceof HTMLElement && (at.isContentEditable || at.matches("input, textarea, select"))) return "field";
+    return [...document.querySelectorAll(WINDOWS)].some((q) => q.checkVisibility()) ? "window" : "";
+  };
+  /** What the last picture has seen of it: the key that closes a window still belongs to that window. */
+  let elsewhere = busyElsewhere();
+  function makeWay() {
+    const before = elsewhere;
+    elsewhere = busyElsewhere();
+    if (elsewhere && mode === "run") pause();
+    /* The window is gone: Space goes on with the round instead of opening the window again. */
+    if (before === "window" && !elsewhere && mode !== "idle") layer.focus({ preventScroll: true });
+  }
   /** Space, Enter or a tap: starts, continues and starts again. */
   function go() {
     if (mode === "pause") resume();
@@ -707,7 +726,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
   window.addEventListener(
     "keydown",
     (e) => {
-      if (mode === "idle") return;
+      if (mode === "idle" || elsewhere || busyElsewhere()) return;
       const at = document.activeElement,
         free = !at || at === document.body || at === layer,
         key = keyOf(e),
@@ -716,7 +735,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         e.preventDefault();
         return leave();
       }
-      if (!e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if ((free || layer.contains(at)) && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
         if (key === "m") return switchSound();
         if (key === "h" || key === "?") return explain();
       }
@@ -3982,6 +4001,7 @@ export const startMaintenanceGame = (o: MaintenanceGameOptions): MaintenanceGame
         fit();
       }
     }
+    makeWay();
     if (mode === "run") {
       warm = Math.min(1, warm + dt * 1.6);
       sky.step(dt * warm);

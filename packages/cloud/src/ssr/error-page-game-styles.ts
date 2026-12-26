@@ -35,6 +35,10 @@ main.minimal-layout-main[data-reception] { padding-bottom: 168px; }
   .k2-ui .k2-errorscreen:not([data-compact]) [data-slot="screen-code"] { font-size: 60px; }
   .k2-ui .k2-errorscreen:not([data-compact]) [data-slot="screen-actions"] { flex-direction: row; width: auto; margin-top: 14px; }
 }
+/* No room for the title beside or above the task. */
+@media (max-width: 640px) and (max-height: 400px) {
+  [data-lauf="run"] .k2-ui [data-slot="screen-title"] { visibility: hidden; }
+}
 @keyframes lauf-appear { from { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   [data-slot="screen-title"], [data-slot="screen-code"], [data-slot="screen-text"], [data-slot="screen-actions"], .minimal-reception-plate { transition: none !important; animation: none !important; }

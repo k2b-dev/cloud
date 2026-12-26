@@ -149,16 +149,24 @@ export const GAME_CSS = `
 /* A phone on its side: result and numbers side by side. */
 @media (max-height: 480px) {
   .lauf-tipp { scale: 0.68; }
-  .lauf-auftrag { top: 76px; }
   .lauf-hilfe { bottom: 4px; }
   .lauf-hilfe > div { gap: 0; font-size: 13px; line-height: 17px; }
   .lauf-hilfe > div > span > svg { width: 24px; height: 24px; }
-  .lauf-ende { top: 46px; }
   .lauf-ende b { font-size: 52px; }
   .lauf-unten, .lauf-rekord[data-mode="over"] .lauf-unten { margin-top: 0; font-size: 15px; line-height: 20px; }
   .lauf-ende dl { margin-top: 6px; }
   .lauf-ende dl div { flex-direction: row-reverse; gap: 6px; align-items: baseline; }
   .lauf .lauf-los { height: 40px; bottom: 12px; font-size: 17px; }
+}
+/* Beside the score there is room for the title in a wide window only, so there the task moves up. */
+@media (max-height: 480px) and (min-width: 641px) {
+  .lauf-auftrag { top: 76px; }
+  .lauf-ende { top: 46px; }
+}
+/* No room for both: the page takes its title away for the round, and the task stands in its place. */
+@media (max-width: 640px) and (max-height: 400px) {
+  .lauf-auftrag { top: 68px; }
+  .lauf-ende { top: 46px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .lauf *, .lauf *::before, .lauf *::after { transition: none !important; animation: none !important; }
