@@ -313,12 +313,13 @@ const Hours = (props: ViewProps) => {
         return (by !== 0 && engine.rollBy(by)) || turns;
       },
       reveal({ day, minute }) {
+        calendar.begin();
         if (day < calendar.from() || day >= calendar.from() + days) calendar.goTo(day);
         if (minute === undefined) return;
         setCursor(clamp(Math.floor(minute / 60), 0, 23));
         engine.revealHour(Math.floor(minute / 60) * 60);
       },
-      finish: () => engine.finish(),
+      finish: (there) => engine.finish(there),
       wheel: { pages: { axis: "x", swipe: engine.swipe } },
       stretch: {
         hold: (at) => engine.hold("day" in at ? undefined : at),

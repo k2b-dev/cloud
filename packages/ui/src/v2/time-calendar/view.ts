@@ -43,9 +43,10 @@ export type ViewHandle = {
   reveal: (spot: Spot) => void;
   /**
    * Brings a change of height to its end at once, so that a click in the middle of it counts for the final picture. A
-   * glide to another page goes on: `show` takes it over from where it is.
+   * glide to another page goes on: `show` takes it over from where it is. With `there` it ends as well, and the picture
+   * stands where it was going, because zooming and another step begin from there.
    */
-  finish: () => void;
+  finish: (there?: boolean) => void;
   /** What the wheel does here besides scrolling. */
   readonly wheel?: WheelUse;
   /** Where the height of the rows or the hours can be stretched. */
