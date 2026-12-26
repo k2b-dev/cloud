@@ -52,6 +52,8 @@ bun run --cwd packages/ssr typecheck
   on `globalThis`, the document, or the history object, never in a module variable.
 - Each registration of an island keeps the mount function of its own copy. Another
   copy has another Solid instance, which cannot clean up what the first rendered.
+- When an island renders, typed text moves to the field at the same place among equal
+  fields, so text from the second field never lands in the first.
 
 ### Build and adapters
 
@@ -60,6 +62,7 @@ bun run --cwd packages/ssr typecheck
   version describes the files that are served.
 - The manifest lists for each entry every module that it imports statically, also
   through other chunks. The loader takes its preloads from this list.
+- Variants build one after another, so a build holds only one bundle in memory.
 - An adapter answers asset requests only through `createAssetResponse()`. It holds
   the path check, caching, and compression for all adapters. It answers `304` before
   it reads the file.
@@ -82,8 +85,9 @@ bun run --cwd packages/ssr typecheck
 - Nav listens to `popstate` in the capture phase. When it takes or absorbs one, it
   marks the event in `decisions`, stops it for later listeners, and forgets the
   departure. A second guard covers most of this, so tests stay green when one is missing.
-- A write makes a request that started at the press stale twice, when the write starts
-  and when it ends. This holds for `fetch` and for `XMLHttpRequest`.
+- A request that started at the press serves one click and is then gone. It is no cache.
+  A write makes it stale twice, when the write starts and when it ends. This holds for
+  `fetch` and for `XMLHttpRequest`.
 - `state.shown` names the history entry of the visible column, also while a traversal
   loads and after a veto. Nav stores the scroll position of the column under that entry.
 - A swap restores scroll once, right after the synchronous mount. Do not add a retry loop
