@@ -430,6 +430,7 @@ describe("Mail external images row", () => {
   for (const [width, context] of screens) {
     test(`at ${width}px a failed load stays in the row with a retry that works`, async () => {
       imageMode = "fail";
+      const answer = Promise.withResolvers<void>();
       const page = await open(context);
       try {
         const blocked = await row(page);
@@ -444,7 +445,6 @@ describe("Mail external images row", () => {
         expect(failed.focused).toContain(width === "390" ? "Erneut laden" : "Erneut versuchen");
         await shoot(page, `6-fehler-${width}`);
         imageMode = "ok";
-        const answer = Promise.withResolvers<void>();
         imagesHeld = answer.promise;
         await page.getByRole("button", { name: width === "390" ? "Erneut laden" : "Erneut versuchen" }).click();
         // A retry goes straight to loading and then hands the focus to the quiet line's control.

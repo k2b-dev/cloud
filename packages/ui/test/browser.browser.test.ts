@@ -15,6 +15,7 @@ import {
   settled,
   viewTransitionEnded,
   waitInPage,
+  waitInPageAsync,
 } from "../test/browser";
 
 if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
@@ -533,6 +534,30 @@ if (process.env.UI_BROWSER_RECOVERY_CHILD === "1") {
       expect(error.message).toContain("has been closed");
       expect(error.message).toContain(error.cause.message.split("\n")[0] ?? "");
       expect(error.message.endsWith("\nthe page reported: TypeError: boom")).toBe(true);
+    } finally {
+      await context.close();
+    }
+  });
+
+  // Guard for #6799: waitForFunction takes the promise of an asynchronous condition for a yes.
+  test("waitInPageAsync() asks until the promise resolves to true, and a miss names what it waited for", async () => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await page.setContent("<!doctype html><p>asked</p>");
+      const asked = () => page.evaluate(() => Number(document.body.dataset.asked));
+      await waitInPageAsync(
+        page,
+        "asked three times",
+        async (wanted: number) => (document.body.dataset.asked = String(Number(document.body.dataset.asked ?? 0) + 1)) === String(wanted),
+        { arg: 3, polling: 10 },
+      );
+      expect(await asked()).toBe(3);
+      const error = await waitInPageAsync(page, "the answer never came", async () => false, { timeout: 200, polling: 10 }).then(
+        () => undefined,
+        (reason: unknown) => reason,
+      );
+      expect(error).toHaveProperty("message", "the answer never came: Timeout 200ms exceeded");
     } finally {
       await context.close();
     }

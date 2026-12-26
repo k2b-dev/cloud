@@ -360,6 +360,7 @@ describe("Mail quick look", () => {
       await page.clock.runFor(400);
       expect(await shown(page)).toBe("Room booking 4");
       expect((await requests(page)).at(-1)).toEqual({ path: previewPath("Cv0004"), aborted: false });
+      answer.resolve();
       await settle(page);
       expect(await box(page, card)).toEqual(loadingBox);
       expect(await page.locator(`${card} .mail-quick-look__text`).innerText()).toContain("thanks.");
@@ -734,13 +735,13 @@ describe("Mail quick look", () => {
   }, 30_000);
 
   test("keeps the loaded content while a live update of the conversation loads", async () => {
+    const answer = Promise.withResolvers<void>();
     const page = await load();
     try {
       await pointAt(page, row("Cv0002"));
       await page.clock.runFor(201);
       await settle(page);
       const before = await page.locator(`${card} .mail-quick-look__text`).innerText();
-      const answer = Promise.withResolvers<void>();
       previewHeld = answer.promise;
       await page.evaluate(
         (next) => window.setMailItems(next),
