@@ -148,7 +148,8 @@ then removes these parts, also if they would still fit, and reports `document_en
 `DPartRoot`.
 
 A setting or an entry of a page that the PDF standard does not know could name pages by their
-old number. When a page moves, it is removed and reported as `document_entry_removed`.
+old number. When a page moves, it is removed and reported as `document_entry_removed`. When you
+append several files, this happens in all of them, also in the first one.
 
 A link or a bookmark can name its page by a number that is larger than the number of pages, for
 example because another program took pages out. It then leads nowhere. `append` removes such a
@@ -179,7 +180,7 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a page, a list, a dictionary or a value far more often than a real document does |
+| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
 | `SEVERAL_FORMS` | 422 | More than one file has form fields, and only one can. `document` is the second of them. |
@@ -210,7 +211,10 @@ report a wrong file ID or a wrong position of an object that the result does not
 |---|---|---|
 | Size of all files of a call | 100 MiB | `maxBytes` |
 | Pages of all files of a call | 5000 | `maxPages` |
-| Unpacked structure of one file with the metadata of the document, without page content and pictures | 128 MiB | Fixed. If a part is packed several times, each time counts. |
+| Unpacked structure of one file with the metadata of the document, without page content and pictures | 16 MiB and 32 times the size of the file, at most 128 MiB | Fixed. If a part is packed several times, each time counts. |
+| Values and names in the structure of one file, and rows of its tables | 1 million, and 4 for each byte of the file | Fixed. Four letters of a long name, text or number count as one value. |
+| One object, for example a list | 1 million of these values | Fixed. A text can have 4 million letters. |
+| Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
 | Everything that the result gets from one file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose links all get the same long address. |
 | Places in which a file shows one and the same page | 100 | Fixed. A file that shows it more often is `TOO_LARGE`. Copies of a page count as pages of their own. |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
@@ -237,37 +241,99 @@ These are the highest values from Bun, Chromium and WebKit on one server. A phon
 slower. The whole call takes longer than one step: 4 to 10 seconds for the 120,000 links,
 because the time grows with the number of objects in a file.
 
-A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
-objects blocked for up to 8 seconds and used several GB of memory. For files from strangers, set
-a lower `maxBytes` and use a worker or a process of its own.
+### Read files from strangers in a process of their own
 
-### Use a worker for long files
+Someone can build a small file that costs much more time and memory than a normal one. The
+functions count the bytes that they read and the parts that they find, and they refuse such
+a file with `TOO_LARGE`. The limits grow with the size of the file. So a lower `maxBytes`
+helps, but it promises no time and no memory. An `AbortSignal` does not help either while
+one step blocks the thread. In our tests, files of 4 KB to 4 MB with one very long value blocked
+their thread for up to 2 seconds and used up to 0.8 GB of memory. A larger file can cost more.
 
-In a page, run long files in a worker, so that typing and scrolling stay smooth. On a
-server, a worker keeps other requests going.
+So read files from strangers in a process or a worker of their own, and end it from outside
+when it takes too long or too much memory.
+
+On a server, start a process with a limit for both. This example is for Bun on Linux:
+
+```ts
+// pdf-process.ts
+import { pdf } from "@k2b/stdlib/pdf";
+
+const file = await Bun.stdin.bytes();
+const result = await pdf.rotatePages(file, { degrees: 90 });
+if (result.ok) await Bun.write(Bun.stdout, result.data.bytes);
+console.error(JSON.stringify(result.ok ? result.data.notices : result.error));
+process.exit(result.ok ? 0 : 1);
+```
+
+```ts
+// server.ts
+import { fileURLToPath } from "node:url";
+
+/** At most 1 GiB of memory, in KiB, and 30 seconds. */
+const MEMORY = 1024 * 1024;
+const TIME = 30_000;
+
+export const rotate = async (file: Uint8Array) => {
+  const script = fileURLToPath(new URL("./pdf-process.ts", import.meta.url));
+  const child = Bun.spawn(["/bin/sh", "-c", `ulimit -d ${MEMORY} && exec "$@"`, "sh", process.execPath, script], {
+    // The process gets no secrets of the server. The second value keeps Bun from reserving memory that it does not use.
+    env: { PATH: process.env.PATH, MIMALLOC_ARENA_EAGER_COMMIT: "0" },
+    stdin: file,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: TIME,
+    killSignal: "SIGKILL",
+  });
+  const [bytes, message, code] = await Promise.all([child.stdout.bytes(), child.stderr.text(), child.exited]);
+  // Bytes of a process that did not end well are no whole file.
+  return code === 0 ? { ok: true as const, bytes, notices: message } : { ok: false as const, message };
+};
+```
+
+If the process reaches a limit, it ends without a result, and `rotate` returns `ok: false`.
+Limit how many of these processes run at the same time as well. A container with a memory
+limit does the same job on other systems.
+
+### Use a worker in a page
+
+In a page, run long files and files from strangers in a worker. Typing and scrolling stay
+smooth, and `terminate()` ends the work at any time, also in a step that blocks.
 
 ```ts
 // pdf-worker.ts
 import { pdf } from "@k2b/stdlib/pdf";
 
 self.onmessage = async ({ data: files }: MessageEvent<Uint8Array[]>) => {
-  const result = await pdf.append(files);
-  self.postMessage(result);
+  self.postMessage(await pdf.append(files, { maxBytes: 20 * 1024 * 1024 }));
 };
 ```
 
 ```ts
-const worker = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
-worker.onmessage = ({ data: result }) => {
-  worker.terminate();
-  show(result);
-};
-worker.onerror = () => showError();
-worker.postMessage(files);
+// page.ts
+import type { PdfFile, PdfResult } from "@k2b/stdlib/pdf";
+
+/** Gives undefined when the work takes longer than `time` milliseconds or the worker fails. */
+export const append = (files: Uint8Array[], time = 30_000) =>
+  new Promise<PdfResult<PdfFile> | undefined>((resolve) => {
+    const worker = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
+    const end = (result?: PdfResult<PdfFile>) => {
+      clearTimeout(timer);
+      worker.terminate();
+      resolve(result);
+    };
+    const timer = setTimeout(end, time);
+    worker.onmessage = ({ data }) => end(data);
+    worker.onerror = () => end();
+    worker.postMessage(files);
+  });
 ```
 
-To cancel, call `worker.terminate()`. It also stops a step that blocks. Results and
-errors are plain data, so they pass between threads unchanged.
+A page cannot limit the memory of its worker. If a worker takes too much, the browser can
+end the whole tab. So keep `maxBytes` low there. If the tab must stay open whatever the
+file is, change files from strangers on a server.
+
+Results and errors are plain data, so they pass between threads unchanged.
 
 ## What it does not do
 
@@ -294,7 +360,15 @@ with the size, and an `AbortSignal` must stop the work in between. Small files t
 long text in thousands of places must end with `TOO_LARGE`. A table puts twelve kinds of long
 values into eleven kinds of places and runs every function on each file. The result must stay
 small, and each value may be decoded only a few times. For long lists and dictionaries that
-many links, files, pages or fields share, a test counts how many parts the functions look at. A list in the test names
+many links, files, pages or fields share, a test counts how many parts the functions look at.
+
+Small files that were built to do harm belong to the collection as well: thousands of old states,
+objects or numbers in one line, damaged objects that many places name, protected files with
+numbers between their objects, and one long packed value of each type. A test counts the bytes
+that the reader takes. A file of four times the size may take about four times as many, or it
+ends with `TOO_LARGE`. The examples for a server and for a page run as they are printed here.
+
+A list in the test names
 every regular expression that repeats something, so a new one needs a test of its time.
 
 Files with text comments that have no stored look are appended to files with and without a

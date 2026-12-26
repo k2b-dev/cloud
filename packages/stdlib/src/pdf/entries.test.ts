@@ -427,7 +427,7 @@ describe("only the first file can have form fields", () => {
  * - `StructTreeRoot`: names pages, but its order is the order for reading. A notice says that it stays.
  * - The mark for fast viewing in the web (`Linearized`): gone, it changes nothing for people.
  * - Private data (`PieceInfo`): stays, and only the program that wrote it knows what it says.
- * - Entries that the standard does not know: gone when a page moves, with a notice.
+ * - Entries that the standard does not know: gone when a page moves or files are appended, with a notice.
  */
 describe("positions of pages", () => {
   const swap = async (bytes: Uint8Array, order = [2, 1]) => {
@@ -466,6 +466,17 @@ describe("positions of pages", () => {
       expect({ entry, kept: document.getPage(1).node.has(PDFName.of(entry)) }).toEqual({ entry, kept: !gone });
       const turned = await pdf.rotatePages(draft.build(), { degrees: 90 });
       expect(turned).toMatchObject({ ok: true, data: { notices: [] } });
+      // Behind another file or in front of it, an entry that nobody knows goes with a notice.
+      const file = draft.build();
+      const plain = new Draft("other");
+      plain.page();
+      const result = await pdf.append([file, plain.build()]);
+      if (!result.ok) throw new Error(result.error.message);
+      const front = result.data;
+      const lost = entry === "Unknown" ? [removed("Page.Unknown")] : [];
+      expect({ entry, notices: front.notices }).toEqual({ entry, notices: lost });
+      const joined = await PDFDocument.load(front.bytes, { updateMetadata: false });
+      expect({ entry, kept: joined.getPage(0).node.has(PDFName.of(entry)) }).toEqual({ entry, kept: entry !== "Unknown" });
     }
   });
   test("the parts of a mailing go when pages move", async () => {

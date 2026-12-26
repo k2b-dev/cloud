@@ -55,6 +55,8 @@ person to look at the result.
 
 The first file of `append` keeps its title, settings, scripts, tags and form. Attached
 files, bookmarks, links, layers and page labels come from all files.
+Entries of the document and of pages that the PDF standard does not know are gone from all
+files, also from the first one, with `document_entry_removed`.
 `document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
 `OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
 
@@ -80,13 +82,33 @@ peer). There is no partial result.
 |---|---|
 | `maxBytes` for all files of a call | 100 MiB |
 | `maxPages` for all files of a call | 5000 |
-| Unpacked structure of one file with its metadata | 128 MiB, fixed |
+| Unpacked structure of one file with its metadata | 16 MiB and 32 times the size of the file, at most 128 MiB, fixed |
+| Values, names and table rows of one file | 1 million and 4 for each byte of the file, fixed. One object: 1 million |
+| Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
 | Everything that the result, or the list of attached files of `inspect`, gets from one file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 
 One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.6 s with
 53 MB or 240,000 objects. Run larger files in a worker. `terminate()` also cancels a step that blocks.
-A harmful file can block for seconds and use several GB, so lower `maxBytes` for files
-from strangers.
+
+Files from strangers can be built to do harm. The limits refuse most of them with `TOO_LARGE`,
+but they promise no time and no memory, and an `AbortSignal` does not stop a step that blocks.
+Read such files in a process or worker of their own, with a limit for time and for memory:
+
+```ts
+// Server, Bun on Linux: 1 GiB (in KiB) and 30 s. pdf-process.ts reads stdin, calls `pdf` and writes the bytes to stdout.
+const child = Bun.spawn(["/bin/sh", "-c", 'ulimit -d 1048576 && exec "$@"', "sh", process.execPath, "pdf-process.ts"], {
+  env: { PATH: process.env.PATH, MIMALLOC_ARENA_EAGER_COMMIT: "0" }, // no secrets
+  stdin: file,
+  stdout: "pipe",
+  timeout: 30_000,
+  killSignal: "SIGKILL",
+});
+const [bytes, code] = await Promise.all([child.stdout.bytes(), child.exited]); // Use the bytes only if code is 0.
+
+// Page: end the worker when it takes too long. A page cannot limit its memory, so keep `maxBytes` low.
+const timer = setTimeout(() => worker.terminate(), 30_000);
+```
+
 [Full documentation](https://github.com/k2b-dev/cloud/blob/main/packages/stdlib/docs/pdf.md)
-has the worker example and what each notice means.
+has both examples in full and what each notice means.
