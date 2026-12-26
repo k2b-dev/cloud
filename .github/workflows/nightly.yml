@@ -295,6 +295,37 @@ jobs:
           docker logs --tail 50 playwright 2>&1
           docker rm --force playwright
 
+  notebook-typing:
+    name: Typing in a long note (${{ matrix.browser }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, webkit]
+    env:
+      TEST_BROWSER: ${{ matrix.browser }}
+      TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+      - if: matrix.browser == 'webkit'
+        run: .github/start-playwright.sh
+      - uses: ./.github/actions/install
+      - if: matrix.browser == 'chromium'
+        run: ./packages/ui/node_modules/.bin/playwright install chromium
+      - run: bun run --cwd packages/ui build
+      - name: Type and click in a short and a long note
+        run: bun test "./apps/cloud/services/notebooks/src/frontend/[id]/_components/editor/typing-budget.test-fixture.ts"
+      - if: always() && matrix.browser == 'webkit'
+        timeout-minutes: 1
+        continue-on-error: true
+        run: |
+          docker logs --tail 50 playwright 2>&1
+          docker rm --force playwright
+
   nats-cluster:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -616,7 +647,7 @@ jobs:
 
   report:
     # A red run opens one issue or adds to the open one; the next green run closes it.
-    needs: [integration, grids, virtual-list, mail-v2-boot, nats-cluster, shared-text, browser-smoke, scale-acceptance, gateway-load, runtime-recovery, ubuntu-next, dependencies, test-weights]
+    needs: [integration, grids, virtual-list, mail-v2-boot, notebook-typing, nats-cluster, shared-text, browser-smoke, scale-acceptance, gateway-load, runtime-recovery, ubuntu-next, dependencies, test-weights]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
