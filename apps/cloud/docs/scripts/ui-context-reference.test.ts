@@ -10,6 +10,11 @@ const filesIn = (directory: string): string[] =>
     entry.isDirectory() ? filesIn(join(directory, entry.name)) : [join(directory, entry.name)],
   );
 const pages = filesIn(contextRoot).filter((file) => file.endsWith(".md"));
+/** Pages about `@k2b/ui/v2` whose `tsx typecheck` examples are checked like those of the context pages. */
+const v2Pages = [
+  join(root, "apps/cloud/docs/src/ui/topics/lists-and-tables.md"),
+  join(root, "packages/ui/skills/k2b-ui/references/primitives.md"),
+];
 const config = ts.readConfigFile(join(root, "packages/ui/tsconfig.json"), ts.sys.readFile);
 const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, join(root, "packages/ui"));
 const program = ts.createProgram(parsed.fileNames, parsed.options);
@@ -47,7 +52,7 @@ test("Markdown examples import existing public UI exports, including type import
 
 test("standalone Markdown examples typecheck against the current UI contract", () => {
   const examples = new Map<string, string>();
-  for (const file of pages) {
+  for (const file of [...pages, ...v2Pages]) {
     let index = 0;
     for (const [, code] of readFileSync(file, "utf8").matchAll(/```tsx typecheck\n([\s\S]*?)```/g)) {
       examples.set(join(root, `packages/ui/.docs-example-${examples.size}.tsx`), `// ${file} example ${++index}\n${code}`);
@@ -59,7 +64,11 @@ test("standalone Markdown examples typecheck against the current UI contract", (
     noEmit: true,
     noUnusedLocals: false,
     noUnusedParameters: false,
-    paths: { ...parsed.options.paths, "@k2b/ui": [join(root, "packages/ui/src/index.ts")] },
+    paths: {
+      ...parsed.options.paths,
+      "@k2b/ui": [join(root, "packages/ui/src/index.ts")],
+      "@k2b/ui/v2": [join(root, "packages/ui/src/v2/index.ts")],
+    },
   };
   const host = ts.createCompilerHost(options);
   const getSourceFile = host.getSourceFile.bind(host);

@@ -373,6 +373,12 @@
     display: none;
   }
 }
+/* The long words of a started download leave a narrow top bar room for the name or the size, not for both. */
+@container luma-editor (350px <= width < 600px) {
+  .luma-top:has([data-started]) .luma-size {
+    display: none;
+  }
+}
 /* Where the name opens the panel with all pictures, it needs the room. The panel of the output has the size, and the crop
    during a drag. */
 .luma-editor .luma-facts[data-panel] {
