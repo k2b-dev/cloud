@@ -620,7 +620,8 @@ test("the year stands from the server, marks the days with entries, and a day op
     expect(await tab.locator(".k2-tcal-head h2").textContent()).toContain("2026");
     await tab.locator('[data-day="2026-10-15"]').filter({ visible: true }).first().click();
     await tab.waitForURL(/cv=month/);
-    await entry(tab, "Item06");
+    await tab.locator(".k2-tcal-head").getByText("October 2026").waitFor();
+    await tab.locator('.k2-tcal-area [data-day="2026-10-15"]').getByText("Order pallet wrap for hall 1").waitFor();
     expect(errors).toEqual([]);
   } finally {
     await context.close();
