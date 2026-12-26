@@ -109,7 +109,6 @@ export default function EventDetail(props: Props) {
   const notes = () => {
     const item = props.item;
     const result: string[] = [];
-    if (item.type === "busy") result.push(t.busyDetail({ app: props.source?.name ?? "" }));
     if (item.type !== "deadline" && item.status === "cancelled") result.push(t.cancelledDetail);
     if (item.type === "event" && item.transparency === "free") result.push(t.freeDetail);
     return result;

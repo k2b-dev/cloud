@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { itemKey, type SourcedCalendarItem, viewWindow } from "./calendar-model";
-import { itemDays, omittedRange, planCloudFirstPicture, remainingOmitted, unplannedItems } from "./first-picture";
+import { omittedRange, planCloudFirstPicture, remainingOmitted, unplannedItems } from "./first-picture";
 
 const dateConfig = { timeZone: "Europe/Berlin", weekStartsOn: 1 as const };
 const event = (id: string, start: string, end: string, calendarId = "Team01"): SourcedCalendarItem => ({
@@ -27,51 +27,41 @@ const crowded = Array.from({ length: 24 }, (_, index) =>
   event(`Busy${String(index).padStart(2, "0")}`, "2026-10-21T06:00:00Z", "2026-10-21T07:00:00Z"),
 );
 const quiet = event("Quiet", "2026-10-19T08:00:00Z", "2026-10-19T09:00:00Z");
-const range = viewWindow("month", "2026-10-21", dateConfig);
+const month = { view: "month" as const, date: "2026-10-07" };
+const range = viewWindow(month, "2026-10-21", dateConfig);
 
 test("the month's first picture keeps what a crowded cell can draw and counts the rest; other views stay whole", () => {
   const items = [...crowded, quiet];
-  const picture = planCloudFirstPicture(items, "month", "2026-10-21", range, dateConfig);
+  const picture = planCloudFirstPicture(items, month, range, dateConfig);
   expect(picture.items.length).toBeLessThan(items.length);
   expect(picture.items.map(itemKey)).toContain(itemKey(quiet));
   expect(picture.omittedByDay).toEqual({ "2026-10-21": items.length - picture.items.length });
-  for (const view of ["day", "week", "2weeks", "3weeks", "4weeks", "list"] as const)
-    expect(planCloudFirstPicture(items, view, "2026-10-21", viewWindow(view, "2026-10-21", dateConfig), dateConfig)).toEqual({ items });
+  for (const view of ["day", "week", "2weeks", "3weeks", "4weeks", "list"] as const) {
+    const route = { view, date: "2026-10-21" };
+    expect(planCloudFirstPicture(items, route, viewWindow(route, "2026-10-21", dateConfig), dateConfig)).toEqual({ items });
+  }
   // an entry to keep, such as the one the status row names, stays and leaves its day's count
   const left = crowded.find((item) => !picture.items.includes(item));
   if (!left) throw new Error("The crowded day kept every entry");
-  const kept = planCloudFirstPicture(items, "month", "2026-10-21", range, dateConfig, [left]);
+  const kept = planCloudFirstPicture(items, month, range, dateConfig, [left]);
   expect(kept.items).toEqual([...picture.items, left].sort((a, b) => items.indexOf(a) - items.indexOf(b)));
   expect(kept.omittedByDay).toEqual({ "2026-10-21": (picture.omittedByDay?.["2026-10-21"] ?? 0) - 1 });
   // a month whose days all fit carries everything and no count
-  expect(planCloudFirstPicture([quiet], "month", "2026-10-21", range, dateConfig)).toEqual({ items: [quiet] });
+  expect(planCloudFirstPicture([quiet], month, range, dateConfig)).toEqual({ items: [quiet] });
 });
 
-test("an entry stands on the days the shared calendar places it", () => {
-  expect(itemDays(dateEvent("Fair", "2026-10-19", "2026-10-22"), dateConfig)).toEqual({ first: "2026-10-19", last: "2026-10-21" });
+test("the chosen day stays whole, because a phone lists all of it below its month", () => {
+  const items = [...crowded, quiet];
+  expect(planCloudFirstPicture(items, { view: "month", date: "2026-10-21" }, range, dateConfig)).toEqual({ items });
+});
+
+test("an entry counts on the days the month draws it: a bar on each, what takes less than a day on its first", () => {
+  const omitted = { "2026-10-20": 5, "2026-10-21": 5 };
+  const after = (item: SourcedCalendarItem) => remainingOmitted(omitted, [], [item], () => true, dateConfig);
+  expect(after(dateEvent("Fair", "2026-10-19", "2026-10-22"))).toEqual({ "2026-10-20": 4, "2026-10-21": 4 });
   // late evening in Berlin is the next day in UTC; a range that stops at midnight ends the day before
-  expect(itemDays(event("Late", "2026-10-20T21:00:00Z", "2026-10-20T22:00:00Z"), dateConfig)).toEqual({
-    first: "2026-10-20",
-    last: "2026-10-20",
-  });
-  expect(itemDays(event("Night", "2026-10-20T20:00:00Z", "2026-10-21T08:00:00Z"), dateConfig)).toEqual({
-    first: "2026-10-20",
-    last: "2026-10-21",
-  });
-  const deadline: SourcedCalendarItem = {
-    type: "deadline",
-    appId: "spaces",
-    calendarId: "Team01",
-    id: "Due",
-    title: "Due",
-    due: { kind: "date", date: "2026-10-21" },
-    done: false,
-    occurrence: null,
-    ref: null,
-    open: null,
-    version: "1",
-  };
-  expect(itemDays(deadline, dateConfig)).toEqual({ first: "2026-10-21", last: "2026-10-21" });
+  expect(after(event("Late", "2026-10-20T21:00:00Z", "2026-10-20T22:00:00Z"))).toEqual({ "2026-10-20": 4, "2026-10-21": 5 });
+  expect(after(event("Night", "2026-10-20T20:00:00Z", "2026-10-21T08:00:00Z"))).toEqual({ "2026-10-20": 4, "2026-10-21": 5 });
 });
 
 test("the cut days read again as one range, and each arriving entry leaves the count of its days", () => {
@@ -81,7 +71,7 @@ test("the cut days read again as one range, and each arriving entry leaves the c
   });
   expect(omittedRange({}, dateConfig)).toBeNull();
 
-  const picture = planCloudFirstPicture([...crowded, quiet], "month", "2026-10-21", range, dateConfig);
+  const picture = planCloudFirstPicture([...crowded, quiet], month, range, dateConfig);
   const omitted = picture.omittedByDay ?? {};
   const counted = () => true;
   const missing = crowded.filter((item) => !picture.items.includes(item));

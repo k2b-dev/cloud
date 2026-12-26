@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { parseGoTo } from "../v2/time-calendar/go-to";
 import {
   brakedScroll,
   nearestStop,
@@ -12,7 +13,6 @@ import {
   wheelDelta,
   wheelPixels,
 } from "./calendar-day-scroll";
-import { parseGoTo } from "./calendar-dialogs";
 
 const stops = [0, 1000, 2000];
 

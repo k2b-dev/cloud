@@ -1390,6 +1390,68 @@ export const RowsMenu = (props: {
   );
 };
 
+/**
+ * One menu for many things in one area (internal to `TimeCalendar`): `entriesFor` answers what lies below a right-click,
+ * and without entries the browser's own menu opens. A finger never opens it, because holding is how things are picked up
+ * there. Shift+F10 opens it at the element with the focus, also in WebKit, which sends no context menu event for it.
+ */
+export const AreaMenu = (props: {
+  area: HTMLElement;
+  label: string;
+  entriesFor: (event: MouseEvent) => readonly MenuEntry[] | undefined;
+  /** `close` closes the menu, for an area that rolls away below it. */
+  onOpenChange: (open: boolean, close: () => void) => void;
+  /** Where the focus goes as the menu closes. */
+  focusAfter: () => HTMLElement | undefined;
+}) => {
+  const [entries, setEntries] = createSignal<readonly MenuEntry[]>([]);
+  let ready = false;
+  const level = useMenuLevels(() => ({ onOpenChange: (open: boolean) => props.onOpenChange(open, level.close) }));
+  const aim = (event: MouseEvent) => {
+    ready = false;
+    if (event.target instanceof Element && event.target.closest(fields)) return;
+    const found = props.entriesFor(event);
+    if (!found?.length) return;
+    ready = true;
+    setEntries(found);
+  };
+  const press = () => {
+    ready = false;
+  };
+  const keys = (event: KeyboardEvent) => {
+    const asked = event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey);
+    if (!asked || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || !(event.target instanceof HTMLElement))
+      return;
+    if (event.target.closest(fields)) return;
+    // One menu: the browser that sends a context menu event for these keys sends none now.
+    event.preventDefault();
+    event.target.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  };
+  createEffect(() => {
+    const { area } = props;
+    // before core's own listeners on the area decide (capture runs first)
+    area.addEventListener("contextmenu", aim, true);
+    area.addEventListener("pointerdown", press, true);
+    area.addEventListener("keydown", keys);
+    const unbind = level.bindContext(area, () => !ready);
+    onCleanup(() => {
+      unbind();
+      area.removeEventListener("contextmenu", aim, true);
+      area.removeEventListener("pointerdown", press, true);
+      area.removeEventListener("keydown", keys);
+    });
+  });
+  return (
+    <Show when={level.shown()}>
+      <PageLayer from={() => props.area}>
+        <level.Popup class="k2-menu" data-k2-part="Menu" aria-label={props.label} collisionPadding={edgeRoom} finalFocus={props.focusAfter}>
+          <Entries level={level} entries={entries()} />
+        </level.Popup>
+      </PageLayer>
+    </Show>
+  );
+};
+
 /** The "…" of a row whose menu `RowsMenu` holds: the pointer's only, as a tree place's (no Tab stop, unseen by readers). */
 export const RowDeedsButton = () => {
   const t = useOverlayMessages();

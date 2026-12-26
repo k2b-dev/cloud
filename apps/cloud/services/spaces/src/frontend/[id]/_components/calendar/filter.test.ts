@@ -1,12 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import {
-  defaultCalendarFilter,
-  drawnCalendarView,
-  nameDrawnCalendarView,
-  parseCalendarFilter,
-  parseCalendarRoute,
-  writeCalendarFilter,
-} from "./filter";
+import { defaultCalendarFilter, parseCalendarFilter, parseCalendarRoute, writeCalendarFilter } from "./filter";
 
 describe("calendar URL filters", () => {
   test("uses defaults for absent or malformed values", () => {
@@ -50,27 +43,9 @@ describe("calendar URL filters", () => {
     });
   });
 
-  test.each([
-    ["day", "day"],
-    ["week", "week"],
-    ["2weeks", "month"],
-    ["3weeks", "month"],
-    ["4weeks", "month"],
-    ["month", "month"],
-    ["year", "year"],
-    ["list", "month"],
-  ] as const)("an address keeps %s; the page opens it as %s until it draws every step", (view, drawn) => {
+  test.each(["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const)("an address keeps %s", (view) => {
     const url = new URL(`https://cloud.test/app/spaces/1?view=calendar&cv=${view}&cd=2026-10-25&ctype=event`);
     expect(parseCalendarRoute(url).view).toBe(view);
-    expect(drawnCalendarView(view)).toBe(drawn);
-    nameDrawnCalendarView(url);
-    expect(url.search).toBe(`?view=calendar&cv=${drawn}&cd=2026-10-25&ctype=event`);
-  });
-
-  test("an address without a view stays without one, so the remembered view opens", () => {
-    const url = new URL("https://cloud.test/app/spaces/1?view=calendar");
-    nameDrawnCalendarView(url);
-    expect(url.search).toBe("?view=calendar");
   });
 
   test.each(["5weeks", "2Weeks", "timeline", ""])("an unknown view %p opens the month", (view) => {

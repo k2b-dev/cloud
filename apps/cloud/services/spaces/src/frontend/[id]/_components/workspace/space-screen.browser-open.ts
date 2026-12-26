@@ -38,7 +38,11 @@ export const spaceOpener =
               view: props.calendarView,
               date: props.calendarDate,
               filter: props.calendarFilter,
-              range: props.calendarRange,
+              // The calendar names the days it asks for; an address alone means those of its own step.
+              range: {
+                from: url.searchParams.get("from") ?? props.calendarRange.from,
+                to: url.searchParams.get("to") ?? props.calendarRange.to,
+              },
               items: props.calendarItems,
               tray: props.calendarTray,
             };

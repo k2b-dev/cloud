@@ -1,0 +1,7 @@
+---
+"@k2b/cloud-product": minor
+---
+
+The calendar of a Space and the calendar across all Spaces have a new shape. You zoom from a day over a week, two, three and four weeks to a month, in a Space also to a year, and on to a list of what comes next, without leaving the page: drag or click the slider, press Ctrl and turn the wheel, or pinch with two fingers. You scroll and swipe through time, and days that are still loading or did not load say so instead of looking free. A click shows a small card with the time and the place, and "Open" there opens the entry.
+
+In a Space, a moved event stays where you drop it while the server saves, and Undo takes it back. A double click or a drawn time opens a small window for a new event or task. A right click offers Duplicate and Delete. The filter, the number of entries, what is overdue and the colors stand in one line above the calendar. On a phone, a small month stands above the entries of the chosen day. "New event" beside that day creates there. Back, Forward and a reload return to the same picture.

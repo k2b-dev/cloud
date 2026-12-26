@@ -1,16 +1,16 @@
 import { type DateContext, dates } from "@k2b/stdlib";
-import { type CalendarEvent, planCalendarSnapshot } from "@k2b/ui";
 import type { CalendarItem } from "@/contracts";
 import { isDateOnlyDeadline } from "@/presentation/deadline";
 import { allDayEnd, allDayStart } from "../shared/item-form/date";
 import { isCalendarTask } from "./colors";
+import { type EntrySpan, spanDays, trimMonth } from "./month-picture";
 import {
   type BlockLoadingCalendarView,
   CALENDAR_STEP_WEEKS,
   type CalendarRange,
   calendarWindow,
   isWeeksCalendarView,
-  touchesCalendarRange,
+  itemsTouching,
 } from "./range";
 import type { CalendarView } from "./types";
 
@@ -43,34 +43,39 @@ const midnightAfter = (day: Date, count: number, dateConfig?: DateContext) =>
   dates.addDays(dates.startOfDay(day, dateConfig), count, dateConfig).toISOString();
 
 /**
- * The days the first picture of a view shows: the day, its week, two to four weeks from its week on, or the six weeks of
- * its month. The phone's agenda of the month lists the chosen day to the end of its week, every entry of them.
+ * The days the first picture of a step shows, from `first` on when the address names it: a day, a week, two to four
+ * weeks, or the six weeks of a month. The phone lists the chosen day below its month, every entry of it.
  */
-const shownDays = (view: Exclude<BlockLoadingCalendarView, "list">, date: Date, dateConfig?: DateContext): CalendarRange => {
-  if (view === "day") return { from: midnightAfter(date, 0, dateConfig), to: midnightAfter(date, 1, dateConfig) };
-  const first = dates.startOfWeek(view === "month" ? dates.startOfMonth(date, dateConfig) : date, weekContext(dateConfig));
-  const weeks = isWeeksCalendarView(view) ? CALENDAR_STEP_WEEKS[view] : view === "week" ? 1 : 6;
-  return { from: midnightAfter(first, 0, dateConfig), to: midnightAfter(first, weeks * 7, dateConfig) };
+const shownDays = (
+  view: Exclude<BlockLoadingCalendarView, "list">,
+  date: Date,
+  first: string | undefined,
+  dateConfig?: DateContext,
+): CalendarRange => {
+  const start = first
+    ? dates.parseCalendarDate(first, dateConfig)
+    : view === "day"
+      ? date
+      : dates.startOfWeek(view === "month" ? dates.startOfMonth(date, dateConfig) : date, weekContext(dateConfig));
+  const days = view === "day" ? 1 : 7 * (isWeeksCalendarView(view) ? CALENDAR_STEP_WEEKS[view] : view === "week" ? 1 : 6);
+  return { from: midnightAfter(start, 0, dateConfig), to: midnightAfter(start, days, dateConfig) };
 };
-const agendaDays = (date: Date, dateConfig?: DateContext): CalendarRange => ({
-  from: midnightAfter(date, 0, dateConfig),
-  to: midnightAfter(dates.startOfWeek(date, weekContext(dateConfig)), 7, dateConfig),
-});
 
-/** The days of `range` an item stands on in the month, from its start to the last moment it covers. */
-const monthDays = (item: CalendarItem, range: CalendarRange, dateConfig?: DateContext): string[] => {
-  const times = calendarEventTimes(item, dateConfig);
-  const start = Date.parse(times.start);
-  const end = Date.parse(times.end);
-  const last = end > start ? (end === dates.startOfDay(new Date(end), dateConfig).getTime() ? end - 1 : end) : start;
-  const days: string[] = [];
-  for (let day = dates.startOfDay(new Date(Math.max(start, Date.parse(range.from))), dateConfig); day.getTime() <= last; ) {
-    if (day.getTime() >= Date.parse(range.to)) break;
-    days.push(key(day, dateConfig));
-    day = dates.addDays(day, 1, dateConfig);
-  }
-  return days;
-};
+/** The days in the picture a calendar opens with, before it can say so itself; `loaded` are those of a year or a list. */
+export const openingDays = (
+  { step, date, from }: { step: CalendarView; date: string; from?: string },
+  loaded: CalendarRange,
+  dateConfig?: DateContext,
+): CalendarRange =>
+  step === "year" || step === "list" ? loaded : shownDays(step, dates.parseCalendarDate(date, dateConfig), from, dateConfig);
+
+/** The same in milliseconds, which days are counted with. */
+const spanOf =
+  (dateConfig?: DateContext) =>
+  (item: CalendarItem): EntrySpan => {
+    const { start, end, allDay } = calendarEventTimes(item, dateConfig);
+    return { start: Date.parse(start), end: Date.parse(end), allDay };
+  };
 
 /** Days with entries the list's first picture carries, more than a tall window shows. */
 const LIST_FIRST_DAYS = 12;
@@ -80,47 +85,37 @@ const LIST_FIRST_DAYS = 12;
  */
 const listDays = (items: readonly CalendarItem[], date: Date, dateConfig?: DateContext): CalendarRange => {
   const range = calendarWindow("list", date, dateConfig);
-  const days = new Set(items.flatMap((item) => monthDays(item, range, dateConfig).slice(0, 1)));
+  const days = new Set(items.flatMap((item) => spanDays(spanOf(dateConfig)(item), range, dateConfig).slice(0, 1)));
   const last = [...days].sort()[LIST_FIRST_DAYS - 1];
   return last ? { from: range.from, to: midnightAfter(dates.parseCalendarDate(last, dateConfig), 1, dateConfig) } : range;
 };
 
-export type FirstPicture = { items: CalendarItem[]; omittedByDay?: Record<string, number> };
+export type FirstPicture = {
+  items: CalendarItem[];
+  /** The days `items` cover. The days around them were not read out. */
+  range: CalendarRange;
+  omittedByDay?: Record<string, number>;
+};
 
 /**
- * What a view's first HTML carries (#4487): only the entries of the days it shows, and of a crowded day in the month
- * only those its cell can draw, with the rest counted per day for "+N". The browser loads the whole window right after
+ * What a step's first HTML carries (#4487): only the entries of the days it shows, and of a crowded day in the month
+ * only those its cell can draw, with the rest counted per day for "+n more". The browser reads what is around them once
  * it took over.
  */
 export const planFirstPicture = (
   items: readonly CalendarItem[],
   view: CalendarView,
   date: Date,
-  dateConfig?: DateContext,
+  options: { loaded: CalendarRange; first?: string; dateConfig?: DateContext },
 ): FirstPicture => {
-  if (view === "year") return { items: [...items] };
-  const range = view === "list" ? listDays(items, date, dateConfig) : shownDays(view, date, dateConfig);
-  const visible = items.filter((item) => touchesCalendarRange(item, range, dateConfig));
-  // The day and the week stay whole: their lanes place an overlap's "+N" beside the entries they draw, the cut's at the
-  // day's head, so the lanes would narrow once the window is in. The cells of two to four weeks are taller than the
-  // month's, which the cut is made for, and the list draws every entry of its days.
-  if (view !== "month") return { items: visible };
-  const events: CalendarEvent[] = visible.map((item) => ({ id: item.id, title: item.title, ...calendarEventTimes(item, dateConfig) }));
-  const plan = planCalendarSnapshot({ view, date, range, events, dateConfig });
-  const shown = new Set(plan.shownIds);
-  const omittedByDay = { ...plan.omittedByDay };
-  const agenda = agendaDays(date, dateConfig);
-  for (const item of visible) {
-    if (shown.has(item.id) || !touchesCalendarRange(item, agenda, dateConfig)) continue;
-    shown.add(item.id);
-    for (const day of monthDays(item, range, dateConfig)) {
-      const left = (omittedByDay[day] ?? 0) - 1;
-      if (left > 0) omittedByDay[day] = left;
-      else delete omittedByDay[day];
-    }
-  }
-  return {
-    items: visible.filter((item) => shown.has(item.id)),
-    ...(Object.keys(omittedByDay).length > 0 ? { omittedByDay } : {}),
-  };
+  const { dateConfig } = options;
+  if (view === "year") return { items: [...items], range: options.loaded };
+  const range =
+    view === "list"
+      ? listDays(items, options.first ? dates.parseCalendarDate(options.first, dateConfig) : date, dateConfig)
+      : shownDays(view, date, options.first, dateConfig);
+  const visible = items.filter(itemsTouching(range, dateConfig));
+  if (view !== "month") return { items: visible, range };
+
+  return { range, ...trimMonth({ items: visible, span: spanOf(dateConfig), range, chosen: key(date, dateConfig), dateConfig }) };
 };

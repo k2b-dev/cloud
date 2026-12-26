@@ -80,6 +80,8 @@ render(
               items: fixture.calendarItems,
               tray: fixture.calendarTray,
             }}
+            place={{ step: "day", from: fixture.calendarDate, date: fixture.calendarDate }}
+            now={SPACE_NOW}
             selectedItemId=""
             dateConfig={SPACE_DATES}
             canWrite={false}

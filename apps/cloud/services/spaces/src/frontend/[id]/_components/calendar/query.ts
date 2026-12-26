@@ -47,7 +47,7 @@ export const spaceCalendarQuery = (locale: string, space: QuerySpace) => {
       ctags: field.choice({ label: t.tags, options: space.tags.map((tag) => ({ value: tag.id, label: tag.name })) }),
     },
     sort: { fixed: { field: "date", direction: "asc", label: t.byDate } },
-    pageParams: ["cv", "cd", "item", "occurrence", "ccolor", "mode"],
+    pageParams: ["cv", "cd", "cf", "ct", "item", "occurrence", "ccolor", "mode"],
   });
 };
 

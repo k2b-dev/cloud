@@ -262,7 +262,6 @@ apps/cloud/services/pulse/src/frontend/screens/SqlScreen.tsx | icon | empty icon
 apps/cloud/services/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 apps/cloud/services/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
 apps/cloud/services/pwa/src/frontend/start.page.tsx | icon | Placeholder icon
-apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/PhoneAgenda.port.tsx | state | sp-cal-quiet
 apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/TaskTray.port.tsx | state | sp-tray-empty
 apps/cloud/services/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | icon | Empty icon
 apps/cloud/services/spaces/src/frontend/[id]/_components/detail/EventInvitations.port.tsx | state | it-quiet

@@ -1,7 +1,5 @@
-import { registerContextAwareCommand } from "@k2b/cloud/browser/commands";
-import { navigate, replaceUrl, trackNavigation } from "@k2b/ssr/nav";
+import { listenPopState, navigate, trackNavigation } from "@k2b/ssr/nav";
 import { type DateContext, dates } from "@k2b/stdlib";
-import { Calendar, type CalendarCommand, type CalendarEvent } from "@k2b/ui";
 import {
   Bar,
   Canvas,
@@ -14,58 +12,64 @@ import {
   Notice,
   Pane,
   StatusRow,
-  Tabs,
+  TimeCalendar,
+  type TimeCalendarLoad,
+  type TimeCalendarPlace,
+  type TimeCalendarPlaceChange,
+  type TimeCalendarRange,
+  type TimeCalendarStep,
   Workspace,
 } from "@k2b/ui/v2";
-import { batch, createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
+import { batch, createMemo, createSignal, Match, onCleanup, onMount, Show, Switch } from "solid-js";
 import SpacesNav, { useSpacesNav } from "../_components/spaces-nav";
-import { CalendarItemContent } from "../[id]/_components/calendar/ItemContent";
-import { CALENDAR_DAY_HOURS } from "../[id]/_components/calendar/range";
+import { createCalendarCommands } from "../[id]/_components/calendar/commands";
+import { rememberCalendarHourHeight } from "../[id]/_components/settings/SpaceSettingsStore";
 import type { SpacesSidebarData } from "../[id]/_components/sidebar/spaces-navigation";
-import AgendaList from "./AgendaList";
+import { addDaysToKey, clippedDays, daysOfRange, heldDays, joinedDays, refreshedDays } from "../[id]/_components/workspace/calendar-days";
 import { fetchCalendarEvents, fetchCalendarSources } from "./calendar-client";
 import {
-  CALENDAR_LIST_DAYS,
   CALENDAR_REFRESH_MS,
   type CalendarRange,
   type CalendarSourceRead,
   type CalendarSourceView,
   CLOUD_CALENDAR_PATH,
+  CLOUD_CALENDAR_VIEWS,
   type CloudCalendarRoute,
   calendarKey,
   calendarLookup,
   calendarStatus,
   cloudCalendarHref,
-  type DrawnCloudCalendarRoute,
-  type DrawnCloudCalendarView,
   defaultSelection,
-  extendRange,
   hasDetail,
+  instantsOf,
   itemInRange,
   itemKey,
   itemRange,
   mergeItems,
-  nextBlock,
   nextTodayItem,
   normalizeSelection,
-  readWindow,
+  parseCloudCalendarRoute,
+  placeOf,
+  readsFor,
   requestBatches,
   requestRanges,
+  routeAt,
   SEVERITY,
   type ShownCalendarItem,
   type SourcedCalendarItem,
-  shiftDateKey,
   splitCalendarKey,
   toCalendarEvent,
 } from "./calendar-model";
 import { type CalendarSnapshotItem, restoreItem } from "./calendar-snapshot";
 import EventDetail from "./EventDetail";
-import { itemDays, omittedRange, remainingOmitted } from "./first-picture";
+import { omittedRange, remainingOmitted } from "./first-picture";
 import { useCalendarViewMessages } from "./messages";
 
 export type CloudCalendarProps = {
   sidebar: SpacesSidebarData;
-  route: DrawnCloudCalendarRoute;
+  route: CloudCalendarRoute;
+  /** How tall this device draws an hour. */
+  hourHeight?: number;
   /** `null` when Cloud could not ask the apps which calendars they offer. */
   sources: CalendarSourceView[] | null;
   range: CalendarRange;
@@ -81,16 +85,26 @@ export type CloudCalendarProps = {
   dateConfig?: DateContext;
 };
 
+/** The steps the calendar offers. A year would take nine requests for each batch of calendars, so there is none. */
+const STEPS: readonly TimeCalendarStep[] = CLOUD_CALENDAR_VIEWS;
+/** Days this far from the ones just read stay in memory, in each direction. */
+const HELD_DAYS = 366;
+
 /** Every calendar a person can see in Cloud, in one view: all their Spaces and the calendars other apps offer. */
 export default function CloudCalendar(props: CloudCalendarProps) {
   const t = useCalendarViewMessages();
   const [now, setNow] = createSignal(props.now);
-  const context = () => ({ weekStartsOn: 1 as const, ...props.dateConfig });
   const [sources, setSources] = createSignal(props.sources ?? []);
   const [catalogFailed, setCatalogFailed] = createSignal(props.sources === null);
   const [selection, setSelection] = createSignal<string[]>(props.route.selection ?? defaultSelection(props.sources ?? []));
   const [items, setItems] = createSignal<ShownCalendarItem[]>(props.snapshot.map(restoreItem));
-  const [range, setRange] = createSignal(props.range);
+  /** The days read for every chosen calendar, and those on their way or failed. */
+  const [loaded, setLoaded] = createSignal<readonly TimeCalendarRange[]>([daysOfRange(props.range, props.dateConfig)]);
+  const [asked, setAsked] = createSignal<readonly TimeCalendarLoad[]>([]);
+  const load = createMemo((): readonly TimeCalendarLoad[] => [
+    ...loaded().map((days): TimeCalendarLoad => ({ ...days, state: "loaded" })),
+    ...asked(),
+  ]);
   /** The state of each chosen calendar's last read, by calendar key; the server reports it per app. */
   const [reads, setReads] = createSignal(
     new Map(
@@ -109,21 +123,15 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const planned = new Set(selection().filter((key) => ["ok", "truncated"].includes(reads().get(key)?.state ?? "")));
   /** Whether the person chose calendars; without a choice the page follows what the sources suggest. */
   const [explicit, setExplicit] = createSignal(props.route.selection !== null);
-  const [date, setDate] = createSignal(props.route.date);
-  const [visible, setVisible] = createSignal<{ first: string; last: string } | null>(null);
-  const view = () => props.route.view;
+  const [place, setPlace] = createSignal<TimeCalendarPlace>(placeOf(props.route, props.hourHeight));
+  const [visible, setVisible] = createSignal<TimeCalendarRange>(daysOfRange(props.range, props.dateConfig));
   const lookup = createMemo(() => calendarLookup(sources()));
   const chosen = createMemo(() => new Set(selection()));
   const shownItems = createMemo(() => items().filter((item) => chosen().has(calendarKey(item.appId, item.calendarId))));
   const events = createMemo(() => shownItems().map((item) => toCalendarEvent(item, lookup(), t)));
   const itemsByKey = createMemo(() => new Map(shownItems().map((item) => [itemKey(item), item])));
   const status = createMemo(() => calendarStatus(selection(), sources(), reads()));
-  const route = (patch: Partial<CloudCalendarRoute> = {}): CloudCalendarRoute => ({
-    view: view(),
-    date: date(),
-    selection: normalizeSelection(selection(), sources()),
-    ...patch,
-  });
+  const route = () => routeAt(place(), normalizeSelection(selection(), sources()));
 
   // ---------------------------------------------------------------- reading
   const controller = new AbortController();
@@ -174,6 +182,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     ranges: readonly CalendarRange[],
     wanted: readonly string[],
     onlyWorsen = false,
+    signal: AbortSignal = controller.signal,
   ): Promise<ReadonlyMap<string, CalendarSourceRead>> => {
     // Only calendars a source still offers; a stale key in the URL asks nobody.
     const keys = known(wanted);
@@ -189,13 +198,14 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       for (const group of requestBatches(keys)) {
         const appOf = (key: string) => splitCalendarKey(key)?.appId ?? "";
         try {
-          const answer = await fetchCalendarEvents(part, group, controller.signal);
+          const answer = await fetchCalendarEvents(part, group, signal);
+          if (signal.aborted) return new Map();
           const byApp = new Map(answer.sources.map((source) => [source.appId, source]));
           for (const key of group) worse(key, byApp.get(appOf(key)) ?? { appId: appOf(key), state: "failed", error: null });
           const covered = new Set(group.filter((key) => ["ok", "truncated"].includes(byApp.get(appOf(key))?.state ?? "")));
           merge(answer.items, { range: part, calendars: covered });
         } catch {
-          if (controller.signal.aborted) return outcome;
+          if (signal.aborted) return new Map();
           for (const key of group) worse(key, { appId: appOf(key), state: "failed", error: { code: "UNAVAILABLE", retryable: true } });
         }
       }
@@ -216,8 +226,16 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       await runRead(ranges, keys, options.onlyWorsen);
     });
   };
+  /** Reads calendars again for the days around the picture. Days further away are read again once someone looks at them. */
   const readAll = (keys: () => string[], mark: boolean) =>
-    read(() => ({ ranges: [readWindow(range(), view(), props.dateConfig)], keys: keys() }), { mark, keys: mark ? keys() : undefined });
+    read(
+      () => {
+        const near = refreshedDays(visible());
+        setLoaded((current) => clippedDays(current, near));
+        return { ranges: loaded().map((days) => instantsOf(days, props.dateConfig)), keys: keys() };
+      },
+      { mark, keys: mark ? keys() : undefined },
+    );
   /**
    * Reads the days the month's first picture cut once more, for the chosen calendars it was cut from (#6092); a read
    * here only worsens what the page says about a calendar, so a month the server read cut short keeps its warning.
@@ -243,11 +261,9 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   /** A crowded day's whole list, once the first picture's cut days are read. */
   const loadDay = async (key: string) => {
     if (omitted()?.[key] && (await complete())) throw new Error("The day's entries could not be read.");
+    const range = instantsOf({ from: key, to: addDaysToKey(key, 1) }, props.dateConfig);
     return shownItems()
-      .filter((item) => {
-        const days = itemDays(item, props.dateConfig);
-        return days.first <= key && key <= days.last;
-      })
+      .filter((item) => itemInRange(item, range, props.dateConfig))
       .map((item) => toCalendarEvent(item, lookup(), t));
   };
   /** Calendars whose last read failed or stopped, and chosen ones never read. */
@@ -290,14 +306,57 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       setRetrying(false);
     }
   };
-  const loadBlock = (edge: "earlier" | "later") =>
-    enqueue(async () => {
-      const block = nextBlock(range(), edge, view(), props.dateConfig);
-      if (!block) return;
-      await runRead([readWindow(block, view(), props.dateConfig)], selection());
-      setRange((current) => extendRange(current, block));
-    });
+  /** Reads days the calendar asks for, those in view first. A source that fails is named above the calendar. */
+  const need = async (range: TimeCalendarRange, signal: AbortSignal): Promise<void> => {
+    const until = AbortSignal.any([signal, controller.signal]);
+    // The calendar asks before this page has mounted. The days in view that the first picture cut come first.
+    void complete();
+    const parts = readsFor(range, visible(), loaded()).map((days): TimeCalendarLoad => ({ ...days, state: "loading" }));
+    // Another try takes the place of the ones that failed there.
+    setAsked((current) => [
+      ...current.filter(({ from, to, state }) => state !== "failed" || from >= range.to || to <= range.from),
+      ...parts,
+    ]);
+    const settle = (part: TimeCalendarLoad, instead: readonly TimeCalendarLoad[] = []) =>
+      setAsked((current) => (current.includes(part) ? [...current.filter((entry) => entry !== part), ...instead] : current));
+    until.addEventListener("abort", () => batch(() => parts.forEach((part) => settle(part))), { once: true });
+    for (const part of parts)
+      await enqueue(async () => {
+        if (until.aborted) return;
+        // An answer here says nothing about the days a calendar failed on before, so it only makes its state worse.
+        const outcome = await runRead([instantsOf(part, props.dateConfig)], selection(), true, until);
+        if (until.aborted) return;
+        const failed = outcome.size > 0 && [...outcome.values()].every((entry) => entry.state === "failed");
+        batch(() => {
+          settle(part, failed ? [{ from: part.from, to: part.to, state: "failed" }] : []);
+          if (failed) return;
+          const held = heldDays(part, visible(), HELD_DAYS);
+          setLoaded((current) => clippedDays(joinedDays([...current, part]), held));
+          const near = instantsOf(held, props.dateConfig);
+          setItems((current) =>
+            current.every((item) => itemInRange(item, near, props.dateConfig))
+              ? current
+              : current.filter((item) => itemInRange(item, near, props.dateConfig)),
+          );
+        });
+      });
+  };
   onMount(() => {
+    // Back and Forward move the calendar, and choose the calendars that address names.
+    onCleanup(
+      listenPopState(({ url }) => {
+        if (url.pathname !== CLOUD_CALENDAR_PATH) return;
+        const next = parseCloudCalendarRoute(url, props.dateConfig);
+        const chosenThen = next.selection ?? defaultSelection(sources());
+        const added = chosenThen.filter((key) => !chosen().has(key));
+        batch(() => {
+          setPlace(placeOf(next, place().hourHeight));
+          setExplicit(next.selection !== null);
+          setSelection(chosenThen);
+        });
+        if (added.length > 0) void readAll(() => added, true);
+      }),
+    );
     // Sources the server had no time for load once in the browser; what is still open then counts as failed.
     const pending = selection().filter((key) => reads().get(key)?.state === "pending");
     if (pending.length > 0) void readAll(() => pending, true);
@@ -318,6 +377,14 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     });
   });
 
+  // ---------------------------------------------------------------- the address
+  const showAddress = (replace: boolean) => navigate(cloudCalendarHref(route()), { replace, scroll: "manual", viewTransition: false });
+  const moved = (next: TimeCalendarPlace, { history }: TimeCalendarPlaceChange) => {
+    if (next.hourHeight !== undefined && next.hourHeight !== place().hourHeight) rememberCalendarHourHeight(next.hourHeight);
+    setPlace(next);
+    if (window.location.pathname === CLOUD_CALENDAR_PATH) showAddress(history === "replace");
+  };
+
   // ---------------------------------------------------------------- choosing calendars
   // Only an explicit addition waits on navigation. Scrolling, server catch-up and periodic refreshes are local.
   const [choosing, setChoosing] = createSignal<string[]>([]);
@@ -326,7 +393,7 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     const added = next.filter((key) => !chosen().has(key) && !choosing().includes(key));
     setExplicit(true);
     setSelection(next);
-    navigate(cloudCalendarHref(route()), { replace: true, scroll: "manual", viewTransition: false });
+    showAddress(true);
     if (!added.length) return;
     setChoosing((keys) => [...keys, ...added]);
     void readAll(() => added, true).finally(() => setChoosing((keys) => keys.filter((key) => !added.includes(key))));
@@ -398,27 +465,12 @@ export default function CloudCalendar(props: CloudCalendarProps) {
 
   // ---------------------------------------------------------------- what is in view
   const todayKey = () => (now() === props.now ? props.today : dates.formatDateKey(now(), props.dateConfig));
-  const shownDays = (): { first: string; last: string } => {
-    const reported = visible();
-    if (reported && view() !== "list") return reported;
-    const key = date();
-    if (view() === "list") return { first: key, last: shiftDateKey(key, CALENDAR_LIST_DAYS - 1) };
-    if (view() === "day") return { first: key, last: key };
-    if (view() === "month") {
-      const first = dates.formatDateKey(dates.startOfMonth(dates.parseCalendarDate(key, context()), context()), context());
-      const next = dates.formatDateKey(dates.addMonths(dates.parseCalendarDate(first, context()), 1, context()), context());
-      return { first, last: shiftDateKey(next, -1) };
-    }
-    const start = dates.formatDateKey(dates.startOfWeek(dates.parseCalendarDate(key, context()), context()), context());
-    return { first: start, last: shiftDateKey(start, 6) };
-  };
-  const shownCount = () => {
-    const days = shownDays();
-    const span = {
-      from: dates.parseCalendarDate(days.first, props.dateConfig).toISOString(),
-      to: dates.parseCalendarDate(shiftDateKey(days.last, 1), props.dateConfig).toISOString(),
-    };
-    return shownItems().filter((item) => itemInRange(item, span, props.dateConfig)).length;
+  const isLoaded = (days: TimeCalendarRange) => loaded().some(({ from, to }) => from <= days.from && to >= days.to);
+  /** Whether the days in view are known to be free. */
+  const free = () => {
+    if (!isLoaded(visible())) return false;
+    const range = instantsOf(visible(), props.dateConfig);
+    return !shownItems().some((item) => itemInRange(item, range, props.dateConfig));
   };
   /**
    * The statement of the row: the next timed entry of today in the chosen calendars, when the visible day has a complete answer. A count of
@@ -432,16 +484,15 @@ export default function CloudCalendar(props: CloudCalendarProps) {
   const lead = () => {
     const today = todayKey();
     if (
-      today < shownDays().first ||
-      today > shownDays().last ||
+      today < visible().from ||
+      today >= visible().to ||
+      !isLoaded({ from: today, to: addDaysToKey(today, 1) }) ||
       !selection().length ||
       catalogFailed() ||
       (omitted()?.[today] &&
         (selection() !== initialSelection || today !== props.today || !pinnedNext || pinnedNext !== nextToday()?.start)) ||
       !selection().every((key) => reads().get(key)?.state === "ok") ||
-      status()?.kind === "failed" ||
-      Date.parse(range().from) > Date.parse(now()) ||
-      Date.parse(range().to) < dates.endOfDay(now(), props.dateConfig).getTime()
+      status()?.kind === "failed"
     )
       return "";
     const next = nextToday();
@@ -461,63 +512,28 @@ export default function CloudCalendar(props: CloudCalendarProps) {
       return sources().some((source) => source.state === "failed") ? null : "sources";
     if (selection().length === 0) return "selection";
     // A source that failed may have events here; the status line says so instead of claiming there are none.
-    if (loading() || status()?.kind === "failed" || status()?.kind === "truncated" || shownCount() > 0) return null;
+    if (loading() || status()?.kind === "failed" || status()?.kind === "truncated" || !free()) return null;
     return "events";
   };
   /**
-   * A free day, week or month keeps its days, which page on and say what lies around it. Its sentence stands in the row
-   * above them, which is always there, so the days never move. The list has no days to keep: its picture says it.
+   * Free days keep their place, which goes on in every direction. Their sentence stands in the row above them, which is
+   * always there, so the days never move. The list says by itself that nothing is ahead.
    */
   const statement = () => {
-    if (empty() !== "events") return lead();
-    const current = view();
-    if (current === "list") return "";
-    // The week of a phone shows fewer than its seven days, and only those in view were counted.
-    if (current === "week" && shownDays().last < shiftDateKey(shownDays().first, 6)) return t.noEventsDays;
-    return { day: t.noEventsDay, week: t.noEventsWeek, month: t.noEventsMonth }[current];
+    const { step } = place();
+    if (step === "list" || empty() !== "events") return lead();
+    if (step === "day") return t.noEventsDay;
+    if (step === "week") return t.noEventsWeek;
+    // A month rolled on is no month: only the days in view were counted.
+    return step === "month" && !place().from ? t.noEventsMonth : t.noEventsDays;
   };
-  /** The way out of a free list, where today lies outside it; above the days the calendar's own "Today" is that way. */
-  const toToday = () =>
-    todayKey() < shownDays().first || todayKey() > shownDays().last ? { label: t.goToday, href: viewHref("list", todayKey()) } : undefined;
 
   // ---------------------------------------------------------------- navigation
-  const viewHref = (next: DrawnCloudCalendarView, day = date()) => cloudCalendarHref(route({ view: next, date: day }));
-  const asView = (value: string): DrawnCloudCalendarView =>
-    value === "day" || value === "week" || value === "month" || value === "list" ? value : "week";
-  const dateHref = (target: Date, next: string) => viewHref(asView(next), dates.formatDateKey(target, props.dateConfig));
   const nav = useSpacesNav({ ...props.sidebar, current: { kind: "calendar" }, canCreate: props.canCreateSpace });
 
-  // The calendar's own shortcuts (Today, Next, Previous, the views, Go to) for the keys, the palette, and the help.
-  const [commands, setCommands] = createSignal<readonly CalendarCommand[]>([]);
-  createEffect(() => {
-    for (const command of commands())
-      onCleanup(
-        registerContextAwareCommand({
-          id: command.id,
-          title: command.label,
-          description: command.description ?? command.label,
-          icon: command.icon,
-          shortcut: command.shortcut,
-          action: () => command.run(),
-        }),
-      );
-  });
+  const setCommands = createCalendarCommands();
 
   // ---------------------------------------------------------------- rendering
-  const renderEvent = (event: CalendarEvent, renderContext: Parameters<typeof CalendarItemContent>[0]["context"]) => {
-    const item = itemsByKey().get(event.id);
-    if (!item) return undefined;
-    return (
-      <CalendarItemContent
-        event={event}
-        context={renderContext}
-        task={item.type === "deadline"}
-        flag={null}
-        extra={[]}
-        busy={item.type === "busy"}
-      />
-    );
-  };
   /** What the status row says beside the count: what still loads, which calendars show busy times only. */
   const statusFacts = () => {
     const current = status();
@@ -530,24 +546,12 @@ export default function CloudCalendar(props: CloudCalendarProps) {
     current.kind === "failed"
       ? `${t.notResponding({ apps: current.apps.join(", "), count: current.count })} ${t.othersCurrent}`
       : t.truncated;
-  const viewIcon = { day: "calendar-event", week: "calendar-week", month: "calendar-month", list: "list" } as const;
 
   return (
     <Workspace
       sidebar={<SpacesNav nav={nav} />}
       head={
         <Bar
-          start={
-            <Tabs
-              label={t.view}
-              items={(["day", "week", "month", "list"] as const).map((id) => ({
-                label: { day: t.day, week: t.week, month: t.month, list: t.list }[id],
-                icon: viewIcon[id],
-                href: viewHref(id),
-                current: view() === id,
-              }))}
-            />
-          }
           end={
             <>
               <Show when={!catalogFailed() && sources().some((source) => source.calendars.length > 0)}>
@@ -595,68 +599,28 @@ export default function CloudCalendar(props: CloudCalendarProps) {
             </Match>
           </Switch>
           <Show when={empty() !== "sources" && empty() !== "selection"}>
-            {/* The calendar draws, scrolls and pages its days itself; its list view is the agenda of the next days. */}
             <Canvas label={t.calendar} height="fill">
-              {/* the calendar takes the drawing's whole height: its days scroll inside it */}
-              <div class="flex h-full min-h-0 flex-col">
-                <Calendar
-                  class="flex-1"
-                  view={view() === "list" ? "list" : view()}
-                  views={["day", "week", "month"]}
-                  customViews={[{ value: "list", label: t.list, days: CALENDAR_LIST_DAYS }]}
-                  viewSwitcher={false}
-                  date={date()}
-                  events={view() === "list" ? [] : events()}
-                  startHour={8}
-                  endHour={20}
-                  dayHours={CALENDAR_DAY_HOURS}
-                  range={view() === "list" ? undefined : range()}
-                  omittedByDay={omitted()}
-                  loadDay={props.omittedByDay ? loadDay : undefined}
-                  onLoadEarlier={() => loadBlock("earlier")}
-                  onLoadLater={() => loadBlock("later")}
-                  onVisibleDateChange={(first, last, focus) => {
-                    setVisible({ first: dates.formatDateKey(first, props.dateConfig), last: dates.formatDateKey(last, props.dateConfig) });
-                    const key = dates.formatDateKey(focus, props.dateConfig);
-                    if (key === date()) return;
-                    setDate(key);
-                    if (window.location.pathname === CLOUD_CALENDAR_PATH) replaceUrl(cloudCalendarHref(route()));
-                  }}
-                  withWeekNumbers
-                  onCommandsChange={setCommands}
-                  dateConfig={props.dateConfig}
-                  getViewHref={(next) => viewHref(asView(next))}
-                  getDateHref={dateHref}
-                  renderEvent={renderEvent}
-                  selectedEventId={detail() ?? undefined}
-                  onEventActivate={(event) => {
-                    const item = itemsByKey().get(event.id);
-                    if (item) openDetail(item);
-                  }}
-                >
-                  <Show when={view() === "list"}>
-                    <Show
-                      when={empty() !== "events"}
-                      fallback={
-                        <div class="spaces-calendar-free">
-                          <Empty illustration={<Illustration name="calendar" />} text={`${t.noEventsList}.`} inlineAction={toToday()} />
-                        </div>
-                      }
-                    >
-                      <AgendaList
-                        date={date()}
-                        items={shownItems()}
-                        lookup={lookup()}
-                        today={todayKey()}
-                        loading={loading()}
-                        selectedKey={detail() ?? undefined}
-                        dateConfig={props.dateConfig}
-                        onOpen={(item) => openDetail(item)}
-                      />
-                    </Show>
-                  </Show>
-                </Calendar>
-              </div>
+              <TimeCalendar
+                label={t.calendar}
+                events={events()}
+                steps={STEPS}
+                timeZone={props.dateConfig?.timeZone ?? "UTC"}
+                weekStart={props.dateConfig?.firstDayOfWeek ?? props.dateConfig?.weekStartsOn}
+                now={props.now}
+                place={place()}
+                onPlaceChange={moved}
+                onVisibleChange={setVisible}
+                load={load()}
+                onNeed={(range, signal) => void need(range, signal)}
+                omitted={omitted()}
+                loadDay={loadDay}
+                open={detail() ?? undefined}
+                onOpen={(event) => {
+                  const item = itemsByKey().get(event.id);
+                  if (item) openDetail(item);
+                }}
+                onCommandsChange={setCommands}
+              />
             </Canvas>
           </Show>
         </Show>

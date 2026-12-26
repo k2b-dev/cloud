@@ -407,7 +407,7 @@ Put it in a [Popover](/en/ui/v2/actions-and-menus/popover) or a [Dialog](/en/ui/
 
 ### Calendar
 
-Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar).
+Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between a day, weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
 
 Your app holds the `month` and loads the events for all visible weeks, which include days of the months before and after. Pass `today` from the server in the same `timeZone`.
 
@@ -452,6 +452,37 @@ Use it to hide something most people do not need, such as the answer to a questi
 - **A section that folds:** `inline` draws the title as the head of a section, with the arrow beside it. In a detail column the arrow shows on hover and on keyboard focus; a touch screen always shows it.
 
 <Props of="Disclosure" />
+
+### TimeCalendar
+
+Use it when people plan: they look at a day, a week with its hours, some weeks, a whole month or a year, zoom in without losing the day they look at, and roll on without an end. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
+
+It shows the day, the week, 2, 3 and 4 weeks, the month, the year and a list of what comes next. The day needs a width of 640 px, and the week with hours 560 px. In a narrower place the month shows instead, and the chosen step comes back with more room.
+
+#### Details
+
+- **Where it stands:** `place` says where it opens. From there it moves by itself and calls `onPlaceChange` once it rests. Put that into the address: `push` for another step, `replace` for everything else. A new `place` moves it, such as after Back.
+- **Day and week:** they open at 7:00. A swipe to the side goes one page at most and keeps the time of day. Tasks are a thin line at the time they are due. On a day when the clocks change, every event stands at its time on the clock.
+- **Height of an hour:** people drag the column with the times, zoom with two fingers, or turn the wheel with Ctrl. A double click on the times resets it. The calendar reports it as `hourHeight` in `onPlaceChange`. Keep it per device, not in the address, and pass it back in `place`.
+- **Without times:** `times={false}` is for entries that only have days. There is no day with hours then, and the week shows days.
+- **Now:** pass the server's clock as `now`, so that server and browser draw the same today. `timeZone` is the zone of the days and times.
+- **Open an event:** a click shows a small card with title, time and place. "Open" in it calls `onOpen` or follows `href`. With `card={false}` the click opens at once. Give every event an `href`, so that Ctrl and the middle button open a new tab. Set `open` to the ID of the open one.
+- **Year:** twelve months fill the height, and one movement turns one year. Where the months do not fit, the years roll freely. A dot says that a day has events, and a click on a day or on the name of a month opens that month.
+- **List:** the button beside the slider shows what is planned from today on, only days with events. The same button or any step leads back. The list asks for more days as people scroll. Pass the day of the last event as `lastDay` when your server knows it: only then, or without `load`, the list says that nothing is planned after it.
+- **Phone:** in a place narrower than 560 px a small month with up to three dots a day stands above the events of the chosen day. The width of the calendar counts, not the one of the window. With `onCreate`, that day has a **New event** button, and the floating `primary` of the Workspace gives way to it.
+- **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
+- **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
+- **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets the rest from `loadDay`.
+- **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. When the promise resolves, it stays until your `events` show the change, also when other events arrive before that. If the promise is rejected, it goes back and the message of the error shows.
+- **Move and change:** with `onMove`, `onResize` and `onCopy` people drag an event, pull its ends, and drop a copy with Alt. Return a promise. The event stands at its new place at once. When the promise resolves, it stays there until your `events` show the change, also when other events arrive before that. If it is rejected, the event glides back and the message of the error shows. Resolve with `false` when the person gave up, such as in your question about a series; then it goes back in silence. A message offers "Undo", also with Ctrl+Z. Events with `repeats` offer none.
+- **Create:** with `onCreate` people draw a time, double-click, press the "+" of a day, or hold a finger on it. A small window asks for the title and stays open until the promise settles. Offer tasks with `createKinds`, and a form of your own with `onCreateMore`. What someone typed is lost only through Escape.
+- **Menus:** `eventMenu` gives the entries of the menu on an event; without any, the menu of the browser opens. `freeMenu` adds entries to those of a free day or hour.
+- **Rights:** leave a callback out and nothing on the screen offers it. For a single event use `can`.
+- **From the page:** `controller` hands you `create()` for a button of your own, `createTimes()` for your own form, and `dragIn()` for things that people drag in from a list beside the calendar.
+- **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
+- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month, or by year in the year. In day and week the arrow keys move by day and hour, and Page Up and Page Down turn the page. The space bar lists the day or checks a task off. Enter shows the card. In the year both open the month. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step. Alt and the arrow keys move an event, and with Shift its end. Enter or `n` on a day creates. Shift+F10 opens the menu.
+
+<Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad TimeCalendarTimes TimeCalendarDraft TimeCalendarController TimeCalendarIncoming" />
 
 ## Not in v2 yet
 

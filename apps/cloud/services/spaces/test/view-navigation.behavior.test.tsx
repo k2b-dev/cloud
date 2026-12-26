@@ -69,7 +69,7 @@ test.skipIf(isServer)("a late filter change cannot take history back from a tab 
   }
 });
 
-test.skipIf(isServer)("Back from the list to a step the calendar cannot draw reads the month", async () => {
+test.skipIf(isServer)("Back from the list to a calendar of three weeks reads three weeks", async () => {
   const dom = createDomTestHarness();
   const here = "/app/spaces/Space1?view=list";
   dom.window.history.replaceState(null, "", here);
@@ -100,9 +100,8 @@ test.skipIf(isServer)("Back from the list to a step the calendar cannot draw rea
   try {
     const link = new URL("/app/spaces/Space1?view=calendar&cv=3weeks&cd=2026-10-15", dom.window.location.origin);
     await views.open(link);
-    expect(reads).toEqual(["/app/spaces/Space1?view=calendar&cv=month&cd=2026-10-15"]);
-    expect(views.shown().calendarView).toBe("month");
-    // the address keeps the step, so the link still means it once the calendar draws it
+    expect(reads).toEqual(["/app/spaces/Space1?view=calendar&cv=3weeks&cd=2026-10-15"]);
+    expect(views.shown().calendarView).toBe("3weeks");
     expect(dom.window.location.href).toBe(link.href);
   } finally {
     dispose();

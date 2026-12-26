@@ -58,7 +58,6 @@ apps/cloud/services/notebooks/src/frontend/[id]/_components/graph/notebook-graph
 apps/cloud/services/notebooks/src/frontend/lib/notebook-charts.browser.test.ts | 6
 apps/cloud/services/notebooks/src/frontend/lib/notebook-maps.browser.test.ts | 5
 apps/cloud/services/proxy-auth/src/frontend/_components/ProxyAuthScreen.browser.test.ts | 5
-apps/cloud/services/spaces/src/frontend/[id]/_components/calendar/calendar-month.browser-suite.ts | 1
 apps/cloud/services/spaces/src/frontend/[id]/_components/sidebar/item-templates.browser-suite.ts | 1
 apps/cloud/services/spaces/src/frontend/calendar/cloud-calendar.browser-suite.ts | 1
 packages/ui/src/actions/command-menu.browser.test.ts | 8

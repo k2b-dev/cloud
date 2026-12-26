@@ -1,9 +1,9 @@
 import { describe, expect, mock, test } from "bun:test";
+import type { TimeCalendarProps } from "@k2b/ui/v2";
 import { createComponent } from "solid-js";
 import { isServer, render } from "solid-js/web";
 import { createDomTestHarness } from "../../../../../packages/ui/test/dom";
 import type { CalendarRange } from "../src/frontend/[id]/_components/calendar/range";
-import type { CalendarProps } from "../src/frontend/[id]/_components/calendar/types";
 import type { SpacesViewSnapshot } from "../src/frontend/[id]/_components/workspace/workspace-types";
 import { installV2Globals } from "./v2-dom";
 
@@ -16,7 +16,7 @@ describe("Spaces calendar block requests", () => {
   }
 
   for (const cv of ["", "&cv=timeline"]) {
-    test(`earlier and later blocks name the month view when the page URL has ${cv ? "cv=timeline" : "no cv"}`, async () => {
+    test(`the days the calendar asks for name the month view when the page URL has ${cv ? "cv=timeline" : "no cv"}`, async () => {
       const dom = createDomTestHarness();
       installV2Globals(dom);
       const base = `/app/spaces/${SPACE_ID}?view=calendar&cd=2026-08-01${cv}`;
@@ -42,13 +42,12 @@ describe("Spaces calendar block requests", () => {
           return { kind: "calendar", ...initialState, range };
         },
       }));
-      let calendar!: CalendarProps;
-      // The route owns block loading; the child only asks for an edge and receives the merged range.
-      // The route counts its first picture with the calendar's own rule; this stand-in counts what it was given.
-      mock.module("../src/frontend/[id]/_components/calendar/Calendar.port", () => ({
-        countOfRoute: (props: { items: unknown[] }) => props.items.length,
-        startsBusy: () => false,
-        default: (props: CalendarProps) => {
+      // The calendar asks for the days it needs; this stand-in lets the test ask for them.
+      let calendar!: TimeCalendarProps;
+      const ui = await import("@k2b/ui/v2");
+      mock.module("@k2b/ui/v2", () => ({
+        ...ui,
+        TimeCalendar: (props: TimeCalendarProps) => {
           calendar = props;
           return dom.document.createTextNode("");
         },
@@ -62,6 +61,8 @@ describe("Spaces calendar block requests", () => {
             columns: [],
             tags: [],
             initialState,
+            place: { step: "month", date: "2026-08-01" },
+            now: "2026-08-01T10:00:00.000Z",
             selectedItemId: "",
             dateConfig: { timeZone: "UTC" },
             canWrite: false,
@@ -70,8 +71,14 @@ describe("Spaces calendar block requests", () => {
         dom.root,
       );
       try {
-        await calendar.onLoadEarlier!();
-        await calendar.onLoadLater!();
+        const { signal } = new AbortController();
+        const ask = async (from: string, to: string) => {
+          calendar.onNeed!({ from, to }, signal);
+          expect(calendar.load).toContainEqual({ from, to, state: "loading" });
+          while (calendar.load!.some(({ state }) => state === "loading")) await Bun.sleep(1);
+        };
+        await ask("2026-04-27", "2026-06-22");
+        await ask("2026-10-12", "2026-12-07");
         expect(requests).toHaveLength(2);
         for (const request of requests) {
           const url = new URL(request.href, "http://localhost");
@@ -84,7 +91,7 @@ describe("Spaces calendar block requests", () => {
           { from: "2026-04-27T00:00:00.000Z", to: "2026-06-22T00:00:00.000Z", includeTray: "false" },
           { from: "2026-10-12T00:00:00.000Z", to: "2026-12-07T00:00:00.000Z", includeTray: "false" },
         ]);
-        expect(calendar.range).toEqual({ from: "2026-04-27T00:00:00.000Z", to: "2026-12-07T00:00:00.000Z" });
+        expect(calendar.load).toEqual([{ from: "2026-04-27", to: "2026-12-07", state: "loaded" }]);
         expect(dom.window.location.search).toBe(new URL(base, "http://localhost").search);
       } finally {
         dispose();

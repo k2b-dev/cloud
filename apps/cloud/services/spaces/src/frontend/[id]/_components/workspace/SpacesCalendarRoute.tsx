@@ -1,44 +1,46 @@
 import type { DateContext } from "@k2b/stdlib";
-import { dates as calendar } from "@k2b/stdlib";
 import { useLocale } from "@k2b/ui";
-import { Canvas, Notice, Pane, pageAccent, usePhone, useToast } from "@k2b/ui/v2";
-import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
+import {
+  Canvas,
+  confirm,
+  type MenuEntry,
+  Notice,
+  Pane,
+  TimeCalendar,
+  type TimeCalendarController,
+  type TimeCalendarPlace,
+  type TimeCalendarProps,
+  type TimeCalendarRange,
+  type TimeCalendarTimes,
+  useToast,
+} from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
 import type { CalendarItem, SpaceColumn, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { subscribeToDetailSelection } from "../../../lib/detail";
 import { createRetryToasts } from "../../../lib/feedback";
 import { useSpaceMessages } from "../../messages";
-import Calendar, { countOfRoute, startsBusy } from "../calendar/Calendar.port";
 import CalendarToolbar from "../calendar/CalendarToolbar.port";
-import {
-  type CalendarFilter,
-  defaultCalendarFilter,
-  drawnCalendarView,
-  narrowsCalendar,
-  parseCalendarRoute,
-  parseCalendarView,
-  sameCalendarEntries,
-} from "../calendar/filter";
-import { buildCalendarHref, calendarCheckable } from "../calendar/links";
-import PhoneAgenda from "../calendar/PhoneAgenda.port";
-import {
-  type BlockLoadingCalendarView,
-  type CalendarRange,
-  calendarBlock,
-  calendarBlockDays,
-  calendarWindow,
-  holdCalendarDays,
-  isBlockLoadingCalendarView,
-  mergeCalendarItems,
-  touchesCalendarRange,
-} from "../calendar/range";
+import { createCalendarCommands } from "../calendar/commands";
+import { countCalendarEvents } from "../calendar/count";
+import { createCalendarCreate } from "../calendar/create";
+import DayTasks from "../calendar/DayTasks";
+import { eventsOf, openedItem } from "../calendar/events";
+import { type CalendarFilter, narrowsCalendar, sameCalendarEntries, writeCalendarFilter } from "../calendar/filter";
+import { calendarEventTimes, openingDays } from "../calendar/first-picture";
+import { readCalendarPlace, writeCalendarPlace } from "../calendar/place";
+import { askRecurringScope } from "../calendar/RecurringScope";
+import { type CalendarRange, instantOfDay } from "../calendar/range";
+import { createRemovals } from "../calendar/removals";
 import { taskTrayFilters, taskTrayListHref } from "../calendar/tray";
-import type { CalendarProps, CalendarView } from "../calendar/types";
-import { readSpaceSettings, writeSpaceSettings } from "../settings/SpaceSettingsStore";
+import type { CalendarView } from "../calendar/types";
+import { createCalendarWrites } from "../calendar/writes";
+import { rememberCalendarHourHeight, writeSpaceSettings } from "../settings/SpaceSettingsStore";
 import type { CreateMenuChoice } from "../shared/create-menu";
 import type { SpaceSign } from "../shared/item-form/types";
-import { calendarViewSource, useSpacesCalendarQuery } from "./calendar-query";
+import { addDaysToKey, createCalendarDays, daysOfRange, refreshedDays } from "./calendar-days";
+import { useSpacesCalendarQuery } from "./calendar-query";
 import { loadSpacesViewSnapshot } from "./view-query";
-import { requestSpacesDetailNavigation } from "./workspace-events";
+import { invalidateSpacesData, requestSpacesDetailNavigation } from "./workspace-events";
 import type { CalendarFirstPicture, CalendarOverdue, CalendarTray } from "./workspace-types";
 
 type CalendarState = {
@@ -47,325 +49,292 @@ type CalendarState = {
   filter: CalendarFilter;
   range: CalendarRange;
   items: CalendarItem[];
-  /** The page's first HTML carried only the days the view shows (#4487). */
+  /** The page's first HTML carried only the days the picture shows (#4487). */
   firstPicture?: CalendarFirstPicture;
   tray: CalendarTray | null;
   overdue?: CalendarOverdue | null;
 };
 
-/**
- * The days a view that loads in blocks holds: the first window of its snapshot plus every block loaded since while the reader
- * scrolled. The tray and the overdue line come with each snapshot, so a refresh or another filter renews them; the weeks
- * loaded while scrolling leave them as they are.
- */
-type StreamState = CalendarRange & {
-  source: string;
-  view: BlockLoadingCalendarView;
-  anchor: string;
-  filter: CalendarFilter;
-  items: CalendarItem[];
-};
-
 type Props = {
   space: SpaceSign;
   baseUrl: string;
-  /** The Space's colour: today, the now line and the chosen day carry it (approved mockup v7). */
   columns: SpaceColumn[];
   tags: SpaceTag[];
   templates?: SpaceItemTemplate[];
   initialState: CalendarState;
+  /** Where the calendar opens: the page's address and what this device remembers. */
+  place: TimeCalendarPlace;
+  /** The server's clock when it took the snapshot, so that server and browser draw the same today. */
+  now: string;
   selectedItemId: string;
   dateConfig?: DateContext;
   canWrite: boolean;
   currentUserId: string;
-  /** Hands the page the calendar's create, which knows the selected days, for the head's create menu. */
+  /** Hands the page the calendar's create, which knows the day last touched, for the head's create menu. */
   onCreateReady?: (choose: (choice: CreateMenuChoice) => void) => void;
-  controller?: CalendarProps["controller"];
+  controller?: (controller: TimeCalendarController) => void;
 };
 
+const CREATE_KINDS = ["event", "task"] as const;
+
+/**
+ * The calendar of one Space. The calendar moves by itself and asks for the days it needs; the page keeps them
+ * (`calendar-days.ts`), the address (`calendar-query.ts`) and everything that is saved (`writes.ts`). A filter loads a
+ * new snapshot for the days in view, and the calendar stays where it is.
+ */
 export default function SpacesCalendarRoute(props: Props) {
   const t = useSpaceMessages();
   const locale = useLocale();
-  const retryToast = createRetryToasts(useToast());
+  const toast = useToast();
+  const retryToast = createRetryToasts(toast);
+  const spaceHref = new URL(props.baseUrl, "http://spaces.local").pathname;
   const [selectedItemId, setSelectedItemId] = createSignal(props.selectedItemId);
-  const streamOf = (source: string, snapshot: CalendarState): StreamState | null =>
-    isBlockLoadingCalendarView(snapshot.view)
-      ? { source, view: snapshot.view, anchor: snapshot.date, filter: snapshot.filter, ...snapshot.range, items: snapshot.items }
-      : null;
-  const [stream, setStream] = createSignal(streamOf(calendarViewSource(props.baseUrl), props.initialState));
-  /**
-   * The first HTML carries only the days the view shows, and of a crowded month day only what it draws (#4487). Right after
-   * the browser took over, it loads the whole window the view scrolls through; until then a cut day counts what it left
-   * out, and its "+N" waits for that load. Every snapshot loaded later is whole.
-   */
-  let firstPicture = Boolean(props.initialState.firstPicture && stream());
-  const [omittedByDay, setOmittedByDay] = createSignal(props.initialState.firstPicture?.omittedByDay);
-  const firstPictureDone = () => {
-    firstPicture = false;
-    setOmittedByDay(undefined);
+
+  /* ---- Where it stands ---- */
+  const [place, setPlace] = createSignal(props.place);
+  const picture = props.initialState.firstPicture;
+  const opened = daysOfRange(picture?.range ?? props.initialState.range, props.dateConfig);
+  const [visible, setVisible] = createSignal<TimeCalendarRange>(
+    picture ? opened : daysOfRange(openingDays(props.place, props.initialState.range, props.dateConfig), props.dateConfig),
+  );
+
+  /* ---- What it shows ---- */
+  /** The entries asked for last, for the days `range` or, without it, those the month of `day` loads by itself. */
+  const read = async (href: string, day: string, range: CalendarRange, signal: AbortSignal) => {
+    const url = new URL(href, "http://spaces.local");
+    // A month is what gives any range of days with everything in it, done tasks too.
+    url.searchParams.set("cv", "month");
+    url.searchParams.set("cd", day);
+    const snapshot = await loadSpacesViewSnapshot(`${url.pathname}${url.search}`, signal, locale(), { ...range, includeTray: "false" });
+    if (snapshot.kind !== "calendar") throw new Error(t.workspaceViewChanged);
+    return snapshot.items;
   };
-  const [loadingBlocks, setLoadingBlocks] = createSignal(0);
-  /** Counts the snapshots that started to load: a week loaded meanwhile may predate a change they bring. */
-  let snapshotsStarted = 0;
+  const days = createCalendarDays({
+    dateConfig: props.dateConfig,
+    initial: { items: props.initialState.items, days: opened, omitted: picture?.omittedByDay },
+    load: (range, signal) => read(navigation.loaded()?.source ?? props.baseUrl, place().date, range, signal),
+    visible,
+  });
+  /** What the days held when the last refresh began. */
+  let began = 0;
   const navigation = useSpacesCalendarQuery({
     spaceId: props.space.id,
     initialSource: props.baseUrl,
-    initialSnapshot: (({ firstPicture: _, ...snapshot }) => ({ kind: "calendar" as const, ...snapshot }))(props.initialState),
+    initialSnapshot: {
+      kind: "calendar",
+      view: props.initialState.view,
+      date: props.initialState.date,
+      filter: props.initialState.filter,
+      range: props.initialState.range,
+      items: props.initialState.items,
+      tray: null,
+      overdue: props.initialState.overdue,
+    },
     dateConfig: props.dateConfig,
     retryToast,
-    // A refresh or another filter from any loaded day covers every day the view already shows.
-    rangeFor: (source) => {
-      snapshotsStarted += 1;
-      const current = stream();
-      if (!current) return undefined;
-      const route = parseCalendarRoute(new URL(source, "http://spaces.local"), props.dateConfig);
-      const date = Date.parse(route.date);
-      return route.view === current.view && Date.parse(current.from) <= date && date < Date.parse(current.to)
-        ? { from: current.from, to: current.to }
-        : undefined;
+    rangeFor: () => {
+      began = days.version();
+      const { from, to } = refreshedDays(visible());
+      return { from: instantOfDay(from, props.dateConfig), to: instantOfDay(to, props.dateConfig) };
     },
+    onPlace: (href) =>
+      setPlace((current) =>
+        readCalendarPlace(
+          new URL(href, "http://spaces.local"),
+          { step: props.initialState.view, hourHeight: current.hourHeight },
+          props.dateConfig,
+        ),
+      ),
   });
-  const state = navigation.current;
-  const drawnView = () => drawnCalendarView(state().view);
-  // The Space opens its calendar in the view it was left in (#1177): the view of the days on screen, once they loaded,
-  // so a switch that failed leaves the remembered view as it was. A month that only stands in for a step this calendar
-  // does not draw is not a choice: what is remembered stays until the person picks another view.
-  let standsIn = false;
-  createEffect(
-    on(
-      () => navigation.loaded()?.snapshot.view,
-      (view) => {
-        if (!view) return;
-        const named = new URL(window.location.href).searchParams.get("cv");
-        const asked = named === null ? readSpaceSettings(props.space.id).calendarView : parseCalendarView(named);
-        standsIn = view === "month" && (standsIn || (asked !== undefined && drawnCalendarView(asked) !== asked));
-        if (!standsIn) writeSpaceSettings(props.space.id, { calendarView: view });
-      },
-    ),
-  );
-  const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
-
-  // A refresh of the same days merges into the loaded ones; another view, filter, or date replaces them.
+  const filter = () => navigation.current().filter;
   createEffect(
     on(
       navigation.loaded,
-      (loaded) => {
-        const incoming = loaded ? streamOf(loaded.source, loaded.snapshot) : null;
-        const current = untrack(stream);
-        // A snapshot covers every day the view held, or replaces them: the first picture's days are whole again.
-        if (loaded) firstPictureDone();
-        setStream(
-          incoming && current && current.source === incoming.source && current.anchor === incoming.anchor
-            ? { ...current, ...mergeCalendarItems(current, incoming, props.dateConfig) }
-            : incoming,
-        );
+      (loaded, before) => {
+        if (!loaded) return;
+        const fresh = { items: loaded.snapshot.items, days: daysOfRange(loaded.snapshot.range, props.dateConfig) };
+        if (before && before.source !== loaded.source) days.replace(fresh);
+        else days.refresh(fresh, began);
       },
       { defer: true },
     ),
   );
+  const readFailed = createMemo<boolean>((failed) => Boolean(navigation.error()) || (navigation.pending() && failed), false);
+  const refresh = (): Promise<void> =>
+    invalidateSpacesData().catch(() => void toast(t.calendarRefreshFailed, { status: "bad", retry: refresh }));
 
-  /** Weeks wait for a snapshot that is loading: it decides the days it covers, and the weeks add to them. */
-  let waiting: Array<() => void> = [];
-  createEffect(() => {
-    if (navigation.pending()) return;
-    const resume = waiting;
-    waiting = [];
-    for (const next of resume) next();
+  const removals = createRemovals({ t, toast, remove: (itemId) => writes.remove(itemId), settled: refresh });
+  const shown = createMemo(() => {
+    const hidden = removals.hidden();
+    return hidden.size > 0 ? days.items().filter((item) => !hidden.has(item.id)) : days.items();
   });
-  const settled = () => (untrack(navigation.pending) ? new Promise<void>((resume) => waiting.push(resume)) : Promise.resolve());
+  const itemsById = createMemo(() => new Map(shown().map((item) => [item.id, item])));
+  const toEvent = createMemo(() =>
+    eventsOf({
+      spaceHref,
+      filter: filter(),
+      columns: props.columns,
+      canWrite: props.canWrite,
+      dateConfig: props.dateConfig,
+      words: { urgent: t.urgent, high: t.high },
+    }),
+  );
+  const events = createMemo(() => shown().map(toEvent()));
 
-  const loads = new Set<AbortController>();
-  onCleanup(() => {
-    for (const load of loads) load.abort();
-  });
-  /**
-   * The stream still shows the same days: the same view, and its date lies in the days loaded before, which `rangeFor`
-   * keeps for it.
-   */
-  const sameDays = (previous: StreamState, next: StreamState) => {
-    const anchor = Date.parse(next.anchor);
-    return (
-      next.view === previous.view &&
-      (next.anchor === previous.anchor || (Date.parse(previous.from) <= anchor && anchor < Date.parse(previous.to)))
-    );
+  /* ---- The address ---- */
+  /** The address as it is, with another place or filter. */
+  const addressWith = (change: { place?: TimeCalendarPlace; filter?: CalendarFilter }) => {
+    const url = new URL(window.location.href);
+    if (change.place) writeCalendarPlace(url, change.place);
+    if (change.filter) writeCalendarFilter(url, change.filter);
+    return url;
   };
-  /**
-   * The source a block loads from names the view it fills: a link without a view or an old timeline link opens the
-   * month, and the server loads the days a block asks for only for a view that scrolls.
-   */
-  const blockSource = (current: StreamState) => {
-    const url = new URL(current.source, "http://spaces.local");
-    url.searchParams.set("cv", current.view);
-    return `${url.pathname}${url.search}`;
+  const moved = (next: TimeCalendarPlace, history: "push" | "replace") => {
+    const before = place();
+    setPlace(next);
+    if (next.step !== before.step) writeSpaceSettings(props.space.id, { calendarView: next.step });
+    if (next.hourHeight !== undefined && next.hourHeight !== before.hourHeight) rememberCalendarHourHeight(next.hourHeight);
+    const url = addressWith({ place: next });
+    navigation.follow(`${url.pathname}${url.search}`, { push: history === "push" });
   };
-  /**
-   * Loads the week before or after the loaded days. A snapshot that started meanwhile, such as a refresh after a change
-   * or another filter, may bring something the week predates; such a week never joins. It loads again once that
-   * snapshot is in, against the days it brings, so the reader still gets the week they scrolled to. Another anchor
-   * inside the same view's loaded days keeps the load; an anchor outside them or another view ends it.
-   */
-  const loadBlock = async (edge: "earlier" | "later"): Promise<void> => {
-    let previous = stream();
-    const load = new AbortController();
-    loads.add(load);
-    setLoadingBlocks((count) => count + 1);
-    try {
-      for (;;) {
-        await settled();
-        const current = stream();
-        // Another view or a date outside the loaded days asks for its own weeks.
-        if (load.signal.aborted || !previous || !current || !sameDays(previous, current)) return;
-        previous = current;
-        const days = calendarBlockDays(current.view);
-        const block = calendarBlock(current, edge, days, props.dateConfig);
-        const started = snapshotsStarted;
-        // The tray stays with the snapshot of the days, so a week loads without it.
-        const snapshot = await loadSpacesViewSnapshot(blockSource(current), load.signal, locale(), { ...block, includeTray: "false" });
-        const latest = stream();
-        if (snapshot.kind !== "calendar" || !latest || !sameDays(previous, latest)) return;
-        previous = latest;
-        const moved = edge === "earlier" ? latest.from !== block.to : latest.to !== block.from;
-        if (snapshotsStarted !== started || latest.source !== current.source || moved) continue;
-        // Past the widest range a refresh may ask for, the far edge lets go of as many days as the block brings.
-        const merged = mergeCalendarItems(latest, { ...block, items: snapshot.items }, props.dateConfig);
-        setStream({ ...latest, ...holdCalendarDays(merged, edge, days, props.dateConfig) });
-        return;
-      }
-    } catch {
-      if (!load.signal.aborted) retryToast(t.calendarDaysLoadFailed, () => loadBlock(edge));
-    } finally {
-      loads.delete(load);
-      setLoadingBlocks((count) => count - 1);
-    }
+  const setFilter = (next: CalendarFilter) => {
+    const url = addressWith({ filter: next });
+    // Another color re-colors the same entries, so an open item stays open; another filter starts without one.
+    if (!sameCalendarEntries(next, filter())) for (const key of ["item", "occurrence"]) url.searchParams.delete(key);
+    navigation.open(`${url.pathname}${url.search}`, { replace: true });
   };
-
-  /**
-   * Loads the whole window behind the first picture, once; a snapshot that started meanwhile ends it, as it brings the
-   * same days whole. A failed load may run again.
-   */
-  let completion: Promise<void> | undefined;
-  const completeFirstPicture = (): Promise<void> => {
-    completion ??= (async () => {
-      const load = new AbortController();
-      loads.add(load);
-      try {
-        for (;;) {
-          await settled();
-          const current = stream();
-          if (load.signal.aborted || !firstPicture || !current) return;
-          const started = snapshotsStarted;
-          const range = { from: current.from, to: current.to };
-          const snapshot = await loadSpacesViewSnapshot(blockSource(current), load.signal, locale(), { ...range, includeTray: "false" });
-          const latest = stream();
-          if (snapshot.kind !== "calendar" || !firstPicture || !latest) return;
-          if (snapshotsStarted !== started || latest.source !== current.source || latest.anchor !== current.anchor) continue;
-          setStream({ ...latest, ...mergeCalendarItems(latest, { ...range, items: snapshot.items }, props.dateConfig) });
-          firstPictureDone();
-          return;
-        }
-      } catch (error) {
-        completion = undefined;
-        if (!load.signal.aborted) throw error;
-      } finally {
-        loads.delete(load);
-      }
-    })();
-    return completion;
-  };
-  const completeOrRetry = (): Promise<void> => completeFirstPicture().catch(() => retryToast(t.calendarDaysLoadFailed, completeOrRetry));
-  /** A cut day's whole list for its "+N": the day's entries once the window is in. */
-  const loadDay = async (day: string): Promise<CalendarItem[]> => {
-    await completeFirstPicture();
-    const start = calendar.parseCalendarDate(day, props.dateConfig);
-    const range = { from: start.toISOString(), to: calendar.addDays(start, 1, props.dateConfig).toISOString() };
-    return (stream()?.items ?? []).filter((item) => touchesCalendarRange(item, range, props.dateConfig));
-  };
-
-  /**
-   * A preview inside the loaded days keeps their range and items while its own load; another view or date opens at the
-   * days of its own first window. `filter` is the one the entries were read with; without `held` days none is read yet
-   * while the view loads.
-   */
-  const shown = () => {
-    const current = stream();
-    const snapshot = state();
-    if (current && current.view === snapshot.view && current.anchor === snapshot.date) {
-      return { range: { from: current.from, to: current.to }, items: current.items, filter: current.filter, held: true };
-    }
-    const date = Date.parse(snapshot.date);
-    if (current && current.view === snapshot.view && Date.parse(current.from) <= date && date < Date.parse(current.to))
-      return { range: { from: current.from, to: current.to }, items: current.items, filter: current.filter, held: true };
-    // A view that scrolls opens at the days its own snapshot will cover, not at those of the view it replaces, so the
-    // month sets its first week on top at once and stays there when the items arrive.
-    return {
-      range: isBlockLoadingCalendarView(snapshot.view)
-        ? calendarWindow(snapshot.view, new Date(snapshot.date), props.dateConfig)
-        : snapshot.range,
-      items: snapshot.items,
-      filter: snapshot.filter,
-      held: false,
-    };
-  };
-  /** The entries of the view, day and filter the reader asked for are still on their way. */
-  const unread = () => navigation.pending() && (!shown().held || !sameCalendarEntries(shown().filter, state().filter));
-
-  // The task pane and sidebar can leave the calendar narrow on an otherwise wide window.
-  const phone = usePhone();
-  let pane!: HTMLDivElement;
-  const [width, setWidth] = createSignal<number>();
-  const compact = createMemo(() => {
-    const available = width();
-    return available !== undefined && (phone() || available < 780);
-  });
   onMount(() => {
-    setWidth(pane.clientWidth);
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry) setWidth(entry.contentRect.width);
-    });
-    observer.observe(pane);
-    onCleanup(() => observer.disconnect());
-    const unsubscribe = subscribeToDetailSelection(({ selectionId }) => setSelectedItemId(selectionId ?? ""));
-    onCleanup(unsubscribe);
-    if (firstPicture) void completeOrRetry();
+    onCleanup(subscribeToDetailSelection(({ selectionId }) => setSelectedItemId(selectionId ?? "")));
+    // An address that names a step is a choice as well; what is remembered otherwise stays.
+    if (new URL(window.location.href).searchParams.has("cv")) writeSpaceSettings(props.space.id, { calendarView: place().step });
+    // The days the first picture cut come whole now, without a word: what it counts in "+n" is right until then.
+    if (days.omitted()) {
+      const load = new AbortController();
+      onCleanup(() => load.abort());
+      void days.readWhole(opened, load.signal).catch(() => {});
+    }
   });
 
-  const [controls, setControls] = createSignal<Parameters<NonNullable<CalendarProps["onControls"]>>[0]>();
-  // The first picture counts what the calendar counts before it lays out its days, on the server as in the browser;
-  // then the calendar reports the days in view.
-  const opened = {
-    items: shown().items,
-    columns: props.columns,
-    baseUrl: props.baseUrl,
-    view: drawnView(),
-    date: new Date(state().date),
-    filter: state().filter,
+  /* ---- Changes ---- */
+  const writes = createCalendarWrites({
+    spaceId: props.space.id,
+    currentUserId: props.currentUserId,
     dateConfig: props.dateConfig,
-    omittedByDay: omittedByDay(),
+    t,
+    toast,
+    askScope: () => askRecurringScope(locale()),
+    patch: days.patch,
+    refresh,
+  });
+  const [controller, setController] = createSignal<TimeCalendarController>();
+  const create = createCalendarCreate({
+    space: props.space,
+    columns: props.columns,
+    tags: props.tags,
+    templates: () => props.templates ?? [],
+    filter,
+    dateConfig: props.dateConfig,
+    locale,
+    t,
+    toast,
+    window: (kind) => {
+      const calendar = controller();
+      calendar?.create(kind);
+      return calendar !== undefined;
+    },
+    times: (): TimeCalendarTimes =>
+      controller()?.createTimes() ?? {
+        start: new Date(instantOfDay(place().date, props.dateConfig)),
+        end: new Date(instantOfDay(addDaysToKey(place().date, 1), props.dateConfig)),
+        allDay: true,
+      },
+    refresh,
+  });
+  props.onCreateReady?.(create.choose);
+  /** The item of an entry; one that someone else took away meanwhile cannot change any more. */
+  const itemOf = (event: { id: string }): CalendarItem => {
+    const item = itemsById().get(event.id);
+    if (!item) throw new Error(t.eventLoadFailed);
+    return item;
   };
-  const [inView, setInView] = createSignal({ count: countOfRoute(opened), busyBefore: startsBusy(opened) });
-  // The Space's colour on the calendar only: today, the now line and the chosen day; the primary stays the app's blue.
-  const accent = createMemo(() => {
-    const vars = pageAccent(props.space.color)?.vars;
-    if (!vars) return undefined;
-    return Object.fromEntries(Object.entries(vars).filter(([name]) => !name.startsWith("--k2-primary") && !name.includes("-edge-")));
+  const openItem = (item: CalendarItem) => {
+    const url = new URL(toEvent()(item).href ?? spaceHref, window.location.origin);
+    requestSpacesDetailNavigation(url.href, { scroll: "preserve" });
+  };
+  const removeItem = async (item: CalendarItem) => {
+    const { itemId } = openedItem(item);
+    if (toEvent()(item).repeats) {
+      if (
+        !(await confirm({ title: t.deleteItem, description: t.deleteItemQuestion({ title: item.title }), confirm: t.delete, danger: true }))
+      )
+        return;
+      await writes.remove(itemId).catch((error: Error) => toast(error.message, { status: "bad" }));
+      return refresh();
+    }
+    if (new URL(window.location.href).searchParams.get("item") === itemId) requestSpacesDetailNavigation(spaceHref, { scroll: "preserve" });
+    removals.start(item);
+  };
+  const eventMenu = (event: { id: string; href?: string }): MenuEntry[] => {
+    const item = itemsById().get(event.id);
+    if (!item) return [];
+    const open: MenuEntry[] = [
+      { label: t.openItem, icon: "arrow-right", onClick: () => openItem(item) },
+      { label: t.calendarOpenTab, icon: "external-link", onClick: () => void window.open(event.href, "_blank", "noopener") },
+    ];
+    if (!props.canWrite) return open;
+    return [
+      ...open,
+      "separator",
+      {
+        label: t.duplicate,
+        icon: "copy",
+        onClick: () => void writes.copy(item).catch((error: Error) => toast(error.message, { status: "bad" })),
+      },
+      { label: t.delete, icon: "trash", danger: true, onClick: () => void removeItem(item) },
+    ];
+  };
+
+  /** What someone who may only read does not get. */
+  const changing: Partial<TimeCalendarProps> = props.canWrite
+    ? {
+        onCreate: create.draft,
+        onCreateMore: create.more,
+        onMove: async (event, next) => writes.change(itemOf(event), next),
+        onResize: async (event, next) => writes.change(itemOf(event), next),
+        onCopy: async (event, next) => writes.copy(itemOf(event), next),
+        onCheck: async (event, done) => writes.check(itemOf(event), done),
+        freeMenu: create.menu,
+      }
+    : {};
+  const setCommands = createCalendarCommands();
+
+  /* ---- The line above the calendar ---- */
+  const times = createMemo(() =>
+    shown().map((item) => ({ id: item.id, title: item.title, ...calendarEventTimes(item, props.dateConfig) })),
+  );
+  /** The entries in the picture, or nothing while some of its days are not there: they would count as free. */
+  const count = createMemo(() => {
+    const { from, to } = visible();
+    const loaded = navigation.loaded();
+    // Another filter is on its way.
+    if (loaded && !sameCalendarEntries(loaded.snapshot.filter, filter())) return undefined;
+    if (!days.load().some((range) => range.state === "loaded" && range.from <= from && range.to >= to)) return undefined;
+    const left = Object.entries(days.omitted() ?? {}).reduce((sum, [day, more]) => (day >= from && day < to ? sum + more : sum), 0);
+    return countCalendarEvents(times(), from, to, props.dateConfig) + left;
   });
   const overdueHref = () => {
-    const query = taskTrayFilters(state().filter)?.overdue;
-    return query ? taskTrayListHref(new URL(props.baseUrl, "http://spaces.local").pathname, query) : undefined;
+    const overdue = taskTrayFilters(filter())?.overdue;
+    return overdue ? taskTrayListHref(spaceHref, overdue) : undefined;
   };
-  const href = (view: CalendarView, date: Date, item?: CalendarItem) =>
-    buildCalendarHref(
-      props.baseUrl,
-      view,
-      date,
-      state().filter,
-      item ? (item.isRecurringInstance ? (item.recurringEventId ?? item.id) : item.id) : undefined,
-      item?.recurrenceId ?? undefined,
-      props.dateConfig,
-    );
-  const phoneView = (): "month" | "week" | null => {
-    const view = drawnView();
-    return view === "month" || view === "week" ? view : null;
+
+  /* ---- Tasks without a place in the day ---- */
+  const onDay = () => place().step === "day" && taskTrayFilters(filter()) !== null;
+  /** The page brings the first ones; a day opened later reads its own. */
+  let firstTray = props.initialState.tray;
+  const takeFirstTray = () => {
+    const tray = firstTray;
+    firstTray = null;
+    return tray;
   };
 
   return (
@@ -375,95 +344,79 @@ export default function SpacesCalendarRoute(props: Props) {
           {t.workspaceRefreshFailed}
         </Notice>
       </Show>
-      {/* The calendar draws its days, drags and resizes entries, creates in place and keeps its tray below the day. */}
       <Canvas label={t.calendar} height="fill">
-        {/* the calendar takes the drawing's whole height: its days scroll inside it; the look is the port of the approved
-            mockup v7 ("6 · Calendar"), in styles/calendar.port.css */}
-        <div
-          ref={pane}
-          class="sp-cal"
-          data-port
-          data-compact={compact() ? "" : undefined}
-          data-view={drawnView()}
-          data-k2-accent={accent() ? "" : undefined}
-          style={accent()}
-        >
-          <Calendar
-            space={props.space}
-            items={shown().items}
-            range={shown().range}
-            omittedByDay={omittedByDay()}
-            loadDay={omittedByDay() ? loadDay : undefined}
+        <div class="sp-cal">
+          <CalendarToolbar
+            filter={filter()}
             columns={props.columns}
             tags={props.tags}
-            templates={props.templates}
-            filter={state().filter}
-            selectedItemId={selectedItemId()}
-            view={drawnView()}
-            date={new Date(state().date)}
-            baseUrl={props.baseUrl}
-            dateConfig={props.dateConfig}
-            canWrite={props.canWrite}
-            currentUserId={props.currentUserId}
-            onNavigateHref={navigation.navigateHref}
-            onRouteChange={navigation.open}
-            onFollowHref={navigation.follow}
-            navigationPending={navigation.pending() || loadingBlocks() > 0}
-            onLoadEarlier={stream() ? () => loadBlock("earlier") : undefined}
-            onLoadLater={stream() ? () => loadBlock("later") : undefined}
-            tray={state().tray}
-            onControls={(next) => {
-              setControls(next);
-              props.onCreateReady?.(next.choose);
-            }}
-            onShownCount={(count, busyBefore) => setInView({ count, busyBefore })}
-            controller={props.controller}
-            toolbarContent={(toolbar) => (
-              <CalendarToolbar
-                compact={compact()}
-                weekLabel={toolbar.weekLabel}
-                view={drawnView()}
-                date={new Date(state().date)}
-                filter={state().filter}
-                columns={props.columns}
-                tags={props.tags}
-                dateConfig={props.dateConfig}
-                count={inView().count}
-                busyBefore={inView().busyBefore}
-                overdue={state().overdue}
-                overdueHref={overdueHref()}
-                controls={controls()}
-                dayHref={(view, day) => href(view, day)}
-                onOpen={(target) => void navigation.open(target)}
-              />
-            )}
+            count={count()}
+            narrowed={narrowsCalendar(filter())}
+            overdue={navigation.loaded()?.snapshot.overdue}
+            overdueHref={overdueHref()}
+            onFilter={setFilter}
           />
-          <Show when={phoneView()}>
-            {(view) => (
-              <PhoneAgenda
-                view={view()}
-                date={new Date(state().date)}
-                items={shown().items}
-                loading={unread()}
-                onClearFilter={
-                  narrowsCalendar(shown().filter)
-                    ? () => controls()?.setFilter({ ...defaultCalendarFilter, colorBy: state().filter.colorBy })
-                    : undefined
-                }
-                columns={props.columns}
-                colorBy={state().filter.colorBy}
-                dateConfig={props.dateConfig}
-                overdue={state().overdue ?? null}
-                overdueHref={overdueHref()}
-                dayHref={(day) => href(view(), calendar.parseCalendarDate(day, props.dateConfig))}
-                itemHref={(item) => href(view(), new Date(state().date), item)}
-                canTick={(item) => props.canWrite && calendarCheckable(item)}
-                onTick={props.canWrite ? (item, done) => controls()?.complete(item.id, done) ?? Promise.reject() : undefined}
-                onOpen={(target, kind) =>
-                  kind === "item" ? requestSpacesDetailNavigation(target, { scroll: "preserve" }) : void navigation.open(target)
-                }
-              />
-            )}
+          <div class="sp-cal-time">
+            <TimeCalendar
+              label={t.calendar}
+              accent={props.space.color}
+              events={events()}
+              timeZone={props.dateConfig?.timeZone ?? "UTC"}
+              weekStart={props.dateConfig?.firstDayOfWeek ?? props.dateConfig?.weekStartsOn}
+              now={props.now}
+              place={place()}
+              onPlaceChange={(next, { history }) => moved(next, history)}
+              onVisibleChange={setVisible}
+              load={days.load()}
+              onNeed={(range, signal) => void days.need(range, signal)}
+              omitted={days.omitted()}
+              loadDay={async (day, signal) => {
+                const next = addDaysToKey(day, 1);
+                const items = await days.readWhole({ from: day, to: next }, signal);
+                return items
+                  .filter(
+                    (item) =>
+                      countCalendarEvents(
+                        [{ id: item.id, title: "", ...calendarEventTimes(item, props.dateConfig) }],
+                        day,
+                        next,
+                        props.dateConfig,
+                      ) > 0,
+                  )
+                  .map(toEvent());
+              }}
+              open={selectedItemId() || undefined}
+              onOpen={(event) => {
+                const item = itemsById().get(event.id);
+                if (item) openItem(item);
+              }}
+              createKinds={CREATE_KINDS}
+              eventMenu={eventMenu}
+              {...changing}
+              onCommandsChange={setCommands}
+              controller={(next) => {
+                setController(next);
+                props.controller?.(next);
+              }}
+            />
+          </div>
+          <Show when={onDay()}>
+            <DayTasks
+              space={props.space}
+              spaceHref={spaceHref}
+              source={navigation.loaded()?.source ?? props.baseUrl}
+              day={place().date}
+              first={takeFirstTray()}
+              filter={filter()}
+              columns={props.columns}
+              items={shown()}
+              canWrite={props.canWrite}
+              currentUserId={props.currentUserId}
+              dateConfig={props.dateConfig}
+              writes={writes}
+              refresh={refresh}
+              dragIn={(event, item, onDrop) => controller()?.dragIn(event, item, onDrop)}
+            />
           </Show>
         </div>
       </Canvas>

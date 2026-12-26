@@ -26,7 +26,7 @@ import * as mailIntegration from "../service/mail-integration";
 import { defaultFilter } from "./[id]/_components/filter/types";
 import { KANBAN_PAGE_SIZE, kanbanBucketFilter } from "./[id]/_components/kanban/bucket-filter";
 import {
-  itemInView,
+  itemInRange,
   itemKey,
   nextTodayItem,
   parseCloudCalendarRoute,
@@ -231,7 +231,8 @@ const paths = (fixture: Fixture) => ({
  * The home reads no next entry, agenda or done trend any more (the mockup v6 has no figure; 10, 9, 10 before): its day
  * rides the counts statement. The month and the week read their overdue line in one statement (35 each before, port of
  * the calendar mockup v7). The day view's first picture carries its one day (#4487), so the usual day, like the worst,
- * has no tagged entry to look up (47 before). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
+ * has no tagged entry to look up (47 before). The line above the calendar stays while its step changes, so the day names
+ * what is overdue as every other step does, one statement (41 before). The Cloud calendar's pin leaves out its source pages, one statement each on top of it
  * (#4637; before, the stand-in read only the first 100 entries, and each page cost 10 statements and re-read the
  * whole period).
  */
@@ -248,7 +249,7 @@ const STATEMENTS = {
   "kanban one column filtered": 22,
   month: 31,
   week: 31,
-  day: 41,
+  day: 42,
   // The detail reads the task, its comments and the first entries of its history (+1). Only settings load the list of members.
   "list with item": 50,
   // +1 for the reader who may delete the Space: one statement counts what deleting takes away (open, done, tags, templates)
@@ -300,6 +301,10 @@ const CALENDAR_PAGES = {
  * A Space calendar's first HTML carries only the days it shows and of a crowded day what it draws (#4487, FIRST_PICTURES).
  * Before, worst: month 294,981 B, week 259,969, day 249,210; usual: month 22,302 (66 B more now, the first picture's
  * mark, as all its entries fit), week 21,054, day 21,425.
+ * The new calendar (#6940) keeps the first day in view, the hour at the upper edge and the overdue tasks of its line: 27 B
+ * more for the Cloud calendar, 165 to 385 B for a Space. In both months the chosen day comes whole, because a phone lists it
+ * below the small month, and the cells of the other days draw what the new rows have room for: worst month 17,567 B less,
+ * worst calendar month 39,606 B more.
  * Admin includes the first page with its total and continuation flag for the windowed table.
  */
 const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
@@ -313,14 +318,14 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 20_676,
     "kanban one column": 7_025,
     "kanban one column filtered": 6_003,
-    month: 22_309,
-    week: 13_026,
-    day: 11_627,
+    month: 22_475,
+    week: 13_191,
+    day: 11_908,
     "list with item": 39_373,
     settings: 7_523,
     "settings integrations": 9_450,
-    calendar: 9_786,
-    "calendar month": 16_320,
+    calendar: 9_813,
+    "calendar month": 16_347,
     admin: 7_134,
   },
   worst: {
@@ -333,15 +338,15 @@ const PROPS_BYTES: Record<"usual" | "worst", Record<string, number>> = {
     "kanban filtered": 41_524,
     "kanban one column": 10_824,
     "kanban one column filtered": 9_499,
-    month: 188_772,
-    week: 106_492,
-    day: 36_673,
+    month: 171_205,
+    week: 106_658,
+    day: 37_058,
     "list with item": 92_840,
     settings: 31_731,
     // the first 20 wormhole destinations, not every Space the person administers (#5130)
     "settings integrations": 40_304,
-    calendar: 179_166,
-    "calendar month": 138_956,
+    calendar: 179_193,
+    "calendar month": 178_562,
     admin: 74_247,
   },
 };
@@ -358,13 +363,13 @@ const FIRST_PICTURES: Record<"usual" | "worst", Record<string, { items: number; 
     day: { items: 1, omitted: 0 },
     "calendar month": { items: 59, omitted: 0 },
   },
-  // the month's busiest days draw what their cells can and count 285 entries for "+N"
+  // the month's busiest days draw what their cells can and count 335 entries for "+N"
   worst: {
-    month: { items: 455, omitted: 285 },
+    month: { items: 405, omitted: 335 },
     week: { items: 229, omitted: 0 },
     day: { items: 32, omitted: 0 },
-    // the Cloud calendar's month of 977 entries carries 369 (the status row's next entry among them) and counts the rest (#6092)
-    "calendar month": { items: 369, omitted: 608 },
+    // the Cloud calendar's month of 977 entries carries 504 (the status row's next entry among them) and counts the rest (#6092)
+    "calendar month": { items: 504, omitted: 473 },
   },
 };
 
@@ -463,15 +468,16 @@ const measure = async (fixture: Fixture, admin: string) => {
       }
       if (target.name === "calendar" || target.name === "calendar month") {
         const route = parseCloudCalendarRoute(new URL(target.path, origin), DATE_CONTEXT);
-        const range = viewWindow(route.view, route.date, DATE_CONTEXT);
+        const today = dates.formatDateKey(new Date(NOW), DATE_CONTEXT);
+        const range = viewWindow(route, today, DATE_CONTEXT);
         const expected = [...new Map(sourceItems.map((item) => [itemKey(item), item])).values()].filter((item) =>
-          itemInView(item, range, route.view, DATE_CONTEXT),
+          itemInRange(item, range, DATE_CONTEXT),
         );
         // The lean transport must not buy smaller props by dropping drawable entries or any day of the busy week. The
         // month carries of a crowded day what its cell draws and counts the rest for "+N" (#6092); the week carries all.
         // the entry the status row names stays in the picture, so the row says the same before and after the read
-        const next = nextTodayItem(expected, NOW, dates.formatDateKey(new Date(NOW), DATE_CONTEXT), DATE_CONTEXT);
-        const picture = planCloudFirstPicture(expected, route.view, route.date, range, DATE_CONTEXT, next ? [next.item] : []);
+        const next = nextTodayItem(expected, NOW, today, DATE_CONTEXT);
+        const picture = planCloudFirstPicture(expected, route, range, DATE_CONTEXT, next ? [next.item] : []);
         expect(islandProps(html).islands.map((island) => island.props)).toContainEqual(
           expect.objectContaining({
             snapshot: picture.items.map(snapshotItem),

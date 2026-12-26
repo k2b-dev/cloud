@@ -3,7 +3,7 @@ import { z } from "zod";
 import { AssignedToFilterSchema, ItemTypeSchema, PrioritySchema } from "@/contracts";
 import { SpaceCalendarViewSchema } from "@/settings-context";
 import { defaultFilter, narrowsItems } from "../filter/types";
-import type { CalendarView, DrawnCalendarView } from "./types";
+import type { CalendarView } from "./types";
 
 /** What an item's calendar color shows; `tag` is the default. */
 export const CalendarColorBySchema = z.enum(["tag", "status", "priority", "person"]);
@@ -59,19 +59,6 @@ export const parseCalendarColorBy = (url: URL): CalendarColorBy =>
 const values = (url: URL, key: string) => url.searchParams.get(key)?.split(",").filter(Boolean) ?? [];
 /** An unknown view, such as the removed `timeline` of an old link, falls back to the month view. */
 export const parseCalendarView = (value: string | null): CalendarView => SpaceCalendarViewSchema.catch("month").parse(value);
-
-/**
- * The step the page opens for the one it is asked for. The calendar it still shows draws no weeks between a week and a
- * month and no list, so those open the month. The switch to the new calendar removes this line and with it this function.
- */
-export const drawnCalendarView = (view: CalendarView): DrawnCalendarView =>
-  view === "day" || view === "week" || view === "year" ? view : "month";
-
-/** Names in an address the step the page draws for it, so the server reads the days of that step. */
-export const nameDrawnCalendarView = (url: URL): void => {
-  const view = url.searchParams.get("cv");
-  if (view !== null) url.searchParams.set("cv", drawnCalendarView(parseCalendarView(view)));
-};
 
 /** Parses only known values; malformed or stale URL filters degrade to safe defaults. */
 export const parseCalendarFilter = (url: URL): CalendarFilter => ({

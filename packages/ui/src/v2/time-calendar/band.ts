@@ -1,0 +1,331 @@
+import type { Clock } from "./clock";
+import { clamp, type Day } from "./days";
+import { createEdgeSteps, edgeOf, WEEK_PACE } from "./edge";
+import { createGlide, GLIDE } from "./glide";
+import { type BandSize, restingTop, wholeRow } from "./measures";
+import type { Point } from "./zoom";
+
+/** Rows of the band, each a week. Only a few hold one; the others are there because the browser snaps only to real ones. */
+export const BAND_ROWS = 521;
+const MIDDLE = 260;
+/** Closer to an end than this the band moves its rows to the middle again, but only while it rests. */
+const LEAST_ROW = 40;
+const MOST_ROW = BAND_ROWS - 60;
+/** Rows that a glide of the browser may pass. */
+const NEAR = 8;
+/** After this long without scrolling, the next scroll is a new movement, the same time as in `rolls.ts`. */
+const PAUSE = 250;
+/** The band rests when it has not scrolled for this long; a glide of the browser may take a moment to begin. */
+const REST = 140;
+const GLIDE_REST = 700;
+
+export type BandOptions = {
+  clock: Clock;
+  still: () => boolean;
+  /** The element that scrolls, and the row with the weekdays above it, which takes what is left over. */
+  scroller: HTMLElement;
+  head: HTMLElement;
+  headHeight: number;
+  room: () => number;
+  /** The first row of the band is another week now. */
+  onBase: (base: Day) => void;
+  /**
+   * What to draw: the first row in the picture, the number of weeks and their height. `at` is the place of the upper edge in
+   * rows, between two of them while the band moves. Called in the frame in which it changes, and never twice for the same.
+   */
+  draw: (view: { top: number; at: number; weeks: number; rowHeight: number; stretching: boolean }) => void;
+  /** Another week is the first one, or the band rests at it. */
+  arrive: (week: Day, resting: boolean) => void;
+  /**
+   * The band moved below what lies on it. `rolled` is false where nobody moves it: on the browser's or its own late way to
+   * a whole week, and with another size.
+   */
+  onMoved: (rolled: boolean) => void;
+};
+
+export type Band = ReturnType<typeof createBand>;
+
+/**
+ * The band of weeks: where it stands, how it rolls and how its rows stretch. The browser scrolls and snaps. The height of
+ * a row is one value on the scrolling element and nothing here is a signal, because all of it changes in every frame.
+ */
+export const createBand = (options: BandOptions) => {
+  const { clock, scroller, head } = options;
+  const glide = createGlide(clock, options.still);
+  let base = 0;
+  let size: BandSize = { weeks: 6, rowHeight: 100, rest: 0 };
+  /** The height of a row right now, also between two steps. */
+  let height = 100;
+  let rest = 0;
+  /** Stretching: the first row is worked out, because reading it back would lay out the page in every frame. */
+  let free = false;
+  let top = MIDDLE;
+  let at = MIDDLE;
+  /** The row the browser glides to. */
+  let target: number | undefined;
+  /** A row that was set while the page may be hidden, where the browser ignores it until the next frame that shows. */
+  let held: number | undefined;
+  /** Someone moves the band. What follows without a longer pause still belongs to it. */
+  let rolling = false;
+  let input = Number.NEGATIVE_INFINITY;
+  let scrolledAt = Number.NEGATIVE_INFINITY;
+  let cancelRest = () => {};
+  let cancelHeld = () => {};
+  let cancelFrame: (() => void) | undefined;
+  /** A finger lies on the band, which then goes nowhere by itself. */
+  let touched = false;
+  const listening = new AbortController();
+  let anchor = { row: 0, offset: 0, pointer: false };
+
+  const weeksNow = () => (free ? Math.max(1, Math.round(options.room() / height)) : size.weeks);
+  const topRow = () => (free ? top : (held ?? Math.round(scroller.scrollTop / height)));
+  const weekOf = (row: number): Day => base + 7 * row;
+  const draw = () =>
+    options.draw({
+      top: topRow(),
+      at: free ? at : (held ?? scroller.scrollTop / height),
+      weeks: weeksNow(),
+      rowHeight: height,
+      stretching: free,
+    });
+  const setRest = (next: number) => {
+    rest = next;
+    head.style.height = `${options.headHeight + rest}px`;
+    scroller.style.height = `${options.room() - rest}px`;
+  };
+  const setHeight = (next: number) => {
+    height = next;
+    scroller.style.gridAutoRows = `${height}px`;
+  };
+  const scrollTo = (y: number) => scroller.scrollTo({ top: y, behavior: "instant" });
+  const takes = () => {
+    input = clock.now();
+  };
+  const settleHeld = () => {
+    if (held === undefined) return;
+    const y = held * height;
+    if (Math.abs(scroller.scrollTop - y) >= 1) scrollTo(y);
+    held = undefined;
+  };
+
+  /** Puts a week to the top without any motion, and the rows back to the middle when they come close to an end. */
+  const place = (week: Day) => {
+    let row = (week - base) / 7;
+    if (!Number.isInteger(row) || row < LEAST_ROW || row > MOST_ROW) {
+      base = week - 7 * MIDDLE;
+      row = MIDDLE;
+      options.onBase(base);
+    }
+    target = undefined;
+    held = row;
+    draw();
+    scrollTo(row * height);
+    cancelHeld();
+    cancelHeld = clock.frame(settleHeld);
+  };
+  /** Between two weeks, or at another one than it glides to: a busy Safari drops the glide on its way. */
+  const isAway = () => held === undefined && Math.abs(scroller.scrollTop - (target ?? topRow()) * height) >= 1;
+  const settle = () => {
+    if (free || touched) return;
+    if (isAway()) {
+      cancelRest();
+      cancelRest = clock.after(GLIDE_REST, straighten);
+      return;
+    }
+    target = undefined;
+    const row = topRow();
+    options.arrive(weekOf(row), true);
+    if (row < LEAST_ROW || row > MOST_ROW) place(weekOf(row));
+  };
+  const restAfter = (time: number) => {
+    cancelRest();
+    cancelRest = clock.after(time, settle);
+  };
+  const rollTo = (week: Day) => {
+    const row = (week - base) / 7;
+    if (
+      options.still() ||
+      !Number.isInteger(row) ||
+      row < NEAR ||
+      row > BAND_ROWS - NEAR - size.weeks ||
+      Math.abs(row - scroller.scrollTop / height) > NEAR
+    ) {
+      return place(week);
+    }
+    held = undefined;
+    target = row;
+    scroller.scrollTo({ top: row * height, behavior: "smooth" });
+    restAfter(GLIDE_REST);
+  };
+
+  /**
+   * The browser does not always snap: Safari leaves out some movements, and Chromium goes on to the old place when the
+   * height of a row changes in the middle of its glide. The band then goes to the nearest week itself.
+   */
+  const straighten = () => {
+    if (free || touched || !isAway()) return;
+    if (target === undefined) rollTo(weekOf(topRow()));
+    else place(weekOf(target));
+    restAfter(GLIDE_REST);
+  };
+
+  const scrolled = () => {
+    if (free) return;
+    restAfter(REST);
+    const now = clock.now();
+    if (touched || input > scrolledAt) rolling = true;
+    else if (now - scrolledAt > PAUSE) rolling = false;
+    scrolledAt = now;
+    cancelFrame ??= clock.frame(() => {
+      cancelFrame = undefined;
+      if (free) return;
+      draw();
+      options.arrive(weekOf(topRow()), false);
+      options.onMoved(rolling);
+    });
+  };
+  scroller.addEventListener("scroll", scrolled, { passive: true, signal: listening.signal });
+  const lifted = (event: Event) => {
+    touched = event instanceof TouchEvent && event.touches.length > 0;
+    if (!touched) restAfter(REST);
+  };
+  scroller.addEventListener("wheel", takes, { passive: true, signal: listening.signal });
+  const touch = ({ target }: TouchEvent) => {
+    touched = true;
+    takes();
+    // The week below the finger may leave the band meanwhile, and only the element itself still hears of the end then.
+    for (const end of ["touchend", "touchcancel"] as const) {
+      target?.addEventListener(end, lifted, { passive: true, signal: listening.signal });
+    }
+  };
+  scroller.addEventListener("touchstart", touch, { passive: true, signal: listening.signal });
+
+  /** For as long as a gesture or its end lasts, the browser does not snap. */
+  const release = () => {
+    if (free) return;
+    top = topRow();
+    held = target = undefined;
+    free = true;
+    scroller.dataset.free = "";
+  };
+  /** A height, with the row `row` (and its fraction) at `offset` px below the upper edge. */
+  const stretch = (next: number, row: number, offset: number) => {
+    setHeight(wholeRow(next));
+    at = row - offset / height;
+    top = clamp(Math.round(at), 0, BAND_ROWS - weeksNow());
+    draw();
+    scroller.scrollTop = row * height - offset;
+    options.arrive(weekOf(top), false);
+    takes();
+    options.onMoved(true);
+  };
+  const position = () => scroller.scrollTop / height;
+  const box = () => scroller.getBoundingClientRect();
+  const edges = createEdgeSteps(WEEK_PACE);
+
+  return {
+    place(week: Day) {
+      takes();
+      place(week);
+      // The rows may only have moved to the middle: then other weeks show, but nothing has scrolled.
+      options.onMoved(true);
+    },
+    rollTo(week: Day) {
+      takes();
+      rollTo(week);
+    },
+    /** Another size of the calendar or another step without a gesture: the same week stays at the top. */
+    resize(next: BandSize, week: Day) {
+      glide.stop();
+      free = false;
+      delete scroller.dataset.free;
+      size = next;
+      setHeight(next.rowHeight);
+      setRest(next.rest);
+      place(week);
+    },
+    /** The end of a stretch still glides, and sets its size itself. */
+    gliding: glide.running,
+    finish: glide.finish,
+    /** Someone takes the band over in the middle of a glide of its own. */
+    take() {
+      const taken = target !== undefined;
+      target = undefined;
+      return taken;
+    },
+    rowHeight: () => height,
+    weekAt: (row: number) => weekOf(row),
+    /** The row under a height of the window, with its fraction. */
+    rowAt: (y: number) => position() + (y - box().top) / height,
+    rowOf: (day: Day) => Math.floor((day - base) / 7),
+    /** Where a row is drawn, in px of the window. */
+    edgeOfRow: (row: number) => box().top + (row - position()) * height,
+    box,
+    /** The first row of the picture, or the one it glides to. */
+    leadsTo: () => weekOf(target ?? topRow()),
+
+    hold(at: Point | { offsetOf: Day }) {
+      glide.finish();
+      // Still on its way to a week that was asked for: it counts, so the band stands there before anything takes hold of it.
+      if (target !== undefined) {
+        place(weekOf(target));
+        options.onMoved(true);
+      }
+      if ("offsetOf" in at) {
+        const row = Math.floor((at.offsetOf - base) / 7) + 0.5;
+        anchor = { row, offset: clamp((row - position()) * height, 0, options.room()), pointer: false };
+      } else {
+        const offset = clamp(at.y - box().top, 0, options.room());
+        anchor = { row: position() + offset / height, offset, pointer: true };
+      }
+    },
+    stretchTo(next: number) {
+      release();
+      stretch(next, anchor.row, anchor.offset);
+    },
+    /**
+     * Glides to the size of a step. Height and first week arrive together. `week` is the first one where the step has its
+     * own idea of it, such as a month without a pointer; answers with the one it will be.
+     */
+    restAt(next: BandSize, week: Day | undefined, done: () => void): Day {
+      release();
+      const { row, offset, pointer } = anchor;
+      const natural = restingTop({ row, offset }, next);
+      const goal = !pointer && week !== undefined ? (week - base) / 7 : natural.top;
+      const lacking = goal - (row - offset / next.rowHeight);
+      const from = { height, rest };
+      const first = weekOf(goal);
+      glide.run(
+        GLIDE.rest,
+        (share) => {
+          setRest(Math.round(from.rest + (next.rest - from.rest) * share));
+          stretch(from.height + (next.rowHeight - from.height) * share, row + lacking * share, offset);
+        },
+        () => {
+          free = false;
+          delete scroller.dataset.free;
+          size = next;
+          setHeight(next.rowHeight);
+          setRest(next.rest);
+          place(first);
+          done();
+          restAfter(REST);
+        },
+      );
+      return first;
+    },
+    /** Something is held close to an edge: rolls a week on, faster after a while. A single week turns at its sides. */
+    rollAt(at: Point, time: number, left: number): -1 | 0 | 1 {
+      const area = box();
+      const pull = size.weeks === 1 ? edgeOf(at.x, area.left + left, area.right, 18) : edgeOf(at.y, area.top, area.bottom, 26);
+      return edges.due(pull, time) ? pull : 0;
+    },
+    dispose() {
+      glide.stop();
+      cancelRest();
+      cancelHeld();
+      cancelFrame?.();
+      listening.abort();
+    },
+  };
+};
