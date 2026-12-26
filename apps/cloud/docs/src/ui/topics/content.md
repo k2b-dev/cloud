@@ -407,7 +407,7 @@ Put it in a [Popover](/en/ui/v2/actions-and-menus/popover) or a [Dialog](/en/ui/
 
 ### Calendar
 
-Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar).
+Use it to show the appointments of a month. Put it directly in a [Pane](/en/ui/v2/frame/pane). To let people choose a date use a [DatePicker](/en/ui/v2/forms-and-input/date-picker). For one day use a [DayBar](/en/ui/v2/content/day-bar). To zoom between a day, weeks and a month use a [TimeCalendar](/en/ui/v2/content/time-calendar).
 
 Your app holds the `month` and loads the events for all visible weeks, which include days of the months before and after. Pass `today` from the server in the same `timeZone`.
 
@@ -452,6 +452,29 @@ Use it to hide something most people do not need, such as the answer to a questi
 - **A section that folds:** `inline` draws the title as the head of a section, with the arrow beside it. In a detail column the arrow shows on hover and on keyboard focus; a touch screen always shows it.
 
 <Props of="Disclosure" />
+
+### TimeCalendar
+
+Use it when people plan: they look at a day, a week with its hours, some weeks or a whole month, and zoom in without losing the day they look at. Give it a place with a fixed height, such as a [Pane](/en/ui/v2/frame/pane). For a plain month of appointments that becomes a list in a narrow place use a [Calendar](/en/ui/v2/content/calendar).
+
+It shows the day, the week, 2, 3 and 4 weeks and the month so far. The day needs a width of 640 px, and the week with hours 560 px. In a narrower place the month shows instead, and the chosen step comes back with more room. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
+
+#### Details
+
+- **Where it stands:** `place` says where it opens. From there it moves by itself and calls `onPlaceChange` once it rests. Put that into the address: `push` for another step, `replace` for everything else. A new `place` moves it, such as after Back.
+- **Day and week:** they open at 7:00. A swipe to the side goes one page at most and keeps the time of day. Tasks are a thin line at the time they are due. On a day when the clocks change, every event stands at its time on the clock.
+- **Height of an hour:** people drag the column with the times, zoom with two fingers, or turn the wheel with Ctrl. A double click on the times resets it. The calendar reports it as `hourHeight` in `onPlaceChange`. Keep it per device, not in the address, and pass it back in `place`.
+- **Without times:** `times={false}` is for entries that only have days. There is no day with hours then, and the week shows days.
+- **Now:** pass the server's clock as `now`, so that server and browser draw the same today. `timeZone` is the zone of the days and times.
+- **Open an event:** a click shows a small card with title, time and place. "Open" in it calls `onOpen` or follows `href`. With `card={false}` the click opens at once. Give every event an `href`, so that Ctrl and the middle button open a new tab. Set `open` to the ID of the open one.
+- **Many events:** what does not fit is counted as "+n more", and that opens a list of the whole day.
+- **Load as people roll:** `onNeed` asks for days that `load` does not name yet. The days stand at once and the events come later. Name a failed range as `failed`; the calendar says so beside the title and offers "Retry".
+- **A short first page:** leave events of a full day out and say how many in `omitted`. The list of that day gets the rest from `loadDay`.
+- **Tasks:** `kind: "task"` is due at `start` and shows a ring. A click on it calls `onCheck`. The ring changes at once. If the promise is rejected, it goes back and the message of the error shows.
+- **Signs:** `repeats`, `busy` (only the time is visible), up to three `dots` and a `flag`. `color` takes any hex color and stays readable in light and dark.
+- **Keyboard:** the arrow keys move by day and week, Home and End within the week, Page Up and Page Down by month. In day and week the arrow keys move by day and hour, and Page Up and Page Down turn the page. The space bar lists the day or checks a task off. Enter shows the card. `h` goes to today, `j` and `k` turn the page, `+` and `-` change the step.
+
+<Props of="TimeCalendar TimeCalendarEvent TimeCalendarPlace TimeCalendarLoad" />
 
 ## Not in v2 yet
 

@@ -338,6 +338,23 @@ export type { TableEditor, TableSaveResult } from "./table-draft";
 export { createTableLayout, type LayoutColumn, readTableLayout, type TableLayout, type TableLayoutValue } from "./table-layout";
 export { tableOrder } from "./table-order";
 export { TileButton, type TileButtonProps } from "./tile-button";
+// The calendar whose time stretches: a module of its own, so a page without one loads none of it.
+export { TimeCalendar } from "./time-calendar/TimeCalendar";
+export type {
+  TimeCalendarAnswer,
+  TimeCalendarCommand,
+  TimeCalendarController,
+  TimeCalendarDraft,
+  TimeCalendarEvent,
+  TimeCalendarIncoming,
+  TimeCalendarLoad,
+  TimeCalendarPlace,
+  TimeCalendarPlaceChange,
+  TimeCalendarProps,
+  TimeCalendarRange,
+  TimeCalendarStep,
+  TimeCalendarTimes,
+} from "./time-calendar/types";
 export { tipText } from "./tips";
 export { type ShowToast, type ToastOptions, useToast } from "./toast";
 export { fontWeights, gripTolerance, hairline, heights, radii, type TypeRole, textEdge, typeRoles } from "./tokens";
