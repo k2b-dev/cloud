@@ -61,6 +61,13 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
       path,
     };
   };
+  /** As a press on a link, so the page swap takes it if it runs already. */
+  const follow = (href: string) => {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = href;
+    link.click();
+    link.remove();
+  };
   /** What a press here does: nothing, something at once, or something that waits for the editor. */
   const actionOf = (target: EventTarget | null) => {
     const row = target instanceof Node ? rowOf(target) : null;
@@ -70,24 +77,17 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     );
     if (!element || !row.contains(element)) return null;
     const task = element.matches("input");
-    if (task && element.closest("[data-readonly]")) return { now: () => {} };
+    if (task && element.closest("[data-readonly]")) return { element, now: () => {} };
     const link = element.getAttribute("href");
-    // The browser follows a link itself; a heading of this note opens in the editor.
+    // The browser follows a link itself, and the page is not drawn anew while one is pressed. A heading of this note
+    // opens in the editor.
     if (link !== null && !link.startsWith("#")) return null;
     const note = element.getAttribute("data-note-href");
-    if (note)
-      return {
-        now: () => {
-          // As a press on a link, so the page swap takes it if it runs already.
-          const link = document.body.appendChild(document.createElement("a"));
-          link.href = note;
-          link.click();
-          link.remove();
-        },
-      };
+    if (note) return { element, now: () => follow(note) };
     if (element.matches(".cm-link-icon, .cm-link-label")) {
       const url = element.getAttribute("title") ?? "";
       return {
+        element,
         now: () => {
           if (["http:", "https:", "mailto:", "tel:"].includes(new URL(url, location.href).protocol))
             window.open(url, "_blank", "noopener,noreferrer");
@@ -105,46 +105,75 @@ export const watchEarlyInput = (viewId: string, changed: string) => {
     window.dispatchEvent(new Event(changed));
   };
 
-  let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number } | null = null;
+  /** The press that has not acted yet. */
+  let down: { action: NonNullable<ReturnType<typeof actionOf>>; x: number; y: number; time: number; finger: boolean } | null = null;
+  /** The last press acted without its click, which may still come. */
+  let acted = false;
   const release = () => {
     if (!input.held) return;
     input.held = false;
     window.dispatchEvent(new Event(changed));
   };
+  /**
+   * The click does what was pressed. None comes when the pressed element was drawn anew in between. A finger's tap on an
+   * element without a listener of its own may end without a click too, or with one beside the element.
+   */
+  const finish = (pressed: NonNullable<typeof down>, complete: boolean, waited: boolean) => {
+    // Its click came, or the next press began.
+    if (down !== pressed) return;
+    const drawnAnew = !pressed.action.element.isConnected;
+    if (!drawnAnew && !waited) return void setTimeout(() => finish(pressed, complete, true), 300);
+    down = null;
+    if (complete && (drawnAnew || pressed.finger)) {
+      act(pressed.action);
+      // Set last: following a link is a click as well.
+      acted = true;
+    }
+    release();
+  };
   document.addEventListener(
     "pointerdown",
     (event) => {
       down = null;
+      acted = false;
       const inside = event.target instanceof Node && rowOf(event.target);
       if (!inside) return;
       input.held = true;
       input.selected = null;
-      const action = event.button === 0 ? actionOf(event.target) : null;
-      if (action) down = { action, x: event.clientX, y: event.clientY };
+      if (event.button !== 0) return;
+      const finger = event.pointerType !== "mouse";
+      // The browser may move a tap to an element near the finger; what stands exactly under it comes first.
+      const action = actionOf(document.elementFromPoint(event.clientX, event.clientY)) ?? actionOf(event.target);
+      if (action) down = { action, x: event.clientX, y: event.clientY, time: event.timeStamp, finger };
     },
     true,
   );
   document.addEventListener(
     "click",
     (event) => {
-      const action = actionOf(event.target);
-      if (!action) return;
+      // A click from the keyboard or from code has no detail and belongs to no press.
+      const again = acted && event.detail > 0;
+      const action = again ? null : actionOf(event.target);
+      if (!again && !action) return;
+      acted = false;
       down = null;
+      setTimeout(release);
       event.preventDefault();
       event.stopPropagation();
-      act(action);
+      if (action) act(action);
     },
     true,
   );
   document.addEventListener(
     "pointerup",
     (event) => {
-      // The click comes after this event. It never comes when the pressed element was drawn anew in between.
+      const pressed = down;
+      // The click of a mouse comes right after this event.
       setTimeout(() => {
-        const pressed = down;
-        down = null;
-        if (pressed && Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10) act(pressed.action);
-        release();
+        if (!pressed) return release();
+        const near = Math.hypot(event.clientX - pressed.x, event.clientY - pressed.y) < 10;
+        // A finger that stays longer does not press.
+        finish(pressed, near && (!pressed.finger || event.timeStamp - pressed.time < 500), false);
       });
     },
     true,
