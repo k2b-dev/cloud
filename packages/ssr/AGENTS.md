@@ -53,7 +53,8 @@ bun run --cwd packages/ssr typecheck
 - Each registration of an island keeps the mount function of its own copy. Another
   copy has another Solid instance, which cannot clean up what the first rendered.
 - When an island renders, typed text moves to the field at the same place among equal
-  fields, so text from the second field never lands in the first.
+  fields, so text from the second field never lands in the first. Find the element that
+  gets the focus before that text fires events, because a handler can change the markup.
 
 ### Build and adapters
 
@@ -106,8 +107,9 @@ bun run --cwd packages/ssr typecheck
 - Without a saved position, Back and Forward start at the top or at the hash, like any
   other swap. Otherwise the page would keep the scroll of the page before it.
 - Back or Forward commits or reloads only while history is still on its entry. So
-  `stillCurrent()` compares the address, the entry key, and the number of moves. Without
-  the Navigation API, only the address shows a write that bypassed nav's wrapper.
+  `stillCurrent()` compares the address, the entry key, and the number of moves. Only
+  the address shows a `replaceState` that bypassed nav's wrapper, because the entry keeps
+  its key.
 - Uninstall page swaps only to tear a page down. Entries written while they were
   installed keep manual scroll restoration, so the browser does not take over again.
 - Two wrong scroll positions are known and accepted. Without the Navigation
