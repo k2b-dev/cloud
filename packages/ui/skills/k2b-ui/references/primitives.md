@@ -2512,7 +2512,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   long, so its coming or going leaves every button its size and place.
   Buttons that do not fit side by side stand below each other in their
   order, the main one last, and a label longer than a line wraps in its
-  button, so write each label in full.
+  button, so write each label in full. In a sheet too low for them the foot
+  scrolls, so the field in use keeps its room.
   The buttons stand as far from the right and the bottom as the title from
   the left (20 px, 16 px on the phone); `foot={null}` leaves no empty bar.
   Fields that Enter should send may stand in one `<form>` directly in the

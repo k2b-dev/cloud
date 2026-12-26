@@ -15588,6 +15588,12 @@
   /* beside the others it takes the room they leave; only a button alone on its line fills that line too */
   flex-grow: 10000;
 }
+/* Stacked buttons must not push the field in use out of a low sheet (a small phone with the keyboard open): the foot
+   leaves the head and one field their room, is never held below a foot of one row with a status, and scrolls. */
+.k2-ui .k2-dialog[data-presentation="sheet"]:not([data-stage]) > [data-slot="foot"] > .k2-bar {
+  max-height: max(148px, calc(var(--visual-viewport-height, 100dvh) - 200px));
+  overflow-y: auto;
+}
 /* the grip of the sheet: a short bar in the middle of its top edge, shown only on the sheet */
 .k2-ui .k2-dialog-grip {
   display: none;

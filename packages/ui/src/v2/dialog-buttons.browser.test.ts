@@ -23,8 +23,8 @@ afterAll(async () => {
 
 type State = Window["__k2ButtonsStart"];
 
-const withPage = async (width: number, start: State, run: (page: Page) => Promise<void>) => {
-  const page = await browser.newPage({ viewport: { width, height: width < 1024 ? 844 : 900 } });
+const withPage = async (width: number, start: State, run: (page: Page) => Promise<void>, height = width < 1024 ? 844 : 900) => {
+  const page = await browser.newPage({ viewport: { width, height } });
   try {
     const errors = pageErrors(page);
     await page.setContent(
@@ -117,4 +117,30 @@ test("in a touch workspace the main button takes the room the other leaves", asy
       for (const [index, button] of [cancel!, main!].entries()) expect(Math.abs(fixed[index]!.width - button.width)).toBeLessThanOrEqual(1);
       expect(main!.width).toBeGreaterThan(1.5 * cancel!.width);
     });
+}, 20_000);
+
+// a small phone with the keyboard open leaves a sheet this little height
+test("in a low sheet, stacked buttons leave a field its room, and the main one is still reached", async () => {
+  for (const [width, height] of [
+    [390, 400],
+    [320, 320],
+  ] as const)
+    for (const touch of [false, true])
+      await withPage(
+        width,
+        { foot: feet["four buttons"], touch },
+        async (page) => {
+          const room = await page.evaluate(() => {
+            const content = document.querySelector(".k2-dialog-body")!.getBoundingClientRect();
+            return content.height - document.querySelector(".k2-dialog-body input")!.getBoundingClientRect().height;
+          });
+          expect(room).toBeGreaterThanOrEqual(0);
+          const main = page.locator('.k2-dialog [data-slot="foot"] .k2-btn').last();
+          await main.focus();
+          const box = (await main.boundingBox())!;
+          expect(box.y).toBeGreaterThanOrEqual(0);
+          expect(box.y + box.height).toBeLessThanOrEqual(height + 0.5);
+        },
+        height,
+      );
 }, 20_000);
