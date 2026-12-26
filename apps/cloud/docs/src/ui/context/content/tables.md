@@ -50,6 +50,67 @@ Pass `getRowId` when selection or stable row identity matters. Use `selectedRowI
 With `getRowId`, a refresh that passes new row objects keeps each row's element. A row whose content is equal
 (plain objects, arrays, dates, and primitives) also keeps its cells, so focus on a link or button in a cell stays;
 a row whose content changed renders its cells again.
+
+An input that `renderCell` puts into a cell is removed, with its focus, whenever the table renders that cell again.
+What the person typed is lost, and an input that saves on blur can store a half-typed value: Chrome sends the blur
+as the input leaves the page. Three things render a cell again:
+
+1. `renderCell`, or the column's `value` function, reads a signal that changes, such as the whole list for a lookup by id.
+2. The app passes a `columns` array with new column objects. Every cell renders again.
+3. A row arrives as a new object with changed content, or as any new object without `getRowId`. The cells of that row render again.
+
+Pass the ids as rows and build the columns once. `renderCell` reads only whether the input is shown. The input reads
+its value itself, once, and keeps it as a draft. Leave `value` out of the input's column:
+
+```tsx typecheck
+import { Button, DataTable, type DataTableColumn, TextInput } from "@k2b/ui";
+import { createMemo, createSelector, createSignal } from "solid-js";
+
+type Article = { id: string; name: string; price: string };
+
+export function Prices(props: { articles: readonly Article[]; save: (id: string, price: string) => void }) {
+  const byId = createMemo(() => new Map(props.articles.map((article) => [article.id, article])));
+  const [editing, setEditing] = createSignal<string>();
+  const isEditing = createSelector(editing);
+
+  const PriceInput = (input: { id: string }) => {
+    // Read once: a refresh does not overwrite what the person types.
+    const [draft, setDraft] = createSignal(byId().get(input.id)?.price ?? "");
+    const save = () => {
+      props.save(input.id, draft());
+      setEditing(undefined);
+    };
+    return (
+      <TextInput
+        ref={(field) => queueMicrotask(() => field.focus())}
+        aria-label="Price"
+        value={draft()}
+        onValueChange={setDraft}
+        onBlur={save}
+      />
+    );
+  };
+
+  const columns: DataTableColumn<string>[] = [
+    { id: "name", header: "Article", value: (id) => byId().get(id)?.name },
+    { id: "price", header: "Price" },
+  ];
+  return (
+    <DataTable
+      rows={props.articles.map((article) => article.id)}
+      getRowId={(id) => id}
+      columns={columns}
+      renderCell={({ row: id, col, value, render }) => {
+        if (col.id !== "price") return render(value);
+        return isEditing(id) ? <PriceInput id={id} /> : <Button onClick={() => setEditing(id)}>{byId().get(id)?.price}</Button>;
+      }}
+    />
+  );
+}
+```
+
+Development builds warn once for each table and column when a render replaces the input a person is in.
+
 Selected rows take the row selection fill without changing text weight or row geometry; see [Colors and selection](/en/ui/surfaces/color).
 Keyboard focus draws a ring inside the row, including while it is hovered or
 selected. Links and controls inside a cell keep their own focus indicator.

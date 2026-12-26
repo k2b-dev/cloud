@@ -576,6 +576,11 @@ add the image to that pull step in `.github/workflows/ci.yml` and
 runs a test file, so it does not report a missing image there; without it, the
 job pulls a Docker Hub image from Docker Hub.
 
+A file server that a test starts keeps its data in memory, at most 256 MiB. On
+the runner's disk every delete waits until the disk has written it, so a disk
+that stalls runs a test into its time limit. The Files suites create such a
+volume with `apps/cloud/services/filesv2/test/memory-volume.ts`.
+
 Tests that read a rendered PDF call Poppler's `pdftotext`, `pdfinfo`, `pdffonts`, and
 `pdfimages` from `PATH`; locally, install Poppler (`poppler-utils` on Debian
 and Ubuntu). CI does not install Poppler on the runner: `.github/poppler.sh
