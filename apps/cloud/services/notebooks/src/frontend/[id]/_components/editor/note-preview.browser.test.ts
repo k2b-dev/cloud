@@ -2233,7 +2233,7 @@ test("the browser asks before it closes a note while letters still wait", async 
   const page = await browser.newPage({ viewport: { width: 1440, height: 1600 } });
   try {
     const { takeOver, read } = await openHeld(page, "parity");
-    await clickBefore(page, "Wir halten ", "die Ergebnisse");
+    await clickBefore(page, "Nachher ", "steht");
     await page.keyboard.type("immer ");
     await takeOver();
     const asked = page.waitForEvent("dialog");
@@ -2243,7 +2243,7 @@ test("the browser asks before it closes a note while letters still wait", async 
     await dialog.dismiss();
     await closed;
     read();
-    await page.locator(".cm-line").filter({ hasText: "Wir halten immer die Ergebnisse" }).waitFor();
+    await page.locator(".cm-line").filter({ hasText: "Nachher immer steht" }).waitFor();
   } finally {
     await page.close();
   }
