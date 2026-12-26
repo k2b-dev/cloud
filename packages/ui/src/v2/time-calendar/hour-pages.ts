@@ -254,6 +254,8 @@ export const createHourPages = (options: HourPagesOptions) => {
   };
   const hold = (at?: Point) => {
     stretching.stop();
+    // A page and a time that were asked for count, so they stand before anything takes hold of the hours.
+    across.finish();
     calendar.closeWindow();
     const box = scroller.getBoundingClientRect();
     heldFrom = box.top;
@@ -292,7 +294,10 @@ export const createHourPages = (options: HourPagesOptions) => {
       // On its way to another page it does so once that one rests, and not for the page it leaves.
       if (!moving && Math.abs(pageOf(calendar.from()) * width - left) <= 1) rest();
     },
-    finish: stretching.finish,
+    finish(there = false) {
+      stretching.finish();
+      if (there) across.finish();
+    },
     hold,
     /** The pointer that holds a time goes on with it. */
     moveHeld(y: number) {

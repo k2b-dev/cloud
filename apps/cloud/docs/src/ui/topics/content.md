@@ -459,6 +459,8 @@ Use it when people plan: they look at a day, a week with its hours, some weeks o
 
 It shows the day, the week, 2, 3 and 4 weeks and the month so far. The day needs a width of 640 px, and the week with hours 560 px. In a narrower place the month shows instead, and the chosen step comes back with more room. The slider offers no step that cannot be drawn yet, also when you name it in `steps`.
 
+Creating, moving, copying and changing the length of events, the menus and the commands follow. The table already lists `onCreate`, `createKinds`, `onCreateMore`, `onMove`, `onCopy`, `onResize`, `eventMenu`, `freeMenu`, `onCommandsChange` and `controller`, but they do nothing yet.
+
 #### Details
 
 - **Where it stands:** `place` says where it opens. From there it moves by itself and calls `onPlaceChange` once it rests. Put that into the address: `push` for another step, `replace` for everything else. A new `place` moves it, such as after Back.

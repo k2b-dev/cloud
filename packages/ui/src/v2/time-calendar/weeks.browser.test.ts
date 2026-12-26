@@ -49,20 +49,38 @@ const top = (page: Page) =>
     const inside = rows.filter(({ box }) => box.bottom > top + 1 && box.top < bottom - 1);
     return { week: inside[0]!.row.dataset.week, off: Math.round((inside[0]!.box.top - top) * 64) / 64, weeks: inside.length };
   });
-/** Waits until the band stands on a whole week, nothing glides any more, and the application has heard of it. */
+/**
+ * Waits until the band stands on a whole week, the calendar names the same one, nothing glides any more, and the
+ * application has heard of it. A band that stays at another week than the calendar never rests, and neither does a
+ * calendar that keeps to itself where it stands: a notch of the wheel is told only about half a second later.
+ */
 const rested = async (page: Page) => {
+  // settled: this is the wait itself, and what it measures counts only once it no longer changes
   await page.evaluate(async () => {
     const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
-    const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
+    const first = () => {
+      const edge = band.getBoundingClientRect().top + 1;
+      return [...band.querySelectorAll<HTMLElement>(".k2-tcal-week")].find((row) => row.getBoundingClientRect().bottom > edge)?.dataset
+        .week;
+    };
+    const key = (day: number) => new Date(day * 86_400_000).toISOString().slice(0, 10);
+    const named = () => key(window.calendarPage.calendar!.from());
+    const stands = () => {
+      const { from, to } = window.calendarPage.calendar!.visible();
+      return `${window.calendarPage.calendar!.chosen()} ${key(window.calendarPage.calendar!.day())} ${key(from)} ${key(to)}`;
+    };
+    const heard = () => `${window.calendarPage.known.step} ${window.calendarPage.known.date} ${window.calendarPage.ranges.at(-1)}`;
+    const at = () => `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free} ${first()} ${named()}`;
     for (let tries = 0; tries < 20; tries++) {
       const before = at();
       await new Promise((done) => setTimeout(done, 400));
       const row = Number.parseFloat(band.style.gridAutoRows);
       const off = band.scrollTop - Math.round(band.scrollTop / row) * row;
       const moving = document.getAnimations().some((animation) => animation.timeline === document.timeline);
-      if (before === at() && band.dataset.free === undefined && Math.abs(off) < 1 && !moving) return;
+      const whole = band.dataset.free === undefined && Math.abs(off) < 1 && first() === named();
+      if (before === at() && whole && !moving && heard() === stands()) return;
     }
-    throw new Error(`the band never rested: ${at()}`);
+    throw new Error(`the band never rested: ${at()}, it stands at ${stands()}, the application heard ${heard()}`);
   });
   await settled(page);
 };
@@ -278,6 +296,45 @@ test("quick clicks all count, Today comes back, and there is no end in either di
   });
 }, 30_000);
 
+test("Today counts when a zoom follows at once, also where there is no closer step", async () => {
+  for (const [from, to] of [
+    ["2weeks", "2weeks"],
+    ["4weeks", "3weeks"],
+  ] as const) {
+    await pages.open(scene({ step: from, date: "2027-04-14", steps: ["2weeks", "3weeks", "4weeks", "month"] }), WIDE, async (page) => {
+      await rested(page);
+      // Both in one task, so the glide has not gone anywhere yet, however fast the machine is.
+      const seen = await page.evaluate(() => {
+        const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+        const { left, top } = band.getBoundingClientRect();
+        document.querySelector<HTMLElement>(".k2-tcal-today")!.click();
+        const [clientX, clientY] = [left + 300, top + 20];
+        const notch = { ctrlKey: true, deltaY: -120, clientX, clientY, bubbles: true, cancelable: true };
+        document.elementFromPoint(clientX, clientY)!.dispatchEvent(new WheelEvent("wheel", notch));
+        const day = document.elementsFromPoint(clientX, clientY).map((element) => element.closest<HTMLElement>(".k2-tcal-week"));
+        return day.find(Boolean)?.dataset.week;
+      });
+      expect(seen).toBe("2027-03-08");
+      await rested(page);
+      expect(await top(page)).toMatchObject({ week: "2027-03-08", off: 0 });
+      expect(await step(page)).toBe(to);
+    });
+    // The same with a real hand and wheel, which may break the browser's glide off in the middle.
+    await pages.open(scene({ step: from, date: "2027-04-14", steps: ["2weeks", "3weeks", "4weeks", "month"] }), WIDE, async (page) => {
+      await rested(page);
+      const box = (await page.locator(".k2-tcal-band").boundingBox())!;
+      await page.locator(".k2-tcal-today").click();
+      await page.mouse.move(box.x + 300, box.y + 20);
+      await page.keyboard.down("Control");
+      await page.mouse.wheel(0, -120);
+      await page.keyboard.up("Control");
+      await rested(page);
+      expect(await top(page)).toMatchObject({ week: "2027-03-08", off: 0 });
+      expect(await step(page)).toBe(to);
+    });
+  }
+}, 30_000);
+
 /** Two fingers on a trackpad that go apart or together, in steps of one frame. */
 const pinch = (page: Page, at: { x: number; y: number }, factor: number, steps = 10) =>
   page.evaluate(
@@ -431,6 +488,13 @@ test("a click shows the small card: title, time, place and Open, and only Open o
       "Lager 2",
       "Öffnen",
     ]);
+    // the calendar's own look for its buttons leaves a button of the library alone
+    await settled(page);
+    const look = await card.getByRole("button", { name: "Öffnen" }).evaluate((button) => {
+      const { paddingLeft, paddingRight, backgroundColor } = getComputedStyle(button);
+      return [paddingLeft, paddingRight, backgroundColor !== "rgba(0, 0, 0, 0)"];
+    });
+    expect(look).toEqual(["12px", "12px", true]);
     expect(await focused(page)).toBe("Öffnen");
     expect(await page.evaluate(() => window.calendarPage.opened)).toEqual([]);
     // Escape gives the focus back to the entry, and Enter opens the card again
@@ -480,13 +544,15 @@ const pressAnyEntry = async (page: Page, share: number, ms: number): Promise<str
   await page.mouse.click(at.x, at.y, { delay: ms });
   return page.evaluate(() => (window as unknown as { pressed?: string }).pressed);
 };
-/** Twenty after the arrows and twenty after the wheel, for each of the two steps. */
+/** Twenty after the arrows, twenty after the wheel and twenty after a pinch, for each of the two steps. */
 const CLICKS = 20;
 for (const [name, how, seed] of [
   ["month", "the arrows", 7],
   ["month", "the wheel", 11],
   ["3weeks", "the arrows", 13],
   ["3weeks", "the wheel", 17],
+  ["month", "a pinch", 19],
+  ["3weeks", "a pinch", 23],
 ] as const) {
   test(`every click on an entry counts while the band still rolls: ${name}, after ${how}`, async () => {
     const events = Array.from({ length: 720 }, (_, at): TimeCalendarEvent => {
@@ -515,7 +581,10 @@ for (const [name, how, seed] of [
       for (let round = 0; clicks < CLICKS && round < 4 * CLICKS; round++) {
         const on = round % 2 === 0;
         if (how === "the wheel") await wheel(on ? 46 : -46);
-        else await (on ? next : back).click();
+        else if (how === "a pinch") {
+          // settled: the fingers take whatever lies below them, also while the last pinch still comes to rest
+          await pinch(page, { x: 400, y: 420 }, on ? 1.25 : 1 / 1.25, 6);
+        } else await (on ? next : back).click();
         const wait = Math.round(random() * 260);
         await page.waitForTimeout(wait);
         // Every second press lasts as long as a person's, while the picture goes on below the pointer.
@@ -532,7 +601,8 @@ for (const [name, how, seed] of [
         // Now and then until everything stands, which takes the browser far longer than the roll itself.
         const waits = clicks % 10 === 0;
         if (waits) await rested(page);
-        else await page.waitForTimeout(90);
+        // A pinch comes to rest at its step only a moment after the fingers let go, and the card has to outlast that.
+        else await page.waitForTimeout(how === "a pinch" ? 400 : 90);
         const shown = await card.locator("h4").allInnerTexts();
         if (shown.join() !== `Termin ${id.slice(1)}`) lost.push({ round, wait, hold, id, shown });
         if (waits) {
@@ -548,6 +618,43 @@ for (const [name, how, seed] of [
       expect({ clicks, lost }).toEqual({ clicks: CLICKS, lost: [] });
     });
   }, 90_000);
+}
+
+for (const how of ["the arrows", "the wheel", "a pinch"] as const) {
+  test(`a card stays when the page hangs right after the click and shows the movement before it only then: ${how}`, async () => {
+    for (const from of ["month", "3weeks"] as const) {
+      await pages.open(scene({ step: from }), WIDE, async (page) => {
+        await rested(page);
+        // All in one task, so nothing of the movement shows before the click, however fast the machine is.
+        await page.evaluate((how) => {
+          const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
+          const target = document.querySelector<HTMLElement>('.k2-tcal-area [data-entry="sketch"]')!;
+          const { left: clientX, top: clientY } = target.getBoundingClientRect();
+          const wheel = (deltaY: number, ctrlKey: boolean) =>
+            new WheelEvent("wheel", { ctrlKey, deltaY, clientX, clientY, bubbles: true, cancelable: true });
+          // The fingers go on while the page hangs. It hears of that afterwards, with the time at which it happened.
+          const steps = [wheel(30, false), wheel(30, false)];
+          const roll = () => {
+            target.dispatchEvent(steps.shift()!);
+            band.scrollTop += Number.parseFloat(band.style.gridAutoRows);
+          };
+          if (how === "the arrows") document.querySelectorAll<HTMLElement>(".k2-tcal-arrow")[1]!.click();
+          else if (how === "the wheel") roll();
+          else target.dispatchEvent(wheel(-20, true));
+          target.click();
+          const until = performance.now() + 400;
+          while (performance.now() < until);
+          if (how === "the wheel") roll();
+        }, how);
+        await rested(page);
+        expect({ from, shown: await shownWindow(page).locator("h4").allInnerTexts() }).toEqual({ from, shown: ["Stand skizzieren"] });
+        await page.mouse.move(20, 420);
+        await page.mouse.wheel(0, 60);
+        await rested(page);
+        expect(await shownWindow(page).count()).toBe(0);
+      });
+    }
+  }, 30_000);
 }
 
 test('a press on "+n more" lists the day it was pressed on, although the band rolls on before it is let go', async () => {

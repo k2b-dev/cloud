@@ -4,7 +4,7 @@ import { createDomTestHarness, type DomTestHarness } from "../../../test/dom";
 import { manualClock } from "../../../test/manual-clock";
 import type { Calendar } from "./calendar";
 import { dayOfKey, keyOfDay } from "./days";
-import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps } from "./types";
+import type { TimeCalendarEvent, TimeCalendarLoad, TimeCalendarPlace, TimeCalendarProps, TimeCalendarStep } from "./types";
 import type { ViewHandle } from "./view";
 
 // It reaches a Solid module, which only the preload of the behavior tests can compile.
@@ -223,6 +223,68 @@ test("only days that are missing are asked for, a range left behind is given up,
   expect([calendar.loading(), asked.at(-1)!.range]).toEqual(["loading", "2028-01-03 2028-01-10"]);
   setLoad([{ from: "2027-12-20", to: "2028-01-24", state: "failed" }]);
   expect(calendar.loading()).toBe("failed");
+});
+
+/** An application that answers after some time. `marks` says whether it also names the days it is loading in `load`. */
+const answering = (step: TimeCalendarStep, wait: number, marks: boolean, loaded: TimeCalendarLoad[] = []) => {
+  let load = loaded;
+  const count = { asked: 0, aborted: 0 };
+  const set = (next: TimeCalendarLoad[]) => {
+    load = next;
+    page.setLoad(next);
+  };
+  const onNeed: TimeCalendarProps["onNeed"] = ({ from, to }, signal) => {
+    count.asked++;
+    const loading: TimeCalendarLoad = { from, to, state: "loading" };
+    const others = () => load.filter((range) => range !== loading);
+    if (marks) set([...load, loading]);
+    signal.addEventListener("abort", () => {
+      count.aborted++;
+      set(others());
+    });
+    if (wait < Infinity) page.clock.after(wait, () => signal.aborted || set([...others(), { from, to, state: "loaded" }]));
+  };
+  const page = calendarAt({ step, date: "2027-03-17" }, { onNeed });
+  // Only now, because the first asking needs a page that can answer.
+  set(loaded);
+  return { ...page, count };
+};
+
+test("however long an answer takes, no step gives up a request it still needs or asks for the same days twice", () => {
+  const year: TimeCalendarLoad = { from: "2027-01-01", to: "2028-01-01", state: "loaded" };
+  for (const step of ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const) {
+    for (const wait of [50, 500, 5000, Infinity]) {
+      for (const marks of [true, false]) {
+        for (const loaded of step === "year" ? [[], [year]] : [[]]) {
+          const { calendar, clock, count } = answering(step, wait, marks, loaded);
+          for (let time = 0; time < 50; time++) {
+            // Another day in the same picture asks for nothing new.
+            calendar.choose(dayOfKey("2027-03-17") + (time % 2));
+            clock.run(400);
+          }
+          // The year itself, and once it is there the one on either side.
+          const beside = step === "year" && (loaded.length > 0 || wait < Infinity) ? 2 : 0;
+          const asked = beside + (loaded.length > 0 ? 0 : 1);
+          expect({ step, wait, marks, loaded, ...count }).toEqual({ step, wait, marks, loaded, asked, aborted: 0 });
+          dispose();
+        }
+      }
+    }
+  }
+});
+
+test("the year someone pages to keeps its request, and only one out of reach is given up", () => {
+  const { calendar, clock, asked, setLoad } = calendarAt(
+    { step: "year", date: "2027-03-17" },
+    { load: [{ from: "2027-01-01", to: "2028-01-01", state: "loaded" }] },
+  );
+  setLoad([{ from: "2027-01-01", to: "2028-01-01", state: "loaded" }]);
+  clock.run(200);
+  expect(asked.map(({ range }) => range)).toEqual(["2028-01-01 2029-01-01", "2026-01-01 2027-01-01"]);
+  calendar.turn(1);
+  clock.run(200);
+  // 2028 is on its way already, also its 366th day, and 2026 is out of reach now.
+  expect(asked.map(({ signal }) => signal.aborted)).toEqual([false, true]);
 });
 
 test("new data draws only the weeks that changed", () => {
