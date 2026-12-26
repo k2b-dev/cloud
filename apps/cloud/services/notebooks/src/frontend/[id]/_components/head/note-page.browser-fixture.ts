@@ -170,10 +170,11 @@ export const startNotePage = async () => {
       }),
     );
     return (
+      // in the flow, not fixed: WebKit draws nothing of a page that still loads while its document has no height
       `<!doctype html><html lang="${locale}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
       // as the real page: WebKit paints nothing while the fonts are missing and the page's code is held back
       `${fontPreloadLinks(page).replaceAll("/public/fonts/", "/fonts/")}<link rel="stylesheet" href="/onest.css"><link rel="stylesheet" href="/tabler.css"><style>${css}</style></head>` +
-      `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="position:fixed;inset:0;display:flex;container:k2b-app-area / inline-size">${page}</div>` +
+      `<body class="k2b-ui" style="margin:0"><div id="root" class="k2-ui" data-k2-host-navigation style="height:100dvh;display:flex;container:k2b-app-area / inline-size">${page}</div>` +
       `<script type="module" src="/harness.js"></script></body></html>`
     );
   };
