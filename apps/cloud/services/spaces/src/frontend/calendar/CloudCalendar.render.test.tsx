@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import { registerSsrTestPlugin } from "../../../../../../../packages/ui/test/ssr-test-plugin";
-import { defaultSelection, parseCloudCalendarRoute, viewWindow } from "./calendar-model";
+import { defaultSelection, drawnCloudCalendarRoute, parseCloudCalendarRoute, viewWindow } from "./calendar-model";
 import { snapshotItem } from "./calendar-snapshot";
 import { answerFor, NOW, SOURCES, TIME_ZONE, TODAY } from "./cloud-calendar.browser-data";
 
@@ -27,7 +27,7 @@ const render = (href: string, options: { locale?: "en" | "de"; catalog?: boolean
   try {
     const locale = options.locale ?? "de";
     const dateConfig = { locale, timeZone: TIME_ZONE, weekStartsOn: 1 as const };
-    const route = parseCloudCalendarRoute(new URL(href, "http://spaces.local"), dateConfig);
+    const route = drawnCloudCalendarRoute(parseCloudCalendarRoute(new URL(href, "http://spaces.local"), dateConfig));
     const range = viewWindow(route.view, route.date, dateConfig);
     const sources = options.catalog === false ? null : SOURCES;
     const answer = answerFor(range, route.selection ?? defaultSelection(SOURCES));
