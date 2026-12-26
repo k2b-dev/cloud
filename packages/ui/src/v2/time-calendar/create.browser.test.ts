@@ -226,8 +226,12 @@ test("what was typed survives rolling, zooming, new events, another width and an
     const pagesOn = await swing(page, 320);
     await page.waitForTimeout(700);
     expect(await state()).toEqual([start[0]!, start[1]!, (start[2] as number) + 7 * pagesOn]);
-    await swing(page, -320 * pagesOn);
-    await page.waitForTimeout(700);
+    // back again, by as many swipes as that takes
+    for (let on = pagesOn; on !== 0; ) {
+      on += await swing(page, on > 0 ? -320 : 320);
+      await page.waitForTimeout(700);
+      expect(await state()).toEqual([start[0]!, start[1]!, (start[2] as number) + 7 * on]);
+    }
     await same("swiped back");
     // new events, a narrow place, and a view that the page opens itself
     await page.evaluate(() => window.calendarPage.setEvents([]));

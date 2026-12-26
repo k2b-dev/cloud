@@ -55,6 +55,12 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   let state: State | undefined;
   let swallow = false;
   let taken: PointerEvent | undefined;
+  /** Stops waiting for the click that the browser owes for the last press. */
+  let owed: (() => void) | undefined;
+  const settle = () => {
+    owed?.();
+    owed = undefined;
+  };
 
   const finish = () => {
     const ended = state;
@@ -100,6 +106,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
   };
   const follow = (event: PointerEvent, find: () => Pressed | undefined) => {
     cancel();
+    settle();
     swallow = false;
     // Ctrl and a click is the menu on a Mac and a new tab elsewhere
     if (event.button !== 0 || !event.isPrimary || event.ctrlKey || event.metaKey) return;
@@ -135,16 +142,23 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     const at = { x: event.clientX, y: event.clientY };
     if (carried) return carried.drop(at, { alt: event.altKey });
     if (!pressed.on || Math.hypot(at.x - start.x, at.y - start.y) >= (finger ? FINGER_WOBBLE : MOUSE_WAY)) return;
-    // Asked of the document, because a finger's events keep the element where it was set down. Only for the very same one
-    // every browser sends a click: Safari sends none when a word in the entry moved away and the entry itself lies there.
-    if (document.elementFromPoint(at.x, at.y) === target) return;
-    swallow = true;
-    pressed.on.click();
+    const { click } = pressed.on;
+    const own = () => {
+      owed = undefined;
+      swallow = true;
+      click();
+    };
+    // Asked of the document, because a finger's events keep the element where it was set down. Safari sends no click when a
+    // word in the entry moved away and the entry itself lies there, and none either when only the text of the word changed.
+    // So the very same element gets the browser's click where it comes, which is at once, and otherwise this one.
+    if (document.elementFromPoint(at.x, at.y) === target) owed = clock.after(0, own);
+    else own();
   };
   const lost = (event: PointerEvent) => {
     if (state && event.pointerId === state.id) cancel();
   };
   const click = (event: MouseEvent) => {
+    settle();
     // A click of the keyboard has no count and always means what it says.
     if (!swallow || event.detail === 0) return;
     swallow = false;
@@ -186,6 +200,7 @@ export const watchPress = (root: HTMLElement, clock: Clock, begin: (event: Point
     cancel,
     dispose() {
       cancel();
+      settle();
       root.removeEventListener("pointerdown", down);
       root.removeEventListener("pointermove", move);
       root.removeEventListener("pointerup", up);

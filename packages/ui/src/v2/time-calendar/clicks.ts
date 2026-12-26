@@ -123,12 +123,13 @@ export const watchClicks = (
     const lift = editing.lift(event);
     if (!what) return lift && { lift };
     const { element, run } = what;
+    const x = event.clientX;
     return {
       ...(lift && { lift }),
       on: {
         element,
         click: () => {
-          if (!run(event.clientX)) (element.isConnected ? element : find(element.dataset.entry!))?.click();
+          if (!run(x)) (element.isConnected ? element : find(element.dataset.entry!))?.click();
         },
       },
     };

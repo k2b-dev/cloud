@@ -123,7 +123,10 @@ export const createCreating = (
         .saving()
         .create({ ...sent, ...(task && { end: undefined }), id: `new ${++made}` }, () => onCreate(sent));
       const mine = untrack(draft) === now;
-      if (typeof outcome === "object" && !mine) return void toast(outcome.failed, { status: "bad" });
+      if (typeof outcome === "object" && !mine) {
+        const { failed: reason } = outcome;
+        return void toast(reason, { status: "bad" });
+      }
       if (!mine) return;
       if (outcome === "saved") {
         calendar.choose(dayOfMinute(now.times.from));
