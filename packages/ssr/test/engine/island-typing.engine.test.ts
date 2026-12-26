@@ -42,7 +42,7 @@ beforeAll(async () => {
         <textarea aria-label="Message" id="message" value={message()} onInput={(e) => { setMessage(e.currentTarget.value); record("message", "Input", e.currentTarget.value); document.documentElement.dataset.messageType = e.inputType.startsWith("insert") ? "insert" : e.inputType; }} onChange={() => record("message", "Change")} />
         <input type="search" aria-label="Search" id="search" value={search()} onInput={(e) => { setSearch(e.currentTarget.value); record("search", "Input", e.currentTarget.value); }} onChange={() => record("search", "Change")} />
         <input type="password" aria-label="Password" id="password" onInput={(e) => record("password", "Input", e.currentTarget.value)} />
-        <input type="text" aria-label="Code" id="code" disabled={Boolean(window.lockCode)} onInput={(e) => record("code", "Input", e.currentTarget.value)} />
+        <input type="text" aria-label="Code" id="code" disabled={Boolean(window.lockCode)} readOnly={Boolean(window.freezeCode)} onInput={(e) => record("code", "Input", e.currentTarget.value)} />
       </form>;
     }`,
   );
@@ -76,13 +76,23 @@ beforeAll(async () => {
       // does not render, before the others.
       const prefill = url.searchParams.get("prefill") ?? "";
       const note = url.searchParams.has("note") ? `<input type="text" aria-label="Note" id="note">` : "";
+      // A second field of the same type, name and label, which the island does not render.
+      const twin = url.searchParams.has("twin") ? `<input type="text" aria-label="Code" id="twin">` : "";
+      // The field "Code" as the island renders it, or with another identity.
+      const code =
+        {
+          type: `<input type="email" aria-label="Code" id="code">`,
+          name: `<input type="text" name="other" aria-label="Code" id="code">`,
+          label: `<input type="text" aria-label="Other" id="code">`,
+          tag: `<textarea aria-label="Code" id="code"></textarea>`,
+        }[url.searchParams.get("code") ?? ""] ?? `<input type="text" aria-label="Code" id="code">`;
       const props = `<!--ssr-props:${JSON.stringify(toJSON({}))}-->`;
       const another = url.searchParams.has("repeat")
         ? `<solid-island data-id="${nameId}"><!--ssr-props:${JSON.stringify(toJSON({ id: "another" }))}--><input type="text" aria-label="Name" id="another"></solid-island>`
         : "";
       return new Response(
         `<!doctype html><html><body><script>${TYPED_INPUT_SCRIPT}</script>
-        <solid-island data-id="${formId}">${props}<form>${note}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password"><input type="text" aria-label="Code" id="code"></form></solid-island>
+        <solid-island data-id="${formId}">${props}<form>${note}${twin}<textarea aria-label="Message" id="message">${prefill}</textarea><input type="search" aria-label="Search" id="search" value="Lager"><input type="password" aria-label="Password" id="password">${code}</form></solid-island>
         <solid-island data-id="${nameId}">${props}<input type="text" aria-label="Name" id="name"></solid-island>
         ${another}
         <script type="module">window.mountIslands = () => Promise.all([import('/_ssr/v1/${formId}.js'), import('/_ssr/v1/${nameId}.js')]);</script>
@@ -231,12 +241,14 @@ test("a draft the island restores stays, and the text typed before follows it", 
   }
 });
 
-test("a disabled counterpart and a value the browser set by itself take nothing", async () => {
+test("a disabled counterpart and a value that no person typed take nothing", async () => {
   const page = await open("", async (page) => {
     await page.evaluate(() => {
       (window as unknown as { lockCode: boolean }).lockCode = true;
-      // Like form restoration: the value changes without the person's input.
-      (document.getElementById("search") as HTMLInputElement).value = "Wiederhergestellt";
+      // Like form restoration or a script: the value changes, even with an event, but without the person's input.
+      const search = document.getElementById("search") as HTMLInputElement;
+      search.value = "Wiederhergestellt";
+      search.dispatchEvent(new InputEvent("input", { bubbles: true }));
     });
     await page.focus("#code");
     await page.keyboard.insertText("4711");
@@ -244,6 +256,63 @@ test("a disabled counterpart and a value the browser set by itself take nothing"
   try {
     const result = await state(page);
     expect([result.code, result.search, result.heard.codeInput, result.heard.searchInput]).toEqual(["", "Lager", undefined, undefined]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("text goes nowhere when the island's field has another type, name, label or tag", async () => {
+  for (const other of ["type", "name", "label", "tag"]) {
+    const page = await open(`?code=${other}`, async (page) => {
+      await page.focus("#code");
+      await page.keyboard.insertText("4711");
+    });
+    try {
+      const result = await state(page);
+      expect([other, result.code, result.heard.codeInput]).toEqual([other, "", undefined]);
+    } finally {
+      await page.close();
+    }
+  }
+});
+
+test("a read-only counterpart takes nothing", async () => {
+  const page = await open("", async (page) => {
+    await page.evaluate(() => {
+      (window as unknown as { freezeCode: boolean }).freezeCode = true;
+    });
+    await page.focus("#code");
+    await page.keyboard.insertText("4711");
+  });
+  try {
+    const result = await state(page);
+    expect([result.code, result.heard.codeInput]).toEqual(["", undefined]);
+  } finally {
+    await page.close();
+  }
+});
+
+test("a textarea that the island leaves empty takes the whole text, with what the server put there", async () => {
+  const page = await open("?prefill=Vorlage", async (page) => {
+    await page.focus("#message");
+    await page.keyboard.press("End");
+    await page.keyboard.insertText(" mit Zusatz");
+  });
+  try {
+    expect((await state(page)).message).toBe("Vorlage mit Zusatz");
+  } finally {
+    await page.close();
+  }
+});
+
+test("text from one of two equal fields goes nowhere when the island renders only one of them", async () => {
+  const page = await open("?twin", async (page) => {
+    await page.focus("#twin");
+    await page.keyboard.insertText("4711");
+  });
+  try {
+    const result = await state(page);
+    expect([result.code, result.heard.codeInput]).toEqual(["", undefined]);
   } finally {
     await page.close();
   }

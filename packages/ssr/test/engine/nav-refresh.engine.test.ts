@@ -25,20 +25,26 @@ let requests: string[] = [];
 /** The records the list shows, and whether rows and islands carry `data-key`. */
 let rows = ["a", "b"];
 let keyed = true;
+/** Whether a keyed record stands before the unkeyed static field. */
+let notice = false;
+/** Whether the server renders another element and another island at the places of the static text and the stable island. */
+let replaced = false;
 /** Whether the changing island's new props still render its field. */
 let changingField = true;
 const wrapper = (name: string, props: unknown, body = "") =>
   `<solid-island data-id="${ids[name]}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${body}</solid-island>`;
 const record = (key: string, body: string) => (keyed ? `<div data-key="${key}">${body}</div>` : `<div>${body}</div>`);
-const html = (path: string) => `<!doctype html><html lang="en"><head><title>${path} r${revision}</title></head><body>
+const html = (
+  path: string,
+) => `<!doctype html><html lang="en"><head><title>${path} r${revision}</title><meta name="description" content="r${revision}"></head><body>
   <script>${TYPED_INPUT_SCRIPT}</script>
   <div data-nav-shell="sig" data-nav-scope="/app">${wrapper("Rail", {})}
-  <main data-nav-root><h1>List</h1>
-    <p id="static">revision ${revision}</p>
-    <input id="static-field" aria-label="Static note">
+  <main data-nav-root data-revision="${revision}"><h1>List</h1>
+    ${replaced ? "<h2>Replaced</h2>" : `<p id="static" ${revision ? "data-new" : "data-old"}>revision ${revision}</p>`}
+    ${notice ? '<p data-key="notice">New</p>' : ""}<input id="static-field" aria-label="Static note">
     <div id="region" data-scroll-preserve="region" style="height:80px;overflow:auto"><div style="height:800px">tall</div></div>
-    ${record("changing", wrapper("Changing", { revision, field: changingField }))}
-    ${wrapper("Stable", { label: "stable" })}
+    ${record("changing", wrapper("Changing", { revision, field: changingField }).replace("<solid-island", `<solid-island class="r${revision}"`))}
+    ${wrapper(replaced ? "Replacement" : "Stable", { label: "stable" })}
     ${record("guarded", wrapper("Guarded", { revision }))}
     <ul id="rows">${rows.map((row) => `<li${keyed ? ` data-key="${row}"` : ""}><b>${row}</b><div><input name="note" aria-label="Note"></div></li>`).join("")}</ul>
     <a id="leave" href="/app/other">other</a> <a id="hash" href="#part">part</a>
@@ -66,6 +72,7 @@ const islands = {
         <dialog ref={dialog} id="dialog"><input id="dialog-field" aria-label="Dialog note" /></dialog>
       </section>;
     }`,
+  Replacement: `export default (props) => <p id="replacement">{props.label}</p>;`,
   Guarded: `import { createSignal } from "solid-js";
     import { protectUnsavedInput } from NAV;
     export default function Guarded(props) {
@@ -111,6 +118,8 @@ beforeEach(() => {
   requests = [];
   rows = ["a", "b"];
   keyed = true;
+  notice = false;
+  replaced = false;
   changingField = true;
 });
 afterAll(async () => {
@@ -162,12 +171,28 @@ test(`${browserName}: a soft refresh shows the server's new data in place, witho
   try {
     const page = await context.newPage();
     await open(page);
-    const length = await page.evaluate(() => history.length);
+    const length = await page.evaluate(() => {
+      window.addEventListener("ssr:nav-swapped", (event) => {
+        const { root } = (event as CustomEvent<{ root: Element }>).detail;
+        root.setAttribute("data-swapped", `${Number(root.getAttribute("data-swapped")) + 1}`);
+      });
+      return history.length;
+    });
     revision = 1;
     await refresh(page);
     expect(await page.locator("#static").textContent()).toBe("revision 1");
     expect(await page.locator("#changing").textContent()).toBe("r1");
     expect(await page.title()).toBe("/app/list r1");
+    expect(await page.locator("main").getAttribute("data-swapped")).toBe("1");
+    // The attributes follow too: on the column, on an element in it and on an island's wrapper, and the description.
+    expect(
+      await page.evaluate(() => [
+        document.querySelector("main")!.dataset.revision,
+        Object.keys(document.querySelector<HTMLElement>("#static")!.dataset).join(),
+        document.querySelector("#changing")!.closest("solid-island")!.className,
+        document.querySelector('meta[name="description"]')!.getAttribute("content"),
+      ]),
+    ).toEqual(["1", "new", "r1", "r1"]);
     expect(await page.evaluate(() => history.length)).toBe(length);
     expect(requests).toEqual(["fetch /app/list"]);
   } finally {
@@ -315,6 +340,33 @@ test(`${browserName}: reordered records keep their typed text and the focus`, as
   }
 });
 
+test(`${browserName}: typed text in a record the server dropped defers the refresh instead of leaving with it`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator('#rows li[data-key="b"] input').pressSequentially("note on b");
+    rows = ["a"];
+    revision = 1;
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["b", "note on b"],
+    ]);
+    // The whole refresh waits, not only the record.
+    expect(await page.locator("#static").textContent()).toBe("revision 0");
+
+    // Once the note is discarded, the waiting refresh removes the record.
+    await page.fill('#rows li[data-key="b"] input', "");
+    await page.locator("#count").focus();
+    await page.waitForFunction(() => document.querySelectorAll("#rows li").length === 1);
+    expect(await page.locator("#static").textContent()).toBe("revision 1");
+  } finally {
+    await context.close();
+  }
+});
+
 test(`${browserName}: unkeyed records that swap places defer the refresh instead of moving typed text to another record`, async () => {
   keyed = false;
   const context = await browser.newContext();
@@ -334,6 +386,70 @@ test(`${browserName}: unkeyed records that swap places defer the refresh instead
     ]);
     expect(await page.locator("#static").textContent()).toBe("revision 0");
     expect(await fieldEvents(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: typed text without a key defers the refresh when a record moves in before it`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#static-field").pressSequentially("typed");
+    notice = true;
+    revision = 1;
+    await refresh(page);
+    // Only its place says what the text belongs to, and that place changed.
+    expect(await outcome(page)).toBe("deferred");
+    expect(await page.locator("#static").textContent()).toBe("revision 0");
+    expect(await page.locator("#static-field").inputValue()).toBe("typed");
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a guarded draft and an unfinished character without a key defer the refresh when a record moves in before them`, async () => {
+  for (const work of ["draft", "composition"]) {
+    keyed = false;
+    notice = false;
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await open(page);
+      // A value that code sets is no typed text: only the guard of the island knows of this draft.
+      if (work === "draft")
+        await page.locator("#draft").evaluate((field) => {
+          (field as HTMLInputElement).value = "unsaved";
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        });
+      else {
+        await page.locator("#changing-field").focus();
+        await page.dispatchEvent("#changing-field", "compositionstart");
+      }
+      // The islands keep their props, so only their new place speaks against the refresh.
+      notice = true;
+      await refresh(page);
+      expect(await outcome(page)).toBe("deferred");
+      expect(await page.locator('[data-key="notice"]').count()).toBe(0);
+    } finally {
+      await context.close();
+    }
+  }
+});
+
+test(`${browserName}: a soft refresh replaces an element and an island of another kind at the same place`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    replaced = true;
+    await refresh(page);
+    await page.waitForSelector("#replacement");
+    expect(await page.locator("#replacement").textContent()).toBe("stable");
+    expect(await page.locator("#count").count()).toBe(0);
+    expect(await page.locator("main h2:not(#changing)").textContent()).toBe("Replaced");
+    expect(await page.locator("#static").count()).toBe(0);
   } finally {
     await context.close();
   }
@@ -421,6 +537,61 @@ test(`${browserName}: duplicate keys around typed text defer the refresh instead
       ["a", "second a"],
     ]);
     expect(await fieldEvents(page)).toEqual([]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a record never takes over the node of another key, also when the fetched page repeats a key`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator('#rows li[data-key="a"]').evaluate((row) => Object.assign(row, { shownFor: "a" }));
+    rows = ["b", "b"];
+    await refresh(page);
+    expect(await outcome(page)).toBe("refreshed");
+    expect(await page.locator("#rows li").evaluateAll((items) => items.map((item) => [item.dataset.key, "shownFor" in item]))).toEqual([
+      ["b", false],
+      ["b", false],
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a key that only the shown page repeats defers the refresh of text typed into one of its records`, async () => {
+  rows = ["a", "a"];
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator("#rows li").nth(1).locator("input").pressSequentially("second a");
+    rows = ["a"];
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["a", "second a"],
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a fetched page that shows a typed record's key twice defers the refresh`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    await page.locator('#rows li[data-key="b"] input').pressSequentially("note on b");
+    rows = ["b", "b"];
+    await refresh(page);
+    expect(await outcome(page)).toBe("deferred");
+    expect(await rowNotes(page)).toEqual([
+      ["a", ""],
+      ["b", "note on b"],
+    ]);
   } finally {
     await context.close();
   }

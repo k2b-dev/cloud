@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "fs";
 import { Hono } from "hono";
 import { tmpdir } from "os";
 import { join } from "path";
@@ -361,6 +361,25 @@ describe("routes", () => {
       expect(changed.status).toBe(200);
       expect(await changed.text()).toContain("export default 200");
       expect(changed.headers.get("ETag")).not.toBe(etag);
+    } finally {
+      rmSync(rootDir, { recursive: true, force: true });
+    }
+  });
+
+  test("answers If-Modified-Since with 304 only for a file that did not change since", async () => {
+    const rootDir = mkdtempSync(join(tmpdir(), "ssr-hono-modified-"));
+    try {
+      mkdirSync(join(rootDir, "_ssr"), { recursive: true });
+      const path = join(rootDir, "_ssr", "island.js");
+      writeFileSync(path, "export default 1;");
+      const changedAt = new Date("2026-01-02T03:04:05Z");
+      utimesSync(path, changedAt, changedAt);
+      const app = routes({ dev: true, rootDir, basePath: "", ssrPath: "/_ssr" });
+      const status = async (since: string) => (await app.request("/island.js", { headers: { "If-Modified-Since": since } })).status;
+
+      expect(await status("Fri, 02 Jan 2026 03:04:05 GMT")).toBe(304);
+      expect(await status("Fri, 02 Jan 2026 03:04:04 GMT")).toBe(200);
+      expect(await status("no date")).toBe(200);
     } finally {
       rmSync(rootDir, { recursive: true, force: true });
     }

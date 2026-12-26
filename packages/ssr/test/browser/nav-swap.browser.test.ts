@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, expect, mock, spyOn, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, jest, mock, spyOn, test } from "bun:test";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Window } from "happy-dom";
@@ -29,6 +29,7 @@ let slowId: string;
 /** A second slow entry: an evaluated module stays cached, so each test that waits on loading needs its own. */
 let laterId: string;
 let waitingId: string;
+let hangingId: string;
 let historyId: string;
 let scrollId: string;
 let previousLoadingSettings: { disableCSSFileLoading: boolean; handleDisabledFileLoadingAsSuccess: boolean };
@@ -132,6 +133,9 @@ beforeAll(async () => {
   const waiting = join(root, "Waiting.island.tsx");
   writeFileSync(waiting, readFileSync(slow, "utf8"));
   waitingId = islandIdFromFile(waiting, root);
+  const hanging = join(root, "Hanging.island.tsx");
+  writeFileSync(hanging, readFileSync(slow, "utf8"));
+  hangingId = islandIdFromFile(hanging, root);
   const history = join(root, "History.island.tsx");
   writeFileSync(
     history,
@@ -316,6 +320,12 @@ test("an uninstall clears data-nav-pending while a module import still waits", a
   }
 });
 
+/** Collects what a host hears of the next fallback. */
+const nextFallback = () => {
+  const heard: unknown[] = [];
+  window.addEventListener("ssr:nav-fallback", (event) => heard.push((event as CustomEvent).detail), { once: true });
+  return heard;
+};
 const failures = [
   ["non-HTML", () => response("plain", { headers: { "content-type": "text/plain" } })],
   ["403", () => response(html(), { status: 403 })],
@@ -323,6 +333,11 @@ const failures = [
   ["redirect cross-origin", () => response(html(), {}, "https://other.test/app/new")],
   ["signature mismatch", () => response(html("new").replace('data-nav-shell="sig"', 'data-nav-shell="other"'))],
   ["scope mismatch", () => response(html("new").replace('data-nav-scope="/app"', 'data-nav-scope="/"'))],
+  [
+    "other excluded paths",
+    () => response(html("new").replace('data-nav-scope="/app"', 'data-nav-scope="/app" data-nav-exclude="/app/docs"')),
+  ],
+  ["another text direction", () => response(html("new").replace("<html>", '<html dir="rtl">'))],
   ["module prefix mismatch", () => response(html("new").replace(prefix, `${prefix}/v2`))],
   ["stylesheet set change", () => response(html("new").replace("/base.css", "/other.css"))],
   ["missing root", () => response(html("new").replace("data-nav-root", "data-other-root"))],
@@ -333,8 +348,13 @@ test.each(failures)("%s falls back once with the mounted old column and history 
   install();
   const old = document.querySelector("main");
   const before = window.history.length;
+  const order: string[] = [];
+  window.addEventListener("ssr:nav-fallback", (event) => order.push(`reported ${(event as CustomEvent).detail.url}`), { once: true });
+  assign.mockImplementation(() => void order.push("loaded"));
   spyOn(globalThis, "fetch").mockResolvedValue(make());
   await swapPage("/app/requested");
+  // A host counts the fallback before the document goes away.
+  expect(order).toEqual(["reported https://example.test/app/requested", "loaded"]);
   expect(assign).toHaveBeenCalledTimes(1);
   expect(assign).toHaveBeenCalledWith("https://example.test/app/requested");
   expect(replace).not.toHaveBeenCalled();
@@ -344,6 +364,22 @@ test.each(failures)("%s falls back once with the mounted old column and history 
   expect(window.history.length).toBe(before);
   expect(window.location.pathname).toBe("/app/old");
   expect(console.error).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["status", () => response(html(), { status: 403 })],
+  ["type", () => response(html(), { headers: { "content-type": "application/json" } })],
+  ["final address", () => response(html(), {}, "https://example.test/login")],
+] as const)("a response with a wrong %s is cancelled without reading its body", async (_name, make) => {
+  install();
+  const result = make();
+  const read = spyOn(result, "text");
+  const cancel = spyOn(result.body!, "cancel");
+  spyOn(globalThis, "fetch").mockResolvedValue(result);
+  await swapPage("/app/requested");
+  expect(read).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(assign).toHaveBeenCalledTimes(1);
 });
 
 test.each(["evaluation throw", "404"])("module %s keeps old islands alive until one document load", async (kind) => {
@@ -428,7 +464,9 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
     expect(document.querySelector("[data-nav-shell]")!.hasAttribute("data-obsolete")).toBe(false);
     expect(document.activeElement).toBe(document.querySelector("main h1"));
     expect(document.activeElement!.getAttribute("tabindex")).toBe("-1");
-    expect(document.querySelector("[data-nav-announcer]")!.textContent).toBe("new");
+    const announcer = document.querySelector("[data-nav-announcer]")!;
+    expect(announcer.textContent).toBe("new");
+    expect([announcer.getAttribute("role"), announcer.getAttribute("aria-live")]).toEqual(["status", "polite"]);
     expect(disposed).toBe(1);
     expect(events).toEqual(["cleanup:old", "mount:new"]);
     expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
@@ -438,6 +476,36 @@ test("success disposes, mounts, copies attributes, commits history, focuses and 
     expect(document.querySelectorAll('link[rel="modulepreload"]')).toHaveLength(0);
   } finally {
     window.removeEventListener("ssr:island-dispose", dispose);
+  }
+});
+
+test("a swap does not ask beforeunload handlers", async () => {
+  install();
+  const unload = mock(() => {});
+  window.addEventListener("beforeunload", unload);
+  try {
+    spyOn(globalThis, "fetch").mockResolvedValue(response());
+    await swapPage("/app/new");
+    expect(document.title).toBe("new");
+    expect(unload).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("beforeunload", unload);
+  }
+});
+
+test("a swap adds, changes and removes the page description", async () => {
+  install();
+  const shown = () => [...document.querySelectorAll('meta[name="description"]')].map((meta) => meta.getAttribute("content"));
+  const fetch = spyOn(globalThis, "fetch");
+  try {
+    for (const description of ["first", "second", undefined]) {
+      const page = html("new").replace("<head>", description ? `<head><meta name="description" content="${description}">` : "<head>");
+      fetch.mockResolvedValueOnce(response(page));
+      await swapPage("/app/new");
+      expect(shown()).toEqual(description ? [description] : []);
+    }
+  } finally {
+    for (const meta of document.querySelectorAll('meta[name="description"]')) meta.remove();
   }
 });
 
@@ -668,6 +736,20 @@ test.each([false, true])("a native same-tab form submission with stopPropagation
   expect(replace).not.toHaveBeenCalled();
 });
 
+test.each(["_self", "_top", "_parent"])("a native form submission to %s stops a pending swap", async (target) => {
+  install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/A");
+  const form = document.createElement("form");
+  form.target = target;
+  document.body.append(form);
+  form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  requests[0]!.resolve(response(html("A"), {}, "https://example.test/app/A"));
+  await pending;
+  expect(document.title).toBe("old");
+  expect(window.location.pathname).toBe("/app/old");
+});
+
 test.each(["prevented", "_blank", "dialog"])("a %s form submission lets a pending swap commit", async (kind) => {
   install();
   const requests = deferredFetch(true);
@@ -714,6 +796,33 @@ test("an aborted module import can finish later without inserting or mounting it
   }
 });
 
+test("the first installation's timeout stays and also ends a swap whose module never finishes loading", async () => {
+  uninstall = installPageSwap({ timeout: 1_000 });
+  expect(installPageSwap({ timeout: 60_000 })).toBe(uninstall);
+  const reasons: unknown[] = [];
+  window.addEventListener("ssr:nav-fallback", (event) => reasons.push((event as CustomEvent).detail.reason), { once: true });
+  const loading = Promise.withResolvers<void>();
+  window.addEventListener("nav-module-loading", () => loading.resolve(), { once: true });
+  spyOn(globalThis, "fetch").mockResolvedValue(response(html("new", wrapper("new", hangingId))));
+  jest.useFakeTimers();
+  try {
+    const pending = swapPage("/app/requested");
+    await loading.promise;
+    jest.advanceTimersByTime(999);
+    expect(reasons).toEqual([]);
+    jest.advanceTimersByTime(1);
+    expect(reasons).toEqual(["timeout"]);
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("main b")!.textContent).toBe("old");
+    window.dispatchEvent(new Event("nav-module-release"));
+    await pending;
+    expect(assign).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+    window.dispatchEvent(new Event("nav-module-release"));
+  }
+});
+
 test("a column replaced while modules load falls back once without committing history", async () => {
   install();
   const loading = Promise.withResolvers<void>();
@@ -726,8 +835,10 @@ test("a column replaced while modules load falls back once without committing hi
     await loading.promise;
     const replacement = document.createElement("main");
     document.querySelector("main")!.replaceWith(replacement);
+    const reported = nextFallback();
     window.dispatchEvent(new Event("nav-module-release"));
     await pending;
+    expect(reported).toEqual([{ reason: "commit", url: "https://example.test/app/requested" }]);
     expect(document.querySelector("main")).toBe(replacement);
     expect(window.history.length).toBe(before);
     expect(window.location.pathname).toBe("/app/old");
@@ -746,11 +857,27 @@ test("commit failure after push replaces the requested document exactly once", a
     throw new Error("commit scroll failed");
   });
   const before = window.history.length;
+  const reported = nextFallback();
   await swapPage("/app/requested");
+  expect(reported).toEqual([{ reason: "commit", url: "https://example.test/app/requested" }]);
   expect(assign).not.toHaveBeenCalled();
   expect(replace).toHaveBeenCalledTimes(1);
   expect(replace).toHaveBeenCalledWith("https://example.test/app/requested");
   expect(window.history.length).toBe(before + 1);
+});
+
+test("a history write that the browser refuses loads the document and reports history-limit", async () => {
+  install();
+  spyOn(globalThis, "fetch").mockResolvedValue(response());
+  // The saved original: nav's own writes go past the wrapper.
+  const writes: { push: History["pushState"] } = Reflect.get(window.history, Symbol.for("@k2b/ssr/nav-history"));
+  spyOn(writes, "push").mockImplementation(() => {
+    throw new DOMException("Attempt to use history.pushState() more than 100 times per 10 seconds", "SecurityError");
+  });
+  const reported = nextFallback();
+  await swapPage("/app/requested");
+  expect(reported).toEqual([{ reason: "history-limit", url: "https://example.test/app/requested" }]);
+  expect(assign.mock.calls).toEqual([["https://example.test/app/requested"]]);
 });
 
 test.each(["shell", "root", "scope", "origin", "scope boundary"])(
@@ -762,7 +889,12 @@ test.each(["shell", "root", "scope", "origin", "scope boundary"])(
     if (kind === "scope") document.querySelector("[data-nav-shell]")!.removeAttribute("data-nav-scope");
     const href = kind === "origin" ? "https://other.test/app/A" : kind === "scope boundary" ? "/appbox" : "A";
     const fetch = spyOn(globalThis, "fetch");
+    const reported = mock(() => {});
+    window.addEventListener("ssr:nav-fallback", reported);
     await swapPage(href, { replace: true });
+    window.removeEventListener("ssr:nav-fallback", reported);
+    // Nothing failed: a page outside the scope is no fallback for a host to count.
+    expect(reported).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
     expect(replace).toHaveBeenCalledTimes(1);
     expect(replace).toHaveBeenCalledWith(new URL(href, "https://example.test/app/old").href);
@@ -907,7 +1039,9 @@ test.each(["replace root", "uninstall"])("disposal can %s without committing the
   window.addEventListener("ssr:island-dispose", dispose, { once: true });
   try {
     spyOn(globalThis, "fetch").mockResolvedValue(response());
+    const reported = nextFallback();
     await swapPage("/app/requested");
+    expect(reported).toEqual([{ reason: "commit", url: "https://example.test/app/requested" }]);
     // Application cleanup invalidates ownership before history, title or the root may commit.
     expect(assign).toHaveBeenCalledTimes(1);
     expect(assign).toHaveBeenCalledWith("https://example.test/app/requested");
@@ -1012,7 +1146,13 @@ test("refreshCurrentPath in the scope aborts a pending swap and updates the show
   expect(requests[0]!.signal.aborted).toBe(true);
   requests[0]!.resolve(response(html("A"), {}, "https://example.test/app/A"));
   requests[1]!.resolve(response(html("refreshed"), {}, "https://example.test/app/old"));
+  // The page stays, so what its islands opened stays open: @k2b/ui closes every dialog on this event.
+  const disposed = mock(() => {});
+  window.addEventListener("ssr:island-dispose", disposed);
   await Promise.all([pending, refreshed]);
+  window.removeEventListener("ssr:island-dispose", disposed);
+  expect(events).toEqual(["cleanup:old", "mount:refreshed"]);
+  expect(disposed).not.toHaveBeenCalled();
   expect(assign).not.toHaveBeenCalled();
   expect(replace).not.toHaveBeenCalled();
   expect(window.location.pathname).toBe("/app/old");
@@ -1262,9 +1402,9 @@ test("an explicit empty target stays in this tab under <base target>", () => {
   expect(fetch).toHaveBeenCalledTimes(1);
 });
 
-test("a fetched page with another <base> loads as a document", async () => {
+test.each(['href="/assets/"', 'target="_blank"'])("a fetched page with another <base> loads as a document (%s)", async (attribute) => {
   install();
-  spyOn(globalThis, "fetch").mockResolvedValue(response(html("new").replace("<head>", '<head><base href="/assets/">')));
+  spyOn(globalThis, "fetch").mockResolvedValue(response(html("new").replace("<head>", `<head><base ${attribute}>`)));
   await swapPage("/app/new");
   expect(assign).toHaveBeenCalledTimes(1);
   expect(assign).toHaveBeenCalledWith("https://example.test/app/new");
@@ -1615,17 +1755,42 @@ test("listenPopState installed before nav handles same-page entries and hides cr
   }
 });
 
-test("persisted pageshow on a foreign entry starts a traversal swap", async () => {
+test("a page back from the back-forward cache drops the swap it left pending", async () => {
   install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/requested");
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
+  requests[0]!.resolve(response());
+  await pending;
+  expect(window.location.pathname).toBe("/app/old");
+  expect(document.querySelector("main b")!.textContent).toBe("old");
+  expect(assign).not.toHaveBeenCalled();
+});
+
+test("the pageshow of a normal load leaves a pending swap alone", async () => {
+  install();
+  const requests = deferredFetch(true);
+  const pending = swapPage("/app/new");
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+  requests[0]!.resolve(response());
+  await pending;
+  expect(document.title).toBe("new");
+});
+
+test.each([
+  ["a foreign", { [markerKey]: { page: "cached", position: 3 } }],
+  ["an unmarked", null],
+])("persisted pageshow on %s entry starts a traversal swap", async (_kind, state) => {
+  install();
+  const shown = window.history.state[markerKey].page;
   const fetch = spyOn(globalThis, "fetch").mockResolvedValue(response());
-  History.prototype.replaceState.call(window.history, { [markerKey]: { page: "cached", position: 3 } }, "", "/app/new");
+  History.prototype.replaceState.call(window.history, state, "", "/app/new");
   const done = swapped("new");
-  const event = new Event("pageshow");
-  Object.defineProperty(event, "persisted", { value: true });
-  window.dispatchEvent(event);
+  window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }));
   await done;
   expect(fetch).toHaveBeenCalledTimes(1);
-  expect(window.history.state[markerKey]).toEqual({ page: "cached", position: 3 });
+  if (state) expect(window.history.state).toEqual(state);
+  else expect(window.history.state[markerKey].page).not.toBe(shown);
 });
 
 test("an unpatched unmarked push swaps on popstate and gains a new page id", async () => {
@@ -1645,6 +1810,8 @@ test.each([
   { page: "", position: 1 },
   { page: "other", position: "1" },
   { page: "other", position: NaN },
+  { page: "other", position: -1 },
+  { page: "other", position: 1.5 },
   { page: "other", position: 1, scroll: { window: { x: 0, y: 0 }, regions: [{}] } },
 ])("invalid marker fails safe on traversal: %j", async (invalid) => {
   install();
@@ -1652,7 +1819,9 @@ test.each([
   const done = swapped("new");
   arrive({ [markerKey]: invalid }, "/app/new");
   await done;
-  expect(window.history.state[markerKey]).toEqual({ page: expect.any(String), position: expect.any(Number) });
+  const { page, position } = window.history.state[markerKey];
+  expect(page).not.toBe(typeof invalid === "object" && invalid && "page" in invalid ? invalid.page : invalid);
+  expect(Number.isSafeInteger(position) && position >= 0).toBe(true);
 });
 
 test.each(["push", "replace to another URL"])("an island %s during a traversal fetch drops it without reload", async (mode) => {
@@ -1689,11 +1858,14 @@ test("a traversal redirect inside scope reloads the arriving URL without changin
   install();
   const done = Promise.withResolvers<void>();
   const reload = spyOn(window.location, "reload").mockImplementation(() => done.resolve());
-  spyOn(globalThis, "fetch").mockResolvedValue(response(html("redirected"), {}, "https://example.test/app/redirected"));
+  const redirected = response(html("redirected"), {}, "https://example.test/app/redirected");
+  const read = spyOn(redirected, "text");
+  spyOn(globalThis, "fetch").mockResolvedValue(redirected);
   const before = window.history.length;
   arrive({ [markerKey]: { page: "other", position: 5 } }, "/app/new#section");
   await done.promise;
   expect(reload).toHaveBeenCalledTimes(1);
+  expect(read).not.toHaveBeenCalled();
   expect(window.history.length).toBe(before);
   expect(window.location.href).toBe("https://example.test/app/new#section");
   expect(document.title).toBe("old");
@@ -1843,16 +2015,54 @@ test.each(["{", "null", "{}", '[null, [12, {}], ["bad", {}], ["bad-window", {"wi
   },
 );
 
+test("malformed stored snapshots do not drop the valid ones beside them", () => {
+  const valid = { window: { x: 0, y: 15 }, regions: [{ key: "list", x: 0, y: 5 }] };
+  const at = '"window":{"x":0,"y":1}';
+  const malformed = [
+    `null`,
+    `["short"]`,
+    `[5,{${at},"regions":[]}]`,
+    `["long",{${at},"regions":[]},1]`,
+    `["nothing",null]`,
+    `["no-window",{"regions":[]}]`,
+    `["no-x",{"window":{"y":1},"regions":[]}]`,
+    `["infinite-x",{"window":{"x":1e999,"y":1},"regions":[]}]`,
+    `["infinite-y",{"window":{"x":0,"y":1e999},"regions":[]}]`,
+    `["regions-object",{${at},"regions":{}}]`,
+    `["region-null",{${at},"regions":[null]}]`,
+    `["region-without-key",{${at},"regions":[{"x":0,"y":1}]}]`,
+    `["region-empty-key",{${at},"regions":[{"key":"","x":0,"y":1}]}]`,
+    `["region-without-y",{${at},"regions":[{"key":"list","x":0}]}]`,
+  ];
+  window.sessionStorage.setItem(scrollKey, `[${JSON.stringify(["valid:1", valid])},${malformed.join(",")}]`);
+  install();
+  const entry = window.history.state[markerKey];
+  window.dispatchEvent(new Event("pagehide"));
+  expect(JSON.parse(window.sessionStorage.getItem(scrollKey)!)).toEqual([
+    ["valid:1", valid],
+    [`${entry.page}:${entry.position}`, { window: { x: 0, y: 0 }, regions: [] }],
+  ]);
+});
+
 test.each(["getItem", "setItem"] as const)("unavailable storage (%s) does not break navigation", async (method) => {
-  spyOn(window.sessionStorage, method).mockImplementation(() => {
+  const storage = window.sessionStorage;
+  const original = storage[method];
+  const blocked = mock(() => {
     throw new DOMException("Storage unavailable", "SecurityError");
   });
-  install();
-  window.dispatchEvent(new Event("pagehide"));
-  expect(window.history.state[markerKey].scroll).toEqual({ window: { x: 0, y: 0 }, regions: [] });
-  spyOn(globalThis, "fetch").mockResolvedValue(response());
-  await swapPage("/app/new");
-  expect(document.title).toBe("new");
+  // spyOn() has no effect here: Happy DOM's storage ignores the assignment of a method.
+  Object.defineProperty(storage, method, { configurable: true, value: blocked });
+  try {
+    install();
+    window.dispatchEvent(new Event("pagehide"));
+    expect(blocked).toHaveBeenCalled();
+    expect(window.history.state[markerKey].scroll).toEqual({ window: { x: 0, y: 0 }, regions: [] });
+    spyOn(globalThis, "fetch").mockResolvedValue(response());
+    await swapPage("/app/new");
+    expect(document.title).toBe("new");
+  } finally {
+    Object.defineProperty(storage, method, { configurable: true, value: original });
+  }
 });
 
 test("the scroll map keeps the 50 most recently remembered entries, including after loading", () => {
@@ -1973,6 +2183,27 @@ test("a fragment navigation during a pending traversal belongs to the arriving p
   }
 });
 
+test("a hash that replaces the address keeps the entry's place and fetches nothing", () => {
+  const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 }, entries: () => [] });
+  Object.defineProperty(window, "navigation", { configurable: true, value: navigation });
+  const fetch = spyOn(globalThis, "fetch").mockResolvedValue(response());
+  try {
+    install();
+    const page = window.history.state[markerKey];
+    // location.replace("#later")
+    navigation.dispatchEvent(
+      Object.assign(new Event("navigate"), { navigationType: "replace", destination: { key: "page" }, hashChange: true }),
+    );
+    History.prototype.replaceState.call(window.history, null, "", "/app/old#later");
+    window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    expect(window.history.state[markerKey]).toEqual({ page: page.page, position: page.position });
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    uninstall();
+    Reflect.deleteProperty(window, "navigation");
+  }
+});
+
 test("a hash navigation after a dialog Back that nav never saw departs from the page entry", () => {
   const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "page", index: 4 }, entries: () => [] });
   Object.defineProperty(window, "navigation", { configurable: true, value: navigation });
@@ -2006,6 +2237,38 @@ test("a hash navigation after a dialog Back that nav never saw departs from the 
   }
 });
 
+test.each([
+  ["a push", () => window.history.pushState(null, "", "/app/old?tab=B")],
+  [
+    "Back within the page",
+    () => {
+      const first = window.history.state;
+      window.history.pushState(null, "", "/app/old?tab=B");
+      arrive(first);
+    },
+  ],
+  [
+    "a jump to a fragment",
+    () => {
+      click("/app/old#part");
+      History.prototype.pushState.call(window.history, null, "", "/app/old#part");
+      window.dispatchEvent(new PopStateEvent("popstate", { state: null }));
+    },
+  ],
+])("while a traversal loads, the scroll belongs to the entry that the page shows after %s", (_name, move) => {
+  install();
+  let y = 0;
+  Object.defineProperty(window, "scrollY", { configurable: true, get: () => y });
+  move();
+  const { page, position } = window.history.state[markerKey];
+  deferredFetch(true);
+  arrive({ [markerKey]: { page: "other", position: position + 5 } }, "/app/other");
+  y = 640;
+  window.dispatchEvent(new Event("pagehide"));
+  const stored = new Map<string, { window: { y: number } }>(JSON.parse(window.sessionStorage.getItem(scrollKey)!));
+  expect(stored.get(`${page}:${position}`)?.window.y).toBe(640);
+});
+
 test("scrolling the shown page while a traversal loads keeps that scroll for Forward", async () => {
   install();
   let y = 0;
@@ -2029,7 +2292,11 @@ test("scrolling the shown page while a traversal loads keeps that scroll for For
   expect(window.scrollTo).toHaveBeenLastCalledWith(0, 800);
 });
 
-test("a newer unmarked entry at the same URL drops a traversal to an unmarked entry", async () => {
+test.each([
+  ["the patched pushState", () => window.history.pushState([], "", "/app/new")],
+  // Only the entry's key tells this one apart: nav's wrapper never sees the push.
+  ["a push nav does not see", () => History.prototype.pushState.call(window.history, [], "", "/app/new")],
+])("a newer unmarked entry at the same URL drops a traversal to an unmarked entry (%s)", async (_name, push) => {
   const navigation = Object.assign(new EventTarget(), { currentEntry: { key: "initial", index: 2 } });
   Object.defineProperty(window, "navigation", { configurable: true, value: navigation });
   try {
@@ -2039,7 +2306,7 @@ test("a newer unmarked entry at the same URL drops a traversal to an unmarked en
     navigation.currentEntry = { key: "unmarked", index: 1 };
     arrive(null, "/app/new");
     navigation.currentEntry = { key: "newer", index: 2 };
-    window.history.pushState([], "", "/app/new");
+    push();
     const result = response();
     const read = spyOn(result, "text");
     requests[0]!.resolve(result);
@@ -2096,6 +2363,17 @@ test("navigate(replace) that cancels a pending traversal gives the entry to the 
   navigate("/app/B?tab=2", { replace: true, viewTransition: false });
   expect(requests[0]!.aborted).toBe(true);
   expect(window.history.state[markerKey]).toEqual({ page: b.page, position: a1[markerKey].position });
+});
+
+test("a same-URL replace after a cancelled traversal gives the entry to the shown page", () => {
+  install();
+  const shown = window.history.state[markerKey];
+  const requests = deferredFetch(true);
+  arrive({ [markerKey]: { page: "other", position: 5 } }, "/app/new");
+  cancelPageSwap();
+  expect(requests[0]!.aborted).toBe(true);
+  window.history.replaceState({ island: 1 }, "");
+  expect(window.history.state).toEqual({ island: 1, [markerKey]: { page: shown.page, position: 5 } });
 });
 
 test.each(["preserve", "manual"] as const)(
@@ -2189,7 +2467,10 @@ test("a cross-page traversal is reported as ssr:nav-popstate before nav hides it
   install();
   const reported: unknown[] = [];
   const report = (event: Event) => reported.push("detail" in event ? event.detail : undefined);
+  const raw: Event[] = [];
+  const hear = (event: Event) => raw.push(event);
   window.addEventListener("ssr:nav-popstate", report);
+  window.addEventListener("popstate", hear);
   try {
     const page = window.history.state;
     window.history.pushState(null, "", "/app/old?tab=1");
@@ -2204,9 +2485,11 @@ test("a cross-page traversal is reported as ssr:nav-popstate before nav hides it
     const cross = new PopStateEvent("popstate", { state: foreign });
     window.dispatchEvent(cross);
     expect(reported).toEqual([cross]);
+    expect(raw).toEqual([same]);
     await done;
   } finally {
     window.removeEventListener("ssr:nav-popstate", report);
+    window.removeEventListener("popstate", hear);
   }
 });
 
@@ -2293,6 +2576,15 @@ test.each(["reload", "back_forward"])("%s restores saved region scroll again aft
   expect(window.scrollTo).toHaveBeenCalledTimes(2);
 });
 
+test("a normal document load starts at the top, whatever scroll its entry holds", () => {
+  const snapshot = { window: { x: 0, y: 240 }, regions: [] };
+  window.history.replaceState({ [markerKey]: { page: "loaded", position: 4, scroll: snapshot } }, "");
+  const timing = { name: window.location.href, entryType: "navigation", startTime: 0, duration: 0, type: "navigate", toJSON: () => ({}) };
+  spyOn(window.performance, "getEntriesByType").mockReturnValue([timing]);
+  install();
+  expect(window.scrollTo).not.toHaveBeenCalled();
+});
+
 test("the reload replay notices a last island that renders nothing", async () => {
   disposeIslands(document);
   document.querySelector("main")!.innerHTML =
@@ -2333,7 +2625,11 @@ test.each(["wheel", "touchstart", "keydown", "pointerdown"])("%s before initial 
   }
 });
 
-test.each(["push", "replace"])("a navigate() %s before the initial islands mount cancels the reload replay", async (kind) => {
+test.each([
+  ["navigate() push", () => navigate("/app/old?tab=2", { viewTransition: false })],
+  ["navigate() replace", () => navigate("/app/old?tab=2", { replace: true, viewTransition: false })],
+  ["raw push", () => window.history.pushState(null, "", "/app/old?tab=2")],
+])("a %s before the initial islands mount cancels the reload replay", async (_name, move) => {
   const snapshot = { window: { x: 0, y: 240 }, regions: [{ key: "list", x: 0, y: 110 }] };
   const timing = { name: window.location.href, entryType: "navigation", startTime: 0, duration: 0, type: "reload", toJSON: () => ({}) };
   spyOn(window.performance, "getEntriesByType").mockReturnValue([timing]);
@@ -2342,7 +2638,7 @@ test.each(["push", "replace"])("a navigate() %s before the initial islands mount
   document.querySelector("main")!.innerHTML = wrapper("list", scrollId);
   window.history.replaceState({ [markerKey]: { page: "reloaded", position: 4, scroll: snapshot } }, "");
   install();
-  navigate("/app/old?tab=2", { replace: kind === "replace", viewTransition: false });
+  move();
   const calls = (window.scrollTo as ReturnType<typeof mock>).mock.calls.length;
   mountIslands(document);
   await (window as unknown as Window).happyDOM.waitUntilComplete();
@@ -2489,6 +2785,9 @@ test("a cleanup that moves history during a traversal commit loads where it went
   install();
   const reload = spyOn(window.location, "reload").mockImplementation(() => {});
   const requests = deferredFetch(true);
+  const reported: unknown[] = [];
+  const report = (event: Event) => reported.push({ ...(event as CustomEvent).detail, reloads: reload.mock.calls.length });
+  window.addEventListener("ssr:nav-fallback", report);
   const dispose = () => navigate("/app/new?moved", { viewTransition: false });
   window.addEventListener("ssr:island-dispose", dispose, { once: true });
   try {
@@ -2499,8 +2798,10 @@ test("a cleanup that moves history during a traversal commit loads where it went
     await Promise.resolve();
     expect(window.location.search).toBe("?moved");
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(reported).toEqual([{ reason: "history", url: window.location.href, reloads: 0 }]);
     expect(document.title).toBe("old");
   } finally {
+    window.removeEventListener("ssr:nav-fallback", report);
     window.removeEventListener("ssr:island-dispose", dispose);
   }
 });

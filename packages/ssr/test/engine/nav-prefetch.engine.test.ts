@@ -18,10 +18,13 @@ let root: string;
 let origin: string;
 let railId: string;
 let pageId: string;
+let slowId: string;
 /** Every page request the server saw: path and whether it was an early request. */
 let seen: { path: string; prefetch: boolean }[] = [];
 /** Bumped by POST /api/write: pages show it, so a stale page is visible. */
 let revision = 0;
+/** Whether the server holds the module of the island that only the page `slow` has. */
+let holdModule = false;
 /** Early requests the test holds; each answers with the revision it saw when it arrived. */
 const held = new Set<() => void>();
 /** How many requests the server has held so far; a test waits for it before releasing. */
@@ -38,13 +41,14 @@ const wrapper = (id: string, props: unknown, body: string) =>
   `<solid-island data-id="${id}"><!--ssr-props:${JSON.stringify(toJSON(props))}-->${body}</solid-island>`;
 const html = (label: string, seenRevision: number) => `<!doctype html><html lang="en"><head><title>${label}</title></head><body>
   <div data-nav-shell="sig" data-nav-scope="/app">${wrapper(railId, {}, "")}
-  <main data-nav-root><h1>${label}</h1>${wrapper(pageId, { label, revision: seenRevision }, "")}</main></div>
+  <main data-nav-root><h1>${label}</h1>${wrapper(pageId, { label, revision: seenRevision }, "")}${label === "slow" ? wrapper(slowId, {}, "") : ""}</main></div>
   <script type="module" data-ssr-assets="/_ssr">document.querySelectorAll('solid-island').forEach(e=>import('/_ssr/'+e.dataset.id+'.js'));</script>
   </body></html>`;
 beforeAll(async () => {
   root = makeTempRoot(".ssr-nav-prefetch-");
   const rail = join(root, "Rail.island.tsx");
   const page = join(root, "Page.island.tsx");
+  const slow = join(root, "Slow.island.tsx");
   writeFileSync(
     rail,
     `import { createSignal, onMount, onCleanup } from "solid-js";
@@ -69,18 +73,26 @@ beforeAll(async () => {
     }`,
   );
   writeFileSync(page, `export default (props) => <p data-mounted>{props.label} r{props.revision}</p>;`);
+  writeFileSync(slow, `export default () => <p data-slow>slow</p>;`);
   railId = islandIdFromFile(rail, root);
   pageId = islandIdFromFile(page, root);
+  slowId = islandIdFromFile(slow, root);
   await buildIslands({ pattern: "**/*.island.tsx", cwd: root, outdir: join(root, "_ssr"), dev: false, verbose: false });
   server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     async fetch(request) {
       const url = new URL(request.url);
-      if (url.pathname.startsWith("/_ssr/"))
-        return new Response(Bun.file(join(root, "_ssr", url.pathname.split("/").at(-1)!)), {
-          headers: { "content-type": "text/javascript" },
-        });
+      if (url.pathname.startsWith("/_ssr/")) {
+        const file = url.pathname.split("/").at(-1)!;
+        if (holdModule && file === `${slowId}.js`) {
+          const { promise, resolve } = Promise.withResolvers<void>();
+          held.add(resolve);
+          heldTotal++;
+          await promise;
+        }
+        return new Response(Bun.file(join(root, "_ssr", file)), { headers: { "content-type": "text/javascript" } });
+      }
       if (url.pathname === "/api/write") {
         revision++;
         return Response.json({ revision });
@@ -113,6 +125,7 @@ beforeAll(async () => {
 beforeEach(() => {
   seen = [];
   revision = 0;
+  holdModule = false;
 });
 afterEach(releaseHeld);
 afterAll(async () => {
@@ -268,6 +281,34 @@ test(`${browserName}: a write while the taken early answer still loads makes the
     expect(seen).toEqual([
       { path: "/app/b", prefetch: true },
       { path: "/app/b", prefetch: false },
+    ]);
+  } finally {
+    await context.close();
+  }
+});
+
+test(`${browserName}: a write while the new page's modules load makes the swap fetch the page again`, async () => {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await open(page);
+    holdModule = true;
+    const before = heldTotal;
+    await page.evaluate(() => document.querySelector("#b")!.setAttribute("href", "/app/slow"));
+    await page.hover("#b");
+    const pressed = answered(page, "/app/slow");
+    await page.mouse.down();
+    await pressed;
+    await page.mouse.up();
+    // The swap accepted the early answer and now waits for the island module, when a write lands.
+    await heldReached(before + 1);
+    await page.evaluate(() => fetch("/api/write", { method: "POST" }).then((response) => response.json()));
+    releaseHeld();
+    await page.waitForSelector("main [data-slow]");
+    expect(await page.locator("main [data-mounted]").textContent()).toBe("slow r1");
+    expect(seen).toEqual([
+      { path: "/app/slow", prefetch: true },
+      { path: "/app/slow", prefetch: false },
     ]);
   } finally {
     await context.close();
