@@ -414,7 +414,7 @@ const open = async (
     const chat = /^\/api\/ai\/conversations\/(Wart42|Tops42|Urlb42)$/.exec(url.pathname);
     if (chat) {
       // A chat that opens only when the test lets it, for presses while it loads.
-      if (chat[1] === options.heldChat?.id) await options.heldChat.answer;
+      if (options.heldChat && chat[1] === options.heldChat.id) await options.heldChat.answer;
       return route.fulfill({ json: detailOf(state, chat[1] as ChatId) });
     }
     // The chat's stream stays open and quiet.
