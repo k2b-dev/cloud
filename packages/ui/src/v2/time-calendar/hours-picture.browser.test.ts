@@ -437,6 +437,7 @@ test("week and day pass axe, light and dark, with the small card and the list of
   await pages.open(scene({ events: [...shopEvents(), ...signEvents()], checks: true, opens: true }), WIDE, async (page) => {
     await page.addScriptTag({ content: axeSource });
     const check = async (state: string) => {
+      await settle(page);
       const found = await page.evaluate(async () => {
         const result = await window.axe!.run(document.querySelector("#root")!, {
           elementRef: true,

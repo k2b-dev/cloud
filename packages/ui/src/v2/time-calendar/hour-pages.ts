@@ -13,6 +13,8 @@ const REST_MARGIN = 8;
 const TURN_MARGIN = 3;
 /** The scroller stands still once it has said nothing for this long. */
 const STILL = 160;
+/** A roll that begins after a pause like this closes the small window. One that opened while it rolls goes along. */
+const ROLL_PAUSE = 250;
 
 /** Little by little while something moves, at rest also the pages beside it, or everything in the picture at once. */
 export type DrawHow = "moving" | "resting" | "now";
@@ -64,6 +66,8 @@ export const createHourPages = (options: HourPagesOptions) => {
   let rolls = false;
   /** The scroller moved and has not rested since. */
   let moving = false;
+  /** When the browser last rolled something. */
+  let rolledAt = Number.NEGATIVE_INFINITY;
   let cancelStill = () => {};
   let cancelFrame: (() => void) | undefined;
 
@@ -211,7 +215,10 @@ export const createHourPages = (options: HourPagesOptions) => {
       drawAt("moving");
       calendar.arrive(first(clamp(Math.round(left / width), 0, HOUR_PAGES - 1)));
     }
-    calendar.closeWindow();
+    const now = clock.now();
+    if (now - rolledAt > ROLL_PAUSE) calendar.closeWindow();
+    else calendar.placeWindow();
+    rolledAt = now;
   };
   const onScroll = () => {
     cancelFrame ??= clock.frame(scrolled);
