@@ -322,12 +322,13 @@ fifteen shards at 10.97 minutes, leaving too little room for new browser files:
 adding one file in [#2810](https://github.com/k2b-dev/cloud/pull/2810) tipped
 the runner guard to 660.45 seconds against its 660-second target.
 
-The current weights are the medians of seven green merge queue runs of
-24 December 2026, [51585063714](https://github.com/k2b-dev/cloud/actions/runs/51585063714)
-to [51600177665](https://github.com/k2b-dev/cloud/actions/runs/51600177665).
-The unit suites take 346.5 minutes in total and the WebKit files 595.8 minutes.
-With the 15% reserve this gives 28 unit shards of at most 12.7 minutes and
-64 WebKit shards of at most 9.6 minutes.
+The current weights are the medians of three green merge queue runs of
+26 December 2026, [51890038302](https://github.com/k2b-dev/cloud/actions/runs/51890038302),
+[51889884177](https://github.com/k2b-dev/cloud/actions/runs/51889884177), and
+[51884494885](https://github.com/k2b-dev/cloud/actions/runs/51884494885).
+The unit suites take 380.2 minutes in total and the WebKit files 632.8 minutes.
+With the 15% reserve this gives 30 unit shards of at most 13.4 minutes and
+68 WebKit shards of at most 9.6 minutes.
 These are historical planning estimates, not new CI wall times or a guarantee
 for files of any size. Keep contexts isolated between tests, as required above.
 Refresh the weights and reconsider the matrix when the measured workload grows;
@@ -345,9 +346,9 @@ suites with their weights:
 
 At the slowest 1 % a unit shard stays within 20 minutes with up to 882 seconds of
 weights, and a WebKit shard with up to 886 seconds beside its warm-up of 22
-seconds. The full set needs 25 unit and 41 WebKit jobs for that, fewer than it
-uses; its heaviest shards weigh 778 and 576 seconds. No cut covers the rare
-slowest machines: at 2.5x a shard could hold only 480 seconds of weights.
+seconds. With the current weights, the full set needs 27 unit and 43 WebKit jobs
+for that, fewer than it uses; its heaviest shards weigh 801 and 572 seconds.
+No cut covers the rare slowest machines: at 2.5x a shard could hold only 480 seconds of weights.
 
 ### Outdated weights
 
