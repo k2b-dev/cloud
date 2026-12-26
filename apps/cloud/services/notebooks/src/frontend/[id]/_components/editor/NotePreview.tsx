@@ -15,7 +15,7 @@ type Props = {
   /** Nothing in the note changes by a press: its tasks stay as they are and its tags have no buttons. */
   readOnly: boolean;
   /** The line under the title once the note changed after the page was sent. */
-  titleMeta: string | null;
+  titleMeta?: string | null;
   historyIncomplete: boolean;
   /** The note's symbol and cover, above its text as the editor shows them. */
   head?: JSX.Element;

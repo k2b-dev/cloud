@@ -1425,7 +1425,7 @@ function EditorInstance(
     const presses = followEarlyPresses({
       view: editorView,
       writable: () => deviceReady() && !syncEnded.ended(),
-      lost: () => toast(t().pressAgain),
+      lost: () => toast(t().pressAgain, { title: t().pressAgainTitle }),
     });
     createEffect(() => {
       const view = editorView();
