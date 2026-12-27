@@ -9,7 +9,7 @@ import type { UserFilesCall } from "./activity";
 import { FilesError } from "./errors";
 import { validateConfiguration } from "./paths";
 import { CONFIGURATION_KEY, defaultConfiguration, parseStoredConfiguration, StoredConfigurationSchema } from "./stored-configuration";
-import { checkVersionNumbers, saveVersionNumbers, VERSIONS_KEY } from "./version-numbers";
+import { checkVersionNumbers, lockVersionChange, saveVersionNumbers, VERSIONS_KEY } from "./version-numbers";
 
 const key = CONFIGURATION_KEY;
 const describeVersions = ({ last, days, weeks, months }: VersionRetention) =>
@@ -83,9 +83,10 @@ export async function writeConfiguration(input: ConfigurationInput, call: UserFi
 }
 export async function resetConfiguration(call: UserFilesCall): Promise<void> {
   const changed = await sql.begin(async (tx) => {
-    // The numbers first, as a save does, so the two never wait for each other in a circle.
-    const versions = await saveVersionNumbers(tx, null);
+    await lockVersionChange(tx);
     await settings.remove(key, tx);
+    // Without the configuration, so the history names the old numbers also when only the configuration was unreadable.
+    const versions = await saveVersionNumbers(tx, null);
     await recordAudit(tx, call, "reset", versions);
     return versions ? [key, VERSIONS_KEY] : [key];
   });

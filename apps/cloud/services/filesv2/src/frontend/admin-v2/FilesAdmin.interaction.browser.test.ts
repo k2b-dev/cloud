@@ -2,7 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync } from "node:fs";
 import { basename, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
-import type { Browser, Page } from "playwright";
+import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../packages/ui/test/browser";
 import {
   activityRange,
@@ -1412,6 +1412,13 @@ test("the version numbers explain themselves while somebody types and are saved 
   }
 }, 60_000);
 
+/** Whether the whole element is on the screen and nothing, such as the floating bar, covers it. */
+const inView = (locator: Locator) =>
+  locator.evaluate((node) => {
+    const { left, top, bottom } = node.getBoundingClientRect();
+    return [top + 2, bottom - 2].every((y) => node.contains(document.elementFromPoint(left + 2, y)));
+  });
+
 test.each([1440, 390])(
   "version numbers another administrator saved meanwhile are not lowered unseen (%s)",
   async (width) => {
@@ -1441,7 +1448,12 @@ test.each([1440, 390])(
       await number("Letzte Versionen").fill("20");
       expect(await lower.count()).toBe(0);
       await page.getByRole("button", { name: "Speichern" }).click();
-      await page.getByText("Die Seite zeigt jetzt die neuen Zahlen mit deinen Änderungen", { exact: false }).waitFor();
+      // The bar cuts long sentences off, so the notice stands in the group, and the page goes there.
+      const notice = group.getByText("Die Seite zeigt jetzt die neuen Zahlen mit deinen Änderungen", { exact: false });
+      await notice.waitFor();
+      await page.getByText("Die Zahlen der Versionen haben sich geändert.", { exact: false }).waitFor();
+      await settled(page);
+      expect(await inView(notice)).toBe(true);
       expect(refused).toEqual([{ last: 20, days: 30, weeks: 0, months: 12 }]);
       expect(saved.days).toBe(365);
       // The page has the other administrator's days, keeps what was typed here, and has nothing to warn about.
@@ -1449,14 +1461,21 @@ test.each([1440, 390])(
       expect(await number("Letzte Versionen").inputValue()).toBe("20");
       expect(await collabora.inputValue()).toBe("https://office.example.org/");
       expect(await lower.count()).toBe(0);
-      // Sixty days were more than this page showed at first and are less than what is saved, so now it warns.
-      await number("Tage").fill("60");
+      // Once more, now with a number that both changed: four weeks are more than this page shows and less than what is
+      // saved by now. It is refused again, and then the page warns where the person looks.
+      saved = { ...saved, weeks: 8 };
+      await number("Wochen").fill("4");
+      expect(await lower.count()).toBe(0);
+      const retry = page.getByRole("button", { name: "Erneut versuchen" });
+      await retry.click();
       await lower.waitFor();
-      await group.evaluate((node) => node.scrollIntoView({ block: "start" }));
+      await settled(page);
+      expect(saved).toEqual({ last: 10, days: 365, weeks: 8, months: 12 });
+      expect([await inView(notice), await inView(lower)]).toEqual([true, true]);
       await shot(page, "version-numbers-changed", width);
-      await number("Tage").fill("365");
-      await Promise.all([page.waitForEvent("domcontentloaded"), page.getByRole("button", { name: "Erneut versuchen" }).click()]);
-      expect(saved).toEqual({ last: 20, days: 365, weeks: 0, months: 12 });
+      await number("Wochen").fill("8");
+      await Promise.all([page.waitForEvent("domcontentloaded"), retry.click()]);
+      expect(saved).toEqual({ last: 20, days: 365, weeks: 8, months: 12 });
     } finally {
       await page.close();
     }

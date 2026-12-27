@@ -15,9 +15,10 @@ import {
   useLocale,
   useToast,
 } from "@k2b/ui/v2";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { apiClient } from "../../api/client";
 import {
+  type AdminResult,
   type Area,
   type Availability,
   type Configuration,
@@ -112,12 +113,20 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     const saved = typedVersions(draft.stored().versions);
     return next !== null && (!saved || VERSION_RETENTION_FIELDS.some((field) => next[field] < saved[field]));
   };
+  const [versionsChanged, setVersionsChanged] = createSignal(false);
+  createEffect(() => {
+    if (!draft.dirty()) setVersionsChanged(false);
+  });
+  let rule: HTMLDivElement | undefined;
   /**
    * Somebody saved other numbers after this page was read. It takes them over and keeps only what was typed here, so
    * the sentence and the warning speak about the numbers that a save would really replace.
    */
   const takeOverVersions = async () => {
-    const result = await read(await apiClient.admin.$get({ query: { view: "settings", includeEntries: "false" } }), t().failed);
+    const result = await read<AdminResult>(
+      await apiClient.admin.$get({ query: { view: "settings", includeEntries: "false" } }),
+      t().failed,
+    );
     const shown = draft.stored();
     const typed = value().versions;
     const current = versionInputs(result.configuration.versions);
@@ -125,6 +134,9 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     for (const field of VERSION_RETENTION_FIELDS) if (typed[field] !== shown.versions[field]) merged[field] = typed[field];
     draft.set("versions", merged);
     draft.saved({ ...shown, versions: current }, shown);
+    // The bar has no room for the whole sentence. It stands beside the rule and its warning, where the next look belongs.
+    setVersionsChanged(true);
+    rule?.scrollIntoView({ block: "center" });
   };
   const save = async (next: Draft) => {
     const days = Number(next.activityRetentionDays);
@@ -148,7 +160,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
       await takeOverVersions().catch(() => {
         throw error;
       });
-      throw new Error(t().versionsChanged);
+      throw new Error(t().versionsChangedShort);
     }
     toast(t().saved2, { status: "ok" });
     refreshCurrentPath();
@@ -547,7 +559,12 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
                   );
                 }}
               </For>
-              <div class="fa-rule" role="status">
+              <div class="fa-rule" role="status" ref={rule}>
+                <Show when={versionsChanged()}>
+                  <p class="fa-rule-warn">
+                    <Icon name="alert-triangle" /> {t().versionsChanged}
+                  </p>
+                </Show>
                 <Show when={versions()} fallback={<p>{versionsKept() ? t().versionsUnreadable : t().versionsNoRule}</p>}>
                   {(rule) => <p>{versionRuleSentences(locale(), rule())}</p>}
                 </Show>

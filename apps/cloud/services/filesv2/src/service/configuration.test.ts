@@ -35,6 +35,7 @@ beforeEach(() => {
   });
   spyOn(audit, "record").mockResolvedValue();
   spyOn(versionNumbers, "saveVersionNumbers").mockResolvedValue(null);
+  spyOn(versionNumbers, "lockVersionChange").mockResolvedValue();
   spyOn(settingsCache, "invalidateSettingsCache").mockImplementation(async (keys) => {
     expect(committed).toBe(true);
     expect(keys).toEqual(["filesv2.configuration"]);
