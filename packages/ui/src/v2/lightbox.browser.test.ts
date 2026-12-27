@@ -310,8 +310,8 @@ const load = async ({
   await page.goto(`${origin}${search}`);
   const opener = page.getByRole("button", { name: "View files" });
   await (byKey ? opener.press("Enter") : opener.click()).catch((error: unknown) => {
-      throw new AggregateError([error, ...errors], "The fixture did not start");
-    });
+    throw new AggregateError([error, ...errors], "The fixture did not start");
+  });
   if (!failFrame) await page.locator("dialog.k2-lightbox:is([open], [data-inline])").waitFor();
   return page;
 };
@@ -2248,7 +2248,13 @@ describe("a form around the viewer hears nothing of it", () => {
         const press = async (name: string) => enter(page, button(name));
         const from = async (menu: string, entry: string) => {
           await enter(page, page.locator(".k2-lightbox").getByRole("button", { name: menu }).first());
-          await enter(page, page.getByRole("menuitem", { name: entry }).or(page.getByRole("menuitemradio", { name: entry })).first());
+          await enter(
+            page,
+            page
+              .getByRole("menuitem", { name: entry })
+              .or(page.getByRole("menuitemradio", { name: entry }))
+              .first(),
+          );
           await page.getByRole("menu").waitFor({ state: "detached" });
         };
         const jumped = () => page.locator(".k2-lightbox-jump").inputValue();
