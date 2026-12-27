@@ -14,7 +14,6 @@ export const shareMessages = i18n.define({
       downloadMeta: "Others see the folder and get files from it.",
       upload: "Upload",
       uploadMeta: "Others put files into it but do not see what is inside.",
-      // as long as the sentence it replaces, so the card keeps its height
       uploadNamesMeta: "Others put files into it and see the names of uploads.",
       name: "Name",
       seenByAll: "Everyone who opens the link sees it.",

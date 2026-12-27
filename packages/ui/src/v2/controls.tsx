@@ -2907,6 +2907,11 @@ export type ChoiceOption =
       /** One quiet line under the words in a `cards` choice: what the option holds, such as a template's tables. */
       meta?: string;
       /**
+       * The other line `meta` can show, such as when an option below changes what the choice does: the card keeps the
+       * height of the longer one, so nothing below it moves. Only the line shown is heard.
+       */
+      reserve?: string;
+      /**
        * A picture above the words in a `cards` choice, drawn from `Picture`: for a difference that people have to
        * understand before they choose, such as who sees something. Screen readers do not hear it, so the words say the
        * same. Every option has one, or none has; it takes the place of `mark`.
@@ -3085,6 +3090,7 @@ const ChoiceGroup = (props: ChoiceProps) => {
               ...(picture !== undefined ? { picture } : mark ? { visual: <Mark {...mark} /> } : {}),
               label: option.label,
               description: "meta" in option ? option.meta : undefined,
+              reserve: "reserve" in option ? option.reserve : undefined,
               get disabled() {
                 return props.disabled;
               },

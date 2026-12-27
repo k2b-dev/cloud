@@ -199,6 +199,7 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
                 value: "inbox",
                 label: t().upload,
                 meta: showNames() ? t().uploadNamesMeta : t().uploadMeta,
+                reserve: showNames() ? t().uploadMeta : t().uploadNamesMeta,
                 picture: (
                   <>
                     <Picture.Sign icon="folder" color="var(--k2-app)" />

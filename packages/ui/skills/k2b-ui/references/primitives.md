@@ -1561,7 +1561,8 @@ a popover: they keep the text edge there, as a field does. Put them in
 `Inline wrap` to share a line.
 Give it a `label`, optional `description` and one of `icon`, `visual` or
 `picture` (above the words, drawn from `Picture`; every tile of the group has
-one or none has).
+one or none has). A `description` that can change names its other sentence in
+`reserve`, so the tile keeps its height.
 Destinations use `href`, optionally `onNavigate` and `current`. Actions
 use `onClick` and may expose `pressed`.
 
@@ -2016,7 +2017,8 @@ For mutation outcomes follow [Changes](data.md#changes).
   technology. `cards` (one to choose) shows options that need a line each
   to tell them apart, such as the template of a new base, as cards two to
   a row: an option adds `mark` (`{ icon, color }`, 28 px) and `meta` (a
-  quiet line that wraps, never cut); the point stands at the card's end and
+  quiet line that wraps, never cut; where an option below can change that line,
+  the other line goes in `reserve`, so the card keeps its height); the point stands at the card's end and
   the chosen card has the accent's edge. On the phone the cards are one
   list of 56 px rows, the chosen row tinted. They stay radio points: one Tab
   stop, arrows move, the form sends the value. An option's `picture`

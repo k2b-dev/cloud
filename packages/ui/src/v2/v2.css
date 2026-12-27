@@ -9685,6 +9685,18 @@
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
 }
+/* the other sentence a tile can show (`reserve`) lies unseen in the same place, so the longer one gives the height */
+.k2-ui .k2-tile-button-description[data-other] {
+  display: grid;
+}
+.k2-ui .k2-tile-button-description[data-other]::before,
+.k2-ui .k2-tile-button-description[data-other] > span {
+  grid-area: 1 / 1;
+}
+.k2-ui .k2-tile-button-description[data-other]::before {
+  content: attr(data-other);
+  visibility: hidden;
+}
 .k2-ui :is(.k2-tile-button, .k2-tile-button-body) > .k2-icon {
   font-size: 20px;
   color: var(--k2-subtle);
