@@ -6,7 +6,7 @@ import { chatTestNow, pinPageClock, startChatHarness, viewer } from "./ChatWorks
 
 declare global {
   interface Window {
-    tints: { text: string; over: boolean }[];
+    tints: { of: string | null; text: string; over: boolean }[];
   }
 }
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
@@ -54,7 +54,7 @@ const shot = async (page: Page, name: string) => {
   await page.screenshot({ path: `${process.env.CHAT_QUOTE_SHOTS}/${name}.png` });
 };
 /**
- * Records in `window.tints` every passage the feed tints and whether the tint is gone again. The tint ends by itself, so
+ * Records in `window.tints` every passage the feed tints, on which message, and whether the tint is gone again. The tint ends by itself, so
  * a slow machine can miss it when it only looks afterwards.
  */
 const recordTints = () => {
@@ -63,7 +63,11 @@ const recordTints = () => {
   const remove = CSS.highlights.delete.bind(CSS.highlights);
   window.tints = [];
   CSS.highlights.set = (key, highlight) => {
-    if (key === name) window.tints.push({ text: [...highlight].join(""), over: false });
+    if (key === name) {
+      const range = [...highlight][0] as Range;
+      const item = range.startContainer.parentElement!.closest("[data-key]");
+      window.tints.push({ of: item?.getAttribute("data-key") ?? null, text: range.toString(), over: false });
+    }
     return set(key, highlight);
   };
   CSS.highlights.delete = (key) => {
@@ -166,7 +170,7 @@ test("a selected passage goes into the composer as a quote, is sent with the ans
     await sent.locator("button.k2b-message-quote").click();
     await shot(page, "04-jump-light-1440");
     await page.waitForFunction(() => window.tints.length > 0 && window.tints.every((tint) => tint.over));
-    expect(await page.evaluate(() => window.tints)).toEqual([{ text: passage, over: true }]);
+    expect(await page.evaluate(() => window.tints)).toEqual([{ of: source, text: passage, over: true }]);
     expect(await page.evaluate(() => window.marks)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
