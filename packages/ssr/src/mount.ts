@@ -95,34 +95,11 @@ const notifyMount = () => {
   for (const listener of [...(registry().listeners ?? [])]) listener();
 };
 
-type Place = { area: Element; top: number; left: number };
-/** Every area around the focused element, up to the page itself, as the person has scrolled it. */
-const placesAround = (focused: Element | null): Place[] => {
-  const places: Place[] = [];
-  if (!focused || focused === document.body) return places;
-  for (let area = focused.parentElement; area; area = area.parentElement) places.push({ area, top: area.scrollTop, left: area.scrollLeft });
-  return places;
-};
-/**
- * Scrolls an area back to its place and says whether it got there. An island is empty for a moment while it draws: the
- * page and the areas around it may have moved towards their start by then, and an area `inside` it begins there. What a
- * component has scrolled itself stays.
- */
-const scrollBack = (area: Element, { top, left }: Place, inside: boolean): boolean => {
-  const there = () => Math.abs(area.scrollTop - top) <= 1 && Math.abs(area.scrollLeft - left) <= 1;
-  const own = inside
-    ? area.scrollTop !== 0 || area.scrollLeft !== 0
-    : Math.abs(area.scrollTop) > Math.abs(top) || Math.abs(area.scrollLeft) > Math.abs(left);
-  if (!there() && !own) area.scrollTo({ top, left, behavior: "instant" });
-  return there();
-};
-
 const mountElement = <Props extends object>(
   element: HTMLElement,
   Component: Component<Props>,
   Fallback?: Component<IslandErrorProps>,
   ready?: (() => void)[],
-  scrolled?: Place[],
 ): void => {
   const { mounted } = registry();
   if (mounted.has(element)) return;
@@ -143,7 +120,7 @@ const mountElement = <Props extends object>(
     document.addEventListener("compositionend", () => mountElement(element, Component, Fallback), { once: true });
     return;
   }
-  const start = (after?: (() => void)[], places = placesAround(document.activeElement)): void => {
+  const start = (after?: (() => void)[]): void => {
     const failed = (error: unknown) => {
       const retry = () => start();
       report(element, error, retry);
@@ -159,10 +136,12 @@ const mountElement = <Props extends object>(
       // and text typed into a server field moves to the same field (typed-fields.ts).
       const all = element.getElementsByTagName("*");
       const active = document.activeElement;
-      const server = places.length ? [...all] : [];
+      const server = [...all];
       const focused = active ? server.indexOf(active) : -1;
+      // Every area around the focus, up to the page, as the person has scrolled it. An area inside the island is drawn anew.
+      const places: [area: Element, top: number, left: number][] = [];
+      for (let area = focused < 0 ? null : active; area; area = area.parentElement) places.push([area, area.scrollTop, area.scrollLeft]);
       const typed = captureTypedFields(element);
-      element.innerHTML = "";
       const dispose = render(() => {
         const owner = getOwner();
         if (owner) {
@@ -170,7 +149,7 @@ const mountElement = <Props extends object>(
           islands.roots ??= new WeakMap();
           islands.roots.set(owner, element);
         }
-        return createComponent(ErrorBoundary, {
+        const drawn = createComponent(ErrorBoundary, {
           fallback: (error: unknown, reset: () => void) => {
             report(element, error, reset);
             if (!Fallback) return defaultFallback(reset);
@@ -192,33 +171,32 @@ const mountElement = <Props extends object>(
             return createComponent(Component, fromJSON<Props>(JSON.parse(text)));
           },
         });
+        // Only now: a component that reads the scroll position or the size of the window makes the browser lay out the page,
+        // and without the server's markup the page and the areas around the island would be shorter and move.
+        element.innerHTML = "";
+        return drawn;
       }, element);
       mounted.set(element, dispose);
-      // Without the focus or typed text in it, an island only owes the person a page that stays where they scrolled it.
-      if (focused >= 0 || typed.length || places.some(({ top, left }) => top || left)) {
+      if (focused >= 0 || typed.length) {
         restore = () => {
           if (mounted.get(element) !== dispose) return;
           // Take the nodes before any event, since the collection is live.
           const node = all[focused];
-          const counterparts = places.map(({ area }) => all[server.indexOf(area)]);
+          const areas = places.map(([area]) => all[server.indexOf(area)] ?? area);
           const typedFocus = restoreTypedFields(element, typed);
-          const target = typedFocus?.field ?? node;
           const inPlace = places
-            .map((place, index) => {
-              if (!server.includes(place.area)) return scrollBack(place.area, place, false);
-              const area = counterparts[index];
-              if (!area) return false;
-              const holds = !!target && area.contains(target);
-              // The browser may draw other elements than the server did, so an area without the element has to look the same.
-              if (!holds && (area.localName !== place.area.localName || area.className !== place.area.className)) return false;
-              return scrollBack(area, place, true) && holds;
+            .map(([before, top, left], index) => {
+              const area = areas[index]!;
+              const holds = area.contains(typedFocus?.field ?? node ?? null);
+              // The browser may draw other elements than the server, so an area without the element has to look the same.
+              // What the component has scrolled itself stays.
+              if ((holds || area.className === before.className) && !area.scrollTop && !area.scrollLeft)
+                area.scrollTo({ top, left, behavior: "instant" });
+              return holds && Math.abs(area.scrollTop - top) + Math.abs(area.scrollLeft - left) < 2;
             })
             .every(Boolean);
           if (typedFocus) focusTypedField(typedFocus, inPlace);
-          else if (node instanceof HTMLElement) {
-            const heading = restoreHeading(active, node);
-            restoreFocus(node, inPlace || heading);
-          }
+          else if (node instanceof HTMLElement) restoreFocus(node, restoreHeading(active, node) || inPlace);
         };
       }
     } catch (error) {
@@ -237,7 +215,7 @@ const mountElement = <Props extends object>(
       notifyMount();
     }
   };
-  start(ready, scrolled);
+  start(ready);
 };
 
 const wrappers = (root: ParentNode): HTMLElement[] => {
@@ -259,9 +237,7 @@ export const mount = <Props extends object>(
   // Repeated instances can each add styles. Install them all before the first onMount reads layout.
   // Restore early input and notify scroll restoration only after those effects have run.
   const ready: (() => void)[] = [];
-  // Before the first of them draws: each one may move the page while it is empty.
-  const places = placesAround(document.activeElement);
-  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready, places)));
+  batch(() => elements.forEach((element) => mountElement(element, Component, Fallback, ready)));
   for (const finish of ready) finish();
   for (let i = 0; i < ready.length; i++) notifyMount();
 };

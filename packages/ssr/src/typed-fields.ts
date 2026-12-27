@@ -156,7 +156,7 @@ export const restoreTypedFields = (root: Element, carried: readonly Carried[]): 
 export const restoreFocus = (element: HTMLElement, inPlace: boolean) => {
   element.getBoundingClientRect();
   element.focus({ preventScroll: inPlace });
-  if (!inPlace && document.activeElement === element) element.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+  if (!inPlace && element === document.activeElement) element.scrollIntoView({ block: "nearest" });
 };
 
 /**
