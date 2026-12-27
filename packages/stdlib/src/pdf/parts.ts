@@ -145,10 +145,20 @@ const fieldsOf = async (
   // In damaged files, levels can lead only to each other. Readers still show their places as fields.
   if (nodes.length === 0 && visited.size > 0) nodes.push({ name: "", kind: "other", signed: false });
   // A field that the form lists below another one comes along with it. If that one does not know it, it would be gone.
-  const dropped = inForm.some((value) => {
+  const unkept = inForm.filter((value) => {
     const dict = source.dict(value);
     return dict !== undefined && !visited.has(dict) && !allPages(source, pages).has(value);
   });
+  // A field written into the list itself, word for word like one that stays, adds nothing.
+  const kept = new Set<string>();
+  if (unkept.some((value) => value instanceof PDFDict))
+    for (const dict of visited) {
+      if (pace.due) await pace.pause();
+      const text = String(dict);
+      source.spend(text.length);
+      kept.add(text);
+    }
+  const dropped = unkept.some((value) => !(value instanceof PDFDict && kept.has(String(value))));
   return { nodes, listed, dropped };
 };
 
@@ -430,11 +440,11 @@ const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
   }
   const ranges = [...places]
     .map(([from, value]) => {
-      const [found, dict] = [source.get(value), source.dict(value)];
+      const dict = source.dict(value);
       const [style, prefix, start] = ["S", "P", "St"].map((key) => source.get(dict?.get(name(key))));
       if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
-      // Acrobat can write an empty text here.
-      if (found && !dict) lost.add("PageLabels.Nums");
+      // Acrobat can write an empty text here. An empty entry or a reference to nothing is no label either.
+      if (!dict) lost.add("PageLabels.Nums");
       const first = start instanceof PDFNumber ? start.asNumber() : start ? 0 : 1;
       const counts = Number.isInteger(first) && first > 0 && first <= LARGEST;
       if (!counts) lost.add("PageLabels.St");

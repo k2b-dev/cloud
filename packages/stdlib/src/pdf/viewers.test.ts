@@ -41,6 +41,8 @@ describe("page labels with a value that no label can have", () => {
     ["0 << /S /D /St 99999999999 >>", ["1", "2"], "PageLabels.St"],
     ["0 << /S /Words /P (p) >> 1 << /S /r /St 4 >>", ["p", "iv"], "PageLabels.S"],
     ["0 () 1 << /S /D >>", ["", "1"], "PageLabels.Nums"],
+    ["0 << /S /D >> 1 null", ["1", ""], "PageLabels.Nums"],
+    ["0 << /S /D >> 1 999 0 R", ["1", ""], "PageLabels.Nums"],
   ] as const)
     test(list, async () => {
       const { rotated, reversed } = await changed(labelled(list));

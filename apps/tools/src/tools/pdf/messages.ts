@@ -133,7 +133,7 @@ export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => s
     PASSWORD_REQUIRED: (file) => `${file} opens only with a password. Save a copy without the password, then open that.`,
     RESTRICTED: (file) => `${file} is protected against changes with an owner password.`,
     UNSUPPORTED: (file) =>
-      `${file} cannot be changed here. It is built by a form program, protected in a way that cannot be read here, or has a form field that would get lost.`,
+      `${file} cannot be changed here. It is built by a form program, protected in a way that cannot be read here, or has a form field that might get lost.`,
     TOO_LARGE: (file) =>
       `${file} unpacks to more data than can be processed here, or repeats parts far more often than usual, so it cannot be changed.`,
     TOO_MANY_PAGES: (file) => `${file} has too many pages. A file can have up to 5000.`,
@@ -147,7 +147,7 @@ export const errorTexts: Record<Locale, Record<PdfErrorCode, (file: string) => s
     PASSWORD_REQUIRED: (file) => `${file} lässt sich nur mit Passwort öffnen. Speichere eine Kopie ohne Passwort und öffne diese.`,
     RESTRICTED: (file) => `${file} ist mit einem Besitzerpasswort gegen Änderungen geschützt.`,
     UNSUPPORTED: (file) =>
-      `${file} lässt sich hier nicht ändern. Sie wird von einem Formularprogramm aufgebaut, ist so geschützt, dass sie hier nicht gelesen werden kann, oder hat ein Formularfeld, das verloren ginge.`,
+      `${file} lässt sich hier nicht ändern. Sie wird von einem Formularprogramm aufgebaut, ist so geschützt, dass sie hier nicht gelesen werden kann, oder hat ein Formularfeld, das verloren gehen könnte.`,
     TOO_LARGE: (file) =>
       `${file} enthält entpackt mehr Daten, als hier verarbeitet werden können, oder wiederholt Teile ungewöhnlich oft, und lässt sich deshalb nicht ändern.`,
     TOO_MANY_PAGES: (file) => `${file} hat zu viele Seiten. Eine Datei darf höchstens 5000 haben.`,

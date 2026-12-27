@@ -100,8 +100,9 @@ their page. A PDF can also say which pages the print dialog selects at first
 A page label counts from a whole number of 1 or more, as digits, Roman numerals or letters. If a file
 has anything else there, viewers such as pdf.js show none of its labels. The functions leave such a
 value out and report `document_entry_removed` with `PageLabels.St` for the number or `PageLabels.S`
-for the kind. The label then counts from 1, or it shows only its fixed text. If something other than a
-label stands in the list, the label is empty, and the entry is `PageLabels.Nums`.
+for the kind. The label then counts from 1, or it shows only its fixed text. If the list has no label at
+a place where it names one, for example `null` or a text, the label is empty, and the entry is
+`PageLabels.Nums`.
 
 A PDF for a mass mailing (PDF/VT) says for each recipient at which page the letter starts and
 ends. When a page moves, a page of another recipient could stand in between. So `reorderPages`
@@ -158,7 +159,7 @@ a `status` for HTTP. There is never a partial result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field would be lost, and no notice can name it |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it |
 | `TOO_LARGE` | 413 | The file or its unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no page, a page that does not exist or an impossible rotation |

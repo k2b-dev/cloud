@@ -786,6 +786,30 @@ describe("a form that lists a field below another field", () => {
         message: "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.",
       });
   });
+  test("is refused for a field in the list itself that no kept field repeats", async () => {
+    const draft = new Draft("form");
+    const [parent, part] = [draft.pdf.reserve(), draft.pdf.reserve()];
+    draft.pdf.set(parent, `<< /T (parent) /FT /Tx /Kids [${part} 0 R] >>`);
+    draft.pdf.set(part, `<< /T (part) /V (value) /Parent ${parent} 0 R >>`);
+    draft.page();
+    const file = draft.build(`/AcroForm << /Fields [${parent} 0 R << /T (part) /V (other) /Parent ${parent} 0 R >>] >>`);
+    const result = await pdf.rotatePages(file, { degrees: 90 });
+    expect(result.ok ? "ok" : result.error.code).toBe("UNSUPPORTED");
+  });
+  test("is not refused for a copy that is written into the list of the form", async () => {
+    const draft = new Draft("form");
+    const [parent, part] = [draft.pdf.reserve(), draft.pdf.reserve()];
+    const body = `<< /T (part) /V (value) /Parent ${parent} 0 R /Subtype /Widget /Rect [10 10 90 30] >>`;
+    draft.pdf.set(parent, `<< /T (parent) /FT /Tx /Kids [${part} 0 R] >>`);
+    draft.pdf.set(part, body);
+    draft.page({ annotations: [`${part} 0 R`] });
+    const file = draft.build(`/AcroForm << /Fields [${parent} 0 R ${body}] >>`);
+    const before = (await readPdfjs(file)).fields;
+    for (const result of [await pdf.rotatePages(file, { degrees: 90 }), await pdf.reorderPages(file, [1])]) {
+      if (!result.ok) throw new Error(result.error.message);
+      expect((await readPdfjs(result.data.bytes)).fields).toEqual(before);
+    }
+  });
   test("stays when a page shows the field", async () => {
     const result = await pdf.rotatePages(build(true), { degrees: 90 });
     if (!result.ok) throw new Error(result.error.message);
