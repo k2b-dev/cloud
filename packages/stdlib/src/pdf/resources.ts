@@ -1,5 +1,6 @@
 import { PDFArray, type PDFContext, PDFDict, PDFName, PDFNull, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
 import { altered, type Copier } from "./copy";
+import { GROUPS } from "./forms";
 import { isText, name, type Pace, perSource, plainName, type Source, type SourcePage } from "./source";
 
 const RESOURCES = name("Resources");
@@ -10,8 +11,6 @@ const DA = name("DA");
 const CONTENTS = name("Contents");
 const CHARS = name("CharProcs");
 const SUBTYPE = name("Subtype");
-/** Lists of what the content of a page can use. Colors come last, because the others can name them as well. */
-const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
 /** Color spaces that count without being named. */
 const DEFAULTS = new Set(["DefaultGray", "DefaultRGB", "DefaultCMYK"]);
 
@@ -39,8 +38,9 @@ const listOf = (source: Source, page: SourcePage) => source.dict(page.dict.get(R
 /** Everything that the lists of the pages name. */
 const listed = perSource((source: Source, pages: readonly SourcePage[]) => {
   const found = new Set<PDFObject>();
-  for (const list of new Set(pages.map((page) => listOf(source, page))))
-    for (const key of GROUPS) for (const [, [, value]] of entriesOf(source, source.dict(list?.get(key)))) found.add(value);
+  const groups = new Set<PDFDict | undefined>();
+  for (const list of new Set(pages.map((page) => listOf(source, page)))) for (const key of GROUPS) groups.add(source.dict(list?.get(key)));
+  for (const group of groups) for (const [, [, value]] of entriesOf(source, group)) found.add(value);
   return found;
 });
 
@@ -87,7 +87,7 @@ export class Resources {
 
   /**
    * The list of the form or of a field with what fields need when a person fills them in. Some programs take the list of the
-   * pages. Such an entry stays if a field names it, or if `isUsed` says that the result has it anyway.
+   * pages. Such an entry stays if one of the holders or its look names it, or if `isUsed` says that the result has it anyway.
    */
   async defaults(
     list: PDFDict,
@@ -99,11 +99,11 @@ export class Resources {
     const { source } = this.copier;
     const onPages = listed(source, this.copier.all);
     const named = new Set<string>();
-    const doubtful = [...GROUPS].flatMap((key) =>
-      [...entriesOf(source, source.dict(list.get(key)))].flatMap(([text, [entry, value]]) =>
-        onPages.has(value) && !isUsed(value) ? [{ key, text, entry }] : [],
-      ),
-    );
+    const doubtful = [...GROUPS].flatMap((key) => {
+      const entries = entriesOf(source, source.dict(list.get(key)));
+      source.spend(entries.size);
+      return [...entries].flatMap(([text, [entry, value]]) => (onPages.has(value) && !isUsed(value) ? [{ key, text, entry }] : []));
+    });
     if (doubtful.length === 0) return list;
     for (const holder of holders) {
       const text = source.get(holder?.get(DA));
@@ -111,9 +111,19 @@ export class Resources {
       source.spend(bytes.length >> 3);
       for (const [, font] of bytes.matchAll(/\/([^\s()<>[\]{}/%]+)/g)) named.add(plainName(font!));
     }
-    for (const look of this.looks(annotations)) for (const text of (await source.content(look, pace)).names) named.add(text);
+    for (const look of new Set(this.looks(annotations))) {
+      const { names } = await source.content(look, pace);
+      source.spend(names.size);
+      for (const text of names) named.add(text);
+      if (pace.due) await pace.pause();
+    }
     const groups = new Map<PDFName, [PDFName, undefined][]>();
-    for (const { key, text, entry } of doubtful) if (!named.has(text)) groups.set(key, [...(groups.get(key) ?? []), [entry, undefined]]);
+    for (const { key, text, entry } of doubtful) {
+      if (named.has(text)) continue;
+      const group = groups.get(key);
+      if (group) group.push([entry, undefined]);
+      else groups.set(key, [[entry, undefined]]);
+    }
     const { grammar } = this.copier.partial!;
     const cut = (dict: PDFDict, changes: readonly [PDFName, PDFObject | undefined][]) => {
       const next = altered(source, dict, changes);
@@ -149,6 +159,7 @@ export class Resources {
     const ref = this.out.register(dict);
     this.made.set(list, { ref, dict });
     const colors = source.dict(list.get(COLORS));
+    source.spend(entriesOf(source, colors).size);
     const defaults = [...entriesOf(source, colors)].flatMap(([key, entry]) => (DEFAULTS.has(key) ? [entry] : []));
     if (colors && defaults.length > 0) this.add(list, COLORS, colors, defaults);
     return ref;
@@ -197,8 +208,8 @@ export class Resources {
           const nearer = entriesOf(source, source.dict(own?.get(key)));
           const entries = entriesOf(source, group);
           const found: (readonly [PDFName, PDFObject])[] = [];
+          source.spend(Math.min(names.size, nearer.size + entries.size));
           const wanted = matching(names, nearer, entries);
-          source.spend(wanted.length);
           if (key === COLORS) for (const text of wanted) colors.add(text);
           for (const text of key === COLORS ? colors : wanted) {
             const near = nearer.get(text);
@@ -223,7 +234,10 @@ export class Resources {
     const names = new Set<string>();
     const read = (value: PDFObject | undefined, depth = 0) => {
       const found = source.get(value);
-      if (found instanceof PDFName) names.add(plainName(found.asString().slice(1)));
+      if (found instanceof PDFName) {
+        source.spend(found.asString().length >> 3);
+        names.add(plainName(found.asString().slice(1)));
+      }
       // The base of a list of colors, or what an unusual color falls back to.
       if (found instanceof PDFArray && depth < 4) for (const item of source.array(found).slice(1, 4)) read(item, depth + 1);
     };
@@ -276,7 +290,10 @@ export class Resources {
     for (const stream of streams) {
       const content = await source.content(stream, pace);
       // Some programs cut the content of a page in the middle of a name.
-      if (end !== undefined && content.start) all.push(new Set([plainName(end + content.start)]));
+      if (end !== undefined && content.start) {
+        source.spend((end.length + content.start.length) >> 3);
+        all.push(new Set([plainName(end + content.start)]));
+      }
       end = content.end;
       // Many pages may share a part.
       if (known?.has(stream.dict)) continue;

@@ -181,7 +181,9 @@ describe("entries that stand once in a file", () => {
       const { bytes: first, notices } = await extract(bytes, 1);
       expect(notices).toEqual(said);
       const [before, after] = [await read(bytes, entry), await read(first, entry)];
-      if (gone || entry === "OCProperties") expect(after.value).toBeUndefined();
+      if (gone) expect(after.value).toBeUndefined();
+      // Without any list, viewers would show what a group of layers hides.
+      else if (entry === "OCProperties") expect(after.value).toContain("/OCGs []");
       else if (kept) expect(after.all).toMatch(kept);
       else expect(after.value).toBe(before.value);
       const { bytes: second, notices: others } = await extract(bytes, 2);
@@ -189,7 +191,8 @@ describe("entries that stand once in a file", () => {
       const byCode = (list: readonly PdfLeftOutNotice[]) => list.toSorted((a, b) => a.code.localeCompare(b.code));
       expect(byCode(others)).toEqual(byCode(WITH_PAGE[entry] ?? [...missing, ...said]));
       const rest = await read(second, entry);
-      if (gone || entry === "OCProperties") expect(rest.value).toBeUndefined();
+      if (gone) expect(rest.value).toBeUndefined();
+      else if (entry === "OCProperties") expect(rest.value).toContain("/OCGs []");
       else if (WITH_PAGE[entry]) expect(rest.all).not.toContain("(mark)");
       else if (kept && entry !== "Pages") expect(rest.all).toMatch(kept);
     });

@@ -19,6 +19,7 @@ import type { PdfLeftOutNotice } from "../../src/pdf";
  * the code there does not see:
  * - Every text and every stream of the result must belong to a page of the result or to the document as a whole.
  * - Everything that hangs on a page of the result must be there as it was, or a notice names it.
+ * - A file with something that nobody can place on a page may have no result without some of its pages.
  */
 
 const name = (text: string) => PDFName.of(text);
@@ -35,6 +36,7 @@ const OWN_RULES = new Set(
 );
 /** What a field says that has no place on a page. */
 const OF_FIELD = new Set("AA DA DR DS DV FT Ff I Kids Lock MaxLen Opt Parent Q RV SV T TI TM TU V".split(" "));
+const GROUPS = ["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"];
 const NAME_LISTS = ["AP", "Pages", "Templates", "Renditions", "IDS", "URLS", "AlternatePresentations"];
 
 /** One of the two files. */
@@ -86,8 +88,8 @@ const hashOf = (stream: PDFRawStream) => {
 const unpacked = (file: File, value: PDFObject | undefined): string | undefined => {
   const stream = file.get(value);
   if (!(stream instanceof PDFRawStream)) return "";
-  const filters = file.list(stream.dict.get(name("Filter")) ?? stream.dict.get(name("F")));
-  if (stream.dict.has(name("DecodeParms"))) return undefined;
+  const filters = file.list(stream.dict.get(name("Filter")));
+  if (filters.length > 0 && stream.dict.has(name("DecodeParms"))) return undefined;
   if (filters.length === 0) return Buffer.from(stream.contents).toString("latin1");
   if (filters.length > 1 || file.get(filters[0]) !== name("FlateDecode")) return undefined;
   try {
@@ -103,6 +105,8 @@ class Ownership {
   readonly kept: ReadonlySet<PDFObject>;
   /** Objects that belong only to pages that are left out. */
   readonly gone = new Set<PDFObject>();
+  /** What nobody can place on a page. */
+  readonly odd = new Set<string>();
   /** What lies only on pages that are left out. A field can stay without its place, for those below it. */
   readonly unplaced = new Set<PDFObject>();
   /** Lists of tags whose bare numbers count the parts of a page that is left out. */
@@ -140,6 +144,8 @@ class Ownership {
       if (file.dict(thread)) gone.add(file.dict(thread)!);
     }
     for (const page of this.pages) if (!this.kept.has(page)) gone.add(page);
+    for (const [ref, value] of file.document.context.enumerateIndirectObjects())
+      if (value instanceof PDFRef) this.odd.add(`object ${ref.objectNumber} is only a reference`);
     const shown = new Set(this.pages.filter((page) => this.kept.has(page)).flatMap((page) => this.annotations(page)));
     const all = new Set(this.pages.flatMap((page) => this.annotations(page)));
     for (const annotation of all)
@@ -147,10 +153,33 @@ class Ownership {
         gone.add(annotation);
         this.unplaced.add(annotation);
       }
+    for (const annotation of all)
+      if (!(file.at(annotation, "Subtype") instanceof PDFName && file.at(annotation, "Rect")))
+        this.odd.add("a comment has no kind or place");
+    // No page lists such a comment, but it says where it belongs.
+    for (const [, value] of file.document.context.enumerateIndirectObjects()) {
+      const page = value instanceof PDFDict && value.has(name("Subtype")) && value.has(name("Rect")) && file.dict(value.get(name("P")));
+      if (page && value instanceof PDFDict && gone.has(page) && !all.has(value)) gone.add(value);
+    }
     this.fields(all);
+    this.lists();
     this.tags();
     this.layers();
     this.files();
+  }
+  /** Lists of pictures and fonts, and lists of fields. */
+  private lists() {
+    const { file } = this;
+    for (const [, value] of file.document.context.enumerateIndirectObjects()) {
+      const dict = file.dict(value);
+      const list = dict && (file.dict(dict.get(name("Resources"))) ?? file.dict(dict.get(name("DR"))));
+      for (const key of GROUPS) {
+        const group = file.at(list, key);
+        if (group && !(group instanceof PDFDict)) this.odd.add(`${key} is no list of names`);
+      }
+      const kids = dict?.has(name("FT")) || dict?.has(name("T")) ? file.at(dict, "Kids") : undefined;
+      if (kids && !(kids instanceof PDFArray)) this.odd.add("Kids of a field is no list");
+    }
   }
   /** A field goes with its last place. */
   private fields(all: ReadonlySet<PDFDict>) {
@@ -186,10 +215,17 @@ class Ownership {
     const root = file.dict(file.at(file.document.catalog, "StructTreeRoot"));
     const visit = (value: PDFObject, above: PDFObject | undefined, path: Set<PDFObject>): "stays" | "goes" | "empty" => {
       const found = file.get(value);
-      if (found instanceof PDFNumber) return above && gone.has(above) ? "goes" : "stays";
+      if (found instanceof PDFNumber) {
+        if (!above) this.odd.add("a tag says nowhere on which page it is");
+        return above && gone.has(above) ? "goes" : "stays";
+      }
       const tag = file.dict(value);
       if (!tag || path.has(tag)) return "empty";
-      const page = file.dict(tag.get(name("Pg"))) ?? above;
+      const named = file.get(tag.get(name("Pg")));
+      const page = file.dict(named) ?? above;
+      const part = ["MCR", "OBJR"].some((type) => file.at(tag, "Type") === name(type));
+      if (named && file.at(page, "Type") !== name("Page")) this.odd.add("a tag names something that is no page");
+      if (!part && !(file.at(tag, "S") instanceof PDFName)) this.odd.add("a tag does not say what it is");
       const object = tag.has(name("S")) ? undefined : file.dict(tag.get(name("Obj")));
       // A part of a page or an object on it, and no tag.
       if (!tag.has(name("S"))) {
@@ -216,6 +252,26 @@ class Ownership {
     const { file } = this;
     const layers = file.list(file.at(file.document.catalog, "OCProperties", "OCGs")).flatMap((layer) => file.dict(layer) ?? []);
     if (layers.length === 0) return;
+    const known = new Set<PDFObject>(layers);
+    const seen = new Set<PDFObject>();
+    const look = (value: PDFObject | undefined) => {
+      const found = file.get(value);
+      if (!found || seen.has(found)) return;
+      seen.add(found);
+      if (found instanceof PDFDict && !known.has(found)) this.odd.add("a view names a layer that the document does not list");
+      if (found instanceof PDFArray) for (const item of found.asArray()) look(item);
+    };
+    for (const view of [
+      file.at(file.document.catalog, "OCProperties", "D"),
+      ...file.list(file.at(file.document.catalog, "OCProperties", "Configs")),
+    ]) {
+      for (const key of ["ON", "OFF", "Order", "Locked", "RBGroups"]) {
+        const list = file.at(view, key);
+        if (list && !(list instanceof PDFArray)) this.odd.add(`${key} is no list of layers`);
+        look(list);
+      }
+      for (const use of file.list(file.at(view, "AS"))) look(file.at(use, "OCGs"));
+    }
     const [here, elsewhere] = [new Set<PDFObject>(), new Set<PDFObject>()];
     for (const page of this.pages) this.reach(page, this.kept.has(page) ? here : elsewhere);
     for (const layer of layers) if (!here.has(layer) && elsewhere.has(layer)) this.gone.add(layer);
@@ -244,8 +300,18 @@ class Ownership {
     const streams = this.pages.includes(holder) ? file.list(holder.get(name("Contents"))) : [this.streamOf(holder)];
     const parts = streams.map((value) => unpacked(file, value));
     if (this.type3(holder)) for (const value of file.dict(holder.get(name("CharProcs")))?.values() ?? []) parts.push(unpacked(file, value));
-    const style = file.get(holder.get(name("DA")));
-    if (isText(style)) parts.push(textOf(style));
+    // What stands on the pages of the result takes its fonts from the form, whether it is a field or not.
+    const isForm = holder === file.at(file.document.catalog, "AcroForm");
+    const styled = new Set([holder]);
+    if (isForm)
+      for (const page of this.kept)
+        for (const place of this.annotations(page as PDFDict))
+          for (let level: PDFDict | undefined = place; level && !styled.has(level); level = file.dict(level.get(name("Parent"))))
+            styled.add(level);
+    for (const dict of styled) {
+      const style = file.get(dict.get(name("DA")));
+      if (isText(style)) parts.push(textOf(style));
+    }
     let names: Set<string> | undefined = new Set();
     for (const part of parts) {
       if (part === undefined || !names) names = undefined;
@@ -263,11 +329,19 @@ class Ownership {
         const inner: PDFDict | undefined = file.dict(item);
         if (!inner || !names?.has(keyOf(key)) || seen.has(inner)) continue;
         seen.add(inner);
-        if (inner.get(name("Subtype")) !== name("Form") && !inner.has(name("PatternType")) && !this.type3(inner)) continue;
-        const more = this.usedNames(inner);
-        const near = [...(file.dict(inner.get(name("Resources")))?.values() ?? [])].map((group) => file.dict(group));
-        if (more) for (const found of more) if (!near.some((group) => file.get(group?.get(name(found))))) names.add(found);
-        if (!more) names = undefined;
+        // A state can draw a mask and choose a font.
+        const states = [inner, file.dict(inner.get(name("ExtGState")))];
+        const inside = [
+          inner,
+          ...states.flatMap((state) => [file.dict(file.at(state, "SMask", "G")), file.dict(file.list(file.at(state, "Font"))[0])]),
+        ];
+        for (const drawn of inside) {
+          if (!drawn || (drawn.get(name("Subtype")) !== name("Form") && !drawn.has(name("PatternType")) && !this.type3(drawn))) continue;
+          const more = this.usedNames(drawn);
+          const near = [...(file.dict(drawn.get(name("Resources")))?.values() ?? [])].map((group) => file.dict(group));
+          if (more) for (const found of more) if (!near.some((group) => file.get(group?.get(name(found))))) names?.add(found);
+          if (!more) names = undefined;
+        }
       }
     }
     this.cuts.set(holder, names);
@@ -344,6 +418,7 @@ class Ownership {
   }
   private reachList(value: PDFObject, holder: PDFDict, open: { value: PDFObject }[]) {
     const { file } = this;
+    if (!file.dict(value)) open.push({ value });
     for (const [, group] of file.dict(value)?.entries() ?? []) {
       const list = file.dict(group);
       if (!list) open.push({ value: group });
@@ -384,6 +459,7 @@ class Ownership {
     return all;
   }
   private reachTree(value: PDFObject, all: Set<PDFObject>) {
+    if (!this.file.dict(value)) this.reach(value, all);
     for (const [key, item] of this.file.tree(value)) {
       const target = this.file.dict(item);
       if (target && this.gone.has(target)) continue;
@@ -410,11 +486,14 @@ class Ownership {
           const found = this.file.get(item);
           if (found) listed.add(found);
         }
-    for (const group of this.file.dict(value)?.values() ?? [])
+    if (!this.file.dict(value)) this.reach(value, all);
+    for (const group of this.file.dict(value)?.values() ?? []) {
+      if (!this.file.dict(group)) this.reach(group, all);
       for (const item of this.file.dict(group)?.values() ?? []) {
         const found = this.file.get(item);
         if (found && (!this.partial || !listed.has(found) || found instanceof PDFDict)) this.reach(item, all);
       }
+    }
   }
   /** The page of a view is left out. */
   leadsAway(view: PDFObject | undefined): boolean {
@@ -438,7 +517,8 @@ class Ownership {
       seen.add(item);
       const below = this.bookmarks(item.get(name("First")), all, seen);
       const goal = item.get(name("Dest")) ?? file.at(item, "A", "D");
-      if (!below && this.leadsAway(goal)) continue;
+      const tag = item.has(name("Dest")) || item.has(name("A")) ? undefined : file.dict(item.get(name("SE")));
+      if (!below && (this.leadsAway(goal) || (tag && this.gone.has(tag)))) continue;
       stays = true;
       all.add(item);
       for (const [key, value] of item.entries())
@@ -489,6 +569,8 @@ class Notices {
   }
   /** A notice names the entry, or something above it. */
   names(path: readonly string[]) {
+    // What stands in a list of streams with chosen names.
+    if (this.entries.has("Stream") && path.some((key) => ["CharProcs", "RF", "EF", "SpectralData"].includes(key))) return true;
     return [...this.entries].some(
       (entry) => path.some((key) => entry === key || entry.endsWith(`.${key}`)) || (entry === "Private" && path.length > 0),
     );
@@ -558,6 +640,31 @@ class SideBySide {
         this.entry(own!, shown, value, other?.get(key), [part]);
       }
     }
+    this.layers();
+  }
+  /** Without a list of layers, viewers show what a layer hides. The title of a group says what the layers in it belong to. */
+  private layers() {
+    const [before, after] = [this.from.file, this.result].map((file) => file.at(file.document.catalog, "OCProperties"));
+    if (this.from.file.at(before, "OCGs") && !this.result.at(after, "OCGs")) this.say(["OCProperties"], "is gone, so nothing hides layers");
+    const titles = (file: File, order: PDFObject | undefined) => {
+      const found = new Set<string>();
+      const read = (value: PDFObject | undefined, above: string, path: readonly PDFObject[]) => {
+        const list = file.get(value);
+        if (!(list instanceof PDFArray) || path.includes(list) || path.length > 8 || found.size > 10_000) return;
+        let title = "";
+        for (const item of list.asArray()) {
+          const text = file.at(item, "Name");
+          if (file.get(item) instanceof PDFArray) read(item, `${above}/${title}`, [...path, list]);
+          title = isText(text) ? text.decodeText() : "";
+          if (title) found.add(`${above}/${title}`);
+        }
+      };
+      read(order, "", []);
+      return found;
+    };
+    const old = titles(this.from.file, this.from.file.at(before, "D", "Order"));
+    for (const title of titles(this.result, this.result.at(after, "D", "Order")))
+      if (!old.has(title)) this.say(["OCProperties", "Order"], `has ${title}, which the file does not have`);
   }
   private isEmpty(value: PDFObject | undefined): boolean {
     const found = this.from.file.get(value);
@@ -595,7 +702,7 @@ class SideBySide {
   private entry(holder: PDFDict, key: string, before: PDFObject, after: PDFObject | undefined, above: readonly string[]) {
     if (!this.from.file.get(before)) return;
     const path = [...above, key];
-    if (BACK.has(key) && !(key === "Next" && holder.has(name("S")))) return;
+    if (this.leadsBack(holder, key)) return;
     if (!this.result.get(after)) {
       // What nobody can see, and lists that have nothing left.
       if (this.isEmpty(before) && (key === "K" || key === "Kids" || key === "Annots" || !this.isGone(before))) {
@@ -607,11 +714,31 @@ class SideBySide {
     if (key === "Resources" || key === "DR") return this.lists(holder, before, after, path);
     this.value(before, after!, path);
   }
+  /** The entry names what holds the object, or its page. What it names may go, and nothing on a page is lost with it. */
+  private leadsBack(holder: PDFDict, key: string) {
+    if (!BACK.has(key)) return false;
+    const { file } = this.from;
+    const [kind, type] = [file.at(holder, "Subtype"), file.at(holder, "Type")];
+    if (key === "Next") return !holder.has(name("S"));
+    if (key === "P" || key === "Pg")
+      return kind instanceof PDFName || holder.has(name("S")) || type === name("MCR") || type === name("OBJR");
+    if (key === "Parent")
+      return (
+        kind !== name("Popup") &&
+        (kind instanceof PDFName || ["T", "FT", "Kids", "Title", "Contents", "MediaBox"].some((own) => holder.has(name(own))))
+      );
+    return true;
+  }
   /** Of a list of fonts and pictures, only what the content does not name may go. */
   private lists(holder: PDFDict, before: PDFObject, after: PDFObject | undefined, path: readonly string[]) {
     for (const [group, value] of this.from.file.dict(before)?.entries() ?? []) {
       const [list, other] = [this.from.file.dict(value), this.result.dict(this.result.dict(after)?.get(group))];
-      if (!list) continue;
+      if (!list) {
+        const way = [...path, keyOf(group)];
+        if (this.from.file.get(value) && !this.result.get(this.result.dict(after)?.get(group)) && !this.isTold(way, value))
+          this.say(way, "is gone without a notice");
+        continue;
+      }
       for (const [key, item] of list.entries()) {
         if (!this.from.file.get(item)) continue;
         const [copy, way] = [other?.get(key), [...path, keyOf(group), keyOf(key)]];
@@ -689,7 +816,7 @@ export const compareObjects = async (
 ): Promise<string[]> => {
   const [file, result] = [await File.open(before), await File.open(after)];
   const own = new Ownership(file, picks);
-  const problems: string[] = [];
+  const problems: string[] = [...own.odd].map((what) => `must be refused: ${what}`);
   if (own.partial) {
     const allowed = flatTokens(own.everything());
     const known = tokens(file.document.context.enumerateIndirectObjects().map(([, value]) => value));

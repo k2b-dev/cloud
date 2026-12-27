@@ -31,9 +31,14 @@ export class Refusal extends Error {
 }
 const damaged = (message: string) => new Refusal("DAMAGED", message);
 
-/** Lets other work run between steps and stops the work when the signal says so. */
+/**
+ * Lets other work run between steps and stops the work when the signal says so. It also counts the work of the whole call. Every
+ * look at a value counts, also when it is the same value again, so a small file cannot be a lot of work, whatever repeats in it.
+ */
 export class Pace {
   private since = performance.now();
+  private steps = 0;
+  private atPause = 0;
   constructor(private readonly signal?: AbortSignal) {
     this.check();
   }
@@ -49,6 +54,13 @@ export class Pace {
     await new Promise((resolve) => setTimeout(resolve));
     this.check();
     this.since = performance.now();
+    this.atPause = this.steps;
+  }
+  /** Counts work. Nothing can stop a step before its next pause, so a single step has a limit of its own. */
+  spend(steps: number, most: number) {
+    this.steps += steps;
+    if (this.steps > most || this.steps - this.atPause > MAX_AT_ONCE)
+      throw new Refusal("TOO_LARGE", "The file repeats its parts too often.");
   }
 }
 
@@ -201,8 +213,10 @@ const readNames = async (data: Uint8Array, pace: Pace): Promise<Content> => {
 };
 /** Parts of one object. It is read without a pause. Four letters of a long word or text count as one part. */
 const MAX_OBJECT = 1_000_000;
-/** List items that one call looks at. A small file can repeat them. */
-const MAX_STEPS = 20_000_000;
+/** Values that one call looks at. A small file can repeat them. Each part of a file may look at the shared lists once more. */
+const STEPS = { start: 3_000_000, each: 8, part: 200_000 };
+/** Values between two pauses. This takes about a second. */
+const MAX_AT_ONCE = 10_000_000;
 /** Letters and values that a result may have on top of twice the size of its file. Links can share one long text. */
 const MAX_GROWTH = 32 * MIB;
 /** Places of the page tree that one page may have. Each of them would copy or list everything that hangs on the page. */
@@ -665,7 +679,9 @@ export class Source {
   private readonly contents = new Set<PDFObject>();
   private readonly texts = new Map<PDFObject, string>();
   private readonly raw = new Map<PDFObject, string>();
-  private steps = 0;
+  private readonly pace: Pace;
+  /** Results that were made from the file so far. */
+  private results = 0;
   private growth = 0;
   private readonly cost: Cost;
   private readonly unpack: Unpack;
@@ -680,8 +696,10 @@ export class Source {
     refs: () => Iterable<PDFRef>;
     cost: Cost;
     unpack: Unpack;
+    pace: Pace;
   }) {
     this.cost = parts.cost;
+    this.pace = parts.pace;
     this.unpack = parts.unpack;
     this.contentCost = new ContentCost(parts.cost.bytes);
     this.trailer = parts.trailer;
@@ -1000,7 +1018,16 @@ export class Source {
       for (const [number, entry] of entries)
         if (entry.kind !== "free") yield PDFRef.of(number, entry.kind === "plain" ? entry.generation : 0);
     };
-    const parts = { trailer, packed, lookup, refs, cost, unpack, version: [Number(header[1]), Number(header[2])] as [number, number] };
+    const parts = {
+      trailer,
+      packed,
+      lookup,
+      refs,
+      cost,
+      unpack,
+      pace,
+      version: [Number(header[1]), Number(header[2])] as [number, number],
+    };
     if (!trailer.get(name("Encrypt"))) return { source: new Source(parts) };
     const unlock = async (signal?: AbortSignal) => {
       // The library decrypts, but its parser knows no limits: it unpacks everything and goes over the same bytes again and
@@ -1095,19 +1122,20 @@ export class Source {
 
   /** The value behind a reference, or undefined when something is damaged or missing. */
   peekValue(value: PDFObject | undefined): PDFObject | undefined {
+    this.spend(1);
     for (let steps = 0; value instanceof PDFRef; steps++) value = steps < 32 ? this.peek(value) : undefined;
     return value === PDFNull ? undefined : value;
   }
 
-  /** Counts again for the result. Reading the file and writing the result may take that many steps each. */
-  begin() {
-    this.steps = 0;
+  /** Starts a result. All results of one call share its steps, and each may have its own size. */
+  begin(): Pace {
+    this.results++;
     this.growth = 0;
+    return this.pace;
   }
   /** Many pages can share one long list. Without a limit, a small file would then keep the thread busy for hours. */
   spend(steps: number) {
-    this.steps += steps;
-    if (this.steps > MAX_STEPS) throw new Refusal("TOO_LARGE", "The file repeats its parts too often.");
+    this.pace.spend(steps, STEPS.start + STEPS.each * this.cost.bytes + STEPS.part * this.results);
   }
 
   /** Bytes that the result may get from this file. */
@@ -1125,6 +1153,7 @@ export class Source {
   }
   /** The value behind a reference. `null` counts as missing, as the standard says. */
   get(value: PDFObject | undefined): PDFObject | undefined {
+    this.spend(1);
     let steps = 0;
     while (value instanceof PDFRef) {
       if (++steps > 32) throw this.damaged("A reference leads nowhere.");
@@ -1249,6 +1278,7 @@ export class Source {
         this.levels.add(dict);
         INHERITED.forEach(own);
         const list = this.entry(dict, RESOURCES, "dictionary");
+        this.spend(lists.length);
         const next = { values, lists: list ? [...lists, list] : lists };
         const found = kids.asArray().reduce((sum: number, kid) => sum + walk(kid, next, false, value), 0);
         const count = this.get(dict.get(name("Count")));
@@ -1282,6 +1312,7 @@ export class Source {
   async content(stream: PDFRawStream, pace: Pace): Promise<Content> {
     const known = this.named.get(stream.dict);
     if (known) return known;
+    if (this.get(stream.dict.get(name("F")))) throw new Refusal("UNSUPPORTED", "The content of a page lies in another file.");
     const work = this.unpack(stream, this.contentCost);
     let step = work.next();
     for (; !step.done; step = work.next()) if (pace.due) await pace.pause();

@@ -108,7 +108,7 @@ the nearest list and reports `document_entry_removed` with `Page.Resources`.
 
 A program can write an entry with a value of the wrong kind, such as a text where the standard asks
 for a number. The functions keep such a value, name the entry in a notice, or refuse the file with
-`DAMAGED`. They never go on as if the entry was not there.
+`DAMAGED` or, if you leave out pages, with `UNSUPPORTED`. They never go on as if the entry was not there.
 
 ### When you leave out pages
 
@@ -127,6 +127,24 @@ The functions follow only entries whose meaning they know from the PDF standard,
 object of the right kind is there. Any other entry can stay if it holds numbers, names and texts. If
 it leads to something else, it goes, because that could belong to another page. The notice is
 `document_entry_removed`.
+
+A few files write something that belongs to a page in a form that the standard does not allow. Then
+nobody can tell to which page it belongs, and `extractPages` and `split` refuse the file with
+`UNSUPPORTED`. This happens with:
+
+- an object that is nothing but a reference to another object,
+- a comment without a kind (`Subtype`) or a place (`Rect`),
+- a tag that does not say what it is (`S`), or on which page its content stands,
+- a layer that the settings for layers name, but the list of layers does not,
+- a value of another kind in the place of a list of pictures, fonts, fields or layers,
+- content of a page that lies in another file.
+
+`reorderPages` and `rotatePages` accept these files, because all pages stay together.
+
+A layer stays if a remaining page uses it, or if it is the title of a group with such a layer. A file
+with a list of layers keeps a list, even an empty one, because without it viewers would show what a
+rule about layers hides. A tag for a comment or a link stays with it, also if the tag names another
+page.
 
 These parts of a document can hold something of any page. So they always go, with a notice:
 
@@ -215,7 +233,7 @@ a `status` for HTTP. There is never a partial result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it. `extractPages` and `split` also refuse a page whose content is packed in a way that they cannot read and a link into an attached file that went with its page |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also, `reorderPages` and `rotatePages` refuse a form that lists a field below another field which does not know it: the field might be lost, and no notice could name it. `extractPages` and `split` also refuse a page whose content is packed in a way that they cannot read, a link into an attached file that went with its page, and [a few forms](#when-you-leave-out-pages) in which nobody can tell what belongs to which page |
 | `TOO_LARGE` | 413 | The file, all parts of a `split` together or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
 | `INVALID_INPUT` | 400 | The call names no page, a page that does not exist or an impossible rotation |
@@ -253,6 +271,8 @@ report a wrong file ID or a wrong position of an object that the result does not
 | Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
 | Everything that the result gets from the file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose pages all get the same long label. |
 | Unpacked content of pages, pictures and letters that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB | Fixed. |
+| Values that one call looks at, also when it looks at the same one again | 3 million, 8 for each byte of the file with its unpacked structure, and 200,000 for each result | Fixed. It stops a small file that repeats a list or a long name in many places. The public test files of pdf.js need less than 3 percent of it. |
+| Values that one step looks at | 10 million | Fixed. |
 | Size of all parts of a `split` | 4 times `maxBytes` | `maxBytes` |
 | Names of lost fields, files and layers in all parts of a `split` | 20 million | Fixed. |
 | Places in which a file shows one and the same page | 100 | Fixed. A file that shows it more often is `TOO_LARGE`. Copies of a page count as pages of their own. |
@@ -286,11 +306,12 @@ text, 5 to 16 seconds for the second row and 23 seconds for the attached files.
 ### Read files from strangers in a process of their own
 
 Someone can build a small file that costs much more time and memory than a normal one. The
-functions count the bytes that they read and the parts that they find, and they refuse such
-a file with `TOO_LARGE`. The limits grow with the size of the file. So a lower `maxBytes`
+functions count the bytes that they read, the parts that they find and each look at them, and they
+refuse such a file with `TOO_LARGE`. The limits grow with the size of the file. So a lower `maxBytes`
 helps, but it promises no time and no memory. An `AbortSignal` does not help either while
-one step blocks the thread. In our tests, files of 4 KB to 4 MB with one very long value blocked
-their thread for up to 2 seconds and used up to 0.8 GB of memory. A larger file can cost more.
+one step blocks the thread. In our tests, files of 1 KB to 4 MB that were built to do harm blocked
+their thread for up to 2 seconds. The whole call took up to 5 seconds, and the process used up to
+0.8 GB of memory. A larger file can cost more.
 
 So read files from strangers in a process or a worker of their own, and end it from outside
 when it takes too long or too much memory.

@@ -14,13 +14,14 @@ import type { PdfAttachmentInfo, PdfInfo, PdfLeftOutNotice, PdfNotice, PdfPageIn
 import { altered, Copier } from "./copy";
 import { addedEntries, decisionOf, entriesOf, LEVEL_ENTRIES, PAGE_ENTRIES } from "./entries";
 import { type Files, findFiles, streamsOf } from "./files";
+import { checkForms } from "./forms";
 import { checkFrame, frameOf, hasOnlyShownFiles } from "./frame";
 import { allRoles } from "./grammar";
 import { LeaveOut } from "./leave-out";
 import { listFields, nameFiles, writeBookmarks, writeForm, writeLabels, writeLayers, writeNames } from "./parts";
 import { Resources } from "./resources";
 import { isText, name, Pace, perSource, Refusal, Source, type SourcePage } from "./source";
-import { writeTags } from "./tags";
+import { leaveTags, writeTags } from "./tags";
 import { writeFile } from "./write";
 
 export const isRefusal = (error: unknown): error is Refusal => error instanceof Refusal;
@@ -190,25 +191,24 @@ type Assembled = { bytes: Uint8Array<ArrayBuffer>; notices: PdfNotice[]; leftOut
  * Writes a new file with the picked pages. Everything else of the file stays, or a notice names it. What belongs only to pages
  * that are not picked goes with them.
  */
-export const assemble = (opened: Opened, picks: readonly Pick[], limits: Limits): Promise<Assembled> =>
-  guarded(() => build(opened, picks, limits));
+export const assemble = (opened: Opened, picks: readonly Pick[]): Promise<Assembled> => guarded(() => build(opened, picks));
 
 /** The frame of a file is the same for all its parts. */
 const frames = perSource((_: Source) => new Map<boolean, Copier["frame"]>());
 
 /** Prepares what every step needs to know when the result does not have all pages. */
 const leaveOut = async (copier: Copier, { source, pages, files }: Opened, out: PDFContext, pace: Pace) => {
+  await checkForms(source, pages, pace);
   const lacks = (value: PDFObject) => copier.lacksPage(value);
   copier.partial = await LeaveOut.start(source, pages, await allRoles(source, pace), lacks, new Resources(copier, out), pace);
   const shown = copier.pages().flatMap((page) => [...(files.pages.get(page)?.keys() ?? [])]);
   copier.pageFiles = new Set<PDFObject>([...shown, ...shown.flatMap((file) => streamsOf(source, file))]);
 };
 
-const build = async (opened: Opened, picks: readonly Pick[], limits: Limits): Promise<Assembled> => {
+const build = async (opened: Opened, picks: readonly Pick[]): Promise<Assembled> => {
   const { source, pages, files } = opened;
-  const pace = new Pace(limits.signal);
+  const pace = source.begin();
   await pace.pause();
-  source.begin();
   const out = PDFContext.create();
   const notices: PdfNotice[] = [];
   const notify = (notice: PdfNotice) => notices.push(notice);
@@ -238,8 +238,10 @@ const build = async (opened: Opened, picks: readonly Pick[], limits: Limits): Pr
 
   // Attached files come first, because links name them by the keys that they get here.
   await nameFiles(copier, pace);
+  // Before anything is copied, because fields, bookmarks and actions can name a tag.
+  const left = copier.partial && (await leaveTags(copier, copier.partial, out, pace));
   const { form, defaults } = await writeForm(copier, out, notify, notifyLeftOut, pace);
-  const tags = await writeTags(copier, out, pace);
+  const tags = await writeTags(copier, left, out, pace);
   // What is written anew follows below.
   const skipped = source.entries(source.catalog).flatMap(([key]) => (decisionOf(source.nameOf(key), copier) === "kept" ? [] : [key]));
   // The pages that a person prints are stored as positions, which now mean other pages.
@@ -358,7 +360,7 @@ const build = async (opened: Opened, picks: readonly Pick[], limits: Limits): Pr
   await copier.drain(pace);
   out.assign(root, catalog);
   out.trailerInfo.Root = root;
-  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
+  const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, source, pace);
   // The copy leaves such files out. This looks at the result itself, in case one found another way.
   const seen = [...copier.files].filter(([copy]) => written.has(copy)).map(([, file]) => file);
   if (seen.some((file) => copier.isLostFile(file)) || !hasOnlyShownFiles(out, written))
@@ -366,6 +368,7 @@ const build = async (opened: Opened, picks: readonly Pick[], limits: Limits): Pr
 
   if (copier.lostLinks > 0) notify({ code: "links_removed", count: copier.lostLinks });
   const shown = new Set(seen);
+  source.spend(files.all.size);
   const lost = [...[...files.all].flatMap(([file, name]) => (shown.has(file) ? [] : [name])), ...copier.strayFiles];
   for (const file of lost) source.grow(file.length);
   if (lost.length > 0) notify({ code: "attachments_removed", files: lost });

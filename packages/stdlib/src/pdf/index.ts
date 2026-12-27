@@ -75,11 +75,10 @@ const inspect = (file: Uint8Array, options: PdfOptions = {}): Promise<PdfResult<
   run(options, (engine, limits) => engine.inspect(file, limits));
 
 /** Writes one file with some of the pages, in this order. */
-const extract = async (engine: Engine, opened: Opened, list: readonly number[], limits: Limits): Promise<PdfPart> => {
+const extract = async (engine: Engine, opened: Opened, list: readonly number[]): Promise<PdfPart> => {
   const { bytes, notices, leftOut } = await engine.assemble(
     opened,
     list.map((index) => ({ index, turn: 0 })),
-    limits,
   );
   return { bytes, notices: [...notices, ...leftOut] };
 };
@@ -88,7 +87,7 @@ const extractPages = (file: Uint8Array, pages: readonly number[], options: PdfOp
   run(options, async (engine, limits) => {
     const opened = await engine.open(file, limits);
     const list = indexes(pages, opened);
-    return typeof list === "string" ? invalid(list) : extract(engine, opened, list, limits);
+    return typeof list === "string" ? invalid(list) : extract(engine, opened, list);
   });
 
 /** Every part names what it lost. With many fields and many parts, these lists need more memory than the parts. */
@@ -109,7 +108,7 @@ const split = (file: Uint8Array, parts: readonly (readonly number[])[], options:
     const results: PdfPart[] = [];
     let [size, names] = [0, 0];
     for (const list of lists) {
-      const result = await extract(engine, opened, list, limits);
+      const result = await extract(engine, opened, list);
       size += result.bytes.length;
       for (const notice of result.notices) for (const value of Object.values(notice)) if (Array.isArray(value)) names += value.length;
       if (size > limits.maxBytes * 4) return refuse("TOO_LARGE", `The parts are larger than ${limits.maxBytes * 4} bytes.`);
@@ -129,7 +128,6 @@ const reorderPages = (file: Uint8Array, order: readonly number[], options: PdfOp
     const { bytes, notices } = await engine.assemble(
       opened,
       list.map((index) => ({ index, turn: 0 })),
-      limits,
     );
     return { bytes, notices };
   });
@@ -150,7 +148,6 @@ const rotatePages = (
     const { bytes, notices } = await engine.assemble(
       opened,
       all.map((index) => ({ index, turn: turned.has(index) ? rotation.degrees : 0 })),
-      limits,
     );
     return { bytes, notices };
   });

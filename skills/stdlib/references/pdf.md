@@ -53,7 +53,9 @@ Always handle `notices`. Write the texts in the application. Codes of `PdfNotice
 
 `extractPages` and `split` leave out what only the other pages show: pictures, fonts, comments,
 fields, tags, bookmarks and attached files. An entry that leads to something the functions do not
-know goes as well, with `document_entry_removed` such as `Annot.IRT`. Metadata, scripts and
+know goes as well, with `document_entry_removed` such as `Annot.IRT`. If a file writes something in
+a form that the standard does not allow and nobody can tell to which page it belongs, these two
+functions refuse it with `UNSUPPORTED`, for example for a comment without a `Subtype`. Metadata, scripts and
 files of the document stay, also if they tell something about a page that is gone.
 
 `document_entry_removed` with `Page.Resources` says that a level above the page had more pictures
@@ -87,6 +89,7 @@ peer). There is no partial result.
 | Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
 | Everything that the result, or the list of attached files of `inspect`, gets from the file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
 | Unpacked page content that `extractPages` and `split` read | 64 MiB and 64 times the size of the file, at most 512 MiB, fixed |
+| Values that one call looks at, also the same one again | 3 million, 8 for each byte of the file with its unpacked structure and 200,000 for each result, fixed |
 | All parts of a `split` together | 4 times `maxBytes`, and 20 million names of lost fields, files and layers |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 

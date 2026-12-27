@@ -225,7 +225,8 @@ export const partOf = (dict: PDFDict, get: Get): PDFName | undefined => {
   const next = dict.get(part.key);
   const found = get(next);
   if (type !== PAGE) {
-    if (found instanceof PDFArray) return found.asArray().some((item) => item instanceof PDFRef) ? type : undefined;
+    // Many parts can share a long list, and `get` counts each look.
+    if (found instanceof PDFArray) return found.asArray().some((item) => item instanceof PDFRef || (get(item), false)) ? type : undefined;
     return next instanceof PDFRef && (!found || found instanceof PDFDict) ? type : undefined;
   }
   const inTree = next instanceof PDFRef && (!found || (found instanceof PDFDict && found.has(KIDS)));
@@ -256,6 +257,10 @@ export class Roles {
     private readonly roleOf = WAYS,
   ) {}
 
+  /** Everything that has a role. */
+  all(): Iterable<[PDFDict, readonly string[]]> {
+    return this.roles;
+  }
   of(dict: PDFDict): readonly string[] {
     return this.roles.get(dict) ?? NONE;
   }

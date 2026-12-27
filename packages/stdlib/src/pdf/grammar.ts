@@ -120,7 +120,7 @@ const MORE: Rows = {
 };
 /** What each stream can have, whatever it is. */
 const PACKED = { DecodeParms: "[parms]", FDecodeParms: "[parms]", F: "file" };
-const ALL: Rows = Object.fromEntries(
+export const ALL: Rows = Object.fromEntries(
   [...new Set([...Object.keys(ROWS), ...Object.keys(MORE)])].map((role) => {
     const [first, more] = [ROWS[role], MORE[role]];
     const stream = more?.stream ?? first?.stream;
@@ -177,6 +177,8 @@ export class Grammar {
     readonly roles: Roles,
     /** The object belongs to something that is not in the result. */
     private readonly isGone: (value: PDFObject) => boolean,
+    /** Lists that the result has without some of their items. */
+    private readonly shorter: ReadonlyMap<PDFArray, PDFArray>,
   ) {}
   /** The entry as a notice names it, for example `Annot.IRT`. */
   nameOf(dict: PDFDict, key: PDFName) {
@@ -189,16 +191,22 @@ export class Grammar {
   check(dict: PDFDict, key: PDFName, value: PDFObject): Fit {
     const { source, roles } = this;
     let less = false;
+    const seen = new Set<PDFObject>();
     const fits = (value: PDFObject, depth = 0): boolean => {
       if (this.isGone(value)) {
         less = true;
         return true;
       }
       const found = source.get(value);
-      if (found instanceof PDFArray) return depth < 32 && source.array(found).every((item) => fits(item, depth + 1));
+      if (found instanceof PDFArray) {
+        // Lists can name the same list again and again.
+        if (seen.has(found)) return true;
+        seen.add(found);
+        return depth < 32 && source.array(this.shorter.get(found) ?? found).every((item) => fits(item, depth + 1));
+      }
       if (!(found instanceof PDFDict || found instanceof PDFRawStream)) return true;
       if (value instanceof PDFRef && source.roles.frame.has(value) && roles.leadsAway(dict, key)) return true;
-      return roles.reaches(dict, key, found) || (!(value instanceof PDFRef) && this.isPlain(value, depth));
+      return roles.reaches(dict, key, found) || (!(value instanceof PDFRef) && this.isPlain(value, seen, depth));
     };
     return !fits(value) ? "unknown" : less ? "less" : "whole";
   }
@@ -209,12 +217,16 @@ export class Grammar {
     return (dict instanceof PDFDict && this.roles.has(dict, role)) || this.isGone(value) || this.isPlain(value);
   }
   /** Only numbers, names and texts, in lists and dictionaries that stand here. */
-  isPlain(value: PDFObject, depth = 0): boolean {
+  isPlain(value: PDFObject, seen = new Set<PDFObject>(), depth = 0): boolean {
     if (depth > 32 || this.isGone(value)) return false;
     const found = this.source.get(value);
-    if (found instanceof PDFArray) return this.source.array(found).every((item) => this.isPlain(item, depth + 1));
+    if (found instanceof PDFArray) {
+      if (seen.has(found)) return true;
+      seen.add(found);
+      return this.source.array(found).every((item) => this.isPlain(item, seen, depth + 1));
+    }
     if (found instanceof PDFDict)
-      return !(value instanceof PDFRef) && this.source.entries(found).every(([, item]) => this.isPlain(item, depth + 1));
+      return !(value instanceof PDFRef) && this.source.entries(found).every(([, item]) => this.isPlain(item, seen, depth + 1));
     return !(found instanceof PDFRawStream);
   }
 }

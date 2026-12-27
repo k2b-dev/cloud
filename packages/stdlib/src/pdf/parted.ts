@@ -6,7 +6,10 @@ export class Parted<Key> {
   private readonly by = new Map<Key, number[]>();
   private readonly always: number[] = [];
   /** `owners`: a part that has one of them has the entry. Undefined: every part has it. */
-  constructor(owners: readonly (readonly Key[] | undefined)[]) {
+  constructor(
+    owners: readonly (readonly Key[] | undefined)[],
+    private readonly spend: (steps: number) => void,
+  ) {
     for (const [at, keys] of owners.entries()) {
       if (!keys) this.always.push(at);
       for (const key of keys ?? []) {
@@ -20,6 +23,7 @@ export class Parted<Key> {
   with(keys: Iterable<Key>): number[] {
     const found = new Set(this.always);
     for (const key of keys) for (const at of this.by.get(key) ?? []) found.add(at);
+    this.spend(found.size);
     return [...found].sort((a, b) => a - b);
   }
 }

@@ -1,0 +1,45 @@
+import { PDFArray, PDFDict, PDFName, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
+import { allRoles } from "./grammar";
+import { name, type Pace, perSource, Refusal, type Source, type SourcePage } from "./source";
+
+const SUBTYPE = name("Subtype");
+const RECT = name("Rect");
+const KIDS = name("Kids");
+/** Lists of what the content of a page can use. Colors come last, because the others can name them as well. */
+export const GROUPS = new Set(["XObject", "Font", "Pattern", "ExtGState", "Shading", "Properties", "ColorSpace"].map(name));
+
+/**
+ * The file writes something in a way that nobody can place. It could belong to a page that is left out, so guessing would hide it
+ * in the result, or lose something of the pages that stay.
+ */
+export const strange = (what: string) => new Refusal("UNSUPPORTED", `Nobody can tell to which page this belongs: ${what}.`);
+
+/**
+ * What hangs on pages must have the usual form before pages are left out. Tags and layers have their own checks where they are read.
+ * Results with all pages do not need this: they keep such things as they are.
+ */
+export const checkForms = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace): Promise<void> => {
+  // Everything here compares objects by their number, and this would give one object two of them.
+  for (const ref of source.refs()) {
+    if (source.peek(ref) instanceof PDFRef) throw strange("an object that is only a reference to another one");
+    if (pace.due) await pace.pause();
+  }
+  for (const page of pages) {
+    for (const value of source.items(page.dict, name("Annots"))) {
+      const found = source.get(value);
+      if (found && !(found instanceof PDFDict && source.get(found.get(SUBTYPE)) instanceof PDFName && source.get(found.get(RECT))))
+        throw strange("a comment without a kind or a place");
+    }
+    if (pace.due) await pace.pause();
+  }
+  const isList = (value: PDFObject | undefined) => value === undefined || value instanceof PDFArray;
+  for (const [dict, roles] of (await allRoles(source, pace)).all()) {
+    if (roles.includes("annotation") && !isList(source.get(dict.get(KIDS)))) throw strange("fields that are not in a list");
+    if (roles.includes("resources"))
+      for (const key of GROUPS) {
+        const group = source.get(dict.get(key));
+        if (group && !(group instanceof PDFDict)) throw strange("a list of pictures or fonts of another kind");
+      }
+    if (pace.due) await pace.pause();
+  }
+});

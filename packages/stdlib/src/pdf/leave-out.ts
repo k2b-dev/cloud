@@ -1,4 +1,4 @@
-import { PDFDict, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
+import { type PDFArray, PDFDict, type PDFObject, PDFRef } from "@cantoo/pdf-lib";
 import { Grammar } from "./grammar";
 import type { Resources } from "./resources";
 import type { Roles } from "./roles";
@@ -7,11 +7,6 @@ import { isText, name, type Pace, perSource, type Source, type SourcePage } from
 const ANNOTS = name("Annots");
 const P = name("P");
 
-/** What lies on a page, and not something else that a damaged list names. */
-export const isAnnotation = (source: Source, value: PDFObject) => {
-  const dict = source.dict(value);
-  return dict !== undefined && (dict.has(name("Rect")) || source.get(dict.get(name("Type"))) === name("Annot"));
-};
 /** Comments, links and places of fields with the pages that list them, and the videos among them by title. */
 const onPages = perSource(async (source: Source, pages: readonly SourcePage[], pace: Pace) => {
   const places = new Map<PDFObject, PDFRef[]>();
@@ -25,12 +20,15 @@ const onPages = perSource(async (source: Source, pages: readonly SourcePage[], p
         continue;
       }
       const dict = source.dict(value);
-      if (!dict || !isAnnotation(source, value)) continue;
+      if (!dict) continue;
       // Known by its reference and by itself: what it says about its page can be wrong.
       const list = [page.ref];
       places.set(value, list).set(dict, list);
       const title = source.get(dict.get(name("Subtype"))) === name("Movie") ? source.get(dict.get(name("T"))) : undefined;
-      if (isText(title)) videos.set(source.shown(title), [...(videos.get(source.shown(title)) ?? []), value]);
+      if (!isText(title)) continue;
+      const same = videos.get(source.shown(title));
+      if (same) same.push(value);
+      else videos.set(source.shown(title), [value]);
     }
   }
   return { places, videos };
@@ -43,6 +41,8 @@ export class LeaveOut {
   readonly without: ((value: PDFObject) => boolean)[] = [];
   /** Fields whose own place lies on a page that is left out, while other fields below them stay. They keep no place. */
   readonly unplaced = new Set<PDFObject>();
+  /** Lists that the result has without some of their items. */
+  readonly shorter = new Map<PDFArray, PDFArray>();
   /** Says that a name stands for fields that are all gone. */
   lostField: (field: string) => boolean = () => false;
 
@@ -53,7 +53,7 @@ export class LeaveOut {
     private readonly lacksPage: (value: PDFObject) => boolean,
     readonly resources: Resources,
   ) {
-    this.grammar = new Grammar(source, roles, (value) => this.isGone(value));
+    this.grammar = new Grammar(source, roles, (value) => this.isGone(value), this.shorter);
   }
   static async start(
     source: Source,
@@ -78,6 +78,7 @@ export class LeaveOut {
   /** `page`: a page of the result shows it. `gone`: only other pages do. Undefined when no page shows it. */
   placeOf(value: PDFObject): "page" | "gone" | undefined {
     const pages = this.pagesOf(value);
+    if (pages) this.source.spend(pages.length);
     if (pages?.every((page) => this.lacksPage(page))) return "gone";
     return this.found.places.has(value) ? "page" : undefined;
   }
@@ -90,6 +91,8 @@ export class LeaveOut {
     return dict !== undefined && this.grammar.roles.has(dict, "thread", "bead");
   }
   lostVideo(title: string): boolean {
-    return this.found.videos.get(title)?.every((video) => this.isGone(video)) === true;
+    const videos = this.found.videos.get(title);
+    if (videos) this.source.spend(videos.length);
+    return videos?.every((video) => this.isGone(video)) === true;
   }
 }

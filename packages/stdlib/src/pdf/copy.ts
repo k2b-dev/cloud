@@ -33,8 +33,7 @@ const P = name("P");
 const F = name("F");
 const NEXT = name("Next");
 const RESOURCES = name("Resources");
-/** Entries that lead back, or to other parts of what holds them. They get shorter with the pages, and nothing on a page is lost. */
-const BACK = new Set([KIDS, name("Parent"), P, name("Pg")]);
+const PARENT = name("Parent");
 
 /** All pages of a file, also those that were taken out before or belong to an older state of it. */
 export const allPages = perSource((source: Source, pages: readonly SourcePage[]) => {
@@ -195,7 +194,7 @@ export class Copier {
       if (this.source.roles.has(value.dict, "xobject", "pattern")) this.source.checkBox(value.dict.get(BBOX));
       return PDFRawStream.of(this.dictionary(value.dict), value.contents);
     }
-    if (value instanceof PDFArray) return this.list(this.source.itemsToCopy(value));
+    if (value instanceof PDFArray) return this.list(this.source.itemsToCopy(this.partial?.shorter.get(value) ?? value));
     // Every other kind of value stands in the result as it is, and can be as long as a text. A number keeps all its digits.
     this.source.grow(value.sizeInBytes());
     return value;
@@ -279,7 +278,8 @@ export class Copier {
       // The place of a link or a name was looked at before, with its page.
       if (partial && !leads && !(isPlace && key === D)) {
         const fit = partial.grammar.check(original, key, value);
-        if (fit === "unknown" || (fit === "less" && !BACK.has(key))) this.lostEntries.add(partial.grammar.nameOf(original, key));
+        if (fit === "unknown" || (fit === "less" && !this.leadsBack(original, key)))
+          this.lostEntries.add(partial.grammar.nameOf(original, key));
         if (fit === "unknown") continue;
       }
       if (leads) {
@@ -305,6 +305,16 @@ export class Copier {
     }
     this.quiet = quiet;
     return out;
+  }
+  /**
+   * The entry leads back, or to other parts of what holds it. It gets shorter with the pages, and nothing on a page is lost. The
+   * window of a comment is different: what it names there is the comment that it shows.
+   */
+  private leadsBack(dict: PDFDict, key: PDFName) {
+    const { roles } = this.partial!.grammar;
+    if (roles.has(dict, "tag")) return key === P || key === name("Pg");
+    if (!roles.has(dict, "annotation")) return false;
+    return key === P || key === KIDS || (key === PARENT && this.source.get(dict.get(name("Subtype"))) !== name("Popup"));
   }
   private reference(ref: PDFRef): PDFObject {
     const place = this.frame.get(ref);

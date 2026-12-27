@@ -14,6 +14,7 @@ import type { PdfFieldInfo, PdfLeftOutNotice, PdfNotice } from "./contracts";
 import { allPages, altered, type Copier, pageOf, placesOf } from "./copy";
 import { decisionOf } from "./entries";
 import { associatedFiles, pageOfTag, streamsOf } from "./files";
+import { strange } from "./forms";
 import type { LeaveOut } from "./leave-out";
 import { Parted, upwards } from "./parted";
 import { ByName, isText, name, type Pace, partsOf, perSource, Refusal, type Source, type SourcePage } from "./source";
@@ -44,6 +45,14 @@ const D = name("D");
 const DR = name("DR");
 const AS = name("AS");
 const CONFIGS = name("Configs");
+const SE = name("SE");
+
+/** Adds to the list of a key. */
+export const push = <Key, Value>(map: Map<Key, Value[]>, key: Key, value: Value) => {
+  const list = map.get(key);
+  if (list) list.push(value);
+  else map.set(key, [value]);
+};
 
 export const arrayOf = (context: PDFContext, values: readonly PDFObject[]) => {
   const out = PDFArray.withContext(context);
@@ -186,10 +195,12 @@ export const listFields = async (source: Source, pages: readonly SourcePage[], p
 };
 
 /** Names of fields and of the levels above them. */
-const withLevels = (fields: Iterable<string>) => {
+const withLevels = (source: Source, fields: Iterable<string>) => {
   const names = new Set<string>();
   for (let field of fields)
     while (field && !names.has(field)) {
+      // A long name can consist of nothing but dots.
+      source.spend(1 + (field.length >> 3));
       names.add(field);
       field = field.slice(0, Math.max(0, field.lastIndexOf(".")));
     }
@@ -206,9 +217,12 @@ const fieldPages = perSource((source: Source, pages: readonly SourcePage[], { no
   };
   return {
     above,
-    places: new Parted(nodes.map(pagesOf)),
+    places: new Parted(nodes.map(pagesOf), (steps) => source.spend(steps)),
     named: nodes.flatMap(({ field }, at) => (field ? [{ at, name: field.name }] : [])),
-    names: withLevels(nodes.flatMap(({ field }) => field?.name ?? [])),
+    names: withLevels(
+      source,
+      nodes.flatMap(({ field }) => field?.name ?? []),
+    ),
   };
 });
 /** What a field says about itself. Everything else in it is about its place on a page. */
@@ -243,12 +257,16 @@ const leaveFields = async (copier: Copier, partial: LeaveOut, fields: Fields, no
     return at !== undefined && stays[at] === 0;
   });
   if (staying.length < nodes.length) {
+    source.spend(named.length);
     const lost = named.filter(({ at }) => stays[at] === 0).map(({ name }) => name);
     if (lost.length > 0) notify({ code: "form_fields_removed", fields: lost });
     // Few actions name a field by text, so this waits until one does.
     let left: ReadonlySet<string> | undefined;
     partial.lostField = (field) => {
-      left ??= withLevels(staying.flatMap((at) => nodes[at]!.field?.name ?? []));
+      left ??= withLevels(
+        source,
+        staying.flatMap((at) => nodes[at]!.field?.name ?? []),
+      );
       return names.has(field) && !left.has(field);
     };
   }
@@ -305,15 +323,17 @@ export const writeForm = async (
   if (!partial || !lists) return { form };
   // Waits for the pages, because what they brought along can stay here as well.
   const defaults = async () => {
-    const dicts = nodes.map(({ dict }) => dict);
-    const places = nodes.flatMap(({ value }) => (partial.unplaced.has(value) ? [] : [value]));
+    // A text on a page is no field, but it takes its font from here as well.
+    const comments = copier.pages().flatMap((page) => source.items(source.dict(page)!, name("Annots")));
+    const dicts = [...nodes.map(({ dict }) => dict), ...comments.map((value) => source.dict(value))];
+    const places = [...nodes.flatMap(({ value }) => (partial.unplaced.has(value) ? [] : [value])), ...comments];
     form.set(DR, copier.copy(await partial.resources.defaults(lists, [from, ...dicts], places, (value) => copier.has(value), pace)));
   };
   return { form, defaults };
 };
 
 /** A bookmark of the file, with the page that it leads to. `aims`: it leads somewhere, or starts an action. */
-type Mark = { dict: PDFDict; target?: PDFRef; page?: PDFRef; place?: PDFObject; action?: PDFObject; aims: boolean };
+type Mark = { dict: PDFDict; page?: PDFRef; place?: PDFObject; action?: PDFObject; tag?: PDFObject; aims: boolean };
 /** `page` is set when the bookmark points to a tag and not to a page. `lost`: it stays only for those below it. */
 type Bookmark = { dict: PDFDict; open: boolean; lost: boolean; page?: PDFRef; kids: readonly Bookmark[] };
 
@@ -325,7 +345,7 @@ const bookmarksOf = perSource(async (source: Source, pages: readonly SourcePage[
   const above: number[] = [];
   /** Marks that a part has with one of these pages. */
   const owners: (PDFRef[] | undefined)[] = [];
-  /** Marks without a page. Their target or action may still name something that is gone. */
+  /** Marks that name no page. Their target or action may still name something that is gone, such as a tag. */
   const doubtful: number[] = [];
   /** Some programs point back to a copy of the bookmark, or to an empty one. */
   const other = (a: PDFDict | undefined, b: PDFDict | undefined) => {
@@ -345,15 +365,16 @@ const bookmarksOf = perSource(async (source: Source, pages: readonly SourcePage[
       const [place, action] = [dict.get(DEST), dict.get(A)];
       const jump = source.dict(action);
       const goal = place ?? (jump && source.get(jump.get(name("S"))) === name("GoTo") ? jump.get(D) : undefined);
-      const page = place || action ? undefined : pageOfTag(source, dict.get(name("SE")), tagPages);
+      const tag = place || action ? undefined : dict.get(SE);
+      const page = pageOfTag(source, tag, tagPages);
       const target = goal ? pageOf(source, pages, goal) : page;
       const at = marks.length;
       items.push(at);
       for (const kid of kids) above[kid] = at;
       above.push(-1);
-      const aims = place !== undefined || action !== undefined || page !== undefined;
-      marks.push({ dict, target, page, place, action, aims });
-      if (target) owners.push(allPages(source, pages).has(target) ? [target] : undefined);
+      const aims = place !== undefined || action !== undefined || tag !== undefined;
+      marks.push({ dict, page, place, action, tag, aims });
+      if (target && allPages(source, pages).has(target)) owners.push([target]);
       else {
         if (aims) doubtful.push(at);
         // A title that stands only for bookmarks below it goes with the last of them.
@@ -364,7 +385,7 @@ const bookmarksOf = perSource(async (source: Source, pages: readonly SourcePage[
     return items;
   };
   await read(source.part("Outlines"));
-  return { marks, above, doubtful, places: new Parted(owners) };
+  return { marks, above, doubtful, places: new Parted(owners, (steps) => source.spend(steps)) };
 });
 /** The bookmarks that stay, and how many lost what they lead to. */
 const readBookmarks = async (copier: Copier, pace: Pace): Promise<{ items: readonly Bookmark[]; lost: number }> => {
@@ -373,8 +394,8 @@ const readBookmarks = async (copier: Copier, pace: Pace): Promise<{ items: reado
   const good = new Set(places.with(copier.pages()));
   for (const at of doubtful) {
     if (pace.due) await pace.pause();
-    const { place, action } = marks[at]!;
-    if (place ? copier.place(place) : action && !copier.isLost(action)) good.add(at);
+    const { place, action, tag } = marks[at]!;
+    if (place ? copier.place(place) : action ? !copier.isLost(action) : tag && !copier.isGone(tag)) good.add(at);
   }
   const inside = new Map<number, Bookmark[]>();
   let whole = 0;
@@ -474,10 +495,14 @@ const listsOfFiles = perSource((source: Source, { document }: Copier["attachment
   };
   const keys = new ByName<true>(source);
   for (const { key } of named) keys.add(key, true);
+  const spend = (steps: number) => source.spend(steps);
   return {
     ...{ named, associated, keys },
-    namedBy: new Parted<PDFObject>(named.map(({ value }) => owners(value))),
-    associatedBy: new Parted<PDFObject>(associated.map(owners)),
+    namedBy: new Parted<PDFObject>(
+      named.map(({ value }) => owners(value)),
+      spend,
+    ),
+    associatedBy: new Parted<PDFObject>(associated.map(owners), spend),
   };
 });
 /** Gives every attached file a key of its own. Only the key must be unique, the file keeps its name. */
@@ -537,7 +562,7 @@ const placesByPage = perSource(async (source: Source, pages: readonly SourcePage
       owners.push(page && allPages(source, pages).has(page) ? [page] : undefined);
     }
   }
-  return { all, twins, byPage: new Parted(owners) };
+  return { all, twins, byPage: new Parted(owners, (steps) => source.spend(steps)) };
 });
 /** Attached files, named places and what else the file keeps under names. */
 export const writeNames = async (
@@ -608,15 +633,10 @@ export const writeLayers = async (copier: Copier, out: PDFContext, notify: Notif
   const [settings, listed] = [source.get(from.get(D)), source.get(from.get(OCGS))];
   if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
     throw source.damaged("The list of layers is damaged.");
-  const lost = copier.partial ? await leaveLayers(copier, copier.partial, out, listed, notify, pace) : undefined;
-  if (lost && !lost.anyLeft) return undefined;
-  if (lost?.any) for (const view of [settings, ...source.array(from.get(CONFIGS))]) await lost.shorten(source.dict(view));
+  const layers = copier.partial ? await leaveLayers(copier, copier.partial, out, from, listed, notify, pace) : source.array(listed);
   const result = copier.dictionary(from, new Set([OCGS, D]));
-  // Some viewers stop at an empty place in the list, so it stays.
-  if (listed) {
-    const layers = source.array(lost?.any ? lost.rest(listed) : listed);
-    result.set(OCGS, copier.list(layers.map((layer) => copier.item(layer, "layer", "OCProperties.OCGs"))));
-  }
+  // Some viewers stop at an empty place in the list, so it stays. Without any list they show what a group of layers hides.
+  if (listed) result.set(OCGS, copier.list(layers.map((layer) => copier.item(layer, "layer", "OCProperties.OCGs"))));
   if (!settings) return result;
   const view = PDFDict.withContext(out);
   if (copier.partial) {
@@ -630,83 +650,137 @@ export const writeLayers = async (copier: Copier, out: PDFContext, notify: Notif
   result.set(D, view);
   return result;
 };
-/** A list of layers: where each layer stands in it, and where groups, labels and anything else. */
-type LayerList = { items: readonly PDFObject[]; layers: ReadonlyMap<PDFObject, readonly number[]>; others: number[]; labels: number[] };
-const layerLists = perSource((_: Source) => new Map<PDFArray, LayerList>());
-const layersOf = perSource((source: Source, listed: PDFObject | undefined) => {
+/** Lists of layers in a view of the document. */
+const VIEW_LISTS = ["ON", "OFF", "Order", "RBGroups", "Locked"].map(name);
+type Place = { list: PDFArray; at: number };
+type LayerList = {
+  items: readonly PDFObject[];
+  /** Where the list stands in other lists. */
+  inside: Place[];
+  /** Positions of texts and of anything else that is no layer. They stay as long as the list does. */
+  others: number[];
+};
+/**
+ * The layers of a document with the lists that name them. A list can stand in many others, and each is read once.
+ * `top` has the lists that stand in a view itself.
+ */
+const layersOf = perSource(async (source: Source, from: PDFDict, listed: PDFObject | undefined, pace: Pace) => {
   const all = source.array(listed).filter((layer) => source.dict(layer));
-  return { all, set: new Set(all), names: all.map((layer) => source.text(source.dict(layer)?.get(name("Name"))) ?? "") };
+  const set = new Set(all);
+  const places = new Map<PDFObject, Place[]>();
+  const lists = new Map<PDFArray, LayerList>();
+  const top = new Set<PDFArray>();
+  const listOf = (value: PDFObject | undefined) => {
+    const list = source.get(value);
+    if (list && !(list instanceof PDFArray)) throw strange("layers that are not in a list");
+    return list;
+  };
+  const enter = (value: PDFObject | undefined) => {
+    const list = listOf(value);
+    if (list) top.add(list);
+  };
+  const views = [source.get(from.get(D)), ...source.array(listOf(from.get(CONFIGS)))];
+  for (const view of new Set(views.map((value) => source.dict(value)))) {
+    for (const key of VIEW_LISTS) enter(view?.get(key));
+    for (const use of source.array(listOf(view?.get(AS)))) enter(source.dict(use)?.get(OCGS));
+    if (pace.due) await pace.pause();
+  }
+  const open = [...top];
+  const read = (list: PDFArray) => {
+    const known = lists.get(list);
+    if (known) return known;
+    const made = { items: source.array(list), inside: [], others: [] };
+    lists.set(list, made);
+    open.push(list);
+    return made;
+  };
+  for (const list of top) read(list);
+  for (let list = open.pop(); list; list = open.pop()) {
+    const { items, others } = read(list);
+    for (const [at, item] of items.entries()) {
+      const found = source.get(item);
+      if (found instanceof PDFArray) read(found).inside.push({ list, at });
+      else if (set.has(item)) push(places, item, { list, at });
+      else if (found instanceof PDFDict) throw strange("a layer that the list of layers does not name");
+      else others.push(at);
+      if (pace.due) await pace.pause();
+    }
+  }
+  return { all, set, names: all.map((layer) => source.text(source.dict(layer)?.get(name("Name"))) ?? ""), places, lists, top };
 });
 /**
- * A layer that nothing on the pages of the result uses goes with the pages that are left out. The views of the document then name
- * only the others, and a group in them goes with its last layer.
+ * A layer that nothing on the pages of the result uses goes with the pages that are left out, unless it is the title of a group that
+ * stays. The views of the document then name only the others, and a group in them goes with its last layer.
  */
 const leaveLayers = async (
   copier: Copier,
   partial: LeaveOut,
   out: PDFContext,
+  from: PDFDict,
   listed: PDFObject | undefined,
   notify: NotifyLeftOut,
   pace: Pace,
-) => {
+): Promise<readonly PDFObject[]> => {
   const { source } = copier;
-  const { all, set, names } = layersOf(source, listed);
+  const { all, set, names, places, lists, top } = await layersOf(source, from, listed, pace);
+  source.spend(all.length);
   const kept = new Set(all.filter((layer) => copier.has(layer)));
-  const any = kept.size < set.size;
-  partial.without.push((value) => set.has(value) && !kept.has(value));
-  if (any) notify({ code: "layers_removed", layers: names.filter((_, at) => !kept.has(all[at]!)) });
-  const read = (list: PDFArray): LayerList => {
-    const known = layerLists(source).get(list);
-    if (known) return known;
-    const items = source.array(list);
-    const layers = new Map<PDFObject, number[]>();
-    const [others, labels]: [number[], number[]] = [[], []];
-    for (const [at, item] of items.entries()) {
-      if (set.has(item)) layers.set(item, [...(layers.get(item) ?? []), at]);
-      else (isText(source.get(item)) ? labels : others).push(at);
-    }
-    const made = { items, layers, others, labels };
-    layerLists(source).set(list, made);
-    return made;
+  // From the layers up to the lists that hold them, and from such a list to its title.
+  const staying = new Map<PDFArray, Set<number>>();
+  const open = [...kept];
+  const stay = ({ list, at }: Place) => {
+    const known = staying.get(list);
+    if (known) known.add(at);
+    else staying.set(list, new Set([at]));
+    return !known;
   };
-  /** The rest of a list, or undefined when it had layers and has none left. */
-  const rest = (value: PDFObject, depth = 0): PDFObject | undefined => {
-    const found = source.get(value);
-    if (!(found instanceof PDFArray)) return value;
-    if (depth > 32) throw source.damaged("The groups of layers have too many levels.");
-    const { items, layers, others, labels } = read(found);
-    const left = new Map<number, PDFObject>();
-    for (const layer of kept.size < layers.size ? kept : layers.keys())
-      if (kept.has(layer)) for (const at of layers.get(layer) ?? []) left.set(at, layer);
-    for (const at of others) {
-      const next = rest(items[at]!, depth + 1);
-      if (next) left.set(at, next);
-    }
-    if (left.size === 0 && layers.size + others.length > 0) return undefined;
-    for (const at of labels) left.set(at, items[at]!);
-    return arrayOf(
-      out,
-      [...left].sort(([a], [b]) => a - b).map(([, item]) => item),
-    );
-  };
-  const shorten = async (view: PDFDict | undefined) => {
-    if (!view) return;
-    const changes: [PDFName, PDFObject | undefined][] = [];
-    for (const [key, value] of source.entries(view)) {
+  for (let layer = open.pop(); layer; layer = open.pop()) {
+    const above = [...(places.get(layer) ?? [])];
+    source.spend(1 + above.length);
+    for (let place = above.pop(); place; place = above.pop()) {
       if (pace.due) await pace.pause();
-      const list = source.get(value);
-      if (!(list instanceof PDFArray)) continue;
-      if (key === AS)
-        for (const use of source.array(list)) {
-          const dict = source.dict(use);
-          const layers = dict?.get(OCGS);
-          if (dict && layers) copier.replaced.set(dict, altered(source, dict, [[OCGS, rest(layers) ?? arrayOf(out, [])]]));
-        }
-      else changes.push([key, rest(value) ?? arrayOf(out, [])]);
+      if (!stay(place)) continue;
+      for (const outer of lists.get(place.list)!.inside) {
+        source.spend(1);
+        above.push(outer);
+        const title = lists.get(outer.list)!.items[outer.at - 1];
+        if (!title || !set.has(title) || kept.has(title)) continue;
+        kept.add(title);
+        open.push(title);
+      }
     }
-    copier.replaced.set(view, altered(source, view, changes));
-  };
-  return { any, anyLeft: kept.size > 0 || all.length === 0, rest, shorten };
+  }
+  partial.without.push((value) => set.has(value) && !kept.has(value));
+  if (kept.size === set.size) return source.array(listed);
+  notify({ code: "layers_removed", layers: names.filter((_, at) => !kept.has(all[at]!)) });
+  const nothing = arrayOf(out, []);
+  for (const list of top) {
+    source.spend(1);
+    const { items, others } = lists.get(list)!;
+    if (!staying.has(list) && others.length < items.length) partial.shorter.set(list, nothing);
+  }
+  for (const [list, positions] of staying) {
+    const { items, others } = lists.get(list)!;
+    source.spend(positions.size + others.length);
+    for (const at of [...positions]) {
+      const before = source.get(items[at - 1]);
+      // A group belongs to the layer in front of it. An empty one stays between them, so the next one does not take its place.
+      if (!(source.get(items[at]) instanceof PDFArray && before instanceof PDFArray) || staying.has(before)) continue;
+      partial.shorter.set(before, nothing);
+      positions.add(at - 1);
+    }
+    for (const at of others) positions.add(at);
+    if (positions.size < items.length)
+      partial.shorter.set(
+        list,
+        arrayOf(
+          out,
+          [...positions].sort((a, b) => a - b).map((at) => items[at]!),
+        ),
+      );
+    if (pace.due) await pace.pause();
+  }
+  return source.array(listed).filter((layer) => !set.has(layer) || kept.has(layer));
 };
 /** How a label can count. Viewers throw away the whole list of labels when one entry has anything else. */
 const STYLES: ReadonlySet<PDFName> = new Set(["D", "R", "r", "A", "a"].map(name));
