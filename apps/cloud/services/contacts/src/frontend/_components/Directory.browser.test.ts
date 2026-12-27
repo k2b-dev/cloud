@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import type { Locator, Page } from "playwright";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
@@ -1326,6 +1327,22 @@ const pairs = [
   { first: next, second: { ...next, id: "Cont05", phones: double.phones, updatedAt: "2026-10-06T10:00:00.000Z" }, reasons: ["name"] },
 ];
 
+/** Opens the review from the menu of the book. */
+const openDuplicates = async (page: Page, width: number) => {
+  if (width < 1024) {
+    await page.goto(`${server.url.origin}/app/contacts`);
+    await page.locator('#root[data-mounted="true"]').waitFor();
+    await page.locator(".k2-ws-toggle").click();
+  } else
+    await page
+      .getByRole("link", { name: /Studio Nord/ })
+      .first()
+      .hover();
+  await page.getByRole("button", { name: "Aktionen für Studio Nord" }).first().click();
+  await page.getByRole("menuitem", { name: "Duplikate prüfen" }).click();
+  return page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+};
+
 for (const width of [1440, 390])
   test(`at ${width} px duplicates come one pair after the other, the chosen entry stays, and nothing moves`, async () => {
     const { page, errors } = await open(width);
@@ -1344,18 +1361,7 @@ for (const width of [1440, 390])
         mkdirSync(shots, { recursive: true });
         await page.screenshot({ path: join(shots, `${name}-${width}.png`) });
       };
-      if (width < 1024) {
-        await page.goto(`${server.url.origin}/app/contacts`);
-        await page.locator('#root[data-mounted="true"]').waitFor();
-        await page.locator(".k2-ws-toggle").click();
-      } else
-        await page
-          .getByRole("link", { name: /Studio Nord/ })
-          .first()
-          .hover();
-      await page.getByRole("button", { name: "Aktionen für Studio Nord" }).first().click();
-      await page.getByRole("menuitem", { name: "Duplikate prüfen" }).click();
-      const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+      const dialog = await openDuplicates(page, width);
       await dialog.getByText("Gleiche E-Mail-Adresse · 1 von 2").waitFor();
       const first = dialog.getByRole("radio", { name: "Malin Adler" });
       const second = dialog.getByRole("radio", { name: "M. Adler" });
@@ -1363,6 +1369,9 @@ for (const width of [1440, 390])
       // what sets an entry apart comes first, then what both say
       expect(await dialog.locator(".k2-tile-button").nth(1).innerText()).toMatch(/\+49 170 5550142[^]*malin@fjordstudio\.example/);
       const before = await dialogPlaces(dialog);
+      const merge = dialog.getByRole("button", { name: "Zusammenführen" });
+      // the buttons of a new pair wait for a moment
+      await merge.click({ trial: true });
       await shoot("duplicates-first");
       await second.check();
       expect(await dialogPlaces(dialog)).toEqual(before);
@@ -1372,7 +1381,6 @@ for (const width of [1440, 390])
       await page.mouse.click(4, 4);
       await settled(page);
       expect(await dialogPlaces(dialog)).toEqual(before);
-      const merge = dialog.getByRole("button", { name: "Zusammenführen" });
       answer = { status: 500, json: { message: "Der Server antwortet gerade nicht." } };
       await merge.click();
       await dialog.getByRole("status").getByText("Der Server antwortet gerade nicht.").waitFor();
@@ -1405,3 +1413,204 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 60000);
+
+// A merge cannot be taken back and the buttons keep their place, so whatever a person does with one press too many must
+// not decide the next pair, nor reach the page once the last pair closes the dialog.
+type Press = (page: Page, button: Locator) => Promise<void>;
+const middle = async (button: Locator) => {
+  const box = (await button.boundingBox())!;
+  return [box.x + box.width / 2, box.y + box.height / 2] as const;
+};
+const pause = (page: Page, ms: number) => page.waitForTimeout(ms); // fixed wait: the pause between two presses of a person
+const twoClicks =
+  (gap: number): Press =>
+  async (page, button) => {
+    const at = await middle(button);
+    await page.mouse.click(...at);
+    await pause(page, gap);
+    // the browser counts the second click of a double click; the test driver has to be told
+    await page.mouse.click(...at, { clickCount: 2 });
+  };
+const twoTaps: Press = async (page, button) => {
+  const at = await middle(button);
+  await page.touchscreen.tap(...at);
+  await pause(page, 150);
+  await page.touchscreen.tap(...at);
+};
+const twice =
+  (key: string): Press =>
+  async (page, button) => {
+    await button.focus();
+    await page.keyboard.press(key);
+    await pause(page, 150);
+    await page.keyboard.press(key);
+  };
+/** A key held for two seconds: the system repeats it after a moment. */
+const held =
+  (key: string): Press =>
+  async (page, button) => {
+    await button.focus();
+    await page.keyboard.down(key);
+    await pause(page, 400);
+    for (let waited = 400; waited < 2000; waited += 40) {
+      await page.keyboard.down(key);
+      await pause(page, 40);
+    }
+    await page.keyboard.up(key);
+  };
+const presses: Record<string, Press> = {
+  "two clicks 120 ms apart": twoClicks(120),
+  "two clicks 200 ms apart": twoClicks(200),
+  "two clicks 300 ms apart": twoClicks(300),
+  "two clicks 450 ms apart": twoClicks(450),
+  "two taps": twoTaps,
+  "Enter twice": twice("Enter"),
+  "Enter held": held("Enter"),
+  "Space twice": twice(" "),
+  "Space held": held(" "),
+};
+const many = [...pairs, { ...pairs[1]!, first: { ...next, id: "Cont06" }, second: { ...next, id: "Cont07" } }];
+
+for (const width of [1440, 390])
+  for (const [button, delay] of [
+    ["Zusammenführen", 5],
+    ["Zusammenführen", 400],
+    ["Beide behalten", 5],
+  ] as const)
+    test(`at ${width} px one press too many on "${button}" decides only the pair it was meant for (answers after ${delay} ms)`, async () => {
+      const cases = Object.entries(presses).flatMap(([name, press]) => [false, true].map((last) => ({ name, press, last })));
+      const seen: unknown[] = [];
+      // a few pages side by side, each for several cases: a page of its own for every case takes WebKit's memory
+      const lane = async () => {
+        const page = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: "reduce", hasTouch: true });
+        page.setDefaultTimeout(10_000);
+        const errors = pageErrors(page);
+        try {
+          let merges = 0;
+          let left = many;
+          await page.route("**/contacts/duplicates", async (route) => {
+            await Bun.sleep(delay);
+            await route.fulfill({ json: left });
+          });
+          await page.route("**/contacts/duplicates/merge", async (route) => {
+            merges += 1;
+            await Bun.sleep(delay);
+            left = left.slice(1);
+            await route.fulfill({ json: malin });
+          });
+          for (let next = cases.shift(); next; next = cases.shift()) {
+            const { name, press, last } = next;
+            merges = 0;
+            left = last ? many.slice(0, 1) : many;
+            await page.goto(`${server.url.origin}/app/contacts?contact=Cont01&contactBook=Book01`);
+            await settled(page);
+            const dialog = await openDuplicates(page, width);
+            const target = dialog.getByRole("button", { name: button });
+            await target.click({ trial: true });
+            await page.evaluate(() => {
+              window.addEventListener(
+                "click",
+                (event) => {
+                  if (event.target instanceof Element && !event.target.closest('[role="dialog"]')) document.body.dataset.hit = "";
+                },
+                true,
+              );
+            });
+            const menus = await page.getByRole("menu").count();
+            await press(page, target);
+            if (last) await dialog.waitFor({ state: "detached" });
+            else {
+              await dialog.getByText("2 von 3").waitFor();
+              // ready again: a person who goes on can, and nothing that was pressed before is still on its way
+              await target.click({ trial: true });
+              await dialog.getByText("2 von 3").waitFor();
+            }
+            seen.push({
+              name,
+              last,
+              merges,
+              hit: await page.evaluate(() => "hit" in document.body.dataset),
+              // the menu that opened the dialog may still be closing, so only one more counts
+              menuOpened: (await page.getByRole("menu").count()) > menus,
+              // the focus stands on the new pair, which tells a screen reader that it is a new one
+              focus:
+                last || (await dialog.locator("input:checked").evaluateAll((all) => all.some((input) => input === document.activeElement))),
+            });
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      };
+      const expected = cases.map(({ name, last }) => ({
+        name,
+        last,
+        merges: button === "Zusammenführen" ? 1 : 0,
+        hit: false,
+        menuOpened: false,
+        focus: true,
+      }));
+      await Promise.all([lane(), lane(), lane()]);
+      expect(seen).toHaveLength(expected.length);
+      for (const one of expected) expect(seen).toContainEqual(one);
+    }, 120_000);
+
+test("a press that is still down when the next pair comes does not decide it", async () => {
+  const { page, errors } = await open(1440);
+  try {
+    let merges = 0;
+    let left = many;
+    await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: left }));
+    await page.route("**/contacts/duplicates/merge", async (route) => {
+      merges += 1;
+      await Bun.sleep(400);
+      left = left.slice(1);
+      await route.fulfill({ json: malin });
+    });
+    const dialog = await openDuplicates(page, 1440);
+    const [merge, both] = [dialog.getByRole("button", { name: "Zusammenführen" }), dialog.getByRole("button", { name: "Beide behalten" })];
+    await merge.click();
+    // the button keeps its place while the merge runs
+    await settled(page);
+    await page.mouse.move(...(await middle(both)));
+    await page.mouse.down();
+    await dialog.getByText("2 von 3").waitFor();
+    await pause(page, 1200);
+    await page.mouse.up();
+    await merge.click({ trial: true });
+    await dialog.getByText("2 von 3").waitFor();
+    expect(merges).toBe(1);
+    // and the next deliberate press works
+    await both.click();
+    await dialog.getByText("3 von 3").waitFor();
+    expect(errors).toEqual([]);
+  } finally {
+    await page.close();
+  }
+}, 30_000);
+
+for (const { status, json, says } of [
+  { status: 403, json: { code: "FORBIDDEN", message: "Kein Schreibrecht für dieses Buch" }, says: "Kein Schreibrecht für dieses Buch" },
+  { status: 404, json: { code: "NOT_FOUND", message: "Contact not found" }, says: "Contact not found" },
+  { status: 400, json: { code: "BAD_INPUT", message: "Choose two different contacts" }, says: "Choose two different contacts" },
+  {
+    status: 409,
+    json: { code: "CONFLICT", message: "Contacts changed while merging; review them again" },
+    says: "Nicht zusammengeführt, weil sich einer der Einträge geändert hat.",
+  },
+  { status: 500, json: { code: "INTERNAL", message: "Failed to load merged contact" }, says: "Failed to load merged contact" },
+])
+  test(`a merge refused with ${status} says the server's reason and keeps the pair`, async () => {
+    const { page, errors } = await open(1440);
+    try {
+      await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: pairs }));
+      await page.route("**/contacts/duplicates/merge", (route) => route.fulfill({ status, json }));
+      const dialog = await openDuplicates(page, 1440);
+      await dialog.getByRole("button", { name: "Zusammenführen" }).click();
+      await dialog.getByRole("status").getByText(says).waitFor();
+      await dialog.getByText("1 von 2").waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
