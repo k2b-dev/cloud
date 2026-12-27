@@ -1,6 +1,5 @@
 import type { AppLifecycle } from "@k2b/cloud/contracts";
 import { logger, previews, trace } from "@k2b/cloud/services";
-import { buildConcurrentIndexesInBackground } from "@k2b/cloud/services/concurrent-index";
 import { prepareFilesLocks } from "./data/operations";
 import { MAINTENANCE_ID as ID, maintenanceScheduler as scheduler } from "./maintenance-schedule";
 import { migrate } from "./migrate";
@@ -8,7 +7,7 @@ import { filesService } from "./service";
 import { readFilePreview } from "./service/previews";
 import { sweepObjectDeletions } from "./service/s3-objects";
 import { sweepS3Sessions } from "./service/s3-sessions";
-import { sweepVersions, VERSION_INDEXES } from "./service/version-retention";
+import { sweepVersions } from "./service/version-retention";
 
 const log = logger("filesv2:maintenance");
 let worker: Awaited<ReturnType<ReturnType<typeof scheduler>["process"]>> | undefined;
@@ -56,7 +55,6 @@ export const filesLifecycle: AppLifecycle = {
   async start() {
     await prepareFilesLocks();
     previews.reader(readFilePreview);
-    buildConcurrentIndexesInBackground(VERSION_INDEXES, { log, purpose: "file versions" });
     await scheduler().create({
       id: ID,
       cron: "* * * * *",
