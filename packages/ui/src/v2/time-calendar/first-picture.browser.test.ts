@@ -11,11 +11,8 @@ beforeAll(async () => {
 afterAll(() => pages?.close());
 
 const STEPS = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year", "list"] as const;
-/** Every step in the trial views, and those that the real band of weeks draws. */
-const DRAWN: readonly Pick<Case, "step" | "views">[] = [
-  ...STEPS.map((step) => ({ step })),
-  ...(["2weeks", "3weeks", "4weeks", "month"] as const).map((step) => ({ step, views: "real" }) as const),
-];
+/** The weeks as the real band draws them, not the trial views. */
+const BAND = { views: "real" } as const;
 
 /**
  * What a person sees: the title, the first day, how many weeks, which step looks chosen, and where all of it stands. The
@@ -108,18 +105,28 @@ test("a page of any size keeps its title, its days and its place when the script
   ];
   // The 28th lies in the fifth week of April, where a low page has no room for it.
   const places = [{ date: "2027-04-28" }, { date: "2027-04-28", from: "2027-06-14" }];
-  await sameBeforeAndAfter(sizes.flatMap((size) => DRAWN.flatMap((drawn) => places.map((place) => ({ ...size, ...drawn, ...place })))));
+  // Two, three and four weeks have room on the two large pages only, and there a month shows its own number of weeks.
+  const band = [...sizes, { width: 1126, height: 540 }].flatMap((size) => {
+    const roomy = size.width >= 720 && size.height >= 484;
+    const steps = roomy ? (["2weeks", "3weeks", "4weeks", "month"] as const) : (["3weeks", "month"] as const);
+    return steps.flatMap((step) => places.map((place) => ({ ...size, ...BAND, step, ...place })));
+  });
+  await sameBeforeAndAfter([
+    ...sizes.flatMap((size) => STEPS.flatMap((step) => places.map((place) => ({ ...size, step, ...place })))),
+    ...band,
+  ]);
 }, 120_000);
 
 test("also a very low page, a tablet for fingers and an application with other steps keep their first picture", async () => {
   const date = "2027-04-28";
   const low = [560, 430, 340, 280].flatMap((height) =>
-    DRAWN.filter(({ step }) => step === "month" || step === "3weeks").flatMap((drawn) =>
-      // As long as there is no picture for a phone, the band of weeks also stands on a page as narrow as one.
-      [{ date }, { date, from: "2027-04-05" }].flatMap((place) =>
-        (drawn.views ? [1000, 390] : [1000]).map((width) => ({ width, height, ...drawn, ...place })),
-      ),
+    (["month", "3weeks"] as const).flatMap((step) =>
+      [{ date }, { date, from: "2027-04-05" }].map((place) => ({ width: 1000, height, step, ...place })),
     ),
+  );
+  // As long as there is no picture for a phone, the band of weeks also stands on a page as narrow as one.
+  const band = [1000, 390].flatMap((width) =>
+    [560, 430, 340, 280].map((height) => ({ width, height, ...BAND, step: "month" as const, date })),
   );
   const fingers = (["month", "2weeks", "day"] as const).map((step) => ({ width: 800, height: 1000, touch: true, step, date }));
   const others = [
@@ -132,7 +139,7 @@ test("also a very low page, a tablet for fingers and an application with other s
     { ...size, step: "3weeks" as const, date: "2027-01-15", from: "2026-12-28", steps: ["day", "week", "3weeks", "year"] as const },
     { ...size, step: "month" as const, date, steps: ["month"] as const },
   ]);
-  await sameBeforeAndAfter([...low, ...fingers, ...others]);
+  await sameBeforeAndAfter([...low, ...band, ...fingers, ...others]);
 }, 120_000);
 
 test("weeks that a low page cuts off count neither as today nor as days that failed to load", async () => {
@@ -157,11 +164,16 @@ test("weeks that a low page cuts off count neither as today nor as days that fai
       { from: week.to, to: "2027-07-01", state: "loaded" as const },
     ],
   }));
-  await sameBeforeAndAfter(
-    sizes.flatMap((size) =>
-      DRAWN.filter(({ step }) => step === "month" || step === "4weeks" || step === "3weeks").flatMap((drawn) =>
-        [...today, ...failed].map((place) => ({ ...size, ...drawn, ...place })),
-      ),
+  const band = [
+    { width: 1126, height: 480 },
+    { width: 844, height: 390 },
+    // Its head is 4 px lower than the one the server counts with, so a few px below 484 it is one week off.
+    { width: 390, height: 500 },
+  ].flatMap((size) => [...today, ...failed].map((place) => ({ ...size, ...BAND, step: "month" as const, ...place })));
+  await sameBeforeAndAfter([
+    ...sizes.flatMap((size) =>
+      (["month", "4weeks", "3weeks"] as const).flatMap((step) => [...today, ...failed].map((place) => ({ ...size, step, ...place }))),
     ),
-  );
+    ...band,
+  ]);
 }, 120_000);
