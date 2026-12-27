@@ -5,7 +5,7 @@ section: Identity and access
 order: 360
 description: Expose selected routes without creating another identity or permission model.
 tags: [identity, public, anonymous, sharing]
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 
 # Public and anonymous access
@@ -90,8 +90,25 @@ Link the returned access ID to the application resource.
 A public grant also matches authenticated callers. Higher direct or group
 grants can give a signed-in caller more access.
 
-An `authenticated` principal is different. It matches every authenticated user
-or service account, but not an anonymous request.
+An `authenticated` principal is different. It matches every signed-in person,
+also through a personal API key. It matches neither other service accounts nor
+an anonymous request.
+
+### Who gets a public grant
+
+| Caller | What a public grant gives |
+| --- | --- |
+| A visitor without a sign-in | The level of the grant |
+| A person, also through a personal API key | The level of the grant, unless another grant gives more |
+| An account of the organization, such as an agent | The level of the grant, unless another grant gives more |
+| An API key at an object, also at an object of another application | The level of the grant, where the application accepts the key |
+| Code | `read`, also when the grant allows `write` or `admin` |
+
+The scopes of a credential still limit the result. `getEffectivePermission()`,
+`getEffectivePermissions()` and permission contexts apply the limit for Code. A
+query that reads the level from the access entry has to apply it with
+`buildAccessPrincipalPermission()`; see
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).
 
 ## Keep the route and grant aligned
 

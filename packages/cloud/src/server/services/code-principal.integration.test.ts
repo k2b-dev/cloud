@@ -1,11 +1,14 @@
 import { expect, test } from "bun:test";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
 import { sql } from "../../runtime/clients";
+import { toPgUuidArray } from "../../services/postgres";
 import { REQUEST_IDLE_TIMEOUT_SECONDS } from "../request-timeout";
 import {
   AccessMutationBusyError,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   createAccess,
   getEffectivePermission,
   getEffectivePermissions,
@@ -16,9 +19,7 @@ import {
 const suite = databaseSuite();
 suite("Code accounts in normal grants", () => {
   test("platform and database refuse Manage on create and update", async () => {
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`code:demo.item:principal-${crypto.randomUUID()}`}, 'code') RETURNING id`;
-    if (!account) throw new Error("Missing account");
+    const account = await insertCodeAccount(`demo.item:principal-${crypto.randomUUID()}`);
     const principal = { type: "service_account" as const, serviceAccountId: account.id };
     try {
       expect(await createAccess({ principal, permission: "admin" })).toMatchObject({ ok: false, error: { status: 400 } });
@@ -40,16 +41,15 @@ suite("Code accounts in normal grants", () => {
     }
   });
 
-  test("single, batched and joined resolvers ignore group, authenticated and public grants", async () => {
-    const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`code:demo.item:inherits-nothing-${crypto.randomUUID()}`}, 'code') RETURNING id`;
+  test("single, batched and joined resolvers ignore group and authenticated grants and only read what is public", async () => {
     const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
       VALUES (${`code:demo.item:inherits-nothing-${crypto.randomUUID()}`}, 'Fixture', 'local') RETURNING id`;
-    if (!account || !group) throw new Error("Missing fixture");
+    if (!group) throw new Error("Missing fixture");
+    // Nobody can add Code to a group, but a row left over from before must not count either.
+    const account = await insertCodeAccount(`demo.item:inherits-nothing-${crypto.randomUUID()}`, { groupId: group.id });
     const subject = { type: "service_account" as const, serviceAccountId: account.id };
     const ids: string[] = [];
     try {
-      await sql`INSERT INTO auth.service_account_groups (service_account_id, group_id) VALUES (${account.id}::uuid, ${group.id}::uuid)`;
       for (const principal of [
         { type: "group" as const, groupId: group.id },
         { type: "authenticated" as const },
@@ -58,20 +58,27 @@ suite("Code accounts in normal grants", () => {
         const grant = await createAccess({ principal, permission: "admin" });
         if (!grant.ok) throw new Error(grant.error.message);
         ids.push(grant.data.id);
-        expect(await getEffectivePermission({ accessIds: [grant.data.id], subject })).toBe("none");
+        expect(await getEffectivePermission({ accessIds: [grant.data.id], subject })).toBe(principal.type === "public" ? "read" : "none");
       }
-      expect(await getEffectivePermission({ accessIds: ids, subject })).toBe("none");
-      expect(await getEffectivePermissions({ accessIds: ids, subjects: [subject] })).toEqual(["none"]);
-      const condition = buildAccessPrincipalCondition({
-        subject,
-        columns: {
-          userId: sql`a.user_id`,
-          groupId: sql`a.group_id`,
-          serviceAccountId: sql`a.service_account_id`,
-          authenticatedOnly: sql`a.authenticated_only`,
-        },
-      });
-      expect(await sql`SELECT id FROM auth.access a WHERE ${condition}`).toHaveLength(0);
+      expect(await getEffectivePermission({ accessIds: ids, subject })).toBe("read");
+      expect(await getEffectivePermissions({ accessIds: ids, subjects: [subject] })).toEqual(["read"]);
+      const columns = {
+        userId: sql`a.user_id`,
+        groupId: sql`a.group_id`,
+        serviceAccountId: sql`a.service_account_id`,
+        authenticatedOnly: sql`a.authenticated_only`,
+      };
+      // A query that does not know the cap for Code gives it nothing public instead of the full level of the entry.
+      const condition = buildAccessPrincipalCondition({ subject, columns });
+      const fixtureRow = sql`a.id = ANY(${toPgUuidArray(ids)}::uuid[])`;
+      expect(await sql`SELECT id FROM auth.access a WHERE ${fixtureRow} AND ${condition}`).toHaveLength(0);
+      const capped = { ...columns, permission: sql`a.permission` };
+      expect(
+        await sql<
+          { id: string; permission: string }[]
+        >`SELECT id, ${buildAccessPrincipalPermission({ subject, columns: capped })} AS permission
+          FROM auth.access a WHERE ${fixtureRow} AND ${buildAccessPrincipalCondition({ subject, columns: capped })}`,
+      ).toEqual([{ id: ids[2]!, permission: "read" }]);
       const direct = await createAccess({ principal: subject, permission: "write" });
       if (!direct.ok) throw new Error(direct.error.message);
       ids.push(direct.data.id);

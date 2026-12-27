@@ -52,6 +52,12 @@ export type AccessPrincipalColumns = {
   groupId: SQLQuery;
   serviceAccountId: SQLQuery;
   authenticatedOnly: SQLQuery;
+  /**
+   * The level of the entry. With it the predicates also match public entries for Code, which may only read them, whatever
+   * level they give. So read every level through `buildAccessPrincipalPermission()` and never from this column. Without
+   * it, Code matches no public entry.
+   */
+  permission?: SQLQuery;
 };
 
 export type AccessPrincipalTierConditions = {
@@ -160,6 +166,9 @@ const mapToAccessEntry = (row: DbAccess): AccessEntry => ({
 // Core Access Service
 // ==========================
 
+/** An app looks after the account and may remove it at any time, so it never manages anything. The database refuses it too. */
+const managedAccountCannotManage = () => err.badInput("The account of a Code or of an app cannot receive manage access");
+
 /**
  * Create a new access entry.
  * Returns the created entry ID.
@@ -195,15 +204,13 @@ export const createAccess = async (
     }
   } else if (principal.type === "service_account") {
     serviceAccountId = principal.serviceAccountId;
-    const [serviceAccount] = await db<{ id: string; kind: ServiceAccountKind }[]>`
-      SELECT id, kind FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid AND status = 'active' FOR SHARE
+    const [serviceAccount] = await db<{ id: string; managed: boolean }[]>`
+      SELECT id, managed_by_app IS NOT NULL AS managed FROM auth.service_accounts WHERE id = ${serviceAccountId}::uuid AND status = 'active' FOR SHARE
     `;
     if (!serviceAccount) {
       return fail(err.notFound("Service account"));
     }
-    if (serviceAccount.kind === "code" && permission === "admin") {
-      return fail(err.badInput("Code accounts cannot receive manage access"));
-    }
+    if (serviceAccount.managed && permission === "admin") return fail(managedAccountCannotManage());
   } else if (principal.type === "authenticated") {
     authenticatedOnly = true;
   }
@@ -241,8 +248,8 @@ export const updateAccess = async (params: { id: string; permission: PermissionL
   if (params.permission === "admin") {
     const [account] = await db`SELECT account.id FROM auth.service_accounts account
       JOIN auth.access entry ON entry.service_account_id = account.id
-      WHERE entry.id = ${params.id}::uuid AND account.kind = 'code' FOR SHARE OF account`;
-    if (account) return fail(err.badInput("Code accounts cannot receive manage access"));
+      WHERE entry.id = ${params.id}::uuid AND account.managed_by_app IS NOT NULL FOR SHARE OF account`;
+    if (account) return fail(managedAccountCannotManage());
   }
   const result = await db`
     UPDATE auth.access
@@ -356,8 +363,8 @@ export const lockAccessMutationAuthority = async (
     ]);
     const accounts = accountIds.length
       ? await db<
-          { id: string; status: string; delegated_user_id: string | null }[]
-        >`SELECT id, status, delegated_user_id FROM auth.service_accounts
+          { id: string; status: string; owned_by_user_id: string | null }[]
+        >`SELECT id, status, owned_by_user_id FROM auth.service_accounts
           WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) ORDER BY id FOR SHARE NOWAIT`
       : [];
     const subjectAccountId = subject?.type === "service_account" ? subject.serviceAccountId : subject?.delegatedByServiceAccountId;
@@ -365,7 +372,7 @@ export const lockAccessMutationAuthority = async (
     const userIds = uniqueIds([
       subject?.type === "user" ? subject.userId : "",
       principal?.type === "user" ? principal.userId : (entry?.user_id ?? ""),
-      ...accounts.flatMap((account) => (account.delegated_user_id ? [account.delegated_user_id] : [])),
+      ...accounts.flatMap((account) => (account.owned_by_user_id ? [account.owned_by_user_id] : [])),
     ]);
     const people = userIds.length
       ? await db<
@@ -387,8 +394,9 @@ export const lockAccessMutationAuthority = async (
  * Pass the resource's entries before and after the change, read in the
  * transaction that writes it after locking the resource, so concurrent changes
  * see each other. A manager is an `admin` entry for a user, a group, all
- * signed-in people, or a standalone or agent service account; service-account
- * entries need their `serviceAccountKind`. Only a change from at least one
+ * signed-in people, or an account of the organization that was created by hand;
+ * service-account entries need their `serviceAccountFacts` or their
+ * `serviceAccountKind`. Only a change from at least one
  * manager to none fails, with status 409 and code `LAST_MANAGER`. An app whose
  * own precedence lets another entry shadow `admin` drops the shadowed entries
  * from both lists first. An app whose permission editor names `admin`
@@ -457,6 +465,7 @@ export type ResourceAccessAdapter<TResourceId = string> = {
    * Whether any resource in this adapter has an effective read/write/admin right.
    * Use an existence query, never enumerate resources. Preserve domain eligibility,
    * principal semantics, resource binding and credential ceilings. Use db and signal.
+   * The key of another app's object can ask too: its binding counts only when `appId` is this app.
    * Optional for existing adapters; required when selected by appAccess.resources().
    */
   hasAnyRight?: (subject: AccessSubject, context: { authority: RequestAuthority; db: AccessDb; signal: AbortSignal }) => Promise<boolean>;
@@ -470,6 +479,53 @@ export type ResourceAccessAdapter<TResourceId = string> = {
   count: (resourceId: TResourceId) => Promise<number>;
 };
 
+type PrincipalTierParams = {
+  userId: string | SQLQuery | null;
+  serviceAccountId: string | SQLQuery | null;
+  authenticated: boolean | SQLQuery;
+  columns: AccessPrincipalColumns;
+};
+
+/** Read from the stored account, never from a caller-provided fact or optional opt-in flag. */
+const isCodeSubject = (serviceAccountId: string | SQLQuery) => sql`EXISTS (
+    SELECT 1 FROM auth.service_accounts code_account
+    WHERE code_account.id = ${serviceAccountId}::uuid AND code_account.managed_by_app = 'core' AND code_account.managed_for_type = 'core.code'
+  )`;
+
+const isPublicEntry = (columns: AccessPrincipalColumns) => sql`(
+      ${columns.userId} IS NULL
+      AND ${columns.groupId} IS NULL
+      AND ${columns.serviceAccountId} IS NULL
+      AND ${columns.authenticatedOnly} = false
+    )`;
+
+const principalTierConditions = (params: PrincipalTierParams): AccessPrincipalTierConditions => {
+  const { userId, serviceAccountId, authenticated, columns } = params;
+  // A known user or anonymous subject does not need machine-membership tables.
+  // Batched readers pass SQL expressions, so both membership branches remain.
+  const userGroups = userId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveGroupIdsSubquery(userId)})`;
+  // Holds only accounts of the organization, so the group of any other account gives it nothing.
+  const serviceAccountGroups =
+    serviceAccountId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveServiceAccountGroupIdsSubquery(serviceAccountId)})`;
+  return {
+    serviceAccount: sql`${columns.serviceAccountId} = ${serviceAccountId}::uuid`,
+    user: sql`${columns.userId} = ${userId}::uuid`,
+    group: sql`(${userGroups} OR ${serviceAccountGroups})`,
+    authenticated: sql`${authenticated} AND ${columns.authenticatedOnly} = true`,
+    public:
+      columns.permission || serviceAccountId === null
+        ? isPublicEntry(columns)
+        : sql`${isPublicEntry(columns)} AND NOT ${isCodeSubject(serviceAccountId)}`,
+  };
+};
+
+const principalPermission = (params: Pick<PrincipalTierParams, "serviceAccountId"> & { columns: Required<AccessPrincipalColumns> }) => {
+  const { serviceAccountId, columns } = params;
+  if (serviceAccountId === null) return columns.permission;
+  return sql`(CASE WHEN ${columns.permission} > 'read'::auth.permission_level AND ${isPublicEntry(columns)} AND ${isCodeSubject(serviceAccountId)}
+    THEN 'read'::auth.permission_level ELSE ${columns.permission} END)`;
+};
+
 /**
  * Build canonical principal predicates for one auth.access row, separated by
  * precedence tier.
@@ -478,43 +534,10 @@ export type ResourceAccessAdapter<TResourceId = string> = {
  * different aliases. The subject is authoritative: group membership is always
  * resolved recursively from its user or service-account id and never accepted from a caller.
  * Resource binding, credential scopes, and permission precedence remain the
- * responsibility of the app using the predicate.
+ * responsibility of the app using the predicate. Pass `columns.permission` to
+ * let Code read what is public, and read the level of an entry through
+ * `buildAccessPrincipalPermission()` then.
  */
-const principalTierConditions = (params: {
-  userId: string | SQLQuery | null;
-  serviceAccountId: string | SQLQuery | null;
-  authenticated: boolean | SQLQuery;
-  columns: AccessPrincipalColumns;
-}): AccessPrincipalTierConditions => {
-  const { userId, serviceAccountId, authenticated, columns } = params;
-  // One rule for ordinary resolvers and batched access.readable checks. Read the
-  // persisted kind, never a caller-provided kind or optional opt-in flag.
-  const inherits =
-    serviceAccountId === null
-      ? sql`TRUE`
-      : sql`NOT EXISTS (
-    SELECT 1 FROM auth.service_accounts code_account
-    WHERE code_account.id = ${serviceAccountId}::uuid AND code_account.kind = 'code'
-  )`;
-  // A known user or anonymous subject does not need machine-membership tables.
-  // Batched readers pass SQL expressions, so both membership branches remain.
-  const userGroups = userId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveGroupIdsSubquery(userId)})`;
-  const serviceAccountGroups =
-    serviceAccountId === null ? sql`FALSE` : sql`${columns.groupId} IN (${recursiveServiceAccountGroupIdsSubquery(serviceAccountId)})`;
-  return {
-    serviceAccount: sql`${columns.serviceAccountId} = ${serviceAccountId}::uuid`,
-    user: sql`${inherits} AND ${columns.userId} = ${userId}::uuid`,
-    group: sql`${inherits} AND (${userGroups} OR ${serviceAccountGroups})`,
-    authenticated: sql`${inherits} AND ${authenticated} AND ${columns.authenticatedOnly} = true`,
-    public: sql`${inherits} AND (
-      ${columns.userId} IS NULL
-      AND ${columns.groupId} IS NULL
-      AND ${columns.serviceAccountId} IS NULL
-      AND ${columns.authenticatedOnly} = false
-    )`,
-  };
-};
-
 export const buildAccessPrincipalTierConditions = (params: {
   subject: AccessSubject | null;
   columns: AccessPrincipalColumns;
@@ -523,6 +546,20 @@ export const buildAccessPrincipalTierConditions = (params: {
     userId: params.subject?.type === "user" ? params.subject.userId : null,
     serviceAccountId: params.subject?.type === "service_account" ? params.subject.serviceAccountId : null,
     authenticated: params.subject?.type === "user",
+    columns: params.columns,
+  });
+
+/**
+ * The level that a matching entry gives the subject, as an `auth.permission_level`. It is the level of the entry, except
+ * that Code only reads what is public. Use it wherever a query with `columns.permission` in its predicate returns,
+ * compares, or sorts by a level.
+ */
+export const buildAccessPrincipalPermission = (params: {
+  subject: AccessSubject | null;
+  columns: Required<AccessPrincipalColumns>;
+}): SQLQuery =>
+  principalPermission({
+    serviceAccountId: params.subject?.type === "service_account" ? params.subject.serviceAccountId : null,
     columns: params.columns,
   });
 
@@ -535,14 +572,23 @@ export const buildAccessPrincipalCondition = (params: { subject: AccessSubject |
   return anyPrincipalTier(tiers);
 };
 
+/** The columns of an `auth.access` row called `a`. */
+const accessRow = (): Required<AccessPrincipalColumns> => ({
+  userId: sql`a.user_id`,
+  groupId: sql`a.group_id`,
+  serviceAccountId: sql`a.service_account_id`,
+  authenticatedOnly: sql`a.authenticated_only`,
+  permission: sql`a.permission`,
+});
+
 /**
  * Get the effective permission level for an actor on a resource.
  * Returns the highest permission from:
  * - Direct user or service-account access
- * - Direct and nested group memberships for users and active standalone/agent accounts
+ * - Direct and nested group memberships for users and active accounts of the organization
  * - Authenticated access for people, including guests
  * - Public access for every subject, including anonymous callers
- * Code accounts match only their own direct entry in every resolver and reader.
+ * Code has its own direct entry, and it reads what is public, also when the public entry allows more.
  *
  * Pass the transaction that locked the resource as `db` to authorize a change
  * against the grants it writes.
@@ -576,30 +622,17 @@ export const getEffectivePermission = async (
   // Legacy callers did not provide resource binding or scope context. Keep
   // their service-account lookup direct-only so the shared principal
   // semantics require an explicit AccessSubject migration.
+  const columns = accessRow();
   const principalMatch = legacyServiceAccountId
     ? sql`a.service_account_id = ${legacyServiceAccountId}::uuid`
-    : buildAccessPrincipalCondition({
-        subject,
-        columns: {
-          userId: sql`a.user_id`,
-          groupId: sql`a.group_id`,
-          serviceAccountId: sql`a.service_account_id`,
-          authenticatedOnly: sql`a.authenticated_only`,
-        },
-      });
-
+    : buildAccessPrincipalCondition({ subject, columns });
+  // `none` is the lowest and `admin` the highest value of the type.
   const rows = await db<{ permission: PermissionLevel }[]>`
-    SELECT a.permission
+    SELECT ${buildAccessPrincipalPermission({ subject, columns })} AS permission
     FROM auth.access a
     WHERE a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])
       AND ${principalMatch}
-    ORDER BY
-      CASE permission
-        WHEN 'admin' THEN 4
-        WHEN 'write' THEN 3
-        WHEN 'read' THEN 2
-        WHEN 'none' THEN 1
-      END DESC
+    ORDER BY 1 DESC
     LIMIT 1
   `;
 
@@ -616,15 +649,7 @@ export const getMemberPermission = async (
   db: AccessDb = sql,
 ): Promise<PermissionLevel> => {
   if (params.accessIds.length === 0 || !params.subject) return "none";
-  const tiers = buildAccessPrincipalTierConditions({
-    subject: params.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const tiers = buildAccessPrincipalTierConditions({ subject: params.subject, columns: accessRow() });
   const rows = await db<{ permission: PermissionLevel }[]>`
     SELECT a.permission
     FROM auth.access a
@@ -691,32 +716,19 @@ export const getEffectivePermissions = async (
       FROM unnest(${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "user" ? subject.userId : null)))}::uuid[],
         ${uuidArrayWithNulls(params.subjects.map((subject) => (subject.type === "service_account" ? subject.serviceAccountId : null)))}::uuid[])
       WITH ORDINALITY AS subjects(user_id, service_account_id, position)`;
-  const principalMatch = anyPrincipalTier(
-    principalTierConditions({
-      userId: sql`s.user_id`,
-      serviceAccountId: sql`s.service_account_id`,
-      authenticated: sql`s.user_id IS NOT NULL`,
-      columns: {
-        userId: sql`a.user_id`,
-        groupId: sql`a.group_id`,
-        serviceAccountId: sql`a.service_account_id`,
-        authenticatedOnly: sql`a.authenticated_only`,
-      },
-    }),
-  );
+  const reader = {
+    userId: sql`s.user_id`,
+    serviceAccountId: sql`s.service_account_id`,
+    authenticated: sql`s.user_id IS NOT NULL`,
+    columns: accessRow(),
+  };
   const rows = await db<{ position: number; permission: PermissionLevel | null }[]>`
     SELECT s.position::int AS position, GREATEST(s.at_least, COALESCE((
-      SELECT a.permission
+      SELECT ${principalPermission(reader)}
       FROM auth.access a
       WHERE a.id = ANY(s.access_ids)
-        AND ${principalMatch}
-      ORDER BY
-        CASE a.permission
-          WHEN 'admin' THEN 4
-          WHEN 'write' THEN 3
-          WHEN 'read' THEN 2
-          WHEN 'none' THEN 1
-        END DESC
+        AND ${anyPrincipalTier(principalTierConditions(reader))}
+      ORDER BY 1 DESC
       LIMIT 1
     ), 'none'::auth.permission_level)) AS permission
     FROM (${requests}) s

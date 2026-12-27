@@ -4,6 +4,7 @@ import type { CapabilityExecutionContext, User } from "@k2b/cloud/contracts";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import { createTestBrowserSignIn, createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
 import { mailCapabilities } from "../capabilities";
@@ -51,12 +52,12 @@ suite("Mail REST access for service-account credentials", () => {
   let mailboxShortId = "";
   let owner: User;
 
-  const insertAccount = async (name: string, boundMailboxId?: string, kind: "agent" | "standalone" | "code" = "agent") => {
+  const insertAccount = async (name: string, boundMailboxId?: string, kind: "agent" | "standalone" = "agent") => {
     const [row] = boundMailboxId
       ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
           VALUES (${name}, 'resource_bound', 'mail', 'mailbox', ${boundMailboxId}) RETURNING id`
       : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-          VALUES (${kind === "code" ? `code:demo.item:${name}` : name}, ${kind}) RETURNING id`;
+          VALUES (${name}, ${kind}) RETURNING id`;
     if (!row) throw new Error("Service account was not created");
     accountIds.push(row.id);
     return row.id;
@@ -163,7 +164,8 @@ suite("Mail REST access for service-account credentials", () => {
   });
 
   test("normal mailbox shares set and switch Code View/Edit but refuse Manage", async () => {
-    const codeId = await insertAccount(`Mailbox code ${suffix}`, undefined, "code");
+    const { id: codeId } = await insertCodeAccount(`demo.item:mailbox-${suffix}`);
+    accountIds.push(codeId);
     const context = { actor: { kind: "user" as const, user: owner }, accessSubject: { type: "user" as const, userId: owner.id } };
     expect(
       await grantMailboxAccess({

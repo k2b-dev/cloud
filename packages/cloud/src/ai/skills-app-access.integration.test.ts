@@ -190,8 +190,8 @@ databaseSuite()("Skill broker routes (integration)", () => {
         ["standalone", [`${ownApp.id}:write`]],
         ["standalone", [`${ownApp.id}:admin`]],
         ["agent", [`${ownApp.id}:read`]],
-        ["resource_bound", ["read"]],
-        ["resource_bound", ["admin"]],
+        ["resource_bound", [`${ownApp.id}:read`]],
+        ["resource_bound", [`${ownApp.id}:admin`]],
       ] as const) {
         resolved.actor = {
           ...machine,
@@ -205,7 +205,7 @@ databaseSuite()("Skill broker routes (integration)", () => {
           },
         };
         resolved.scopes = [...scopes];
-        // Let both apps admit machines: credential scope/binding must still
+        // Let both apps admit machines: the credential scope must still
         // exclude the other app even though it also grants this account admin.
         registered.mockResolvedValue([core, ownApp, { ...otherApp, access: { kind: "signedIn" } }]);
         for (const query of ["", `?name=${own!.name}`, `?q=${own!.name}`]) {
@@ -237,7 +237,7 @@ databaseSuite()("Skill broker routes (integration)", () => {
         const mismatched = { ...resolved, accessSubject: { type: "service_account" as const, serviceAccountId: crypto.randomUUID() } };
         expect(await aiSkills.get(own!.id, mismatched, "read", resolved)).toBeNull();
 
-        // Legacy app entries also retain the binding and scope checks.
+        // Legacy app entries also retain the scope checks.
         registered.mockResolvedValue([core, { ...ownApp, access: undefined }, { ...otherApp, access: undefined }]);
         expect(await aiSkills.get(own!.id, resolved, "read", resolved)).toMatchObject({ permission: "read" });
         expect(await aiSkills.get(other!.id, resolved, "read", resolved)).toBeNull();
@@ -249,6 +249,27 @@ databaseSuite()("Skill broker routes (integration)", () => {
           const denied = { ...resolved, actor: { ...resolved.actor, scopes: deniedScopes }, scopes: deniedScopes };
           expect(await aiSkills.get(own!.id, denied, "read", denied)).toBeNull();
         }
+      }
+      // The key of an object with an ordinary scope also reads the Skill that another app shares with it, and nothing more.
+      for (const scopes of [["read"], ["admin"]]) {
+        resolved.actor = {
+          ...machine,
+          scopes,
+          serviceAccount: {
+            ...machine.serviceAccount,
+            kind: "resource_bound",
+            appId: ownApp.id,
+            resourceType: "notebook",
+            resourceId: suffix,
+          },
+        };
+        resolved.scopes = scopes;
+        registered.mockResolvedValue([core, ownApp, { ...otherApp, access: { kind: "signedIn" } }]);
+        for (const shared of [own!, other!])
+          expect(await aiSkills.get(shared.id, resolved, "read", resolved)).toMatchObject({ id: shared.id, permission: "read" });
+        for (const closed of [ungranted!, privateSkill]) expect(await aiSkills.get(closed.id, resolved, "read", resolved)).toBeNull();
+        await expect(aiSkills.get(other!.id, resolved, "write", resolved)).rejects.toThrow(AiSkillAppForbiddenError);
+        expect(await aiProjects.list(resolved)).toEqual([]);
       }
       const [afterBroker] = await sql`SELECT revision, instructions FROM ai.skills WHERE id=${own!.id}::uuid`;
       expect(afterBroker?.revision).toBe(own!.revision);

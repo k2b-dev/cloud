@@ -133,7 +133,7 @@ describe("AI Skill routes", () => {
     const search = spyOn(aiSkills, "search").mockResolvedValue({ skills: [appSkill], more: false });
     const get = spyOn(aiSkills, "getByShortId").mockResolvedValue(appSkill);
     for (const resolved of [
-      apiAuthority("resource_bound", ["read"]),
+      apiAuthority("resource_bound", ["notebooks:read"]),
       apiAuthority("standalone", ["notebooks:read"]),
       { ...authority, credentialKind: "oauth" as const, scopes: ["notebooks:read"] },
     ]) {
@@ -199,7 +199,7 @@ describe("AI Skill routes", () => {
       { path: `/${skillShortId}/access`, method: "GET" },
     ];
     for (const resolved of [
-      apiAuthority("resource_bound", ["admin", "core:admin"]),
+      apiAuthority("resource_bound", ["notebooks:admin"]),
       apiAuthority("standalone", ["notebooks:admin"]),
       { ...authority, credentialKind: "oauth" as const, scopes: ["notebooks:admin"] },
     ]) {
@@ -247,28 +247,30 @@ describe("AI Skill routes", () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 
-  test("general standalone management remains user-backed even when Core entry allows it", async () => {
-    const resolved = apiAuthority("standalone", ["read", "write"]);
-    expect(evaluateAppAccess(resolved, core)).toBe(true);
-    const create = spyOn(aiSkills, "create");
-    const get = spyOn(aiSkills, "getByShortId");
-    const remove = spyOn(aiSkills, "delete");
-    for (const access of [undefined, core.access]) {
-      spyOn(registry, "getApp").mockResolvedValue({ ...core, access });
-      const routes = broker(resolved);
-      const response = await routes.request("/api/ai/skills", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "weekly-status", description: "Weekly status.", instructions: "List wins." }),
-      });
-      expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("user-backed") });
-      expect((await routes.request(`/api/ai/skills/${skillShortId}`, { method: "DELETE" })).status).toBe(403);
-    }
-    expect(create).not.toHaveBeenCalled();
-    expect(get).not.toHaveBeenCalled();
-    expect(remove).not.toHaveBeenCalled();
-  });
+  test.each([apiAuthority("standalone", ["read", "write"]), apiAuthority("resource_bound", ["admin", "core:admin"])])(
+    "general machine management remains user-backed even when Core entry allows it",
+    async (resolved) => {
+      expect(evaluateAppAccess(resolved, core)).toBe(true);
+      const create = spyOn(aiSkills, "create");
+      const get = spyOn(aiSkills, "getByShortId");
+      const remove = spyOn(aiSkills, "delete");
+      for (const access of [undefined, core.access]) {
+        spyOn(registry, "getApp").mockResolvedValue({ ...core, access });
+        const routes = broker(resolved);
+        const response = await routes.request("/api/ai/skills", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: "weekly-status", description: "Weekly status.", instructions: "List wins." }),
+        });
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ code: "FORBIDDEN", message: expect.stringContaining("user-backed") });
+        expect((await routes.request(`/api/ai/skills/${skillShortId}`, { method: "DELETE" })).status).toBe(403);
+      }
+      expect(create).not.toHaveBeenCalled();
+      expect(get).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
+    },
+  );
 
   test("project links check both managers and return public IDs from paginated search", async () => {
     const projectId = "33333333-3333-4333-8333-333333333333";

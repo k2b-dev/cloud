@@ -1,6 +1,7 @@
 import { afterEach, expect, setSystemTime, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { Result } from "@k2b/cloud/server";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import { PublicSectionInputSchema } from "./contracts";
@@ -84,8 +85,7 @@ suite("Venue keeps a manager", () => {
   test("ordinary venue sharing switches Code View/Edit and refuses Manage", async () => {
     const venueId = await insertVenue();
     const manager = await bindAdmin(venueId, "user");
-    const codeId = crypto.randomUUID();
-    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${codeId}::uuid, ${`code:venue.venue:${venueId}`}, 'code')`;
+    const { id: codeId } = await insertCodeAccount(`venue.venue:${venueId}`);
     created.serviceAccounts.push(codeId);
     const createdGrant = await venueService.access.grant(
       venueId,

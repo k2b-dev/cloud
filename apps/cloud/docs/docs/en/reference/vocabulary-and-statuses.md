@@ -5,7 +5,7 @@ section: Reference
 order: 1240
 description: Look up the terms and status values used across Cloud application APIs.
 tags: [vocabulary, statuses, contracts]
-updated: 2026-10-09
+updated: 2026-12-27
 ---
 
 # Shared vocabulary and statuses
@@ -25,7 +25,7 @@ read in the interface.
 | Access subject | Principal whose resource grants are checked |
 | Principal | User, group, service account, authenticated users, or public |
 | Permission | `none`, `read`, `write`, or `admin` |
-| Resource-bound service account | Machine identity restricted to one application resource |
+| Resource-bound service account | Machine identity behind the API keys of one application resource; in other applications it gets only what is public or shared with it |
 | Delegated service account | Machine credential acting for a user |
 | Standalone service account | Machine identity with its own grants and no resource binding (`standalone` or `agent`) |
 | Agent | Standalone service account that surfaces as an agent in pickers, activity, and audit |

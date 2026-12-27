@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { ensureManagerRemains } from "@k2b/cloud/server";
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -38,6 +39,12 @@ const account = async (bookId: string, kind: "resource_bound" | "agent") => {
       : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES ('Book agent', 'agent') RETURNING id`;
   created.accounts.push(row!.id);
   return row!.id;
+};
+
+const codeAccount = async () => {
+  const { id } = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);
+  created.accounts.push(id);
+  return id;
 };
 
 const grant = async (bookId: string, principal: { userId: string } | { serviceAccountId: string }) => {
@@ -135,8 +142,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     const target = await book();
     const manager = await person();
     await grant(target.id, { userId: manager.id });
-    const codeId = await account(target.id, "agent");
-    await sql`UPDATE auth.service_accounts SET kind = 'code', name = ${`code:demo.item:${codeId}`} WHERE id = ${codeId}::uuid`;
+    const codeId = await codeAccount();
     const response = await request(`/books/${target.shortId}/access`, manager, "POST", {
       principal: { type: "service_account", serviceAccountId: codeId },
       permission: "read",
@@ -159,8 +165,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
       other = await person();
     await grant(target.id, { userId: other.id });
     const own = await grant(target.id, { userId: manager.id });
-    const codeId = await account(target.id, "agent");
-    await sql`UPDATE auth.service_accounts SET kind = 'code', name = ${`code:demo.item:${codeId}`} WHERE id = ${codeId}::uuid`;
+    const codeId = await codeAccount();
     const [revoked, stale, key] = await inLockOrder(holdBook(target.id), [
       () => request(`/books/${target.shortId}/access/${own}`, other, "DELETE"),
       () =>

@@ -5,7 +5,7 @@ section: Platform services
 order: 554
 description: Address Mail Actions at a mailbox or message, keep contained resources in that mailbox, and offer attachments in the file chooser.
 tags: [mail, capabilities, agents]
-updated: 2026-12-23
+updated: 2026-12-27
 ---
 
 # Mail capability targets
@@ -166,7 +166,8 @@ until commit, following the
 Mail declares `mailbox` as a Code owner and retains its page, reader and
 `access.readable` contracts. Code activation checks the owner but creates no
 mailbox or foreign-target rights. Every actual call uses current mailbox access;
-Code inherits no group, signed-in or public grants and never counts as a manager.
+Code inherits no group or signed-in grants and never counts as a manager.
+Mailboxes have no public grants.
 Removing or lowering a share applies on the next permission check. Activating
 again cannot restore it. Mail's ordinary sending, assigned-conversation and
 personal automation mandate rules continue to apply.

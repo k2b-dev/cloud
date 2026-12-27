@@ -34,7 +34,8 @@ export const codeRightsMessages = i18n.define({
       runsAsTitle: "Runs as",
       runsAsYouLead: "Personal Code runs as the person it belongs to. It can never do more than you.",
       runsAsOtherLead: "Personal Code runs as the person it belongs to. It can never do more than that person.",
-      runsAsAccountLead: "This Code runs as its own service account. It may do only what others give it in Access, by its handle.",
+      runsAsAccountLead:
+        "This Code runs as its own service account. It may do what others give it in Access, by its handle, and read what is public.",
       runsAs: "Runs as",
       mayTitle: "What the Code may do",
       mayLead: ({ version }: Version) =>
@@ -99,7 +100,8 @@ export const codeRightsMessages = i18n.define({
       runsAsTitle: "Läuft als",
       runsAsYouLead: "Persönlicher Code läuft unter dem eigenen Konto und hat höchstens dessen Rechte.",
       runsAsOtherLead: "Persönlicher Code läuft als die Person, der er gehört. Er kann nie mehr als diese Person.",
-      runsAsAccountLead: "Der Code läuft als eigenes Dienstkonto. Es darf nur, was man ihm im Zugriff mit seiner Kennung gibt.",
+      runsAsAccountLead:
+        "Der Code läuft als eigenes Dienstkonto. Es darf, was man ihm im Zugriff mit seiner Kennung gibt, und lesen, was öffentlich ist.",
       runsAs: "Läuft als",
       mayTitle: "Was der Code darf",
       mayLead: ({ version }: Version) =>

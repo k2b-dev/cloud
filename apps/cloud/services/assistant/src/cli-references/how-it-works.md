@@ -221,7 +221,9 @@ both the resource grant and an adequate `read`, `write`, or `admin` scope.
 Skill access commands and other Skill writes require a user-backed caller
 with Core access; granting a machine account access does not remove this
 requirement. Standalone and agent accounts can read Skills granted to them
-within their credential scopes. Resource-bound credentials are unsupported.
+within their credential scopes. Resource-bound credentials cannot use Projects or
+shared Skills. They can read the Skills of apps they may enter, with a Skill
+grant.
 Project and Skill grants do not change the user requirements of personal
 chats or code execution.
 

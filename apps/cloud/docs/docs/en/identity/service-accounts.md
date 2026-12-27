@@ -41,7 +41,9 @@ tells the cases apart:
 - `user_delegated` carries a person's API key and acts with that person's
   current access.
 - `resource_bound` carries an API key at one resource, such as a Space or a
-  Pulse source, and reaches only that resource.
+  Pulse source, and reaches that resource. It can also sign in to other
+  applications, where it gets only what is public or shared with this account;
+  see [Which shares count](#which-shares-count).
 - `code` is a service account for Code.
 
 A third-party app shows `agent` and `standalone` the same way, as "Agent" with
@@ -54,16 +56,37 @@ resource" is wrong: check `serviceAccount.kind === "resource_bound"` before
 reading `appId`, `resourceType`, or `resourceId`. See
 [Request identity](/en/docs/identity/authentication).
 
+## Which shares count
+
+The kind does not decide which shares an account gets. Three facts do: who owns
+the account (`owner`), whose rights it uses (`access`), and which application
+manages it (`managedBy`). Every resolver of the platform applies this table:
+
+| Account | A share with exactly this account | A share with a group it is in | All signed-in people | Everyone (public) |
+| --- | --- | --- | --- | --- |
+| Uses the rights of its owner (`access: "owner"`), such as a personal API key | Shares of the person count instead | Yes, as the person | Yes, as the person | Yes |
+| Owned by the organization, such as an agent | Yes | Yes | No | Yes |
+| Owned by an object or an app, such as an API key at a Space | Yes | No | No | Yes |
+| Managed by Core for Code | Yes, View or Edit | No | No | Yes, but only for reading |
+
+Code reads what is public and never changes it, also when the public share
+allows Edit or Manage. To let Code write, share the target with its account.
+
+Only an account of the organization that was created by hand keeps a resource
+manageable. The platform and the database refuse `admin` for every account that
+Core or another application manages.
+
 Studio machine execution is retired. See [Studio retirement](/en/docs/operations/studio-retirement).
 
 ## Code accounts
 
 The `code` kind is reserved for Code owned by a resource or an application.
-It is a separate principal: it uses only access granted to that exact account.
-Group, all-signed-in, and public entries never grant it access, including when
-an application answers `access.readable`. A Code account never counts as a
-resource manager and cannot receive `admin`, including through direct storage
-writes or account reclassification.
+It is a separate principal: it uses access granted to that exact account, and
+it can read what is public. A public entry gives it `read` at most, also when
+the entry allows more. Group and all-signed-in entries never grant it access.
+The same holds when an application answers `access.readable`. A Code account
+never counts as a resource manager and cannot receive `admin`, including through
+direct storage writes or account reclassification.
 
 Code accounts cannot receive API keys, including models-only keys, OAuth clients or
 OAuth tokens. App keys belong only to a `resource_bound` account for
@@ -96,6 +119,14 @@ binding requirements. Neither predicate authorizes a request. Application
 resolvers use `buildAccessPrincipalCondition` or
 `buildAccessPrincipalTierConditions` from `@k2b/cloud/server` to retain the
 shared principal rules; batched `getEffectivePermissions` uses those same rules.
+A query that takes the level from the access entry itself also uses
+`buildAccessPrincipalPermission`; see
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql).
+
+An application that lets callers create something at its top level asks
+`canBecomeFirstManager(actor)` from `@k2b/cloud/server`. It answers yes for a
+person, for a key that uses the rights of a person, and for an account of the
+organization that was created by hand.
 
 Deleting the person recorded as creator clears the account's `createdBy` and
 the mandate's `createdByUserId`; it does not delete either record. This is
@@ -359,7 +390,9 @@ settings, hours, shift templates, and page sections, listing a venue's API
 keys, and managing access in Pulse and Venue need an `admin` grant and a token
 with the `admin` scope. New clients from `cld admin agents create` include
 that scope; existing clients keep their previous limits.
-Resource-bound API keys keep their binding and behave as before.
+An API key at a resource keeps its binding to that resource. In another
+application it cannot create a resource at the top level and has no personal
+views.
 
 ## Use an agent from the CLI
 

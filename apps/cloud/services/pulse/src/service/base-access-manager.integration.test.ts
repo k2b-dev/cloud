@@ -1,11 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { PermissionLevel, Principal } from "@k2b/cloud/server";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { databaseSuite } from "../../../../../../scripts/fixtures/test-infra";
 import { newShortId } from "../lib/short-id";
 import { machineScope, userScope } from "./access.test-fixture";
+import { authorizeBase, baseLevel, listBaseIdsVisibleTo } from "./access-control";
 import { checkBaseCreation, getBase, grantBaseAccess, revokeBaseAccess, updateBaseAccess } from "./base-management";
+import { baseNav } from "./base-nav";
 import { seedActiveBaseStore } from "./base-store.test-fixture";
 
 const suite = databaseSuite();
@@ -72,7 +75,7 @@ suite("Pulse base keeps a manager", () => {
       userId = await insertUser(),
       accountId = crypto.randomUUID();
     await bind(baseId, { type: "user", userId }, "admin");
-    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${accountId}::uuid, ${`code:pulse.base:${accountId}`}, 'code')`;
+    await insertCodeAccount(`pulse.base:${accountId}`, { id: accountId });
     try {
       const granted = await grantBaseAccess({
         baseId,
@@ -102,6 +105,32 @@ suite("Pulse base keeps a manager", () => {
       expect((await revokeBaseAccess({ baseId, accessId: granted.data.id, user: userScope(userId) })).ok).toBe(true);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+    }
+  });
+
+  test("Code reads a public base and nothing more, also when everyone has Manage", async () => {
+    const baseId = await insertBase();
+    const { id } = await insertCodeAccount(`pulse.base:${baseId}`);
+    created.agents.push(id);
+    const [agent] = await sql<{ id: string }[]>`
+      INSERT INTO auth.service_accounts (name, kind) VALUES (${`pulse-helper-${baseId}`}, 'agent') RETURNING id`;
+    created.agents.push(agent!.id);
+    const code = () => machineScope(id, "code", ["admin"]);
+    const helper = () => machineScope(agent!.id, "agent", ["admin"]);
+    expect(await baseLevel(baseId, code())).toBe("none");
+    for (const permission of ["write", "admin"] as const) {
+      const open = await bind(baseId, { type: "public" }, permission);
+      expect([await baseLevel(baseId, code()), await baseLevel(baseId, helper())]).toEqual(["read", permission]);
+      expect((await getBase(baseId, code())).ok).toBe(true);
+      expect((await authorizeBase(baseId, code(), "write")).ok).toBe(false);
+      expect(await listBaseIdsVisibleTo(code())).toContain(baseId);
+      // Only a manager still sees a base that is being deleted.
+      await sql`UPDATE pulse.bases SET deletion_started_at = now() WHERE id = ${baseId}::uuid`;
+      expect(await listBaseIdsVisibleTo(code(), { deleting: true })).not.toContain(baseId);
+      expect((await listBaseIdsVisibleTo(helper(), { deleting: true })).includes(baseId)).toBe(permission === "admin");
+      expect((await baseNav(code())).deleting).toEqual([]);
+      await sql`UPDATE pulse.bases SET deletion_started_at = NULL WHERE id = ${baseId}::uuid`;
+      await sql`DELETE FROM auth.access WHERE id = ${open}::uuid`;
     }
   });
 

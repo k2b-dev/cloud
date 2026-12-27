@@ -5,7 +5,7 @@ section: Work
 order: 132
 description: Schedule tasks with feat/code, use the Spaces CLI and capabilities, and react to resource events.
 tags: [spaces, automation, code, cli, capabilities]
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 
 # Automate Spaces
@@ -274,7 +274,8 @@ requires a user-backed identity.
 
 Personal Code runs as its owner. For Code that runs as a dedicated service
 account, share the Space by the Code's exact handle. Give View or Edit as needed.
-Code service accounts get no Manage or inherited group/public access.
+Code service accounts get no Manage and no inherited group access. They can read a
+public Space without a share, but never change it.
 Activation and version approval grant no Space access. Revocation applies at
 the next permission check. Reactivation cannot restore the share. See
 [Code with access](/en/docs/identity/authorization#code-with-access).

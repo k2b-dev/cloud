@@ -5,7 +5,7 @@ section: AI
 order: 1050
 description: Give AI controlled access to chat files, shared Project context and Skills, and durable personal preferences.
 tags: [ai, files, projects, skills, memory]
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 
 # Files, Projects, Skills, and personalization
@@ -283,8 +283,11 @@ checks; missing authority denies Skills whose app declares an access rule. Stand
 use their own grants; their credential's `read`, `write`, or `admin` scope caps
 the granted permission. Creating a Project or Skill needs `write` or `admin`.
 Scopes alone grant no resource access. Resource-bound credentials cannot access
-Projects or user-owned Skills. They can read an app Skill belonging to their
-bound app when app access, credential scopes, and a Skill grant all allow it.
+Projects or user-owned Skills. They can read an app Skill of their own app or of
+another app when app access, credential scopes, and a Skill grant all allow it.
+The Skill grant can name the account of the key, or be the audience of an app that
+is open to every signed-in caller. A key with an app-prefixed scope reaches only
+the Skills of that app.
 An independent machine with an app-prefixed scope, such as `notebooks:read`,
 can also read that app's Skills with app access and a Skill grant. These broker
 permissions allow reads only, even with a write or admin grant or app scope.

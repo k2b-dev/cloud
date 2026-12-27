@@ -5,7 +5,7 @@ section: Identity and access
 order: 320
 description: Choose resource authorization rules, request contexts, and SQL filtering for application data.
 tags: [identity, authorization, permissions, services]
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 
 # Resource authorization
@@ -85,7 +85,7 @@ type Principal =
 | Group | Direct and nested members |
 | Service account | One machine identity: resource-bound, standalone, agent, or Code |
 | Authenticated | Any signed-in person, including guests |
-| Public | Every caller, including anonymous requests, except Code accounts |
+| Public | Every caller, including anonymous requests; for Code accounts only up to `read` |
 
 The authenticated tier means **All signed-in people**. It matches only
 `AccessSubject.type === "user"`, including guests. Sessions, personal API keys
@@ -97,9 +97,8 @@ Public grants retain their existing behavior. Before upgrading, run the
 
 Public application reads can explicitly bypass the resource-grant resolver.
 Venue's `venue.read` and `venue.status` allow Code accounts to read a public
-Venue without a direct account grant. This is an exception to “only its own
-grant row”, not a grant inherited from the public tier. Non-public Venues
-still require the Code account's own row.
+Venue without a grant row, because the public page of a Venue is a setting and
+not a public grant. Other Venues still require the Code account's own row.
 
 ### Discover principals safely
 
@@ -264,6 +263,10 @@ For a standalone or agent service account it includes:
 A resource-bound account matches direct and public grants,
 but has no independent group membership.
 
+A Code account matches direct grants, and public grants up to `read`. The table in
+[Which shares count](/en/docs/identity/service-accounts#which-shares-count)
+lists every account.
+
 A standalone or agent account has no resource binding, so it is not capped to
 one resource; its grants and its credential scopes limit it.
 
@@ -373,7 +376,8 @@ result, including any floor.
 
 User and user-delegated actors use their user grants. Standalone, agent and
 resource-bound accounts are capped by their credential scopes. Code invocations
-use their verified mandate and exact account grants; Code accounts have no credentials.
+use their verified mandate, exact account grants and public grants up to `read`;
+Code accounts have no credentials.
 Standalone, agent and Code accounts have no resource binding; resource-bound
 accounts must match the application, resource type and exact resource ID.
 Use the context's `app` option for application-qualified scopes.
@@ -411,6 +415,31 @@ bound resource or rejected before a collection query.
 Use the existing `buildAccessPrincipalCondition()` predicate for canonical
 principal matching, alongside the endpoint's credential and permission filters.
 
+A matching row does not always give the level it names: Code gets at most `read`
+from a public row. Pass the column with the level as `permission`, and read the
+level with `buildAccessPrincipalPermission()`:
+
+```ts
+const subject = authority.accessSubject;
+const columns = {
+  userId: sql`a.user_id`,
+  groupId: sql`a.group_id`,
+  serviceAccountId: sql`a.service_account_id`,
+  authenticatedOnly: sql`a.authenticated_only`,
+  permission: sql`a.permission`,
+};
+const rows = await sql<{ id: string; permission: PermissionLevel }[]>`
+  SELECT r.item_id AS id, max(${buildAccessPrincipalPermission({ subject, columns })}) AS permission
+  FROM inventory.item_access r
+  JOIN auth.access a ON a.id = r.access_id
+  WHERE ${buildAccessPrincipalCondition({ subject, columns })}
+  GROUP BY r.item_id
+`;
+```
+
+Without the `permission` column, a public row matches no Code account at all. An
+existing query therefore cannot give Code more than reading by mistake.
+
 ## Create and change grants
 
 Use the shared grant services:
@@ -438,21 +467,24 @@ If linking a new entry fails, remove it again. Protect grant mutations with
 ### Keep at least one manager
 
 A resource keeps at least one manager: an `admin` entry for a user, a group,
-all signed-in people, or a standalone or agent service account. A group counts
-regardless of its current members. Public entries never count, and neither do
-resource-bound or user-delegated service accounts: they disappear with their
-key or their user without passing the resource's rules. An application may count
+all signed-in people, or a service account of the organization that an
+administrator created. A group counts regardless of its current members. Public
+entries never count, and neither do accounts of a person, an object, an app or a
+Code: they disappear with their owner without passing the resource's rules. An application may count
 fewer entries: it drops them from both lists before the check. Mail, for
 example, counts only entries with an active account behind them.
 
 `isManagerEntry(entry)` classifies grant rows for last-manager protection.
 An authenticated admin row always counts because it keeps the resource
 manageable by people. The helper takes only the entry; authorize callers with
-the resource resolver before changing grants.
+the resource resolver before changing grants. `canBecomeFirstManager(actor)` from
+`@k2b/cloud/server` answers whether a caller may create a new resource at the
+top level and so become its first manager.
 
 Check every change of an existing grant with `ensureManagerRemains()` from
 `@k2b/cloud/server`, including on administration routes. Lock the target,
-authorize in that transaction and read its entries with `serviceAccountKind`.
+authorize in that transaction and read its entries with `serviceAccountKind`, or
+with `serviceAccountFacts` (`owner` and `managedBy`). Both give the same answer.
 
 ```ts
 const authority = auth.getAuthority(c);
@@ -910,8 +942,9 @@ inspects, grants or removes target shares. Restoring access requires an explicit
 normal share operation by a target manager.
 
 `createAccess` and `updateAccess` reject `admin` for a Code account, and the
-database rejects direct inserts and updates too. Code accounts inherit no
-group, authenticated or public grant. Use the canonical principal predicates
+database rejects direct inserts and updates too. The same holds for every
+account that an application manages. Code accounts inherit no group or
+authenticated grant, and a public grant gives them `read` at most. Use the canonical principal predicates
 for joined queries and the shared permission resolvers for single or batched
 subjects. Credential ceilings and the exact `accessSubject` still apply;
 configuration that names a target supplies no permission.
