@@ -5,7 +5,7 @@ section: Platform
 order: 361
 description: Add a profile shortcut, choose widgets and recover from a failed load or save.
 tags: [dashboard, guide, widgets, shortcuts]
-updated: 2026-12-13
+updated: 2026-12-27
 ---
 
 # Arrange your Dashboard
@@ -13,8 +13,8 @@ updated: 2026-12-13
 ## Add a shortcut to your profile
 
 1. Sign in and open `/app/dashboard`. Choose **Shortcut** under the greeting.
-2. Choose **Link** if you see a choice. Enter `My profile` under **Title**
-   and `/me` under **URL**.
+2. Choose **To a website** if you see a choice. Enter `My profile` under
+   **Title** and `/me` under **Address**.
 3. Choose **Add shortcut**, then **Done** to save. Open **My profile**.
    You should see your name and username on your [Core profile](/en/apps/core/guide).
 
@@ -22,8 +22,8 @@ To remove the shortcut, return to Dashboard. At the bottom of the page,
 choose **Arrange dashboard**. Select the × next to **My profile** and save
 with **Done**.
 
-Choose **App** to pick an available Cloud app. **Link** also accepts HTTP
-and HTTPS addresses and `mailto:` links. You can keep up to 50 shortcuts.
+Choose **To an app** to pick an available Cloud app. **To a website** also
+accepts HTTP and HTTPS addresses and `mailto:` links. You can keep up to 50 shortcuts.
 
 ## Add a widget
 

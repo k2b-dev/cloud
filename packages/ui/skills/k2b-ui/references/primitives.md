@@ -1643,7 +1643,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
   dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
   required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
-  below that row, or the button in a row of its own.
+  below that row, or the button in a row of its own. A `List` and the `Bar`
+  below it also stand on its edge, such as the shifts to choose from.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
@@ -2584,7 +2585,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   no text field), else the first action of the foot; focus stays inside,
   Escape and the close button close it, focus returns to what opened it.
   `dismissible={false}`: a press outside, a swipe and the back gesture do
-  not close it; Escape, the close button and the foot still do.
+  not close it; Escape, the close button and the foot still do. With
+  `dismissible="buttons"` Escape does not either: work is under way in it,
+  such as an event made for a mail.
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed

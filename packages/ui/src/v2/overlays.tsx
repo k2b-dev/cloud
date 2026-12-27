@@ -37,9 +37,10 @@ export type DialogProps = {
   /**
    * `false`: a press outside, a swipe on the phone's sheet and Android's back gesture do not close it, so nothing in
    * it is lost by a stray touch (a secret shown once); Escape, the close button and the buttons of the foot still do.
-   * `true` by default.
+   * `true` by default. `"buttons"`: Escape does not close it either, for a dialog that has work under way in it, such as
+   * an event made for a mail; only its close button and the buttons of its foot do.
    */
-  dismissible?: boolean;
+  dismissible?: boolean | "buttons";
   /**
    * A dialog that holds a list, a table or settings in sections, such as all chats of a project: 720 px wide instead
    * of 480, within the window. On the phone it is the same sheet.
@@ -99,7 +100,7 @@ const DialogRoot = (incoming: DialogProps) => {
     },
     presentation: phone() ? "sheet" : "dialog",
     // core's `dismissible: false` refuses Escape too; Escape still closes, everything else that is refused stays
-    dismissible: props.dismissible !== false && !props.busy,
+    dismissible: (props.dismissible ?? true) === true && !props.busy,
     onDismissAttempt: (reason) => {
       if (props.dismissible === false && !props.busy && reason === "escape-key") props.onOpenChange(false);
     },

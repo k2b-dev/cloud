@@ -1,4 +1,4 @@
-import { Button, Choice, Dialog, Field, IconInput, Input, Select, useLocale } from "@k2b/ui/v2";
+import { Button, Choice, Dialog, Field, IconInput, Input, Select, useLocale, usePhone } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import {
   DASHBOARD_MAX_HREF_LENGTH,
@@ -38,6 +38,7 @@ export function ShortcutDialog(props: {
   onAdd: (shortcut: DashboardShortcut) => void;
 }) {
   const t = useDashboardText();
+  const phone = usePhone();
   const [kind, setKind] = createSignal<"app" | "link">(props.apps.length > 0 ? "app" : "link");
   const [appId, setAppId] = createSignal(props.apps[0]?.id ?? "");
   const [title, setTitle] = createSignal("");
@@ -57,66 +58,90 @@ export function ShortcutDialog(props: {
     setTitle("");
     setHref("");
   };
+  const titleField = () => (
+    <Field label={t().titleLabel} required>
+      <Input value={title()} onInput={setTitle} maxLength={DASHBOARD_MAX_TITLE_LENGTH} placeholder="Docs" />
+    </Field>
+  );
+  // the hint and the error say the same, so an error takes the hint's room and moves nothing
+  const addressField = () => (
+    <Field label={t().url} required hint={t().urlHint} error={hrefError()}>
+      <Input
+        type="url"
+        value={href()}
+        onInput={setHref}
+        inputMode="url"
+        autocomplete="url"
+        spellcheck={false}
+        maxLength={DASHBOARD_MAX_HREF_LENGTH}
+        placeholder="example.org"
+      />
+    </Field>
+  );
+  const linkFields = () => (
+    <>
+      {/* on the phone below each other: an address needs the whole line */}
+      <Show
+        when={phone()}
+        fallback={
+          <Field.Row>
+            {titleField()}
+            {addressField()}
+          </Field.Row>
+        }
+      >
+        {titleField()}
+        {addressField()}
+      </Show>
+      <Field label={t().icon}>
+        <IconInput
+          clearable={false}
+          value={icon()}
+          onChange={(value) => {
+            if (value) setIcon(value);
+          }}
+        />
+      </Field>
+    </>
+  );
   return (
     <Dialog
       title={t().addShortcut}
+      wide
       open={props.open}
       onOpenChange={props.onOpenChange}
       foot={
         <>
-          <Button closes>{t().cancel}</Button>
+          <Button onClick={() => props.onOpenChange(false)}>{t().cancel}</Button>
           <Button variant="primary" disabled={!canSubmit()} onClick={submit}>
             {t().addShortcut}
           </Button>
         </>
       }
     >
-      <Show when={props.apps.length > 0}>
+      <Show when={props.apps.length > 0} fallback={linkFields()}>
         <Choice
           name="kind"
           label={t().shortcutType}
+          cards
           value={kind()}
           onChange={(value) => setKind(value === "link" ? "link" : "app")}
           options={[
-            { value: "app", label: t().app },
-            { value: "link", label: t().link },
+            { value: "app", label: t().app, mark: { icon: "apps" }, meta: t().appHint },
+            { value: "link", label: t().link, mark: { icon: "link" }, meta: t().linkHint },
           ]}
         />
-      </Show>
-      <Show
-        when={kind() === "app"}
-        fallback={
-          <>
-            <Field label={t().titleLabel} required>
-              <Input value={title()} onInput={setTitle} maxLength={DASHBOARD_MAX_TITLE_LENGTH} placeholder="Docs" />
-            </Field>
-            <Field label={t().url} required error={hrefError()}>
-              <Input
-                type="url"
-                value={href()}
-                onInput={setHref}
-                inputMode="url"
-                autocomplete="url"
-                spellcheck={false}
-                maxLength={DASHBOARD_MAX_HREF_LENGTH}
-                placeholder="example.org"
-              />
-            </Field>
-            <Field label={t().icon}>
-              <IconInput
-                clearable={false}
-                value={icon()}
-                onChange={(value) => {
-                  if (value) setIcon(value);
-                }}
-              />
-            </Field>
-          </>
-        }
-      >
-        <Field label={t().app} required>
-          <Select value={appId()} onChange={setAppId} options={props.apps.map((app) => ({ value: app.id, label: app.name }))} />
-        </Field>
+        <Field.Swap
+          shown={kind()}
+          versions={{
+            app: (
+              <Field label={t().appLabel} required>
+                <Select value={appId()} onChange={setAppId} options={props.apps.map((app) => ({ value: app.id, label: app.name }))} />
+              </Field>
+            ),
+            link: linkFields(),
+          }}
+        />
       </Show>
     </Dialog>
   );

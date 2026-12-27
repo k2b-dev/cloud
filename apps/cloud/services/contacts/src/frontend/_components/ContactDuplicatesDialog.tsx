@@ -1,38 +1,59 @@
 import { mutation as mutations, query } from "@k2b/stdlib/solid";
-import {
-  Button,
-  dialogCore,
-  Illustration,
-  InlineGuidance,
-  PanelDialog,
-  Placeholder,
-  panelDialogOptions,
-  prompts,
-  useLocale,
-} from "@k2b/ui";
-import { createSignal, For, onCleanup, Show } from "solid-js";
+import { Button, Choice, Dialog, Empty, Failed, Field, Illustration, Inline, Loading, openDialog, Text, useLocale } from "@k2b/ui/v2";
+import { createEffect, createMemo, createSignal, type JSX, onCleanup, Show } from "solid-js";
 import { apiClient } from "@/api/client";
 import type { Contact, ContactDuplicateMatch } from "../../service";
 import { resolveContactName } from "../../shared";
 import { readErrorMessage } from "./api";
 import { detailMessages } from "./detail-messages";
 
-function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean) => void }) {
+/** How many facts of an entry stand on its card. */
+const CARD_FACTS = 4;
+
+/** Everything that can tell an entry from its double, the most telling first. */
+const contactFacts = (contact: Contact): string[] =>
+  [
+    ...contact.emails.map((entry) => entry.email),
+    ...contact.phones.map((entry) => entry.phone),
+    contact.companyName,
+    contact.jobTitle,
+    contact.department,
+    ...contact.addresses.map((entry) => [entry.line1, [entry.postalCode, entry.city].filter(Boolean).join(" ")].filter(Boolean).join(", ")),
+    ...contact.websites.map((entry) => entry.url),
+    ...contact.tags.map((tag) => tag.name),
+    contact.memo?.replace(/\s+/g, " ").slice(0, 60),
+  ].flatMap((fact) => (fact?.trim() ? [fact.trim()] : []));
+
+/** What stands on the card of `contact`: first what only this entry says, then what both say. */
+export const cardFacts = (contact: Contact, other: Contact): string[] => {
+  const same = new Set(contactFacts(other).map((fact) => fact.toLowerCase()));
+  const facts = contactFacts(contact);
+  const own = facts.filter((fact) => !same.has(fact.toLowerCase()));
+  return [...own, ...facts.filter((fact) => same.has(fact.toLowerCase()))].slice(0, CARD_FACTS);
+};
+
+const pairKey = (match: ContactDuplicateMatch) => `${match.first.id}:${match.second.id}`;
+
+/** A merge the server refused because one of the entries changed since the dialog read it. */
+class ChangedMeanwhile extends Error {}
+
+/**
+ * The possible duplicates of a book, one pair after the other: is this the same person, and which entry stays? What the
+ * other one hands over stands below the cards. "Keep both" leaves the pair as it is and shows the next one.
+ */
+function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean) => void }): JSX.Element {
   const locale = useLocale();
   const t = () => detailMessages.resolve([locale()]).t;
-  const contactSummary = (contact: Contact) =>
-    [contact.companyName, contact.emails[0]?.email, contact.phones[0]?.phone].filter(Boolean).join(" · ") || t().noAdditionalContactDetails;
-  const reasonLabel = (reason: ContactDuplicateMatch["reasons"][number]): string => {
-    if (reason === "email") return t().reasonSameEmail;
-    if (reason === "phone") return t().reasonSamePhone;
-    return t().reasonSameName;
-  };
-  const [mergeError, setMergeError] = createSignal<string | null>(null);
-  const [mergeAnnouncement, setMergeAnnouncement] = createSignal("");
+  const [error, setError] = createSignal<string>();
+  const [merged, setMerged] = createSignal(false);
   const [changed, setChanged] = createSignal(false);
-  const [reconcileError, setReconcileError] = createSignal<string | null>(null);
-  const [reconciling, setReconciling] = createSignal(false);
-  const [confirming, setConfirming] = createSignal(false);
+  const [reloading, setReloading] = createSignal(false);
+  const [reloadFailed, setReloadFailed] = createSignal(false);
+  /** Pairs the person left as they are; they come back the next time the dialog opens. */
+  const [kept, setKept] = createSignal<ReadonlySet<string>>(new Set());
+  const [mergedCount, setMergedCount] = createSignal(0);
+  /** The entry that stays, by pair, where the person chose another than the first. */
+  const [chosen, setChosen] = createSignal<Readonly<Record<string, string>>>({});
   let disposed = false;
 
   const matches = query.create<string, ContactDuplicateMatch[]>({
@@ -43,173 +64,180 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
       return await response.json();
     },
   });
-  const reconcile = async () => {
-    if (disposed) return;
-    setReconciling(true);
-    setReconcileError(null);
+  const open = createMemo(() => (matches.data() ?? []).filter((match) => !kept().has(pairKey(match))));
+  const pair = () => open()[0];
+  const done = () => kept().size + mergedCount();
+  const stays = (match: ContactDuplicateMatch) => (chosen()[pairKey(match)] === match.second.id ? match.second : match.first);
+
+  const reload = async () => {
+    setReloading(true);
+    setReloadFailed(false);
     try {
       await matches.invalidate();
-      if (!disposed) {
-        setReconciling(false);
-        setMergeAnnouncement(t().contactsMerged);
-      }
     } catch {
-      if (disposed) return;
-      setReconciling(false);
-      setReconcileError(t().mergedReloadFailed);
+      if (!disposed) setReloadFailed(true);
+    } finally {
+      if (!disposed) setReloading(false);
     }
   };
-
-  const mergeMutation = mutations.create<
+  const merge = mutations.create<
     Contact,
     { bookId: string; keepId: string; removeId: string; keepUpdatedAt: string; removeUpdatedAt: string }
   >({
-    mutation: async (selection, { abortSignal }) => {
+    mutation: async ({ bookId, ...json }, { abortSignal }) => {
       const response = await apiClient.books[":bookId"].contacts.duplicates.merge.$post(
-        {
-          param: { bookId: selection.bookId },
-          json: {
-            keepId: selection.keepId,
-            removeId: selection.removeId,
-            keepUpdatedAt: selection.keepUpdatedAt,
-            removeUpdatedAt: selection.removeUpdatedAt,
-          },
-        },
+        { param: { bookId }, json },
         { init: { signal: abortSignal } },
       );
-      if (!response.ok) throw new Error(await readErrorMessage(response, t().mergeContactsFailed));
-      return await response.json();
+      if (response.ok) return await response.json();
+      if (response.status === 409) throw new ChangedMeanwhile(t().contactsChangedMeanwhile);
+      throw new Error(await readErrorMessage(response, t().mergeContactsFailed));
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       setChanged(true);
-      void reconcile();
+      setMergedCount((count) => count + 1);
+      await reload();
+      if (!disposed) setMerged(true);
     },
-    onError: (error) => setMergeError(error.message),
+    onError: async (failure) => {
+      setError(failure.message);
+      // the entries as they are now, so the person decides about what the server has
+      if (failure instanceof ChangedMeanwhile) await reload();
+    },
   });
   onCleanup(() => {
     disposed = true;
-    mergeMutation.abort();
+    merge.abort();
   });
-  const coverageBlocked = () => reconciling() || reconcileError() !== null;
+  const busy = () => merge.loading() || reloading();
 
-  const keep = async (contact: Contact, duplicate: Contact) => {
-    if (disposed || confirming() || mergeMutation.loading() || coverageBlocked()) return;
-    setConfirming(true);
-    setMergeError(null);
-    setMergeAnnouncement("");
-    try {
-      const confirmed = await prompts.confirm(
-        t().mergeConfirm({ keep: resolveContactName(contact), remove: resolveContactName(duplicate) }),
-        { title: t().mergeContactsTitle, icon: "ti ti-users-minus", confirmText: t().merge },
-      );
-      if (!confirmed || disposed) return;
-      void mergeMutation.mutate({
-        bookId: props.bookId,
-        keepId: contact.id,
-        removeId: duplicate.id,
-        keepUpdatedAt: contact.updatedAt,
-        removeUpdatedAt: duplicate.updatedAt,
-      });
-    } catch (error) {
-      if (!disposed) setMergeError(error instanceof Error ? error.message : t().mergeContactsFailed);
-    } finally {
-      if (!disposed) setConfirming(false);
-    }
+  // after the last pair there is nothing left to ask; the page says that contacts were merged, as this dialog is gone
+  createEffect(() => {
+    if (busy() || reloadFailed() || error() || done() === 0 || pair()) return;
+    props.close(changed());
+  });
+
+  const start = () => {
+    setError(undefined);
+    setMerged(false);
   };
-  const close = () => {
-    if (!coverageBlocked()) props.close(changed());
+  const keepBoth = (match: ContactDuplicateMatch) => {
+    start();
+    setKept(new Set([...kept(), pairKey(match)]));
+  };
+  const mergePair = async (match: ContactDuplicateMatch) => {
+    if (busy()) return;
+    start();
+    const keep = stays(match);
+    const remove = keep === match.first ? match.second : match.first;
+    await merge.mutate({
+      bookId: props.bookId,
+      keepId: keep.id,
+      removeId: remove.id,
+      keepUpdatedAt: keep.updatedAt,
+      removeUpdatedAt: remove.updatedAt,
+    });
+  };
+
+  const reasons = (match: ContactDuplicateMatch) => {
+    const words = { email: t().reasonSameEmail, phone: t().reasonSamePhone, name: t().reasonSameName };
+    const line = match.reasons.map((reason) => words[reason]).join(", ");
+    return line.charAt(0).toLocaleUpperCase(locale()) + line.slice(1);
+  };
+  const day = (contact: Contact) => new Intl.DateTimeFormat(locale(), { dateStyle: "medium" }).format(new Date(contact.updatedAt));
+  const option = (contact: Contact, other: Contact) => ({
+    value: contact.id,
+    label: resolveContactName(contact),
+    mark: { icon: "user" },
+    meta: [...cardFacts(contact, other), t().lastChanged({ date: day(contact) })].join(" · "),
+  });
+  /** Every pair this dialog has asked about or will ask about, as the server last sent it. */
+  const pairs = createMemo<ReadonlyMap<string, ContactDuplicateMatch>>(
+    (seen) => new Map([...seen, ...(matches.data() ?? []).map((match) => [pairKey(match), match] as const)]),
+    new Map(),
+  );
+  // each of them keeps its room, that of the largest, so the buttons stay in place from one pair to the next
+  const versions = createMemo(() =>
+    Object.fromEntries(
+      [...pairs().values()].map((match) => [
+        pairKey(match),
+        <Choice
+          name={`keep-${pairKey(match)}`}
+          label={t().whichEntryStays}
+          cards
+          value={stays(match).id}
+          onChange={(id) => setChosen({ ...chosen(), [pairKey(match)]: id })}
+          options={[option(match.first, match.second), option(match.second, match.first)]}
+        />,
+      ]),
+    ),
+  );
+  const status = () => {
+    if (reloadFailed())
+      return (
+        <Inline>
+          <Text tone="bad">{changed() ? t().mergedReloadFailed : t().inspectDuplicatesFailed}</Text>
+          <Button variant="text" onClick={() => void reload()}>
+            {t().retryReload}
+          </Button>
+        </Inline>
+      );
+    if (error()) return <Text tone="bad">{error()}</Text>;
+    return merged() ? <Text type="meta">{t().contactsMerged}</Text> : undefined;
   };
 
   return (
-    <PanelDialog>
-      <PanelDialog.Header title={t().reviewDuplicates} subtitle={t().reviewDuplicatesSubtitle} icon="ti ti-users-group" close={close} />
-      <PanelDialog.Body>
-        <Show when={!matches.loading()} fallback={<Placeholder state="loading" title={t().checkingContacts} variant="panel" />}>
-          <Show
-            when={!matches.error() || matches.data() !== undefined}
-            fallback={
-              <Placeholder
-                state="error"
-                description={t().couldNotCheckDuplicates}
-                variant="panel"
-                inlineAction={{ label: t().retry, onClick: () => void matches.refresh() }}
-              />
-            }
-          >
-            <Show
-              when={(matches.data() ?? []).length > 0}
-              fallback={<Placeholder illustration={<Illustration name="done" />} description={t().noDuplicatesFound} variant="panel" />}
-            >
-              <div class="flex flex-col gap-2">
-                <For each={matches.data() ?? []}>
-                  {(match) => (
-                    <section class="paper p-3">
-                      <p class="mb-2 text-xs text-dimmed">{match.reasons.map(reasonLabel).join(" · ")}</p>
-                      <div class="grid grid-cols-1 gap-2 md:grid-cols-2">
-                        <For each={[match.first, match.second]}>
-                          {(contact, index) => {
-                            const other = () => (index() === 0 ? match.second : match.first);
-                            return (
-                              <div class="min-w-0 p-1">
-                                <p class="truncate text-sm font-medium text-primary">{resolveContactName(contact)}</p>
-                                <p class="mt-0.5 truncate text-xs text-dimmed">{contactSummary(contact)}</p>
-                                <Button
-                                  variant="secondary"
-                                  size="sm"
-                                  class="mt-3 w-full"
-                                  disabled={mergeMutation.loading() || confirming() || coverageBlocked()}
-                                  onClick={() => void keep(contact, other())}
-                                >
-                                  {t().keepThisRecord}
-                                </Button>
-                              </div>
-                            );
-                          }}
-                        </For>
-                      </div>
-                    </section>
-                  )}
-                </For>
-              </div>
-            </Show>
-          </Show>
-        </Show>
-        <Show when={reconciling()}>
-          <InlineGuidance loading>{t().reloadingMatches}</InlineGuidance>
-        </Show>
-        <Show when={reconcileError()}>
-          <InlineGuidance tone="warning" icon="ti ti-alert-triangle" role="status">
-            {reconcileError()}{" "}
-            <Button type="button" variant="text" size="xs" onClick={() => void reconcile()} disabled={reconciling()}>
-              {t().retryReload}
-            </Button>
-          </InlineGuidance>
-        </Show>
-      </PanelDialog.Body>
-      <div class="h-16 shrink-0 overflow-y-auto px-4" tabindex={mergeError() ? 0 : undefined}>
-        <Show when={mergeError()}>
-          {(error) => (
-            <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-              {error()}
-            </InlineGuidance>
+    <Dialog
+      title={t().samePerson}
+      meta={
+        pair()
+          ? `${reasons(pair()!)} · ${t().pairOf({ current: done() + 1, total: done() + open().length })}`
+          : t().reviewDuplicatesSubtitle
+      }
+      wide
+      open
+      // as before, only its buttons close it: nothing in it goes with a stray key or press
+      dismissible="buttons"
+      busy={busy()}
+      onOpenChange={(next) => {
+        if (!next) props.close(changed());
+      }}
+      status={status()}
+      foot={
+        <Show when={pair()} fallback={<Button onClick={() => props.close(changed())}>{t().close}</Button>}>
+          {(match) => (
+            <>
+              <Button disabled={busy() || reloadFailed()} onClick={() => keepBoth(match())}>
+                {t().keepBoth}
+              </Button>
+              <Button variant="primary" icon="arrow-merge" busy={busy()} disabled={reloadFailed()} onClick={() => void mergePair(match())}>
+                {t().merge}
+              </Button>
+            </>
           )}
         </Show>
-        <span class="sr-only" role="status" aria-live="polite">
-          {mergeAnnouncement()}
-        </span>
-      </div>
-      <PanelDialog.Footer>
-        <span class="text-xs text-dimmed">{t().matchCount({ count: (matches.data() ?? []).length })}</span>
-        <Button variant="secondary" size="sm" onClick={close} disabled={coverageBlocked()}>
-          {t().done}
-        </Button>
-      </PanelDialog.Footer>
-    </PanelDialog>
+      }
+    >
+      <Show when={!matches.loading()} fallback={<Loading rows={2} lines={2} />}>
+        <Show
+          when={!matches.error() || matches.data() !== undefined}
+          fallback={<Failed text={t().couldNotCheckDuplicates} onRetry={() => void matches.refresh()} />}
+        >
+          <Show when={pair()} fallback={<Empty illustration={<Illustration name="done" />} text={t().noDuplicatesFound} />}>
+            {(match) => (
+              <>
+                <Field.Swap shown={pairKey(match())} versions={versions()} />
+                <Text weight="strong">{t().whatMergingDoes}</Text>
+                <Text>{t().whatMergingDoesText}</Text>
+              </>
+            )}
+          </Show>
+        </Show>
+      </Show>
+    </Dialog>
   );
 }
 
+/** Opens the review of a book's duplicates; resolves to whether it merged any, so the page reads its list again. */
 export const openContactDuplicatesDialog = (bookId: string) =>
-  dialogCore.open<boolean>((close) => <DuplicateReviewDialog bookId={bookId} close={close} />, {
-    ...panelDialogOptions,
-    cancelBehavior: "ignore",
-  });
+  openDialog<boolean>((close) => <DuplicateReviewDialog bookId={bookId} close={close} />);

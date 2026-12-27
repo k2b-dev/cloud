@@ -177,13 +177,19 @@ export const detailMessages = i18n.define({
       commentDeleted: "Comment deleted",
 
       // Duplicates review
-      reviewDuplicates: "Review duplicates",
-      reviewDuplicatesSubtitle: "Exact matches inside this address book. Nothing is changed until you choose which record to keep.",
-      checkingContacts: "Checking contacts...",
+      samePerson: "Is this the same person?",
+      whichEntryStays: "Which entry stays?",
+      pairOf: ({ current, total }: { current: number; total: number }) => `${current} of ${total}`,
+      lastChanged: ({ date }: { date: string }) => `changed on ${date}`,
+      whatMergingDoes: "What happens",
+      whatMergingDoesText:
+        "The entry that stays gets what it lacks from the other one: details, further addresses and numbers, comments and tags. Where both say something different, such as the name, it keeps its own. The other entry is deleted.",
+      keepBoth: "Keep both",
+      close: "Close",
+      contactsChangedMeanwhile: "Not merged because one of the entries has changed. Check both again.",
+      reviewDuplicatesSubtitle: "Exact matches in this address book",
       couldNotCheckDuplicates: "The contacts could not be checked for duplicates.",
       noDuplicatesFound: "No duplicates found.",
-      keepThisRecord: "Keep this record",
-      noAdditionalContactDetails: "No additional contact details",
       reasonSameEmail: "same email",
       reasonSamePhone: "same phone",
       reasonSameName: "same name",
@@ -191,13 +197,8 @@ export const detailMessages = i18n.define({
       mergeContactsFailed: "Could not merge contacts",
       contactsMerged: "Contacts merged",
       mergedReloadFailed: "The contacts were merged, but duplicate matches could not be reloaded.",
-      mergeConfirm: ({ keep, remove }: { keep: string; remove: string }) =>
-        `Keep “${keep}” and merge “${remove}” into it? Missing fields, unique contact methods, notes, tags, and favorites are preserved. When both records contain a different value, the kept record wins.`,
-      mergeContactsTitle: "Merge contacts",
       merge: "Merge",
-      reloadingMatches: "Reloading duplicate matches…",
       retryReload: "Retry reload",
-      matchCount: ({ count }: { count: number }) => `${count} match${count === 1 ? "" : "es"}`,
 
       // Tags picker
       couldNotLoadTags: "Could not load contact tags",
@@ -389,13 +390,19 @@ export const detailMessages = i18n.define({
       commentDeleted: "Kommentar gelöscht",
 
       // Duplicates review
-      reviewDuplicates: "Duplikate prüfen",
-      reviewDuplicatesSubtitle: "Exakte Treffer in diesem Adressbuch. Kontakte werden erst nach deiner Auswahl zusammengeführt.",
-      checkingContacts: "Kontakte werden geprüft…",
+      samePerson: "Ist das dieselbe Person?",
+      whichEntryStays: "Welcher Eintrag bleibt?",
+      pairOf: ({ current, total }) => `${current} von ${total}`,
+      lastChanged: ({ date }) => `geändert am ${date}`,
+      whatMergingDoes: "Was dabei passiert",
+      whatMergingDoesText:
+        "Der Eintrag, der bleibt, bekommt vom anderen, was ihm fehlt: Angaben, weitere Adressen und Nummern, Kommentare und Tags. Unterscheidet sich etwas, etwa der Name, behält er seines. Der andere Eintrag wird gelöscht.",
+      keepBoth: "Beide behalten",
+      close: "Schließen",
+      contactsChangedMeanwhile: "Nicht zusammengeführt, weil sich einer der Einträge geändert hat. Prüfe beide noch einmal.",
+      reviewDuplicatesSubtitle: "Exakte Treffer in diesem Adressbuch",
       couldNotCheckDuplicates: "Die Kontakte konnten nicht auf Duplikate geprüft werden.",
       noDuplicatesFound: "Keine Duplikate gefunden.",
-      keepThisRecord: "Diesen Eintrag behalten",
-      noAdditionalContactDetails: "Keine weiteren Kontaktdaten",
       reasonSameEmail: "gleiche E-Mail-Adresse",
       reasonSamePhone: "gleiche Telefonnummer",
       reasonSameName: "gleicher Name",
@@ -403,13 +410,8 @@ export const detailMessages = i18n.define({
       mergeContactsFailed: "Kontakte konnten nicht zusammengeführt werden",
       contactsMerged: "Kontakte zusammengeführt",
       mergedReloadFailed: "Die Kontakte wurden zusammengeführt, aber die Duplikat-Treffer konnten nicht neu geladen werden.",
-      mergeConfirm: ({ keep, remove }) =>
-        `„${remove}“ mit „${keep}“ zusammenführen? Fehlende Felder, zusätzliche Kontaktwege, Kommentare, Tags und Favoriten bleiben erhalten. Enthalten beide Kontakte unterschiedliche Werte für dasselbe Feld, bleibt der Wert von „${keep}“ erhalten.`,
-      mergeContactsTitle: "Kontakte zusammenführen",
       merge: "Zusammenführen",
-      reloadingMatches: "Treffer werden neu geladen…",
       retryReload: "Erneut laden",
-      matchCount: ({ count }) => `${count} Treffer`,
 
       // Tags picker
       couldNotLoadTags: "Tags konnten nicht geladen werden",

@@ -4,12 +4,14 @@ import { join } from "node:path";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
+import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
 import { nora, pinPageClock, startChatHarness, tobias, viewer } from "../ChatWorkspace.browser-fixture";
 import { chatShellPage } from "../ChatWorkspace.shell-fixture";
 
 // Chat's dialogs on @k2b/ui v2 inside Cloud's real shell: a new chat or channel, adding people, a channel's audience,
 // a new thread, editing and deleting a message, the chat's details and leaving it. Deleting and leaving ask v2's
-// question; the last manager chooses a successor in a dialog; a failed request keeps its dialog with the reason and a
+// question; the notifications of a chat stand in a dialog that saves each choice at once; the last manager chooses a successor in a dialog; a failed request keeps its dialog with the reason and a
 // retry. With CLOUD_CHAT_V2_SHOTS set to a folder, the test also leaves its pictures there.
 const shots = process.env.CLOUD_CHAT_V2_SHOTS;
 
@@ -545,3 +547,110 @@ for (const [width, height] of [
       await close();
     }
   }, 60_000);
+
+/** The dialog about the chat's notifications, opened from its row in the info. */
+const openNotifications = async (page: Page) => {
+  const info = page.locator('[data-k2-part="Pane"][aria-label="Chat info"]');
+  await info.getByRole("button", { name: /^Change/ }).click();
+  const dialog = page.getByRole("dialog", { name: "Notifications" });
+  await dialog.waitFor();
+  await settled(page);
+  return dialog;
+};
+
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+] as const) {
+  test(`at ${width} px each choice of notifications saves what it saved before, and nothing moves`, async () => {
+    const chat = harness.addChat({ members: [tobias, lena], name: `Notifications ${width}`, count: 2, end: harness.now() });
+    harness.setNotifications(chat, { level: "all", choice: null, until: null, defaultLevel: "all", following: null });
+    const written = harness.notificationWrites.length;
+    const writes = () => harness.notificationWrites.slice(written);
+    const { page, errors, close } = await load(`/app/chat/c/${chat}?panel=info`, width, height);
+    try {
+      const dialog = await openNotifications(page);
+      const all = dialog.getByRole("radio", { name: "All messages" });
+      const mentions = dialog.getByRole("radio", { name: "Mentions only" });
+      const off = dialog.getByRole("radio", { name: "Off" });
+      const howLong = dialog.getByRole("combobox", { name: "For how long?" });
+      expect(await all.isChecked()).toBe(true);
+      expect(await all.evaluate((input) => input === document.activeElement)).toBe(true);
+      const before = await dialogPlaces(dialog);
+      await shoot(page, `30-notifications-all-light-${width}`);
+      const saves = async (choose: () => Promise<void>) => {
+        const answered = page.waitForResponse((response) => response.url().endsWith(`/conversations/${chat}/notifications`));
+        await choose();
+        expect((await answered).status()).toBe(200);
+        expect(await dialogPlaces(dialog)).toEqual(before);
+      };
+      await saves(() => page.keyboard.press("ArrowRight"));
+      expect(await mentions.isChecked()).toBe(true);
+      await shoot(page, `31-notifications-mentions-light-${width}`);
+      await saves(() => off.check());
+      await dialog
+        .getByRole("status")
+        .getByText(/^Off until /)
+        .waitFor();
+      expect(await howLong.innerText()).toContain("8 hours");
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      await shoot(page, `32-notifications-off-light-${width}`);
+      for (const duration of ["1 hour", "1 week", "Until I change it", "8 hours"]) {
+        await howLong.click();
+        await saves(() => page.getByRole("option", { name: duration, exact: true }).click());
+      }
+      await saves(() => all.check());
+      // what the panel of before sent for the same choices
+      expect(writes()).toEqual([
+        { level: "mentions" },
+        { level: "none", for: "8h" },
+        { level: "none", for: "1h" },
+        { level: "none", for: "1w" },
+        { level: "none", for: "forever" },
+        { level: "none", for: "8h" },
+        { level: "default" },
+      ]);
+      expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+      await page.keyboard.press("Escape");
+      await dialog.waitFor({ state: "detached" });
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+
+  test(`at ${width} px a mute that runs keeps its end, and a save that fails keeps the choice and tries again`, async () => {
+    const chat = harness.addChat({ members: [tobias, lena], name: `Muted ${width}`, count: 2, end: harness.now() });
+    const until = new Date(harness.now().getTime() + 3 * 3_600_000).toISOString();
+    harness.setNotifications(chat, { level: "none", choice: "none", until, defaultLevel: "all", following: null });
+    const written = harness.notificationWrites.length;
+    const writes = () => harness.notificationWrites.slice(written);
+    const { page, errors, close } = await load(`/app/chat/c/${chat}?panel=info`, width, height);
+    try {
+      let dialog = await openNotifications(page);
+      const howLong = dialog.getByRole("combobox", { name: "For how long?" });
+      expect(await howLong.innerText()).toMatch(/Until .*\d/);
+      await shoot(page, `33-notifications-running-light-${width}`);
+      await dialog.getByRole("button", { name: "Done", exact: true }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(writes()).toEqual([]);
+      expect(harness.props({ chat }).open!.conversation.notifications?.until).toBe(until);
+
+      dialog = await openNotifications(page);
+      const before = await dialogPlaces(dialog);
+      harness.failNotifications(1);
+      await dialog.getByRole("radio", { name: "Mentions only" }).check();
+      await dialog.getByRole("status").getByText("Not saved.").waitFor();
+      expect(await dialog.getByRole("radio", { name: "Mentions only" }).isChecked()).toBe(true);
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      await shoot(page, `34-notifications-failed-light-${width}`);
+      await dialog.getByRole("button", { name: "Try again", exact: true }).click();
+      await dialog.getByRole("status").getByText("Not saved.").waitFor({ state: "detached" });
+      expect(writes()).toEqual([{ level: "mentions" }, { level: "mentions" }]);
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      expect(errors).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 60_000);
+}

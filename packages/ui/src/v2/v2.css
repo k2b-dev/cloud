@@ -9540,8 +9540,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+/* three stand in one line where each has 200 px, such as in a wide dialog */
+.k2-ui .k2-choices[data-cards="3"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, (100% - 16px) / 3)), 1fr));
+}
 @media not all and (min-width: 64rem) {
-  .k2-ui .k2-choices[data-cards] {
+  .k2-ui .k2-choices:is([data-cards], [data-cards="3"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
@@ -10935,6 +10939,10 @@
 }
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
+}
+/* so do the rows of a list and the bar below it */
+.k2-ui .k2-fswap-version > :is(.k2-list, .k2-bar) {
+  --k2-edge: 0px;
 }
 /* as a cell of a row, the one field of a version stands on the row's lines: labels, controls and hints. Several fields
    stand below each other, and the height they need more goes under the controls of the row, not between them. */

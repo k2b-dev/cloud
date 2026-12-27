@@ -14,16 +14,6 @@ export const defaultShiftRange = (now = new Date()): DateRangeValue => {
   const start = nextQuarterHour(now);
   return { start: start.toISOString(), end: new Date(start.getTime() + 2 * 60 * 60_000).toISOString() };
 };
-/** Slots in their given order, grouped by the local day (`date`) they take place. */
-export const groupSlotsByDay = (slots: readonly UpcomingSlot[]): { date: string; slots: UpcomingSlot[] }[] => {
-  const days: { date: string; slots: UpcomingSlot[] }[] = [];
-  for (const slot of slots) {
-    const last = days.at(-1);
-    if (last?.date === slot.date) last.slots.push(slot);
-    else days.push({ date: slot.date, slots: [slot] });
-  }
-  return days;
-};
 export const joinedSlot = (slot: UpcomingSlot, userId: string): boolean => slot.assignments.some((entry) => entry.userId === userId);
 
 export const readError = async (res: Pick<Response, "json">, fallback: string): Promise<string> => {

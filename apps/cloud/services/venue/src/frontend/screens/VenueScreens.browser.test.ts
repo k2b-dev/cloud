@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
+import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
 import {
   emptyDashboard,
   FIXTURE_NOW,
@@ -232,6 +234,12 @@ const scrollFeedback = (tab: Page) =>
 const shoot = async (tab: Page, name: string) => {
   if (shots) await tab.screenshot({ path: join(shots, `${name}.png`) });
 };
+/** Staff who may not change the venue open the public page's link from the sidebar. */
+const openPublicLink = async (tab: Page) => {
+  const entry = tab.locator("button", { hasText: "Öffentliche Seite" }).first();
+  // on the phone Cloud's shell shows the entry in its own menu, which these pages leave out, and presses it from there
+  await entry.evaluate((button) => (button as HTMLButtonElement).click());
+};
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
 const detail = (tab: Page) => tab.locator('[data-k2-part="Pane"][data-detail]');
 const shiftInUrl = (tab: Page) => new URL(tab.url()).searchParams.get("shift");
@@ -295,7 +303,7 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("loading more shifts appends known row placeholders and a failed page can be retried without losing the list", async () => {
+  test("later weeks come below the shifts; a page that fails says so in its line, moves nothing and can be tried again", async () => {
     for (const view of [desktop, phone]) {
       const { context, tab, errors } = await open(view, schedule, { permission: "write" });
       let release: (() => void) | undefined;
@@ -304,33 +312,8 @@ describe("Venue on v2", () => {
         const dialog = tab.getByRole("dialog");
         const rows = dialog.locator('[data-k2-part="Row"]');
         await rows.first().waitFor();
-        const firstPageCount = await rows.count();
-        // A shorter second page proves the next placeholders follow that page, not the combined list.
-        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
-          route.fulfill({
-            json: fixtureDashboard({
-              slots: [
-                {
-                  ...lunch,
-                  date: "2026-12-10",
-                  startsAt: "2026-12-10T10:00:00.000Z",
-                  endsAt: "2026-12-10T13:00:00.000Z",
-                },
-              ],
-            }),
-          }),
-        );
-        const secondPage = tab.waitForResponse("**/api/venue/venues/Cafe01/dashboard?*");
-        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
-        await secondPage;
-        await tab.waitForFunction(
-          (count) => document.querySelectorAll('[role="dialog"] [data-k2-part="Row"]').length === count,
-          firstPageCount + 1,
-        );
         const count = await rows.count();
-        await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
         const first = await rows.first().elementHandle();
-        const rowHeight = await rows.first().evaluate((element) => element.getBoundingClientRect().height);
         const held = new Promise<void>((resolve) => {
           release = resolve;
         });
@@ -338,50 +321,36 @@ describe("Venue on v2", () => {
           await held;
           await route.fulfill({ status: 503, json: { message: "Unavailable" } });
         });
-        await dialog.getByRole("button", { name: "Weitere Schichten laden" }).click();
-        const loading = dialog.locator('[data-k2-part="Loading"]');
-        await loading.waitFor();
-        await settled(tab);
-        expect(await rows.count()).toBe(count);
-        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
-        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
-        expect(await loading.evaluate((element) => element.previousElementSibling?.getAttribute("data-k2-part"))).toBe("Section");
-        const placeholderHeight = await loading
-          .locator(".k2-row")
-          .first()
-          .evaluate((element) => element.getBoundingClientRect().height);
-        // The shared Loading/Row shape gap is measured rather than hidden behind guessed padding.
-        console.info(`Venue signup ${view.width}: row ${rowHeight}px, placeholder ${placeholderHeight}px`);
-        if (shots) {
-          await loading.scrollIntoViewIfNeeded();
-          await settled(tab);
-        }
-        await shoot(tab, `data-pattern-more-${view.width}`);
+        const more = dialog.getByRole("button", { name: "Mehr laden" });
+        await more.scrollIntoViewIfNeeded();
+        const before = await dialogPlaces(dialog);
+        await more.click();
+        expect(await dialogPlaces(dialog)).toEqual(before);
         release!();
-        const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
-        await failed.waitFor();
-        expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
+        await dialog.getByText("Laden fehlgeschlagen").waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await rows.count()).toBe(count);
         expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
-        if (shots) {
-          await failed.scrollIntoViewIfNeeded();
-          await settled(tab);
-        }
-        await shoot(tab, `data-pattern-failed-${view.width}`);
+        await shoot(tab, `signup-more-failed-${view.width}`);
         await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
-        const retryHeld = new Promise<void>((resolve) => {
-          release = resolve;
+        const later = (id: string, date: string, full: boolean) => ({
+          ...lunch,
+          template: { ...lunch.template, id, title: full ? "Volle Schicht" : "Spätere Schicht" },
+          date,
+          startsAt: `${date}T10:00:00.000Z`,
+          endsAt: `${date}T13:00:00.000Z`,
+          full,
+          assignedCount: full ? 4 : 2,
         });
-        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
-          await retryHeld;
-          await route.fulfill({ json: fixtureDashboard({ slots: [] }) });
-        });
-        await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-        await loading.waitFor();
-        expect(await visibleCount(loading.locator(".k2-row"))).toBe(1);
-        release!();
-        await loading.waitFor({ state: "detached" });
-        await failed.waitFor({ state: "detached" });
-        expect(await rows.count()).toBe(count);
+        await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
+          route.fulfill({ json: fixtureDashboard({ slots: [later("Temp08", "2026-12-10", false), later("Temp09", "2026-12-11", true)] }) }),
+        );
+        await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+        await dialog.getByText("Spätere Schicht").waitFor();
+        // only the free one of the later weeks
+        expect(await rows.count()).toBe(count + 1);
+        expect(await dialog.getByText("Volle Schicht").count()).toBe(0);
+        expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
         expect(errors).toEqual([]);
       } finally {
         release?.();
@@ -492,48 +461,6 @@ describe("Venue on v2", () => {
         release?.();
         await context.close();
       }
-    }
-  }, 60_000);
-
-  test("a failed confirming signup read is a compact strip that stays through its retry and keeps the rows", async () => {
-    const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
-    let release: (() => void) | undefined;
-    try {
-      await tab.getByRole("button", { name: "Eintragen" }).first().click();
-      const dialog = tab.getByRole("dialog");
-      const rows = dialog.locator('[data-k2-part="Row"]');
-      await rows.first().waitFor();
-      const count = await rows.count();
-      const first = await rows.first().elementHandle();
-      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) =>
-        route.fulfill({ status: 503, json: { message: "Unavailable" } }),
-      );
-      await dialog.getByRole("button", { name: "Austreten" }).first().click();
-      await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
-      const failed = dialog.locator('[data-k2-part="Notice"]').filter({ has: tab.getByRole("button", { name: "Erneut versuchen" }) });
-      await failed.waitFor();
-      expect(await dialog.locator('[data-k2-part="Failed"]').count()).toBe(0);
-      await tab.unroute("**/api/venue/venues/Cafe01/dashboard?*");
-      const held = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      await tab.route("**/api/venue/venues/Cafe01/dashboard?*", async (route) => {
-        await held;
-        await route.fulfill({ json: fixtureDashboard() });
-      });
-      await failed.getByRole("button", { name: "Erneut versuchen" }).click();
-      // the retry runs with the strip still there, so nothing moves and no loading rows stand under the kept rows
-      await tab.waitForFunction(() => document.querySelector('[data-k2-part="Dialog"]') !== null);
-      expect(await failed.count()).toBe(1);
-      expect(await dialog.locator('[data-k2-part="Loading"]').count()).toBe(0);
-      expect(await first!.evaluate((element) => element.isConnected)).toBe(true);
-      release!();
-      await failed.waitFor({ state: "detached" });
-      expect(await rows.count()).toBe(count);
-      expect(errors).toEqual([]);
-    } finally {
-      release?.();
-      await context.close();
     }
   }, 60_000);
 
@@ -739,16 +666,16 @@ describe("Venue on v2", () => {
       try {
         await schedulePage.tab.getByRole("button", { name: "Eintragen" }).first().click();
         const dialog = schedulePage.tab.getByRole("dialog");
-        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
         const from = dialog.getByRole("group", { name: "Von" });
         const until = dialog.getByRole("group", { name: "Bis" });
         await from.getByRole("textbox", { name: "Uhrzeit" }).waitFor({ state: "visible" });
         await settled(schedulePage.tab);
         await shoot(schedulePage.tab, `signup-free-${width}`);
         const start = await from.getByRole("textbox", { name: "Uhrzeit" }).inputValue();
-        // one label per row: "Von", "Dauer", "Bis"; a length sets the end and shows as chosen
-        await dialog.getByRole("radio", { name: "4 Std." }).click();
-        expect(await dialog.getByRole("radio", { name: "4 Std." }).getAttribute("aria-checked")).toBe("true");
+        // a usual length stands under the end, sets it and shows as chosen
+        await dialog.getByRole("button", { name: "4 Std." }).click();
+        expect(await dialog.getByRole("button", { name: "4 Std." }).getAttribute("aria-pressed")).toBe("true");
         const hours = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
         expect((hours(await until.getByRole("textbox", { name: "Uhrzeit" }).inputValue()) - hours(start) + 1440) % 1440).toBe(240);
         expect(await dialog.locator('[data-k2-part="TimeInput"]').count()).toBe(2);
@@ -784,13 +711,13 @@ describe("Venue on v2", () => {
       try {
         await tab.getByRole("button", { name: "Eintragen" }).first().click();
         const dialog = tab.getByRole("dialog");
-        await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
         // both fields come filled in, so a refused text would leave the moment that stood there before
         const from = dialog.getByRole("group", { name: "Von" });
         const until = dialog.getByRole("group", { name: "Bis" });
         const fromDay = from.getByRole("textbox").first();
         const untilTime = until.getByRole("textbox", { name: "Uhrzeit" });
-        const take = dialog.getByRole("button", { name: "Freie Schicht hinzufügen" });
+        const take = dialog.getByRole("button", { name: "Eintragen" });
         await fromDay.fill("30.11.2026");
         await from.getByRole("textbox", { name: "Uhrzeit" }).fill("09:00");
         await until.getByRole("textbox").first().fill("30.11.2026");
@@ -829,10 +756,10 @@ describe("Venue on v2", () => {
     try {
       await tab.getByRole("button", { name: "Eintragen" }).first().click();
       const dialog = tab.getByRole("dialog");
-      await dialog.getByText("Freier Zeitraum", { exact: true }).click();
+      await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
       const from = dialog.getByRole("group", { name: "Von" });
       const [day, time] = [from.getByRole("textbox").first(), from.getByRole("textbox", { name: "Uhrzeit" })];
-      const take = dialog.getByRole("button", { name: "Freie Schicht hinzufügen" });
+      const take = dialog.getByRole("button", { name: "Eintragen" });
       const both = dialog.getByText("Wähle Beginn und Ende.");
       const half = dialog.getByText("Bitte auch eine Uhrzeit eingeben.");
       await day.fill("");
@@ -853,24 +780,187 @@ describe("Venue on v2", () => {
     }
   }, 60_000);
 
-  test("the sign-up dialog lists the open shifts by day and takes one", async () => {
-    const { context, tab, errors, calls } = await open(desktop, schedule, { permission: "write" });
-    try {
-      await tab.getByRole("button", { name: "Eintragen" }).first().click();
-      const dialog = tab.getByRole("dialog");
-      await dialog.getByText("Mittagstheke").first().waitFor();
-      // the full evening shift is the viewer's own, so it stays listed with Leave
-      expect(await dialog.getByText("Abendschicht").count()).toBeGreaterThan(0);
-      await dialog.getByRole("button", { name: "Schicht übernehmen" }).first().click();
-      await dialog.waitFor({ state: "detached" });
-      expect(writes(calls)).toEqual([
-        { method: "POST", path: "/api/venue/venues/Cafe01/templates/Temp01/signup", body: { date: lunch.date } },
-      ]);
-      expect(errors).toEqual([]);
-    } finally {
-      await context.close();
-    }
-  }, 60_000);
+  /** The dashboard as the server has it after sign-ups: `mine` holds the shifts the viewer has, `full` those without a place. */
+  const answerShifts = async (tab: Page, state: { mine: Set<string>; full: Set<string> }) =>
+    tab.route("**/api/venue/venues/Cafe01/dashboard?*", (route) => {
+      const fixture = fixtureDashboard();
+      const slots = fixture.slots.map((slot) => {
+        const key = `${slot.template.id}:${slot.date}`;
+        if (state.full.has(key)) return { ...slot, full: true, assignedCount: slot.maxPeople ?? 0 };
+        if (!state.mine.has(key)) return slot;
+        const own = { ...lunch.assignments[0]!, id: "Mine01", userId: "user-1", userDisplayName: "Robin Example" };
+        return { ...slot, assignedCount: slot.assignedCount + 1, assignments: [...slot.assignments, own] };
+      });
+      return route.fulfill({ json: { ...fixture, slots } });
+    });
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px the plan shows only free shifts, takes one, leaves it again and says when someone was faster`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      const state = { mine: new Set<string>(), full: new Set<string>() };
+      try {
+        await answerShifts(tab, state);
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+        const rows = dialog.locator('[data-k2-part="Row"]');
+        await rows.first().waitFor();
+        const texts = (await rows.allInnerTexts()).map((text) => text.replace(/\s+/g, " "));
+        // the full evening shift and those the viewer has already are not offered
+        expect(texts.join("|")).toContain("Mittagstheke");
+        expect(texts.join("|")).toContain("11:00–14:00 · noch 2 Plätze");
+        expect(texts.join("|")).not.toContain("Abendschicht");
+        expect(texts.join("|")).not.toContain("1. Dez.");
+        expect(await dialog.getByRole("switch").count()).toBe(0);
+        expect(await dialog.getByRole("checkbox").count()).toBe(0);
+        const plan = dialog.getByRole("radio", { name: "Schicht aus dem Plan" });
+        expect(await plan.isChecked()).toBe(true);
+        expect(await plan.evaluate((input) => input === document.activeElement)).toBe(true);
+        const before = await dialogPlaces(dialog);
+        await shoot(tab, `signup-plan-${view.width}`);
+        const lunchRow = rows.filter({ hasText: "Mittagstheke" }).first();
+        state.mine.add(`Temp01:${SHIFT_DAY}`);
+        await lunchRow.getByRole("button", { name: "Übernehmen" }).click();
+        await lunchRow.getByText("Du bist dabei").waitFor();
+        const leave = lunchRow.getByRole("button", { name: "Austreten" });
+        await leave.waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        // the button that was pressed keeps the focus with its new words
+        expect(await leave.evaluate((button) => button === document.activeElement)).toBe(true);
+        await shoot(tab, `signup-taken-${view.width}`);
+        await dialog.locator('[data-k2-part="Row"] [aria-busy="true"]').waitFor({ state: "detached" });
+        state.mine.clear();
+        await leave.click();
+        await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
+        await lunchRow.getByRole("button", { name: "Übernehmen" }).waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        // someone else takes the last place of the breakfast meanwhile
+        await tab.route("**/templates/Temp04/signup", (route) => {
+          state.full.add("Temp04:2026-11-27");
+          return route.fulfill({ status: 400, json: { message: "This shift is already full" } });
+        });
+        const breakfast = rows.filter({ hasText: "Frühstück" }).first();
+        await breakfast.getByRole("button", { name: "Übernehmen" }).click();
+        await dialog.getByRole("status").getByText("„Frühstück“ wurde nicht übernommen, weil die Schicht inzwischen voll ist.").waitFor();
+        await breakfast.getByText("inzwischen voll").waitFor();
+        expect(await breakfast.getByRole("button").count()).toBe(0);
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        // the picture shows the message without the toasts of the two deeds before
+        if (shots) await tab.locator(".k2-toast").first().waitFor({ state: "detached" });
+        await shoot(tab, `signup-full-${view.width}`);
+        expect(writes(calls)).toEqual([
+          { method: "POST", path: "/api/venue/venues/Cafe01/templates/Temp01/signup", body: { date: lunch.date } },
+          { method: "DELETE", path: "/api/venue/venues/Cafe01/assignments/Mine01", body: null },
+        ]);
+        expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+        await tab.keyboard.press("Escape");
+        await dialog.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px nothing moves while a person enters a time of their own, and a refused time says so at its field`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      try {
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+        await dialog.locator('[data-k2-part="Row"]').first().waitFor();
+        const before = await dialogPlaces(dialog);
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await shoot(tab, `signup-own-${view.width}`);
+        const until = dialog.getByRole("group", { name: "Bis" });
+        const note = dialog.getByRole("textbox", { name: "Hinweis" });
+        const enter = dialog.getByRole("button", { name: "Eintragen" });
+        await dialog.getByRole("group", { name: "Von" }).getByRole("textbox").first().fill("30.11.2026");
+        await dialog.getByRole("group", { name: "Von" }).getByRole("textbox", { name: "Uhrzeit" }).fill("09:00");
+        await until.getByRole("textbox").first().fill("30.11.2026");
+        await until.getByRole("textbox", { name: "Uhrzeit" }).fill("08:00");
+        await note.fill("Inventur");
+        await enter.click();
+        await dialog.getByRole("alert").getByText("Wähle Beginn und Ende.").waitFor();
+        expect(writes(calls)).toEqual([]);
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await until.getByRole("textbox", { name: "Uhrzeit" }).fill("12:00");
+        let answer: { status: number; message: string } = { status: 400, message: "You are already signed up for this time range" };
+        await tab.route("**/free-signup", (route) => route.fulfill({ status: answer.status, json: { message: answer.message } }));
+        await enter.click();
+        await dialog.getByRole("alert").getByText("Diese Zeit hast du schon eingetragen.").waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await shoot(tab, `signup-own-error-${view.width}`);
+        answer = { status: 403, message: "Kein Schreibrecht" };
+        await enter.click();
+        await dialog.getByRole("status").getByText("Kein Schreibrecht").waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await note.inputValue()).toBe("Inventur");
+        await tab.unroute("**/free-signup");
+        // the other way and back keeps all of it
+        await dialog.getByRole("radio", { name: "Schicht aus dem Plan" }).check();
+        await dialog.getByRole("radio", { name: "Eigene Zeit" }).check();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await note.inputValue()).toBe("Inventur");
+        await enter.click();
+        await dialog.waitFor({ state: "detached" });
+        expect(writes(calls)).toEqual([
+          {
+            method: "POST",
+            path: "/api/venue/venues/Cafe01/free-signup",
+            body: { startsAt: "2026-11-30T08:00:00.000Z", endsAt: "2026-11-30T11:00:00.000Z", note: "Inventur" },
+          },
+        ]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px the public page's address follows guests or a monitor and the switch, and nothing moves`, async () => {
+      const { context, tab, errors } = await open(view, schedule, { permission: "write" });
+      try {
+        await openPublicLink(tab);
+        const dialog = tab.getByRole("dialog", { name: "Öffentliche Seite" });
+        await dialog.waitFor();
+        const guests = dialog.getByRole("radio", { name: "Für Gäste" });
+        const monitor = dialog.getByRole("radio", { name: "Für einen Monitor" });
+        const live = dialog.getByRole("switch", { name: "Hält sich selbst aktuell" });
+        const address = dialog.locator('[data-k2-part="Code"]');
+        const page = `${origin}/app/venue/public/Cafe01`;
+        const shown = async () => ({ address: (await address.innerText()).trim(), live: await live.isChecked() });
+        expect(await guests.isChecked()).toBe(true);
+        expect(await shown()).toEqual({ address: page, live: false });
+        const before = await dialogPlaces(dialog);
+        await shoot(tab, `public-guests-${view.width}`);
+        // the addresses are those of before: a monitor that shows one of them keeps working
+        await guests.focus();
+        await tab.keyboard.press("ArrowRight");
+        expect(await monitor.isChecked()).toBe(true);
+        expect(await shown()).toEqual({ address: `${page}?height=full&refresh=true`, live: true });
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        await shoot(tab, `public-monitor-${view.width}`);
+        await dialog.getByText("Hält sich selbst aktuell").click();
+        expect(await shown()).toEqual({ address: `${page}?height=full`, live: false });
+        await guests.check();
+        await dialog.getByText("Hält sich selbst aktuell").click();
+        expect(await shown()).toEqual({ address: `${page}?refresh=true`, live: true });
+        expect(await dialogPlaces(dialog)).toEqual(before);
+        expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+        await tab.evaluate(() => {
+          window.open = (url) => {
+            document.body.dataset.opened = String(url);
+            return null;
+          };
+        });
+        await dialog.getByRole("button", { name: "Seite öffnen" }).click();
+        expect(await tab.locator("body").getAttribute("data-opened")).toBe(`${page}?refresh=true`);
+        await dialog.waitFor({ state: "detached" });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
 
   test("leaving one of my shifts asks first; the calendar link renews after a question", async () => {
     const { context, tab, errors, calls } = await open(desktop, "/app/venue/Cafe01/my-shifts", { permission: "write" });

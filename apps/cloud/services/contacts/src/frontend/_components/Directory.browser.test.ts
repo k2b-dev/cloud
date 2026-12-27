@@ -1,11 +1,13 @@
 /// <reference path="../../../../../../../packages/ui/test/babel.d.ts" />
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { appHostCss } from "../../../../../../../packages/ui/test/app-host-fixture";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
+import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
 import { bundleV2Entry } from "../../../../../../../packages/ui/test/v2-bundle";
 import { tinyPng } from "../../../../../../../scripts/fixtures/image-metadata";
 import { feedbackContact } from "../../../test/fixtures/feedback-contact";
@@ -1305,3 +1307,101 @@ for (const width of [1440, 390])
       await page.close();
     }
   }, 30000);
+
+// The review of duplicates: one pair after the other, a card for each entry, and the server's merge for the one that
+// stays. With CLOUD_CONTACTS_SHOTS set to a folder, the test also leaves its pictures there.
+const shots = process.env.CLOUD_CONTACTS_SHOTS;
+const double: Contact = {
+  ...feedbackContact,
+  id: "Cont04",
+  firstName: "M.",
+  lastName: "Adler",
+  companyName: "Fjord Studio",
+  phones: [{ ...malin.phones[0]!, id: "phone-2", contactId: "Cont04", phone: "+49 170 5550142" }],
+  emails: malin.emails.map((entry) => ({ ...entry, id: "mail-2", contactId: "Cont04" })),
+  updatedAt: "2026-10-05T10:00:00.000Z",
+};
+const pairs = [
+  { first: malin, second: double, reasons: ["email"] },
+  { first: next, second: { ...next, id: "Cont05", phones: double.phones, updatedAt: "2026-10-06T10:00:00.000Z" }, reasons: ["name"] },
+];
+
+for (const width of [1440, 390])
+  test(`at ${width} px duplicates come one pair after the other, the chosen entry stays, and nothing moves`, async () => {
+    const { page, errors } = await open(width);
+    try {
+      const writes: unknown[] = [];
+      let left = pairs;
+      let answer: { status: number; json: unknown } = { status: 200, json: malin };
+      await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: left }));
+      await page.route("**/contacts/duplicates/merge", async (route) => {
+        writes.push(route.request().postDataJSON());
+        if (answer.status === 200) left = left.slice(1);
+        await route.fulfill(answer);
+      });
+      const shoot = async (name: string) => {
+        if (!shots) return;
+        mkdirSync(shots, { recursive: true });
+        await page.screenshot({ path: join(shots, `${name}-${width}.png`) });
+      };
+      if (width < 1024) {
+        await page.goto(`${server.url.origin}/app/contacts`);
+        await page.locator('#root[data-mounted="true"]').waitFor();
+        await page.locator(".k2-ws-toggle").click();
+      } else
+        await page
+          .getByRole("link", { name: /Studio Nord/ })
+          .first()
+          .hover();
+      await page.getByRole("button", { name: "Aktionen für Studio Nord" }).first().click();
+      await page.getByRole("menuitem", { name: "Duplikate prüfen" }).click();
+      const dialog = page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
+      await dialog.getByText("Gleiche E-Mail-Adresse · 1 von 2").waitFor();
+      const first = dialog.getByRole("radio", { name: "Malin Adler" });
+      const second = dialog.getByRole("radio", { name: "M. Adler" });
+      expect(await first.isChecked()).toBe(true);
+      // what sets an entry apart comes first, then what both say
+      expect(await dialog.locator(".k2-tile-button").nth(1).innerText()).toMatch(/\+49 170 5550142[^]*malin@fjordstudio\.example/);
+      const before = await dialogPlaces(dialog);
+      await shoot("duplicates-first");
+      await second.check();
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      await shoot("duplicates-second");
+      // only its buttons close it, as before
+      await page.keyboard.press("Escape");
+      await page.mouse.click(4, 4);
+      await settled(page);
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      const merge = dialog.getByRole("button", { name: "Zusammenführen" });
+      answer = { status: 500, json: { message: "Der Server antwortet gerade nicht." } };
+      await merge.click();
+      await dialog.getByRole("status").getByText("Der Server antwortet gerade nicht.").waitFor();
+      expect(await second.isChecked()).toBe(true);
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      answer = { status: 409, json: { message: "Contacts changed while merging; review them again" } };
+      await merge.click();
+      await dialog.getByRole("status").getByText("Nicht zusammengeführt, weil sich einer der Einträge geändert hat.").waitFor();
+      // the entries have been read again
+      await dialog.locator('[data-slot="foot"] [aria-busy="true"]').waitFor({ state: "detached" });
+      expect(await second.isChecked()).toBe(true);
+      expect(await dialogPlaces(dialog)).toEqual(before);
+      await shoot("duplicates-error");
+      answer = { status: 200, json: double };
+      await merge.click();
+      await dialog.getByText("Gleicher Name · 2 von 2").waitFor();
+      // the next pair stands where the first stood: the dialog, its content and its buttons
+      const following = (await dialogPlaces(dialog)).parts;
+      expect([...following.slice(0, 2), ...following.slice(-2)]).toEqual([...before.parts.slice(0, 2), ...before.parts.slice(-2)]);
+      const chosen = { keepId: double.id, removeId: malin.id, keepUpdatedAt: double.updatedAt, removeUpdatedAt: malin.updatedAt };
+      expect(writes).toEqual([chosen, chosen, chosen]);
+      expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+      // the last pair stays as it is: the dialog has nothing left to ask, and the page says what was merged
+      await dialog.getByRole("button", { name: "Beide behalten" }).click();
+      await dialog.waitFor({ state: "detached" });
+      await page.getByText("Kontakte zusammengeführt").waitFor();
+      expect(writes).toHaveLength(3);
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60000);

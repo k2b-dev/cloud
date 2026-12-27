@@ -267,7 +267,9 @@ export default function Directory(props: Props) {
   };
   const duplicates = async (book: string) => {
     const module = await importOnDemand(() => import("./ContactDuplicatesDialog"));
-    if (await module?.openContactDuplicatesDialog(book)) await refresh();
+    if (!(await module?.openContactDuplicatesDialog(book))) return;
+    toast(d().contactsMerged, { status: "ok" });
+    await refresh();
   };
   const changed = (updated: Contact | null) => {
     const sourceBook = route().create ? filters().book : selection()?.bookId;

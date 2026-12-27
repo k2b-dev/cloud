@@ -72,8 +72,25 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
       }
     });
   };
+  // A dialog keeps what the person chose when its save fails; a panel goes back to what still applies (`value`).
+  const chosen = (): Level => {
+    const input = failed();
+    if (!input) return value();
+    return input.level === "default" ? props.notifications.defaultLevel : input.level;
+  };
+  /** The duration chosen, or `null` for a mute that already runs until its own time. */
+  const chosenFor = (): MuteFor | null => {
+    const input = failed();
+    return input?.level === "none" ? input.for : muteFor();
+  };
+  /** When the mute that applies now ends, such as "19:30"; `null` when it has no end or nothing is muted. */
+  const mutedTime = () => {
+    const until = props.notifications.until;
+    return until ? untilLabel(until, props.now(), { ...props.dateConfig, locale: locale() }) : null;
+  };
+  // After a failed save every choice is sent, also the one that applied before: a lost answer may have changed it.
   const choose = (level: Level) => {
-    if (level === value()) return;
+    if (level === value() && !failed()) return;
     if (level === "none") {
       const duration = muteFor() ?? "8h";
       setMuteFor(duration);
@@ -85,7 +102,7 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
   };
   const chooseDuration = (duration: MuteFor) => {
     const previous = muteFor();
-    if (duration === previous) return;
+    if (duration === previous && !failed()) return;
     setMuteFor(duration);
     save({ level: "none", for: duration }, previous);
   };
@@ -102,13 +119,26 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
           : t().notificationsMentionsChat
         : t().notificationsNoneDescription;
   const untilSentence = () => {
-    const until = props.notifications.until;
-    const config = { ...props.dateConfig, locale: locale() };
-    return until
-      ? t().mutedUntil({ time: untilLabel(until, props.now(), config), level: label(props.notifications.defaultLevel) })
-      : t().mutedForever;
+    const time = mutedTime();
+    return time ? t().mutedUntil({ time, level: label(props.notifications.defaultLevel) }) : t().mutedForever;
   };
-  return { t, value, pending, failed, blocked, muteFor, choose, chooseDuration, save, label, description, untilSentence };
+  return {
+    t,
+    value,
+    chosen,
+    chosenFor,
+    pending,
+    failed,
+    blocked,
+    muteFor,
+    choose,
+    chooseDuration,
+    save,
+    label,
+    description,
+    mutedTime,
+    untilSentence,
+  };
 }
 
 export default function ChatNotificationSettings(props: ChatNotificationSettingsProps): JSX.Element {
