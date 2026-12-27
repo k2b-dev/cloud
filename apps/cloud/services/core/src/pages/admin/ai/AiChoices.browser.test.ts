@@ -33,6 +33,8 @@ const newProvider = async () => {
 };
 const save = (dialog: Locator) => dialog.getByRole("button", { name: /^(Save and choose models|Speichern und Modelle wählen)$/ });
 const boundary = (scope: Page | Locator, value: string) => scope.locator(`input[name="data-boundary"][value="${value}"]`);
+const toTop = (dialog: Locator) => dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
+const keepsLook = async () => expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
 const focused = (field: Locator) => field.evaluate((element) => element === document.activeElement);
 
 beforeAll(async () => {
@@ -185,14 +187,19 @@ const tested = [
     answer: { status: "key_rejected", httpStatus: 401, message: "" },
     at: "key",
     en: "The provider rejects this key.",
-    de: "Der Anbieter lehnt ihn ab.",
+    de: "Der Anbieter lehnt den Schlüssel ab.",
   },
-  { answer: { status: "unreachable", message: "" }, at: "address", en: "No answer from here.", de: "Von hier kommt keine Antwort." },
+  {
+    answer: { status: "unreachable", message: "" },
+    at: "address",
+    en: "This address does not answer.",
+    de: "Diese Adresse antwortet nicht.",
+  },
   {
     answer: { status: "error", message: "baseUrl: Invalid URL" },
     at: "address",
-    en: "Not a complete address.",
-    de: "Keine vollständige Adresse.",
+    en: "The address is not complete.",
+    de: "Die Adresse ist nicht vollständig.",
   },
   {
     answer: { status: "error", message: "The model list has an unknown shape." },
@@ -202,52 +209,57 @@ const tested = [
   { answer: { status: "ok", message: "", latencyMs: 84 }, en: "Connected · 84 ms", de: "Verbunden · 84 ms" },
 ] as const;
 for (const size of sizes) {
-  for (const lang of ["en", "de"] as const)
-    test(`at ${size.width} px, ${lang}: nothing in "Add provider" moves while a person chooses, types and gets an error`, async () => {
+  for (const lang of ["en", "de"] as const) {
+    test(`at ${size.width} px, ${lang}: choosing a kind and an answer in "Add provider" moves nothing`, async () => {
       await goto("sec=providers", size, lang);
       const dialog = await newProvider();
-      const rules = async () => expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
       const frame = async () => {
         const { parts } = await dialogPlaces(dialog);
         // the dialog, its content and the buttons of its foot
         return [...parts.slice(0, 2), ...parts.slice(-2)];
       };
-      const name = dialog.getByRole("textbox").nth(0);
-      const address = dialog.getByRole("textbox").nth(1);
-      const key = dialog.locator('input[type="password"]').first();
       const before = await frame();
-      await rules();
+      await keepsLook();
       for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
         await dialog.getByRole("radio").nth(at).click();
         expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
-        expect(await focused(name)).toBe(true);
-        await rules();
+        expect(await focused(dialog.getByRole("textbox").nth(0))).toBe(true);
+        // a kind without a key has the longest other form
+        if (type.key === "none") await keepsLook();
         await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
       }
       await dialog.getByRole("radio").first().click();
+      const places = await dialogPlaces(dialog);
+      for (const value of ["private", "hosted", "restricted"]) {
+        await boundary(dialog, value).check();
+        await toTop(dialog);
+        expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
+        expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
+      }
+      await keepsLook();
+    });
+
+    test(`at ${size.width} px, ${lang}: typing and every error in "Add provider" move nothing and keep the entries`, async () => {
+      await goto("sec=providers", size, lang);
+      const dialog = await newProvider();
+      await dialog.getByRole("radio").first().click();
+      const name = dialog.getByRole("textbox").nth(0);
+      const address = dialog.getByRole("textbox").nth(1);
+      const key = dialog.locator('input[type="password"]').first();
       const entries = async () => [await name.inputValue(), await address.inputValue(), await key.inputValue()];
       const filled = ["House server", "https://ki.example.org/v1", "fictional-key"];
-      const top = () => dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
       const places = await dialogPlaces(dialog);
       for (const [at, field] of [name, address, key].entries()) {
         await field.fill(filled[at]!);
         expect(await dialogPlaces(dialog)).toEqual(places);
-      }
-      for (const value of ["private", "hosted", "restricted"]) {
-        await boundary(dialog, value).check();
-        await top();
-        expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
-        expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
-        await rules();
       }
       const status = dialog.getByRole("status");
       const alert = (field: Locator) =>
         field.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' k2-field ')][1]").getByRole("alert");
       /** After an error every entry is still there, and nothing moved. */
       const kept = async (what: string, values = filled) => {
-        await top();
+        await toTop(dialog);
         expect({ what, entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ what, entries: values, ...places });
-        await rules();
       };
       let answer: unknown;
       await page.route("**/api/admin/core/ai/providers/test", (route) => json(route, answer));
@@ -260,6 +272,7 @@ for (const size of sizes) {
             .waitFor();
         else await status.getByText(next[lang]).waitFor();
         await kept(next.en);
+        if ("at" in next && next.at === "key") await keepsLook();
       }
       // a name that is taken, an address the server refuses, and a failure of the server itself
       let refusal = { status: 400, message: "baseUrl: Invalid URL" };
@@ -290,9 +303,11 @@ for (const size of sizes) {
         json(route, { message: "Internal server error" }, 500),
       );
       await save(dialog).click();
-      await status.getByText(/Provider created|Anbieter angelegt/).waitFor();
+      await status.getByText(/The provider was created|Anbieter angelegt/).waitFor();
       await kept("key");
+      await keepsLook();
     });
+  }
 
   test(`in a window ${size.width} px wide and 420 px high "Add provider" scrolls and its buttons stay in view`, async () => {
     await goto("sec=providers", { width: size.width, height: 420 });

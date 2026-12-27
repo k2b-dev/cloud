@@ -286,7 +286,7 @@ test("requesting changes asks for a text that names who gets it, keeps the draft
   await dialog.getByText("3 Kommentare am Code gehen mit.").waitFor();
   for (const name of ["Ablehnen", "Zurückgeben"]) expect(await dialog.getByRole("radio", { name, exact: true }).count()).toBe(1);
   await dialog.getByRole("button", { name: "Zurückgeben" }).click();
-  await dialog.getByText("Fehlt noch.").waitFor();
+  await dialog.getByText("Gib eine Nachricht ein.").waitFor();
   expect(fixture.requests).toEqual([]);
   await dialog.getByRole("textbox").fill("Bitte nur Rückrufwünsche.");
   await dialog.getByRole("button", { name: "Abbrechen" }).click();

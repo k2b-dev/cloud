@@ -102,7 +102,7 @@ for (const size of [
     expect(await places()).toEqual(before);
     refusal = { status: 400, json: { message: "title: Too big: expected string to have <=180 characters" } };
     await button("Create").click();
-    await page.getByRole("alert").getByText("At most 180 characters.").waitFor();
+    await page.getByRole("alert").getByText("The title may have at most 180 characters.").waitFor();
     expect(await places()).toEqual(before);
     expect([await title().inputValue(), await body().inputValue(), await kind("banner").isChecked()]).toEqual([long, "On Saturday.", true]);
     await title().fill("Maintenance");
