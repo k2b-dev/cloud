@@ -4,9 +4,9 @@ import { resolve } from "node:path";
 import type { Browser, BrowserContextOptions } from "playwright";
 import postcss from "postcss";
 import selectorParser, { type Selector, type Node as SelectorNode } from "postcss-selector-parser";
-import { shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
+import { PLACE_MARKS, shippedV2Css, transparentIslands } from "../../scripts/v2-island-css";
 import { v2Parts } from "../../scripts/v2-parts";
-import { launchBrowser, launchHookMs } from "../../test/browser";
+import { browserName, launchBrowser, launchHookMs } from "../../test/browser";
 
 // The shipped sheet writes `:has()` in a form that WebKit asks less often (`TAGGED` in
 // scripts/v2-island-css.ts, #7048). That may change what a page costs, never what a rule matches. So this
@@ -14,7 +14,7 @@ import { launchBrowser, launchHookMs } from "../../test/browser";
 // one, several in a row, empty, with only a space, one in another, first, last), and asks the browser for every rule
 // that ships in another form whether both forms match the same elements. The seed is fixed: every run asks the same.
 const TREES = 1500;
-const PAGES = 300;
+const PAGES = 1000;
 const SEED = 7048;
 
 type Tree = { tag: string; classes: string[]; attributes: [string, string][]; children: (Tree | string)[] };
@@ -213,9 +213,9 @@ test("the form that ships matches the same elements as the form the model descri
 // of itself in another document, which the browser has to read anew. They use the whole shipped sheet, because in
 // WebKit one rule can keep another up to date (`PLACE_MARKS` in scripts/v2-island-css.ts).
 const changedAt = model.flatMap((selector, index) => (selector === shipped[index] ? [] : [index]));
-/** The shipped sheet; each rule in another form than the model's also says where it applies, with `everywhere` on every width. */
-const marked = (everywhere: boolean) => {
-  const root = postcss.parse(shippedV2Css(source));
+/** A shipped sheet; each rule in another form than the model's also says where it applies, with `everywhere` on every width. */
+const marked = (css: string, everywhere: boolean) => {
+  const root = postcss.parse(css);
   let index = -1;
   root.walkRules((rule) => {
     if (/keyframes$/i.test((rule.parent as postcss.AtRule).name ?? "")) return;
@@ -237,8 +237,8 @@ type Live = {
   outdated: (rules?: number[]) => { rules: number[]; applied: number[][] };
 };
 
-/** A page with the shipped sheet that can tell which rules it applies differently from a fresh copy of itself. */
-const live = async (width?: number) => {
+/** A page with a shipped sheet that can tell which rules it applies differently from a fresh copy of itself. */
+const live = async (width?: number, sheet = shippedV2Css(source)) => {
   const page = await open(width === 390 ? { viewport: { width, height: 844 }, hasTouch: true, isMobile: true } : undefined);
   // settled: nothing here moves or loads; each look comes right after its change, which is the question
   await page.evaluate(
@@ -272,7 +272,7 @@ const live = async (width?: number) => {
       };
       Object.assign(window, { look: () => void applied(document, every), outdated });
     },
-    { css: marked(width === undefined), count: pairs.length },
+    { css: marked(sheet, width === undefined), count: pairs.length },
   );
   return page;
 };
@@ -362,31 +362,43 @@ test.each([0, 1, 2, 3])(
               document.body.replaceChildren(build(tree));
               if (!document.querySelector(matcher)) continue;
               grown++;
-              look();
-              const check = (change: string) => {
-                const { rules, applied } = outdated([rule]);
-                if (rules.length) wrong.push({ rule, change });
-                seen.add(String(applied.filter((rules) => rules.length).length));
-              };
-              for (const element of [...document.body.querySelectorAll("*")].slice(0, 10)) {
+              const count = Math.min(document.body.querySelectorAll("*").length, 10);
+              // each change on a page of its own: an earlier one can make WebKit ask again what it would forget
+              const onFresh = (at: number, change: (element: Element, check: (what: string) => void) => void) => {
+                document.body.replaceChildren(build(tree));
+                look();
+                const element = document.body.querySelectorAll("*")[at]!;
                 const name = `<${element.localName} class="${element.className}">`;
-                const parent = element.parentElement!;
-                const next = element.nextSibling;
-                const comes = (added: Element, before: Node | null, what: string) => {
-                  parent.insertBefore(added, before);
-                  check(`${what} ${name} came`);
-                  added.remove();
-                  check(`${what} ${name} went`);
-                };
-                comes(document.createElement("div"), element, "an element before");
-                comes(document.createElement("div"), next, "an element after");
-                comes(document.createElement("solid-island"), next, "an empty wrapper after");
-                comes(element.cloneNode(true) as Element, element, "a copy before");
-                element.remove();
-                check(`${name} went`);
-                parent.insertBefore(element, next);
-                check(`${name} came back`);
-              }
+                change(element, (what) => {
+                  const { rules, applied } = outdated([rule]);
+                  if (rules.length) wrong.push({ rule, change: `${name}: ${what}` });
+                  seen.add(String(applied.filter((rules) => rules.length).length));
+                });
+              };
+              const comes = (what: string, make: (element: Element) => Element, before: boolean) => {
+                for (let at = 0; at < count; at++)
+                  onFresh(at, (element, check) => {
+                    const added = make(element);
+                    if (before) element.before(added);
+                    else element.after(added);
+                    check(`${what} came`);
+                    added.remove();
+                    check(`${what} went`);
+                  });
+              };
+              comes("an element before", () => document.createElement("div"), true);
+              comes("an element after", () => document.createElement("div"), false);
+              comes("an empty wrapper after", () => document.createElement("solid-island"), false);
+              comes("a copy before", (element) => element.cloneNode(true) as Element, true);
+              for (let at = 0; at < count; at++)
+                onFresh(at, (element, check) => {
+                  const parent = element.parentElement!;
+                  const next = element.nextSibling;
+                  element.remove();
+                  check("went");
+                  parent.insertBefore(element, next);
+                  check("came back");
+                });
             }
             if (!grown) unasked.push(rule);
             else if (seen.size < 2) steady.push(rule);
@@ -406,34 +418,55 @@ test.each([0, 1, 2, 3])(
   120_000,
 );
 
-test("random pages stay up to date through random changes", async () => {
+/** The rules that ask for a place in a `:has()`, which is what a change at an end can leave outdated. */
+const placed = chainsOf.map((chains) => chains.filter((each) => /:has\(.*-child/s.test(String(each)))).filter((chains) => chains.length);
+/** The first random page that shows another look than a fresh copy after one of its changes, with a shipped sheet. */
+const outdatedPage = async (sheet?: string) => {
   state = SEED;
-  const tree = () => plantOf(pick(chainsOf));
+  const tree = () => plantOf(pick(placed));
   const pages = Array.from({ length: PAGES }, () => ({
-    trees: [tree(), tree()],
-    changes: Array.from({ length: 4 }, () => ({ at: random(), place: random(), goes: random() < 0.4, tree: tree() })),
+    start: tree(),
+    changes: Array.from({ length: 2 }, () => ({ at: random(), first: random() < 0.5, goes: random() < 0.4, tree: tree() })),
   }));
-  const page = await live();
+  const page = await live(undefined, sheet);
   try {
     // settled: as above
-    const wrong = await page.evaluate((pages) => {
+    const found = await page.evaluate((pages) => {
       const { build, look, outdated } = window as unknown as Live;
-      return pages.flatMap(({ trees, changes }, index) => {
-        document.body.replaceChildren(...trees.map(build));
+      for (const [index, { start, changes }] of pages.entries()) {
+        document.body.replaceChildren(build(start));
         look();
-        const rules = changes.flatMap(({ at, place, goes, tree }) => {
-          const all = [document.body, ...document.body.querySelectorAll(":not(input)")];
-          const target = all[Math.floor(at * all.length)]!;
-          const child = target.children[Math.floor(place * (target.children.length + 1))] ?? null;
-          if (goes) child?.remove();
-          else target.insertBefore(build(tree), child);
-          return outdated().rules;
-        });
-        return rules.length ? [{ page: index, rules }] : [];
-      });
+        for (const { at, first, goes, tree } of changes) {
+          // at an end beside a random element
+          const all = document.body.querySelectorAll("*");
+          const parent = all[Math.floor(at * all.length)]?.parentElement ?? document.body;
+          if (goes) (first ? parent.firstElementChild : parent.lastElementChild)?.remove();
+          else parent.insertBefore(build(tree), first ? parent.firstChild : null);
+          const { rules } = outdated();
+          if (rules.length) return { page: index, rules };
+        }
+      }
     }, pages);
-    expect(wrong.map((each) => ({ page: each.page, rules: named(each.rules) }))).toEqual([]);
+    return found && { page: found.page, rules: named(found.rules) };
   } finally {
     await page.close();
   }
+};
+
+test("random pages stay up to date through random changes at an end", async () => {
+  expect(await outdatedPage()).toBeUndefined();
 }, 120_000);
+
+// The pages are drawn from the rules, so a new rule draws others. This shows that they still find what they are for:
+// without either half of the last rule, WebKit keeps an old look on one of them. When this fails after an update of
+// WebKit, it no longer needs that half.
+test.skipIf(browserName !== "webkit").each([
+  [":first-child", ".k2-ui :last-child:not(*){color:inherit}"],
+  [":last-child", ".k2-ui :first-child:not(*){color:inherit}"],
+])(
+  "without the mark for %s, one of the same random pages shows an old look in WebKit",
+  async (_, left) => {
+    expect(await outdatedPage(shippedV2Css(source).replace(PLACE_MARKS, left))).toBeDefined();
+  },
+  120_000,
+);
