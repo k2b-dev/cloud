@@ -281,33 +281,50 @@ describe("query block previews", () => {
     }
   });
 
-  test("an edit elsewhere keeps every drawn block and its links until the new preview arrives", async () => {
+  test("an edit elsewhere keeps every drawn block, its menu and its links until a preview brings something else", async () => {
     const twice = `${DOCUMENT}\n\n:::query\nsource: notes\n:::\n\nEnd`;
-    let answer = () => {};
-    let reads = 0;
+    const answers: Array<(first: string) => void> = [];
     const app = await mount((markdown) => {
-      const result = response(markdown!, "Fresh");
-      if (reads++) return new Promise((resolve) => (answer = () => resolve(result)));
-      // Two queries that say the same show what stands at their own place.
-      result.blocks[0]!.html = "<p>First</p>";
-      result.blocks[2]!.html = "<p>Second</p>";
-      return Promise.resolve(result);
+      const result = response(markdown!);
+      const { promise, resolve } = Promise.withResolvers<BlockPreviewResult>();
+      answers.push((first) => {
+        // Two queries that say the same show what stands at their own place.
+        result.blocks[0]!.html = `<p>${first}</p><button aria-haspopup="menu">Menu</button>`;
+        result.blocks[2]!.html = "<p>Last</p>";
+        resolve(result);
+      });
+      return promise;
     }, twice);
-    const drawn = () => [...app.dom.root.querySelectorAll(".cm-query-block-preview")].map((block) => block.textContent);
-    try {
+    const drawn = () => [...app.dom.root.querySelectorAll(".cm-query-block-preview p")].map((text) => text.textContent);
+    const widgets = () => [...app.dom.root.querySelectorAll(".cm-query-block-widget")];
+    const answer = async (count: number, first: string) => {
+      while (answers.length < count) await Bun.sleep(10);
+      answers[count - 1]!(first);
       await Bun.sleep(30);
-      expect(drawn()).toEqual(["First", "Heading", "Second"]);
-      const blocks = [...app.dom.root.querySelectorAll(".cm-query-block-widget")];
-      app.view().dispatch({ changes: { from: app.view().state.doc.length, insert: " of the note" } });
-      expect(drawn()).toEqual(["First", "Heading", "Second"]);
-      expect([...app.dom.root.querySelectorAll(".cm-query-block-widget")]).toEqual(blocks);
+    };
+    const type = () => app.view().dispatch({ changes: { from: app.view().state.doc.length, insert: "!" } });
+    try {
+      await answer(1, "First");
+      expect(drawn()).toEqual(["First", "Last"]);
+      const before = widgets();
+      type();
+      expect(widgets()).toEqual(before);
       app.view().dispatch({ selection: { anchor: 11 } });
       app.dom.root.querySelector<HTMLAnchorElement>('a[href="#heading"]')!.click();
       expect(app.view().state.selection.main.anchor).toBe(0);
-      while (reads < 2) await Bun.sleep(10);
-      answer();
-      await Bun.sleep(30);
-      expect(drawn()[0]).toContain("Fresh");
+      // The server says the same again.
+      await answer(2, "First");
+      expect(widgets()).toEqual(before);
+
+      const menu = app.dom.root.querySelector('[aria-haspopup="menu"]')!;
+      menu.setAttribute("aria-expanded", "true");
+      type();
+      await answer(3, "New");
+      expect(widgets()).toEqual(before);
+      menu.setAttribute("aria-expanded", "false");
+      while (drawn()[0] !== "New") await Bun.sleep(10);
+      expect(drawn()).toEqual(["New", "Last"]);
+      expect(widgets().slice(1)).toEqual(before.slice(1));
     } finally {
       app.cleanup();
     }

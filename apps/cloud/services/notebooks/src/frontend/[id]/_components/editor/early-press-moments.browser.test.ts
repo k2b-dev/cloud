@@ -607,6 +607,44 @@ for (const width of [1440, 390])
       }
     }, 30_000);
 
+test("a press on a drawn block is not lost when the server brings another drawing in the middle of it", async () => {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.setDefaultTimeout(10_000);
+  let answer = () => {};
+  try {
+    const { preview, takeOver } = await openEarly(page, "press&page");
+    await preview.locator('input[type="checkbox"]').first().click();
+    const asked = new Promise<void>((resolve) => {
+      void page.route("**/block-preview", async (route) => {
+        const response = await route.fetch();
+        resolve();
+        await new Promise<void>((done) => {
+          answer = done;
+        });
+        await route.fulfill({ response, body: (await response.text()).replaceAll("Lange Liste", "Kurze Liste") });
+      });
+    });
+    await takeOver();
+    await asked;
+    const contents = page.locator(".cm-query-block-widget");
+    await contents.getByRole("button", { name: "Show source" }).hover();
+    await page.mouse.down();
+    const answered = page.waitForResponse("**/block-preview");
+    answer();
+    await answered;
+    await settle(page);
+    expect(await contents.getByText("Lange Liste").count()).toBe(1);
+    await page.mouse.up();
+    await page.locator(".cm-line").filter({ hasText: ":::toc" }).waitFor();
+    // With the caret somewhere else, the block shows the new drawing.
+    await page.locator(".cm-line").filter({ hasText: "Ein Satz mit" }).click();
+    await contents.getByText("Kurze Liste").waitFor();
+  } finally {
+    answer();
+    await page.close();
+  }
+}, 30_000);
+
 for (const [what, goesOn] of [
   ["the person scrolls back", false],
   ["the person does something else first", true],

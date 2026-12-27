@@ -67,7 +67,6 @@ export type BlockPreviewOptions = BlockDrawing & {
 
 type ChartFrame = NonNullable<ReturnType<typeof chartBlockFrame>>;
 type PreviewSnapshot = {
-  /** The last result, also while the note's text is ahead of it. */
   result?: BlockPreviewResult;
   failed: boolean;
   locale: string;
@@ -145,7 +144,9 @@ class QueryBlockWidget extends HtmlWidget {
   constructor(
     private options: BlockDrawing,
     private block: BlockPreviewRange,
+    private source: string,
     private snapshot: PreviewSnapshot,
+    private drawnBlocks: DrawnBlocks,
     private drawing: string | undefined,
     private diagnostic?: string,
     private staleReadOnly = false,
@@ -161,6 +162,8 @@ class QueryBlockWidget extends HtmlWidget {
       other instanceof QueryBlockWidget &&
       other.block.from === this.block.from &&
       other.block.to === this.block.to &&
+      other.block.line === this.block.line &&
+      other.source === this.source &&
       other.drawing === this.drawing &&
       other.diagnostic === this.diagnostic &&
       other.staleReadOnly === this.staleReadOnly &&
@@ -171,8 +174,7 @@ class QueryBlockWidget extends HtmlWidget {
       other.placeholder?.key === this.placeholder?.key &&
       other.chart?.height === this.chart?.height &&
       other.snapshot.failed === this.snapshot.failed &&
-      other.snapshot.locale === this.snapshot.locale &&
-      other.snapshot.result?.headings === this.snapshot.result?.headings
+      other.snapshot.locale === this.snapshot.locale
     );
   }
 
@@ -212,11 +214,10 @@ class QueryBlockWidget extends HtmlWidget {
     if (this.drawing !== undefined && !this.snapshot.failed) {
       // A drawn chart gets the same tooltips, table and Copy data as in Book.
       this.restoreCharts = enhanceNotebookCharts(content, this.snapshot.locale, this.options.charts);
-      const source = view.state.sliceDoc(this.block.from, this.block.to);
       // Host enhancements mount after CodeMirror attaches the preview (for example a themed map).
       queueMicrotask(() => {
         if (this.destroyed || !content.isConnected) return;
-        this.restoreMaps = this.options.enhance?.(content, view, this.block, this.snapshot.locale, source);
+        this.restoreMaps = this.options.enhance?.(content, view, this.block, this.snapshot.locale, this.source);
       });
     }
     this.content = content;
@@ -281,7 +282,7 @@ class QueryBlockWidget extends HtmlWidget {
       if (!href?.startsWith("#")) return;
       event.preventDefault();
       event.stopPropagation();
-      const { result } = this.snapshot;
+      const { result } = this.drawnBlocks;
       const line = result && renderedHeadingLine(result, href.slice(1), view.state.doc.toString());
       if (!line) {
         content.querySelector(".cm-query-heading-unavailable")?.remove();
@@ -348,15 +349,17 @@ const blockExit = (block: BlockPreviewRange, blocks: BlockPreviewRange[], length
 
 /**
  * The last drawing of each block, by its source and its place among blocks with the same source: an edit elsewhere keeps
- * it until the new preview arrives, so nothing below it moves.
+ * it until the new preview arrives, so nothing below it moves. `result` is the last one, also while the note's text is
+ * ahead of it: a block that stays the same keeps its element, with a menu that is open there, and reads it from here.
  */
-type DrawnBlocks = { current: Map<string, string> };
+type DrawnBlocks = { current: Map<string, string>; result?: BlockPreviewResult };
 
 const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewSnapshot, drawnBlocks: DrawnBlocks): BlockState => {
   const document = state.doc.toString();
   const result = next.result?.markdown === document ? next.result : undefined;
   const ranges: Range<Decoration>[] = [];
   const blocks = extractNotebookDirectiveRanges(document);
+  drawnBlocks.result = next.result;
   const seen = new Map<string, number>();
   const keys = blocks.map((block) => {
     const source = document.slice(block.from, block.to);
@@ -395,9 +398,9 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
       }
       continue;
     }
-    const source = block.type === "chart" ? document.slice(block.from, block.to) : "";
+    const source = document.slice(block.from, block.to);
     const html = result?.blocks.find((entry) => entry.line === block.line)?.html ?? drawnBlocks.current.get(keys[index]!);
-    const placeholder = options.placeholder?.(block, document.slice(block.from, block.to), next.locale, state.readOnly) ?? null;
+    const placeholder = options.placeholder?.(block, source, next.locale, state.readOnly) ?? null;
     const frame =
       block.type === "chart" ? chartBlockFrame(source.split("\n").slice(1, block.closed ? -1 : undefined), options.charts) : null;
     // A failed refresh shows the placeholder in place of a kept drawing: it keeps that drawing's height too.
@@ -412,9 +415,11 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
         widget: new QueryBlockWidget(
           options,
           block,
+          source,
           next,
+          drawnBlocks,
           html,
-          diagnostic || undefined,
+          (html === undefined && diagnostic) || undefined,
           options.readOnly && !!next.result && !result,
           chart,
           placeholder,
@@ -444,6 +449,10 @@ export const staticBlockPreviews = (options: BlockDrawing & { locale: string; re
     };
     return buildPreviews(options, state, snapshot, { current: new Map() }).decorations;
   });
+
+/** A person holds a button of a block down, or has opened one of its menus. */
+const blockInUse = (view: EditorView): boolean =>
+  !!view.contentDOM.querySelector('.cm-query-block-widget :is(:active, [aria-haspopup][aria-expanded="true"])');
 
 /** A single Solid-owned canonical query serves all blocks in one editor. */
 export function createBlockPreviews(options: BlockPreviewOptions): { extension: Extension; listener: Extension } {
@@ -526,9 +535,11 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
     markdown();
     if (!view || queued) return;
     queued = true;
-    queueMicrotask(() => {
-      queued = false;
+    const show = () => {
       if (disposed) return;
+      // A new drawing replaces the element, and with it the press or the menu.
+      if (blockInUse(view)) return void setTimeout(show, 100);
+      queued = false;
       if (view.state.field(field, false)) view.dispatch({ effects: previewEffect.of(snapshot) });
       const diagnostics = snapshot.result?.markdown === view.state.doc.toString() ? snapshot.result.diagnostics : [];
       view.dispatch(
@@ -540,7 +551,8 @@ export function createBlockPreviews(options: BlockPreviewOptions): { extension: 
           }),
         ),
       );
-    });
+    };
+    queueMicrotask(show);
   });
   return {
     extension: [
