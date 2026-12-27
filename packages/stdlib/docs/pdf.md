@@ -116,7 +116,8 @@ example because another program took pages out. It then leads nowhere, before an
 is no notice.
 
 If a file lists layers but does not say which of them are on, all of them are on, as viewers show
-them.
+them. The result has a list of layers only if the file has one. Without the list, viewers show the
+content of every layer, before and after.
 
 ### What is not copied
 
