@@ -471,7 +471,7 @@ test("what was downloaded is not called lost, until the pages change again", asy
 
 test("of several files none opens, a file that is no PDF is named, and the open one stays", async () => {
   await visit({}, async ({ page, open }) => {
-    const several = page.getByText("This tool opens one PDF at a time. Choose one of the files.");
+    const several = page.locator(".k2-toasts").getByText("This tool opens one PDF at a time. Choose one of the files.");
     const [b, c] = [await fixtures.words(["B1"]), await fixtures.words(["C1"])];
     const photo = { name: "photo.jpg", type: "image/jpeg" };
     await drop(page, [
@@ -482,7 +482,7 @@ test("of several files none opens, a file that is no PDF is named, and the open 
     expect(await tiles(page).count()).toBe(0);
 
     await openLetters(page, open);
-    expect(await several.count()).toBe(0);
+    await page.locator(".k2-toasts").getByText("This tool opens one PDF").waitFor({ state: "hidden" });
     await tile(page, "Page 1: page 1 of a.pdf").focus();
     await page.keyboard.press("Alt+ArrowRight");
     for (const files of [
@@ -1236,3 +1236,295 @@ test("nothing is cut off and the grid starts and ends where the other parts do",
         expect(edges.cut, where).toBe(0);
       });
 }, 180_000);
+
+test("while something stands in front of the pages, no key changes them", async () => {
+  await visit({}, async ({ page, open }) => {
+    await openLetters(page, open);
+    const key = await undoKey(page);
+    const selectAll = key.replace("z", "a");
+    const chosen = () => page.locator('.pdf-tile[aria-selected="true"]').count();
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Alt+ArrowRight");
+    const moved = "a2 a1 a3 a4 a5";
+    expect(await order(page)).toBe(moved);
+
+    // the tool search: the key takes back typing
+    await page.keyboard.press(key.replace("z", "k"));
+    const search = page.locator(".k2-search-dialog input");
+    await search.pressSequentially("pass");
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe(moved);
+    // the WebKit of the tests has no key for undoing typing
+    if (browserName === "chromium") expect(await search.inputValue()).not.toBe("pass");
+    // Escape belongs to the window in front: the chosen page stays chosen
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-search-dialog").waitFor({ state: "hidden" });
+    expect(await chosen()).toBe(1);
+    // also where the focus is on no field
+    await page.keyboard.press(key.replace("z", "k"));
+    await search.pressSequentially("pass");
+    // as after a press beside the field: the window itself has it
+    await page.locator(".k2-search-dialog").focus();
+    expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe("INPUT");
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe(moved);
+    await page.keyboard.press("Escape");
+    await page.locator(".k2-search-dialog").waitFor({ state: "hidden" });
+
+    // a menu
+    await page.getByRole("toolbar").getByRole("button", { name: "More" }).click();
+    await page.getByRole("menu").waitFor();
+    await page.keyboard.press(key);
+    await page.keyboard.press("r");
+    expect(await order(page)).toBe(moved);
+    await page.keyboard.press("Escape");
+    await page.getByRole("menu").waitFor({ state: "hidden" });
+    expect(await chosen()).toBe(1);
+
+    // the save dialog, on a button
+    const dialog = await save(page);
+    await dialog.getByRole("button", { name: "Cancel" }).focus();
+    await page.keyboard.press(key);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    expect(await order(page)).toBe(moved);
+    expect(await chosen()).toBe(1);
+
+    // a question
+    await page.getByRole("button", { name: "Start over" }).focus();
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog", { name: "Start over" });
+    await question.waitFor();
+    await settled(page);
+    await page.keyboard.press(key);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    expect(await order(page)).toBe(moved);
+    expect(await chosen()).toBe(1);
+
+    // a window that the tool does not know, which leaves the focus on the page: none of its keys reaches them
+    for (const kind of ["popover", "modal"] as const) {
+      await tile(page, "Page 2: page 1 of a.pdf").focus();
+      await page.evaluate((kind) => {
+        const front = document.createElement(kind === "popover" ? "div" : "dialog");
+        front.id = "front";
+        front.textContent = "In front";
+        document.body.append(front);
+        const focused = document.activeElement as HTMLElement;
+        if (front instanceof HTMLDialogElement) {
+          front.showModal();
+          // the browser moves the focus into a modal dialog; a key may still be on its way to the page
+          focused.focus();
+        } else {
+          front.popover = "manual";
+          front.showPopover();
+        }
+      }, kind);
+      for (const press of [key, "r", "Alt+ArrowRight", selectAll]) await page.keyboard.press(press);
+      expect(await order(page), kind).toBe(moved);
+      expect(await chosen(), kind).toBe(1);
+      await page.evaluate(() => document.getElementById("front")!.remove());
+    }
+
+    // a text field belongs to itself, also with nothing in front
+    await page.evaluate(() => {
+      const field = document.createElement("input");
+      field.id = "field";
+      document.body.append(field);
+      field.focus();
+    });
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe(moved);
+    await page.evaluate(() => document.getElementById("field")!.remove());
+
+    // a tick box takes no typing, so the key stays the pages'
+    const all = page.getByRole("checkbox", { name: "Select all pages" });
+    await all.focus();
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe("a1 a2 a3 a4 a5");
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Alt+ArrowRight");
+
+    // a tooltip and a toast are no windows: the key is the pages' again
+    await page.getByRole("button", { name: "Start over" }).focus();
+    await page.getByRole("button", { name: "Search tools" }).first().hover();
+    await page.locator(".k2-tip").filter({ hasText: "Search tools" }).waitFor();
+    await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
+    await page.getByText("photo.jpg is not a PDF file.").waitFor();
+    await page.keyboard.press(key);
+    expect(await order(page)).toBe("a1 a2 a3 a4 a5");
+  });
+}, 120_000);
+
+test("a notice about a file is seen far down in a long PDF, and the place there stays", async () => {
+  const bytes = await fixtures.words(Array.from({ length: 200 }, (_, index) => `W${index + 1}`));
+  const cut = await fixtures.cutOff();
+  for (const width of [1440, 390])
+    await visit({ viewport: { width, height: width === 390 ? 844 : 900 }, hasTouch: width === 390 }, async ({ page, open }) => {
+      await open("long.pdf", bytes);
+      await tiles(page).first().waitFor();
+      await page.mouse.move(width / 2, 500);
+      await settled(page);
+      const last = page.getByRole("option", { name: "Page 200: page 200 of long.pdf" });
+      // with the wheel to the end: the last page stands in the view
+      const end = () =>
+        last
+          .boundingBox({ timeout: 100 })
+          .then((box) => box !== null && box.y < 700)
+          .catch(() => false);
+      for (let turn = 0; turn < 100 && !(await end()); turn++) {
+        await page.mouse.wheel(0, 4000);
+        await settled(page);
+      }
+      expect(await end()).toBe(true);
+      await last.locator("img").waitFor();
+      // one page is chosen, so the bar with its actions stands at the bottom
+      await last.click();
+      const bar = page.getByRole("toolbar", { name: /selection/i });
+      await bar.waitFor();
+      await settled(page);
+      const place = async () => Math.round((await last.boundingBox())!.y);
+      const before = await place();
+      /** The words are on the screen, with nothing over them. */
+      const toasts = page.locator(".k2-toasts");
+      // wherever the tool writes it, but not the copy that only a screen reader gets
+      const notices = page.locator('.k2-toasts, [data-k2-part="Notice"]');
+      const inSight = async (text: string) => {
+        const words = notices.getByText(text);
+        await words.waitFor();
+        await settled(page);
+        expect(
+          await words.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+            return box.top >= 0 && box.bottom <= innerHeight && element.contains(hit);
+          }),
+          `${width}: ${text}`,
+        ).toBe(true);
+        expect(await place(), `${width}: ${text}`).toBe(before);
+        const [notice, acts] = [(await words.boundingBox())!, (await bar.boundingBox())!];
+        expect(notice.y + notice.height, `${width}: above the bar`).toBeLessThanOrEqual(acts.y);
+      };
+      await drop(page, [{ name: "cut.pdf", bytes: cut }]);
+      await inSight("cut.pdf is damaged or cut off");
+      // a screen reader hears it once: one live region has it
+      await page.waitForFunction(() =>
+        [...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="alert"], [role="status"]')].some((region) =>
+          region.textContent?.includes("cut.pdf"),
+        ),
+      );
+      expect(
+        await page.evaluate(() =>
+          [...document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="alert"], [role="status"]')]
+            .filter((region) => region.textContent?.includes("cut.pdf"))
+            .map((region) => region.outerHTML.slice(0, 120)),
+        ),
+      ).toHaveLength(1);
+      const shots = process.env.SHOTS;
+      if (shots) await page.screenshot({ path: join(shots, `notice-${width}-${browserName}.png`) });
+      // the next notice takes its place
+      await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
+      await inSight("photo.jpg is not a PDF file.");
+      await drop(page, [
+        { name: "b.pdf", bytes: cut },
+        { name: "c.pdf", bytes: cut },
+      ]);
+      await inSight("This tool opens one PDF at a time.");
+      await page.waitForFunction(() => document.querySelectorAll(".k2-toast").length === 1);
+      // it stays until it is closed, unlike a report
+      await page.waitForTimeout(6000);
+      await inSight("This tool opens one PDF at a time.");
+      await page.getByRole("button", { name: "Close" }).click();
+      await toasts.getByText("This tool opens one PDF at a time.").waitFor({ state: "hidden" });
+      // "Try again" asks for the file again
+      await drop(page, [{ name: "photo.jpg", type: "image/jpeg" }]);
+      const chooser = page.waitForEvent("filechooser");
+      await page.getByRole("button", { name: "Try again" }).click();
+      await (await chooser).setFiles({ name: "next.pdf", mimeType: "application/pdf", buffer: Buffer.from(await letters()) });
+      await tile(page, "Page 5: page 5 of next.pdf").waitFor();
+      await toasts.getByText("photo.jpg").waitFor({ state: "hidden" });
+      // nothing that stands on the page at this width counts as a window in front of it
+      await tile(page, "Page 1: page 1 of next.pdf").focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      await page.keyboard.press(await undoKey(page));
+      expect(await order(page)).toBe("next1 next2 next3 next4 next5");
+    });
+}, 180_000);
+
+/**
+ * Presses the undo key in the moment a question is asked, before it is drawn: right after the click that asks, or for
+ * the question about another file, which no press opens, when its reading has ended.
+ */
+const undoAsItAsks = (page: Page, when: "click" | "read", key: string) =>
+  page.evaluate(
+    ([when, mac]) => {
+      const press = () =>
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }),
+        );
+      const note = () => {
+        Reflect.set(globalThis, "drawn", document.querySelector('[role="alertdialog"]') !== null);
+        press();
+      };
+      if (when === "click") return addEventListener("click", note, { once: true });
+      let reading = false;
+      const watch = new MutationObserver(() => {
+        const now = document.body.innerText.includes("Reading the file");
+        if (reading && !now) {
+          watch.disconnect();
+          note();
+        }
+        reading = now;
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+    },
+    [when, key.startsWith("Meta")] as const,
+  );
+
+for (const asks of ["start over", "leave", "replace"] as const)
+  test(`${asks}: the undo key changes nothing from the moment the question is asked, also before it is drawn`, async () => {
+    await visit({}, async ({ page, open }) => {
+      await openLetters(page, open);
+      const key = await undoKey(page);
+      await tile(page, "Page 1: page 1 of a.pdf").focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      const moved = "a2 a1 a3 a4 a5";
+      const other = await fixtures.words(["B1"]);
+      await undoAsItAsks(page, asks === "replace" ? "read" : "click", key);
+      if (asks === "replace") await open("b.pdf", other);
+      else {
+        const asking =
+          asks === "leave" ? page.getByRole("link", { name: "Speed test" }).first() : page.getByRole("button", { name: "Start over" });
+        await asking.focus();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press(key);
+      }
+      const question = page.getByRole("alertdialog");
+      await question.waitFor();
+      // the first question of a visit: it was not there yet when the key came
+      expect(await page.evaluate(() => Reflect.get(globalThis, "drawn")), asks).toBe(false);
+      await question.getByRole("button", { name: "Cancel" }).click();
+      await question.waitFor({ state: "hidden" });
+      expect(await order(page), asks).toBe(moved);
+      // answered, the key is the pages' again
+      await tile(page, "Page 2: page 1 of a.pdf").focus();
+      await page.keyboard.press(key);
+      expect(await order(page), asks).toBe("a1 a2 a3 a4 a5");
+    });
+  }, 90_000);
+
+test("a menu takes the keys from the press that opens it", async () => {
+  await visit({}, async ({ page, open }) => {
+    await openLetters(page, open);
+    const key = await undoKey(page);
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Alt+ArrowRight");
+    await page.getByRole("toolbar").getByRole("button", { name: "More" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press(key);
+    await page.getByRole("menu").waitFor();
+    expect(await order(page)).toBe("a2 a1 a3 a4 a5");
+  });
+}, 90_000);
