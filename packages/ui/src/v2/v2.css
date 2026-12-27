@@ -8886,6 +8886,10 @@
   align-items: flex-end;
   gap: 4px 8px;
 }
+/* `kind` keeps the left corner and the number the right one on a right-to-left page too, as `kind` alone does. */
+.k2-ui .k2-preview-foot:dir(rtl) {
+  flex-direction: row-reverse;
+}
 .k2-ui .k2-mk.k2-preview .k2-preview-foot > span {
   border-radius: 6px;
   background: var(--k2-picture-label);

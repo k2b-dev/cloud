@@ -19,7 +19,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-const withPage = async (width: number, cases: string[], run: (page: Page) => Promise<void>, dark = false) => {
+type Options = { dark?: boolean; rtl?: boolean };
+const withPage = async (width: number, cases: string[], run: (page: Page) => Promise<void>, { dark, rtl }: Options = {}) => {
   const page = await browser.newPage();
   const errors = pageErrors(page);
   try {
@@ -28,7 +29,7 @@ const withPage = async (width: number, cases: string[], run: (page: Page) => Pro
       if (route.request().url().endsWith("/broken.png")) await route.fulfill({ contentType: "image/png", body: "no picture" });
     });
     await page.setContent(
-      `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><style>${css}</style><script>window.__k2PreviewCount = ${JSON.stringify({ width, cases })};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
+      `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}${rtl ? ' dir="rtl"' : ""}><head><meta charset="utf-8"><style>${css}</style><script>window.__k2PreviewCount = ${JSON.stringify({ width, cases })};</script></head><body class="k2-ui"><div id="root"></div></body></html>`,
     );
     await page.addScriptTag({ content: client });
     await page.waitForFunction(() => window.__k2Mounted === true);
@@ -67,9 +68,14 @@ const corners = (page: Page) =>
 
 const withBoth = ["busy-kind", "no-colour", "long-count", "long-kind", "long-both", "none", "loading", "failed"];
 
-for (const width of [320, 120]) {
-  test(`at ${width} px the type and the count stay inside the picture, apart from each other`, async () => {
-    await withPage(width, [...withBoth, "busy"], async (page) => {
+for (const [width, rtl] of [
+  [320, false],
+  [120, false],
+  [320, true],
+  [120, true],
+] as const) {
+  test(`at ${width} px${rtl ? ", right to left," : ""} the type and the count stay inside the picture, apart from each other`, async () => {
+    const layout = async (page: Page) => {
       for (const { name, picture, kind, count } of await corners(page)) {
         // bottom right
         expect(picture.right - count!.right, name).toBeCloseTo(8, 0);
@@ -94,7 +100,8 @@ for (const width of [320, 120]) {
         expect([kind.cut, count!.cut], name).toEqual([wider.kind.includes(name), wider.count.includes(name)]);
         if (name === "busy-kind") expect(beside, name).toBe(width === 320);
       }
-    });
+    };
+    await withPage(width, [...withBoth, "busy"], layout, { rtl });
   });
 }
 
@@ -142,7 +149,7 @@ test("both labels have white words on one dark ground with 6 px corners, in ligh
           expect(kind, name).toEqual(["10px", "600", white, ground, "6px"]);
         }
       },
-      dark,
+      { dark },
     );
 });
 
