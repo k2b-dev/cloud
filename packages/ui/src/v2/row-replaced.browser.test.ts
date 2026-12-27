@@ -7,9 +7,9 @@ import { demoBundle, openDemo } from "../../test/v2-behavior/harness";
 import type { Kind, Place, When } from "../../test/v2-row-replaced.demo";
 
 // What opens from inside a row (a menu, a submenu, a list of options, a panel, a question) and changes the entry, so
-// that the list draws the row again, with the open thing in it (test/v2-row-replaced.demo.tsx): it leaves the page, the
-// button below the list can be pressed, and the focus stands on the same control of the new row (#6799). And a menu
-// that is open stays on its side of the button while the page moves a little, so a press on an entry arrives.
+// that the list draws the row again, with the open thing in it (test/v2-row-replaced.demo.tsx): it leaves the page, and
+// the button below the list can be pressed (#6799). And a menu that is open stays on its side of the button while the
+// page moves a little, so a press on an entry arrives; one that opens at another place finds its side anew.
 const css =
   readFileSync(resolve(import.meta.dir, "v2.css"), "utf8") +
   "html,body{margin:0;height:100%}#root{position:fixed;inset:0;overflow:auto}.ti{display:inline-block;width:1em;height:1em}";
@@ -135,16 +135,6 @@ const left = () =>
   [...document.querySelectorAll('[role="menu"], [role="listbox"], [role="alertdialog"], .k2-pop')]
     .filter((each) => each.getClientRects().length > 0)
     .map((each) => each.className || each.getAttribute("role"));
-/** The row and the control that have the focus. */
-const focus = (page: Page) =>
-  page.evaluate(() => {
-    const active = document.activeElement;
-    if (!active || active === document.body) return "the page";
-    const row = active.closest(".k2-row, tr");
-    const kind = /Werkstatt ([a-z]+?)(?=read|write|[^a-z]|$)/.exec(row?.textContent ?? "")?.[1] ?? "no row";
-    return `${kind}: ${active === row ? "row" : active.matches(".k2-row-open") ? "open" : active.matches("button, input") ? "control" : active.className}`;
-  });
-
 const rounds = async (page: Page, kind: Kind, keys: boolean) => {
   const found: string[] = [];
   for (const [round, when] of whens.entries()) {
@@ -160,8 +150,6 @@ const rounds = async (page: Page, kind: Kind, keys: boolean) => {
       await tips(page).waitFor({ state: "detached" });
     }
     await page.waitForFunction(`(${left})().length === 0`).catch(async () => found.push(`${when}: left ${await page.evaluate(left)}`));
-    await settled(page);
-    found.push(`${when}: ${await focus(page)}`);
     await page.getByRole("button", { name: "Weiter" }).click();
     if ((await page.evaluate(() => window.__below ?? 0)) !== before.below + 1) found.push(`${when}: the button below was not pressed`);
   }
@@ -169,8 +157,6 @@ const rounds = async (page: Page, kind: Kind, keys: boolean) => {
 };
 
 const kinds = Object.keys(choose) as Kind[];
-/** The control a choice came from; a context menu belongs to the button that opens its row. */
-const expected = (kind: Kind) => whens.map((when) => `${when}: ${kind}: ${kind === "context" ? "open" : "control"}`);
 for (const [width, keys] of [
   [1440, false],
   [1440, true],
@@ -179,9 +165,9 @@ for (const [width, keys] of [
   for (const kind of kinds) {
     // Safari sends no context menu event for Shift+F10
     if (kind === "context" && keys && browserName === "webkit") continue;
-    test(`${kind}, ${width} px, ${keys ? "keys" : "pointer"}: gone after the choice, the focus on the new row's control`, async () => {
+    test(`${kind}, ${width} px, ${keys ? "keys" : "pointer"}: gone after the choice, and the button below takes a click`, async () => {
       await withPage(width, keys ? "page" : "dialog", async (page) => {
-        expect(await rounds(page, kind, keys)).toEqual(expected(kind));
+        expect(await rounds(page, kind, keys)).toEqual([]);
       });
     }, 15_000);
   }
@@ -195,27 +181,11 @@ for (const [place, widths] of [
 ] as const)
   for (const width of widths)
     for (const kind of ["menu", "words"] as const)
-      test(`${kind} in ${place}, ${width} px: gone after the choice, the focus on the new control`, async () => {
+      test(`${kind} in ${place}, ${width} px: gone after the choice, and the button below takes a click`, async () => {
         await withPage(width, place, async (page) => {
-          expect(await rounds(page, kind, false)).toEqual(expected(kind));
+          expect(await rounds(page, kind, false)).toEqual([]);
         });
       }, 15_000);
-
-for (const place of ["page", "stays"] as const)
-  test(`a refresh of the row takes no new field for the one a person types in (${place})`, async () => {
-    await withPage(1440, place, async (page) => {
-      const field = rowOf(page, "combobox").getByRole("combobox");
-      // also when they chose from its list before
-      await choose.combobox(page, { round: 0, keys: true });
-      await settled(page);
-      expect(await focus(page)).toBe("combobox: control");
-      await field.pressSequentially("x");
-      await page.evaluate(() => window.__again?.("combobox"));
-      await settled(page);
-      await page.keyboard.type("y");
-      expect(await field.inputValue()).not.toContain("y");
-    });
-  });
 
 for (const kind of ["words", "select"] as const)
   test(`${kind}: open above its button, it stays there when the page moves a little, and the press arrives`, async () => {
@@ -294,5 +264,57 @@ test("a menu that no longer fits on its side goes to the other one", async () =>
     await page.evaluate(() => window.__lower?.(0));
     await settled(page);
     expect(await popup.getAttribute("data-side")).toBe("bottom");
+  });
+});
+
+const side = (page: Page) => page.locator(".k2-menu:visible").first().getAttribute("data-side");
+test("a second right-click in an area while its menu is open finds the side anew, and so does its submenu", async () => {
+  await withPage(1440, "area", async (page) => {
+    for (const [first, second] of [
+      [
+        [300, 880],
+        [600, 400],
+      ],
+      [
+        [1430, 880],
+        [500, 300],
+      ],
+    ] as const) {
+      await page.mouse.click(first[0], first[1], { button: "right" });
+      await settled(page);
+      expect(await side(page)).toBe("top");
+      await page.getByRole("menuitem", { name: "Weitere" }).hover();
+      await page.getByRole("menuitem", { name: "Drucken" }).waitFor();
+      await settled(page);
+      await page.mouse.click(second[0], second[1], { button: "right" });
+      await settled(page);
+      expect(await side(page)).toBe("bottom");
+      expect((await page.locator(".k2-menu:visible").first().boundingBox())!.y).toBeGreaterThan(second[1]);
+      await page.getByRole("menuitem", { name: "Weitere" }).hover();
+      await page.getByRole("menuitem", { name: "Drucken" }).waitFor();
+      await settled(page);
+      expect(await page.locator(".k2-menu:visible").last().getAttribute("data-side")).toBe("right");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").first().waitFor({ state: "detached" });
+    }
+  });
+});
+
+test("a second right-click on another row of a table while its menu is open finds the side anew", async () => {
+  await withPage(1440, "menu-table", async (page) => {
+    // the last row stands at the bottom of the window, the first one with room below it
+    await page.evaluate(() => {
+      const last = [...document.querySelectorAll("tbody tr")].at(-1)!.getBoundingClientRect();
+      window.__lower?.(895 - last.bottom);
+    });
+    await settled(page);
+    await rowOf(page, "confirm").click({ button: "right", position: { x: 300, y: 10 } });
+    await settled(page);
+    expect(await side(page)).toBe("top");
+    await rowOf(page, "menu").click({ button: "right", position: { x: 700, y: 10 } });
+    await page.waitForFunction(() => document.querySelector("tbody tr[data-menu-open]")?.textContent?.includes("Werkstatt menu"));
+    await settled(page);
+    expect(await side(page)).toBe("bottom");
   });
 });

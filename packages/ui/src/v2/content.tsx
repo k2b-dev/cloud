@@ -827,13 +827,7 @@ export const List = (props: ListProps) => {
     // a table's phone rows are the table's to hand on: it knows its data and its empty state
     const element = list;
     if (!element.closest(".k2-table-phone"))
-      onCleanup(
-        keepRowFocus(element, {
-          rows: () => element.querySelectorAll<HTMLElement>(":scope > .k2-row"),
-          key: (row) => row.dataset.value,
-          left,
-        }),
-      );
+      onCleanup(keepRowFocus(element, { rows: () => element.querySelectorAll<HTMLElement>(":scope > .k2-row"), left }));
     if (!walks) return;
     // The tab stop's row went (and the focus was elsewhere): the first chosen row, else the first row, takes its place,
     // so the Tab key still enters the list.
@@ -2640,7 +2634,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
   /** Notes an element that shows the row of `rowKey`, until its owner goes. */
   const showsRow = (rowKey: string, element: HTMLElement) => {
     keyOfElement.set(element, rowKey);
-    if (!props.menu) return;
     const elements = shownAs.get(rowKey) ?? new Set<HTMLElement>();
     elements.add(element);
     shownAs.set(rowKey, elements);
@@ -3484,11 +3477,6 @@ export const Table = <T,>(incoming: TableProps<T>) => {
           // on the phone the open row's details are an item of their own beside the rows, and go with their row
           ...(phoneBody?.querySelectorAll<HTMLElement>(":scope > .k2-list > :is(.k2-row, .k2-virtual-item, .k2-row-detail-item)") ?? []),
         ],
-        // on the phone a windowed row stands in its place's element
-        key: (row) => {
-          const known = (element: Element | null) => (element ? keyOfElement.get(element) : undefined);
-          return props.rowKey && (known(row) ?? known(row.firstElementChild));
-        },
         left,
         home: (parent) => (emptied?.isConnected ? emptied : parent?.closest<HTMLElement>("table, .k2-list")),
         // a windowed table keeps its focused row however far it scrolled: the neighbour comes from the data
@@ -3921,7 +3909,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                               onAuxClick={openRow}
                               data-tree-row={inTree ? "" : undefined}
                               ref={(element) => {
-                                showsRow(rowKey, element);
+                                if (props.menu) showsRow(rowKey, element);
                                 rowRef(rowKey)(element);
                               }}
                               data-menu-open={menuOpen() === rowKey ? "" : undefined}
@@ -4224,7 +4212,7 @@ export const Table = <T,>(incoming: TableProps<T>) => {
                                         : undefined
                                     }
                                     ref={(element) => {
-                                      showsRow(key(current(), item.index), element);
+                                      if (props.menu) showsRow(key(current(), item.index), element);
                                     }}
                                     lines={form().lines}
                                     avatar={selection() ? undefined : form().avatar}

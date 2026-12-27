@@ -51,7 +51,6 @@ import {
   type ValidComponent,
 } from "solid-js";
 import { Dynamic, isServer, Portal, Properties } from "solid-js/web";
-import { controlDrawnAgain } from "./row-keepers";
 
 export type Props = Record<string, unknown>;
 
@@ -461,17 +460,12 @@ export function popupComponent<P extends Primitive>(
   // to button, so it finds its side anew for each.
   const tip = !("viewport" in schemaOf(handle.primitive).slots);
   const holds = !tip && own.includes("side");
-  const returns = own.includes("finalFocus");
   return (props) => {
     const [, element] = splitProps(props, own);
     const standing = holds ? standingSide(anchor) : undefined;
     const partProps = () => {
       const named: Props = { ...fixed() };
       for (const name of own) if (props[name] !== undefined) named[name] = props[name];
-      if (returns) {
-        const asked = named.finalFocus;
-        named.finalFocus = typeof asked === "function" ? () => asked() ?? controlDrawnAgain() : (asked ?? controlDrawnAgain);
-      }
       if (!standing) return named;
       const asked = named.side;
       return Object.defineProperty(named, "side", { enumerable: true, get: () => standing.side(asked) });

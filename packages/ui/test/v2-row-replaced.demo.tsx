@@ -22,7 +22,8 @@ import {
 // with everything that opened from inside it and draws a new one. `window.__when` says when that happens: at once in the
 // choice itself, in the next frame, or while the popup is on its way out. `window.__draws` counts what was drawn, so a
 // test knows that the row was a new one. `window.__in` puts the entries into another list: a dialog's, one that keeps
-// its rows and draws only their end anew, a windowed list, a table, a windowed table. The names are invented.
+// its rows and draws only their end anew, a windowed list, a table, a windowed table; or shows a table with a menu for
+// each row, or an area with a menu of its own. The names are invented.
 
 export type Kind =
   | "menu"
@@ -39,7 +40,7 @@ export type Kind =
   | "tip"
   | "confirm";
 export type When = "now" | "frame" | "closing";
-export type Place = "page" | "dialog" | "stays" | "virtual" | "table" | "virtual-table";
+export type Place = "page" | "dialog" | "stays" | "virtual" | "table" | "virtual-table" | "menu-table" | "area";
 
 declare global {
   interface Window {
@@ -49,8 +50,6 @@ declare global {
     __below?: number;
     /** Moves the list down the page: the button of a menu that is open moves with it. */
     __lower?: (px: number) => void;
-    /** Draws the row of an entry again without a choice, as a refresh does. */
-    __again?: (kind: Kind) => void;
   }
 }
 
@@ -79,12 +78,11 @@ const kinds: Kind[] = [
 
 export function Demo() {
   const [entries, setEntries] = createSignal<Entry[]>(kinds.map((kind) => ({ kind, level: "write", note: "" })));
-  const change = (kind: Kind, patch: Partial<Entry> = {}) => {
+  const change = (kind: Kind, patch: Partial<Entry>) => {
     setEntries(entries().map((known) => (known.kind === kind ? { ...known, ...patch } : known)));
   };
   const [down, setDown] = createSignal(0);
   window.__lower = setDown;
-  window.__again = change;
   /** The app takes the choice in, when `window.__when` says so. */
   const choose = (kind: Kind, patch: Partial<Entry>) => {
     const take = () => change(kind, patch);
@@ -199,11 +197,12 @@ export function Demo() {
     drawn();
     return end(entry);
   };
-  const table = (virtual: boolean) => (
+  const table = (virtual: boolean, menu = false) => (
     <Table
       label="Wer lesen darf"
       rows={entries()}
       rowKey={(entry) => entry.kind}
+      menu={menu ? items : undefined}
       virtual={virtual ? { restoreKey: "row-replaced" } : undefined}
       columns={[
         { title: "Name", cell: (entry) => `Werkstatt ${entry.kind}` },
@@ -240,6 +239,12 @@ export function Demo() {
       </VirtualList>
     ),
     table: () => table(false),
+    "menu-table": () => table(false, true),
+    area: () => (
+      <Menu.Context items={[{ label: "Kopieren" }, { label: "Umbenennen" }, { label: "Weitere", items: [{ label: "Drucken" }] }]}>
+        <div style={{ position: "fixed", inset: "0 0 5px" }} tabindex={0} role="group" aria-label="Fläche" />
+      </Menu.Context>
+    ),
     // a windowed table fills its pane, so it needs one with a height
     "virtual-table": () => (
       <div style={{ height: "640px", display: "flex" }}>

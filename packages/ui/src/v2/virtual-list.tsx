@@ -186,7 +186,6 @@ export const VirtualList = <T,>(incoming: VirtualListProps<T>) => {
     onCleanup(
       keepRowFocus(list, {
         rows: () => list.querySelectorAll<HTMLElement>(":scope > .k2-virtual-item[data-virtual-key]"),
-        key: (row) => row.dataset.virtualKey,
         left,
         data: {
           mark: (row) => {

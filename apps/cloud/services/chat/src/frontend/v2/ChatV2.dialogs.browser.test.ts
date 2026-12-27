@@ -490,18 +490,15 @@ for (const [width, height] of [
         return seen;
       });
       // the level of one entry changes in its menu; on the phone the menu is a sheet that slides in
-      const permission = entry.getByRole("button", { name: `Permission after joining: ${studio.name}` });
-      await permission.click();
+      await entry.getByRole("button", { name: `Permission after joining: ${studio.name}` }).click();
       const menu = page.getByRole("menu");
       await menu.getByRole("menuitemradio", { name: "Read" }).waitFor();
       await settled(page);
       const recounted = page.waitForResponse((response) => response.url().endsWith("/api/chat/channels/preview"));
       await menu.getByRole("menuitemradio", { name: "Read" }).click();
-      // The menu stands in the row and has a "Read" of its own: once it has left the page, the row says it. The row was
-      // drawn again with the choice, and its new button has the focus.
+      // the menu stands in the row and has a "Read" of its own: once it has left the page, the row says it
       await menu.waitFor({ state: "detached" });
       await entry.getByText("Read", { exact: true }).waitFor();
-      await page.waitForFunction((button) => button === document.activeElement, await permission.elementHandle());
       await recounted;
       await counted.waitFor();
       expect(await places.evaluate((seen) => seen.size)).toBe(1);
