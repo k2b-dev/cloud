@@ -77,7 +77,7 @@ type PreviewSnapshot = {
   pager: QueryPagerMemory;
 };
 
-type QueryPagerMemory = { focus: { line: number; index: number } | null; heights: Map<number, number> };
+type QueryPagerMemory = { focus: { key: string; index: number } | null; heights: Map<string, number> };
 
 const previewEffect = StateEffect.define<PreviewSnapshot>();
 
@@ -94,16 +94,12 @@ function SourceToggle(props: { label: string; pressed: boolean; onClick: () => v
 class SourceToggleWidget extends WidgetType {
   private dispose?: () => void;
 
-  constructor(
-    private label: string,
-    /** Where the cursor goes to leave the block. */
-    private exit: number,
-  ) {
+  constructor(private label: string) {
     super();
   }
 
   override eq(other: WidgetType) {
-    return other instanceof SourceToggleWidget && other.label === this.label && other.exit === this.exit;
+    return other instanceof SourceToggleWidget && other.label === this.label;
   }
 
   override toDOM(view: EditorView) {
@@ -115,7 +111,12 @@ class SourceToggleWidget extends WidgetType {
           label={this.label}
           pressed
           onClick={() => {
-            view.dispatch({ selection: { anchor: this.exit }, effects: placeMarkdownCaret.of() });
+            // Asked now: text above may have moved the block since.
+            const blocks = extractNotebookDirectiveRanges(view.state.doc.toString());
+            const at = view.posAtDOM(host);
+            const block = blocks.find(({ from, to }) => from <= at && at <= to);
+            const exit = block && blockExit(block, blocks, view.state.doc.length);
+            if (exit !== undefined) view.dispatch({ selection: { anchor: exit }, effects: placeMarkdownCaret.of() });
             view.focus();
           }}
         />
@@ -145,6 +146,8 @@ class QueryBlockWidget extends HtmlWidget {
     private options: BlockDrawing,
     private block: BlockPreviewRange,
     private source: string,
+    /** Tells the block from the others in the note, wherever it stands. */
+    private key: string,
     private snapshot: PreviewSnapshot,
     private drawnBlocks: DrawnBlocks,
     private drawing: string | undefined,
@@ -157,13 +160,12 @@ class QueryBlockWidget extends HtmlWidget {
     super();
   }
 
+  /** The place in the text is no part of it: text above moves the block, and its element stays with what is open in it. */
   override eq(other: WidgetType) {
     return (
       other instanceof QueryBlockWidget &&
-      other.block.from === this.block.from &&
-      other.block.to === this.block.to &&
-      other.block.line === this.block.line &&
-      other.source === this.source &&
+      other.block.type === this.block.type &&
+      other.key === this.key &&
       other.drawing === this.drawing &&
       other.diagnostic === this.diagnostic &&
       other.staleReadOnly === this.staleReadOnly &&
@@ -207,6 +209,21 @@ class QueryBlockWidget extends HtmlWidget {
   }
 
   protected override connect(wrapper: HTMLElement, view: EditorView) {
+    /** Where the block stands now. */
+    const from = () => view.posAtDOM(wrapper);
+    const { source } = this;
+    const block: BlockPreviewRange = {
+      ...this.block,
+      get from() {
+        return from();
+      },
+      get to() {
+        return from() + source.length;
+      },
+      get line() {
+        return view.state.doc.lineAt(from()).number;
+      },
+    };
     const t = this.options.messages(this.snapshot.locale);
     const content = wrapper.querySelector<HTMLElement>(".cm-query-block-preview")!;
     const controls = content.querySelector<HTMLElement>(".notebook-book-chart__actions") ?? (wrapper.firstElementChild as HTMLElement);
@@ -217,19 +234,19 @@ class QueryBlockWidget extends HtmlWidget {
       // Host enhancements mount after CodeMirror attaches the preview (for example a themed map).
       queueMicrotask(() => {
         if (this.destroyed || !content.isConnected) return;
-        this.restoreMaps = this.options.enhance?.(content, view, this.block, this.snapshot.locale, this.source);
+        this.restoreMaps = this.options.enhance?.(content, view, block, this.snapshot.locale, source);
       });
     }
     this.content = content;
     const memory = this.snapshot.pager;
     // A paged list never gets shorter while it stays open, so turning to a short last page moves nothing below it.
-    const height = memory.heights.get(this.block.line);
+    const height = memory.heights.get(this.key);
     if (height && content.querySelector(".notebook-query-pager")) content.style.minHeight = `${height}px`;
     if (content.querySelector(".notebook-query-pager")) {
       // The replaced widget records its focused button while the editor removes it, after this one is built.
       queueMicrotask(() => {
         const pending = memory.focus;
-        if (pending?.line !== this.block.line) return;
+        if (pending?.key !== this.key) return;
         memory.focus = null;
         // Focus returns only if it was lost with the old buttons; a reader who moved on keeps their place.
         const active = document.activeElement;
@@ -241,7 +258,7 @@ class QueryBlockWidget extends HtmlWidget {
     }
     const reveal = () => {
       // A read-only note cannot take focus; the press itself places the caret.
-      view.dispatch({ selection: { anchor: this.block.from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.dispatch({ selection: { anchor: block.from }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
       view.focus();
     };
     this.dispose = render(
@@ -274,7 +291,7 @@ class QueryBlockWidget extends HtmlWidget {
         if (pager.disabled || !Number.isInteger(page) || page < 1) return;
         // Safari does not focus a clicked button; the page that arrives returns focus to it.
         pager.focus({ preventScroll: true });
-        this.snapshot.turnPage(this.block.line, page);
+        this.snapshot.turnPage(block.line, page);
         return;
       }
       const anchor = event.target instanceof Element ? event.target.closest("a") : null;
@@ -298,15 +315,15 @@ class QueryBlockWidget extends HtmlWidget {
     });
   }
 
-  override destroy() {
+  protected override disconnect() {
     this.destroyed = true;
     const content = this.content;
     const pagerButtons = content ? [...content.querySelectorAll<HTMLButtonElement>("button[data-query-page]")] : [];
     if (content && pagerButtons.length > 0) {
       const memory = this.snapshot.pager;
-      memory.heights.set(this.block.line, Math.max(memory.heights.get(this.block.line) ?? 0, content.offsetHeight));
+      memory.heights.set(this.key, Math.max(memory.heights.get(this.key) ?? 0, content.offsetHeight));
       const focused = pagerButtons.indexOf(document.activeElement as HTMLButtonElement);
-      if (focused >= 0) memory.focus = { line: this.block.line, index: focused };
+      if (focused >= 0) memory.focus = { key: this.key, index: focused };
     }
     this.dispose?.();
     this.restoreCharts?.();
@@ -393,7 +410,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
         const label = options.messages(next.locale).showSource;
         sourceToggles.push(
           sourceToggleLine.range(line.from),
-          Decoration.widget({ widget: new SourceToggleWidget(label, exit), side: 1 }).range(line.to),
+          Decoration.widget({ widget: new SourceToggleWidget(label), side: 1 }).range(line.to),
         );
       }
       continue;
@@ -416,6 +433,7 @@ const buildPreviews = (options: BlockDrawing, state: EditorState, next: PreviewS
           options,
           block,
           source,
+          keys[index]!,
           next,
           drawnBlocks,
           html,

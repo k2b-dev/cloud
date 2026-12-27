@@ -57,7 +57,6 @@ const evictOldestSvg = (globalSvgCache: Map<string, { svg: string; timestamp: nu
 interface MermaidBlockParams {
   code: string;
   id: string;
-  fromPos: number;
 }
 
 /** Mermaid is most of an editor's code: it loads with the first diagram that has to be drawn. */
@@ -66,23 +65,21 @@ const loadMermaid = async () => (await import("mermaid")).default;
 class MermaidWidget extends HtmlWidget {
   private code: string;
   private id: string;
-  private fromPos: number;
   private renderTimer: ReturnType<typeof setTimeout> | null = null;
   private dispose?: () => void;
 
   constructor(
-    { code, id, fromPos }: MermaidBlockParams,
+    { code, id }: MermaidBlockParams,
     private options: MermaidOptions,
     private globalSvgCache: Map<string, { svg: string; timestamp: number }>,
   ) {
     super();
     this.code = code;
     this.id = `mermaid-${id}`;
-    this.fromPos = fromPos;
   }
 
   override eq(other: MermaidWidget) {
-    return other.code === this.code && other.fromPos === this.fromPos;
+    return other.code === this.code;
   }
 
   /** The frame has a fixed height, so the diagram arrives without moving the text below it. */
@@ -93,7 +90,7 @@ class MermaidWidget extends HtmlWidget {
 
   protected override connect(container: HTMLElement, view: EditorView) {
     const edit = () => {
-      view.dispatch({ selection: { anchor: this.fromPos }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
+      view.dispatch({ selection: { anchor: view.posAtDOM(container) }, scrollIntoView: true, effects: placeMarkdownCaret.of() });
       view.focus();
     };
     // At fit a press edits the source, as it always has. Zoomed in, a press
@@ -141,7 +138,7 @@ class MermaidWidget extends HtmlWidget {
    *  this, the 500ms debounced timer keeps a reference to the
    *  detached element and renders into a node that is no longer in
    *  the document — wasted work that piles up on rapid edits. */
-  override destroy(_dom: HTMLElement) {
+  protected override disconnect() {
     if (this.renderTimer) {
       clearTimeout(this.renderTimer);
       this.renderTimer = null;
@@ -222,7 +219,6 @@ export const mermaidExtension = (options: MermaidOptions): Extension => {
                 {
                   code,
                   id: `${from}-${widgetId++}`,
-                  fromPos: from,
                 },
                 options,
                 cache,

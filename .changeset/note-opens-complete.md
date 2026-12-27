@@ -13,6 +13,9 @@ comment opens it. If someone else has changed the pressed place in the meantime,
 After an edit, the contents and the results of queries stay as they are until the server has drawn them again, so the text
 below them no longer jumps.
 
+Text that someone else writes above a map, a query, a chart, the contents or a diagram no longer closes a menu that is
+open there, and a button that is held down there still works.
+
 A note stored with Windows line ends reads as in Book: each line end is one line break, its tables stay whole, and it no longer
 says that the saved note changed.
 
