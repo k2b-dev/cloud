@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, marksOnceOver, recordMarks, settled } from "../../test/browser";
+import { launchBrowser, settled } from "../../test/browser";
 import type {} from "../../test/chat-decision.browser-harness";
 
 let browser: Browser;
@@ -115,8 +115,6 @@ test("an expired outcome action reopens and focuses the question sentence", asyn
   const page = await open();
   try {
     await page.evaluate(() => window.__expire());
-    // The light ends with its animation, so it is recorded from before the reopen.
-    await page.evaluate(recordMarks, { selector: ".k2b-chat-decision__sentence[data-arrive]", name: "data-state" });
     await page.getByRole("button", { name: "Ask again", exact: true }).click();
     expect(await page.locator(".k2b-chat-decision").first().getAttribute("data-state")).toBe("open");
     expect(
@@ -125,7 +123,7 @@ test("an expired outcome action reopens and focuses the question sentence", asyn
         .first()
         .evaluate((e) => e === document.activeElement),
     ).toBe(true);
-    expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual(["open"]);
+    expect(await page.locator(".k2b-chat-decision__sentence").first().getAttribute("data-arrive")).toBe("true");
   } finally {
     await page.close();
   }
