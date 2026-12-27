@@ -49,6 +49,7 @@ beforeAll(async () => {
       // Either makes the browser lay out the page while the island is empty.
       const reads = { scrollY: () => window.scrollY, innerWidth: () => window.innerWidth, nothing: () => 0 }[asked.get("reads")];
       document.documentElement.dataset.read = String(reads());
+      document.documentElement.dataset.left = String(document.querySelectorAll("solid-island *").length);
       onMount(() => { document.documentElement.dataset.mounted = String(Number(document.documentElement.dataset.mounted ?? 0) + 1); });
       if (props.first) return <p style="white-space:pre">{"Line\\n".repeat(props.first)}</p>;
       const draws = asked.get("draws");
@@ -283,6 +284,18 @@ test("nothing scrolls to what stands in the place of the focused element and can
         await page.close();
       }
     }
+});
+test("the server's markup is gone when the component draws, so an element can hand its nodes over", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.goto(`${origin}/places?where=page&draws=the same&reads=nothing`);
+    await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
+    await page.evaluate(() => (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland());
+    await page.waitForFunction(() => document.documentElement.dataset.mounted === "1");
+    expect(await page.evaluate(() => document.documentElement.dataset.left)).toBe("0");
+  } finally {
+    await page.close();
+  }
 });
 test.each(["two", "outside"])("no scroll place is lost when an island without the focus draws: %s", async (page) => {
   for (const width of [1440, 390])
