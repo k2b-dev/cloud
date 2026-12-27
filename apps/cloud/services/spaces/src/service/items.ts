@@ -55,9 +55,11 @@ import { getReactionsByItemIds, type ReactionViewer } from "./reactions";
 import {
   CalendarReadLimitError,
   type ExpandedRecurringEvent,
+  endedBeforeDate,
   endRecurrenceBefore,
   expandRecurringEvents,
   MAX_OCCURRENCE_LOOKUP_STEPS,
+  movedSeriesDates,
   parseRecurrenceRule,
   type RecurringEvent,
   type RecurringOverride,
@@ -335,7 +337,58 @@ export const persistCalendarEvent = async (params: {
   return { ok: true, data: { id: params.itemId, created: false } };
 };
 
-const shiftIsoInstant = (value: string, milliseconds: number) => new Date(new Date(value).getTime() + milliseconds).toISOString();
+/**
+ * Moves the changed events and the comments of a series whose dates move: the events by the distance of the move, and
+ * the date each one belongs to by its number in the series.
+ */
+const moveSeriesRows = async (
+  tx: SqlExecutor,
+  params: {
+    seriesId: string;
+    targetId: string;
+    /** Only what belongs to this date and later ones. */
+    from: string | null;
+    shiftMilliseconds: number;
+    movedDates: (dates: string[]) => Map<string, string>;
+  },
+): Promise<void> => {
+  const rows = await tx<{ recurrence_id: Date }[]>`
+    SELECT recurrence_id FROM spaces.items
+    WHERE recurring_event_id = ${params.seriesId}::uuid AND recurrence_id >= COALESCE(${params.from}::timestamptz, '-infinity')
+    UNION
+    SELECT recurrence_id FROM spaces.comments
+    WHERE item_id = ${params.seriesId}::uuid AND recurrence_id >= COALESCE(${params.from}::timestamptz, '-infinity')
+  `;
+  const moved = params.movedDates(rows.map((row) => row.recurrence_id.toISOString()));
+  if (moved.size === 0) return;
+  const before = toPgTimestampArray([...moved.keys()]);
+  const after = toPgTimestampArray([...moved.values()]);
+  const interval = sql`(${params.shiftMilliseconds}::double precision * interval '1 millisecond')`;
+  // Each date is unique in its series, so the rows first leave the dates that others move to.
+  const aside = sql`interval '2000 years'`;
+  await tx`
+    UPDATE spaces.items
+    SET recurrence_id = recurrence_id - ${aside}
+    WHERE recurring_event_id = ${params.seriesId}::uuid AND recurrence_id = ANY(${before}::timestamptz[])
+  `;
+  await tx`
+    UPDATE spaces.items AS item
+    SET recurring_event_id = ${params.targetId}::uuid,
+        recurrence_id = dates.after,
+        starts_at = item.starts_at + ${interval},
+        ends_at = item.ends_at + ${interval},
+        updated_at = now()
+    FROM unnest(${before}::timestamptz[], ${after}::timestamptz[]) AS dates(before, after)
+    WHERE item.recurring_event_id = ${params.seriesId}::uuid AND item.recurrence_id = dates.before - ${aside}
+  `;
+  await tx`
+    UPDATE spaces.comments AS comment
+    SET item_id = ${params.targetId}::uuid,
+        recurrence_id = dates.after
+    FROM unnest(${before}::timestamptz[], ${after}::timestamptz[]) AS dates(before, after)
+    WHERE comment.item_id = ${params.seriesId}::uuid AND comment.recurrence_id = dates.before
+  `;
+};
 
 const replaceItemAssignees = async (db: SqlExecutor, itemId: string, principals: AssigneePrincipal[]): Promise<void> => {
   await db`DELETE FROM spaces.item_assignees WHERE item_id = ${itemId}`;
@@ -2204,7 +2257,7 @@ export const update = async (params: {
   if (!existing) {
     return { ok: false, error: "Item not found", status: 404 };
   }
-  const seriesConfig = existing.recurringEventId ? await seriesDateConfig() : undefined;
+  const seriesConfig = existing.recurringEventId || existing.recurrence ? await seriesDateConfig() : undefined;
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
@@ -2285,14 +2338,29 @@ export const update = async (params: {
       current.recurrence && recurrence && !current.recurringEventId && current.startsAt && startsAt
         ? new Date(startsAt).getTime() - new Date(current.startsAt).getTime()
         : 0;
-    // Moving a series moves its rule along.
+    // Moving a series moves its rule and its dates along, as the person who moves it sees them.
+    const movedDates = (dates: string[]) =>
+      movedSeriesDates({
+        event: {
+          id: current.id,
+          title: current.title,
+          start: current.startsAt!,
+          end: current.endsAt!,
+          allDay: current.allDay,
+          recurrence: { ...current.recurrence!, dtstart: current.recurrence!.dtstart ?? current.startsAt! },
+        },
+        from: current.startsAt!,
+        nextStart: startsAt!,
+        dates,
+        dateConfig: params.dateConfig ?? seriesConfig,
+      });
     const movedRecurrence =
       seriesShiftMilliseconds !== 0 && current.recurrence
         ? {
             ...current.recurrence,
-            rrule: shiftRecurrenceRule(current.recurrence.rrule, seriesShiftMilliseconds, current.allDay && allDay),
+            rrule: shiftRecurrenceRule(current.recurrence.rrule, seriesShiftMilliseconds),
             dtstart: startsAt,
-            exdate: current.recurrence.exdate.map((value) => shiftIsoInstant(value, seriesShiftMilliseconds)),
+            exdate: [...movedDates(current.recurrence.exdate).values()],
           }
         : current.recurrence;
     if (data.recurrence === undefined) recurrence = movedRecurrence;
@@ -2452,22 +2520,13 @@ export const update = async (params: {
       await replaceItemTags(tx, id, data.tagIds);
     }
     if (seriesShiftMilliseconds !== 0) {
-      const interval = sql`(${seriesShiftMilliseconds}::double precision * interval '1 millisecond')`;
-      await tx`
-        UPDATE spaces.items
-        SET recurrence_id = recurrence_id + ${interval},
-            starts_at = starts_at + ${interval},
-            ends_at = ends_at + ${interval},
-            updated_at = now()
-        WHERE recurring_event_id = ${id}
-          AND recurrence_id IS NOT NULL
-      `;
-      await tx`
-        UPDATE spaces.comments
-        SET recurrence_id = recurrence_id + ${interval}
-        WHERE item_id = ${id}
-          AND recurrence_id IS NOT NULL
-      `;
+      await moveSeriesRows(tx, {
+        seriesId: id,
+        targetId: id,
+        from: null,
+        shiftMilliseconds: seriesShiftMilliseconds,
+        movedDates,
+      });
     }
 
     const facts = itemChangeMetadata(
@@ -2577,14 +2636,27 @@ export const splitRecurring = async (params: {
         },
         recurrenceId: params.data.recurrenceId,
         nextStart: params.data.startsAt,
-        nextAllDay: params.data.allDay,
         dateConfig: params.dateConfig,
       });
       if (!split) return { ok: false, error: "Recurring occurrence not found", status: 404 };
 
       const recurrenceId = new Date(params.data.recurrenceId).toISOString();
       const shiftMilliseconds = new Date(params.data.startsAt).getTime() - new Date(recurrenceId).getTime();
-      const interval = sql`(${shiftMilliseconds}::double precision * interval '1 millisecond')`;
+      const movedDates = (dates: string[]) =>
+        movedSeriesDates({
+          event: {
+            id: source.id,
+            title: source.title,
+            start: source.starts_at!,
+            end: source.ends_at!,
+            allDay: source.all_day,
+            recurrence: { rrule: source.recurrence_rrule!, dtstart: source.recurrence_dtstart ?? source.starts_at! },
+          },
+          from: recurrenceId,
+          nextStart: params.data.startsAt,
+          dates,
+          dateConfig: params.dateConfig,
+        });
       const previousExdate = split.previousExdate.length > 0 ? toPgTimestampArray(split.previousExdate) : null;
       const nextExdate = split.nextExdate.length > 0 ? toPgTimestampArray(split.nextExdate) : null;
 
@@ -2613,21 +2685,7 @@ export const splitRecurring = async (params: {
             updated_at = now()
         WHERE id = ${source.id}
       `;
-        await tx`
-        UPDATE spaces.items
-        SET recurrence_id = recurrence_id + ${interval},
-            starts_at = starts_at + ${interval},
-            ends_at = ends_at + ${interval},
-            updated_at = now()
-        WHERE recurring_event_id = ${source.id}
-          AND recurrence_id IS NOT NULL
-      `;
-        await tx`
-        UPDATE spaces.comments
-        SET recurrence_id = recurrence_id + ${interval}
-        WHERE item_id = ${source.id}
-          AND recurrence_id IS NOT NULL
-      `;
+        await moveSeriesRows(tx, { seriesId: source.id, targetId: source.id, from: null, shiftMilliseconds, movedDates });
         await publishSpaceChange(tx, { type: "item.updated", spaceId: source.space_id, itemId: source.id });
         return { ok: true, data: { id: source.id } };
       }
@@ -2696,23 +2754,7 @@ export const splitRecurring = async (params: {
       WHERE item_id = ${source.id}
       ON CONFLICT DO NOTHING
     `;
-      await tx`
-      UPDATE spaces.items
-      SET recurring_event_id = ${created.id},
-          recurrence_id = recurrence_id + ${interval},
-          starts_at = starts_at + ${interval},
-          ends_at = ends_at + ${interval},
-          updated_at = now()
-      WHERE recurring_event_id = ${source.id}
-        AND recurrence_id >= ${recurrenceId}::timestamptz
-    `;
-      await tx`
-      UPDATE spaces.comments
-      SET item_id = ${created.id},
-          recurrence_id = recurrence_id + ${interval}
-      WHERE item_id = ${source.id}
-        AND recurrence_id >= ${recurrenceId}::timestamptz
-    `;
+      await moveSeriesRows(tx, { seriesId: source.id, targetId: created.id, from: recurrenceId, shiftMilliseconds, movedDates });
       await publishSpaceChange(tx, { type: "item.updated", spaceId: source.space_id, itemId: source.id });
       await publishItemEvent(tx, "item.created", created.id, source.space_id);
       await publishSpaceChange(tx, { type: "item.created", spaceId: source.space_id, itemId: created.id });
@@ -2851,16 +2893,16 @@ const removeFromSeries = async (
   if (scope === "this") {
     if (!own) {
       if (exdates.includes(recurrenceId)) return gone;
-      if (!generated) return endedBefore(event, recurrenceId, params.dateConfig) ? gone : missing;
+      if (!generated) return endedBeforeDate(event, recurrenceId, params.dateConfig) ? gone : missing;
     }
     // The row keeps the original time of its event, also where the rule does not produce it.
     if (!exdates.includes(recurrenceId)) nextExdates = [...exdates, recurrenceId];
     removedOverrides = own ? [own.id] : [];
   } else {
-    if (!own && !generated && !exdates.includes(recurrenceId)) return endedBefore(event, recurrenceId, params.dateConfig) ? gone : missing;
+    if (!own && !generated && !exdates.includes(recurrenceId))
+      return endedBeforeDate(event, recurrenceId, params.dateConfig) ? gone : missing;
     const cut = endRecurrenceBefore(seriesEvent(series, exdates), recurrenceId, params.dateConfig);
-    // A row can outlast the end of its series; cutting at its time must not make the series longer.
-    if (!extendsSeries(event, cut.rrule, params.dateConfig)) rrule = cut.rrule;
+    rrule = cut.rrule;
     nextExdates = cut.exdate;
     removedOverrides = overrides.filter((override) => override.recurrence_id.toISOString() >= recurrenceId).map((override) => override.id);
   }
@@ -2899,39 +2941,6 @@ const removeFromSeries = async (
   await writeExclusions(tx, series.id, nextExdates, rrule);
   await publishSpaceChange(tx, { type: "item.updated", spaceId: series.space_id, itemId: series.id });
   return { ok: true, data: { removed: true, seriesDeleted: false } };
-};
-
-/** Whether the series ends before this date of its pattern, as after removing this and the following events. */
-const endedBefore = (event: RecurringEvent, recurrenceId: string, dateConfig?: DateContext): boolean => {
-  const { until } = parseRecurrenceRule(event.recurrence!.rrule);
-  if (!until) return false;
-  // Ended exactly here by an earlier removal of this event and the following ones.
-  if (until.getTime() === parseRecurrenceRule(endRecurrenceBefore(event, recurrenceId, dateConfig).rrule).until!.getTime()) return true;
-  if (new Date(recurrenceId) <= until) return false;
-  const rrule = event
-    .recurrence!.rrule.split(";")
-    .filter((part) => !part.trim().toUpperCase().startsWith("UNTIL="))
-    .join(";");
-  return (
-    resolveRecurringOccurrence({ event: { ...event, recurrence: { ...event.recurrence!, rrule } }, recurrenceId, dateConfig }) !== null
-  );
-};
-
-/** Whether `rrule` gives a series events after its end, as a later `UNTIL` in place of a `COUNT` or `UNTIL` would. */
-const extendsSeries = (event: RecurringEvent, rrule: string, dateConfig: DateContext): boolean => {
-  const { count, until } = parseRecurrenceRule(event.recurrence!.rrule);
-  if (until) return parseRecurrenceRule(rrule).until! > until;
-  if (count === undefined) return false;
-  return (
-    expandRecurringEvents({
-      events: [{ ...event, recurrence: { ...event.recurrence!, rrule, exdate: [] } }],
-      rangeStart: event.recurrence!.dtstart ?? event.start,
-      rangeEnd: new Date(8_640_000_000_000_000),
-      expansionLimit: count + 1,
-      generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
-      dateConfig,
-    }).length > count
-  );
 };
 
 /** Whether the rule of a series still produces an event. A series without an end always does. */

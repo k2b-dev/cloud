@@ -234,12 +234,7 @@ export const createICalContent = async (params: {
     }
   }
 
-  // ical-generator writes every end with a time of day. A series of plain days ends on a plain day, as it starts.
-  return calendar
-    .toString()
-    .replace(/BEGIN:VEVENT[\s\S]*?END:VEVENT/g, (block) =>
-      block.includes("DTSTART;VALUE=DATE:") ? block.replace(/(;UNTIL=\d{8})T235959/, "$1") : block,
-    );
+  return calendar.toString();
 };
 
 /**

@@ -355,56 +355,67 @@ const withoutRecurrenceBounds = (parts: string[]): string[] =>
 
 const withoutUntil = (parts: string[]): string[] => parts.filter((part) => !part.toUpperCase().startsWith("UNTIL="));
 
-const DAY = 86_400_000;
-const compactDay = (date: Date): string => compactUtc(date).slice(0, 8);
-
-/**
- * The end of `rrule`, moved as far as the series. No time zone is needed for that, and no event has to be counted. Only
- * the plain end day of a series that stays all day stays one and moves by whole days.
- */
-const shiftedUntilPart = (rrule: string, milliseconds: number, staysAllDay: boolean): string[] => {
-  const { until } = parseRecurrenceRule(rrule);
-  if (!until) return [];
-  const plainDay = recurrenceParts(rrule).some((part) => /^UNTIL=\d{8}$/i.test(part));
-  return [
-    plainDay && staysAllDay
-      ? `UNTIL=${compactDay(new Date(until.getTime() + Math.round(milliseconds / DAY) * DAY))}`
-      : `UNTIL=${compactUtc(new Date(until.getTime() + milliseconds))}`,
-  ];
-};
+const shiftedUntilPart = (rule: RecurrenceRule, milliseconds: number): string[] =>
+  rule.until ? [`UNTIL=${compactUtc(new Date(rule.until.getTime() + milliseconds))}`] : [];
 
 /**
  * Moves an absolute recurrence boundary together with a shifted series.
  * COUNT remains unchanged because the number of occurrences does not change.
  */
-export const shiftRecurrenceRule = (rrule: string, milliseconds: number, staysAllDay = false): string => {
+export const shiftRecurrenceRule = (rrule: string, milliseconds: number): string => {
   if (milliseconds === 0) return rrule;
   const rule = parseRecurrenceRule(rrule);
   if (!rule.until) return rrule;
-  return [...withoutUntil(recurrenceParts(rrule)), ...shiftedUntilPart(rrule, milliseconds, staysAllDay)].join(";");
+  return [...withoutUntil(recurrenceParts(rrule)), ...shiftedUntilPart(rule, milliseconds)].join(";");
 };
 
-/**
- * The plain day that ends an all-day series before `cut`: the day of its last event, named as a start names one. Null
- * when that day would still take in the event at `cut`.
- */
-const lastPlainDayBefore = (event: RecurringEvent, cut: Date, dateConfig?: DateContext): string | null => {
-  const rrule = withoutRecurrenceBounds(recurrenceParts(event.recurrence!.rrule)).join(";");
-  const last = expandRecurringEvents({
-    events: [{ ...event, recurrence: { ...event.recurrence!, rrule, exdate: [] } }],
+/** Events of one series are at least a day apart, and zones calculate the same one at most hours apart. */
+const HALF_DAY = 43_200_000;
+
+/** The series without exclusions, with `rrule` as its rule. */
+const withRule = (event: RecurringEvent, rrule: string): RecurringEvent => ({
+  ...event,
+  recurrence: { ...event.recurrence!, rrule, exdate: [] },
+});
+
+/** The rule of a series without its end: every date it could have. */
+const unboundedRule = (rrule: string): string => withoutRecurrenceBounds(recurrenceParts(rrule)).join(";");
+
+/** The starts of a series' events before `end`, at most `limit` of them. */
+const startsBefore = (event: RecurringEvent, end: Date, dateConfig?: DateContext, limit = MAX_OCCURRENCE_LOOKUP_STEPS): Date[] =>
+  expandRecurringEvents({
+    events: [event],
     rangeStart: event.recurrence!.dtstart ?? event.start,
-    rangeEnd: cut,
-    expansionLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
+    rangeEnd: end,
+    expansionLimit: limit,
     generationLimit: MAX_OCCURRENCE_LOOKUP_STEPS,
     dateConfig,
-  }).at(-1);
-  const day = compactDay(last ? toDate(last.start) : new Date(cut.getTime() - DAY));
-  return parseUntil(day) < cut ? day : null;
+  }).map((occurrence) => toDate(occurrence.start));
+
+const FAR = new Date(8_640_000_000_000_000);
+
+/**
+ * Whether a series with an end had an event at this date and has ended before it, as after removing that event and
+ * the following ones. The first date after the end counts with any zone's time for it.
+ */
+export const endedBeforeDate = (event: RecurringEvent, recurrenceId: string, dateConfig?: DateContext): boolean => {
+  const { rrule } = event.recurrence!;
+  const { count, until } = parseRecurrenceRule(rrule);
+  if (count === undefined && !until) return false;
+  const date = new Date(recurrenceId);
+  const kept = startsBefore(withRule(event, rrule), FAR, dateConfig);
+  const unbounded = withRule(event, unboundedRule(rrule));
+  const next = startsBefore(unbounded, FAR, dateConfig, kept.length + 1)[kept.length];
+  if (!next) return false;
+  if (Math.abs(next.getTime() - date.getTime()) < HALF_DAY) return true;
+  return date > next && resolveRecurringOccurrence({ event: unbounded, recurrenceId, dateConfig }) !== null;
 };
 
 /**
- * The rule and exclusions of a series that ends before the event at `recurrenceId`. A series with times of day ends at
- * the instant before it, which no time zone is needed to find. An all-day series ends on a plain day, as it starts.
+ * The rule and exclusions of a series that ends before the event at `recurrenceId`. The end is the number of events
+ * before it, excluded ones included: unlike a date, the number stays right when the whole series moves, across clock
+ * changes, months of another length and between all day and a time of day. The rule stays as it is when no event is at
+ * or after the cut. A count cannot say that no event comes before it, so that end alone is a time.
  */
 export const endRecurrenceBefore = (
   event: RecurringEvent,
@@ -412,11 +423,53 @@ export const endRecurrenceBefore = (
   dateConfig?: DateContext,
 ): { rrule: string; exdate: string[] } => {
   const cut = new Date(recurrenceId);
-  const until = (event.allDay && lastPlainDayBefore(event, cut, dateConfig)) || compactUtc(new Date(cut.getTime() - 1));
+  const { rrule } = event.recurrence!;
+  const before = startsBefore(withRule(event, rrule), new Date(cut.getTime() - HALF_DAY), dateConfig).length;
+  const { count, until } = parseRecurrenceRule(rrule);
+  const ends = count !== undefined || until !== undefined;
+  const cutsNothing = ends && startsBefore(withRule(event, rrule), FAR, dateConfig, before + 1).length <= before;
+  const end = before > 0 ? `COUNT=${before}` : `UNTIL=${compactUtc(new Date(cut.getTime() - HALF_DAY))}`;
   return {
-    rrule: [...withoutRecurrenceBounds(recurrenceParts(event.recurrence!.rrule)), `UNTIL=${until}`].join(";"),
+    rrule: cutsNothing ? rrule : [...withoutRecurrenceBounds(recurrenceParts(rrule)), end].join(";"),
     exdate: (event.recurrence!.exdate ?? []).map(sameInstantKey).filter((value) => value < cut.toISOString()),
   };
+};
+
+/**
+ * Where dates of a series go when its events from `from` on move to start at `nextStart`: the n-th date of the series
+ * becomes the n-th date of the moved one. Moving them by the distance of the start would miss the event across a clock
+ * change or into a month of another length, and an excluded date would return. A date that the series does not have
+ * moves by that distance.
+ */
+export const movedSeriesDates = (params: {
+  event: RecurringEvent;
+  from: string | Date;
+  nextStart: string | Date;
+  dates: string[];
+  dateConfig?: DateContext;
+}): Map<string, string> => {
+  const moved = new Map<string, string>();
+  if (params.dates.length === 0) return moved;
+  const series = withRule(params.event, unboundedRule(params.event.recurrence!.rrule));
+  const from = toDate(params.from);
+  const nextStart = toDate(params.nextStart);
+  const last = Math.max(...params.dates.map((date) => toDate(date).getTime()));
+  const starts = startsBefore(series, new Date(last + HALF_DAY), params.dateConfig);
+  const first = starts.findIndex((start) => start.getTime() > from.getTime() - HALF_DAY);
+  const ordinals = params.dates.map((date) => starts.findIndex((start) => Math.abs(start.getTime() - toDate(date).getTime()) < HALF_DAY));
+  const next = startsBefore(
+    // An event without a length would not count as one at the start of its range.
+    { ...series, start: nextStart, end: new Date(nextStart.getTime() + 1), recurrence: { ...series.recurrence!, dtstart: nextStart } },
+    FAR,
+    params.dateConfig,
+    Math.max(0, ...ordinals.map((ordinal) => ordinal - first)) + 1,
+  );
+  params.dates.forEach((date, index) => {
+    const ordinal = ordinals[index]!;
+    const target = first >= 0 && ordinal >= first ? next[ordinal - first] : undefined;
+    moved.set(date, toIso(target ?? new Date(toDate(date).getTime() + nextStart.getTime() - from.getTime())));
+  });
+  return moved;
 };
 
 /**
@@ -430,8 +483,6 @@ export const splitRecurringEvent = (params: {
   event: RecurringEvent;
   recurrenceId: string;
   nextStart: string;
-  /** Whether the new part is all day. Defaults to what the series is. */
-  nextAllDay?: boolean;
   dateConfig?: DateContext;
 }): SplitRecurringEvent | null => {
   const occurrence = resolveRecurringOccurrence({
@@ -471,24 +522,25 @@ export const splitRecurringEvent = (params: {
 
   const nextRrule = [
     ...parts,
-    ...shiftedUntilPart(
-      params.event.recurrence.rrule,
-      shiftMilliseconds,
-      Boolean(params.event.allDay) && (params.nextAllDay ?? Boolean(params.event.allDay)),
-    ),
+    ...shiftedUntilPart(rule, shiftMilliseconds),
     ...(remainingCount === undefined ? [] : [`COUNT=${remainingCount}`]),
   ].join(";");
   const exdates = (params.event.recurrence.exdate ?? []).map(sameInstantKey);
 
   const previous = endRecurrenceBefore(params.event, occurrence.recurrenceId, params.dateConfig);
+  const nextDates = movedSeriesDates({
+    event: params.event,
+    from: occurrence.recurrenceId,
+    nextStart,
+    dates: exdates.filter((value) => value >= occurrence.recurrenceId),
+    dateConfig: params.dateConfig,
+  });
 
   return {
     isFirstOccurrence: ordinal === 0,
     previousRrule: previous.rrule,
     previousExdate: previous.exdate,
     nextRrule,
-    nextExdate: exdates.filter((value) => value >= occurrence.recurrenceId).map((value) => shiftIso(value, shiftMilliseconds)),
+    nextExdate: [...nextDates.values()],
   };
 };
-
-const shiftIso = (value: string, milliseconds: number): string => new Date(new Date(value).getTime() + milliseconds).toISOString();
