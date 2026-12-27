@@ -10,6 +10,7 @@ import { findTables, gridLine } from "@k2b/ui/text-editor/model";
 import * as Y from "yjs";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
+import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
 import app from "../api";
 import { mailCapabilities } from "../capabilities";
 import { type DraftEditableContent, draftSchema, type MailDraft } from "../contracts";
@@ -197,7 +198,7 @@ suite("Mail service-account suggestions", () => {
         kind: "service_account",
         serviceAccount: authenticated.serviceAccount,
         delegatedUser: authenticated.delegatedUser,
-        scopes: authenticated.credential.scopes,
+        ...signedInLimit(authenticated.credential),
         credentialId: authenticated.credential.id,
         credentialExpiresAt: authenticated.credential.expiresAt,
       },

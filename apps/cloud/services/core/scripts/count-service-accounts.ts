@@ -63,11 +63,14 @@ type KeyRow = {
   expires: string | null;
 };
 
+type StoredKeyRow = Omit<KeyRow, "scopes"> & { scopes: KeyRow["scopes"] | null };
+
 type Data = {
   people: { total: number; active: number };
   totals: { accounts: number; keys: number };
   accounts: AccountRow[];
-  keys: KeyRow[];
+  /** `null` in the database is a new key: it has no scopes of its own. */
+  keys: StoredKeyRow[];
   /** Number of OAuth clients per service account. Null when the table does not exist. */
   clients: Map<string, number> | null;
   /** Keys that belong to a running app. Null when the table does not exist. */
@@ -112,11 +115,8 @@ async function load(tx: SQL): Promise<Data> {
       sa.app_id, sa.resource_type, sa.resource_id, to_char(sa.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created
     FROM auth.service_accounts sa LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
     ORDER BY sa.created_at, sa.id`;
-  const keys = await tx<KeyRow[]>`
-    SELECT id::text AS id, service_account_id::text AS service_account_id, name, kind, status,
-      -- A new key has no scopes (NULL) and no limit. Here it counts like the full key from before.
-      COALESCE(scopes, CASE (SELECT sa.kind FROM auth.service_accounts sa WHERE sa.id = service_account_id)
-        WHEN 'user_delegated' THEN ARRAY[]::text[] ELSE ARRAY['read', 'write', 'admin'] END) AS scopes,
+  const keys = await tx<StoredKeyRow[]>`
+    SELECT id::text AS id, service_account_id::text AS service_account_id, name, kind, status, scopes,
       status = 'active' AND (expires_at IS NULL OR expires_at > now()) AS live,
       to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS created,
       to_char(last_used_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS last_used,
@@ -260,8 +260,10 @@ function report(data: Data): string {
     (row): Account => ({ ...row, sort: sortOf(row), keys: [], validKeys: [], clients: data.clients?.get(row.id) ?? 0 }),
   );
   const byId = new Map(accounts.map((account) => [account.id, account]));
-  const keys = data.keys.map((row): Key => {
-    const account = byId.get(row.service_account_id);
+  const keys = data.keys.map((stored): Key => {
+    const account = byId.get(stored.service_account_id);
+    // A key without scopes sets no limit, so it counts like the full key from before.
+    const row = { ...stored, scopes: stored.scopes ?? (account?.sort === "person" ? [] : ["read", "write", "admin"]) };
     const valid = row.live && account?.status === "active";
     const key = { ...row, account, valid, group: groupOf(row, account, data.runtimeKeys) };
     account?.keys.push(key);

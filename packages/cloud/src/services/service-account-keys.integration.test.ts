@@ -87,9 +87,11 @@ suiteFor(
         WHERE service_account_id = ${serviceAccountId}::uuid AND status = 'active'`
     ).map((key) => key.id);
   const statusOf = async (serviceAccountId: string) => (await serviceAccounts.get({ id: serviceAccountId }))?.status;
-  const boxPermission = (boxId: string, serviceAccountId: string) =>
+  const boxPermission = async (boxId: string, serviceAccountId: string) =>
     getEffectivePermission({
-      accessIds: sql`SELECT access_id FROM box_access WHERE box_id = ${boxId}::uuid`,
+      accessIds: (await sql<{ access_id: string }[]>`SELECT access_id FROM box_access WHERE box_id = ${boxId}::uuid`).map(
+        (row) => row.access_id,
+      ),
       subject: { type: "service_account", serviceAccountId },
     });
 
@@ -395,12 +397,13 @@ suiteFor(
     const owner = await ofPerson(user);
     const { credential } = valueOf(await createServiceAccountWithKey({ owner, name: "Before" }));
     await sql`UPDATE auth.users SET uid = 'admin' WHERE id = ${user.id}::uuid`;
+    const emergency = { ...owner, browserSignIn: await createTestBrowserSignIn(user.id, "admin_token") };
     const before = await written();
     const refused = { ok: false, error: { code: "SIGN_IN_METHOD_UNAVAILABLE" } };
     for (const access of ["full", "models"] as const)
-      expect(await createUserApiToken({ user, browserSignIn: owner.browserSignIn, name: "New", access })).toMatchObject(refused);
-    expect(await createServiceAccountWithKey({ owner, name: "New" })).toMatchObject(refused);
-    expect(await replaceApiKey({ credentialId: credential.id, owner })).toMatchObject(refused);
+      expect(await createUserApiToken({ user, browserSignIn: emergency.browserSignIn, name: "New", access })).toMatchObject(refused);
+    expect(await createServiceAccountWithKey({ owner: emergency, name: "New" })).toMatchObject(refused);
+    expect(await replaceApiKey({ credentialId: credential.id, owner: emergency })).toMatchObject(refused);
     expect(await createApiToken({ serviceAccountId: credential.serviceAccountId, name: "Direct", scopes: null })).toMatchObject(refused);
     expect(await written()).toEqual(before);
     await sql`UPDATE auth.users SET uid = ${user.uid} WHERE id = ${user.id}::uuid`;

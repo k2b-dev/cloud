@@ -68,7 +68,7 @@ export const authorizationKey = (principal: string, ref: ResourceRef) =>
   `chat:authorization:v1:${JSON.stringify([principal, ref.type, ref.id])}`;
 /** The same partition as the id of Cloud's LiveViewer: a key without scopes is not a key with an empty list. */
 export const credentialSuffix = (actor: ChatContext["actor"], scopes: readonly string[]) =>
-  actor.kind === "service_account" && actor.unscoped ? ":unscoped" : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
+  "unscoped" in actor && actor.unscoped ? ":unscoped" : `:scopes=${[...new Set(scopes)].sort().join(",")}`;
 export const contextPrincipal = (context: ChatContext) => {
   if (context.credentialPrincipal) return context.credentialPrincipal;
   const subject = context.accessSubject;

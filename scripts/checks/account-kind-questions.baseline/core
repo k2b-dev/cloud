@@ -28,7 +28,7 @@ apps/cloud/services/core/src/code/read-model/rights.ts | 2
 apps/cloud/services/core/src/code/store.ts | 1
 apps/cloud/services/core/src/code/version-cards.ts | 1
 apps/cloud/services/core/src/migrate/core/app-bootstrap.ts | 1
-apps/cloud/services/core/src/migrate/core/auth.ts | 27
+apps/cloud/services/core/src/migrate/core/auth.ts | 24
 apps/cloud/services/core/src/migrate/core/code-account-handles.ts | 2
 apps/cloud/services/core/src/migrate/core/code.ts | 3
 apps/cloud/services/core/src/migrate/core/development-app-keys.ts | 1

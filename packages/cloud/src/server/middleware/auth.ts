@@ -236,11 +236,12 @@ const loadAuthenticatedActorUncached = async (
       return { token: null, user: null, actor: null };
     }
 
+    const scopes = authResult.credential.scopes ?? [];
     const actor: RequestActor = {
       kind: "service_account",
       serviceAccount: authResult.serviceAccount,
       delegatedUser: authResult.delegatedUser,
-      scopes: authResult.credential.scopes ?? [],
+      scopes,
       ...(authResult.credential.scopes === null ? { unscoped: true as const } : {}),
       credentialId: authResult.credential.id,
       credentialExpiresAt: authResult.credential.expiresAt,
@@ -248,7 +249,7 @@ const loadAuthenticatedActorUncached = async (
     c.set("actor", actor);
     c.set("credentialKind", "api_key");
     c.set("credentialProof", { kind: "api_key", credentialId: authResult.credential.id });
-    c.set("credentialScopes", actor.scopes);
+    c.set("credentialScopes", scopes);
     if (authResult.delegatedUser) {
       c.set("accessSubject", { type: "user", userId: authResult.delegatedUser.id });
       c.set("user", authResult.delegatedUser);

@@ -41,12 +41,14 @@ suiteFor(
         expect(await response.json()).toEqual({ actorScopes: raw, raw, ceiling, subject: { type: "user", userId }, writes });
       }
       expect(
-        await sql<{ name: string; scopes: string[] }[]>`SELECT name, scopes FROM auth.service_account_credentials
-        WHERE service_account_id = ${keys.accountId}::uuid ORDER BY name`,
+        await sql<{ account: string; name: string; scopes: string[] | null }[]>`
+          SELECT sa.name AS account, c.name, c.scopes FROM auth.service_account_credentials c
+          JOIN auth.service_accounts sa ON sa.id = c.service_account_id
+          WHERE sa.delegated_user_id = ${userId}::uuid ORDER BY c.name`,
       ).toEqual([
-        { name: "Full access control", scopes: [] },
-        { name: "Read control", scopes: ["read"] },
-        { name: "Write control", scopes: ["write"] },
+        { account: "Full access control", name: "Full access control", scopes: null },
+        { account: "Personal API keys", name: "Read control", scopes: ["read"] },
+        { account: "Personal API keys", name: "Write control", scopes: ["write"] },
       ]);
     } finally {
       await sql`DELETE FROM auth.service_accounts WHERE delegated_user_id = ${userId}::uuid`;
@@ -91,7 +93,7 @@ suiteFor(
               }
             }
           } finally {
-            await sql`DELETE FROM auth.service_accounts WHERE id = ${keys.accountId}::uuid`;
+            await sql`DELETE FROM auth.service_accounts WHERE delegated_user_id = ${userId}::uuid`;
           }
         },
         { admin: false },

@@ -88,7 +88,7 @@ suite("models-only API identity and inference boundaries", () => {
       });
       if (!models.ok || !full.ok) throw new Error("Key fixtures failed");
       expect(models.data.credential.scopes).toEqual(["ai:inference"]);
-      expect(full.data.credential.scopes).toEqual([]);
+      expect(full.data.credential.scopes).toBeNull();
       for (const key of [models.data, full.data]) {
         const secret = key.token.split("_")[2];
         if (!secret) throw new Error("Key secret missing");

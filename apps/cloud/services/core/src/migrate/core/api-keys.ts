@@ -11,7 +11,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     AND attname = 'scopes' AND attnotnull`;
   if (scopes)
     await withTableLock(db, "auth.service_account_credentials", (tx) =>
-      tx`ALTER TABLE auth.service_account_credentials ALTER COLUMN scopes DROP NOT NULL`.simple(),
+      tx.unsafe("ALTER TABLE auth.service_account_credentials ALTER COLUMN scopes DROP NOT NULL").simple(),
     );
   const [index] = await db`SELECT 1 WHERE to_regclass('auth.uniq_service_accounts_user_delegated') IS NOT NULL`;
   if (index)

@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { audit, encryptSecret, serviceAccountCredentials, toPgTextArray } from "@k2b/cloud/services";
+import { audit, encryptSecret, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
+import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { MAIL_ACTION_OUTCOME_TTL_MS, MAX_CONVERSATION_ACTION_MESSAGES } from "../command-outcomes";
 import type { CommandState } from "../contracts";
@@ -393,7 +394,7 @@ suite("mail conversation action undo", () => {
           kind: "service_account",
           serviceAccount: authenticated.serviceAccount,
           delegatedUser: authenticated.delegatedUser,
-          scopes: authenticated.credential.scopes,
+          ...signedInLimit(authenticated.credential),
           credentialId: authenticated.credential.id,
           credentialExpiresAt: authenticated.credential.expiresAt,
         },
@@ -460,14 +461,13 @@ suite("mail conversation action undo", () => {
 
   test("a pending service-account Undo without a durable requester credential fails closed", async () => {
     if (context.actor.kind !== "user") throw new Error("The test context must be a user");
-    const created = await serviceAccountCredentials.createUserApiToken({
-      user: context.actor.user,
-      browserSignIn: await createTestBrowserSignIn(context.actor.user.id),
+    const account = await serviceAccounts.createUserDelegated({
       name: `Missing undo credential ${suffix}`,
+      delegatedUserId: context.actor.user.id,
     });
-    if (!created.ok) throw new Error(created.error.message);
+    if (!account.ok) throw new Error(account.error.message);
     const writable = await serviceAccountCredentials.createApiToken({
-      serviceAccountId: created.data.credential.serviceAccountId,
+      serviceAccountId: account.data.id,
       name: "Write-only Undo control",
       scopes: ["write"],
     });
@@ -479,7 +479,7 @@ suite("mail conversation action undo", () => {
         kind: "service_account",
         serviceAccount: authenticated.serviceAccount,
         delegatedUser: authenticated.delegatedUser,
-        scopes: authenticated.credential.scopes,
+        ...signedInLimit(authenticated.credential),
         credentialId: authenticated.credential.id,
       },
       accessSubject: { type: "user", userId },

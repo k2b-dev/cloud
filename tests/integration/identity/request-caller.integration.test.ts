@@ -435,6 +435,7 @@ suiteFor(
     // An application with an older `@k2b/cloud` expects a list here and refuses the whole call.
     expect(decodeJwt(firstToken.replace("Bearer ", ""))).toMatchObject({ credential_id: credential.id, scopes: null });
 
+    seen.second = undefined;
     await follow({ bearer: (await keyOf("object", null)).token }, { secondStatus: 403 });
     expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
     expect(limitAt(seen.first!, SECOND)).toMatchObject({ admitted: false });

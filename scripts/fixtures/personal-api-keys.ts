@@ -38,3 +38,9 @@ export const personalApiKeys = async (userId: string, sessionToken: string) => {
     write: { authorization: `Bearer ${write}` },
   };
 };
+
+/** The limit of a key as sign-in puts it on the actor. A key without scopes has an empty list and says so. */
+export const signedInLimit = ({ scopes }: { scopes: string[] | null }) => ({
+  scopes: scopes ?? [],
+  ...(scopes === null ? { unscoped: true as const } : {}),
+});

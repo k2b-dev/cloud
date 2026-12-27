@@ -39,7 +39,6 @@ suite("Files machine storage through actual API tokens", () => {
   let runtime: ProcessSync | undefined;
   let gateway: Awaited<ReturnType<typeof activityFilegate>> | undefined;
   let admin: Extract<RequestActor, { kind: "user" }>;
-  let personalAccountId: string;
   let client: Filegate;
   let office: ReturnType<typeof Bun.serve> | undefined;
   let oauthPrivateKey: CryptoKey;
@@ -113,6 +112,13 @@ suite("Files machine storage through actual API tokens", () => {
       idempotencyKey: Bun.randomUUIDv7(),
     };
   }
+  /** An account of the person for the keys of one test, because it ends with the last of its keys. */
+  async function personalAccount() {
+    if (admin.kind !== "user") throw new Error("Missing person");
+    const account = await serviceAccounts.createUserDelegated({ name: "Personal Files fixture", delegatedUserId: admin.user.id });
+    if (!account.ok) throw new Error("Delegated fixture account failed");
+    return account.data.id;
+  }
   async function revokedPublication(share: { id: string; url: string }, directory: string, revoke: () => Promise<unknown>) {
     const racingToken = new URL(share.url).pathname.split("/").at(-1)!;
     const racingUpload = await service.publicInboxUpload(racingToken, {
@@ -184,9 +190,6 @@ suite("Files machine storage through actual API tokens", () => {
     const user = await accounts.users.get({ id: adminId });
     if (!user) throw new Error("Missing administrator");
     admin = { kind: "user", user };
-    const personalAccount = await serviceAccounts.createUserDelegated({ name: "Personal Files fixture", delegatedUserId: user.id });
-    if (!personalAccount.ok) throw new Error("Delegated fixture account failed");
-    personalAccountId = personalAccount.data.id;
     await coreSettings.set("app.url", "http://files-machine.test");
     runtime = await startProcessSync({ application: "filesv2" });
     gateway = await activityFilegate();
@@ -431,6 +434,7 @@ suite("Files machine storage through actual API tokens", () => {
         await next();
       })
       .route("/", frontend);
+    const personalAccountId = await personalAccount();
     const issued = await serviceAccountCredentials.createApiToken({
       serviceAccountId: personalAccountId,
       name: "Editor Read ceiling",
@@ -923,6 +927,7 @@ suite("Files machine storage through actual API tokens", () => {
       const humanLease = await service.download(call(), { baseId: storage.baseId, path: "note.txt" });
       const humanBytes = await publicRequest(new URL(humanLease.url).pathname.replace("/share/filesv2", ""));
       expect(await humanBytes.text()).toBe("abc");
+      const personalAccountId = await personalAccount();
       const personalKey = await serviceAccountCredentials.createApiToken({
         serviceAccountId: personalAccountId,
         name: `Personal ${kind} fixture`,
@@ -1050,7 +1055,7 @@ suite("Files machine storage through actual API tokens", () => {
       let personal: string | null = null;
       if (delegated) {
         const credential = await serviceAccountCredentials.createApiToken({
-          serviceAccountId: personalAccountId,
+          serviceAccountId: await personalAccount(),
           name: "Personal share cleanup",
           scopes: [],
         });

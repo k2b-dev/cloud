@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal } from "@k2b/cloud/contracts";
+import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
@@ -22,7 +22,6 @@ import {
 import {
   accounts,
   escapeLikePattern,
-  type ServiceAccountCredential,
   type ServiceAccountKind,
   serviceAccountCredentials,
   serviceAccounts,

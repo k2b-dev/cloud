@@ -386,7 +386,7 @@ suite("mail body hydration scheduling", () => {
           serviceAccount: account.data,
           delegatedUser: ownerContext.actor.user,
           credentialId: read.data.credential.id,
-          scopes: read.data.credential.scopes,
+          scopes: ["read"],
         },
       };
       await deliver(fixture, 1);

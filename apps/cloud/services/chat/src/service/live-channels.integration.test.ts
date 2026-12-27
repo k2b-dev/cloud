@@ -126,8 +126,8 @@ suite("Chat batched live authorization", () => {
     const personalViewer: LiveViewer = {
       ...delegatedViewer,
       id: `user:${read.id}:scopes=`,
-      actor: { ...delegatedActor, credentialId: credential.id, scopes: credential.scopes },
-      scopes: credential.scopes,
+      actor: { ...delegatedActor, credentialId: credential.id, scopes: [] },
+      scopes: [],
     };
     // Exercise the shared binding and scope rules for bound credentials.
     const boundUser = (key: typeof ownKey, scopes: string[]): LiveViewer => ({

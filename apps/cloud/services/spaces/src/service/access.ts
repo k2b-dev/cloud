@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import type { ResourcePrincipal } from "@k2b/cloud/contracts";
+import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/contracts";
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessSubject,
@@ -21,14 +21,7 @@ import {
   updateAccess,
   userFromActor,
 } from "@k2b/cloud/server";
-import {
-  accounts,
-  audit,
-  type ServiceAccountCredential,
-  serviceAccountCredentials,
-  serviceAccounts,
-  serviceAccountUsesOwnGrants,
-} from "@k2b/cloud/services";
+import { accounts, audit, serviceAccountCredentials, serviceAccounts, serviceAccountUsesOwnGrants } from "@k2b/cloud/services";
 import { type ResourceReader, resolveResourceReaders } from "@k2b/cloud/services/identity";
 import { err, fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";

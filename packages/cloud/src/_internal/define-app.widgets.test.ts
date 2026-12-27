@@ -106,7 +106,7 @@ test("internal invocation widgets receive runtime, settings, actor and locale li
       actor: { kind: "user", user },
       accessSubject: { type: "user", userId: user.id },
       credentialKind: "invocation",
-      scopes: activeClaims.scopes,
+      scopes: activeClaims.scopes ?? [],
     })),
     spyOn(auth, "requireRole").mockReturnValue(async (c, next) => {
       c.set("actor", { kind: "user", user });

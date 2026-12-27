@@ -28,6 +28,7 @@ describe("localized audit labels", () => {
     const sections = actionOptions(t);
     expect(sections.at(-2)?.options.map((option) => option.value)).toEqual([
       "service_account_credential.create",
+      "service_account_credential.replace",
       "service_account_credential.revoke",
       "service_account_credential.authenticate",
     ]);

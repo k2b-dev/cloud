@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { crypto, err, fail, ok, type PageParams, type Paginated, type Result } from "@k2b/stdlib";
+import { crypto, err, fail, ok, type PageParams, type Paginated, type Result, type ServiceError } from "@k2b/stdlib";
 import type { SQL } from "bun";
 import { AI_INFERENCE_SCOPE, type ServiceAccountAccess, type User } from "../contracts/shared";
 import { wakeIdentityAccessChanged } from "../events/app-access";
@@ -258,8 +258,11 @@ export const isApiToken = (token: string | null | undefined): boolean => Boolean
 
 type NewApiKey = { credential: ServiceAccountCredential; token: string };
 
-const signInMethodUnavailable = () =>
-  fail({ code: "SIGN_IN_METHOD_UNAVAILABLE", status: 403, message: "This sign-in method is unavailable for this account." });
+const signInMethodUnavailable: ServiceError = {
+  code: "SIGN_IN_METHOD_UNAVAILABLE",
+  status: 403,
+  message: "This sign-in method is unavailable for this account.",
+};
 
 /** Runs in the caller's transaction, which must end without a commit when this fails. */
 const insertApiToken = async (
@@ -283,7 +286,7 @@ const insertApiToken = async (
   `;
   if (!account || !serviceAccountMayHoldCredentials(account.kind)) return fail(err.notFound("Service account"));
   if (account.managed) return fail(err.forbidden("An app manages this account, so it cannot have an API key"));
-  if (account.reserved_account) return signInMethodUnavailable();
+  if (account.reserved_account) return fail(signInMethodUnavailable);
   const name = normalizeName(params.name);
   if (!name) return fail(err.badInput("API key name is required"));
   if (name.length > 120) return fail(err.badInput("API key name must be 120 characters or fewer"));
@@ -395,29 +398,29 @@ export type NewServiceAccountOwner =
 
 /** Ends the transaction without a trace; the caller turns it back into the result. */
 class KeyRefusedError extends Error {
-  constructor(readonly refusal: ReturnType<typeof fail>) {
-    super(refusal.error.message);
+  constructor(readonly reason: ServiceError) {
+    super(reason.message);
   }
 }
 
 const orRefuse = <T>(result: Result<T>): T => {
-  if (!result.ok) throw new KeyRefusedError(fail(result.error));
+  if (!result.ok) throw new KeyRefusedError(result.error);
   return result.data;
 };
 
-const refuse = (refusal: ReturnType<typeof fail>): never => {
-  throw new KeyRefusedError(refusal);
+const refuse = (reason: ServiceError): never => {
+  throw new KeyRefusedError(reason);
 };
 
 const confirmBrowserSignIn = async (db: SQL, user: User, signIn: BrowserSignIn): Promise<void> => {
-  if (signIn.userId !== user.id) return refuse(fail(err.forbidden("The browser sign-in belongs to another account.")));
+  if (signIn.userId !== user.id) return refuse(err.forbidden("The browser sign-in belongs to another account."));
   try {
     const account = await requireConfirmedBrowserSignIn(db, signIn, (code) => {
       throw new ConfirmedBrowserSignInError(code);
     });
-    if (hasReservedEmergencyUid(account)) refuse(signInMethodUnavailable());
+    if (hasReservedEmergencyUid(account)) refuse(signInMethodUnavailable);
   } catch (error) {
-    if (error instanceof ConfirmedBrowserSignInError) refuse(fail({ code: error.code, status: 403, message: error.message }));
+    if (error instanceof ConfirmedBrowserSignInError) refuse({ code: error.code, status: 403, message: error.message });
     throw error;
   }
 };
@@ -434,10 +437,10 @@ const authorizeKeyOwner = async (db: SQL, owner: ServiceAccountKeyOwner, service
     db,
   );
   if (owner.type === "person") await confirmBrowserSignIn(db, owner.user, owner.browserSignIn);
-  if (!active) refuse(fail(err.forbidden("This account cannot create new access.")));
+  if (!active) refuse(err.forbidden("This account cannot create new access."));
   if (owner.type === "resource") orRefuse(await owner.authorize(db));
   if (owner.type === "organization" && !(await hasInstallationAdminInTransaction({ kind: "user", user: owner.actor }, db)))
-    refuse(fail(err.forbidden("Administrator access required")));
+    refuse(err.forbidden("Administrator access required"));
 };
 
 const keyActor = (owner: ServiceAccountKeyOwner): User => (owner.type === "person" ? owner.user : owner.actor);
@@ -468,7 +471,7 @@ const inKeyTransaction = async (
       actor,
       target: { type: "service_account_credential", id: null, label: entry.label },
       metadata,
-      result: error.refusal,
+      result: fail(error.reason),
     });
   }
 };
@@ -555,8 +558,8 @@ export const replaceApiKey = async (params: {
       const [account] = await db<{ status: string }[]>`
         SELECT status FROM auth.service_accounts WHERE id = ${known.serviceAccountId}::uuid
       `;
-      if (!account) return refuse(fail(err.notFound("API key")));
-      if (account.status !== "active") return refuse(fail(err.badInput("Service account is disabled")));
+      if (!account) return refuse(err.notFound("API key"));
+      if (account.status !== "active") return refuse(err.badInput("Service account is disabled"));
       const [old] = await db<DbCredentialRow[]>`
         UPDATE auth.service_account_credentials
         SET status = 'revoked', revoked_at = now(), revoked_by = ${keyActor(owner).id}::uuid
@@ -565,7 +568,7 @@ export const replaceApiKey = async (params: {
         RETURNING id, service_account_id, name, kind, status, token_prefix, scopes, expires_at,
           last_used_at, created_by, created_at, revoked_at, revoked_by
       `;
-      if (!old) return refuse(fail(err.conflict("This API key was already replaced or revoked")));
+      if (!old) return refuse(err.conflict("This API key was already replaced or revoked"));
       return orRefuse(
         await insertApiToken(db, {
           serviceAccountId: known.serviceAccountId,

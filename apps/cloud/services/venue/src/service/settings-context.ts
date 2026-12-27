@@ -1,4 +1,5 @@
 import type { ResourceApiKey } from "@k2b/cloud/access/ui";
+import { apiKeyAnswer } from "@k2b/cloud/contracts";
 import { type AccessEntry, authorizedId, ok, type PermissionContext } from "@k2b/cloud/server";
 import { serviceAccountCredentials } from "@k2b/cloud/services";
 import type { Venue } from "../contracts";
@@ -40,7 +41,7 @@ export const listVenueApiKeys = async (targetId: string, permissions: Permission
   const items: ResourceApiKey[] = keys.items.map((item) => {
     const permission = permissionByServiceAccountId.get(item.serviceAccount.id) ?? "none";
     const { serviceAccount: _serviceAccount, owner: _owner, ...credential } = item;
-    return { ...credential, permission };
+    return { ...apiKeyAnswer(credential, "own"), permission };
   });
   return ok(items);
 };

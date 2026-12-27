@@ -125,6 +125,7 @@ const serviceAccountActorAllowed = async (
   );
   if (!hasPermission(ceiling, permission)) return false;
   if (command.credential_id) {
+    // A command stores a key without scopes as an empty list, which the ceiling above admits only for the key of a person.
     const [credential] = await db<{ active: boolean }[]>`
       SELECT EXISTS (
         SELECT 1
@@ -134,8 +135,8 @@ const serviceAccountActorAllowed = async (
           AND credential.status = 'active'
           AND credential.revoked_at IS NULL
           AND (credential.expires_at IS NULL OR credential.expires_at > now())
-          AND credential.scopes @> ${toPgTextArray(command.credential_scopes ?? [])}::text[]
-          AND credential.scopes <@ ${toPgTextArray(command.credential_scopes ?? [])}::text[]
+          AND COALESCE(credential.scopes, '{}') @> ${toPgTextArray(command.credential_scopes ?? [])}::text[]
+          AND COALESCE(credential.scopes, '{}') <@ ${toPgTextArray(command.credential_scopes ?? [])}::text[]
       ) AS active
     `;
     if (credential?.active !== true) return false;

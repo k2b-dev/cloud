@@ -38,13 +38,13 @@ beforeAll(async () => {
       kind: "service_account",
       serviceAccount: authenticated.serviceAccount,
       delegatedUser: authenticated.delegatedUser,
-      scopes: authenticated.credential.scopes,
+      scopes: ["write"],
       credentialId: authenticated.credential.id,
       credentialExpiresAt: authenticated.credential.expiresAt,
     },
     accessSubject: { type: "service_account", serviceAccountId },
     credentialKind: "api_key",
-    scopes: authenticated.credential.scopes,
+    scopes: ["write"],
   };
 });
 afterAll(async () => {
