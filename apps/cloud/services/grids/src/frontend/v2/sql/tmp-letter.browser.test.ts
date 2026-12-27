@@ -47,8 +47,10 @@ test("letter", async () => {
         }
         return res;
       });
-      (out[name] ??= []).push(times[0]!, times[2]!);
-      (out[`${name} clear`] ??= []).push(times[1]!, times[3]!);
+      out[name] ??= [];
+      out[name].push(times[0]!, times[2]!);
+      out[`${name} clear`] ??= [];
+      out[`${name} clear`]!.push(times[1]!, times[3]!);
     }
   for (const [n, r] of Object.entries(out)) console.log("LETTER event/with layout ms", n.padEnd(18), r.join(" "));
   await context.close();
