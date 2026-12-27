@@ -51,10 +51,8 @@ const addUser = async () => {
   return id;
 };
 const addGroup = async () => {
-  const id = idOf(
-    await sql`INSERT INTO auth.groups (cn, name, provider)
-    VALUES (${`access-facts-${crypto.randomUUID()}`}, 'Fixture', 'local') RETURNING id`,
-  );
+  const name = `access-facts-${crypto.randomUUID()}`;
+  const id = idOf(await sql`INSERT INTO auth.groups (cn, name, provider) VALUES (${name}, ${name}, 'local') RETURNING id`);
   created.groups.push(id);
   return id;
 };

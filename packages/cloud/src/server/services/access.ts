@@ -627,11 +627,13 @@ export const getEffectivePermission = async (
     ? sql`a.service_account_id = ${legacyServiceAccountId}::uuid`
     : buildAccessPrincipalCondition({ subject, columns });
   // `none` is the lowest and `admin` the highest value of the type.
-  const rows = await db<{ permission: PermissionLevel | null }[]>`
-    SELECT max(${buildAccessPrincipalPermission({ subject, columns })}) AS permission
+  const rows = await db<{ permission: PermissionLevel }[]>`
+    SELECT ${buildAccessPrincipalPermission({ subject, columns })} AS permission
     FROM auth.access a
     WHERE a.id = ANY(${toPgUuidArray(accessIds)}::uuid[])
       AND ${principalMatch}
+    ORDER BY 1 DESC
+    LIMIT 1
   `;
 
   return rows[0]?.permission ?? "none";
@@ -722,10 +724,12 @@ export const getEffectivePermissions = async (
   };
   const rows = await db<{ position: number; permission: PermissionLevel | null }[]>`
     SELECT s.position::int AS position, GREATEST(s.at_least, COALESCE((
-      SELECT max(${principalPermission(reader)})
+      SELECT ${principalPermission(reader)}
       FROM auth.access a
       WHERE a.id = ANY(s.access_ids)
         AND ${anyPrincipalTier(principalTierConditions(reader))}
+      ORDER BY 1 DESC
+      LIMIT 1
     ), 'none'::auth.permission_level)) AS permission
     FROM (${requests}) s
   `;

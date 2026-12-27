@@ -58,7 +58,8 @@ suite("Files Code principals use normal storage grants", () => {
         const reads = await meter.during(async () => {
           expect(await storagePermission(actor, binding, "")).toBe("read");
         });
-        expect(reads.filter((query) => query.includes("auth.access"))).toHaveLength(1);
+        // The meter keeps only the start of a statement, which names the level before the table.
+        expect(reads.filter((query) => /auth\.access|a\.permission/.test(query))).toHaveLength(1);
       } finally {
         await meter.close();
       }
