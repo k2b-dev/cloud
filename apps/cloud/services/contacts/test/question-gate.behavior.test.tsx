@@ -29,7 +29,10 @@ describe("The gate between two questions in the same place", () => {
       return null;
     }, dom.root);
     const fire = (type: string) => window.dispatchEvent(new window.Event(type));
-    const key = (type: string, repeat = false) => window.dispatchEvent(new window.KeyboardEvent(type, { key: "Enter", repeat }));
+    const button = dom.root.appendChild(document.createElement("button"));
+    /** Whether the browser may do what the key does. */
+    const key = (type: string, repeat = false, name = "Enter") =>
+      button.dispatchEvent(new window.KeyboardEvent(type, { key: name, repeat, bubbles: true, cancelable: true }));
     const click = (detail = 1) => gate!.accepts(new window.MouseEvent("click", { detail }));
     const press = (detail = 1) => {
       fire("pointerdown");
@@ -38,7 +41,7 @@ describe("The gate between two questions in the same place", () => {
     };
     jest.advanceTimersByTime(600);
     expect(press()).toBe(true);
-    return { ready: () => gate!.ready(), next: () => setQuestion("second"), fire, key, click, press };
+    return { ready: () => gate!.ready(), next: (name = "second") => setQuestion(name), fire, key, click, press };
   };
 
   test("a new question is not ready from its first moment on, and is after 600 ms", () => {
@@ -52,17 +55,20 @@ describe("The gate between two questions in the same place", () => {
     expect(press()).toBe(true);
   });
 
-  test("a press on a question that is not ready answers nothing and starts the wait again", () => {
-    const { ready, next, press } = mount();
+  test("presses that come too early answer nothing, and none of them makes the question wait any longer", () => {
+    const { ready, next, key, click, press } = mount();
     next();
-    for (const gap of [120, 200, 300, 450]) {
-      jest.advanceTimersByTime(gap);
-      expect(press()).toBe(false);
+    for (const early of [press, () => click(0), press, () => click(0)]) {
+      jest.advanceTimersByTime(120);
+      key("keydown");
+      key("keyup");
+      expect(early()).toBe(false);
     }
-    jest.advanceTimersByTime(599);
+    jest.advanceTimersByTime(119);
     expect(ready()).toBe(false);
     jest.advanceTimersByTime(1);
     expect(press()).toBe(true);
+    expect(click(0)).toBe(true);
   });
 
   test("the second click of a double click answers nothing, however late the machine delivers it", () => {
@@ -73,33 +79,47 @@ describe("The gate between two questions in the same place", () => {
     expect(press()).toBe(true);
   });
 
-  test("a key held since the last question answers nothing until it was let go and pressed again", () => {
-    const { ready, next, key, click } = mount();
-    key("keydown");
+  test("a held key presses a button once, and nothing has to come up before the next press counts", () => {
+    const { next, key, click, press } = mount();
+    expect(key("keydown")).toBe(true);
+    // the browser clicks only for a key it was not told to ignore
+    for (let held = 0; held < 2000; held += 40) expect(key("keydown", true)).toBe(false);
+    // the window lost the focus, so no key ever came up
+    next();
+    jest.advanceTimersByTime(600);
+    expect(press()).toBe(true);
+    expect(key("keydown")).toBe(true);
+    expect(click(0)).toBe(true);
+    // a held key that moves the focus goes on doing so
+    expect(key("keydown", true, "Tab")).toBe(true);
+  });
+
+  test("after the last question the wait ends once a held key repeats no more", () => {
+    const { ready, next, key } = mount();
     next();
     for (let held = 0; held < 2000; held += 40) {
       key("keydown", true);
-      expect(click(0)).toBe(false);
       jest.advanceTimersByTime(40);
     }
     expect(ready()).toBe(false);
-    key("keyup");
-    jest.advanceTimersByTime(600);
-    key("keydown");
-    expect(click(0)).toBe(true);
-    // held on a question that stays, such as after an error, it does not answer again
-    key("keydown", true);
-    expect(click(0)).toBe(false);
+    jest.advanceTimersByTime(560);
+    expect(ready()).toBe(true);
   });
 
-  test("a pointer that went down on a button still waiting answers nothing when it comes up", () => {
+  test("a pointer that went down before the question was ready answers nothing when it comes up, however late", () => {
     const { ready, next, fire, click, press } = mount();
-    next();
-    // a disabled button reports no pointerdown
-    jest.advanceTimersByTime(700);
+    for (const before of [true, false]) {
+      // on the question before, which was ready, or on this one, which was not
+      if (before) fire("pointerdown");
+      next(before ? "second" : "third");
+      if (!before) fire("pointerdown");
+      jest.advanceTimersByTime(700);
+      fire("pointerup");
+      expect(click()).toBe(false);
+    }
     expect(ready()).toBe(true);
-    fire("pointerup");
-    expect(click()).toBe(false);
     expect(press()).toBe(true);
+    // a click of assistive technology comes without a pointer
+    expect(click()).toBe(true);
   });
 });

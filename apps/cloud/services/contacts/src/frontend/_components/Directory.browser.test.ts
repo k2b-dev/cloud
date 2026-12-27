@@ -1343,6 +1343,12 @@ const openDuplicates = async (page: Page, width: number) => {
   return page.getByRole("dialog", { name: "Ist das dieselbe Person?" });
 };
 
+/** A new pair takes an answer after 0.6 seconds, and nothing on the screen says so. */
+const looked = async (dialog: Locator) => {
+  await dialog.getByText(/\d+ von \d+/).waitFor();
+  await dialog.page().waitForTimeout(1000); // fixed wait: a person looks at the pair before the first press
+};
+
 for (const width of [1440, 390])
   test(`at ${width} px duplicates come one pair after the other, the chosen entry stays, and nothing moves`, async () => {
     const { page, errors } = await open(width);
@@ -1370,8 +1376,7 @@ for (const width of [1440, 390])
       expect(await dialog.locator(".k2-tile-button").nth(1).innerText()).toMatch(/\+49 170 5550142[^]*malin@fjordstudio\.example/);
       const before = await dialogPlaces(dialog);
       const merge = dialog.getByRole("button", { name: "Zusammenführen" });
-      // the buttons of a new pair wait for a moment
-      await merge.click({ trial: true });
+      await looked(dialog);
       await shoot("duplicates-first");
       await second.check();
       expect(await dialogPlaces(dialog)).toEqual(before);
@@ -1403,6 +1408,7 @@ for (const width of [1440, 390])
       const chosen = { keepId: double.id, removeId: malin.id, keepUpdatedAt: double.updatedAt, removeUpdatedAt: malin.updatedAt };
       expect(writes).toEqual([chosen, chosen, chosen]);
       expect(await inSmallWindow(dialog)).toEqual({ buttons: true, end: true });
+      await looked(dialog);
       // the last pair stays as it is: the dialog has nothing left to ask, and the page says what was merged
       await dialog.getByRole("button", { name: "Beide behalten" }).click();
       await dialog.waitFor({ state: "detached" });
@@ -1506,7 +1512,7 @@ for (const width of [1440, 390])
             await settled(page);
             const dialog = await openDuplicates(page, width);
             const target = dialog.getByRole("button", { name: button });
-            await target.click({ trial: true });
+            await looked(dialog);
             await page.evaluate(() => {
               window.addEventListener(
                 "click",
@@ -1521,8 +1527,8 @@ for (const width of [1440, 390])
             if (last) await dialog.waitFor({ state: "detached" });
             else {
               await dialog.getByText("2 von 3").waitFor();
-              // ready again: a person who goes on can, and nothing that was pressed before is still on its way
-              await target.click({ trial: true });
+              // nothing that was pressed before is still on its way
+              await looked(dialog);
               await dialog.getByText("2 von 3").waitFor();
             }
             seen.push({
@@ -1568,6 +1574,7 @@ test("a press that is still down when the next pair comes does not decide it", a
       await route.fulfill({ json: malin });
     });
     const dialog = await openDuplicates(page, 1440);
+    await looked(dialog);
     const [merge, both] = [dialog.getByRole("button", { name: "Zusammenführen" }), dialog.getByRole("button", { name: "Beide behalten" })];
     await merge.click();
     // the button keeps its place while the merge runs
@@ -1577,7 +1584,7 @@ test("a press that is still down when the next pair comes does not decide it", a
     await dialog.getByText("2 von 3").waitFor();
     await pause(page, 1200);
     await page.mouse.up();
-    await merge.click({ trial: true });
+    await looked(dialog);
     await dialog.getByText("2 von 3").waitFor();
     expect(merges).toBe(1);
     // and the next deliberate press works
@@ -1588,6 +1595,100 @@ test("a press that is still down when the next pair comes does not decide it", a
     await page.close();
   }
 }, 30_000);
+
+// A person who works through a long list with the keyboard keeps one pace and does not look at every pair for long. A key
+// that comes too early must neither skip the buttons nor reach the one that closes the dialog.
+test("30 pairs by keyboard alone: Tab finds the same button on each, at every pace, and the dialog stays open", async () => {
+  const list = Array.from({ length: 30 }, (_, index) => ({
+    ...pairs[1]!,
+    first: { ...next, id: `First${index}` },
+    second: { ...next, id: `Second${index}` },
+  }));
+  const walk = async (pace: number) => {
+    const { page, errors } = await open(1440);
+    try {
+      let merges = 0;
+      await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: list }));
+      await page.route("**/contacts/duplicates/merge", (route) => {
+        merges += 1;
+        return route.abort();
+      });
+      const dialog = await openDuplicates(page, 1440);
+      await looked(dialog);
+      const reached: string[] = [];
+      // a pair takes at most the wait and one more round
+      const rounds = 29 * (Math.ceil(600 / (2 * pace)) + 2);
+      for (let round = 0; round < rounds && !(await dialog.getByText("30 von 30").isVisible()); round += 1) {
+        await page.keyboard.press("Tab");
+        reached.push(await page.evaluate(() => document.activeElement?.textContent ?? ""));
+        await pause(page, pace);
+        await page.keyboard.press("Enter");
+        await pause(page, pace);
+      }
+      await dialog.getByText("30 von 30").waitFor();
+      expect({ pace, reached: [...new Set(reached)], merges, errors }).toEqual({
+        pace,
+        reached: ["Beide behalten"],
+        merges: 0,
+        errors: [],
+      });
+      // and every other button is where the Tab key looks for it
+      const order: string[] = [];
+      for (let step = 0; step < 3; step += 1) {
+        await page.keyboard.press("Tab");
+        order.push(
+          await page.evaluate(() => document.activeElement?.textContent || document.activeElement?.getAttribute("aria-label") || ""),
+        );
+      }
+      expect(order).toEqual(["Beide behalten", "Zusammenführen", "Schließen"]);
+    } finally {
+      await page.close();
+    }
+  };
+  await Promise.all([120, 200, 350, 700].map(walk));
+}, 180_000);
+
+// Without an answer of Contacts nobody knows whether the two were merged, so the list says it.
+for (const { answer, sent } of [
+  { answer: { status: 504, code: "upstream_timeout" }, sent: true },
+  { answer: { status: 503, code: "upstream_connection_closed" }, sent: true },
+  { answer: { status: 503, code: "app_unavailable" }, sent: true },
+  { answer: undefined, sent: true },
+  { answer: { status: 503, code: "maintenance" }, sent: false },
+  { answer: { status: 503, code: "gateway_resource_exhausted" }, sent: false },
+])
+  test(`a merge answered with ${answer?.code ?? "nothing"} ${sent ? "is not called failed" : "failed"}`, async () => {
+    const { page, errors } = await open(1440);
+    try {
+      let left = many;
+      let done = false;
+      await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: left }));
+      await page.route("**/contacts/duplicates/merge", async (route) => {
+        if (done) left = left.slice(1);
+        if (!answer) return route.abort();
+        const problem = { type: "about:blank", title: "Request failed", ...answer, appId: "contacts" };
+        await route.fulfill({ status: answer.status, contentType: "application/problem+json", body: JSON.stringify(problem) });
+      });
+      const dialog = await openDuplicates(page, 1440);
+      const merge = dialog.getByRole("button", { name: "Zusammenführen" });
+      await looked(dialog);
+      await merge.click();
+      const says = sent ? "Es ist nicht sicher, ob die Kontakte zusammengeführt wurden." : "Kontakte konnten nicht zusammengeführt werden";
+      await dialog.getByRole("status").getByText(says).waitFor();
+      await dialog.getByText("1 von 3").waitFor();
+      if (sent) {
+        // this time it happened: the pair is gone, which is an answer
+        done = true;
+        await looked(dialog);
+        await merge.click();
+        await dialog.getByText("2 von 3").waitFor();
+        await dialog.getByRole("status").getByText("Kontakte zusammengeführt").waitFor();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
 
 for (const { status, json, says } of [
   { status: 403, json: { code: "FORBIDDEN", message: "Kein Schreibrecht für dieses Buch" }, says: "Kein Schreibrecht für dieses Buch" },
@@ -1606,6 +1707,7 @@ for (const { status, json, says } of [
       await page.route("**/contacts/duplicates", (route) => route.fulfill({ json: pairs }));
       await page.route("**/contacts/duplicates/merge", (route) => route.fulfill({ status, json }));
       const dialog = await openDuplicates(page, 1440);
+      await looked(dialog);
       await dialog.getByRole("button", { name: "Zusammenführen" }).click();
       await dialog.getByRole("status").getByText(says).waitFor();
       await dialog.getByText("1 von 2").waitFor();

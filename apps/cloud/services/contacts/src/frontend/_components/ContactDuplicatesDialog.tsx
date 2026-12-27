@@ -4,7 +4,7 @@ import { createEffect, createMemo, createSignal, type JSX, on, onCleanup, Show }
 import { apiClient } from "@/api/client";
 import type { Contact, ContactDuplicateMatch } from "../../service";
 import { resolveContactName } from "../../shared";
-import { readErrorMessage } from "./api";
+import { isUnanswered, readErrorMessage } from "./api";
 import { detailMessages } from "./detail-messages";
 import { createQuestionGate } from "./question-gate";
 
@@ -34,9 +34,6 @@ export const cardFacts = (contact: Contact, other: Contact): string[] => {
 };
 
 const pairKey = (match: ContactDuplicateMatch) => `${match.first.id}:${match.second.id}`;
-
-/** A merge the server refused because one of the entries changed since the dialog read it. */
-class ChangedMeanwhile extends Error {}
 
 /**
  * The possible duplicates of a book, one pair after the other: is this the same person, and which entry stays? What the
@@ -77,22 +74,25 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
   /** A read after the first one failed: its pairs may be out of date, so nothing is asked until a read works. */
   const reloadFailed = () => matches.data() !== undefined && Boolean(matches.error());
   const merge = mutations.create<
-    Contact,
+    void,
     { match: ContactDuplicateMatch; keepId: string; removeId: string; keepUpdatedAt: string; removeUpdatedAt: string }
   >({
     mutation: async ({ match, ...json }, { abortSignal }) => {
       const bookId = props.bookId;
-      const response = await apiClient.books[":bookId"].contacts.duplicates.merge.$post(
-        { param: { bookId }, json },
-        { init: { signal: abortSignal } },
-      );
-      if (response.ok) {
-        const contact = await response.json();
-        setMergedPairs(new Set([...mergedPairs(), pairKey(match)]));
-        return contact;
-      }
-      if (response.status === 409) throw new ChangedMeanwhile(t().contactsChangedMeanwhile);
-      throw new Error(await readErrorMessage(response, t().mergeContactsFailed));
+      const response = await apiClient.books[":bookId"].contacts.duplicates.merge
+        .$post({ param: { bookId }, json }, { init: { signal: abortSignal } })
+        .catch(() => undefined);
+      const unanswered = !response || (await isUnanswered(response));
+      if (abortSignal.aborted) return;
+      if (response?.status === 409) throw new Error(t().contactsChangedMeanwhile);
+      if (response && !response.ok && !unanswered) throw new Error(await readErrorMessage(response, t().mergeContactsFailed));
+      setMergedPairs(new Set([...mergedPairs(), pairKey(match)]));
+      if (!unanswered) return;
+      // nobody knows whether they were merged, so the list says it: a merged pair is no longer in it
+      setChanged(true);
+      await matches.refresh();
+      const listed = (matches.data() ?? []).some((other) => pairKey(other) === pairKey(match));
+      if (matches.error() || listed) throw new Error(t().mergeUnclear);
     },
     onSuccess: async () => {
       setChanged(true);
@@ -102,7 +102,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
     onError: async (failure) => {
       setError(failure.message);
       // the entries as they are now, so the person decides about what the server has
-      if (failure instanceof ChangedMeanwhile) await matches.refresh();
+      await matches.refresh();
     },
   });
   onCleanup(() => {
@@ -128,12 +128,13 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
     [...choices].find((choice) => choice.checked)?.focus();
   };
   // The focus goes to the new question, never on to a button that decides it: a key pressed again does nothing there, and
-  // a screen reader reads the new pair. A click on a button that still waits takes the focus off everything, so it comes
-  // back once the buttons work.
+  // a screen reader reads the new pair.
   createEffect(on(question, focusPair));
-  createEffect(() => {
-    if (gate.ready() && !document.activeElement?.matches("input, button")) focusPair();
-  });
+  /** Answers with a press that counts. One that came too early leaves the focus on the pair, where the next one starts. */
+  const answer = (event: MouseEvent, decide: () => void) => {
+    if (gate.accepts(event) && !finished()) decide();
+    else focusPair();
+  };
   // The page says that contacts were merged, as this dialog is gone then. It waits for the gate as well, so a press meant
   // for the last pair does not reach what lies below.
   createEffect(() => {
@@ -199,7 +200,7 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
     if (reloadFailed())
       return (
         <Inline>
-          <Text tone="bad">{changed() ? t().mergedReloadFailed : t().inspectDuplicatesFailed}</Text>
+          <Text tone="bad">{error() ?? (changed() ? t().mergedReloadFailed : t().inspectDuplicatesFailed)}</Text>
           <Button variant="text" onClick={() => void matches.refresh()}>
             {t().retryReload}
           </Button>
@@ -231,18 +232,23 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
           when={shown()}
           fallback={
             // it can take the place of the buttons, after an error on the last pair
-            <Button disabled={error() !== undefined && !gate.ready()} onClick={() => props.close(changed())}>
+            <Button
+              onClick={(event) => {
+                if (error() === undefined || gate.accepts(event)) props.close(changed());
+              }}
+            >
               {t().close}
             </Button>
           }
         >
           {(match) => (
             <>
+              {/* Neither is out of reach while it waits, for the pause or for a merge (`reason`, `busy`): the Tab key would
+                  go on to the button that closes, and nobody would hear of a pointer that goes down there. */}
               <Button
-                disabled={busy() || reloadFailed() || !gate.ready() || finished()}
-                onClick={(event) => {
-                  if (gate.accepts(event)) keepBoth(match());
-                }}
+                disabled={busy() || reloadFailed()}
+                reason={busy() ? t().mergeRunning : undefined}
+                onClick={(event) => answer(event, () => keepBoth(match()))}
               >
                 {t().keepBoth}
               </Button>
@@ -250,10 +256,8 @@ function DuplicateReviewDialog(props: { bookId: string; close: (changed: boolean
                 variant="primary"
                 icon="arrow-merge"
                 busy={busy()}
-                disabled={reloadFailed() || !gate.ready() || finished()}
-                onClick={(event) => {
-                  if (gate.accepts(event)) void mergePair(match());
-                }}
+                disabled={reloadFailed()}
+                onClick={(event) => answer(event, () => void mergePair(match()))}
               >
                 {t().merge}
               </Button>
