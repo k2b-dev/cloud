@@ -577,7 +577,8 @@ function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean }): JSX.Elem
         <Show when={form.entries().some((entry) => entry.principal.type === "authenticated")}>
           <Text type="meta">{t().authenticatedExplanation}</Text>
         </Show>
-        {/* Counting, its result and a failure share one line, so nothing below moves. */}
+        {/* Counting, its result, a failure and the wait before it (a space that keeps the height) share one line, so
+            nothing moves: the dialog is centred, and an open menu and the button being pressed would move with it. */}
         <Text type="meta">
           {!form.intent?.pending() && form.previewError()
             ? t().audienceCountFailed
@@ -585,7 +586,7 @@ function ChannelFieldsV2(props: { form: ChannelForm; guest: boolean }): JSX.Elem
               ? t().countingAudience
               : !form.recovering() && form.count() !== undefined
                 ? t().discoveryAudience({ count: form.count() ?? 0 })
-                : " "}
+                : "\u00a0"}
         </Text>
         <Show when={!form.intent?.pending() && form.previewError()}>
           <Button variant="text" onClick={() => void form.preview()}>

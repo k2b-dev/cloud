@@ -22,7 +22,8 @@ import {
 } from "@k2b/editor/markdown";
 import { encoding } from "@k2b/stdlib";
 import { AppWorkspace, Button, installAppWorkspaceController, LocaleProvider, NoticeCard, ScrollArea } from "@k2b/ui";
-import { TextEditor, type TextEditorControls } from "@k2b/ui/text-editor";
+import { type MenuAction, TextEditor, type TextEditorControls } from "@k2b/ui/text-editor";
+import * as T from "@k2b/ui/text-editor/model";
 import { createSignal, onMount, Show } from "solid-js";
 import { render } from "solid-js/web";
 import { yCollab } from "y-codemirror.next";
@@ -143,6 +144,23 @@ const post = async (request: NoteTableActionRequest) => {
     return respond(500, { message: "Saved later.", code: "table_action_persist_failed", accepted: true, cursor: "2", receipt: null });
   return respond(200, { changed: true, cursor: result.cursor, receipt: null, focus: "focus" in result ? result.focus : null });
 };
+
+/** The second person's own table actions, planned by the same server. */
+const peerStructure = createNotebookTableStructure({
+  ytext: peer.getText("codemirror"),
+  provider: {
+    canStructure: () => true,
+    restoreRevision: () => "1",
+    beginAction: () => ({ applied: Promise.resolve(), cancel() {} }),
+    setInverseHandler() {},
+  },
+  post,
+  notify: (message) => {
+    throw new Error(message);
+  },
+  fallback: () => "The second person's table action failed",
+  onUnknown() {},
+});
 
 function Harness() {
   const [view, setView] = createSignal<EditorView>();
@@ -350,6 +368,26 @@ function Harness() {
         while (current.state.field(markdownEditorFocused)) await told();
       },
       besideNew: () => drawnBesideNew(view()!),
+      peerReplace(find, insert) {
+        const text = peer.getText("codemirror");
+        const at = text.toString().indexOf(find);
+        if (at < 0) throw new Error(`Missing peer target: ${find}`);
+        peer.transact(() => {
+          text.delete(at, find.length);
+          text.insert(at, insert);
+        });
+      },
+      async peerTable(action, column) {
+        const table = T.findTables(peer.getText("codemirror").toString())[0]!;
+        const line = table.lines[0]!;
+        await peerStructure.perform(action, {
+          tableFrom: table.from,
+          rowFrom: line.from,
+          columnFrom: line.cells[column]!.from,
+          row: 0,
+          column,
+        });
+      },
       peerCursor(inside, color = "#0a7f5a") {
         peerAwareness.setLocalStateField("user", { userId: "u2", name: "Paul", color });
         const text = peer.getText("codemirror");
@@ -423,8 +461,10 @@ function Harness() {
                 void actions.redo();
               },
               boundary: () => undoManager.stopCapturing(),
+              groupUndo: () => actions.groupUndo(),
               structure,
               renderCell: taggedCells("Book01", presentation.renderCell),
+              formulas: presentation.formulas,
             }}
             onDroppedImages={(count, files) => files.length >= count}
             onReady={(controller, next) => {
@@ -482,6 +522,9 @@ export type NoteHarness = {
   readAgain: (how: "click" | "leave") => Promise<void>;
   /** What the editor draws now, and what one shows that is built from the same text and selection. */
   besideNew: () => { open: string[]; built: string[] };
+  /** The second person writes something else in one place. */
+  peerReplace: (find: string, insert: string) => void;
+  peerTable: (action: MenuAction, column: number) => Promise<void>;
   peerCursor: (inside: string, color?: string) => void;
   insertTable: (rows: number, cols: number) => Promise<void>;
   placeCaret: (text: string, offset: number, selectedLength?: number) => void;
