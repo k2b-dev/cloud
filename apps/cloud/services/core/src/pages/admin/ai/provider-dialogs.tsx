@@ -282,7 +282,7 @@ export function AddProviderDialog(props: {
 
       setFailure(undefined);
       if (!created() && props.existing.includes(intent.providerId)) {
-        setFailure({ words: t().nameTakenHelp({ id: intent.providerId }), field: "name" });
+        setFailure({ words: t().nameTakenHelp, field: "name" });
         return;
       }
       try {

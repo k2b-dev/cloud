@@ -699,8 +699,12 @@ function measureInPage(options: InPage): DomResult {
     // 4. Double lines: parallel, at most 1 px apart, sharing more than 1 px of length, of different elements.
     // A floating layer (SelectionBar, UnsavedBar, ProgressTray) stands over the rows on purpose: its lines meet the rows'
     // lines only by chance of the scroll, so lines are compared within one layer.
-    const layerOf = (element: Element) =>
-      element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray, .k2-touch-nav, .k2-touch-action");
+    // So does the foot of a form while it stands fixed at the bottom of the phone (`Pane footFixed`).
+    const layerOf = (element: Element) => {
+      const layer = element.closest(".k2-selbar, .k2-scroll > .k2-unsaved, .k2-tray, .k2-touch-nav, .k2-touch-action");
+      const foot = layer ? null : element.closest("[data-foot-fixed]");
+      return foot && getComputedStyle(foot).position === "fixed" ? foot : layer;
+    };
     const otherLayer = (a: Element, b: Element) => layerOf(a) !== layerOf(b);
     const collapsedPair = (a: Element, b: Element) => {
       const table = a.closest("table");

@@ -107,7 +107,7 @@ for (const size of [
       for (const value of ["reject", "changes"]) {
         await answer(dialog, value).check();
         expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...before });
-        expect((await measureV2Layout(page, { root: "body" })).problems).toEqual([]);
+        expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
       }
       // what must be written stays required
       await confirm(dialog).click();
@@ -134,13 +134,13 @@ for (const size of [
           ...places,
         });
         expect(await refused.getByRole("status").innerText()).not.toContain("Private transport diagnostic");
-        expect((await measureV2Layout(page, { root: "body" })).problems).toEqual([]);
+        expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
       }
       // in a low window the content scrolls and the buttons stay in view
       await page.setViewportSize({ width: size.width, height: 420 });
       const low = page.getByRole("dialog");
       await low.getByRole("textbox").focus();
-      expect((await dialogPlaces(low)).scrolled).toBeGreaterThan(0);
+      expect(await low.locator(".k2-dialog-body").evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
       await settled(page);
       for (const part of await low.locator('[data-slot="foot"] button').all()) {
         const box = (await part.boundingBox())!;

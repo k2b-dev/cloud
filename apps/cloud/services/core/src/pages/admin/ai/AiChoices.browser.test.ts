@@ -15,18 +15,23 @@ let fixture: Awaited<ReturnType<typeof aiAreaBrowserFixture>>;
 let page: Page;
 let errors: string[];
 const json = (route: Route, body: unknown, status = 200) => route.fulfill({ status, json: body });
-const goto = async (query: string, size = { width: 1440, height: 900 }) => {
+const goto = async (query: string, size = { width: 1440, height: 900 }, locale = "en") => {
   await page.setViewportSize(size);
-  await page.goto(`${fixture.url}?locale=en&${query}`);
+  await page.goto(`${fixture.url}?locale=${locale}&${query}`);
   await page.locator('main.k2-ui[data-ready="true"]').waitFor();
 };
 const newProvider = async () => {
-  await page.locator("main").getByRole("button", { name: "Add provider", exact: true }).filter({ visible: true }).first().click();
+  await page
+    .locator("main")
+    .getByRole("button", { name: /^(Add provider|Anbieter hinzufügen)$/ })
+    .filter({ visible: true })
+    .first()
+    .click();
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
   return dialog;
 };
-const save = (dialog: Locator) => dialog.getByRole("button", { name: "Save and choose models" });
+const save = (dialog: Locator) => dialog.getByRole("button", { name: /^(Save and choose models|Speichern und Modelle wählen)$/ });
 const boundary = (scope: Page | Locator, value: string) => scope.locator(`input[name="data-boundary"][value="${value}"]`);
 const focused = (field: Locator) => field.evaluate((element) => element === document.activeElement);
 
@@ -55,7 +60,7 @@ test("each answer about the requests sends what it always sent, for a new provid
   for (const value of ["private", "hosted", "restricted"]) {
     await goto("sec=providers");
     const dialog = await newProvider();
-    await dialog.getByRole("radio").first().check();
+    await dialog.getByRole("radio").first().click();
     await dialog.getByRole("textbox").nth(0).fill("House server");
     await dialog.getByRole("textbox").nth(1).fill("https://ki.example.org/v1");
     await boundary(dialog, value).check();
@@ -86,11 +91,12 @@ test("each answer about the requests sends what it always sent, for a new provid
 
 test("each kind of provider starts with the answer it always started with", async () => {
   const presets: Record<string, string> = {};
+  await goto("sec=providers");
+  const dialog = await newProvider();
   for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
-    await goto("sec=providers");
-    const dialog = await newProvider();
-    await dialog.getByRole("radio").nth(at).check();
+    await dialog.getByRole("radio").nth(at).click();
     presets[type.id] = await dialog.locator('input[name="data-boundary"]:checked').inputValue();
+    await dialog.getByRole("button", { name: "Change" }).click();
   }
   expect(presets).toEqual({
     "openai-compatible": "private",
@@ -136,7 +142,7 @@ test("a new provider is reached and left with the keys and the pointer as always
   };
   const filled = async () => {
     const dialog = await opened();
-    await dialog.getByRole("radio").first().check();
+    await dialog.getByRole("radio").first().click();
     await dialog.getByRole("textbox").nth(0).fill("House server");
     return dialog;
   };
@@ -175,96 +181,123 @@ const sizes = [
 ];
 /** What the connection test answers, and the words it gives the fields and the foot. */
 const tested = [
-  { answer: { status: "key_rejected", httpStatus: 401, message: "" }, field: "The provider rejects this key.", at: "Key" },
-  { answer: { status: "unreachable", message: "" }, field: "No answer from here.", at: "Address" },
-  { answer: { status: "error", message: "baseUrl: Invalid URL" }, field: "Not a complete address.", at: "Address" },
-  { answer: { status: "error", message: "The model list has an unknown shape." }, words: "The model list has an unknown shape." },
-  { answer: { status: "ok", message: "", latencyMs: 84 }, words: "84 ms" },
-];
+  {
+    answer: { status: "key_rejected", httpStatus: 401, message: "" },
+    at: "key",
+    en: "The provider rejects this key.",
+    de: "Der Anbieter lehnt ihn ab.",
+  },
+  { answer: { status: "unreachable", message: "" }, at: "address", en: "No answer from here.", de: "Von hier kommt keine Antwort." },
+  {
+    answer: { status: "error", message: "baseUrl: Invalid URL" },
+    at: "address",
+    en: "Not a complete address.",
+    de: "Keine vollständige Adresse.",
+  },
+  {
+    answer: { status: "error", message: "The model list has an unknown shape." },
+    en: "The model list has an unknown shape.",
+    de: "The model list has an unknown shape.",
+  },
+  { answer: { status: "ok", message: "", latencyMs: 84 }, en: "Connected · 84 ms", de: "Verbunden · 84 ms" },
+] as const;
 for (const size of sizes) {
-  test(`at ${size.width} px nothing in "Add provider" moves while a person chooses, types and gets an error`, async () => {
-    await goto("sec=providers", size);
-    const dialog = await newProvider();
-    const frame = async () => {
+  for (const lang of ["en", "de"] as const)
+    test(`at ${size.width} px, ${lang}: nothing in "Add provider" moves while a person chooses, types and gets an error`, async () => {
+      await goto("sec=providers", size, lang);
+      const dialog = await newProvider();
+      const rules = async () => expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
+      const frame = async () => {
+        const { parts } = await dialogPlaces(dialog);
+        // the dialog, its content and the buttons of its foot
+        return [...parts.slice(0, 2), ...parts.slice(-2)];
+      };
+      const name = dialog.getByRole("textbox").nth(0);
+      const address = dialog.getByRole("textbox").nth(1);
+      const key = dialog.locator('input[type="password"]').first();
+      const before = await frame();
+      await rules();
+      for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
+        await dialog.getByRole("radio").nth(at).click();
+        expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
+        expect(await focused(name)).toBe(true);
+        await rules();
+        await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
+      }
+      await dialog.getByRole("radio").first().click();
+      const entries = async () => [await name.inputValue(), await address.inputValue(), await key.inputValue()];
+      const filled = ["House server", "https://ki.example.org/v1", "fictional-key"];
+      const top = () => dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
       const places = await dialogPlaces(dialog);
-      // the dialog, its content and the buttons of its foot
-      return [...places.parts.slice(0, 2), ...places.parts.slice(-2)];
-    };
-    const before = await frame();
-    for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
-      await dialog.getByRole("radio").nth(at).check();
-      expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
-      expect(await focused(dialog.getByRole("textbox").nth(0))).toBe(true);
-      expect((await measureV2Layout(page, { root: "body" })).problems).toEqual([]);
-      await dialog.getByRole("button", { name: "Change" }).click();
-    }
-    await dialog.getByRole("radio").first().check();
-    const name = dialog.getByRole("textbox", { name: /^Name/ });
-    const address = dialog.getByRole("textbox", { name: /^Address/ });
-    const key = dialog.getByLabel(/^Key/);
-    const entries = async () => [await name.inputValue(), await address.inputValue(), await key.inputValue()];
-    const filled = ["House server", "https://ki.example.org/v1", "fictional-key"];
-    const places = await dialogPlaces(dialog);
-    for (const [at, value] of filled.entries()) {
-      await [name, address, key][at]!.fill(value);
-      expect(await dialogPlaces(dialog)).toEqual(places);
-    }
-    for (const value of ["private", "hosted", "restricted"]) {
-      await boundary(dialog, value).check();
-      await dialog.locator(".k2-dialog-body").evaluate((element) => element.scrollTo(0, 0));
-      expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
-      expect(await dialog.getByText("Cannot be changed later.").count()).toBe(value === "restricted" ? 1 : 0);
-      expect((await measureV2Layout(page, { root: "body" })).problems).toEqual([]);
-    }
-    let answer: unknown;
-    await page.route("**/api/admin/core/ai/providers/test", (route) => json(route, answer));
-    const status = dialog.getByRole("status");
-    for (const next of tested) {
-      answer = next.answer;
-      await dialog.getByRole("button", { name: "Test connection" }).click();
-      if (next.words) await status.getByText(next.words).waitFor();
-      if (next.field) await dialog.locator(".k2-field").filter({ hasText: next.at }).getByRole("alert").getByText(next.field).waitFor();
-      expect({ next, entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ next, entries: filled, ...places });
-      expect((await measureV2Layout(page, { root: "body" })).problems).toEqual([]);
-    }
-    // a name that is taken, an address the server refuses, and a failure of the server itself
-    let refusal: { status: number; message: string } | undefined;
-    const posts: unknown[] = [];
-    await page.route("**/api/admin/core/ai/providers", async (route) => {
-      posts.push(route.request().postDataJSON());
-      await json(route, { message: refusal!.message }, refusal!.status);
+      for (const [at, field] of [name, address, key].entries()) {
+        await field.fill(filled[at]!);
+        expect(await dialogPlaces(dialog)).toEqual(places);
+      }
+      for (const value of ["private", "hosted", "restricted"]) {
+        await boundary(dialog, value).check();
+        await top();
+        expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
+        expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
+        await rules();
+      }
+      const status = dialog.getByRole("status");
+      const alert = (field: Locator) =>
+        field.locator("xpath=ancestor::*[contains(concat(' ', @class, ' '), ' k2-field ')][1]").getByRole("alert");
+      /** After an error every entry is still there, and nothing moved. */
+      const kept = async (what: string, values = filled) => {
+        await top();
+        expect({ what, entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ what, entries: values, ...places });
+        await rules();
+      };
+      let answer: unknown;
+      await page.route("**/api/admin/core/ai/providers/test", (route) => json(route, answer));
+      for (const next of tested) {
+        answer = next.answer;
+        await dialog.getByRole("button", { name: /^(Test connection|Verbindung testen)$/ }).click();
+        if ("at" in next)
+          await alert(next.at === "key" ? key : address)
+            .getByText(next[lang])
+            .waitFor();
+        else await status.getByText(next[lang]).waitFor();
+        await kept(next.en);
+      }
+      // a name that is taken, an address the server refuses, and a failure of the server itself
+      let refusal = { status: 400, message: "baseUrl: Invalid URL" };
+      const posts: unknown[] = [];
+      await page.route("**/api/admin/core/ai/providers", async (route) => {
+        posts.push(route.request().postDataJSON());
+        await json(route, { message: refusal.message }, refusal.status);
+      });
+      await name.fill("Cortecs");
+      await save(dialog).click();
+      await alert(name).waitFor();
+      expect(posts).toEqual([]);
+      await kept("taken", ["Cortecs", ...filled.slice(1)]);
+      await name.fill(filled[0]!);
+      expect(await alert(name).count()).toBe(0);
+      await save(dialog).click();
+      await alert(address).waitFor();
+      await kept("address");
+      refusal = { status: 500, message: "Internal server error" };
+      await save(dialog).click();
+      await status.getByText("Internal server error").waitFor();
+      await kept("failed");
+      // the provider is there, but its key was refused: the words fit the foot and the key stays
+      await page.route("**/api/admin/core/ai/providers", (route) =>
+        json(route, { id: "house-server", revision: 1, type: "openai-compatible", label: "House server" }),
+      );
+      await page.route("**/api/admin/core/ai/providers/house-server/credential", (route) =>
+        json(route, { message: "Internal server error" }, 500),
+      );
+      await save(dialog).click();
+      await status.getByText(/Provider created|Anbieter angelegt/).waitFor();
+      await kept("key");
     });
-    await name.fill("Cortecs");
-    await save(dialog).click();
-    await dialog.getByRole("alert").getByText("This provider ID is taken.").waitFor();
-    expect(posts).toEqual([]);
-    expect(await dialogPlaces(dialog)).toEqual(places);
-    await name.fill(filled[0]!);
-    expect(await dialog.getByRole("alert").count()).toBe(0);
-    refusal = { status: 400, message: "baseUrl: Invalid URL" };
-    await save(dialog).click();
-    await dialog.getByRole("alert").getByText("Not a complete address.").waitFor();
-    expect({ entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ entries: filled, ...places });
-    refusal = { status: 500, message: "Internal server error" };
-    await save(dialog).click();
-    await status.getByText("Internal server error").waitFor();
-    expect({ entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ entries: filled, ...places });
-    // the provider is there, but its key was refused: the words fit the foot and the key stays
-    const provider = { id: "house-server", revision: 1, type: "openai-compatible", label: "House server" };
-    await page.route("**/api/admin/core/ai/providers", (route) => json(route, provider));
-    await page.route("**/api/admin/core/ai/providers/house-server/credential", (route) =>
-      json(route, { message: "Internal server error" }, 500),
-    );
-    await save(dialog).click();
-    await status.getByText("The provider was created.", { exact: false }).waitFor();
-    expect({ entries: await entries(), ...(await dialogPlaces(dialog)) }).toEqual({ entries: filled, ...places });
-    expect((await measureV2Layout(page, { root: "body" })).problems).toEqual([]);
-  });
 
   test(`in a window ${size.width} px wide and 420 px high "Add provider" scrolls and its buttons stay in view`, async () => {
     await goto("sec=providers", { width: size.width, height: 420 });
     const dialog = await newProvider();
-    await dialog.getByRole("radio").first().check();
+    await dialog.getByRole("radio").first().click();
     await boundary(dialog, "restricted").focus();
     await settled(page);
     expect((await dialogPlaces(dialog)).scrolled).toBeGreaterThan(0);

@@ -286,6 +286,8 @@ export const codeReviewMessages = i18n.define({
       rejectConfirm: "Reject",
       dialogCancel: "Cancel",
       dialogFailed: "Not decided. Your text stays here. Try again.",
+      dialogNotYours: "You cannot decide this version any more. Sign in again or ask another admin.",
+      dialogLater: "Cloud takes no decisions right now. Your text stays here. Try again later.",
       // Common
       unknownAuthor: "unknown",
       rowReason: ({ row }: { row: CodePolicyRow }) => ROW_REASON_EN[row],
@@ -501,6 +503,8 @@ export const codeReviewMessages = i18n.define({
       rejectConfirm: "Ablehnen",
       dialogCancel: "Abbrechen",
       dialogFailed: "Nicht entschieden. Dein Text bleibt hier. Versuch es noch einmal.",
+      dialogNotYours: "Du kannst diese Version nicht mehr entscheiden. Melde dich neu an oder frag einen anderen Admin.",
+      dialogLater: "Cloud nimmt gerade keine Entscheidungen an. Dein Text bleibt hier. Versuch es später.",
       unknownAuthor: "unbekannt",
       rowReason: ({ row }) => ROW_REASON_DE[row],
       rowConsequence: ({ row }) => ROW_CONSEQUENCE_DE[row],

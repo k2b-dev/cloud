@@ -101,6 +101,17 @@ export type CodeReviewProps = {
   /** The page of the open list the review was opened from. */
 };
 
+/** The server refused a decision and saved nothing. */
+class DecisionRefused extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
 /** Survives the reload after a decision: what the page tells about it once (the decision, a conflict, a withdrawal). */
 const DECIDED_KEY = "k2b-code-decided";
 type Arrival = {
@@ -287,7 +298,7 @@ export function createCodeReview(props: CodeReviewProps) {
         return;
       }
       setBusy(false);
-      throw Object.assign(new Error(refused.text), { code: refused.code });
+      throw new DecisionRefused(refused.text, status, refused.code);
     }
   };
 
@@ -809,6 +820,12 @@ export function ReviewDialog(props: { review: CodeReview }) {
   const close = () => {
     if (!sending()) review.setDialog(false);
   };
+  /** The refusals of an answer that keeps a version off, in the two lines the foot keeps for them on a phone. */
+  const refusedWords = (failure: unknown) => {
+    const { code, status } = failure instanceof DecisionRefused ? failure : { code: undefined, status: undefined };
+    if (code === "BUSY" || code === "UNAVAILABLE") return t().dialogLater;
+    return status === 401 || status === 403 || status === 404 ? t().dialogNotYours : t().dialogFailed;
+  };
   const submit = async () => {
     if (sending()) return;
     setRefused(undefined);
@@ -821,7 +838,7 @@ export function ReviewDialog(props: { review: CodeReview }) {
     try {
       await review.send(changes() ? "changes_requested" : "rejected", comment);
     } catch (failure) {
-      setRefused(failure instanceof Error && failure.message ? failure.message : t().dialogFailed);
+      setRefused(refusedWords(failure));
       setSending(false);
     }
   };

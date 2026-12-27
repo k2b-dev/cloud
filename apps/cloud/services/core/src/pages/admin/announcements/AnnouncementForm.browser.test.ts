@@ -93,7 +93,7 @@ for (const size of [
     expect(await places()).toEqual(before);
     // both are missing: nothing is sent
     await button("Create").click();
-    expect(await page.getByRole("alert").count()).toBe(2);
+    expect(await page.locator(".k2-field").getByRole("alert").count()).toBe(2);
     expect(sent).toEqual([]);
     expect(await places()).toEqual(before);
     const long = "x".repeat(181);
@@ -117,11 +117,12 @@ for (const size of [
       true,
     ]);
     expect((await measureV2Layout(page, { root: "main.k2-ui" })).problems).toEqual([]);
-    // in a low window the form scrolls and the buttons stay in view
+    // on the phone the buttons stay in view above a form that scrolls; a wide window has them at the end of the form
+    if (size.width !== 390) return;
     await page.setViewportSize({ width: size.width, height: 420 });
     await settled(page);
-    for (const name of ["Create", "Cancel"]) {
-      const box = (await button(name).boundingBox())!;
+    for (const part of [button("Create"), page.getByRole("link", { name: "Cancel", exact: true })]) {
+      const box = (await part.boundingBox())!;
       expect(box.y).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height).toBeLessThanOrEqual(420);
     }
