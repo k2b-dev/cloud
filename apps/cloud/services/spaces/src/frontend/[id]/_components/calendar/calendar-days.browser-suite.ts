@@ -9,7 +9,7 @@ import { createComponent } from "solid-js";
 import { renderToString } from "solid-js/web";
 import type { CalendarItem, SpaceItem, SpaceItemTemplate, SpaceTag } from "@/contracts";
 import { PERSON_COLORS } from "../../../../../../../../../packages/ui/src/surfaces/person-color";
-import { browserName, launchBrowser, settled } from "../../../../../../../../../packages/ui/test/browser";
+import { browserName, launchBrowser, marksOnceOver, recordMarks, settled } from "../../../../../../../../../packages/ui/test/browser";
 import { registerSsrTestPlugin } from "../../../../../../../../../packages/ui/test/ssr-test-plugin";
 import { SPACE_COLORS } from "../../../_components/space-colors";
 import type { CalendarTray } from "../workspace/workspace-types";
@@ -903,10 +903,12 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     expect(await day.evaluate((element) => element === document.activeElement)).toBe(true);
     expect(await day.getAttribute("aria-pressed")).toBe("true");
 
+    // The celebration ends by itself, so it is recorded from before the check-off.
+    const cheer = { selector: ".k2b-calendar-days__note[data-cheer]", name: "data-calendar-keys" };
+    await page.evaluate(recordMarks, cheer);
     await page.getByRole("checkbox", { name: "Erledigt: Frachtbriefe prüfen" }).click();
     // It was the last to-do due today, so today's heading celebrates for a moment in the place of its note.
     const note = page.locator(".k2b-calendar-days__day[data-today] .k2b-calendar-days__note");
-    expect(await note.getAttribute("data-cheer")).toBe("true");
     expect(await note.locator(".k2b-calendar-days__cheer").textContent()).toBe("Alles für heute erledigt");
     await page.waitForFunction(() =>
       document.querySelector('[data-politeness="polite"]')?.textContent?.includes("Alles für heute erledigt"),
@@ -917,9 +919,10 @@ describe(`Spaces day and week views in ${browserName}`, () => {
     // Reopening the task at once ends the moment; otherwise it ends by itself after about two seconds.
     await page.getByRole("checkbox", { name: "Erledigt: Frachtbriefe prüfen" }).click();
     expect(await note.getAttribute("data-cheer")).toBeNull();
+    expect(await page.evaluate(() => window.marks.map((mark) => mark.of))).toEqual([TODAY]);
+    await page.evaluate(recordMarks, cheer);
     await page.getByRole("checkbox", { name: "Erledigt: Frachtbriefe prüfen" }).click();
-    expect(await note.getAttribute("data-cheer")).toBe("true");
-    await page.waitForFunction(() => !document.querySelector(".k2b-calendar-days__note[data-cheer]"), undefined, { timeout: 4000 });
+    expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([TODAY]);
     await page.context().close();
   }, 40_000);
 
@@ -1743,9 +1746,11 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       expect(moved).toMatchObject({ allDay: false });
       expect(await page.locator(band("Late01")).getAttribute("data-checkbox")).toBe("true");
       // The planned task is still open today, so checking off the last deadline does not finish the day.
+      await page.evaluate(recordMarks, { selector: ".k2b-calendar-days__note[data-cheer]", name: "data-calendar-keys" });
       await page.getByRole("checkbox", { name: "Erledigt: Frachtbriefe prüfen" }).click();
       await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed"));
-      expect(await page.locator(".k2b-calendar-days__note[data-cheer]").count()).toBe(0);
+      // Also no celebration that is over by now.
+      expect(await page.evaluate(() => window.marks)).toEqual([]);
     } finally {
       await page.context().close();
     }
@@ -1757,12 +1762,13 @@ describe(`Spaces day and week views in ${browserName}`, () => {
       await watchDetail(page);
       writes.splice(0);
       await page.locator('.k2b-calendar-marker[data-calendar-entry="Fracht"] .k2b-calendar-event').focus();
+      await page.evaluate(recordMarks, { selector: ".k2b-calendar-week__head[data-cheer]", name: "data-calendar-head" });
       await page.keyboard.press("Space");
       expect(await eventually(() => writes.find((write) => write.path === "/api/spaces/Space1/items/Fracht/completed")?.body)).toEqual(
         expect.objectContaining({ completed: true }),
       );
       expect(await page.getByRole("checkbox", { name: "Erledigt: Frachtbriefe prüfen" }).getAttribute("aria-checked")).toBe("true");
-      expect(await page.locator(`.k2b-calendar-week__head[data-calendar-head="${TODAY}"]`).getAttribute("data-cheer")).toBe("true");
+      expect(await marksOnceOver(page, { lasting: 1_000 })).toEqual([TODAY]);
       expect(await page.evaluate(() => (window as unknown as { opened: string[] }).opened)).toEqual([]);
     } finally {
       await page.context().close();
