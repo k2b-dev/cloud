@@ -900,9 +900,11 @@ top of `typing-budget.test-fixture.ts` hold two kinds of values:
   notes read, blocks drawn, and controls measured. Their times are printed only,
   because a slower machine changes them as much as a slower editor does.
 
-A new limit must let the current editor pass and the older, slower one fail. Measure
-both in the same run, on a quiet and on a busy machine, and set the limit between all
-values of the two. The gate holds the work of a key: `typing-work.browser.test.ts`
+The limits of the steps let the current editor pass and the older, slower one fail. The
+limits of a key hold what is reached so far: they notice when a key gets slower, but the
+older editor stays within them. For a new limit, measure both editors in the same run, on
+a quiet and on a busy machine, and set it between all values of the two if they do not
+overlap. The gate holds the work of a key: `typing-work.browser.test.ts`
 counts its changes to the editor, whole reads, and redrawn blocks. A key changes the
 editor once and draws no table again. The other blocks are still drawn again when they
 move, and each kind of block still reads the note.

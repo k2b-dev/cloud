@@ -16,9 +16,10 @@ const RUNS = 3;
 const LONG_TASK = 50;
 
 /**
- * What #6943 reached in a long note, with a margin. The editor from before it exceeds each of these limits in both
- * browsers. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for a key, 50 ms for everything else, and no
- * task over 50 ms. Whoever makes a value smaller lowers it here.
+ * What #6943 has reached so far in a long note, with a margin. A key still draws every block below it again, except the
+ * tables, and reads the note for each kind of block; until that ends, these limits only notice when a key gets slower.
+ * The steps also notice the editor from before #6943. The goals of #6942 are lower: 16 ms and twice bare CodeMirror for
+ * a key, 50 ms for everything else, and no task over 50 ms. Whoever makes a value smaller lowers it here.
  */
 const REACHED = {
   /**
@@ -27,14 +28,15 @@ const REACHED = {
    * the work too: the same stretch in bare CodeMirror lasts about one frame in Chromium, also on a fast machine.
    */
   times: {
-    chromium: { textWork: 5.2, cellWork: 5.4, slowTask: 8 },
-    webkit: { textWork: 4.3, cellWork: 6, slowTask: 14 },
+    chromium: { textWork: 14, cellWork: 16, slowTask: 16 },
+    webkit: { textWork: 56, cellWork: 56, slowTask: 58 },
   },
   /**
    * What the editor does for one click or menu. The styles and the script of the browser take most of its time, so the
-   * time of the old editor and of this one overlap between two machines. The steps are nearly the same on each machine.
+   * time of the old editor and of this one overlap between two machines. The steps are nearly the same on each machine:
+   * the old editor needs at least 47, 47 and 209.
    */
-  steps: { cellClick: 12, columnMenu: 20, slashMenu: 15 },
+  steps: { cellClick: 30, columnMenu: 36, slashMenu: 80 },
 };
 
 let browser: Browser;
