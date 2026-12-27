@@ -213,7 +213,7 @@ suiteFor(
   });
 
   /** Signs in directly, then goes through Core to the first application, and from there to the second one. */
-  const follow = async (name: string, headers: Record<string, string>, steps = ["direct", "first", "second"]) => {
+  const follow = async (name: string, headers: Record<string, string>) => {
     run = `test.history.${name}`;
     work = async (authority) => {
       await writeAs(authority, "direct");
@@ -221,7 +221,7 @@ suiteFor(
       return null;
     };
     expect((await get(headers)).status).toBe(200);
-    return steps.flatMap((step) => [`${run}.${step}.named`, `${run}.${step}.nobody`]);
+    return ["direct", "first", "second"].flatMap((step) => [`${run}.${step}.named`, `${run}.${step}.nobody`]);
   };
 
   test("a browser: the entry knows the person's own account and reads like an old one", async () => {
@@ -262,12 +262,11 @@ suiteFor(
       expiresAt: null,
     });
     if (!boxKey.ok || !warehouseKey.ok) throw new Error("A key is missing");
-    for (const [name, id, token, steps] of [
-      // A key of an object reaches only the application of that object.
-      ["Box import", box, boxKey.data.token, ["direct", "first"]],
-      ["Warehouse", warehouse, warehouseKey.data.token, undefined],
+    for (const [name, id, token] of [
+      ["Box import", box, boxKey.data.token],
+      ["Warehouse", warehouse, warehouseKey.data.token],
     ] as const)
-      for (const action of await follow(name.replace(" ", ""), { authorization: `Bearer ${token}` }, steps && [...steps])) {
+      for (const action of await follow(name.replace(" ", ""), { authorization: `Bearer ${token}` })) {
         expect((await entry(action)).actor).toMatchObject({ userId: null, account: { kind: "service_account", id } });
         expect(await read(action)).toBe(name);
       }
