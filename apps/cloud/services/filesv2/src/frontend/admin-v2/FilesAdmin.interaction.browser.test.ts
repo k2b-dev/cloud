@@ -1377,10 +1377,14 @@ test("the version numbers explain themselves while somebody types and are saved 
       expect(await number("Letzte Versionen").getAttribute("aria-invalid")).toBe("true");
       expect(await rule.textContent()).toBe("Korrigiere die Zahlen oben, um zu sehen, welche Versionen bleiben.");
     }
+    // Saving it is refused by name, and discard brings the saved numbers and their rule back.
     await page.getByRole("button", { name: "Speichern" }).click();
-    await page.getByRole("region", { name: "Versionen", exact: true }).waitFor();
+    await page.getByText("Letzte Versionen: Gib eine ganze Zahl von 1 bis 100 ein.").waitFor();
     expect(posted("/api/filesv2/admin/configuration")).toEqual([]);
+    await page.getByRole("button", { name: "Verwerfen" }).click();
+    await rule.getByText("die letzten 10 Versionen", { exact: false }).waitFor();
 
+    await number("Wochen").fill("4");
     await number("Letzte Versionen").fill("5");
     await number("Tage").fill("0");
     await number("Monate").fill("1");

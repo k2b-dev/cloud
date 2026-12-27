@@ -119,7 +119,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     const versions = kept ? null : typedVersions(next.versions);
     if (!versions && !kept) {
       const wrong = VERSION_RETENTION_FIELDS.find((field) => versionNumber(field, next.versions[field]) === null)!;
-      throw new Error(versionError(wrong));
+      throw new Error(`${versionLabel(wrong)}: ${versionError(wrong)}`);
     }
     const { token, versions: inputs, ...stored } = { ...next, activityRetentionDays: days };
     await read(await apiClient.admin.configuration.$put({ json: { ...stored, versions, ...(token ? { token } : {}) } }), t().failed);

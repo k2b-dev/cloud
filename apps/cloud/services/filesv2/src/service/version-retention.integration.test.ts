@@ -80,9 +80,10 @@ suite("Files version numbers and their maintenance", () => {
       await sql<{ object_key: string }[]>`
         SELECT object_key FROM filesv2.s3_revisions WHERE entry_id = ${id} AND retired_at IS NOT NULL ORDER BY retired_at DESC`
     ).map((row) => Number(row.object_key.split("/").at(-1)));
-  const checks = () =>
-    sql<{ entry_id: string; attempts: number; last_error: string | null; minutes: number }[]>`
-      SELECT entry_id, attempts, last_error, round(extract(epoch FROM due_at - now()) / 60)::int AS minutes FROM filesv2.version_checks`;
+  const checks = async () => [
+    ...(await sql<{ entry_id: string; attempts: number; last_error: string | null; minutes: number }[]>`
+      SELECT entry_id, attempts, last_error, round(extract(epoch FROM due_at - now()) / 60)::int AS minutes FROM filesv2.version_checks`),
+  ];
   const dueNow = () => sql`UPDATE filesv2.version_checks SET due_at = now()`;
   const queued = async () =>
     (await sql<{ object_key: string }[]>`SELECT object_key FROM filesv2.s3_object_deletions`).map((row) => row.object_key).sort();

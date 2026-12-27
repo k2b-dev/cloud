@@ -21,6 +21,7 @@ import { withRootLock } from "../data/operations";
 import type { readConfiguration } from "./configuration";
 import type { FilesFilegate, FilesRoot } from "./filegate-facade";
 import { joinPath } from "./paths";
+import type { FilesRootInfo } from "./s3-root";
 
 type Config = Awaited<ReturnType<typeof readConfiguration>>;
 const log = logger("filesv2:observations");
@@ -51,7 +52,7 @@ export function observationBindingMatches(config: Config, binding: Binding, targ
 }
 
 /** Never use mtime/ctime as a change time. Revisionless equal-size changes may be undetectable. */
-export function compareActivity(known: KnownActivity, node: Node, info: Pick<RootInfo, "stableIds">): Finding | null {
+export function compareActivity(known: KnownActivity, node: Node, info: FilesRootInfo): Finding | null {
   if (node.root !== known.root || node.path !== known.path || node.directory !== known.directory) return null;
   if (known.item_id && (!info.stableIds || node.id !== known.item_id)) return null;
   if (info.stableIds && !known.item_id) return null;
