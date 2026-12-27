@@ -1,4 +1,4 @@
-import { createEffect, on, untrack } from "solid-js";
+import { batch, createEffect, on, untrack } from "solid-js";
 import { useToast } from "../toast";
 import type { Calendar } from "./calendar";
 import { readEntry } from "./entries";
@@ -19,12 +19,14 @@ type Change = {
   readonly fields: readonly Field[];
   /** What the application may still give because it has not heard of the change yet. */
   readonly old: readonly Values[];
-  /** Where the event came from: the application's events, the loaded list of a day, or it is a new one. */
-  readonly from: "events" | "list" | "new";
+  /** Nobody has given this event yet: it was only made here. */
+  readonly isNew: boolean;
   /** The application's events when it was made. */
   readonly given: readonly TimeCalendarEvent[];
   readonly before: Change | undefined;
   state: "asked" | "saved" | "back";
+  /** The last request for a day when it was saved. Every later one is answered by someone who knows of the change. */
+  savedAt: number;
 };
 
 const find = (events: readonly TimeCalendarEvent[], id: string) => events.find((event) => event.id === id);
@@ -36,9 +38,11 @@ const withChange = (event: TimeCalendarEvent, { next, fields }: Change): TimeCal
 });
 
 /**
- * Changes that are on their way. A refused one goes back and says why; one that stands stays until the application's own
- * events show it. New events that still hold the old state are no answer: someone else may have changed something else.
- * A newer change of the same event takes the place of an older one.
+ * Changes that are on their way. Each lives by itself, neither in the application's events nor in the answer of a list, and
+ * lies on whichever of them shows the event. A refused one goes back and says why. One that stands stays until the
+ * application's own events show it: new events that still hold the old state are no answer, because someone else may have
+ * changed something else. It also ends with the first answer of `loadDay` that was asked for after it was saved. From then
+ * on the answer counts, also when it says something else. A newer change of the same event takes the place of an older one.
  */
 export const createChanges = (calendar: Calendar): SaveChange => {
   const show = useToast();
@@ -56,25 +60,37 @@ export const createChanges = (calendar: Calendar): SaveChange => {
   };
   const isDone = (id: string, change: Change): boolean => {
     if (change.state !== "saved") return false;
+    const said = untrack(calendar.lent.said);
+    const isNewer = said.call > change.savedAt;
     const event = find(events(), id);
-    if (event) return isTold(change, event);
-    // The application gives a new event an id of its own, and a list asks for its day anew each time it opens.
-    if (change.from === "new") return events() !== change.given;
-    return change.from === "events" || !calendar.lent().has(id);
+    if (event) {
+      const answer = isNewer ? said.events.get(id) : undefined;
+      // An answer that shows the change says nothing about events that do not have it yet.
+      return isTold(change, event) || (!!answer && !change.fields.every((field) => valuesOf(answer)[field] === change.values[field]));
+    }
+    // The application gives a new event an id of its own.
+    if (change.isNew) return events() !== change.given;
+    // The answer to a list that shows can still be one from before the change. The next list asks anew.
+    return isNewer || untrack(calendar.window)?.kind !== "day";
   };
   const draw = () => {
-    if (latest.size === 0 && untrack(calendar.changed).size === 0) return;
-    const shown = new Map<string, TimeCalendarEvent>();
+    if (latest.size === 0 && untrack(calendar.changed).size === 0 && untrack(calendar.changedRest).size === 0) return;
+    const [shown, rest] = [new Map<string, TimeCalendarEvent>(), new Map<string, TimeCalendarEvent>()];
+    const said = untrack(calendar.lent.said).events;
     for (const [id, change] of [...latest]) {
-      const event = find(events(), id);
+      const [event, answer] = [find(events(), id), said.get(id)];
       if (isDone(id, change)) latest.delete(id);
       else if (event) shown.set(id, withChange(event, change));
-      // Someone else took it away meanwhile.
-      else if (change.from !== "events") shown.set(id, change.next);
+      else if (answer) rest.set(id, withChange(answer, change));
+      else if (change.isNew) shown.set(id, change.next);
+      // Everyone else has none at the moment: someone took it away, or the list still asks for it.
     }
-    calendar.setChanged(shown);
+    batch(() => {
+      calendar.setChanged(shown);
+      calendar.setChangedRest(rest);
+    });
   };
-  createEffect(on([() => calendar.props.events, calendar.window, calendar.lent], draw, { defer: true }));
+  createEffect(on([() => calendar.props.events, calendar.window, calendar.lent.said], draw, { defer: true }));
 
   /** Back to the change before this one, unless that one was refused as well. */
   const goBack = (id: string, change: Change) => {
@@ -90,8 +106,8 @@ export const createChanges = (calendar: Calendar): SaveChange => {
     const { id } = next;
     const event = find(events(), id);
     const before = latest.get(id);
-    const lent = untrack(calendar.lent).get(id)?.event;
-    const shown = untrack(calendar.index).get(id)?.event ?? lent ?? event;
+    const rest = untrack(calendar.lent.rest).get(id)?.event;
+    const shown = untrack(calendar.index).get(id)?.event ?? rest ?? event;
     const values = valuesOf(next);
     const was = shown && valuesOf(shown);
     const mine: Change = {
@@ -100,10 +116,11 @@ export const createChanges = (calendar: Calendar): SaveChange => {
       // What an earlier one changed still belongs to it.
       fields: FIELDS.filter((field) => values[field] !== was?.[field] || before?.fields.includes(field)),
       old: [...(was ? [was] : []), ...(event ? [valuesOf(event)] : []), ...(before?.old ?? [])],
-      from: event ? "events" : (before?.from ?? (lent ? "list" : "new")),
+      isNew: !event && !rest && (before?.isNew ?? true),
       given: events(),
       before,
       state: "asked",
+      savedAt: 0,
     };
     latest.set(id, mine);
     draw();
@@ -113,6 +130,7 @@ export const createChanges = (calendar: Calendar): SaveChange => {
         return "back";
       }
       mine.state = "saved";
+      mine.savedAt = calendar.asked();
       draw();
       return "saved";
     } catch (error) {

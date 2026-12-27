@@ -177,6 +177,9 @@ export type Calendar = CalendarWindows & {
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
   readonly changed: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
+  /** The same for events that only the open list of a day has. They stay out of the picture. */
+  setChangedRest: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
+  readonly changedRest: Accessor<ReadonlyMap<string, TimeCalendarEvent>>;
   /** Whether this is the entry that the page has open (`open`). */
   readonly isOpen: (id: string) => boolean;
 
@@ -265,6 +268,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const [appeared, setAppeared] = createSignal(0);
+  const [changedRest, setChangedRest] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const index = createMemo((last: EntryIndex | undefined) => {
     // Nobody sees them, so they are read once when the calendar shows again and not with every change.
     if (last && calendar.isHidden()) {
@@ -625,6 +629,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     },
     changed,
     setChanged,
+    changedRest,
+    setChangedRest,
     isOpen: createSelector(() => props.open),
     ...createWindows(() => calendar.endZoom()),
     draws,

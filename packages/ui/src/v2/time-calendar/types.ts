@@ -197,7 +197,8 @@ export type TimeCalendarProps = {
   omitted?: Readonly<Record<string, number>>;
   /**
    * All entries of one day, for the list behind "+n more" while `omitted` names that day. An open list asks again when that
-   * number changes, and when an event of the day leaves `events`.
+   * number changes, when an event of that day changes in `events`, and when any event comes or goes there. It shows the
+   * answer to its last request and gives up the ones before.
    */
   loadDay?: (date: string, signal: AbortSignal) => Promise<readonly TimeCalendarEvent[]>;
 
