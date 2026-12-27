@@ -193,7 +193,7 @@ const SAMPLES: Record<string, Sample> = {
       },
     ),
     noteTitle: "Fest",
-    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=belongs",
+    currentHref: "/app/notebooks/book01/notes/note01?mode=book&data=belongs&reader=1",
   },
   // the text draws its own contents
   contents: {
