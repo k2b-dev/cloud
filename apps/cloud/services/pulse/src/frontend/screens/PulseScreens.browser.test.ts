@@ -690,6 +690,31 @@ describe("Pulse on v2", () => {
     { status: 504, json: { code: "upstream_timeout" } },
     "no answer",
   ];
+  const filled = ["Kühlung", "10.0.0.5:9100/metrics", "geheim-7", "Jede Stunde"];
+  /** Opens "New source" and fills in every field. */
+  const filledSource = async (tab: Page) => {
+    const dialog = await newSource(tab);
+    const name = dialog.getByRole("textbox", { name: "Name" });
+    const address = dialog.getByRole("textbox", { name: "Adresse" });
+    const key = dialog.getByLabel("Schlüssel");
+    await dialog.getByRole("radio", { name: "Pulse holt" }).check();
+    await name.fill(filled[0]!);
+    await address.fill(filled[1]!);
+    await key.fill(filled[2]!);
+    await choose(dialog, "Wie oft?", filled[3]!);
+    return {
+      dialog,
+      address,
+      add: dialog.getByRole("button", { name: "Hinzufügen" }),
+      status: dialog.getByRole("status"),
+      entries: async () => [
+        await name.inputValue(),
+        await address.inputValue(),
+        await key.inputValue(),
+        await dialog.getByRole("combobox", { name: "Wie oft?" }).innerText(),
+      ],
+    };
+  };
   for (const view of [desktop, phone]) {
     test(`at ${view.width} px nothing in "New source" moves while a person chooses and types`, async () => {
       const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`);
@@ -789,31 +814,12 @@ describe("Pulse on v2", () => {
       }, 60_000);
 
     test(`at ${view.width} px a refused "New source" keeps its input, and says why`, async () => {
-      let refusal: Refusal | "no answer" = refusals[0]!;
+      let refusal = refusals[0]!;
       const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`, {
         override: (call) => (call.method === "POST" && call.path.endsWith("/sources") ? refusal : undefined),
       });
       try {
-        const fill = async () => {
-          const dialog = await newSource(tab);
-          await dialog.getByRole("radio", { name: "Pulse holt" }).check();
-          await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
-          await dialog.getByRole("textbox", { name: "Adresse" }).fill("10.0.0.5:9100/metrics");
-          await dialog.getByLabel("Schlüssel").fill("geheim-7");
-          await choose(dialog, "Wie oft?", "Jede Stunde");
-          return dialog;
-        };
-        const dialog = await fill();
-        const add = dialog.getByRole("button", { name: "Hinzufügen" });
-        const address = dialog.getByRole("textbox", { name: "Adresse" });
-        const status = dialog.getByRole("status");
-        const entries = async () => [
-          await dialog.getByRole("textbox", { name: "Name" }).inputValue(),
-          await address.inputValue(),
-          await dialog.getByLabel("Schlüssel").inputValue(),
-          await dialog.getByRole("combobox", { name: "Wie oft?" }).innerText(),
-        ];
-        const kept = ["Kühlung", "10.0.0.5:9100/metrics", "geheim-7", "Jede Stunde"];
+        const { dialog, add, address, status, entries } = await filledSource(tab);
         const before = await dialogPlaces(tab, dialog);
         for (const [at, next] of refusals.entries()) {
           refusal = next;
@@ -826,7 +832,7 @@ describe("Pulse on v2", () => {
             invalid: (await address.getAttribute("aria-invalid")) === "true",
             entries: await entries(),
             places: await dialogPlaces(tab, dialog),
-          }).toEqual({ answer: next.status, words: next.words ?? "", invalid: !!next.field, entries: kept, places: before });
+          }).toEqual({ answer: next.status, words: next.words ?? "", invalid: !!next.field, entries: filled, places: before });
           // the rules of the layout once for each kind of answer: at the field and in the foot, or in one of them
           const kind = (one: Refusal) => `${!!one.field} ${!!one.words}`;
           if (refusals.findIndex((one) => kind(one) === kind(next)) === at)
@@ -841,15 +847,28 @@ describe("Pulse on v2", () => {
               "_blank",
             ]);
         }
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`at ${view.width} px a "New source" whose answer is lost is not sent twice`, async () => {
+      let answer = lost[0]!;
+      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`, {
+        override: (call) => (call.method === "POST" && call.path.endsWith("/sources") ? answer : undefined),
+      });
+      try {
         for (const [at, next] of lost.entries()) {
-          refusal = next;
-          if (at) await fill();
+          answer = next;
+          const { dialog, add, status, entries } = await filledSource(tab);
+          const before = await dialogPlaces(tab, dialog);
           await add.click();
           await status.getByText("Vielleicht ist die Quelle schon angelegt.").waitFor({ state: "visible" });
           expect({ at, off: await add.isDisabled(), entries: await entries(), places: await dialogPlaces(tab, dialog) }).toEqual({
             at,
             off: true,
-            entries: kept,
+            entries: filled,
             places: before,
           });
           if (!at) {
