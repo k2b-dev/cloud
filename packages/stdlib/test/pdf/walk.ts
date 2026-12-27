@@ -170,10 +170,13 @@ class Ownership {
     for (const field of file.list(file.at(file.document.catalog, "AcroForm", "Fields"))) visit(field, "", new Set());
     // A place can name a field above it that does not list the place.
     for (const place of all)
-      for (let field: PDFDict | undefined = place; field && !gone.has(place); field = file.dict(field.get(name("Parent")))) {
-        if (field !== place && !gone.has(field)) break;
-        gone.delete(field);
-      }
+      if (!gone.has(place))
+        for (
+          let field = file.dict(place.get(name("Parent")));
+          field && gone.has(field) && !this.pages.includes(field);
+          field = file.dict(field.get(name("Parent")))
+        )
+          gone.delete(field);
   }
   /** A tag goes when everything below it stands on pages that are left out. */
   private tags() {
