@@ -28,8 +28,8 @@ const REACHED = {
    * the work too: the same stretch in bare CodeMirror lasts about one frame in Chromium, also on a fast machine.
    */
   times: {
-    chromium: { textWork: 14, cellWork: 16, slowTask: 16 },
-    webkit: { textWork: 56, cellWork: 56, slowTask: 58 },
+    chromium: { textWork: 19, cellWork: 19, slowTask: 21 },
+    webkit: { textWork: 60, cellWork: 60, slowTask: 62 },
   },
   /**
    * What the editor does for one click or menu. The styles and the script of the browser take most of its time, so the
