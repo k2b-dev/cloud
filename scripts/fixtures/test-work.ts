@@ -40,11 +40,14 @@ const observe = (callback: (...args: unknown[]) => unknown, registered?: Registe
       return result;
     }
     pending.add(work);
-    return result
-      .then((value: unknown) => {
-        if (registered) timed(registered, args, started);
-        return value;
-      })
+    // An untimed callback keeps its chain: one more step would move when its rejection is seen.
+    const settled = registered
+      ? result.then((value: unknown) => {
+          timed(registered, args, started);
+          return value;
+        })
+      : result;
+    return settled
       .catch((error: unknown) => {
         // Only a callback already abandoned by the runner, followed by our
         // private-database cancellation, may consume the cancellation error.
@@ -75,6 +78,8 @@ const collect = (callback: (...args: unknown[]) => unknown, name: string, outer:
 
 type Kind = "test" | "describe" | "hook";
 
+let timing = false;
+
 const registrations = new WeakMap<Function, Function>();
 const originals = new WeakMap<object, Function>();
 const registration = <T extends Function>(fn: T, kind: Kind): T => {
@@ -89,14 +94,15 @@ const registration = <T extends Function>(fn: T, kind: Kind): T => {
     apply(target, receiver, args) {
       const [name, , options] = args;
       const named = typeof name === "string" || typeof name === "function";
-      const label = typeof name === "function" ? name.name : String(name);
+      // Any other first argument is the table of `each` or the condition of `if`.
+      const label = typeof name === "string" ? name : typeof name === "function" ? name.name : "";
       const result = Reflect.apply(
         target,
         originals.get(receiver) ?? receiver,
         args.map((value, index) => {
           if (typeof value !== "function" || (named && index === 0)) return value;
           if (kind === "describe") return collect(value, label, group);
-          return observe(value, kind === "test" && named ? { name: label, options, group } : undefined);
+          return observe(value, timing && kind === "test" && named ? { name: label, options, group } : undefined);
         }),
       );
       // each/if/skipIf return another registration function; modifiers such
@@ -116,7 +122,8 @@ const registration = <T extends Function>(fn: T, kind: Kind): T => {
 export const observeTestWork = (): void => {
   if (installed) return;
   installed = true;
-  const times = process.env[testTimesEnv]
+  timing = Boolean(process.env[testTimesEnv]);
+  const times = timing
     ? {
         describe: registration(native.describe, "describe"),
         setDefaultTimeout: (ms: number) => {

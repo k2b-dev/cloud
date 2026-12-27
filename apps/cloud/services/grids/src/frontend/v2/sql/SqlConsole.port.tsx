@@ -678,7 +678,10 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
     });
     follow(FIRST_SLICE_MS);
   };
-  onCleanup(() => cancelAnimationFrame(nextFrame));
+  // the server renders the console too and has no frames to cancel
+  onCleanup(() => {
+    if (nextFrame) cancelAnimationFrame(nextFrame);
+  });
   const isOpen = (name: string) => (term() ? hits().has(name) !== turned().has(name) : expanded().has(name));
   const toggle = (name: string) =>
     (term() ? setTurned : setExpanded)((all) => {

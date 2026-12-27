@@ -1202,3 +1202,34 @@ test("few slow tests get a notice each, more get one with the slowest first", ()
   expect(many[0]!.indexOf("21.0 s")).toBeLessThan(many[0]!.indexOf("16.0 s"));
   expect(many[0]).not.toContain("\n");
 });
+
+test("timing leaves a table of each rows that no string is made of alone", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-test-times-"));
+  try {
+    const file = join(root, "page.browser.test.ts");
+    writeFileSync(
+      file,
+      `import { describe, expect, test } from "bun:test";
+const row = Object.assign(Object.create(null), { view: "phone" });
+describe.each([row])("group", (each) => {
+  test.each([row])("row", (value) => expect(value.view).toBe(each.view));
+});
+`,
+    );
+    const child = Bun.spawn([process.execPath, "--no-env-file", "test", file], {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        CLOUD_TEST_TIMES: join(root, "times.jsonl"),
+        BUN_OPTIONS: `--no-env-file --preload=${join(workspaceRoot, "scripts", "fixtures", "test-times-preload.ts")}`,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    expect(code, output).toBe(0);
+    expect(output).toContain("1 pass");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
