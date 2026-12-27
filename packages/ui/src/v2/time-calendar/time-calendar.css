@@ -286,6 +286,8 @@
 
 /* ---- The slider: always equally wide, with a white face that glides under the words ---- */
 .k2-ui .k2-tcal-slider {
+  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
+  --tcal-face-shadow: 0 1px 2px #0f172a24;
   position: relative;
   flex: none;
   display: flex;
@@ -337,8 +339,7 @@
 }
 .k2-ui .k2-tcal-slider:not([data-placed]) .k2-tcal-step[aria-checked="true"] {
   background: var(--k2-surface);
-  /* shadow-tokens: allow the slider's face lies on its track, far flatter than an island */
-  box-shadow: 0 1px 2px #0f172a24;
+  box-shadow: var(--tcal-face-shadow);
 }
 .k2-ui .k2-tcal-points {
   position: relative;
@@ -465,12 +466,11 @@
   --tcal-face: var(--tcal-in) var(--k2-surface);
   --tcal-face-weight: var(--tcal-in) 500;
   --tcal-face-text: var(--tcal-in) var(--k2-text);
-  --tcal-face-shadow: var(--tcal-in) 0 1px 2px #0f172a24;
+  --tcal-face-lift: var(--tcal-in) var(--tcal-face-shadow);
   background: var(--tcal-face, none);
   font-weight: var(--tcal-face-weight, 400);
   color: var(--tcal-face-text, var(--k2-muted));
-  /* shadow-tokens: allow the slider's face, as above */
-  box-shadow: var(--tcal-face-shadow, none);
+  box-shadow: var(--tcal-face-lift, none);
 }
 
 /* ---- The picture ---- */
