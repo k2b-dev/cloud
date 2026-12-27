@@ -93,7 +93,14 @@ test("the dialog is reached and left with the keys and the pointer as always, an
   expect(fixture.requests).toEqual([]);
 });
 
-const refusals = ["SELF_APPROVAL", "REAUTHENTICATE", "REJECT_ONLY", "NOT_FOUND", "BUSY", "UNAVAILABLE"];
+const refusals = [
+  ["SELF_APPROVAL", 403],
+  ["REAUTHENTICATE", 403],
+  ["REJECT_ONLY", 403],
+  ["NOT_FOUND", 404],
+  ["BUSY", 409],
+  ["UNAVAILABLE", 409],
+] as const;
 for (const size of [
   { width: 1440, height: 900 },
   { width: 390, height: 844 },
@@ -120,20 +127,18 @@ for (const size of [
       await confirm(dialog).click();
       await dialog.getByRole("status").locator(".k2-text").waitFor();
       expect({ text: await text.inputValue(), ...(await dialogPlaces(dialog)) }).toEqual({ text: "Not here.", ...before });
-      for (const code of refusals) {
-        await goto(`&decisionRefusal=${code}`, size, locale);
-        const refused = await ask();
-        await answer(refused, "reject").check();
-        await refused.getByRole("textbox").fill("Not here.");
-        const places = await dialogPlaces(refused);
-        await confirm(refused).click();
-        await refused.getByRole("status").locator(".k2-text").waitFor();
-        expect({ code, text: await refused.getByRole("textbox").inputValue(), ...(await dialogPlaces(refused)) }).toEqual({
-          code,
-          text: "Not here.",
-          ...places,
-        });
-        expect(await refused.getByRole("status").innerText()).not.toContain("Private transport diagnostic");
+      // the same dialog gets one refusal after the other
+      await answer(dialog, "reject").check();
+      for (const [code, status] of refusals) {
+        await page.route(/\/decide(\?|$)/, (route) =>
+          route.fulfill({ status, json: { code, message: `Private transport diagnostic ${code}` } }),
+        );
+        const answered = page.waitForResponse(/\/decide(\?|$)/);
+        await confirm(dialog).click();
+        await answered;
+        await dialog.getByRole("status").locator(".k2-text").waitFor();
+        expect({ code, text: await text.inputValue(), ...(await dialogPlaces(dialog)) }).toEqual({ code, text: "Not here.", ...before });
+        expect(await dialog.getByRole("status").innerText()).not.toContain("Private transport diagnostic");
         expect((await measureV2Layout(page, { root: ".k2-dialog" })).problems).toEqual([]);
       }
       // in a low window the content scrolls and the buttons stay in view

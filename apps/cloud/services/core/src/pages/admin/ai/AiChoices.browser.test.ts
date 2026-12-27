@@ -214,37 +214,38 @@ const tested = [
   { answer: { status: "ok", message: "", latencyMs: 84 }, en: "Connected · 84 ms", de: "Verbunden · 84 ms" },
 ] as const;
 for (const size of sizes) {
-  for (const lang of ["en", "de"] as const) {
-    test(`at ${size.width} px, ${lang}: choosing a kind and an answer in "Add provider" moves nothing`, async () => {
-      await goto("sec=providers", size, lang);
-      const dialog = await newProvider();
-      const frame = async () => {
-        const { parts } = await dialogPlaces(dialog);
-        // the dialog, its content and the buttons of its foot
-        return [...parts.slice(0, 2), ...parts.slice(-2)];
-      };
-      const before = await frame();
-      await keepsLook();
-      for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
-        await dialog.getByRole("radio").nth(at).click();
-        expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
-        expect(await focused(dialog.getByRole("textbox").nth(0))).toBe(true);
-        // a kind without a key has the longest other form
-        if (type.key === "none") await keepsLook();
-        await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
-      }
-      await dialog.getByRole("radio").first().click();
+  // the words of the cards are longer in German
+  test(`at ${size.width} px, de: choosing a kind and an answer in "Add provider" moves nothing`, async () => {
+    await goto("sec=providers", size, "de");
+    const dialog = await newProvider();
+    const frame = async () => {
+      const { parts } = await dialogPlaces(dialog);
+      // the dialog, its content and the buttons of its foot
+      return [...parts.slice(0, 2), ...parts.slice(-2)];
+    };
+    const before = await frame();
+    await keepsLook();
+    for (const [at, type] of AI_PROVIDER_TYPES.entries()) {
+      await dialog.getByRole("radio").nth(at).click();
+      expect({ type: type.id, frame: await frame() }).toEqual({ type: type.id, frame: before });
+      expect(await focused(dialog.getByRole("textbox").nth(0))).toBe(true);
+      // a kind without a key has the longest other form
+      if (type.key === "none") await keepsLook();
+      await dialog.getByRole("button", { name: /^(Change|Ändern)$/ }).click();
+    }
+    await dialog.getByRole("radio").first().click();
+    await toTop(dialog);
+    const places = await dialogPlaces(dialog);
+    for (const value of ["private", "hosted", "restricted"]) {
+      await boundary(dialog, value).check();
       await toTop(dialog);
-      const places = await dialogPlaces(dialog);
-      for (const value of ["private", "hosted", "restricted"]) {
-        await boundary(dialog, value).check();
-        await toTop(dialog);
-        expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
-        expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
-      }
-      await keepsLook();
-    });
+      expect({ value, ...(await dialogPlaces(dialog)) }).toEqual({ value, ...places });
+      expect(await dialog.getByText(/Cannot be changed later\.|Später nicht änderbar\./).count()).toBe(value === "restricted" ? 1 : 0);
+    }
+    await keepsLook();
+  });
 
+  for (const lang of ["en", "de"] as const) {
     test(`at ${size.width} px, ${lang}: typing and every error in "Add provider" move nothing and keep the entries`, async () => {
       await goto("sec=providers", size, lang);
       const dialog = await newProvider();
@@ -318,7 +319,8 @@ for (const size of sizes) {
     });
   }
 
-  for (const lang of ["en", "de"] as const) {
+  // which row says what is the same at every width and in every language, so each width takes one language
+  for (const lang of [size.width === 1440 ? "en" : "de"] as const) {
     const says = {
       en: {
         name: "Not a valid header name.",
@@ -333,10 +335,9 @@ for (const size of sizes) {
         value: "Kein ASCII oder zu lang.",
       },
     }[lang];
+    // one case for each sentence; request-headers.test.ts has every name and value the server refuses
     const refusals: { rows: [name: string, value: string][]; says: string }[] = [
       { rows: [["bad name", "demo"]], says: says.name },
-      { rows: [["n".repeat(129), "demo"]], says: says.name },
-      { rows: [["", "demo"]], says: says.name },
       { rows: [["Host", "demo"]], says: says.reserved },
       { rows: [["X-Demo", "Grüße"]], says: says.value },
       {
@@ -396,7 +397,9 @@ for (const size of sizes) {
         const before = await frame();
         const error = dialog.getByRole("alert").getByText(next.says).first();
         const status = dialog.getByRole("status").getByText(/^(Check the extra headers|Prüfe die zusätzlichen Header)/);
-        for (const press of [save(dialog), dialog.getByRole("button", { name: /^(Test connection|Verbindung testen)$/ })]) {
+        // both buttons ask the same question, so the second one is pressed for the first case
+        const test = dialog.getByRole("button", { name: /^(Test connection|Verbindung testen)$/ });
+        for (const press of next === refusals[0] ? [save(dialog), test] : [save(dialog)]) {
           await press.click();
           await error.waitFor();
           expect({ says: next.says, seen: [await inSight(error), await inSight(status)], frame: await frame() }).toEqual({
@@ -414,9 +417,10 @@ for (const size of sizes) {
         }
         await save(dialog).click();
         await error.waitFor();
-        // the line of the row above "Add header" stops short with and without an error
+        // the row above "Add header" scrolls with the form: its line stops short with and without an error, and it can
+        // come to stand just above the line of the foot
         const { problems } = await measureV2Layout(page, { root: ".k2-dialog" });
-        expect(problems.filter((problem) => !problem.startsWith("line div.k2-bar "))).toEqual([]);
+        expect(problems.filter((problem) => !/^(line|near lines:) div\.k2-bar /.test(problem))).toEqual([]);
       }
       expect(fixture.requests.filter((request) => request.method !== "GET")).toEqual([]);
       expect(errors).toEqual([]);

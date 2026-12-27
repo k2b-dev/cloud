@@ -97,8 +97,8 @@ for (const [size, lang] of [
     { answer: { status: 409, json: { code: "conflict", current: { invalid: true } } }, reason: t.changedReload },
     { answer: "lost" as const, reason: lost },
   ];
-  const eachGeneral = async (press: () => Promise<void>, again: Locator) => {
-    for (const next of general) {
+  const eachGeneral = async (press: () => Promise<void>, again: Locator, answers = general) => {
+    for (const next of answers) {
       answer = next.answer;
       await toEnd();
       await press();
@@ -218,7 +218,8 @@ for (const [size, lang] of [
       await button(detail(), t.moreActions).click();
       await page.getByRole("menuitem", { name: t.disable }).click();
     };
-    await eachGeneral(turnOff, save());
+    // the switch says its refusals through the same notice: one answer with a reason and the lost connection
+    await eachGeneral(turnOff, save(), [general[1]!, general.at(-1)!]);
 
     // switching off meets someone else's change: going on saves both changes and what was typed
     const provider = { ...catalog.providers[0]!, models: [] };
@@ -247,53 +248,55 @@ for (const [size, lang] of [
     expect(errors).toEqual([]);
   });
 
-  test(`at ${size.width} px, ${lang}: a stored provider takes a header again under its name and in another spelling, and at most 32`, async () => {
-    await page.route("**/api/admin/core/ai/providers/cortecs/headers", respond);
-    await goto("sec=providers&p=cortecs&pane=conn&state=headers");
-    const headers = detail().locator(".k2-sec").last();
-    const addRow = async () => {
-      const add = headers.getByRole("button", { name: t.addHeader });
-      if (await add.count()) return add.click();
-      await headers
-        .getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ })
-        .last()
-        .click();
-      await page.getByRole("menuitem", { name: t.addHeader }).click();
-    };
-    const names = headers.locator('input[placeholder="Name"]');
-    const values = headers.locator('input[type="password"]');
-    const remove = () => headers.getByRole("button", { name: t.delete, exact: true });
-    const saved = async () => {
+  // what is sent and which row is one too many is the same at every width
+  if (size.width === 1440)
+    test(`at ${size.width} px, ${lang}: a stored provider takes a header again under its name and in another spelling, and at most 32`, async () => {
+      await page.route("**/api/admin/core/ai/providers/cortecs/headers", respond);
+      await goto("sec=providers&p=cortecs&pane=conn&state=headers");
+      const headers = detail().locator(".k2-sec").last();
+      const addRow = async () => {
+        const add = headers.getByRole("button", { name: t.addHeader });
+        if (await add.count()) return add.click();
+        await headers
+          .getByRole("button", { name: /^(More actions|Weitere Aktionen)$/ })
+          .last()
+          .click();
+        await page.getByRole("menuitem", { name: t.addHeader }).click();
+      };
+      const names = headers.locator('input[placeholder="Name"]');
+      const values = headers.locator('input[type="password"]');
+      const remove = () => headers.getByRole("button", { name: t.delete, exact: true });
+      const saved = async () => {
+        sent = [];
+        await toEnd();
+        await save().click();
+        await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
+        return sent.map((body) => (body as { headers: object }).headers);
+      };
+      // a new value for the stored header in a row of its own, as before
+      await addRow();
+      await names.nth(1).fill("X-Demo");
+      await values.nth(1).fill("new");
+      expect(await saved()).toEqual([{ "X-Demo": "new" }]);
+      // the stored one removed and added in another spelling
+      await remove().first().click();
+      await names.first().fill("x-demo");
+      expect(await saved()).toEqual([{ "x-demo": "new" }]);
       sent = [];
+      for (let row = 1; row < 33; row++) {
+        await addRow();
+        await names.nth(row).fill(`X-N${row}`);
+        await values.nth(row).fill("demo");
+      }
       await toEnd();
       await save().click();
-      await page.getByRole("alert").filter({ hasText: t.saveFailed }).waitFor();
-      return sent.map((body) => (body as { headers: object }).headers);
-    };
-    // a new value for the stored header in a row of its own, as before
-    await addRow();
-    await names.nth(1).fill("X-Demo");
-    await values.nth(1).fill("new");
-    expect(await saved()).toEqual([{ "X-Demo": "new" }]);
-    // the stored one removed and added in another spelling
-    await remove().first().click();
-    await names.first().fill("x-demo");
-    expect(await saved()).toEqual([{ "x-demo": "new" }]);
-    sent = [];
-    for (let row = 1; row < 33; row++) {
-      await addRow();
-      await names.nth(row).fill(`X-N${row}`);
-      await values.nth(row).fill("demo");
-    }
-    await toEnd();
-    await save().click();
-    const tooMany = page.getByRole("alert").getByText(t.headersTooMany);
-    await seen(tooMany, save());
-    expect({ marked: await tooMany.count(), sent }).toEqual({ marked: 1, sent: [] });
-    await remove().last().click();
-    expect(await tooMany.count()).toBe(0);
-    expect(Object.keys((await saved())[0]!)).toHaveLength(32);
-  });
+      const tooMany = page.getByRole("alert").getByText(t.headersTooMany);
+      await seen(tooMany, save());
+      expect({ marked: await tooMany.count(), sent }).toEqual({ marked: 1, sent: [] });
+      await remove().last().click();
+      expect(await tooMany.count()).toBe(0);
+      expect(Object.keys((await saved())[0]!)).toHaveLength(32);
+    });
 
   test(`at ${size.width} px, ${lang}: a new provider says its refusals before it is created and keeps its place`, async () => {
     await page.route("**/api/admin/core/ai/providers", respond);
@@ -318,7 +321,10 @@ for (const [size, lang] of [
       await toTop();
       expect({ words, ...(await dialogPlaces(dialog)) }).toEqual({ words, ...places });
     }
-    // more headers than a provider may have: said at the first one too many, and no provider is created
+    expect(errors).toEqual([]);
+    // more headers than a provider may have: said at the first one too many, and no provider is created. The number is
+    // the same at every width, and 33 rows on the phone take 40 seconds.
+    if (size.width !== 1440) return;
     sent = [];
     await button(dialog, t.advanced).click();
     const names = dialog.locator('input[placeholder="Name"]');

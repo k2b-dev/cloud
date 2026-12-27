@@ -32,12 +32,9 @@ test("a header keeps, changes, replaces or loses its value as the rows say", () 
 test("what the server refuses is marked at its row", () => {
   const refused = (rows: HeaderRow[], stored: string[] = []) =>
     headerChange(rows, stored).refused.map(({ row: at, problem }) => `${at} ${problem}`);
-  expect(refused([row(""), row("bad name", "demo"), row("Host", "demo"), row("", "demo"), row("X-A", "Grüße")])).toEqual([
-    "1 name",
-    "2 reserved",
-    "3 name",
-    "4 value",
-  ]);
+  expect(
+    refused([row(""), row("bad name", "demo"), row("Host", "demo"), row("", "demo"), row("X-A", "Grüße"), row("n".repeat(129), "demo")]),
+  ).toEqual(["1 name", "2 reserved", "3 name", "4 value", "5 name"]);
   expect(refused([row("X-Demo", "one"), row("x-demo", "two")])).toEqual(["1 duplicate"]);
   // two new values for one stored header
   expect(refused([row("X-Demo", "one", true), row("X-Demo", "two")], ["X-Demo"])).toEqual(["1 duplicate"]);
