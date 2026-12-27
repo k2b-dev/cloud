@@ -132,7 +132,7 @@ Use the closest recipe for a draft. Replace sample transport with the typed clie
 - Give the options a `picture` only when people must understand the difference before they choose and it can be drawn: who sees something, which way data goes, what is included, where something appears. Otherwise plain cards are right. Every option of a question has a picture, or none has.
 - All pictures of a question show the same scene, and only the difference changes: at most three things, one color for what changes, no words, no decoration. They show only what the feature does today. A dialog has at most one group of cards with pictures.
 - `Choice` is confirmed by the button of the dialog. `TileButton` answers with one click, and only "Cancel" stands below. Use it only if "Undo" follows or nothing has happened yet.
-- Leave out options that mean the same. Nothing moves while a person chooses, types or gets an error: fields that depend on the choice share one place (`Field.Swap`), and an error takes the room of its hint. Such a dialog may be `wide` (720 px).
+- Leave out options that mean the same. Nothing moves while a person chooses, types or gets an error: fields that depend on the choice share one place (`Field.Swap`), and an error takes the room of its hint. Such a dialog may be `wide` (720 px). What belongs to no field stands in its `status`, at most two lines.
 - Draw a picture only from the shapes of `Picture` (`/en/ui/v2/forms-and-input/picture`), one after the other, without CSS. The robot stands for agents only. This arrow leaves the side that takes the first step:
 
 ```tsx

@@ -10972,6 +10972,9 @@
 .k2-ui .k2-field-message {
   font: var(--k2-t-meta);
   color: var(--k2-subtle);
+  /* WebKit lays an error that takes the hint's place out without a height at first: at the end of a scrolled dialog
+     that cut the scroll place, and the fields moved by this line */
+  min-height: 16px;
 }
 /* the message takes the room under the quick values along, so what follows keeps its distance */
 .k2-ui .k2-presets + .k2-field-message {
@@ -16141,6 +16144,12 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+/* The words of a wide dialog's status wrap beside its buttons: two lines are as high as a button, so they come, grow
+   and go without moving the foot or the content. Without 240 px beside the buttons they take their own line above. */
+.k2-ui .k2-dialog[data-wide]:not([data-presentation="sheet"]) > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty]) {
+  flex: 1 1 240px;
+  margin-block: -2px;
+}
 /* a way to another task at the start of the foot gives its place to the status while the status has words; the
    phone's sheet leaves it out (its foot holds only the buttons) */
 .k2-ui .k2-dialog > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status:not([data-empty])) > .k2-dialog-aside,
@@ -16237,14 +16246,26 @@
   padding-top: 16px;
 }
 /* The sheet's foot is the phone's foot, as a Pane's (#5518): its buttons 48 px high, the main one (the last) taking
-   the room the others leave. A status stands on a line of its own above them, short or long, so its coming or going
-   (a failed save) leaves every button its size and place; the sheet stands on the window's bottom, so the foot grows
-   up. A docked UnsavedBar keeps its own line. */
+   the room the others leave. A status stands above them. The sheet stands on the window's bottom, so a foot that grew
+   would take the room of the content and move or cover its fields: a dialog that has a status keeps the place of two
+   lines from the start, also while there are no words. A docked UnsavedBar keeps its own line. */
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not([data-empty]) {
   min-height: 48px;
 }
-.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status:not([data-empty]) {
-  flex-basis: 100%;
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar:has(> .k2-dialog-status[data-placed]) {
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-dialog-status[data-placed] {
+  position: static;
+  flex: 1 0 100%;
+  width: auto;
+  height: auto;
+  min-height: 40px;
+  overflow: visible;
+  clip-path: none;
+  /* one line stands next to the buttons it speaks of */
+  align-content: end;
 }
 .k2-ui .k2-dialog[data-presentation="sheet"] > [data-slot="foot"] > .k2-bar > .k2-bar-end:not(:has(> .k2-unsaved)) {
   flex: 1;

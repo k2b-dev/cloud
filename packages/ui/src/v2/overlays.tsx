@@ -53,8 +53,10 @@ export type DialogProps = {
    */
   stage?: boolean;
   /**
-   * One quiet line at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
-   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes.
+   * Quiet words at the start of the foot, beside its buttons: what the choice holds or why the main action waits,
+   * such as "3 Dateien · 1,5 von 25 MB". Screen readers hear it when it changes. Two lines have their place from the
+   * start, beside the buttons of a `wide` dialog and above those of the phone's sheet, so words that come, grow or go
+   * move nothing. Pass `undefined` while there is nothing to say.
    */
   status?: JSX.Element;
   /**
@@ -375,7 +377,7 @@ const DialogRoot = (incoming: DialogProps) => {
       <div class="k2-slot" data-slot="foot" ref={keepBox}>
         <div class="k2-bar">
           <DialogAside>{props.footStart}</DialogAside>
-          <DialogStatus>{props.status}</DialogStatus>
+          <DialogStatus placed={"status" in props}>{props.status}</DialogStatus>
           <DialogButtons>{props.foot}</DialogButtons>
         </div>
       </div>
@@ -408,12 +410,21 @@ const DialogAside = (props: { children: JSX.Element }) => {
  * make it again, and one made beside the popup would be made on the server while the dialog is closed (without its
  * nodes, which a hydrating browser then looks for) and would outlive the dialog's closing.
  */
-const DialogStatus = (props: { children: JSX.Element }) => {
+const DialogStatus = (props: {
+  /** The dialog has a status, with words or without: the sheet keeps their place from the start. */
+  placed: boolean;
+  children: JSX.Element;
+}) => {
   const status = resolveChildren(() => props.children);
   return (
     // the live region stands from the dialog's opening on, empty and unseen without words, so a screen reader already
     // follows it when its first words come (a failed save) and announces them; only its words change
-    <div class="k2-bar-start k2-dialog-status" role="status" data-empty={status() === undefined ? "" : undefined}>
+    <div
+      class="k2-bar-start k2-dialog-status"
+      role="status"
+      data-placed={props.placed ? "" : undefined}
+      data-empty={status() === undefined ? "" : undefined}
+    >
       {status()}
     </div>
   );

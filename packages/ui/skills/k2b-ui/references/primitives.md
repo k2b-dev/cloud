@@ -2530,8 +2530,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   Below 1024 px a regular dialog becomes a sheet from the bottom
   that a swipe down closes, `wide` or not; its foot is the phone's foot, as a
   `Pane` foot's: the buttons 48 px high, the main one taking the room the
-  others leave; a `status` stands on a line of its own above them, short or
-  long, so its coming or going leaves every button its size and place.
+  others leave; a `status` stands above them. A dialog that has one keeps
+  the place of two lines there from the start, also while it is `undefined`.
   Buttons that do not fit side by side stand below each other in their
   order, the main one last, and a label longer than a line wraps in its
   button, so write each label in full. In a sheet too low for them the foot
@@ -2548,15 +2548,19 @@ For a button whose only deed is its menu, use `Menu` with words or an
   foot carry their clear line. On the phone the sheet takes the window's
   height. `status` is one quiet line at the start of the foot, beside the
   buttons, announced when it changes: what the choice holds or why the
-  main action waits ("3 files · 1.5 of 25 MB"). A status that does not
-  fit beside the buttons takes a line of its own above them and wraps
-  there; the buttons stay at the end under it. A status that changes while
+  main action waits ("3 files · 1.5 of 25 MB"). In a `wide` dialog it
+  wraps beside the buttons: two lines are as high as a button, so words
+  that come, grow to two lines or go move nothing. In a regular dialog a
+  status that does not fit beside the buttons takes a line of its own above
+  them and wraps there; the buttons stay at the end under it. A longer one
+  that changes while
   the dialog is open keeps the dialog's top, its content and its fields in
   place: the dialog grows down while it has air, then the content gives
   room and scrolls, never past the end of the focused field; past that the
   dialog moves up, then the content scrolls as little as shows the field.
   A sheet keeps its box (growing would move the field under the finger):
-  its content gives the room and scrolls. There is no other
+  two lines have their place, and only for a third the content gives the
+  room and scrolls. There is no other
   place for it: never a second status above the foot.
   The first field takes the focus (on the sheet the first control that is
   no text field), else the first action of the foot; focus stays inside,
@@ -2566,8 +2570,8 @@ For a button whose only deed is its menu, use `Menu` with words or an
   `busy` while the main action runs (a base being made): nothing closes the
   dialog, the close button included, so the result (a new page or an error)
   has a place; keep the screen's Cancel disabled as long. Say a failed
-  action in `status` (`Text tone="bad"`): it moves nothing, and a long one
-  wraps as plain words do.
+  action in `status` (`Text tone="bad"`), at most two lines, and pass
+  `undefined` before.
   `footStart` is a quiet way to another task at the start of the foot, such
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
