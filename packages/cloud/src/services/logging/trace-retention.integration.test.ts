@@ -126,10 +126,10 @@ suite("trace retention after upgrading a large success history", () => {
   });
 
   test("the size counts every column of the stored tables", async () => {
-    for (const [table, columns] of Object.entries(TRACE_STORAGE_COLUMNS)) {
+    for (const [table, columns] of Object.entries<readonly string[]>(TRACE_STORAGE_COLUMNS)) {
       const stored = await sql<Array<{ name: string }>>`SELECT column_name AS name FROM information_schema.columns
         WHERE table_schema = 'logging' AND table_name = ${table} ORDER BY ordinal_position`;
-      expect({ table, columns: [...columns] }).toEqual({ table, columns: stored.map((column) => column.name) });
+      expect({ table, columns }).toEqual({ table, columns: stored.map((column) => column.name) });
     }
   });
 
