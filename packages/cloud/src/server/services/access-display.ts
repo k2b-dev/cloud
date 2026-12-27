@@ -1,4 +1,3 @@
-import type { ServiceAccountAccess } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
@@ -14,42 +13,6 @@ export const namedUsers = async (ids: readonly string[]) => {
     WHERE id = ANY(${toPgUuidArray([...ids])}::uuid[])
   `;
   return new Map(users.map((user) => [user.id, { displayName: user.display_name || user.uid, avatarHash: user.avatar_hash }]));
-};
-
-type NamedServiceAccount = {
-  id: string;
-  name: string;
-  kind: ServiceAccountKind;
-  title: string | null;
-  handle: string | null;
-  status: string;
-  avatar_hash: string | null;
-  owned_by_user_id: string | null;
-  account_access: ServiceAccountAccess;
-  deleted: boolean;
-};
-
-/**
- * The service accounts behind these ids, in one query. With `deleted` it also answers with what Cloud keeps of deleted
- * ones. Only a history asks for those: whoever grants a right must not find them.
- */
-export const namedServiceAccounts = async (ids: readonly string[], options: { deleted?: boolean } = {}) => {
-  if (!ids.length) return new Map<string, NamedServiceAccount>();
-  const wanted = toPgUuidArray([...ids]);
-  const accounts = options.deleted
-    ? await sql<NamedServiceAccount[]>`
-        SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id, account_access, false AS deleted
-        FROM auth.service_accounts
-        WHERE id = ANY(${wanted}::uuid[])
-        UNION ALL
-        SELECT id, name, kind, NULL, NULL, 'disabled', NULL, person_id, access, true
-        FROM auth.deleted_service_accounts kept
-        WHERE id = ANY(${wanted}::uuid[]) AND NOT EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = kept.id)`
-    : await sql<NamedServiceAccount[]>`
-        SELECT id, name, kind, title, handle, status, avatar_hash, owned_by_user_id, account_access, false AS deleted
-        FROM auth.service_accounts
-        WHERE id = ANY(${wanted}::uuid[])`;
-  return new Map(accounts.map((account) => [account.id, account]));
 };
 
 /**
@@ -117,7 +80,22 @@ export const resolveDisplayNames = async <
     }
   }
 
-  const serviceAccountsById = await namedServiceAccounts(serviceAccountIds);
+  const serviceAccountsById = new Map<
+    string,
+    { id: string; name: string; kind: ServiceAccountKind; title: string | null; handle: string | null; status: string }
+  >();
+  if (serviceAccountIds.length > 0) {
+    const serviceAccounts = await sql<
+      { id: string; name: string; kind: ServiceAccountKind; title: string | null; handle: string | null; status: string }[]
+    >`
+      SELECT id, name, kind, title, handle, status
+      FROM auth.service_accounts
+      WHERE id = ANY(${toPgUuidArray(serviceAccountIds)}::uuid[])
+    `;
+    for (const serviceAccount of serviceAccounts) {
+      serviceAccountsById.set(serviceAccount.id, serviceAccount);
+    }
+  }
 
   const presentCode = codeAccountPresenter(context);
   return Promise.all(
