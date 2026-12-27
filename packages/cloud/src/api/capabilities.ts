@@ -79,7 +79,7 @@ import { CAPABILITY_VIEW_LEVEL, CAPABILITY_VIEW_LEVEL_HEADER, capabilityViewLeve
 import { type CodeHttpRequest, CodeHttpRequestSchema } from "../contracts/code-secrets";
 import { CommandLinkSchema, CommandRequestSchema } from "../contracts/commands";
 import type { AppRegistryEntry, CapabilityRegistryEntry } from "../contracts/registry";
-import { hasCredentialScope } from "../server/credential-scope";
+import { actorCredentialScopeCeiling, hasCredentialScope } from "../server/credential-scope";
 import { getLocale, LOCALE_HEADER, preferredLocale } from "../server/locale";
 import {
   type AuthContext,
@@ -884,7 +884,11 @@ const runCapabilityDispatch = async (
       // The API keys of one person share their claims: a repeated request can come with another key.
       if (claimPrincipal?.type === "service_account" && !params.appCaller)
         claimScope.principal = `service_account:${(await serviceAccounts.ownIds({ kind: "service_account", id: claimPrincipal.id }))[0]}`;
-      claim = await claimCapabilityIdempotency(claimScope, boundCall ? capabilityCallDigest(call) : capabilityRequestHash(input.data));
+      claim = await claimCapabilityIdempotency(
+        claimScope,
+        boundCall ? capabilityCallDigest(call) : capabilityRequestHash(input.data),
+        params.authority && !params.appCaller ? actorCredentialScopeCeiling(params.authority, params.appId) : "admin",
+      );
     } catch (error) {
       // Nothing has been forwarded yet, so refusing the call is the safe answer.
       log.error("Capability idempotency claim failed", {

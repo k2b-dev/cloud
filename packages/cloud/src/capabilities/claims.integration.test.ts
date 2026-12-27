@@ -154,6 +154,54 @@ const claimState = async (keyHash?: string) =>
     WHERE app_id = 'demo' AND capability = 'demo.add' ${keyHash ? sql`AND key_hash = ${keyHash}` : sql``}
   `;
 
+/** Signs in with a new personal API key; `null` stands for a key without scopes, `[]` and the others for one from before. */
+const signInWithPersonalKey = async (userId: string, scopes: string[] | null) => {
+  const account = await serviceAccounts.createUserDelegated({ name: "Personal key", delegatedUserId: userId });
+  if (!account.ok) throw new Error(account.error.message);
+  const created = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Key", scopes });
+  if (!created.ok) throw new Error(created.error.message);
+  const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+  if (!authenticated) throw new Error("Personal key did not authenticate");
+  const signedIn: RequestAuthority = {
+    actor: {
+      kind: "service_account",
+      serviceAccount: authenticated.serviceAccount,
+      delegatedUser: authenticated.delegatedUser,
+      scopes: scopes ?? [],
+      ...(scopes === null ? { unscoped: true } : {}),
+      credentialId: authenticated.credential.id,
+      credentialExpiresAt: authenticated.credential.expiresAt,
+    },
+    accessSubject: { type: "user", userId },
+    credentialKind: "api_key",
+    scopes: scopes ?? [],
+  };
+  return { authority: signedIn, credentialId: created.data.credential.id, serviceAccountId: account.data.id };
+};
+
+const withPeople = async (count: number, run: (ids: string[]) => Promise<void>) => {
+  const ids: string[] = [];
+  try {
+    for (let index = 0; index < count; index++) {
+      const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile)
+        VALUES (${`claims-${crypto.randomUUID()}`}, 'local', 'user') RETURNING id`;
+      ids.push(person!.id);
+    }
+    await run(ids);
+  } finally {
+    for (const id of ids) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+  }
+};
+
+const counted = () => {
+  const calls = { forwarded: 0 };
+  const fetch: UpstreamFetch = async (...args) => {
+    calls.forwarded += 1;
+    return succeeds(...args);
+  };
+  return { calls, fetch };
+};
+
 suite("platform capability idempotency claims", () => {
   useTestAppRegistry(["demo"]);
   test.each([
@@ -204,52 +252,65 @@ suite("platform capability idempotency claims", () => {
     expect(rows.filter((item) => item.replayed)).toHaveLength(1);
   });
 
-  test("the API keys of one person share a stored success, another person's key does not", async () => {
-    const people = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile)
-      VALUES (${`claims-a-${crypto.randomUUID()}`}, 'local', 'user'), (${`claims-b-${crypto.randomUUID()}`}, 'local', 'user') RETURNING id`;
-    try {
-      const signIn = async (userId: string): Promise<RequestAuthority> => {
-        const account = await serviceAccounts.createUserDelegated({ name: "Personal key", delegatedUserId: userId });
-        if (!account.ok) throw new Error(account.error.message);
-        const created = await serviceAccountCredentials.createApiToken({
-          serviceAccountId: account.data.id,
-          name: "Key",
-          scopes: ["write"],
-        });
-        if (!created.ok) throw new Error(created.error.message);
-        const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
-        if (!authenticated) throw new Error("Personal key did not authenticate");
-        return {
-          actor: {
-            kind: "service_account",
-            serviceAccount: authenticated.serviceAccount,
-            delegatedUser: authenticated.delegatedUser,
-            scopes: ["write"],
-            credentialId: authenticated.credential.id,
-            credentialExpiresAt: authenticated.credential.expiresAt,
-          },
-          accessSubject: { type: "user", userId },
-          credentialKind: "api_key",
-          scopes: ["write"],
-        };
-      };
-      const [first, second, stranger] = [await signIn(people[0]!.id), await signIn(people[0]!.id), await signIn(people[1]!.id)];
+  test("the API keys of one person share a stored success, another person's key does not", () =>
+    withPeople(2, async ([mia, jonas]) => {
+      const [first, second, stranger] = [
+        await signInWithPersonalKey(mia!, ["write"]),
+        await signInWithPersonalKey(mia!, ["write"]),
+        await signInWithPersonalKey(jonas!, ["write"]),
+      ];
       const key = `person-${crypto.randomUUID()}`;
-      let forwarded = 0;
-      const counting: UpstreamFetch = async (...args) => {
-        forwarded += 1;
-        return succeeds(...args);
-      };
-      const answer = await invoke({ key, fetch: counting, authority: first });
+      const { calls, fetch } = counted();
+      const answer = await invoke({ key, fetch, authority: first.authority });
       expect(answer.status).toBe(200);
-      expect(await invoke({ key, fetch: counting, authority: second })).toEqual(answer);
-      expect(forwarded).toBe(1);
-      expect((await invoke({ key, fetch: counting, authority: stranger })).status).toBe(200);
-      expect(forwarded).toBe(2);
-    } finally {
-      for (const { id } of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
-    }
-  });
+      expect(await invoke({ key, fetch, authority: second.authority })).toEqual(answer);
+      expect(calls.forwarded).toBe(1);
+      expect((await invoke({ key, fetch, authority: stranger.authority })).status).toBe(200);
+      expect(calls.forwarded).toBe(2);
+    }));
+
+  test("a weaker key of the same person gets no result that a stronger one stored, and does not repeat the call", () =>
+    withPeople(1, async ([mia]) => {
+      const signIn = async (scopes: string[] | null) => (await signInWithPersonalKey(mia!, scopes)).authority;
+      const full = [await signIn(null), await signIn([]), await signIn(["admin"])];
+      const [write, read] = [await signIn(["write"]), await signIn(["read"])];
+      const { calls, fetch } = counted();
+
+      const key = `stronger-${crypto.randomUUID()}`;
+      const answer = await invoke({ key, fetch, authority: full[0] });
+      expect(answer.status).toBe(200);
+      const withheld = await invoke({ key, fetch, authority: write });
+      expect(withheld).toMatchObject({ status: 409, body: { code: "IDEMPOTENCY_UNCERTAIN" } });
+      expect(JSON.stringify(withheld.body)).not.toContain("item-1");
+      expect(await invoke({ key, fetch, authority: read })).toMatchObject({ status: 403, body: { code: "FORBIDDEN" } });
+      for (const authority of full) expect(await invoke({ key, fetch, authority })).toEqual(answer);
+      expect(calls.forwarded).toBe(1);
+
+      const weaker = `weaker-${crypto.randomUUID()}`;
+      const stored = await invoke({ key: weaker, fetch, authority: write });
+      expect(stored.status).toBe(200);
+      for (const authority of [write, ...full]) expect(await invoke({ key: weaker, fetch, authority })).toEqual(stored);
+      expect(calls.forwarded).toBe(2);
+    }));
+
+  test("a repeated request still finds its result after the oldest key of the person has ended", () =>
+    withPeople(1, async ([mia]) => {
+      const [oldest, other] = [await signInWithPersonalKey(mia!, null), await signInWithPersonalKey(mia!, null)];
+      const key = `ended-${crypto.randomUUID()}`;
+      const { calls, fetch } = counted();
+      const answer = await invoke({ key, fetch, authority: other.authority });
+      expect(answer.status).toBe(200);
+      const ended = await serviceAccountCredentials.revoke({
+        credentialId: oldest.credentialId,
+        system: { service: "claims-test", reason: "ended" },
+      });
+      expect(ended.ok).toBe(true);
+      // The claims stand under the oldest account, so it must stay: it is only disabled, and nothing deletes it on its own.
+      expect((await serviceAccounts.delete({ id: oldest.serviceAccountId })).ok).toBe(false);
+      expect(await serviceAccounts.get({ id: oldest.serviceAccountId })).toMatchObject({ status: "disabled" });
+      expect(await invoke({ key, fetch, authority: other.authority })).toEqual(answer);
+      expect(calls.forwarded).toBe(1);
+    }));
 
   test("rejects the same key with different input", async () => {
     const key = `conflict-${crypto.randomUUID()}`;

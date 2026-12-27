@@ -99,6 +99,8 @@ export const migrateCloudCapabilities = async (): Promise<void> => {
       CONSTRAINT capabilities_claims_state_check CHECK (state IN ('in_flight', 'succeeded', 'uncertain'))
     )
   `.simple();
+  // How much the first caller could do at most. A claim from before counts as unlimited, so a weaker caller never gets it.
+  await sql`ALTER TABLE capabilities.idempotency_claims ADD COLUMN IF NOT EXISTS permission TEXT NOT NULL DEFAULT 'admin'`.simple();
   await sql`CREATE INDEX IF NOT EXISTS idx_capabilities_claims_created ON capabilities.idempotency_claims(created_at)`.simple();
 
   // Former adapter routing metadata is never a source of authority. Actual shares
