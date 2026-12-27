@@ -181,7 +181,8 @@ export const writeTags = async (copier: Copier, out: PDFContext, pace: Pace): Pr
   for (const [tag, positions] of staying) {
     if (pace.due) await pace.pause();
     for (const position of tag.again) if (kept.has(tag.kids[position]!)) positions.add(position);
-    if (positions.size === tag.kids.length) continue;
+    // A tag that only names its page has the position -1 and no entries.
+    if (positions.size >= tag.kids.length) continue;
     const list = [...positions].sort((a, b) => a - b).map((position) => tag.kids[position]!);
     copier.replaced.set(tag.dict, altered(source, tag.dict, [[K, arrayOf(out, list)]]));
   }
