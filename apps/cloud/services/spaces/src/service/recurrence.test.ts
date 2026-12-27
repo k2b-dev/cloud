@@ -329,6 +329,16 @@ describe("the end of a series before one of its events", () => {
   test("is a time where no event comes before it", () => {
     expect(endRecurrenceBefore(daily("FREQ=DAILY"), "2027-01-04T09:00:00.000Z").rrule).toBe("FREQ=DAILY;UNTIL=20270103T210000Z");
   });
+
+  test("is a time where two zones count other events before it", () => {
+    const weekdays = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+    const zones = [{ timeZone: "UTC" }, { timeZone: "Australia/Sydney" }];
+    // 23:00 in UTC is the next morning in Sydney, and the 4th of January a Monday in UTC.
+    const event = { ...daily(weekdays), start: "2027-01-04T23:00:00.000Z", end: "2027-01-04T23:30:00.000Z" };
+    const series = { ...event, recurrence: { rrule: weekdays, dtstart: event.start } };
+    expect(endRecurrenceBefore(series, "2027-01-07T23:00:00.000Z", zones).rrule).toBe(`${weekdays};COUNT=3`);
+    expect(endRecurrenceBefore(series, "2027-01-10T23:00:00.000Z", zones).rrule).toBe(`${weekdays};UNTIL=20270110T225959Z`);
+  });
 });
 
 describe("a series that was cut and moves as a whole", () => {
@@ -358,71 +368,18 @@ describe("a series that was cut and moves as a whole", () => {
     { day: "2027-04-05", time: "other" },
   ];
 
-  // The zones calculate the events an hour apart for a part of the year, before the move, after it, or both.
-  test.each(
-    [
-      { installation: "UTC", person: "Europe/Berlin" },
-      { installation: "Europe/Berlin", person: "UTC" },
-      { installation: "Europe/Berlin", person: "America/New_York" },
-    ].flatMap((pair) =>
-      ["FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=MONTHLY"].flatMap((rule) =>
-        ["2027-03-01", "2027-10-11"].map((first) => ({ ...pair, rule, first })),
-      ),
-    ),
-  )("$rule from $first: the installation in $installation and a person in $person both keep what they had", (given) => {
-    const { installation, person, first } = given;
-    // Only the events the test reads: calculating them for years made it slow, and a move does not look at the end.
-    const rule = `${given.rule};COUNT=9`;
-    const zones = [{ timeZone: installation }, { timeZone: person }] as [{ timeZone: string }, { timeZone: string }];
-    const names = [installation, person];
-    const old = series(person, first, "09:00", rule);
-    const before = names.map((zone) => starts(old, zone));
-    for (const day of ["2027-02-15", "2027-03-08", "2027-03-29", "2027-04-26", "2027-10-04", "2027-11-08"]) {
-      const nextStart = local(person, day, "09:00");
-      const after = names.map((zone) => starts(series(person, day, "09:00", rule), zone));
-      for (let number = 1; number < 9; number += 1) {
-        const what = `${rule} from ${first} to ${day}, event ${number}`;
-        const dates = [...new Set(before.map((events) => events[number]!))];
-
-        // Removed in one zone or in both: it stays away where it was away, and no other event goes.
-        for (const [index, date] of dates.entries()) {
-          const { exdate } = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [date], zones });
-          const having = before.flatMap((events, zone) => (events[number] === date ? [zone] : []));
-          for (const zone of having) expect(exdate, what).toContain(after[zone]![number]!);
-          expect(exdate.length, `${what} (${index})`).toBe(new Set(having.map((zone) => after[zone]![number])).size);
-        }
-
-        // Changed on its own: neither zone shows it at its old time as well, also after moving back.
-        if (dates.length > 1) continue;
-        const there = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [], changed: dates, zones });
-        const id = there.moved.get(dates[0]!)!;
-        expect(there.exdate, what).not.toContain(id);
-        for (const events of after) expect([id, ...there.exdate], what).toContain(events[number]!);
-        const back = movedSeriesDates({
-          event: series(person, day, "09:00", rule),
-          from: nextStart,
-          nextStart: old.start,
-          excluded: there.exdate,
-          changed: [id],
-          zones,
-        });
-        expect([back.moved.get(id), back.exdate], what).toEqual([dates[0], []]);
-      }
-    }
-  });
+  /** Where a move of the whole series takes these dates, in one zone. */
+  const moved = (event: RecurringEvent, nextStart: string, dates: string[], timeZone: string, nextRrule?: string) => {
+    const distance = Date.parse(nextStart) - Date.parse(String(event.start));
+    return movedSeriesDates({ event, nextRrule, from: event.start, nextStart, distance, dates, zones: [{ timeZone }] });
+  };
 
   test("a repetition that stays goes by number, also behind its end and when its weekday moves with the start", () => {
     const zone = "Europe/Berlin";
     const old = series(zone, "2027-03-22", "09:00", "FREQ=WEEKLY;BYDAY=MO");
-    const third = (nextRrule: string) =>
-      movedSeriesDates({
-        event: old,
-        nextRrule,
-        from: old.start,
-        nextStart: local(zone, "2027-03-23", "09:00"),
-        excluded: [local(zone, "2027-04-05", "09:00")],
-        zones: [{ timeZone: zone }],
-      }).exdate;
+    const third = (nextRrule: string) => [
+      ...moved(old, local(zone, "2027-03-23", "09:00"), [local(zone, "2027-04-05", "09:00")], zone, nextRrule).values(),
+    ];
 
     expect(third("FREQ=WEEKLY")).toEqual([local(zone, "2027-04-06", "09:00")]);
     expect(third("FREQ=WEEKLY;COUNT=2")).toEqual([local(zone, "2027-04-06", "09:00")]);
@@ -434,15 +391,7 @@ describe("a series that was cut and moves as a whole", () => {
     const zone = "Europe/Berlin";
     const move = (rrule: string, nextRrule: string, from: string, to: string, date: string) => {
       const old = series(zone, from, "09:00", rrule);
-      const nextStart = local(zone, to, "09:30");
-      return movedSeriesDates({
-        event: old,
-        nextRrule,
-        from: old.start,
-        nextStart,
-        excluded: [local(zone, date, "09:00")],
-        zones: [{ timeZone: zone }],
-      }).exdate;
+      return [...moved(old, local(zone, to, "09:30"), [local(zone, date, "09:00")], zone, nextRrule).values()];
     };
     const both = "FREQ=WEEKLY;BYDAY=MO,WE";
     for (const [rrule, nextRrule, from, to, date, place] of [
@@ -462,7 +411,6 @@ describe("a series that was cut and moves as a whole", () => {
   // Dates stored before they went by number can lie beside the events: an hour after a clock change, days in a month.
   test("a date beside the events stays beside them, and no two dates meet", () => {
     const zone = "Europe/Berlin";
-    const dateConfig = { timeZone: zone };
     for (const rule of [...rules, "FREQ=WEEKLY;INTERVAL=2"]) {
       const old = series(zone, "2027-02-01", "09:00", `${rule};COUNT=20`);
       const events = starts(old, zone).slice(0, 12);
@@ -470,11 +418,11 @@ describe("a series that was cut and moves as a whole", () => {
       const dates = [...new Set([...events, ...beside.map((date) => date.toISOString())])].filter((date) => date >= events[0]!);
       for (const day of ["2027-01-30", "2027-02-03", "2027-03-29", "2027-09-20"]) {
         const nextStart = local(zone, day, "09:00");
-        const { moved } = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [], changed: dates, zones: [dateConfig] });
+        const places = moved(old, nextStart, dates, zone);
         const next = starts(series(zone, day, "09:00", `${rule};COUNT=20`), zone);
 
-        expect(new Set(moved.values()).size, `${rule} to ${day}`).toBe(dates.length);
-        expect([...moved].filter(([, to]) => next.includes(to)).map(([from]) => from)).toEqual(events);
+        expect(new Set(places.values()).size, `${rule} to ${day}`).toBe(dates.length);
+        expect([...places].filter(([, to]) => next.includes(to)).map(([from]) => from)).toEqual(events);
       }
     }
   });
@@ -482,30 +430,23 @@ describe("a series that was cut and moves as a whole", () => {
   test.each(zones.flatMap((zone) => rules.flatMap((rule) => ["00:00", "09:00"].map((time) => ({ zone, rule, time })))))(
     "$rule at $time in $zone keeps its events and the dates left out of them",
     ({ zone, rule, time }) => {
-      const dateConfig = { timeZone: zone };
       for (const first of ["2027-01-30", "2027-03-01", "2027-09-20"]) {
         const all = starts(series(zone, first, time, `${rule};COUNT=9`), zone);
-        const cut = endRecurrenceBefore(series(zone, first, time, rule), all[6]!, dateConfig);
+        const cut = endRecurrenceBefore(series(zone, first, time, rule), all[6]!, [{ timeZone: zone }]);
         const old = series(zone, first, time, cut.rrule, [all[1]!, all[4]!]);
         expect(starts(old, zone)).toHaveLength(4);
 
         for (const move of moves) {
-          const moved = move.time === "same" ? time : time === "00:00" ? "09:00" : "00:00";
-          const nextStart = local(zone, move.day, moved);
-          const { exdate } = movedSeriesDates({
-            event: old,
-            from: old.start,
-            nextStart,
-            excluded: old.recurrence!.exdate as string[],
-            zones: [dateConfig],
-          });
+          const nextTime = move.time === "same" ? time : time === "00:00" ? "09:00" : "00:00";
+          const nextStart = local(zone, move.day, nextTime);
+          const exdate = [...moved(old, nextStart, old.recurrence!.exdate as string[], zone).values()];
           const rrule = shiftRecurrenceRule(cut.rrule, Date.parse(nextStart) - Date.parse(old.start as string));
-          const next = starts(series(zone, move.day, moved, rrule), zone);
-          const left = starts(series(zone, move.day, moved, rrule, exdate), zone);
+          const next = starts(series(zone, move.day, nextTime, rrule), zone);
+          const left = starts(series(zone, move.day, nextTime, rrule, exdate), zone);
 
           // The same six events of the pattern, without the second and the fifth.
-          expect(next, `${first} to ${move.day} ${moved}`).toHaveLength(6);
-          expect(left, `${first} to ${move.day} ${moved}`).toEqual([next[0]!, next[2]!, next[3]!, next[5]!]);
+          expect(next, `${first} to ${move.day} ${nextTime}`).toHaveLength(6);
+          expect(left, `${first} to ${move.day} ${nextTime}`).toEqual([next[0]!, next[2]!, next[3]!, next[5]!]);
         }
       }
     },

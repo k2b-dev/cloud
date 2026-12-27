@@ -1,14 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { dates } from "@k2b/stdlib";
-import { expandRecurringEvents, movedSeriesDates, type RecurringEvent } from "./recurrence";
+import { endRecurrenceBefore, expandRecurringEvents, movedSeriesDates, type RecurringEvent } from "./recurrence";
 
-const DAY = 86_400_000;
-type Zone = { timeZone: string };
+const EVENTS = 12;
+/** The event "this and the following ones" starts at. */
+const CUT = 3;
 
 const instant = (zone: string, day: string, time: string) =>
   new Date(dates.zonedDateTimeToInstant(`${day}T${time}:00`, zone, { disambiguation: "compatible" })).toISOString();
 const later = (date: string, milliseconds: number) => new Date(Date.parse(date) + milliseconds).toISOString();
-const dayAfter = (day: string, days: number) => later(`${day}T00:00:00Z`, days * DAY).slice(0, 10);
+const dayAfter = (day: string, days: number) => later(`${day}T00:00:00Z`, days * 86_400_000).slice(0, 10);
 
 const series = (start: string, rrule: string): RecurringEvent => ({
   id: "series",
@@ -16,94 +17,118 @@ const series = (start: string, rrule: string): RecurringEvent => ({
   start,
   end: later(start, 1_800_000),
   allDay: false,
-  recurrence: { rrule: `${rrule};COUNT=20`, dtstart: start },
+  recurrence: { rrule, dtstart: start },
 });
-const events = (event: RecurringEvent, dateConfig: Zone) =>
-  expandRecurringEvents({ events: [event], rangeStart: event.start, rangeEnd: "2029-01-01T00:00:00Z", dateConfig }).map((occurrence) =>
-    new Date(occurrence.start).toISOString(),
-  );
+const events = (event: RecurringEvent, timeZone: string) =>
+  expandRecurringEvents({
+    events: [event],
+    rangeStart: event.start,
+    rangeEnd: "2029-01-01T00:00:00Z",
+    dateConfig: { timeZone },
+  }).map((occurrence) => new Date(occurrence.start).toISOString());
 
-/**
- * What a move did before the server calculated it: every date moved by the distance of the start. The table compares
- * with this rule, because nobody may lose what they could still open with it.
- */
-const byDistance = (date: string, from: string, nextStart: string) => later(date, Date.parse(nextStart) - Date.parse(from));
+// All start on a Monday, the weekend on the Saturday after it. The dates lie before, on and behind the clock changes.
+const moves = [
+  { from: ["2027-05-03", "09:00"], to: ["2027-05-03", "11:00"] },
+  { from: ["2027-05-03", "06:30"], to: ["2027-05-04", "06:30"] },
+  { from: ["2027-03-01", "23:30"], to: ["2027-03-29", "23:30"] },
+  { from: ["2027-03-08", "09:00"], to: ["2027-03-15", "09:00"] },
+  { from: ["2027-10-04", "19:00"], to: ["2027-10-25", "20:00"] },
+  { from: ["2027-11-08", "07:30"], to: ["2027-09-27", "09:00"] },
+] as const;
+const weekdays = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR";
+const threeDays = "FREQ=WEEKLY;BYDAY=MO,WE,FR";
+const weekend = "FREQ=WEEKLY;BYDAY=SA,SU";
+const same = [weekdays, threeDays, weekend, "FREQ=WEEKLY"].map((rrule) => [rrule, rrule] as const);
+const ways = {
+  drag: same,
+  split: same,
+  // The form can change the repetition with the start.
+  form: [
+    [weekdays, threeDays],
+    [threeDays, "FREQ=WEEKLY;BYDAY=TU,TH"],
+    [weekend, "FREQ=WEEKLY;BYDAY=SA"],
+    ["FREQ=WEEKLY", threeDays],
+  ],
+} as const;
 
-const repetitions: Record<string, string[]> = {
-  "FREQ=WEEKLY": ["FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=WEEKLY;BYDAY=TU,TH", "FREQ=DAILY"],
-  "FREQ=DAILY": ["FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=WEEKLY"],
-  "FREQ=WEEKLY;BYDAY=MO,WE": ["FREQ=WEEKLY"],
-};
-const shifts = [-21, -7, -1, 1, 2, 7, 21];
-
-/** Moves a series as a person does in the form, with another start and another repetition in one save. */
-const compare = (given: { installation: string; person: string; time: string; first: string; rrule: string }) => {
-  const { rrule } = given;
-  const zones: [Zone, Zone] = [{ timeZone: given.installation }, { timeZone: given.person }];
-  const from = instant(given.person, given.first, given.time);
+/** Moves each series of one way and compares it with a move by the distance of the start, which is the rule before. */
+const compare = (installation: string, person: string, way: keyof typeof ways) => {
+  const zones = [installation, person];
   const worse: string[] = [];
-  let cases = 0;
-  const event = series(from, rrule);
-  const before = zones.map((zone) => events(event, zone));
-  // Four events, two as each zone has them: a part of the year only one of them has an event at that time.
-  const chosen = [before[1]![1]!, before[0]![3]!, before[1]![4]!, before[0]![8]!];
-  for (const nextRrule of repetitions[rrule]!) {
-    for (const shift of shifts) {
-      const nextStart = instant(given.person, dayAfter(given.first, shift), given.time);
-      const after = zones.map((zone) => events(series(nextStart, nextRrule), zone));
-      const move = { event, nextRrule: `${nextRrule};COUNT=20`, from, nextStart, zones };
-      const { exdate, moved: comments } = movedSeriesDates({ ...move, excluded: chosen, commented: chosen });
-      const changed = movedSeriesDates({ ...move, excluded: [], changed: chosen });
-      const away = { removed: new Set(exdate), changed: new Set([...changed.moved.values(), ...changed.exdate]) };
+  let agreed = 0;
+  for (const [rrule, nextRrule] of ways[way])
+    for (const move of moves) {
+      const shift = rrule === weekend ? 5 : 0;
+      const start = instant(person, dayAfter(move.from[0], shift), move.from[1]);
+      const event = series(start, `${rrule};COUNT=${EVENTS}`);
+      const all = zones.map((zone) => events(event, zone));
+      const from = way === "split" ? all[1]![CUT]! : start;
+      const days = Math.round((Date.parse(move.to[0]) - Date.parse(move.from[0])) / 86_400_000);
+      const nextStart = instant(person, dayAfter(dates.formatDateKey(from, { timeZone: person }), days), move.to[1]);
+      const next = `${nextRrule};COUNT=${way === "split" ? EVENTS - CUT : EVENTS}`;
+      const before = all.map((list) => list.filter((date) => date >= from));
+      const after = zones.map((zone) => events(series(nextStart, next), zone));
+      const chosen = [...new Set([before[1]![1]!, before[0]![2]!, before[1]![4]!, before[1]![8]!])];
 
-      for (const date of chosen) {
-        const reference = byDistance(date, from, nextStart);
-        const what = `${rrule} to ${nextRrule}, ${from} to ${nextStart}, ${date}`;
-        cases += 1;
+      const distance = Date.parse(nextStart) - Date.parse(from);
+      const moved = (...names: [string, ...string[]]) => {
+        const [first, ...others] = names.map((timeZone) => ({ timeZone }));
+        return movedSeriesDates({ event, nextRrule: next, from, nextStart, distance, dates: chosen, zones: [first!, ...others] });
+      };
+      const alone = zones.map((zone) => JSON.stringify([...moved(zone)]));
+      const byDistance = new Map(chosen.map((date) => [date, later(date, distance)]));
+      const result = moved(installation, person);
+      const what = `${rrule} to ${nextRrule}, ${start} from ${from} to ${nextStart}`;
+      if (alone[0] === alone[1]) agreed += 1;
+      expect(JSON.stringify([...result]), what).toBe(alone[0] === alone[1] ? alone[0]! : JSON.stringify([...byDistance]));
 
-        // A comment opens from an event at exactly its date.
-        const opens = (place: string) => after.some((list) => list.includes(place));
-        if (opens(reference) && !opens(comments.get(date)!)) worse.push(`comment, ${what}`);
-
-        // A removed or changed event must not show at its old place again, in no zone that had it.
-        for (const [kind, hidden] of Object.entries(away)) {
-          const returns = (list: string[], gone: (event: string) => boolean) =>
-            list.some((event) => Math.abs(Date.parse(event) - Date.parse(reference)) < DAY / 2 && !gone(event));
-          for (const [index, list] of after.entries()) {
-            if (!before[index]!.includes(date)) continue;
-            if (returns(list, (event) => hidden.has(event)) && !returns(list, (event) => event === reference))
-              worse.push(`${kind} in ${zones[index]!.timeZone}, ${what}`);
-          }
-        }
+      // The part before the cut keeps its events. It ended at the time of the cut before, which is right in each zone.
+      if (way === "split") {
+        const { rrule: ended } = endRecurrenceBefore(
+          event,
+          from,
+          zones.map((timeZone) => ({ timeZone })),
+        );
+        for (const [index, zone] of zones.entries())
+          if (events(series(start, ended), zone).length !== all[index]!.length - before[index]!.length)
+            worse.push(`end in ${zone}, ${what}`);
       }
-      // And no other event may go with them.
-      const wanted = chosen.map((date) => Date.parse(byDistance(date, from, nextStart)));
-      for (const [kind, hidden] of Object.entries(away))
-        for (const event of new Set(after.flat()))
-          if (hidden.has(event) && !wanted.some((time) => Math.abs(Date.parse(event) - time) < DAY / 2))
-            worse.push(`${kind} takes ${event}, ${rrule} to ${nextRrule}, ${from} to ${nextStart}`);
+
+      for (const date of chosen)
+        for (const [index, list] of after.entries()) {
+          // A removed or changed event takes one event out of the calendars that had it, and none out of the others.
+          const wanted = before[index]!.length - Number(before[index]!.includes(date));
+          const wrong = (places: Map<string, string>) => Math.abs(list.filter((time) => time !== places.get(date)).length - wanted);
+          if (wrong(result) > wrong(byDistance)) worse.push(`event in ${zones[index]}, ${what}, ${date}`);
+          // A comment opens from an event at exactly its date.
+          if (list.includes(byDistance.get(date)!) && !list.includes(result.get(date)!))
+            worse.push(`comment in ${zones[index]}, ${what}, ${date}`);
+        }
     }
-  }
-  return { cases, worse };
+  return { agreed, worse };
 };
 
-// Evenings and early mornings lie on another day in the other zone, and the days go across both clock changes.
-describe("a series that gets another start and another repetition in one save", () => {
+// How many of the 24 moves both zones calculate alike. The others go by the distance of the start.
+const pairs: [installation: string, person: string, agreed: Record<keyof typeof ways, number>][] = [
+  ["UTC", "UTC", { drag: 24, split: 24, form: 24 }],
+  ["Europe/Berlin", "Europe/Berlin", { drag: 24, split: 24, form: 24 }],
+  ["Australia/Sydney", "Australia/Sydney", { drag: 24, split: 24, form: 24 }],
+  ["America/New_York", "America/New_York", { drag: 24, split: 24, form: 24 }],
+  ["Europe/Berlin", "Europe/Vienna", { drag: 24, split: 24, form: 24 }],
+  ["Europe/Berlin", "Europe/Zurich", { drag: 24, split: 24, form: 24 }],
+  ["Europe/Berlin", "Europe/London", { drag: 24, split: 22, form: 24 }],
+  ["UTC", "Australia/Sydney", { drag: 10, split: 11, form: 16 }],
+  ["Europe/Berlin", "Asia/Tokyo", { drag: 8, split: 8, form: 14 }],
+  ["Europe/Berlin", "America/New_York", { drag: 13, split: 13, form: 13 }],
+];
+
+describe("a series that moves", () => {
   test.each(
-    [
-      { installation: "Europe/Berlin", person: "Europe/Berlin", time: "09:00" },
-      { installation: "Europe/Berlin", person: "UTC", time: "09:00" },
-      { installation: "Europe/Berlin", person: "UTC", time: "23:30" },
-      { installation: "UTC", person: "Europe/Berlin", time: "00:30" },
-      { installation: "Europe/Berlin", person: "America/New_York", time: "09:00" },
-      { installation: "Europe/Berlin", person: "America/New_York", time: "19:00" },
-      { installation: "Europe/Berlin", person: "Asia/Tokyo", time: "06:00" },
-      { installation: "America/New_York", person: "Asia/Tokyo", time: "09:00" },
-      { installation: "America/New_York", person: "Europe/Berlin", time: "03:00" },
-    ].flatMap((zones) =>
-      ["2027-03-08", "2027-04-05", "2027-10-11"].flatMap((first) => Object.keys(repetitions).map((rrule) => ({ ...zones, first, rrule }))),
+    pairs.flatMap(([installation, person, agreed]) =>
+      (["drag", "split", "form"] as const).map((way) => ({ installation, person, way, agreed: agreed[way] })),
     ),
-  )("loses nothing: $rrule at $time from $first, the installation in $installation and a person in $person", (given) => {
-    expect(compare(given)).toEqual({ cases: repetitions[given.rrule]!.length * 28, worse: [] });
+  )("$way by a person in $person, the installation in $installation: never worse than by the distance", (given) => {
+    expect(compare(given.installation, given.person, given.way)).toEqual({ agreed: given.agreed, worse: [] });
   });
 });

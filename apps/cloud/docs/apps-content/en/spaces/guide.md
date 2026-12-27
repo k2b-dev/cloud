@@ -117,6 +117,9 @@ Deleted events stay deleted, and events you changed on their own, with their
 comments, move along. If the series also gets shorter, changed events behind its
 new end stay in the calendar. Comments on other events behind the end are kept
 and appear again when the series is long enough.
+If you and your Cloud installation are in different time zones, a deleted event
+can come back when the move crosses a clock change, so look over the series
+afterwards.
 
 **Delete item** in the details of a series deletes all its events, also the ones
 that were changed on their own. A changed event has details of its own, and

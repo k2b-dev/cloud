@@ -1072,8 +1072,8 @@ suite("Spaces series removal", () => {
     expect(await commentDates(id)).toEqual([at(given.noted)]);
   });
 
-  // Monday evening in New York is Tuesday in Berlin, so the new weekdays leave Berlin no event on the comment's day.
-  test("a comment goes to the zone that has an event on its day when the start and the weekdays change", async () => {
+  // Monday evening in New York is Tuesday in Berlin, so Berlin has no event on the comment's day under the new weekdays.
+  test("a comment stays with the event of the person who moves the series when the start and the weekdays change", async () => {
     installationZone = "Europe/Berlin";
     const dateConfig = { timeZone: "America/New_York" };
     const space = await board();
@@ -1175,13 +1175,10 @@ suite("Spaces series removal", () => {
     expect((await calendar(space, dateConfig)).filter((event) => event.startsWith("Changed"))).toHaveLength(1);
   });
 
-  // One table for both requests: every event keeps its number. Berlin, New York and UTC agree about the events before
-  // each move and not about all of them after it.
+  // One table for both requests: every event keeps its number, also for a person whose zone calculates the same events.
   const people = [
     { installation: "Europe/Berlin", person: "Europe/Berlin" },
-    { installation: "Europe/Berlin", person: "UTC" },
-    { installation: "UTC", person: "Europe/Berlin" },
-    { installation: "Europe/Berlin", person: "America/New_York" },
+    { installation: "Europe/Berlin", person: "Europe/London" },
   ];
   const weekly = [
     // By a day to another weekday, and across each clock change.
@@ -1267,65 +1264,103 @@ suite("Spaces series removal", () => {
     },
   );
 
-  // The zones agree about the events for a part of the year only. A removed one stays away in both, whoever moves.
-  test.each(
-    [
-      { installation: "UTC", person: "Europe/Berlin" },
-      { installation: "Europe/Berlin", person: "UTC" },
-      { installation: "Europe/Berlin", person: "Asia/Tokyo" },
-    ].flatMap((zones) => [
-      { ...zones, from: "2027-03-01", removed: "2027-04-05", to: "2027-03-29" },
-      { ...zones, from: "2027-10-11", removed: "2027-11-01", to: "2027-11-08" },
-      { ...zones, from: "2027-03-29", removed: "2027-05-03", to: "2027-03-01" },
+  // 09:00 in Sydney is the evening before in UTC, so the first event from Monday to Friday is another one there, and so
+  // is every number. Both zones calculate another result, and the series moves by the distance of the start.
+  const sydney = { installation: "UTC", person: "Australia/Sydney", monday: "2027-05-03", time: "09:00", to: "11:00", days: 0 };
+  const berlinTokyo = { installation: "Europe/Berlin", person: "Asia/Tokyo", monday: "2027-05-03", time: "06:30", to: "09:00", days: 0 };
+  test.each([
+    { ...sydney, way: "drag" as const },
+    { ...sydney, to: "09:00", days: 1, way: "drag" as const },
+    { installation: "UTC", person: "Asia/Tokyo", monday: "2027-05-03", time: "08:30", to: "10:00", days: 0, way: "drag" as const },
+    { ...berlinTokyo, monday: "2027-02-01", time: "07:30", way: "drag" as const },
+    {
+      installation: "Europe/Berlin",
+      person: "Asia/Kolkata",
+      monday: "2027-05-03",
+      time: "03:00",
+      to: "09:00",
+      days: 0,
+      way: "drag" as const,
+    },
+    ...(["form", "split"] as const).flatMap((way) => [
+      { ...sydney, way },
+      { ...berlinTokyo, way },
     ]),
-  )("a person in $person moves a series from $from to $to in $installation, and the removed event stays away", async (given) => {
-    installationZone = given.installation;
-    const installation = { timeZone: given.installation };
-    const person = { timeZone: given.person };
-    const at = (day: string) => local(given.installation, day, "09:00").toISOString();
-    for (const way of ["drag", "form"] as const) {
+  ])(
+    "$way from Monday $monday $time to $to and $days days later by a person in $person, in $installation: only Wednesday is removed, changed or commented",
+    async (given) => {
+      installationZone = given.installation;
+      const zones = [{ timeZone: given.installation }, { timeZone: given.person }] as const;
+      const at = (days: number, time: string) =>
+        local(given.person, new Date(Date.parse(given.monday) + days * 86_400_000).toISOString().slice(0, 10), time).toISOString();
+      // The split starts at the third Monday, and its Wednesday is the one after it.
+      const cut = given.way === "split" ? 14 : 0;
+      const wednesday = at(cut + 2, given.time);
+      for (const [kind, shown] of [
+        ["removed", 14],
+        ["changed", 15],
+        ["commented", 15],
+      ] as const) {
+        const space = await board();
+        const rrule = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=15";
+        const id = await series(space, { startsAt: at(0, given.time), rrule, dateConfig: zones[1] });
+        if (kind === "changed") await change(space, id, wednesday, new Date(Date.parse(wednesday) + 3_600_000).toISOString(), zones[1]);
+        else if (kind === "commented") await commentOn(space, id, wednesday, zones[1]);
+        else expect(await remove(space, id, wednesday, "this")).toEqual(done());
+        const counts = async () => [await count(space, zones[0]), await count(space, zones[1])];
+        expect(await counts(), kind).toEqual([shown, shown]);
+
+        const startsAt = at(cut + given.days, given.to);
+        if (given.way !== "split") await moveBy(given.way, space, id, given.person, new Date(startsAt));
+        else {
+          const endsAt = new Date(Date.parse(startsAt) + 30 * 60_000).toISOString();
+          const data = { recurrenceId: at(cut, given.time), startsAt, endsAt, allDay: false };
+          expect((await items.splitRecurring({ id, data, createdBy: space.user.id, dateConfig: zones[1] })).ok).toBe(true);
+        }
+
+        const place = at(cut + 2 + given.days, given.to);
+        expect(await counts(), kind).toEqual([shown, shown]);
+        const events = await calendar(space, zones[1]);
+        expect(events, kind).toContain(`Standup ${at(cut + 1 + given.days, given.to)}`);
+        expect(events.includes(`Standup ${place}`), kind).toBe(kind === "commented");
+        if (kind === "changed") expect(events).toContain(`Changed ${new Date(Date.parse(place) + 3_600_000).toISOString()}`);
+        if (kind !== "commented") continue;
+        const noted = await sql<{ recurrence_id: Date }[]>`
+          SELECT recurrence_id FROM spaces.comments WHERE item_id IN (SELECT id FROM spaces.items WHERE space_id = ${space.id}::uuid)
+        `;
+        expect(noted.map((row) => row.recurrence_id.toISOString())).toEqual([place]);
+      }
+    },
+  );
+
+  test.each([
+    { installation: "UTC", person: "Australia/Sydney", time: "09:00", to: "11:00" },
+    { installation: "Europe/Berlin", person: "Asia/Tokyo", time: "06:30", to: "09:00" },
+  ])(
+    "changing Thursday $time and the following ones to $to by a person in $person shows no event twice in $installation",
+    async (given) => {
+      installationZone = given.installation;
+      const zones = [{ timeZone: given.installation }, { timeZone: given.person }] as const;
+      const at = (day: string, time: string) => local(given.person, day, time).toISOString();
       const space = await board();
-      const id = await series(space, { startsAt: at(given.from), rrule: "FREQ=WEEKLY;COUNT=9", dateConfig: person });
-      expect(await remove(space, id, at(given.removed), "this")).toEqual(done());
-      expect(await count(space, installation)).toBe(8);
-      const before = await count(space, person);
+      const rrule = "FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=15";
+      const id = await series(space, { startsAt: at("2027-05-03", given.time), rrule, dateConfig: zones[1] });
 
-      await moveBy(way, space, id, given.person, local(given.installation, given.to, "09:00"));
+      const data = {
+        recurrenceId: at("2027-05-06", given.time),
+        startsAt: at("2027-05-06", given.to),
+        endsAt: at("2027-05-06", "12:00"),
+        allDay: false,
+      };
+      expect((await items.splitRecurring({ id, data, createdBy: space.user.id, dateConfig: zones[1] })).ok).toBe(true);
 
-      expect(await count(space, installation), way).toBe(8);
-      expect(await count(space, person), way).toBeLessThanOrEqual(before);
-
-      // Splitting it at its second event leaves the same events in both.
-      const second = (await calendar(space, person))[1]!.slice("Standup ".length);
-      const split = await items.splitRecurring({
-        id,
-        data: { recurrenceId: second, startsAt: second, endsAt: new Date(Date.parse(second) + 30 * 60_000).toISOString(), allDay: false },
-        createdBy: space.user.id,
-        dateConfig: person,
-      });
-      expect(split.ok).toBe(true);
-      expect(await count(space, installation), way).toBe(8);
-    }
-  });
-
-  test("an event removed and one changed while both zones agree stay so in both when the series moves to where they do not", async () => {
-    installationZone = "UTC";
-    const zones = [{ timeZone: "UTC" }, { timeZone: "Europe/Berlin" }];
-    const space = await board();
-    const at = (day: string, time = "09:00") => local("UTC", day, time).toISOString();
-    const id = await series(space, { startsAt: at("2027-01-04"), rrule: "FREQ=WEEKLY;COUNT=6", dateConfig: zones[1] });
-    await change(space, id, at("2027-01-11"), at("2027-01-11", "14:00"), zones[1]);
-    await remove(space, id, at("2027-01-18"), "this");
-    const counts = async () => [await count(space, zones[0]!), await count(space, zones[1]!)];
-    expect(await counts()).toEqual([5, 5]);
-
-    // The later dates lie behind the clock change in Berlin, and then all of them before it again.
-    for (const day of ["2027-03-22", "2027-01-05"]) {
-      await moveBy("drag", space, id, "Europe/Berlin", local("UTC", day, "09:00"));
-      expect(await counts(), day).toEqual([5, 5]);
-    }
-    expect(await exclusions(id)).toEqual([at("2027-01-19")]);
-  });
+      for (const zone of zones) {
+        const events = await calendar(space, zone);
+        expect(events).toContain(`Standup ${data.startsAt}`);
+        expect(events).not.toContain(`Standup ${data.recurrenceId}`);
+      }
+    },
+  );
 
   test("a series that moves and gets shorter keeps its changed event and the comments in the database", async () => {
     installationZone = "Europe/Berlin";

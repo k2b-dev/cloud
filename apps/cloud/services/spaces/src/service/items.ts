@@ -347,35 +347,30 @@ const sendsStoredDates = (sent: string[], stored: string[], shiftMilliseconds: n
   return instants(sent) === instants(stored) || instants(sent) === instants(stored, shiftMilliseconds);
 };
 
+/** The zones that calculate a series for a person who changes it: the installation's and their own. */
+const seriesZones = async (person?: DateContext): Promise<DateContext[]> => {
+  const installation = await seriesDateConfig();
+  return person?.timeZone && person.timeZone !== installation.timeZone ? [installation, person] : [installation];
+};
+
 /**
  * Where the excluded dates of a locked series, its changed events and its comments go when it moves. `excluded` are the
  * dates that move along, `from` leaves out the events before it.
  */
 const planSeriesMove = async (
   tx: SqlExecutor,
-  params: Omit<Parameters<typeof movedSeriesDates>[0], "changed" | "commented" | "zones"> & {
-    seriesId: string;
-    onlyLater: boolean;
-    dateConfig?: DateContext;
-  },
+  params: Omit<Parameters<typeof movedSeriesDates>[0], "dates"> & { seriesId: string; excluded: string[]; onlyLater: boolean },
 ) => {
   const from = params.onlyLater ? new Date(params.from).toISOString() : null;
-  const rows = await tx<{ recurrence_id: Date; changed: boolean }[]>`
-    SELECT recurrence_id, TRUE AS changed FROM spaces.items
+  const rows = await tx<{ recurrence_id: Date }[]>`
+    SELECT recurrence_id FROM spaces.items
     WHERE recurring_event_id = ${params.seriesId}::uuid AND recurrence_id >= COALESCE(${from}::timestamptz, '-infinity')
     UNION
-    SELECT recurrence_id, FALSE AS changed FROM spaces.comments
+    SELECT recurrence_id FROM spaces.comments
     WHERE item_id = ${params.seriesId}::uuid AND recurrence_id >= COALESCE(${from}::timestamptz, '-infinity')
   `;
-  const dates = (changed: boolean) => rows.filter((row) => row.changed === changed).map((row) => row.recurrence_id.toISOString());
-  const plan = movedSeriesDates({
-    ...params,
-    changed: dates(true),
-    commented: dates(false),
-    zones: [await seriesDateConfig(), ...(params.dateConfig?.timeZone ? [params.dateConfig] : [])],
-  });
-  // An excluded date can become one per zone. The first ones are the installation's.
-  return { ...plan, exdate: plan.exdate.slice(0, Math.max(MAX_SERIES_EXCLUSIONS, params.excluded.length)) };
+  const moved = movedSeriesDates({ ...params, dates: [...params.excluded, ...rows.map((row) => row.recurrence_id.toISOString())] });
+  return { moved, exdate: params.excluded.map((date) => moved.get(date)!) };
 };
 
 /** Moves the changed events and the comments of a series to their new dates. An event moves as far as its date does. */
@@ -2444,8 +2439,9 @@ export const update = async (params: {
         nextRrule: recurrence.rrule,
         from: current.startsAt!,
         nextStart: recurrence.dtstart ?? startsAt!,
+        distance: seriesShiftMilliseconds,
         excluded: current.recurrence.exdate,
-        dateConfig: params.dateConfig,
+        zones: await seriesZones(params.dateConfig),
       });
       movedDates = plan.moved;
       movedRecurrence = { ...movedRecurrence!, exdate: plan.exdate };
@@ -2643,6 +2639,7 @@ export const splitRecurring = async (params: {
         return { ok: false, error: "Item is not a recurring series", status: 400 };
       }
 
+      const zones = await seriesZones(params.dateConfig);
       const split = splitRecurringEvent({
         event: {
           id: source.id,
@@ -2659,6 +2656,7 @@ export const splitRecurring = async (params: {
         recurrenceId: params.data.recurrenceId,
         nextStart: params.data.startsAt,
         dateConfig: params.dateConfig,
+        zones,
       });
       if (!split) return { ok: false, error: "Recurring occurrence not found", status: 404 };
 
@@ -2691,8 +2689,9 @@ export const splitRecurring = async (params: {
         },
         from: recurrenceId,
         nextStart: params.data.startsAt,
+        distance: Date.parse(params.data.startsAt) - Date.parse(recurrenceId),
         excluded: (source.recurrence_exdate ?? []).map((date) => date.toISOString()).filter((date) => date >= recurrenceId),
-        dateConfig: params.dateConfig,
+        zones,
       });
       const nextExdate = plan.exdate.length > 0 ? toPgTimestampArray(plan.exdate) : null;
       if (nothingBefore) {
@@ -2923,7 +2922,7 @@ const removeFromSeries = async (
   } else {
     if (!own && !generated && !exdates.includes(recurrenceId))
       return endedBeforeDate(event, recurrenceId, params.dateConfig) ? gone : missing;
-    const cut = endRecurrenceBefore(seriesEvent(series, exdates), recurrenceId, params.dateConfig);
+    const cut = endRecurrenceBefore(seriesEvent(series, exdates), recurrenceId, [params.dateConfig]);
     rrule = cut.rrule;
     nextExdates = cut.exdate;
     removedOverrides = overrides.filter((override) => override.recurrence_id.toISOString() >= recurrenceId).map((override) => override.id);
