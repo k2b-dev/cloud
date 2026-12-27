@@ -1,4 +1,4 @@
-name: Temporary virtual list noise
+name: Temporary virtual list comparison
 on:
   push:
     branches: [fix/virtual-list-scroll-comparison]
@@ -10,12 +10,12 @@ jobs:
   virtual-list:
     name: ${{ matrix.browser }}, ${{ matrix.state }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         browser: [chromium, webkit]
-        state: [noise 1, noise 2, noise 3, noise 4, noise 5]
+        state: [unchanged, slower in every step, slower in every 20th step, reference itself 1, reference itself 2, reference itself 3, reference itself 4]
     env:
       TEST_BROWSER: ${{ matrix.browser }}
       TEST_BROWSER_ENDPOINT: ${{ matrix.browser == 'webkit' && 'ws://127.0.0.1:3333/' || '' }}
@@ -54,12 +54,15 @@ jobs:
           bun run --cwd "$VIRTUAL_LIST_REFERENCE/packages/ui" build
       - name: Check the scroll limits and compare the time with the reference
         env: *virtual-list-reference
-        run: OUT="$RUNNER_TEMP/noise.json" bun test ./packages/ui/test/tmp-noise.test-fixture.ts
+        run: |
+          # Temporary: keep every recorded time.
+          sed -i 's|^  return measured;|  (await import("node:fs")).appendFileSync(`${process.env.RUNNER_TEMP}/times.jsonl`, `${JSON.stringify({ browserName, mode, width, build: fingerprint(list.css, list.client), measured: measured.map((time) => Math.round(time * 100) / 100) })}\n`);\n  return measured;|' packages/ui/test/virtual-list-scroll.browser-harness.ts
+          bun test ./packages/ui/test/virtual-list-benchmark.test-fixture.ts
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: ${{ matrix.browser }} ${{ matrix.state }}
-          path: ${{ runner.temp }}/noise.json
+          name: times ${{ matrix.browser }} ${{ matrix.state }}
+          path: ${{ runner.temp }}/times.jsonl
       - if: always() && matrix.browser == 'webkit'
         timeout-minutes: 1
         continue-on-error: true

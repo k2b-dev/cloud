@@ -14,22 +14,35 @@ export const allowedRatio = 1.12;
 
 /** With fewer pairs a single disturbed one could decide. */
 export const leastPairs = 5;
-export const measuredPairs = 8;
-export const measuredSteps = 600;
+export const measuredPairs = 6;
+/** How often each side of a pair scrolls the same way, see `fastestPass`. */
+export const measuredPasses = 3;
+export const measuredSteps = 400;
 
 export type Side = "current" | "reference";
 export type Pair = Partial<Record<Side, number>>;
 export type Comparison = { passed: boolean; ratios: number[]; median: number; problem?: string };
 
-/** Each side goes first in every other pair, so that a machine that gets slower or faster favours neither. */
-export const sidesOf = (pair: number): readonly Side[] => (pair % 2 ? ["reference", "current"] : ["current", "reference"]);
+/**
+ * The sides take turns, and the order changes from pass to pass and from pair to pair, so that a machine that gets slower or
+ * faster favours neither.
+ */
+export const sidesOf = (pair: number, pass: number): readonly Side[] =>
+  (pair + pass) % 2 ? ["reference", "current"] : ["current", "reference"];
 
 const mean = (times: readonly number[]) => times.reduce((sum, time) => sum + time, 0) / times.length;
 
 /**
- * The two numbers of one measurement, in ms per step: the mean of all steps notices a cost in every step, the mean of the
- * slowest 5 % one that falls on the slow steps. WebKit's clock moves in whole milliseconds, too coarse to compare single
- * steps; the mean of many levels that out.
+ * The shortest time of each step over all passes of one side. A step does the same work in every pass. What the list costs
+ * comes back at the same step, and what the machine adds does not. So a cost that falls on other steps each time goes unseen.
+ */
+export const fastestPass = (passes: readonly (readonly number[])[]) =>
+  (passes[0] ?? []).map((_, step) => Math.min(...passes.map((times) => times[step] ?? Number.NaN)));
+
+/**
+ * The two numbers of one side, in ms per step: the mean of all steps shows a cost in every step, the mean of the slowest 5 %
+ * one that only some steps have. WebKit's clock moves in whole milliseconds, too coarse for a single step, and a mean of
+ * many steps levels that out.
  */
 export const stepTimes = (times: readonly number[]) => ({
   all: mean(times),

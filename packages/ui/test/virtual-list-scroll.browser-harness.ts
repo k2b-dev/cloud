@@ -22,12 +22,12 @@ export const warmUpScroll = async (page: Page, mode: Mode, width: number) => {
 const slowDown = (cdp: CDPSession) => cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
 
 /**
- * Scrolls `steps` times by five rows and takes the time of every step, up to the layout of the new rows. `perFrame` steps
- * share a frame. This is the only ruler: the check and both sides of the comparison use it.
+ * Scrolls `steps` times by five rows and takes the time of every step, up to the layout of the new rows. This is the only
+ * ruler: the check and both sides of the comparison use it.
  */
-export const scrollThrough = (page: Page, mode: Mode, width: number, steps: number, perFrame = 1) =>
+export const scrollThrough = (page: Page, mode: Mode, width: number, steps: number) =>
   page.evaluate(
-    async ({ table, phone, steps, perFrame }) => {
+    async ({ table, phone, steps }) => {
       const scroller = document.querySelector<HTMLElement>(table && !phone ? ".k2-table-scroll" : ".k2-pane > .k2-scroll")!;
       const selector = table ? (phone ? ".k2-table-phone [data-virtual-index]" : "tbody tr[data-virtual-index]") : ".k2-virtual-item";
       const rowHeight = document.querySelector(selector)!.getBoundingClientRect().height;
@@ -38,41 +38,39 @@ export const scrollThrough = (page: Page, mode: Mode, width: number, steps: numb
       let highestIndex = -1;
       const renderedBefore = window.__virtual.renderedCells;
       let previousRendered = renderedBefore;
-      const scrollStep = (step: number) => {
-        const start = performance.now();
-        scroller.scrollTop = step * 5 * rowHeight;
-        scroller.dispatchEvent(new Event("scroll"));
-        const rows = document.querySelectorAll(selector);
-        const first = rows[0];
-        const last = rows[rows.length - 1];
-        const lastBox = last?.getBoundingClientRect();
-        peak = Math.max(peak, rows.length);
-        times.push(performance.now() - start);
-        const firstIndex = Number(first?.getAttribute("data-virtual-index") ?? -1);
-        const lastIndex = Number(last?.getAttribute("data-virtual-index") ?? -1);
-        highestIndex = Math.max(highestIndex, lastIndex);
-        const viewport = scroller.getBoundingClientRect();
-        // Every sampled frame must cover the viewport with the current rows,
-        // not merely retain a small but stale DOM window.
-        if (
-          !first ||
-          !last ||
-          lastIndex - firstIndex + 1 !== rows.length ||
-          first.getBoundingClientRect().top > viewport.top + (table && !phone ? 40 : 2) ||
-          !lastBox ||
-          lastBox.bottom < viewport.bottom - 2
-        )
-          missing++;
-        peakRendered = Math.max(peakRendered, window.__virtual.renderedCells - previousRendered);
-        previousRendered = window.__virtual.renderedCells;
-      };
-      for (let step = 0; step < steps; step += perFrame)
+      for (let step = 0; step < steps; step++) {
         await new Promise<void>((done) =>
           requestAnimationFrame(() => {
-            for (let next = step; next < Math.min(step + perFrame, steps); next++) scrollStep(next);
+            const start = performance.now();
+            scroller.scrollTop = step * 5 * rowHeight;
+            scroller.dispatchEvent(new Event("scroll"));
+            const rows = document.querySelectorAll(selector);
+            const first = rows[0];
+            const last = rows[rows.length - 1];
+            const lastBox = last?.getBoundingClientRect();
+            peak = Math.max(peak, rows.length);
+            times.push(performance.now() - start);
+            const firstIndex = Number(first?.getAttribute("data-virtual-index") ?? -1);
+            const lastIndex = Number(last?.getAttribute("data-virtual-index") ?? -1);
+            highestIndex = Math.max(highestIndex, lastIndex);
+            const viewport = scroller.getBoundingClientRect();
+            // Every sampled frame must cover the viewport with the current rows,
+            // not merely retain a small but stale DOM window.
+            if (
+              !first ||
+              !last ||
+              lastIndex - firstIndex + 1 !== rows.length ||
+              first.getBoundingClientRect().top > viewport.top + (table && !phone ? 40 : 2) ||
+              !lastBox ||
+              lastBox.bottom < viewport.bottom - 2
+            )
+              missing++;
+            peakRendered = Math.max(peakRendered, window.__virtual.renderedCells - previousRendered);
+            previousRendered = window.__virtual.renderedCells;
             done();
           }),
         );
+      }
       scroller.scrollTop = 0;
       scroller.dispatchEvent(new Event("scroll"));
       return {
@@ -84,7 +82,7 @@ export const scrollThrough = (page: Page, mode: Mode, width: number, steps: numb
         rendered: previousRendered - renderedBefore,
       };
     },
-    { table: mode === "table", phone: width === 390, steps, perFrame },
+    { table: mode === "table", phone: width === 390, steps },
   );
 
 export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: number, frames: "controlled" | "real") => {
@@ -153,8 +151,11 @@ export const timeScroll = async (list: BuiltList, mode: Mode, width: number, ste
   await withPage(
     { mode, initial: 50, total: 10000 },
     async (page) => {
+      const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
+      if (cdp) await slowDown(cdp);
       await warmUpScroll(page, mode, width);
-      const { times, missing, highestIndex } = await scrollThrough(page, mode, width, steps, 5);
+      const { times, missing, highestIndex } = await scrollThrough(page, mode, width, steps);
+      await cdp?.detach();
       // The page itself says which build it ran, and it must have done the whole work, or its times say nothing.
       const [css, client] = await page.evaluate(() => [
         document.querySelector("style")?.textContent ?? "",

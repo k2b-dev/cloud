@@ -1,5 +1,16 @@
 import { expect, test } from "bun:test";
-import { allowedRatio, compare, leastPairs, measuredPairs, type Pair, report, sidesOf, stepTimes } from "./virtual-list-comparison";
+import {
+  allowedRatio,
+  compare,
+  fastestPass,
+  leastPairs,
+  measuredPairs,
+  measuredPasses,
+  type Pair,
+  report,
+  sidesOf,
+  stepTimes,
+} from "./virtual-list-comparison";
 
 const pairs = (...ratios: number[]): Pair[] => ratios.map((ratio) => ({ current: 10 * ratio, reference: 10 }));
 
@@ -45,11 +56,31 @@ test("whatever is no proper comparison fails", () => {
     expect(compare([...four, pair, ...four])).toMatchObject({ passed: false, problem: "a pair without a proper time" });
 });
 
-test("each side goes first in every other pair", () => {
-  const first = Array.from({ length: measuredPairs }, (_, pair) => sidesOf(pair)[0]);
-  expect(first.filter((side) => side === "current")).toHaveLength(measuredPairs / 2);
-  expect(first.every((side, pair) => side !== first[pair + 1])).toBe(true);
-  for (let pair = 0; pair < measuredPairs; pair++) expect(sidesOf(pair).toSorted()).toEqual(["current", "reference"]);
+test("the sides take turns, and the order changes from pass to pass and from pair to pair", () => {
+  const first = Array.from({ length: measuredPairs }, (_, pair) =>
+    Array.from({ length: measuredPasses }, (_, pass) => sidesOf(pair, pass)[0]),
+  );
+  expect(first.flat().filter((side) => side === "current")).toHaveLength((measuredPairs * measuredPasses) / 2);
+  for (const [pair, sides] of first.entries()) {
+    for (const [pass, side] of sides.entries()) {
+      expect(side).not.toBe(first[pair + 1]?.[pass]);
+      expect(side).not.toBe(sides[pass + 1]);
+      expect(sidesOf(pair, pass).toSorted()).toEqual(["current", "reference"]);
+    }
+  }
+});
+
+test("a slow step counts when it comes back in every pass, not when the machine slowed one pass down", () => {
+  expect(
+    fastestPass([
+      [4, 9, 4, 30],
+      [4, 9, 25, 4],
+      [40, 10, 4, 4],
+    ]),
+  ).toEqual([4, 9, 4, 4]);
+  // a pass that lacks a step, or no pass at all, gives no number
+  expect(stepTimes(fastestPass([[4, 4], [4]])).all).toBeNaN();
+  expect(stepTimes(fastestPass([])).all).toBeNaN();
 });
 
 test("a cost in every step and one on the slow steps each move a number past the limit", () => {

@@ -8,7 +8,9 @@ import { browserName } from "./browser";
 import { launchHookMs } from "./browser-budget";
 import { type BuiltList, buildList, ownFolder, ownList, withPage } from "./virtual-list.browser-harness";
 import {
+  fastestPass,
   measuredPairs,
+  measuredPasses,
   measuredSteps,
   type Pair,
   type Result,
@@ -83,11 +85,14 @@ for (const { mode, width, list } of scenes)
 for (const { mode, width, list, all, slowest, results } of scenes)
   test(`${list}: a scroll step takes no longer than in the reference`, async () => {
     for (let pair = 0; pair < measuredPairs; pair++) {
-      const times: Partial<Record<Side, ReturnType<typeof stepTimes>>> = {};
-      for (const side of sidesOf(pair)) times[side] = stepTimes(await timeScroll(lists[side], mode, width, measuredSteps));
-      all.push({ current: times.current?.all, reference: times.reference?.all });
-      slowest.push({ current: times.current?.slowest, reference: times.reference?.slowest });
-      console.info(`${list}, pair ${pair + 1}, ${sidesOf(pair)[0]} first, ms per step`, JSON.stringify(times));
+      const passes: Record<Side, number[][]> = { current: [], reference: [] };
+      for (let pass = 0; pass < measuredPasses; pass++)
+        for (const side of sidesOf(pair, pass)) passes[side].push(await timeScroll(lists[side], mode, width, measuredSteps));
+      const current = stepTimes(fastestPass(passes.current));
+      const before = stepTimes(fastestPass(passes.reference));
+      all.push({ current: current.all, reference: before.all });
+      slowest.push({ current: current.slowest, reference: before.slowest });
+      console.info(`${list}, pair ${pair + 1}, ms per step`, JSON.stringify({ current, reference: before }));
     }
     expect(report(results, []).failures).toEqual([]);
-  }, 480_000);
+  }, 600_000);
