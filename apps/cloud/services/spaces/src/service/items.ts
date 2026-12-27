@@ -58,11 +58,11 @@ import {
   endRecurrenceBefore,
   expandRecurringEvents,
   MAX_OCCURRENCE_LOOKUP_STEPS,
-  moveRecurrenceRule,
   parseRecurrenceRule,
   type RecurringEvent,
   type RecurringOverride,
   resolveRecurringOccurrence,
+  shiftRecurrenceRule,
   splitRecurringEvent,
 } from "./recurrence";
 import * as taskWork from "./task-work";
@@ -2204,7 +2204,7 @@ export const update = async (params: {
   if (!existing) {
     return { ok: false, error: "Item not found", status: 404 };
   }
-  const seriesConfig = existing.recurringEventId || existing.recurrence ? await seriesDateConfig() : undefined;
+  const seriesConfig = existing.recurringEventId ? await seriesDateConfig() : undefined;
   const result = await sql.begin(async (tx): Promise<MutationResult<{ id: string }>> => {
     if (data.columnId !== undefined) await lockDependencies(tx, existing.spaceId);
     // Leaving a series takes the series' lock before the event's row, as removing one of its events does.
@@ -2290,20 +2290,7 @@ export const update = async (params: {
       seriesShiftMilliseconds !== 0 && current.recurrence
         ? {
             ...current.recurrence,
-            rrule: moveRecurrenceRule({
-              event: {
-                id: current.id,
-                title: current.title,
-                start: current.startsAt!,
-                end: current.endsAt!,
-                allDay: current.allDay,
-                recurrence: { ...current.recurrence, dtstart: current.recurrence.dtstart ?? current.startsAt! },
-              },
-              from: current.startsAt!,
-              nextStart: startsAt!,
-              nextAllDay: allDay,
-              dateConfig: seriesConfig,
-            }),
+            rrule: shiftRecurrenceRule(current.recurrence.rrule, seriesShiftMilliseconds, current.allDay && allDay),
             dtstart: startsAt,
             exdate: current.recurrence.exdate.map((value) => shiftIsoInstant(value, seriesShiftMilliseconds)),
           }

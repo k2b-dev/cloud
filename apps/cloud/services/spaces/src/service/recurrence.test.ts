@@ -2,9 +2,9 @@ import { describe, expect, test } from "bun:test";
 import {
   endRecurrenceBefore,
   expandRecurringEvents,
-  moveRecurrenceRule,
   parseRecurrenceRule,
   resolveRecurringOccurrence,
+  shiftRecurrenceRule,
   splitRecurringEvent,
 } from "./recurrence";
 
@@ -241,16 +241,10 @@ describe("resolveRecurringOccurrence", () => {
 
 describe("recurrence series changes", () => {
   test("moves an absolute UNTIL boundary with the series", () => {
-    const move = (rrule: string) =>
-      moveRecurrenceRule({
-        event: { ...baseEvent, recurrence: { rrule } },
-        from: baseEvent.start,
-        nextStart: "2026-05-04T10:00:00.000Z",
-        nextAllDay: false,
-      });
-
-    expect(move("FREQ=DAILY;COUNT=4;UNTIL=20260710T090000Z")).toBe("FREQ=DAILY;COUNT=4;UNTIL=20260710T100000Z");
-    expect(move("FREQ=DAILY;COUNT=4")).toBe("FREQ=DAILY;COUNT=4");
+    expect(shiftRecurrenceRule("FREQ=DAILY;COUNT=4;UNTIL=20260710T090000Z", 60 * 60 * 1000)).toBe(
+      "FREQ=DAILY;COUNT=4;UNTIL=20260710T100000Z",
+    );
+    expect(shiftRecurrenceRule("FREQ=DAILY;COUNT=4", 60 * 60 * 1000)).toBe("FREQ=DAILY;COUNT=4");
   });
 
   test("splits COUNT, UNTIL, and exceptions around the selected occurrence", () => {
@@ -337,15 +331,10 @@ describe("the end of a series before one of its events", () => {
     );
   });
 
-  test("an all-day series that moves to a time of day ends after as many events as before", () => {
-    const rule = moveRecurrenceRule({
-      event: { ...daily("2027-06-09T22:00:00.000Z"), recurrence: { rrule: "FREQ=DAILY;UNTIL=20270611" } },
-      from: "2027-06-09T22:00:00.000Z",
-      nextStart: "2027-06-10T07:00:00.000Z",
-      nextAllDay: false,
-      dateConfig: { timeZone: "Europe/Berlin" },
-    });
+  test("a plain end day moves by whole days while the series stays all day, and by the distance otherwise", () => {
+    const move = 2 * 86_400_000 + 3_600_000;
 
-    expect(rule).toBe("FREQ=DAILY;UNTIL=20270613T065959Z");
+    expect(shiftRecurrenceRule("FREQ=DAILY;UNTIL=20270106", move, true)).toBe("FREQ=DAILY;UNTIL=20270108");
+    expect(shiftRecurrenceRule("FREQ=DAILY;UNTIL=20270106", move)).toBe("FREQ=DAILY;UNTIL=20270109T005959Z");
   });
 });

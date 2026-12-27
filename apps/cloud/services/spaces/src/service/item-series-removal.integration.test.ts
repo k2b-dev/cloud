@@ -782,6 +782,139 @@ suite("Spaces series removal", () => {
     ]);
   });
 
+  /** The installation is in Europe/Berlin throughout; the person who moves a series is somewhere else. */
+  const moveSeries = async (space: Board, id: string, startsAt: Date, allDay: boolean, dateConfig: DateContext) => {
+    const moved = await items.update({
+      id,
+      data: {
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + (allDay ? 86_400_000 : 30 * 60_000)).toISOString(),
+        allDay,
+      },
+      dateConfig,
+      expectedSpaceId: space.id,
+      access: space.user.authority,
+    });
+    expect(moved.ok).toBe(true);
+  };
+  /** The events of the Space in the person's calendar, over the years the yearly series need. */
+  const count = async (space: Board, dateConfig: DateContext) =>
+    (
+      await items.listCalendar({
+        subject: { type: "user", userId: space.user.id },
+        spaceId: space.id,
+        from: "2027-01-01T00:00:00.000Z",
+        to: "2032-01-01T00:00:00.000Z",
+        dateConfig,
+      })
+    ).length;
+  const local = (zone: string, day: string, time: string) =>
+    new Date(dates.zonedDateTimeToInstant(`${day}T${time}:00`, zone, { disambiguation: "compatible" }));
+
+  // The same moves through the route, with the person's zone in the cookie: series with an end date from the edit form.
+  test.each([
+    { zone: "America/New_York", rule: "FREQ=DAILY", first: "2027-03-01", last: "2027-03-20", allDay: true, events: 20 },
+    { zone: "UTC", rule: "FREQ=WEEKLY", first: "2027-09-20", last: "2027-11-08", allDay: true, events: 8 },
+    { zone: "Asia/Tokyo", rule: "FREQ=WEEKLY", first: "2027-09-20", last: "2027-11-08", allDay: true, events: 8 },
+    { zone: "UTC", rule: "FREQ=WEEKLY", first: "2027-02-01", last: "2027-07-12", allDay: false, events: 24 },
+  ])("$events events stay $events when a person in $zone changes all day from $allDay", async (given) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: given.zone };
+    const space = await board();
+    const time = given.allDay ? "00:00" : "09:00";
+    const startsAt = local(given.zone, given.first, time).toISOString();
+    const id = await series(space, {
+      startsAt,
+      endsAt: new Date(Date.parse(startsAt) + (given.allDay ? 86_400_000 : 30 * 60_000)).toISOString(),
+      allDay: given.allDay,
+      // The edit form ends a series with the last second of its end date in the person's zone.
+      rrule: `${given.rule};UNTIL=${local(given.zone, given.last, "23:59")
+        .toISOString()
+        .replace(/[-:]|\.\d{3}/g, "")}`,
+      dateConfig,
+    });
+    expect(await count(space, dateConfig)).toBe(given.events);
+
+    const next = local(given.zone, given.first, given.allDay ? "09:00" : "00:00");
+    const response = await spacesApi.request(`/${space.short_id}/items/${await shortId(id)}`, {
+      method: "PATCH",
+      headers: {
+        ...caller(),
+        authorization: `Bearer ${await apiToken(space)}`,
+        cookie: `cloud.timezone=${encodeURIComponent(given.zone)}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        startsAt: next.toISOString(),
+        endsAt: new Date(next.getTime() + (given.allDay ? 30 * 60_000 : 86_400_000)).toISOString(),
+        allDay: !given.allDay,
+      }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(await count(space, dateConfig)).toBe(given.events);
+  });
+
+  // West and east of the installation, half an hour with and without a clock change, and no clock change at all.
+  const zones = ["America/New_York", "Asia/Tokyo", "Asia/Kolkata", "Australia/Adelaide", "UTC"];
+  const rules = [
+    { rule: "FREQ=DAILY", events: 24 },
+    { rule: "FREQ=WEEKLY;BYDAY=MO,WE,FR", events: 24 },
+    { rule: "FREQ=MONTHLY", events: 8 },
+    { rule: "FREQ=YEARLY", events: 3 },
+  ];
+  const table = zones.flatMap((zone) =>
+    rules.flatMap((rule) =>
+      ["the edit form", "this and the following ones"].flatMap((ending) =>
+        [true, false].map((allDay) => ({ zone, ...rule, ending, allDay })),
+      ),
+    ),
+  );
+
+  test.each(table)("$rule ended by $ending in $zone keeps its events when all day was $allDay", async (given) => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: given.zone };
+    const space = await board();
+    const time = given.allDay ? "00:00" : "09:00";
+    const startsAt = local(given.zone, "2027-03-01", time).toISOString();
+    const id = await series(space, {
+      startsAt,
+      endsAt: new Date(Date.parse(startsAt) + (given.allDay ? 86_400_000 : 30 * 60_000)).toISOString(),
+      allDay: given.allDay,
+      rrule: `${given.rule};COUNT=${given.events + 3}`,
+      dateConfig,
+    });
+    const all = await items.listCalendar({
+      subject: { type: "user", userId: space.user.id },
+      spaceId: space.id,
+      from: "2027-01-01T00:00:00.000Z",
+      to: "2032-01-01T00:00:00.000Z",
+      dateConfig,
+    });
+    if (given.ending === "the edit form") {
+      const last = dates.formatDateKey(new Date(all[given.events - 1]!.startsAt!), dateConfig);
+      const until = local(given.zone, last, "23:59")
+        .toISOString()
+        .replace(/[-:]|\.\d{3}/g, "");
+      await sql`UPDATE spaces.items SET recurrence_rrule = ${`${given.rule};UNTIL=${until}`} WHERE id = ${id}::uuid`;
+    } else {
+      // The date of an event as the installation calculates it, which is what deleting goes by.
+      const installed = await items.listCalendar({
+        subject: { type: "user", userId: space.user.id },
+        spaceId: space.id,
+        from: "2027-01-01T00:00:00.000Z",
+        to: "2032-01-01T00:00:00.000Z",
+        dateConfig: { timeZone: installationZone },
+      });
+      expect((await remove(space, id, installed[given.events]!.startsAt!, "following")).ok).toBe(true);
+    }
+    const before = await count(space, dateConfig);
+
+    await moveSeries(space, id, local(given.zone, "2027-03-01", given.allDay ? "09:00" : "00:00"), !given.allDay, dateConfig);
+
+    expect(await count(space, dateConfig)).toBe(before);
+  });
+
   test("a series stored with an end at a time of day reads as before", async () => {
     installationZone = "Europe/Berlin";
     const space = await board();
