@@ -334,8 +334,7 @@ Changing the declaration or metadata alone does not move data.
 These steps are for an app that keeps its ID. If the app gets a new ID, copy the
 objects in the same way, but do not write the new name into the row of the old ID.
 The app would then not start, because its new name would already be taken. Its
-first start with the new ID adds a row of its own. See
-[Give your own app another ID](/en/docs/operations/deployment-upgrades#give-your-own-app-another-id).
+first start with the new ID adds a row of its own.
 
 ## Object size and durability
 
