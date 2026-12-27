@@ -7,4 +7,4 @@ Until now, `reorderPages` and `rotatePages` of `@k2b/stdlib/pdf` could lose thin
 
 A field that a form lists below another field which does not know it disappeared. Such a file is now refused with `UNSUPPORTED`.
 
-Pages with layers now also stay visible when the file has no list of these layers, or a list with empty places.
+Pages with layers now also stay visible in every viewer when the file has no list of these layers.
