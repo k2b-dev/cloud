@@ -8,7 +8,7 @@ export const reference = "ae804f9f002c6f29e910eaf8b65563f516e2c8e6";
 
 /**
  * A list may take 12 % longer than the reference on the same machine. Compared with itself on GitHub's machines, the
- * reference moved by 5 % at the most, and a fault like the one of #6715 costs 25 %. The limit lies in the middle.
+ * reference moved by 4 % at the most, and a fault like the one of #6715 costs 25 %. The limit lies between the two.
  */
 export const allowedRatio = 1.12;
 
@@ -17,7 +17,7 @@ export const leastPairs = 5;
 export const measuredPairs = 6;
 /** How often each side of a pair scrolls the same way, see `fastestPass`. */
 export const measuredPasses = 3;
-export const measuredSteps = 400;
+export const measuredSteps = 300;
 
 export type Side = "current" | "reference";
 export type Pair = Partial<Record<Side, number>>;

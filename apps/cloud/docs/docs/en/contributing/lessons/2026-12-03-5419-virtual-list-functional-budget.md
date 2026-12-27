@@ -16,5 +16,22 @@
   contiguous viewport coverage and retains DOM/heap growth limits. Traversal
   must reach index 9,990 and render at least 9,900 new rows, so a wrong
   scroller cannot pass with an unchanged window. Nightly runs the same
-  sequence on real frames in both engines with the unchanged 16.7 ms target;
-  a miss fails the job. No timeout or performance target is increased.
+  sequence and the same limits on real frames in both engines.
+- **The fixed time was wrong at night too (#7085).** Nightly kept the 16.7 ms
+  target until 27 December 2026. In 30 nights the same list took between 7.8 and
+  20.5 ms, because GitHub's machines differ that much. The job went red on a slow
+  machine although lists were no slower, and on a fast machine a list that needed
+  half as much time again would have passed. A time in milliseconds describes the
+  machine and the list together.
+- **Guard for the time:** Nightly measures the current state and one fixed
+  commit in turns on the same machine and fails when the median ratio is above
+  the allowed difference. It judges the mean of all steps and the mean of the
+  slowest 5 %, because a cost in a few steps hardly moves the mean of all. Each
+  state scrolls the same steps three times, and the shortest time of each step
+  counts. With a single pass, the slowest 5 % of the fixed commit differed from
+  themselves by up to 21 %, because one short pause of the machine moves them.
+  `packages/ui/test/virtual-list-comparison.test.ts` proves that anything but a
+  proper comparison fails. `scripts/nightly-virtual-list.test.ts` proves that the
+  job builds both states and that its failure counts.
+  [Scroll time of long lists](/en/docs/contributing/testing-ci#scroll-time-of-long-lists)
+  says what a red job means.

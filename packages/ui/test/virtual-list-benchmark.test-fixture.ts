@@ -20,7 +20,7 @@ import {
   sidesOf,
   stepTimes,
 } from "./virtual-list-comparison";
-import { checkVirtualScrollBudget, fingerprint, timeScroll } from "./virtual-list-scroll.browser-harness";
+import { checkVirtualScrollBudget, timeScroll } from "./virtual-list-scroll.browser-harness";
 
 const git = (folder: string, ...args: string[]) => {
   const result = Bun.spawnSync(["git", "-C", folder, ...args]);
@@ -42,14 +42,17 @@ const referenceFolder = () => {
   return root;
 };
 
+/** Tells two builds apart in the log. The script also names the folder it was built in. */
+const builtAs = (list: BuiltList) => `styles \`${Bun.hash(list.css).toString(16)}\`, script \`${Bun.hash(list.client).toString(16)}\``;
+
 let lists: Record<Side, BuiltList>;
 const notes: string[] = [];
 beforeAll(async () => {
   lists = { current: ownList, reference: await buildList(referenceFolder()) };
   notes.push(
     `${browserName} on ${cpus()[0]?.model.trim()}, ${cpus().length} threads`,
-    `Current: \`${git(ownFolder, "rev-parse", "HEAD")}\`, built as \`${fingerprint(lists.current.css, lists.current.client)}\``,
-    `Reference: \`${reference}\`, built as \`${fingerprint(lists.reference.css, lists.reference.client)}\``,
+    `Current: \`${git(ownFolder, "rev-parse", "HEAD")}\`, ${builtAs(lists.current)}`,
+    `Reference: \`${reference}\`, ${builtAs(lists.reference)}`,
   );
   for (const note of notes) console.info(note);
 }, launchHookMs);

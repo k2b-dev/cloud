@@ -142,9 +142,6 @@ export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: nu
   await cdp?.detach();
 };
 
-/** Names one build of the list: the same styles and the same script give the same name. */
-export const fingerprint = (css: string, client: string) => Bun.hash(css + client).toString(16);
-
 /** The times of one side of a pair: a fresh page of `list`, warmed up as for the check, scrolled with the same ruler. */
 export const timeScroll = async (list: BuiltList, mode: Mode, width: number, steps: number) => {
   let measured: number[] = [];
