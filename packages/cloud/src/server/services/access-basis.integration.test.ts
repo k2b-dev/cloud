@@ -654,5 +654,24 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
         await meter.close();
       }
     });
+    test("a batch of readers asks about a basis once for each account it belongs to, and never for a person", async () => {
+      const thing: Thing = { ids: [] };
+      const people = await Promise.all(Array.from({ length: 5 }, () => addUser()));
+      const accounts: string[] = [];
+      for (const person of people) {
+        await share(thing, { userId: person }, "admin");
+        accounts.push(await addAccount(person));
+      }
+      for (const account of accounts) await added(thing, account);
+      const subjects = [...people.map((userId): AccessSubject => ({ type: "user", userId })), ...accounts.map(subjectOf)];
+      const calls = await sql.begin(async (tx) => {
+        await tx`SET LOCAL track_functions = 'pl'`;
+        await getEffectivePermissions({ accessIds: thing.ids, subjects }, tx);
+        const [row] = await tx<{ calls: number }[]>`SELECT calls::int AS calls FROM pg_stat_xact_user_functions
+          WHERE schemaname = 'auth' AND funcname = 'access_basis_counts'`;
+        return row?.calls;
+      });
+      expect(calls).toBe(accounts.length);
+    });
   });
 });

@@ -21,6 +21,8 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       -- is theirs, one of a group they are in, also a nested one, or one for all signed-in people. A lower level never
       -- counts, not even when it is as high as the grant that rests on it: an app can have shares of a part that
       -- auth.access does not show.
+      -- STRICT and the low cost, because a check over many readers asks it for few of its rows: a reader who is a person
+      -- has no account, and most grants have no basis.
       CREATE OR REPLACE FUNCTION auth.access_basis_counts(basis uuid, account uuid) RETURNS boolean AS $$
       DECLARE held record; person uuid;
       BEGIN
@@ -40,7 +42,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
             JOIN person_groups child ON child.group_id = gg.child_group_id AND child.provider = parent.provider
           ) SELECT 1 FROM person_groups WHERE group_id = held.group_id
         );
-      END $$ LANGUAGE plpgsql STABLE;
+      END $$ LANGUAGE plpgsql STABLE STRICT COST 1;
       CREATE OR REPLACE FUNCTION auth.check_access_basis() RETURNS trigger AS $$
       DECLARE person uuid; named text;
       BEGIN
