@@ -110,7 +110,7 @@ describe("Draft open in another tab", () => {
           const layout = await page.evaluate(() => {
             const rect = (element: Element) => element.getBoundingClientRect().toJSON() as DOMRect;
             const frame = document.querySelector("dialog")!;
-            const actions = frame.querySelector(".mail-draft-collaboration-actions")!;
+            const actions = frame.querySelector(".k2b-dialog__actions")!;
             const buttons = Array.from(actions.querySelectorAll<HTMLElement>("button"));
             return {
               frame: rect(frame),
@@ -137,9 +137,9 @@ describe("Draft open in another tab", () => {
             expect(button.box.right).toBeLessThanOrEqual(layout.frame.right);
           }
           const [first, second] = layout.buttons.map((button) => button.box);
-          // Side by side with the main choice last, or stacked with the main choice on top; never overlapping.
+          // Side by side or stacked, the main choice last in both; never overlapping.
           if (Math.abs(first!.top - second!.top) < 1) expect(second!.left).toBeGreaterThanOrEqual(first!.right);
-          else expect(second!.bottom).toBeLessThanOrEqual(first!.top);
+          else expect(second!.top).toBeGreaterThanOrEqual(first!.bottom);
           expect(await readonly.isVisible()).toBe(true);
           expect(await takeover.isVisible()).toBe(true);
 

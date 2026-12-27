@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
-import { launchBrowser, settled } from "../../../../../../../../packages/ui/test/browser";
+import { launchBrowser, missedByFinger, settled } from "../../../../../../../../packages/ui/test/browser";
 import { cutStatusWords, trailingLines } from "../head-rule.test-fixture";
 import { adminAppsBrowserFixture } from "./AdminApps.browser-fixture";
 import { FIXTURE_NOW } from "./AdminApps.fixture-data";
@@ -22,10 +22,10 @@ beforeAll(async () => {
   fixture = await adminAppsBrowserFixture();
   browser = await launchBrowser();
 }, 120_000);
-beforeEach(async () => {
+/** A fresh page at the pinned time, in place of the one before. */
+const newPage = async (options?: Parameters<Browser["newPage"]>[0]) => {
   if (page) await page.close();
-  fixture.reset();
-  page = await browser.newPage();
+  page = await browser.newPage(options);
   page.setDefaultTimeout(8000);
   await page.addInitScript((at) => {
     globalThis.Date = new Proxy(Date, {
@@ -34,6 +34,10 @@ beforeEach(async () => {
       get: (target, key, receiver) => (key === "now" ? () => at : Reflect.get(target, key, receiver)),
     });
   }, FIXTURE_NOW);
+};
+beforeEach(async () => {
+  fixture.reset();
+  await newPage();
 }, 20_000);
 /** The list's row of one app: the table row around its name link. */
 const row = (name: string) => page.locator("main tbody tr").filter({ has: page.getByRole("link", { name: new RegExp(`^${name}`) }) });
@@ -278,6 +282,15 @@ test("routes keep the five windows and say which prefix the router sends elsewhe
   }
   // on the phone, without column heads, each figure carries its word
   expect(await detail390Row("/grids")).toContain("Anfragen 4.847 · Fehler 114");
+}, 20_000);
+
+test("a finger gets 44 × 44 px on every window of the routes, though the bar is the first part that scrolls", async () => {
+  await newPage({ hasTouch: true });
+  for (const width of [1440, 390]) {
+    await open("?app=spaces&view=routes", width);
+    const windows = page.locator("main").getByRole("navigation", { name: "Zeitfenster" }).getByRole("link");
+    expect({ width, missed: await missedByFinger(windows) }).toEqual({ width, missed: [] });
+  }
 }, 20_000);
 
 test("key states: a running app without a key starts with its environment, and its way out opens Create key", async () => {

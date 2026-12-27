@@ -2369,6 +2369,11 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
       role="group"
       aria-label={chatMessages().messageInput}
       data-suggestion={shownSuggestion() ? "" : undefined}
+      // Around the text, after what listens on the text itself, and before a dialog around both, which hears Escape
+      // before Solid's delegated handlers.
+      on:keydown={(event) => {
+        if (event.target === textareaRef) onKeyDown(event);
+      }}
     >
       <Show when={mentions().length > 0 || dictationView()}>
         <div ref={highlightRef} class="k2b-chat-composer__highlight" aria-hidden="true">
@@ -2471,7 +2476,6 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
             restoreHistory(event.inputType === "historyUndo" ? -1 : 1);
           }
         }}
-        onKeyDown={onKeyDown}
       />
       <Show when={shownSuggestion()}>
         {(text) => (
@@ -2747,7 +2751,7 @@ export function ChatComposer(props: ChatComposerProps): JSX.Element {
                     // Read-only while an `open` row runs, as the field is.
                     readOnly={openingRow() !== undefined}
                     onInput={(event) => setAddQuery(event.currentTarget.value)}
-                    onKeyDown={onAddSearchKeyDown}
+                    on:keydown={onAddSearchKeyDown}
                     onCompositionStart={() => {
                       addComposing = true;
                     }}
