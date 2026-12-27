@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
@@ -7,6 +7,7 @@ import { z } from "zod";
 import { filesIntegrationCommand } from "../apps/cloud/services/filesv2/scripts/test-integration";
 import { testShardCounts } from "./affected-workspaces";
 import { hasIntegrationTarget } from "./fixtures/test-infra-env";
+import { nearLimit, rowName, type TestTime, timeoutFlag } from "./fixtures/test-times";
 import {
   behaviorIgnore,
   behaviorTest,
@@ -17,11 +18,13 @@ import {
   type Options,
   parseArgs,
   planShards,
+  readSlowBrowserTests,
   runTestCommand,
   selectSuites,
   shardPaceNotice,
   shardTargetMinutes,
   shardTimeNotice,
+  slowTestNotices,
   suiteTimeNotice,
   suiteWeight,
   type TestSuite,
@@ -1084,4 +1087,118 @@ test("integration NATS housekeeping is stopped by the shard deadline", async () 
     for (const socket of sockets) socket.destroy();
     await new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }
+});
+
+test("a browser test near its limit is half over it and not beyond", () => {
+  expect(nearLimit(999, 2000)).toBe(false);
+  expect(nearLimit(1000, 2000)).toBe(false);
+  expect(nearLimit(1001, 2000)).toBe(true);
+  expect(nearLimit(2001, 2000)).toBe(false);
+});
+
+test("the runner reads the last --timeout, and each row's values in a name", () => {
+  expect(timeoutFlag(["bun", "test", "--timeout", "30000", "a.test.ts"])).toBe(30_000);
+  expect(timeoutFlag(["--timeout=100", "bun", "--timeout=200"])).toBe(200);
+  expect(timeoutFlag(["bun", "test"])).toBeUndefined();
+  expect(rowName("%s has %d, %j and %%", ["row", 2, { a: 1 }])).toBe('row has 2, {"a":1} and %');
+  expect(rowName("on $view.name", [{ view: { name: "phone" } }])).toBe("on phone");
+  expect(rowName("on %p", [{ width: 390 }])).toBe('on {"width":390}');
+});
+
+test("a test process keeps the passing tests over half of their own, their file's or the runner's limit", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-test-times-"));
+  try {
+    const file = join(root, "page.browser.test.ts");
+    writeFileSync(
+      file,
+      `import { describe, expect, test } from "bun:test";
+// "${join(workspaceRoot, "packages", "ui", "test", "browser")}"
+const slow = () => Bun.sleep(1100);
+describe("page", () => {
+  test("above half of the runner's limit", slow);
+  test("below half of it", () => Bun.sleep(20));
+  test("has a longer limit of its own", slow, 10_000);
+  test("has a shorter limit of its own", () => Bun.sleep(600), { timeout: 1000 });
+  for (const view of ["phone"]) test(\`looped \${view}\`, slow);
+  test.each(["desk"])("each %s", slow);
+  test("fails late", async () => { await slow(); expect(1).toBe(2); });
+  test.skip("skipped", slow);
+});
+`,
+    );
+    const target = join(root, "times.jsonl");
+    const child = Bun.spawn([process.execPath, "--no-env-file", "test", "--timeout", "2000", file], {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        CLOUD_TEST_TIMES: target,
+        BUN_OPTIONS: `--no-env-file --preload=${join(workspaceRoot, "scripts", "fixtures", "test-times-preload.ts")}`,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [code, output] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    expect(code, output).toBe(1);
+    expect(output).toContain("6 pass");
+    expect(output).toContain("1 fail");
+    const kept = readSlowBrowserTests(target, root);
+    expect(kept.map(({ file, name, limit }) => ({ file, name, limit }))).toEqual(
+      [
+        ["above half of the runner's limit", 2000],
+        ["has a shorter limit of its own", 1000],
+        ["looped phone", 2000],
+        ["each desk", 2000],
+      ].map(([name, limit]) => ({ file: "page.browser.test.ts", name: `page > ${name}`, limit })),
+    );
+    expect(kept.every(({ ms, limit }) => nearLimit(ms, limit))).toBe(true);
+
+    // A file that starts no browser is none of these notices' business.
+    writeFileSync(file, "");
+    expect(readSlowBrowserTests(target, root)).toEqual([]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("the file's setDefaultTimeout is the limit of its tests", async () => {
+  const root = mkdtempSync(join(tmpdir(), "cloud-test-times-"));
+  try {
+    const file = join(root, "page.browser.test.ts");
+    writeFileSync(
+      file,
+      `import { setDefaultTimeout, test } from "bun:test";
+setDefaultTimeout(2000);
+test("near the file's limit", () => Bun.sleep(1100));
+`,
+    );
+    const target = join(root, "times.jsonl");
+    const child = Bun.spawn([process.execPath, "--no-env-file", "test", file], {
+      cwd: root,
+      env: {
+        PATH: process.env.PATH,
+        CLOUD_TEST_TIMES: target,
+        BUN_OPTIONS: `--no-env-file --preload=${join(workspaceRoot, "scripts", "fixtures", "test-times-preload.ts")}`,
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    expect(await child.exited).toBe(0);
+    expect(JSON.parse(readFileSync(target, "utf8"))).toMatchObject({ name: "near the file's limit", limit: 2000 });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}, 30_000);
+
+test("few slow tests get a notice each, more get one with the slowest first", () => {
+  const time = (ms: number): TestTime => ({ file: "a.browser.test.ts", name: `takes ${ms}\n100%`, ms, limit: 30_000 });
+  expect(slowTestNotices([])).toEqual([]);
+  expect(slowTestNotices([time(16_000), time(21_000)])).toEqual([
+    '::notice title=Browser test near its time limit::a.browser.test.ts: "takes 21000%0A100%25" took 21.0 s of its 30 s limit',
+    '::notice title=Browser test near its time limit::a.browser.test.ts: "takes 16000%0A100%25" took 16.0 s of its 30 s limit',
+  ]);
+  const many = slowTestNotices([16, 17, 21, 18, 19, 20].map((seconds) => time(seconds * 1000)));
+  expect(many).toHaveLength(1);
+  expect(many[0]).toStartWith("::notice title=Browser tests near their time limit::6 passing browser tests");
+  expect(many[0]!.indexOf("21.0 s")).toBeLessThan(many[0]!.indexOf("16.0 s"));
+  expect(many[0]).not.toContain("\n");
 });

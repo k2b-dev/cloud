@@ -43,6 +43,10 @@ type Side = "tables" | "saved" | "history";
 const SIDE_MIN = 300;
 /** How many fields that match a search stand under a table before a line offers the others. */
 const FIRST_HITS = 5;
+/** How long the tables follow a letter before the page gets a frame. */
+const SLICE_MS = 40;
+/** What stands under a table's line. */
+type TableLines = { open: boolean; fields: SqlFieldInfo[]; more: number };
 
 export type SqlWorkspaceProps = {
   sidebar: number;
@@ -648,6 +652,32 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
   const [turned, setTurned] = createSignal<ReadonlySet<string>>(new Set());
   const [whole, setWhole] = createSignal<ReadonlySet<string>>(new Set());
   const treeId = createUniqueId();
+  // A letter in the search changes lines under every table, and WebKit takes about a millisecond for each element that
+  // comes or goes. So the tables up to `reach` follow at once and the others frame by frame, and the page stays free.
+  const [reach, setReach] = createSignal(Number.POSITIVE_INFINITY);
+  let nextFrame = 0;
+  const follow = () => {
+    const until = performance.now() + SLICE_MS;
+    const all = found().length;
+    let done = reach();
+    while (done < all) {
+      setReach(++done);
+      if (performance.now() >= until) break;
+    }
+    if (done < all) nextFrame = requestAnimationFrame(follow);
+    else setReach(Number.POSITIVE_INFINITY);
+  };
+  const search = (next: string) => {
+    cancelAnimationFrame(nextFrame);
+    batch(() => {
+      setReach(0);
+      setFind(next);
+      setTurned(new Set<string>());
+      setWhole(new Set<string>());
+    });
+    follow();
+  };
+  onCleanup(() => cancelAnimationFrame(nextFrame));
   const isOpen = (name: string) => (term() ? hits().has(name) !== turned().has(name) : expanded().has(name));
   const toggle = (name: string) =>
     (term() ? setTurned : setExpanded)((all) => {
@@ -680,13 +710,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           ref={(field) => {
             findField = field;
           }}
-          onInput={(next) => {
-            batch(() => {
-              setFind(next);
-              setTurned(new Set<string>());
-              setWhole(new Set<string>());
-            });
-          }}
+          onInput={search}
         />
       </div>
       <Show
@@ -699,7 +723,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
               inlineAction={{
                 label: t().clearSearch,
                 onClick: () => {
-                  setFind("");
+                  search("");
                   // the button leaves with the state: the focus goes on to the field it emptied
                   findField?.focus({ preventScroll: true });
                 },
@@ -708,15 +732,25 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
           </div>
         }
       >
-        <div class="sq-tree">
+        <div class="sq-tree" aria-busy={reach() < Number.POSITIVE_INFINITY ? "true" : undefined}>
           <For each={found()}>
-            {(table: SqlTableInfo) => {
-              const open = () => isOpen(table.name);
+            {(table: SqlTableInfo, index) => {
               // a search shows the fields it meant, at most a few of them until the person asks for all; a single one
               // more stands in the place of the line that would offer it
-              const meant = () => hits().get(table.name) ?? table.fields;
-              const short = () => hits().has(table.name) && !whole().has(table.name) && meant().length > FIRST_HITS + 1;
-              const fields = createMemo(() => (short() ? meant().slice(0, FIRST_HITS) : meant()));
+              const lines = createMemo<TableLines>(
+                (before) => {
+                  if (index() >= reach()) return before;
+                  const meant = hits().get(table.name) ?? table.fields;
+                  const short = hits().has(table.name) && !whole().has(table.name) && meant.length > FIRST_HITS + 1;
+                  return {
+                    open: isOpen(table.name),
+                    fields: short ? meant.slice(0, FIRST_HITS) : meant,
+                    more: short ? meant.length - FIRST_HITS : 0,
+                  };
+                },
+                { open: false, fields: [], more: 0 },
+              );
+              const open = () => lines().open;
               const id = `${treeId}-${table.name}`;
               return (
                 <>
@@ -748,7 +782,7 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                   </div>
                   <Show when={open()}>
                     <div id={id} role="group" aria-label={table.label}>
-                      <For each={fields()}>
+                      <For each={lines().fields}>
                         {(field) => (
                           <button type="button" class="fl" onClick={() => insertName(field.name)}>
                             <span class="fl-name" title={fullOf(field, field.name)}>
@@ -760,18 +794,18 @@ export default function SqlWorkspace(props: SqlWorkspaceProps) {
                           </button>
                         )}
                       </For>
-                      <Show when={short()}>
+                      <Show when={lines().more}>
                         <button
                           type="button"
                           class="fl fl-more"
                           onClick={(event) => {
-                            const lines = event.currentTarget.parentElement;
+                            const group = event.currentTarget.parentElement;
                             setWhole((all) => new Set(all).add(table.name));
                             // the line leaves: the focus goes on to the first field that came in its place
-                            lines?.querySelectorAll("button")[FIRST_HITS]?.focus({ preventScroll: true });
+                            group?.querySelectorAll("button")[FIRST_HITS]?.focus({ preventScroll: true });
                           }}
                         >
-                          {t().moreFields({ count: meant().length - FIRST_HITS })}
+                          {t().moreFields({ count: lines().more })}
                         </button>
                       </Show>
                     </div>

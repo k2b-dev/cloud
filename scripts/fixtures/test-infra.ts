@@ -51,6 +51,7 @@ import {
   readTestTarget,
 } from "./test-infra-env";
 import { connectTestNats } from "./test-nats";
+import { testTimesEnv } from "./test-times";
 import { isolateValkey } from "./test-valkey";
 import { cancellingTestWork, finishTestWork, observeTestWork } from "./test-work";
 
@@ -522,4 +523,4 @@ export const redactTarget = (target: string): string =>
 
 // Install after registering the fixture's own hooks, but before test files load.
 // beforeAll may claim a private database only after its tests were registered.
-if (testInfra.database) observeTestWork();
+if (testInfra.database || process.env[testTimesEnv]) observeTestWork();

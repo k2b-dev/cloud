@@ -124,6 +124,8 @@ const showSide = async (tab: Page, view: View, which: "Tabellen" | "Gemerkt" | "
   await tab.locator(".sq-seg").getByText(which, { exact: true }).click();
 };
 const isFocused = (target: Locator) => target.evaluate((element) => element === document.activeElement);
+/** The tables follow a search a few per frame; the tree says so until the last one did. */
+const treeDone = (tab: Page) => tab.locator(".sq-tree:not([aria-busy])").waitFor();
 /** Whether the note that an answer is from before an edit shows whole: the answer's line cuts what has no room in it. */
 const noteShows = async (tab: Page) => {
   await settled(tab);
@@ -735,21 +737,42 @@ describe("Grids v2 SQL console", () => {
     }
   }, 30_000);
 
-  test("the worst case keeps its shape: long names wrap or end in …, the page never scrolls sideways", async () => {
-    for (const view of [wide, phone]) {
-      const { context, tab, errors } = await openConsole(view, `${CONSOLE}?worst`, async (tab) => {
-        await serve(tab);
-      });
+  /** The worst case of `?worst`: 200 tables of 200 fields, long unbroken names, a result of 14 long columns. */
+  const openWorst = async (view: View) => {
+    const page = await openConsole(view, `${CONSOLE}?worst`, async (tab) => {
+      await serve(tab);
+    });
+    const sideways = () => page.tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    return { ...page, sideways };
+  };
+  /** Types into the search of the tables and waits until every table followed. */
+  const searchTables = async (tab: Page, word: string) => {
+    await tab.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true }).fill(word);
+    await treeDone(tab);
+  };
+
+  for (const view of [wide, phone]) {
+    test(`the worst case keeps its shape: the result cuts long values, the page never scrolls sideways (${view.name})`, async () => {
+      const { context, tab, errors, sideways } = await openWorst(view);
       try {
         await runButton(tab).click();
         // the result's own table: while the run lasts, a placeholder table of the same class stands in its place
         const rows = tab.getByRole("region", { name: "Ergebnis", exact: true }).locator("tbody tr");
         await rows.nth(1).waitFor();
-        const sideways = await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-        expect(sideways).toBe(0);
+        expect(await sideways()).toBe(0);
         const cell = await rows.nth(1).locator("td").nth(2).boundingBox();
         expect(cell?.width).toBeLessThanOrEqual(481);
         await shoot(tab, `sql-worst-${view.name}`);
+        expect(await axeViolations(tab, ".sq-main")).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+    test(`the worst case keeps its shape: 200 table lines, a few fields found under each, all of one on request (${view.name})`, async () => {
+      const { context, tab, errors, sideways } = await openWorst(view);
+      try {
         // 200 tables, each with its label and its name in SQL to read, however long they are
         await showSide(tab, view, "Tabellen");
         await settled(tab);
@@ -761,11 +784,11 @@ describe("Grids v2 SQL console", () => {
           }),
         );
         expect(lines).toEqual(Array.from({ length: 200 }, () => true));
+        expect(await sideways()).toBe(0);
         await shoot(tab, `sql-worst-tables-${view.name}`);
         // a word that 198 fields of 199 tables hold: a few stand under each table, and a line opens the others of one
-        const search = tab.getByRole("searchbox", { name: "Tabelle oder Feld", exact: true });
         const fields = tab.locator(".sq-tree .fl");
-        await search.fill("feld");
+        await searchTables(tab, "feld");
         expect(await fields.count()).toBe(199 * 6);
         await shoot(tab, `sql-worst-search-${view.name}`);
         const more = tab.locator(".sq-tree .fl-more").first();
@@ -776,13 +799,24 @@ describe("Grids v2 SQL console", () => {
         expect(await first.count()).toBe(198);
         // the line is gone, and the focus stands on the first field that came for it
         expect(await isFocused(first.nth(5))).toBe(true);
+        expect(await axeViolations(tab, ".sq-side")).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 30_000);
+
+    test(`the worst case keeps its shape: cut names and types say their full words, the lists end as they should (${view.name})`, async () => {
+      const { context, tab, errors } = await openWorst(view);
+      try {
+        await showSide(tab, view, "Tabellen");
         // a table found by its own name stays closed
-        await search.fill("tabelle 1");
+        await searchTables(tab, "tabelle 1");
         expect(await tab.locator(".sq-tree .tb").count()).toBeGreaterThan(50);
-        expect(await fields.count()).toBe(0);
+        expect(await tab.locator(".sq-tree .fl").count()).toBe(0);
         // a name or a type that is cut has its full words on hover
         for (const word of ["f_abrechnung", "verweis"]) {
-          await search.fill(word);
+          await searchTables(tab, word);
           const cut = await tab
             .locator(".sq-tree :is(.fl-name, .fl-type)")
             .evaluateAll((all) =>
@@ -793,7 +827,7 @@ describe("Grids v2 SQL console", () => {
           expect(cut.length).toBeGreaterThanOrEqual(199);
           expect(cut).not.toContain(false);
         }
-        await search.fill("");
+        await searchTables(tab, "");
         if (view === wide) {
           await tab
             .locator(".sq-seg")
@@ -805,11 +839,35 @@ describe("Grids v2 SQL console", () => {
           await tab.getByText("Seite zwei").waitFor();
           expect(await tab.getByRole("button", { name: "Weitere laden" }).count()).toBe(0);
         }
-        expect(await axeViolations(tab)).toEqual([]);
+        expect(await axeViolations(tab, ".sq-side")).toEqual([]);
         expect(errors).toEqual([]);
       } finally {
         await context.close();
       }
+    }, 30_000);
+  }
+
+  test("a letter in the search of 200 tables reaches the first at once and the others frame by frame", async () => {
+    const { context, tab, errors } = await openWorst(wide);
+    try {
+      // the clock runs 10 ms with each look, so a slice of the search is a few tables on every machine
+      const atOnce = await tab.evaluate(() => {
+        let now = 0;
+        performance.now = () => (now += 10);
+        const input = document.querySelector<HTMLInputElement>(".sq-find input")!;
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "feld");
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        const groups = document.querySelectorAll('.sq-tree [role="group"]');
+        return { tables: groups.length, busy: document.querySelector(".sq-tree")!.getAttribute("aria-busy") };
+      });
+      expect(atOnce.busy).toBe("true");
+      expect(atOnce.tables).toBeGreaterThan(0);
+      expect(atOnce.tables).toBeLessThan(20);
+      await treeDone(tab);
+      expect(await tab.locator(".sq-tree .fl").count()).toBe(199 * 6);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
     }
   }, 30_000);
 
@@ -889,6 +947,7 @@ describe("Grids v2 SQL console", () => {
         if (view === phone) expect((await nothing.boundingBox())!.y).toBeLessThan(view.height / 2);
         await shoot(tab, `sql-nothing-${view.name}`);
         await search.fill("");
+        await treeDone(tab);
         expect(await side.locator(".tb").count()).toBe(6);
         expect(await line.getAttribute("aria-expanded")).toBe("false");
         await line.click();

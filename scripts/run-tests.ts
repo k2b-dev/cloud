@@ -36,15 +36,20 @@
  * conditions and preload above. The run fails when it selects no file, and it
  * uses the existing `packages/ui/dist` without building it.
  *
+ * At the end it names each passing browser test that used more than half of its time limit
+ * (`scripts/fixtures/test-times.ts`).
+ *
  * With `CLOUD_TEST_NATS_SERVERS` set, the runner first deletes the test Sync
  * namespaces that killed test processes left on the broker
  * (`scripts/fixtures/test-sync.ts`).
  */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 import { describeDatabaseActivity } from "./fixtures/database-activity";
 import { closeMigratedDatabaseTemplate, integrationSchemaHash, retainMigratedDatabaseTemplate } from "./fixtures/test-database-template";
 import { applyTestRuntimeEnv, dotenvLeak, hasIntegrationTarget, noEnvFile, readTestTarget } from "./fixtures/test-infra-env";
+import { type TestTime, testTimesEnv } from "./fixtures/test-times";
 import { runUnderHeavyLock } from "./heavy-lock";
 import committedWeights from "./test-weights.json";
 import { workspacePackages } from "./workspace";
@@ -148,6 +153,47 @@ export const shardTimeNotice = (label: string, minutes: number, maxMinutes: numb
   if (minutes > target)
     return `::warning title=Test shard above its target::${label} took ${minutes.toFixed(1)} min, above the ${target}-min target and close to its ${maxMinutes}-min limit; ${refresh}`;
   return undefined;
+};
+
+/** More notices than this, and one job sums them up in one. */
+const slowTestHandful = 5;
+
+/** A value inside a workflow command: its line ends and `%` would end or change it. */
+const commandText = (text: string) => text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+const slowTest = ({ file, name, ms, limit }: TestTime) =>
+  `${file}: "${name}" took ${(ms / 1000).toFixed(1)} s of its ${limit / 1000} s limit`;
+
+/** Names the passing browser tests that used more than half of their limit, the slowest first. It changes no result. */
+export const slowTestNotices = (tests: readonly TestTime[]): string[] => {
+  const sorted = tests.toSorted((a, b) => b.ms - a.ms);
+  if (sorted.length <= slowTestHandful)
+    return sorted.map((test) => `::notice title=Browser test near its time limit::${commandText(slowTest(test))}`);
+  const lines = sorted.map((test) => `- ${slowTest(test)}`);
+  return [
+    `::notice title=Browser tests near their time limit::${commandText(
+      [`${sorted.length} passing browser tests took more than half of their time limit, slowest first:`, ...lines].join("\n"),
+    )}`,
+  ];
+};
+
+/** The times that test processes kept in `path`, of browser test files only, with paths from the repository root. */
+export const readSlowBrowserTests = (path: string, workspaceRoot: string): TestTime[] => {
+  if (!existsSync(path)) return [];
+  const browserFiles = new Map<string, boolean>();
+  return readFileSync(path, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .map((line) => JSON.parse(line) as TestTime)
+    .filter(({ file }) => {
+      let browser = browserFiles.get(file);
+      if (browser === undefined) {
+        browser = existsSync(file) && browserImport.test(readFileSync(file, "utf8"));
+        browserFiles.set(file, browser);
+      }
+      return browser;
+    })
+    .map((time) => ({ ...time, file: relative(workspaceRoot, time.file) }));
 };
 
 /** Package scripts that split its unit suite for CI shards. */
@@ -712,6 +758,12 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
   const env: Record<string, string | undefined> = { ...Bun.env, BUN_OPTIONS: [Bun.env.BUN_OPTIONS, noEnvFile].filter(Boolean).join(" ") };
   applyTestRuntimeEnv(env);
   const failed: string[] = [];
+  // Integration files are no browser files of this runner, so their runs keep no times.
+  const timesDir = options.integration ? undefined : mkdtempSync(join(tmpdir(), "cloud-test-times-"));
+  if (timesDir) {
+    env[testTimesEnv] = join(timesDir, "times.jsonl");
+    env.BUN_OPTIONS = `${env.BUN_OPTIONS} --preload=${join(workspaceRoot, "scripts", "fixtures", "test-times-preload.ts")}`;
+  }
 
   const remainingMs = () => (options.maxMinutes === undefined ? undefined : options.maxMinutes * 60_000 - (performance.now() - started));
 
@@ -827,6 +879,11 @@ Example: bun run test --filter apps/cloud/services/core --filter packages/cloud`
 
     console.log(`\nAll ${suites.length} test suites passed.`);
   } finally {
+    // Also after a failure or a shard that ran out of time: what had passed by then is worth naming.
+    if (timesDir) {
+      for (const notice of slowTestNotices(readSlowBrowserTests(join(timesDir, "times.jsonl"), workspaceRoot))) console.log(notice);
+      rmSync(timesDir, { recursive: true, force: true });
+    }
     await closeMigratedDatabaseTemplate();
   }
 };

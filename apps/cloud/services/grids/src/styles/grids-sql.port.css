@@ -408,6 +408,9 @@
   padding: 0 var(--k2-edge) 0 44px;
   border-bottom: var(--k2-hairline-subtle);
   color: var(--k2-text);
+  /* a table may have hundreds of columns: a line out of view is laid out only once it comes into view */
+  content-visibility: auto;
+  contain-intrinsic-height: 32px;
 }
 .sq-tree .fl-name,
 .sq-tree .fl-type {
