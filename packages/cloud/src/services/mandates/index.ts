@@ -237,10 +237,11 @@ const checkSubject = async (subject: MandateSubject, db: SQL): Promise<Result<vo
     if (row && hasReservedEmergencyUid(row)) return reservedSubjectDenied();
     return row && (await isAccountCategoryAllowed(row, db)) ? ok(undefined) : fail(err.forbidden("Mandate subject is not active"));
   }
-  const [row] = await db<{ own: boolean }[]>`
-    SELECT account_access = 'own' AS own FROM auth.service_accounts WHERE id = ${subject.id}::uuid
+  const [row] = await db<{ of_person: boolean }[]>`
+    SELECT owned_by_user_id IS NOT NULL AS of_person FROM auth.service_accounts
+    WHERE id = ${subject.id}::uuid AND account_access = 'own' AND status = 'active'
   `;
-  return row?.own === true && (await serviceAccounts.isActive({ id: subject.id }, db))
+  return row && (!row.of_person || (await serviceAccounts.isActive({ id: subject.id }, db)))
     ? ok(undefined)
     : fail(err.forbidden("Mandate subject is not active"));
 };
