@@ -110,6 +110,14 @@ export const finishDueFolder = async (remoteResourceId: string, folderId: string
   await redis.send("EVAL", [finishScript, "1", queueKeys(remoteResourceId)[1], folderId]);
 };
 
+/**
+ * The folder's own job looks at it now, under the provider lease, so the check does not ask the mail
+ * server for it again. A folder that becomes due after this is checked as usual.
+ */
+export const dropDueFolder = async (remoteResourceId: string, folderId: string): Promise<void> => {
+  await redis.send("ZREM", [queueKeys(remoteResourceId)[0], folderId]);
+};
+
 /** Empties the queue, for a mailbox whose mail server does not answer, and returns its folders. */
 export const dropDueFolders = async (remoteResourceId: string): Promise<string[]> => {
   const [due, taken] = queueKeys(remoteResourceId);

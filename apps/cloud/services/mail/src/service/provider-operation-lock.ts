@@ -655,7 +655,7 @@ export const recordProviderFailure = async (resource: string, error: unknown): P
 /** Whether `lock` probes a provider that timed out before. */
 export const probesProvider = (lock: Lock): boolean => probeLease === lock;
 
-/** Lets the next mailbox probe while the holder of `lock` waits for something other than its provider. */
+/** The provider answered all that the holder of `lock` asked: the next mailbox can probe its own. */
 export const endProviderProbe = (lock: Lock): void => {
   if (probesProvider(lock)) probeLease = null;
 };

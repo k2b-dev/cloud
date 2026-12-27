@@ -49,10 +49,11 @@ or requested folder sync go first. After 20 seconds it gives its place to other
 mailboxes and continues behind them. A folder gets a `mail:sync-folder` job of its
 own when a person or the mail server asks for it, when it has older mail to import,
 or when its check failed and has to run again. A Mail process checks up to 16
-mailboxes at once, but imports changes for at most four folders at once, so other
-work still gets a database connection. A check that finds a changed folder waits
-for one of these four places, and lets a waiting send, move or requested folder
-sync go first meanwhile.
+mailboxes at once, but stores changes for at most four folders at once, so other
+work still gets a database connection. A folder takes one of these four places
+after the mail server's last answer, so a slow server keeps none of them. A folder
+goes first in this line when a send, move or requested folder sync waits for its
+mailbox.
 
 The minute scheduler can ask for 60 checks per folder per hour. Push requests
 and multi-batch imports add turns; request coalescing and provider pacing can

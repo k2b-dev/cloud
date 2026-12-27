@@ -61,8 +61,8 @@ export const useCheckedMailboxes = () => {
     statuses: [] as StatusRead[],
     /** How long the server takes for an answer. */
     answerMs: 1,
-    /** Folders whose new messages the server is sending now, and the most at one time. */
-    fetching: { now: 0, most: 0 },
+    /** The servers have no CONDSTORE: a STATUS names no HIGHESTMODSEQ. Set before `connect`. */
+    withoutCondstore: false,
     /** Runs before the server answers a STATUS; it may throw what the server or the connection fails with. */
     onStatus: null as ((account: string, path: string) => Promise<void> | void) | null,
     context: undefined as unknown as MailRequestContext,
@@ -107,7 +107,7 @@ export const useCheckedMailboxes = () => {
       uidValidity: UID_VALIDITY,
       highestSeenUid: 0,
       backfillComplete: true,
-      highestModseq: "1",
+      highestModseq: state.withoutCondstore ? null : "1",
       countedMessages: 0,
       remoteUncounted: 0,
       vanishedSearch: false,
@@ -219,14 +219,16 @@ export const useCheckedMailboxes = () => {
         await state.onStatus?.(config.username, path);
         await Bun.sleep(state.answerMs);
         const folder = folderOf(config.username, path);
-        return { uidValidity: UID_VALIDITY, uidNext: folder.nextUid, highestModseq: String(folder.modseq), messages: folder.entries.size };
+        return {
+          uidValidity: UID_VALIDITY,
+          uidNext: folder.nextUid,
+          highestModseq: state.withoutCondstore ? null : String(folder.modseq),
+          messages: folder.entries.size,
+        };
       }),
       spyOn(imapSmtpConnector, "countDraftMessages").mockResolvedValue(0),
       spyOn(imapSmtpConnector, "fetchEnvelopeBatch").mockImplementation(async (config, request) => {
-        state.fetching.now += 1;
-        state.fetching.most = Math.max(state.fetching.most, state.fetching.now);
         await Bun.sleep(state.answerMs);
-        state.fetching.now -= 1;
         const uids = [...folderOf(config.username, request.folderPath).entries.keys()]
           .filter((uid) => (request.uids ? request.uids.includes(uid) : uid >= (request.lowUid ?? 1) && uid <= request.highUid))
           .sort((left, right) => right - left);
