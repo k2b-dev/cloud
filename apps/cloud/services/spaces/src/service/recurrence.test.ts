@@ -359,49 +359,54 @@ describe("a series that was cut and moves as a whole", () => {
   ];
 
   // The zones calculate the events an hour apart for a part of the year, before the move, after it, or both.
-  test.each([
-    { installation: "UTC", person: "Europe/Berlin" },
-    { installation: "Europe/Berlin", person: "UTC" },
-    { installation: "Europe/Berlin", person: "America/New_York" },
-  ])("the installation in $installation and a person in $person both keep what they had", ({ installation, person }) => {
+  test.each(
+    [
+      { installation: "UTC", person: "Europe/Berlin" },
+      { installation: "Europe/Berlin", person: "UTC" },
+      { installation: "Europe/Berlin", person: "America/New_York" },
+    ].flatMap((pair) =>
+      ["FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=MONTHLY"].flatMap((rule) =>
+        ["2027-03-01", "2027-10-11"].map((first) => ({ ...pair, rule, first })),
+      ),
+    ),
+  )("$rule from $first: the installation in $installation and a person in $person both keep what they had", (given) => {
+    const { installation, person, first } = given;
+    // Only the events the test reads: calculating them for years made it slow, and a move does not look at the end.
+    const rule = `${given.rule};COUNT=9`;
     const zones = [{ timeZone: installation }, { timeZone: person }] as [{ timeZone: string }, { timeZone: string }];
     const names = [installation, person];
-    for (const rule of ["FREQ=WEEKLY", "FREQ=WEEKLY;BYDAY=MO,WE", "FREQ=MONTHLY"]) {
-      for (const first of ["2027-03-01", "2027-10-11"]) {
-        const old = series(person, first, "09:00", rule);
-        const before = names.map((zone) => starts(old, zone));
-        for (const day of ["2027-02-15", "2027-03-08", "2027-03-29", "2027-04-26", "2027-10-04", "2027-11-08"]) {
-          const nextStart = local(person, day, "09:00");
-          const after = names.map((zone) => starts(series(person, day, "09:00", rule), zone));
-          for (let number = 1; number < 9; number += 1) {
-            const what = `${rule} from ${first} to ${day}, event ${number}`;
-            const dates = [...new Set(before.map((events) => events[number]!))];
+    const old = series(person, first, "09:00", rule);
+    const before = names.map((zone) => starts(old, zone));
+    for (const day of ["2027-02-15", "2027-03-08", "2027-03-29", "2027-04-26", "2027-10-04", "2027-11-08"]) {
+      const nextStart = local(person, day, "09:00");
+      const after = names.map((zone) => starts(series(person, day, "09:00", rule), zone));
+      for (let number = 1; number < 9; number += 1) {
+        const what = `${rule} from ${first} to ${day}, event ${number}`;
+        const dates = [...new Set(before.map((events) => events[number]!))];
 
-            // Removed in one zone or in both: it stays away where it was away, and no other event goes.
-            for (const [index, date] of dates.entries()) {
-              const { exdate } = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [date], zones });
-              const having = before.flatMap((events, zone) => (events[number] === date ? [zone] : []));
-              for (const zone of having) expect(exdate, what).toContain(after[zone]![number]!);
-              expect(exdate.length, `${what} (${index})`).toBe(new Set(having.map((zone) => after[zone]![number])).size);
-            }
-
-            // Changed on its own: neither zone shows it at its old time as well, also after moving back.
-            if (dates.length > 1) continue;
-            const there = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [], changed: dates, zones });
-            const id = there.moved.get(dates[0]!)!;
-            expect(there.exdate, what).not.toContain(id);
-            for (const events of after) expect([id, ...there.exdate], what).toContain(events[number]!);
-            const back = movedSeriesDates({
-              event: series(person, day, "09:00", rule),
-              from: nextStart,
-              nextStart: old.start,
-              excluded: there.exdate,
-              changed: [id],
-              zones,
-            });
-            expect([back.moved.get(id), back.exdate], what).toEqual([dates[0], []]);
-          }
+        // Removed in one zone or in both: it stays away where it was away, and no other event goes.
+        for (const [index, date] of dates.entries()) {
+          const { exdate } = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [date], zones });
+          const having = before.flatMap((events, zone) => (events[number] === date ? [zone] : []));
+          for (const zone of having) expect(exdate, what).toContain(after[zone]![number]!);
+          expect(exdate.length, `${what} (${index})`).toBe(new Set(having.map((zone) => after[zone]![number])).size);
         }
+
+        // Changed on its own: neither zone shows it at its old time as well, also after moving back.
+        if (dates.length > 1) continue;
+        const there = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [], changed: dates, zones });
+        const id = there.moved.get(dates[0]!)!;
+        expect(there.exdate, what).not.toContain(id);
+        for (const events of after) expect([id, ...there.exdate], what).toContain(events[number]!);
+        const back = movedSeriesDates({
+          event: series(person, day, "09:00", rule),
+          from: nextStart,
+          nextStart: old.start,
+          excluded: there.exdate,
+          changed: [id],
+          zones,
+        });
+        expect([back.moved.get(id), back.exdate], what).toEqual([dates[0], []]);
       }
     }
   });
@@ -459,14 +464,14 @@ describe("a series that was cut and moves as a whole", () => {
     const zone = "Europe/Berlin";
     const dateConfig = { timeZone: zone };
     for (const rule of [...rules, "FREQ=WEEKLY;INTERVAL=2"]) {
-      const old = series(zone, "2027-02-01", "09:00", rule);
+      const old = series(zone, "2027-02-01", "09:00", `${rule};COUNT=20`);
       const events = starts(old, zone).slice(0, 12);
       const beside = events.flatMap((event) => [-2 * 86_400_000, -3_600_000, 3_600_000].map((by) => new Date(Date.parse(event) + by)));
       const dates = [...new Set([...events, ...beside.map((date) => date.toISOString())])].filter((date) => date >= events[0]!);
       for (const day of ["2027-01-30", "2027-02-03", "2027-03-29", "2027-09-20"]) {
         const nextStart = local(zone, day, "09:00");
         const { moved } = movedSeriesDates({ event: old, from: old.start, nextStart, excluded: [], changed: dates, zones: [dateConfig] });
-        const next = starts(series(zone, day, "09:00", rule), zone);
+        const next = starts(series(zone, day, "09:00", `${rule};COUNT=20`), zone);
 
         expect(new Set(moved.values()).size, `${rule} to ${day}`).toBe(dates.length);
         expect([...moved].filter(([, to]) => next.includes(to)).map(([from]) => from)).toEqual(events);
