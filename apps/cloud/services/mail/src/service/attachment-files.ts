@@ -8,7 +8,7 @@ import { z } from "zod";
 import { attachmentPreviewKind, IMAGE_PREVIEW_CONTENT_TYPES, MIN_LIST_IMAGE_BYTES } from "../attachment-preview-policy";
 import { mailCapabilityMessages } from "../capability-messages";
 import { MAX_DRAFT_ATTACHMENT_BYTES } from "../contracts";
-import { getAccessByMailbox, getMailboxAccess, isCurrentActorActive, type MailboxAccess } from "./access";
+import { getAccessByMailbox, getMailboxAccess, isCurrentActorActive, type MailboxAccess, messageVisibleTo } from "./access";
 import { capByCredentialScopes, type MailRequestContext, personalPrincipal } from "./auth";
 import { readableMailboxes } from "./focus";
 
@@ -128,13 +128,14 @@ const sameOrSubdomain = (domain: SqlFragment) =>
 /**
  * The reader opens no links or attachments of a message an enabled deny rule matches by sender address, sender domain
  * or link domain, unless Cloud sent it itself (`assessMessages` in `security.ts`); the source leaves those files out.
+ * The `SELECT` around the sender's domain cuts it out once per file. Cut out again for every rule, it took most of the time.
  */
 const linksDisabled = () => sql`
   EXISTS (
     SELECT 1 FROM mail.security_policies policy
     WHERE policy.enabled AND policy.disposition = 'deny' AND (
       (policy.target = 'sender_address' AND policy.value = f.sender_email)
-      OR (policy.target = 'sender_domain' AND ${sameOrSubdomain(sql`substring(f.sender_email from '@([^@]+)$')`)})
+      OR (policy.target = 'sender_domain' AND ${sameOrSubdomain(sql`(SELECT substring(f.sender_email from '@([^@]+)$'))`)})
       OR (policy.target = 'link_domain' AND EXISTS (
         SELECT 1 FROM unnest(f.link_domains) AS link(domain) WHERE ${sameOrSubdomain(sql`link.domain`)}
       ))
@@ -300,7 +301,7 @@ const listAllFiles = async (
     mailboxes.map((mailbox) => mailbox.id),
   );
   if (readable.size === 0) return ok(page([], null));
-  return ok(filesPage(await allFilesQuery(readable, { query, cursor: cursor.data, limit: input.limit }), input.limit, t));
+  return ok(filesPage(await allFilesPage(readable, { query, cursor: cursor.data, limit: input.limit }), input.limit, t));
 };
 
 const listYears = async (
@@ -587,43 +588,65 @@ const newestFirst = (limit: number) => sql`ORDER BY f.internal_date DESC, f.atta
 const newestFirstAsRead = () => sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT (SELECT 9223372036854775807)`;
 
 /**
- * The newest files of several mailboxes, by keyset: one arm per mailbox the reader may read as a whole, each in the order
- * of `attachment_files_newest_idx`, and one arm with their assigned conversations in the others.
- *
- * PostgreSQL merges the arms and checks the files one by one until the page is full, because `shown()` asks every deny
- * rule. The scalar `SELECT` keeps it a check of one file: as a plain condition, PostgreSQL would first read the placements
- * of all mail into a hash.
+ * How many of the newest files a reader of assigned conversations looks through before all of their conversations are
+ * read. A page of 50 is usually full there from about one assigned conversation in forty.
  */
-const allFilesQuery = (readable: ReadonlyMap<string, MailboxAccess>, at: FilePlace) => {
-  const arms: SqlFragment[] = [];
-  const restricted: string[] = [];
-  let assigned: Extract<MailboxAccess, { scope: "assigned" }> | undefined;
-  for (const [mailboxId, access] of readable) {
-    if (access.scope === "mailbox")
-      arms.push(
-        sql`(SELECT f.* FROM mail.attachment_files f WHERE f.mailbox_id = ${mailboxId}::uuid AND ${afterCursor(at)} ${newestFirstAsRead()})`,
-      );
-    else {
-      restricted.push(mailboxId);
-      assigned = access;
-    }
-  }
-  if (assigned) arms.push(sql`(SELECT f.* FROM assigned_files f WHERE ${afterCursor(at)} ${newestFirstAsRead()})`);
+const NEWEST_FILES = 2_000;
+
+/** The order of `attachment_files_newest_idx`, by keyset, for one mailbox. */
+const newestOfMailbox = (mailboxId: string, at: FilePlace) =>
+  sql`(SELECT f.* FROM mail.attachment_files f WHERE f.mailbox_id = ${mailboxId}::uuid AND ${afterCursor(at)} ${newestFirstAsRead()})`;
+
+/**
+ * `messageVisibleTo()` for one row `f`. The rule as such reads all of the reader's assignments at once; asked for a
+ * single message, PostgreSQL looks up its conversation instead, so a check costs the same however many there are.
+ */
+const fileVisibleTo = (access: MailboxAccess) => sql`EXISTS (
+  SELECT 1 FROM (SELECT f.message_id OFFSET 0) message(id) WHERE ${messageVisibleTo(access, sql`message.id`)}
+)`;
+
+/**
+ * The newest files of several mailboxes, by keyset. PostgreSQL merges their rows and checks the files one by one until
+ * the page is full, because `shown()` asks every deny rule. The scalar `SELECT` keeps it a check of one file: as a plain
+ * condition, PostgreSQL would first read the placements of all mail into a hash.
+ *
+ * With `newest`, it looks only through that many of the newest files of all these mailboxes and leaves out what the
+ * reader is not assigned to. A full page from there is the page; a shorter one says nothing. Without it, one arm holds
+ * the reader's assigned conversations, all of them, which is quick for few and slow for many.
+ */
+const allFilesQuery = (readable: ReadonlyMap<string, MailboxAccess>, at: FilePlace, newest?: number) => {
+  const whole = [...readable].flatMap(([mailboxId, access]) => (access.scope === "mailbox" ? [mailboxId] : []));
+  const restricted = [...readable.keys()].filter((mailboxId) => !whole.includes(mailboxId));
+  const assigned = [...readable.values()].find((access) => access.scope === "assigned");
+  const collected = assigned && newest === undefined;
+  const arms = (collected ? whole : [...whole, ...restricted]).map((mailboxId) => newestOfMailbox(mailboxId, at));
+  if (collected) arms.push(sql`(SELECT f.* FROM assigned_files f WHERE ${afterCursor(at)} ${newestFirstAsRead()})`);
+  const visible =
+    assigned && !collected ? sql`(f.mailbox_id = ANY(${toPgUuidArray(whole)}::uuid[]) OR ${fileVisibleTo(assigned)})` : sql`true`;
   return sql<FileRow[]>`
-    ${assigned ? assignedFiles(restricted, assigned) : sql``}
+    ${collected ? assignedFiles(restricted, assigned) : sql``}
     SELECT ${fileColumns()}
     FROM (
       SELECT f.*
       FROM (
         SELECT f.* FROM (${arms.reduce((all, arm) => sql`${all} UNION ALL ${arm}`)}) f
-        ${newestFirstAsRead()}
+        ${newest === undefined ? newestFirstAsRead() : sql`ORDER BY f.internal_date DESC, f.attachment_id DESC LIMIT ${newest}`}
       ) f
-      WHERE (SELECT ${listedFile(at)})
+      WHERE (SELECT ${visible} AND ${listedFile(at)})
       ${newestFirst(at.limit)}
     ) f
     ${fileJoins()}
     ${newestFirst(at.limit)}
   `;
+};
+
+/** A page of the newest files with the row after it. Which of the two ways finds it never changes what is on it. */
+const allFilesPage = async (readable: ReadonlyMap<string, MailboxAccess>, at: FilePlace): Promise<FileRow[]> => {
+  if ([...readable.values()].some((access) => access.scope === "assigned")) {
+    const rows = await allFilesQuery(readable, at, NEWEST_FILES);
+    if (rows.length > at.limit) return rows;
+  }
+  return await allFilesQuery(readable, at);
 };
 
 /** The folder queries, unexecuted, so tests can read their plans. */

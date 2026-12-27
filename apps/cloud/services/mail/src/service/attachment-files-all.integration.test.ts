@@ -37,6 +37,16 @@ type Plan = {
   Plans?: Plan[];
 };
 const planNodes = (plan: Plan): Plan[] => [plan, ...(plan.Plans ?? []).flatMap(planNodes)];
+const explain = async (query: Bun.SQL.Query<unknown>): Promise<Plan[]> => {
+  const [explained] = await sql<{ "QUERY PLAN": unknown }[]>`EXPLAIN (ANALYZE, FORMAT JSON) ${query}`;
+  const raw = explained!["QUERY PLAN"];
+  const [plan] = (typeof raw === "string" ? JSON.parse(raw) : raw) as { Plan: Plan }[];
+  return planNodes(plan!.Plan);
+};
+const rowsRead = (nodes: readonly Plan[], table: string): number =>
+  nodes
+    .filter((node) => node["Relation Name"] === table)
+    .reduce((sum, node) => sum + ((node["Actual Rows"] ?? 0) + (node["Rows Removed by Filter"] ?? 0)) * (node["Actual Loops"] ?? 1), 0);
 type Box = { id: string; shortId: string; folderId: string };
 type ServiceContext = MailRequestContext & { actor: { kind: "service_account" } };
 
@@ -180,11 +190,12 @@ suite("All files and recent files of Mail", () => {
   };
   /**
    * What the person sees in "All files" and as recent files: the same files, each of which opens through the read
-   * function, and each picture through its route.
+   * function, and each picture through its route. One listing has one file per page, which the newest files fill, and
+   * the other all files on one page, which they do not.
    */
   const seen = async (name: string) => {
     const files = await walk(name, { parent: ALL_FILES });
-    expect(await walk(name, { recent: true })).toEqual(files);
+    expect(await walk(name, { recent: true, limit: 1 })).toEqual(files);
     for (const entry of files) {
       expect({ name: entry.name, opens: await opens(name, entry.id) }).toEqual({ name: entry.name, opens: true });
       if (entry.thumbnailHref)
@@ -508,19 +519,48 @@ suite("All files and recent files of Mail", () => {
     const meter = await meterSql();
     try {
       // The reader's mailboxes, whether they are active, their grants, one query for the files.
-      for (const [name, limit] of [
-        ["withdrawn", 1],
-        ["owner", 100],
-        ["mixed", 100],
-        ["assigned", 100],
+      // With assigned conversations, a page that the newest files do not fill takes one more.
+      for (const [name, limit, statements] of [
+        ["withdrawn", 1, 4],
+        ["owner", 100, 4],
+        ["mixed", 1, 4],
+        ["mixed", 100, 5],
+        ["assigned", 1, 4],
+        ["assigned", 100, 5],
       ] as const)
-        expect({ name, statements: (await meter.during(() => list(name, { recent: true, limit }))).length }).toEqual({
+        expect({ name, limit, statements: (await meter.during(() => list(name, { recent: true, limit }))).length }).toEqual({
           name,
-          statements: 4,
+          limit,
+          statements,
         });
     } finally {
       await meter.close();
     }
+  });
+
+  test("a full page from the newest files is the same page as the one from all files", async () => {
+    let full = 0;
+    for (const name of ["assigned", "mixed"]) {
+      const access = await getAccessByMailbox(contextOf(name), [sales.id, support.id]);
+      for (const query of [null, "tie"])
+        for (const limit of [1, 2, 3]) {
+          const all = [...(await attachmentFileQueries.all(access, { query, cursor: null, limit: 100 }))];
+          for (let start = 0; start < all.length; start += limit) {
+            const last = all[start - 1];
+            const place = { query, cursor: last ? { at: last.position, id: last.attachment_id } : null, limit };
+            const page = all.slice(start, start + limit + 1);
+            expect([...(await attachmentFileQueries.all(access, place))]).toEqual(page);
+            // Every window, from one that holds the page alone to one that holds everything.
+            for (let newest = 1; newest <= everything.length + 5; newest++) {
+              const rows = [...(await attachmentFileQueries.all(access, place, newest))];
+              if (rows.length <= limit) continue;
+              expect(rows).toEqual(page);
+              full++;
+            }
+          }
+        }
+    }
+    expect(full).toBeGreaterThan(20);
   });
 
   test("a page reads the newest rows of each mailbox, not the whole mailbox", async () => {
@@ -543,19 +583,38 @@ suite("All files and recent files of Mail", () => {
     await sql`CREATE INDEX IF NOT EXISTS attachment_files_newest_idx ON mail.attachment_files (mailbox_id, internal_date DESC, attachment_id DESC)`;
     await sql`ANALYZE mail.attachment_files`;
     const access = await getAccessByMailbox(contextOf("owner"), [sales.id, support.id]);
-    const [explained] = await sql<{ "QUERY PLAN": unknown }[]>`
-      EXPLAIN (ANALYZE, FORMAT JSON) ${attachmentFileQueries.all(access, { query: null, cursor: null, limit: 3 })}
-    `;
-    const raw = explained!["QUERY PLAN"];
-    const [plan] = (typeof raw === "string" ? JSON.parse(raw) : raw) as { Plan: Plan }[];
-    const reads = planNodes(plan!.Plan).filter((node) => node["Relation Name"] === "attachment_files");
-    const rows = reads.reduce(
-      (sum, node) => sum + ((node["Actual Rows"] ?? 0) + (node["Rows Removed by Filter"] ?? 0)) * (node["Actual Loops"] ?? 1),
-      0,
-    );
+    const nodes = await explain(attachmentFileQueries.all(access, { query: null, cursor: null, limit: 3 }));
+    const reads = nodes.filter((node) => node["Relation Name"] === "attachment_files");
     expect(reads.map((node) => node["Index Name"])).toEqual(["attachment_files_newest_idx", "attachment_files_newest_idx"]);
     // Four files, the signature picture on the way, and the next file of each mailbox.
-    expect(rows).toBeLessThanOrEqual(8);
+    expect(rowsRead(nodes, "attachment_files")).toBeLessThanOrEqual(8);
+
+    // The same holds for a reader of assigned conversations, however many they have.
+    await sql`
+      WITH old AS (
+        INSERT INTO mail.conversations (short_id, mailbox_id, subject, participant_summary, latest_message_at)
+        SELECT 'C' || lpad(g::text, 5, '0'), ${support.id}::uuid, 'Old', 'Old', '2020-01-01' FROM generate_series(1, 3000) g
+        RETURNING id
+      )
+      INSERT INTO mail.conversation_assignees (conversation_id, user_id) SELECT id, ${users.get("assigned")!.id}::uuid FROM old
+    `;
+    await sql`
+      INSERT INTO mail.message_contents (short_id, mailbox_id, subject, normalized_subject, internal_date, size_bytes, content_hash, hydration_status)
+      SELECT short_id, mailbox_id, 'Old', 'old', latest_message_at, 1, encode(sha256(convert_to(id::text, 'UTF8')), 'hex'), 'complete'
+      FROM mail.conversations WHERE mailbox_id = ${support.id}::uuid AND subject = 'Old'
+    `;
+    await sql`
+      INSERT INTO mail.conversation_messages (conversation_id, message_id, position, added_by)
+      SELECT c.id, m.id, 0, 'headers' FROM mail.conversations c JOIN mail.message_contents m USING (mailbox_id, short_id)
+      WHERE c.mailbox_id = ${support.id}::uuid AND c.subject = 'Old'
+    `;
+    for (const table of ["conversations", "conversation_assignees", "conversation_messages", "message_contents"])
+      await sql.unsafe(`ANALYZE mail.${table}`);
+    const theirs = await getAccessByMailbox(contextOf("assigned"), [sales.id, support.id]);
+    const walked = await explain(attachmentFileQueries.all(theirs, { query: null, cursor: null, limit: 1 }, 2_000));
+    for (const table of ["attachment_files", "conversation_messages", "conversation_assignees"])
+      expect({ table, few: rowsRead(walked, table) <= 20 }).toEqual({ table, few: true });
+
     // 3,000 files of one moment page without a gap or a repeat.
     const files = await walk("owner", { parent: ALL_FILES, query: "bulk-", limit: 100 });
     expect(new Set(files.map((entry) => entry.id)).size).toBe(3000);
