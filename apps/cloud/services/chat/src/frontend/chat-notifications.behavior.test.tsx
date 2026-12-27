@@ -77,9 +77,10 @@ test("a choice saves at once, Off sends its duration, and the default gives the 
 });
 
 test("a failed save returns to the saved level, says what applies, and retries the same choice", async () => {
+  const { ChatRequestError } = await import("./chat-store");
   let fail = true;
   const save = mock(async (input: Update) => {
-    if (fail) throw new Error("offline");
+    if (fail) throw new ChatRequestError("Interner Fehler", "INTERNAL", 500);
     return { ...base, level: input.level === "none" ? "none" : "mentions", choice: "mentions" } satisfies Notifications;
   });
   const { dispose, radio } = await mount(base, save);
@@ -102,7 +103,7 @@ test("a failed save returns to the saved level, says what applies, and retries t
   }
 });
 
-test("a failed duration change returns the chips to the duration that still applies", async () => {
+test("a duration change without an answer returns the chips and does not say that it was not saved", async () => {
   const muted: Notifications = { ...base, level: "none", choice: "none", until: null };
   const { dispose } = await mount(muted, async () => {
     throw new Error("offline");
@@ -115,7 +116,8 @@ test("a failed duration change returns the chips to the duration that still appl
     await flush();
     expect(chip("Bis ich es ändere").getAttribute("aria-checked")).toBe("true");
     expect(chip("1 Stunde").getAttribute("aria-checked")).toBe("false");
-    expect(dom.root.textContent).toContain("Nicht gespeichert. Es gilt weiter „Aus“.");
+    expect(dom.root.textContent).toContain("Es ist nicht sicher, ob die Auswahl gespeichert wurde.");
+    expect(dom.root.textContent).not.toContain("Nicht gespeichert.");
     expect(dom.root.textContent).toContain("Bleibt aus, bis du es änderst.");
   } finally {
     dispose();

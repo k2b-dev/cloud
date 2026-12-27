@@ -654,20 +654,37 @@ for (const [width, height] of [
       await page.route("**/api/chat/conversations/*/notifications", async (route) => {
         const refusal = answers.shift();
         if (refusal === "lost") await route.abort();
+        else if (refusal && "code" in refusal)
+          await route.fulfill({
+            status: refusal.status,
+            contentType: "application/problem+json",
+            body: JSON.stringify({ type: "about:blank", title: "Request failed", ...refusal, appId: "chat" }),
+          });
         else if (refusal) await route.fulfill({ status: refusal[0], json: { message: refusal[1] } });
         else await route.fallback();
       });
-      const answers: ("lost" | (typeof refusals)[number])[] = [];
+      const answers: ("lost" | { status: number; code: string } | (typeof refusals)[number])[] = [];
       for (const refusal of refusals) {
         answers.push(refusal);
         await again.click();
         await dialog.getByRole("status").getByText(`Not saved. ${refusal[1]}`).waitFor();
         expect(await dialogPlaces(dialog)).toEqual(before);
       }
-      answers.push("lost");
-      await again.click();
-      await dialog.getByRole("status").getByText("It is not certain that this was saved.").waitFor();
-      expect(await dialogPlaces(dialog)).toEqual(before);
+      // the gateway answers for Chat: it got no answer, or it never asked
+      for (const [answer, says] of [
+        [{ status: 504, code: "upstream_timeout" }, "It is not certain that this was saved."],
+        [{ status: 503, code: "maintenance" }, "Not saved. “Off” still applies."],
+        [{ status: 503, code: "upstream_connection_closed" }, "It is not certain that this was saved."],
+        [{ status: 503, code: "gateway_resource_exhausted" }, "Not saved. “Off” still applies."],
+        [{ status: 503, code: "app_unavailable" }, "It is not certain that this was saved."],
+        [refusals[0], "Not saved. Invalid input."],
+        ["lost", "It is not certain that this was saved."],
+      ] as const) {
+        answers.push(answer);
+        await again.click();
+        await dialog.getByRole("status").getByText(says).waitFor();
+        expect(await dialogPlaces(dialog)).toEqual(before);
+      }
       await again.click();
       await again.waitFor({ state: "detached" });
       expect(writes()).toEqual([{ level: "mentions" }, { level: "mentions" }]);

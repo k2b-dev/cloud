@@ -125,10 +125,10 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
     const time = mutedTime();
     return time ? t().mutedUntil({ time, level: label(props.notifications.defaultLevel) }) : t().mutedForever;
   };
-  /** Why the last save failed, as far as it is known: the server's reason, what still applies, or that no answer came. */
+  /** Why the last save failed, as far as it is known: Chat's reason, what still applies, or that Chat gave no answer. */
   const failureText = () => {
     const error = failure();
-    if (!(error instanceof ChatRequestError)) return t().notificationsUnclear;
+    if (!(error instanceof ChatRequestError) || error.unanswered) return t().notificationsUnclear;
     return error.status < 500
       ? t().notificationsRefused({ reason: error.message })
       : t().notificationsNotSaved({ level: label(props.notifications.level) });
@@ -154,7 +154,7 @@ export function createNotificationChoice(props: ChatNotificationSettingsProps) {
 }
 
 export default function ChatNotificationSettings(props: ChatNotificationSettingsProps): JSX.Element {
-  const { t, value, pending, failed, blocked, muteFor, choose, chooseDuration, save, label, description, untilSentence } =
+  const { t, failureText, value, pending, failed, blocked, muteFor, choose, chooseDuration, save, label, description, untilSentence } =
     createNotificationChoice(props);
   return (
     <Section title={t().notificationsLabel}>
@@ -206,7 +206,7 @@ export default function ChatNotificationSettings(props: ChatNotificationSettings
           >
             {(input) => (
               <InlineGuidance tone="danger" icon="ti ti-alert-circle" role="alert">
-                {t().notificationsNotSaved({ level: label(props.notifications.level) })}{" "}
+                {failureText()}{" "}
                 <Button variant="text" size="xs" onClick={() => save(input())}>
                   {t().retry}
                 </Button>
