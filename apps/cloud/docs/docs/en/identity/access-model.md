@@ -61,8 +61,9 @@ one for all signed-in people.
   object again.
 - **The person counts too.** If the person is locked, expired, disabled, or
   deleted, the account cannot sign in and gets no live updates, and work that it
-  left behind, such as a scheduled mail, does not run. It enters an app
-  only if the person may enter it.
+  left behind, such as a scheduled mail, does not run. On the day the person
+  expires, open connections of the account end at the same moment as theirs. It
+  enters an app only if the person may enter it.
 
 The account is not the person. It cannot open their drafts, chats, or settings,
 it is in no group, it gets nothing from "all signed-in people", and it cannot

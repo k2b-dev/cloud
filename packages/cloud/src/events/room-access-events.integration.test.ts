@@ -254,6 +254,61 @@ databaseSuite()("room access sources use Core's transactional live outbox", () =
     expect(await outbox.reconcile()).toBe(0);
     await outbox.stop();
   });
+  test("the expiry of a person is also announced for each account of theirs with rights of its own", async () => {
+    const person = crypto.randomUUID();
+    const [early, late] = [crypto.randomUUID(), crypto.randomUUID()];
+    const addAccount = (id: string, db: SQL = sql) =>
+      db`INSERT INTO auth.service_accounts(id, name, owned_by_user_id, account_access) VALUES (${id}::uuid, 'Backup', ${person}::uuid, 'own')`;
+    const setExpiry = (days: number | null) =>
+      sql`UPDATE auth.users SET account_expires = now() + ${days}::int * interval '1 day' WHERE id = ${person}::uuid`;
+    /** The accounts with a waiting event, and whether it waits for exactly the date of the person. */
+    const waiting = async () => {
+      const rows = await sql<{ id: string; exact: boolean }[]>`SELECT o.payload->'d'->>'serviceAccountId' AS id,
+          o.next_attempt_at = (SELECT account_expires FROM auth.users WHERE id = ${person}::uuid) AS exact
+        FROM events.outbox o WHERE o.ordering_key LIKE 'identity.deadline.service-account:%'`;
+      expect(rows.every((row) => row.exact)).toBe(true);
+      return rows.map((row) => row.id).sort();
+    };
+    await sql`INSERT INTO auth.users(id, uid, provider, profile) VALUES (${person}::uuid, ${person}, 'local', 'user')`;
+    await sql`INSERT INTO auth.service_accounts(name, kind, delegated_user_id) VALUES ('Personal keys', 'user_delegated', ${person}::uuid)`;
+    await addAccount(early);
+    await clear();
+    expect(await waiting()).toEqual([]);
+    await setExpiry(1);
+    expect(await waiting()).toEqual([early]);
+    // An account that comes after the date learns it too.
+    await addAccount(late);
+    expect(await waiting()).toEqual([early, late].sort());
+    await setExpiry(3);
+    expect(await waiting()).toEqual([early, late].sort());
+    await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${late}::uuid`;
+    expect(await waiting()).toEqual([early, late].sort());
+    await sql`DELETE FROM auth.service_accounts WHERE id = ${late}::uuid`;
+    expect(await waiting()).toEqual([early]);
+    await setExpiry(null);
+    expect(await waiting()).toEqual([]);
+
+    // The date changes while an account is being created: the change waits and then finds the account.
+    let moved: Promise<unknown> | undefined;
+    await sql.begin(async (tx) => {
+      await addAccount(late, tx);
+      const [backend] = await tx<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+      moved = setExpiry(2).execute();
+      const limit = Date.now() + 5_000;
+      for (;;) {
+        const [state] = await sql<{ blocked: boolean }[]>`SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+          WHERE ${backend?.pid ?? 0}::int = ANY(pg_blocking_pids(pid))) AS blocked`;
+        if (state?.blocked) break;
+        if (Date.now() > limit) throw new Error("The change of the date does not wait for the new account");
+        await Bun.sleep(5);
+      }
+    });
+    await moved;
+    expect(await waiting()).toEqual([early, late].sort());
+    await sql`DELETE FROM auth.users WHERE id = ${person}::uuid`;
+    expect(await waiting()).toEqual([]);
+    await clear();
+  });
   test("idle renewal replaces one durable deadline without an access poll", async () => {
     await clear();
     await sql`UPDATE auth.session_families SET last_input_at = clock_timestamp() - interval '20 seconds' WHERE sid = ${sid}::uuid`;

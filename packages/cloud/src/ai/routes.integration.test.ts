@@ -1886,6 +1886,44 @@ suiteFor(
     }
   });
 
+  test("an open stream follows the date on which its account expires, earlier and later", async () => {
+    const userId = await insertUser();
+    const token = await createTestSession(userId);
+    const chat = await aiConversations.createConversation({ ownerUserId: userId });
+    const abort = new AbortController();
+    const stopDelivery = await startLiveDelivery("core");
+    const expiresIn = async (seconds: number) => {
+      const [row] = await sql<{ at: Date }[]>`UPDATE auth.users
+        SET account_expires = clock_timestamp() + ${seconds}::int * interval '1 second' WHERE id = ${userId}::uuid RETURNING account_expires AS at`;
+      wakeAppAccessChanged();
+      return row!.at.getTime();
+    };
+    const openReader = async () => {
+      const response = await withoutHeartbeat(() => openStream(chat.shortId, token, abort.signal));
+      expect(response.status).toBe(200);
+      const reader = response.body!.getReader();
+      expect((await readFirstEvent(reader)).type).toBe("state");
+      return reader;
+    };
+    try {
+      const early = await openReader();
+      const old = await expiresIn(2);
+      const [moved, ending] = [await openReader(), await openReader()];
+      await expiresIn(3_600);
+      // The first stream opened without a date, the second with the old one. Neither ends at the old time.
+      const still = await Promise.all([early, moved].map((reader) => readUntilClosed(reader, old + 500 - Date.now())));
+      expect(still.map((stream) => stream.closed)).toEqual([false, false]);
+      const deadline = await expiresIn(1);
+      expect((await readUntilClosed(ending, 4_000)).closed).toBe(true);
+      expect(Date.now()).toBeGreaterThanOrEqual(deadline);
+    } finally {
+      abort.abort();
+      await stopDelivery?.();
+      await sql`DELETE FROM ai.conversations WHERE id = ${chat.id}::uuid`;
+      await sql`DELETE FROM auth.users WHERE id = ${userId}::uuid`;
+    }
+  }, 15_000);
+
   test("ends the stream instead of buffering without bound when the reader falls behind", async () => {
     const userId = await insertUser();
     const token = await createTestSession(userId);

@@ -899,6 +899,8 @@ transactional outbox for these sources:
   an unchanged directory lock do not emit invalidations.
 - Session consent state and first-use acceptance changes.
 - Account and session expiry deadlines, and shared-workstation idle deadlines.
+  The expiry of a person is also delivered for each account of theirs that has
+  rights of its own, with only its `serviceAccountId`.
   Deadline rows are queued at the source and delivered when due; real input
   replaces the idle deadline; an idle-policy change reschedules existing
   families. A replacement session keeps both its absolute expiry and its
@@ -908,7 +910,8 @@ transactional outbox for these sources:
   access scan. The application socket guard also sets one local timeout for
   the credential's known expiry (session proof/account/credential deadline),
   closing with `1008 SESSION_EXPIRED` even when Core is unavailable. This
-  timeout performs no SQL and is cancelled when the socket ends.
+  timeout performs no SQL and is cancelled when the socket ends. If the expiry
+  changes while the socket is open, the guard's next check moves the timeout.
 
 Notebooks supplies its existing `workspace.invalidated`, `note.updated` and
 `note.deleted` events for grants, locks, restores, moves and deletion. A restore

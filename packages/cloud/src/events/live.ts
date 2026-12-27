@@ -3,7 +3,7 @@ import { type Context, Hono } from "hono";
 import { upgradeWebSocket } from "hono/bun";
 import type { z } from "zod";
 import { userFromActor } from "../server/actor";
-import { credentialExpiresAt, guardAppAccessSocket, watchCredentialExpiry } from "../server/middleware/app-access";
+import { type CredentialDeadline, credentialDeadline, credentialExpiresAt, guardAppAccessSocket } from "../server/middleware/app-access";
 import { type AuthContext, auth } from "../server/middleware/auth";
 import { rateLimit } from "../server/middleware/rate-limit";
 import { hasRefusedSessionOrigin } from "../server/middleware/session-origin";
@@ -79,7 +79,7 @@ const viewerOf = <Env extends AuthContext>(c: Context<Env>): LiveViewer => {
   };
 };
 
-type ProbeEnv = AuthContext & { Bindings: { found: (viewer: LiveViewer) => void } };
+type ProbeEnv = AuthContext & { Bindings: { found: (viewer: LiveViewer, expiresAt: number | undefined) => void } };
 
 /** The ordinary credential check of every API request, run again for an open socket. */
 const probe = new Hono<ProbeEnv>()
@@ -87,12 +87,12 @@ const probe = new Hono<ProbeEnv>()
     throw error;
   })
   .get("*", auth.requireRole("authenticated"), (c) => {
-    c.env.found(viewerOf(c));
+    c.env.found(viewerOf(c), credentialExpiresAt(c));
     return c.body(null, 204);
   });
 
 /** Checks the socket's credential again: `null` once the session or token is no longer valid. */
-const revalidator = (c: Context<AuthContext>) => {
+const revalidator = (c: Context<AuthContext>, deadline: CredentialDeadline) => {
   const headers = new Headers();
   for (const name of ["cookie", "authorization"]) {
     const value = c.req.header(name);
@@ -101,7 +101,11 @@ const revalidator = (c: Context<AuthContext>) => {
   const path = c.req.path;
   return async (): Promise<LiveViewer | null> => {
     let viewer: LiveViewer | null = null;
-    await probe.request(path, { headers }, { found: (found: LiveViewer) => (viewer = found) });
+    const found = (current: LiveViewer, expiresAt: number | undefined) => {
+      viewer = current;
+      deadline.renew(expiresAt);
+    };
+    await probe.request(path, { headers }, { found });
     return viewer;
   };
 };
@@ -190,27 +194,21 @@ export const defineLive = <const Event extends z.ZodType>(definition: { appId: s
             };
           }
           const viewer = viewerOf(c);
-          const revalidate = revalidator(c);
+          const deadline = credentialDeadline(c);
+          const revalidate = revalidator(c, deadline);
           let connection: LiveConnectionHandle | null = null;
           const proof = c.get("credentialProof");
           const actor = c.get("actor");
-          const expiresAt = credentialExpiresAt(c);
           return guardAppAccessSocket(
             c,
             appId,
             {
               onOpen: (_event, ws) => {
-                connection = serve().open(
-                  ws.raw as ServerWebSocket<unknown>,
-                  viewer,
-                  revalidate,
-                  expiresAt !== undefined ? (expired) => watchCredentialExpiry(expiresAt, expired) : undefined,
-                  {
-                    userId: userFromActor(viewer.actor)?.id,
-                    sid: proof?.kind === "session" ? proof.sid : undefined,
-                    serviceAccountId: actor.kind === "service_account" ? actor.serviceAccount.id : undefined,
-                  },
-                );
+                connection = serve().open(ws.raw as ServerWebSocket<unknown>, viewer, revalidate, deadline.watch, {
+                  userId: userFromActor(viewer.actor)?.id,
+                  sid: proof?.kind === "session" ? proof.sid : undefined,
+                  serviceAccountId: actor.kind === "service_account" ? actor.serviceAccount.id : undefined,
+                });
               },
               onMessage: (message) => connection?.message(message.data),
               onClose: () => connection?.closed(),

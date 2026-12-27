@@ -1,7 +1,7 @@
 // An account of a person with rights of its own, with real keys and real live sockets: every change that takes the person's
 // right to manage an object, or the person's sign-in, ends what the account does with the next request and on open connections.
 
-import { afterAll, beforeAll, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { SQLQuery } from "bun";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
@@ -10,7 +10,7 @@ import { bindResourceAppAccess } from "../../../packages/cloud/src/_internal/app
 import { createAccountsEntitiesRoutes } from "../../../packages/cloud/src/api/accounts-entities";
 import { appAccess, compileAppAccess } from "../../../packages/cloud/src/contracts/app-access";
 import { wakeIdentityAccessChanged } from "../../../packages/cloud/src/events/app-access";
-import { defineLive, startLiveOutbox } from "../../../packages/cloud/src/events/live";
+import { defineLive, stopLiveEngines } from "../../../packages/cloud/src/events/live";
 import { startLiveDelivery } from "../../../packages/cloud/src/events/live-delivery";
 import type { LiveChannel } from "../../../packages/cloud/src/events/live-engine";
 import { sql } from "../../../packages/cloud/src/runtime/clients";
@@ -42,6 +42,8 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 await import("../../../scripts/fixtures/authorization-preload");
 
 const APP = "ownaccounttest";
+/** The same objects in an application that only signed-in people enter. */
+const RULED_APP = "ownaccountruled";
 /** Objects of the test application: the entries that apply to each. */
 const things = new Map<string, string[]>();
 const scope = z.object({ key: z.string() }).strict();
@@ -59,7 +61,9 @@ const channels = {
     },
   } satisfies LiveChannel<typeof scope>,
 };
-const live = defineLive({ appId: APP, event: z.object({ n: z.number() }) });
+const event = z.object({ n: z.number() });
+const live = defineLive({ appId: APP, event });
+const ruledLive = defineLive({ appId: RULED_APP, event });
 
 let seen: { caller: RequestCaller; authority: RequestAuthority } | undefined;
 const app = new Hono<AuthContext>()
@@ -76,20 +80,21 @@ const app = new Hono<AuthContext>()
     return level === "none" ? c.json({ message: "Not found" }, 404) : c.json({ level });
   })
   .route("/accounts", createAccountsEntitiesRoutes())
-  .route("/live", live.routes(channels));
+  .route("/live", live.routes(channels))
+  .route("/ruled/live", ruledLive.routes(channels));
 let server: ReturnType<typeof Bun.serve> | undefined;
 
 /** Bun's client accepts headers; the DOM typing of `WebSocket` does not know them. */
 const BunWebSocket = WebSocket as unknown as new (url: string, options: Bun.WebSocketOptions) => WebSocket;
-const open = async (headers: Record<string, string>, key: string) => {
-  const socket = new BunWebSocket(`ws://127.0.0.1:${server?.port}/live`, { headers });
-  const state = { frames: [] as string[], closed: null as { code: number; reason: string } | null };
+const open = async (headers: Record<string, string>, key: string, path = "/live") => {
+  const socket = new BunWebSocket(`ws://127.0.0.1:${server?.port}${path}`, { headers });
+  const state = { frames: [] as string[], closed: null as { code: number; reason: string; at: number } | null };
   socket.onmessage = (message) => {
     const frame = z.object({ t: z.string(), id: z.string().optional() }).parse(JSON.parse(String(message.data)));
     if (frame.id === "s") state.frames.push(frame.t);
   };
   socket.onclose = (close) => {
-    state.closed = { code: close.code, reason: close.reason };
+    state.closed = { code: close.code, reason: close.reason, at: Date.now() };
   };
   await new Promise<void>((resolve, reject) => {
     socket.onopen = () => resolve();
@@ -128,6 +133,13 @@ const addAccount = async (userId: string, name = `Backup ${++count}`) => {
   if (!key.ok) throw new Error(key.error.message);
   return { id: account.data.id, headers: { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() } };
 };
+const addPersonalKey = async (userId: string) => {
+  const account = await serviceAccounts.createUserDelegated({ name: `Personal ${++count}`, delegatedUserId: userId, createdBy: userId });
+  if (!account.ok) throw new Error(account.error.message);
+  const key = await serviceAccountCredentials.createApiToken({ serviceAccountId: account.data.id, name: "Key", scopes: ["read", "write"] });
+  if (!key.ok) throw new Error(key.error.message);
+  return { authorization: `Bearer ${key.data.token}`, "x-forwarded-for": uniqueCallerAddress() };
+};
 const share = async (key: string, target: { userId?: string; groupId?: string }) => {
   const id = idOf(
     await sql`INSERT INTO auth.access (user_id, group_id, permission)
@@ -164,23 +176,22 @@ suiteFor(
   "valkey",
   "nats",
 )("an account of a person with rights of its own", () => {
-  let stopCore: (() => Promise<void>) | null = null;
-  let stopOutbox: (() => Promise<void>) | null = null;
+  let running: ((() => Promise<void>) | null)[] = [];
   useRegisteredTestApp(APP);
+  useRegisteredTestApp(RULED_APP, compileAppAccess(appAccess.signedIn()));
   const startLive = async () => {
-    stopOutbox = await startLiveOutbox(APP);
-    stopCore = await startLiveDelivery("core");
+    for (const appId of [APP, RULED_APP, "core"]) running.push(await startLiveDelivery(appId));
   };
   const stopLive = async () => {
-    await stopOutbox?.();
-    await stopCore?.();
-    stopOutbox = stopCore = null;
+    for (const stop of running) await stop?.();
+    running = [];
   };
   beforeAll(async () => {
     server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: app.fetch, websocket });
     await startLive();
   });
   afterAll(async () => {
+    stopLiveEngines();
     await stopLive();
     await server?.stop(true);
   });
@@ -319,22 +330,84 @@ suiteFor(
     if (change.back) expect((await get(account.headers, `/things/${key}`)).status).toBe(200);
   });
 
-  test("an open connection ends when the person's account expires, without any change in the database", async () => {
-    const person = await addPerson();
-    const key = `thing-${++count}`;
-    await share(key, { userId: person });
-    const account = await addAccount(person);
-    await addTo(key, account.id);
-    await sql`UPDATE auth.users SET account_expires = now() + interval '2 seconds' WHERE id = ${person}::uuid`;
-    const { socket, state } = await open(account.headers, key);
-    try {
-      await until(() => state.frames.length === 1, "the subscription is ready");
-      expect(state.closed).toBeNull();
-      await until(() => state.closed !== null, "the end of the account");
-      expect((await get(account.headers, "/me")).status).toBe(401);
-    } finally {
-      socket.close();
-    }
+  // A personal key of the same person shows what "like the person" means.
+  describe.each([
+    { rule: "without an access rule", path: "/live", publisher: live },
+    { rule: "for all signed-in people", path: "/ruled/live", publisher: ruledLive },
+  ])("the person's date of expiry in an app $rule", ({ path, publisher }) => {
+    const expiresIn = async (person: string, seconds: number) => {
+      const [row] = await sql<
+        { at: Date }[]
+      >`UPDATE auth.users SET account_expires = clock_timestamp() + ${seconds}::int * interval '1 second'
+        WHERE id = ${person}::uuid RETURNING account_expires AS at`;
+      wakeIdentityAccessChanged();
+      if (!row) throw new Error("fixture");
+      return row.at.getTime();
+    };
+    const publish = async (key: string, n: number) => {
+      await publisher.publish(sql, { key, data: { n } });
+      publisher.wake();
+    };
+    const connect = async () => {
+      const person = await addPerson();
+      const key = `thing-${++count}`;
+      await share(key, { userId: person });
+      const account = await addAccount(person);
+      await addTo(key, account.id);
+      const opened = {
+        account: await open(account.headers, key, path),
+        "personal key": await open(await addPersonalKey(person), key, path),
+      };
+      const states = Object.entries(opened).map(([name, { state }]) => ({ name, state }));
+      await until(() => states.every(({ state }) => state.frames.includes("ready")), "both subscriptions are ready");
+      return { person, key, account, states, close: () => Object.values(opened).forEach(({ socket }) => socket.close()) };
+    };
+    const events = (state: { frames: string[] }) => state.frames.filter((frame) => frame === "event").length;
+
+    test("set while the connections are open, it ends them at that time", async () => {
+      const { person, key, account, states, close } = await connect();
+      try {
+        await expiresIn(person, 3_600);
+        const deadline = await expiresIn(person, 3);
+        // A connection that opens now reads the date itself.
+        const later = await open(account.headers, key, path);
+        states.push({ name: "opened with the date", state: later.state });
+        await until(() => later.state.frames.includes("ready"), "the third subscription is ready");
+        await publish(key, 1);
+        await until(() => states.every(({ state }) => events(state) === 1), "the event before the end");
+        await until(() => states.every(({ state }) => state.closed !== null), "the end of all connections");
+        for (const { name, state } of states) {
+          expect(state.closed?.code, name).toBe(1008);
+          expect(state.closed?.at ?? 0, name).toBeGreaterThanOrEqual(deadline);
+          expect(state.closed?.at ?? 0, name).toBeLessThan(deadline + 1_500);
+        }
+        expect((await get(account.headers, "/me")).status).toBe(401);
+      } finally {
+        close();
+      }
+    });
+
+    test("moved to later, it does not end them at the old time", async () => {
+      const person = await connect();
+      try {
+        const old = await expiresIn(person.person, 2);
+        // A connection that opens now reads the first date itself.
+        const reopened = await open(person.account.headers, person.key, path);
+        const states = [...person.states, { name: "opened with the first date", state: reopened.state }];
+        try {
+          await until(() => reopened.state.frames.includes("ready"), "the third subscription is ready");
+          await expiresIn(person.person, 3_600);
+          await until(() => Date.now() > old + 500, "the old time has passed");
+          await publish(person.key, 1);
+          await until(() => states.every(({ state }) => events(state) === 1), "the event after the old time");
+          for (const { name, state } of states) expect(state.closed, name).toBeNull();
+        } finally {
+          reopened.socket.close();
+        }
+      } finally {
+        person.close();
+      }
+    });
   });
 
   test("it enters the apps for all signed-in people, and only where its person may enter", async () => {

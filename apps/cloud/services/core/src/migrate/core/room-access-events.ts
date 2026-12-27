@@ -61,6 +61,13 @@ const ROOM_TRIGGERS: RoomTrigger[] = [
     on: "INSERT OR DELETE OR UPDATE OF expires_at, revoked_at",
     run: "enqueue_room_access_deadline",
   },
+  // Every update, because another trigger of the table may fill the owner. The function leaves all other accounts alone.
+  {
+    table: "auth.service_accounts",
+    name: "room_own_account_deadline",
+    on: "INSERT OR DELETE OR UPDATE",
+    run: "enqueue_room_access_deadline",
+  },
   { table: "settings.entries", name: "room_setting_changed", on: "INSERT OR DELETE OR UPDATE", run: "enqueue_room_setting_changed" },
   {
     table: "auth.signing_keys",
@@ -142,26 +149,48 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         END LOOP;
         RETURN NULL;
       END $$`.simple();
+    // Replaces the one future invalidation of a subject; without a deadline it only cancels.
+    await tx`CREATE OR REPLACE FUNCTION auth.schedule_identity_deadline(event_key text, subject jsonb, deadline timestamptz)
+      RETURNS void LANGUAGE plpgsql AS $$
+      DECLARE event_id uuid := gen_random_uuid();
+      BEGIN
+        DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key LIKE 'identity.deadline.%' AND ordering_key = event_key;
+        IF deadline IS NOT NULL THEN
+          PERFORM events.enqueue(event_id, 'core', 'live', event_key,
+            jsonb_build_object('v', 1, 'k', event_key, 'd', jsonb_build_object('type', 'identity.access.changed') || subject));
+          UPDATE events.outbox SET attempts = 1, next_attempt_at = GREATEST(clock_timestamp(), deadline) WHERE id = event_id;
+        END IF;
+      END $$`.simple();
     await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_access_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
-      DECLARE deadline timestamptz; event_id uuid; event_key text;
+      DECLARE deadline timestamptz; account record; is_own boolean; was_own boolean;
       BEGIN
         IF TG_TABLE_NAME = 'users' THEN
           IF TG_OP <> 'DELETE' THEN deadline := NEW.account_expires; END IF;
-          event_key := 'identity.deadline.account:' || COALESCE(NEW.id, OLD.id)::text;
+          PERFORM auth.schedule_identity_deadline('identity.deadline.account:' || COALESCE(NEW.id, OLD.id)::text,
+            jsonb_build_object('userId', COALESCE(NEW.id, OLD.id)), deadline);
+          -- An account with rights of its own ends with its person, and its listeners know only the account.
+          IF TG_OP = 'UPDATE' AND OLD.account_expires IS DISTINCT FROM NEW.account_expires THEN
+            FOR account IN SELECT id FROM auth.service_accounts WHERE owned_by_user_id = NEW.id AND account_access = 'own' LOOP
+              PERFORM auth.schedule_identity_deadline('identity.deadline.service-account:' || account.id::text,
+                jsonb_build_object('serviceAccountId', account.id), deadline);
+            END LOOP;
+          END IF;
+        ELSIF TG_TABLE_NAME = 'service_accounts' THEN
+          is_own := TG_OP <> 'DELETE' AND NEW.owned_by_user_id IS NOT NULL AND NEW.account_access = 'own';
+          was_own := TG_OP <> 'INSERT' AND OLD.owned_by_user_id IS NOT NULL AND OLD.account_access = 'own';
+          IF NOT is_own AND NOT was_own THEN RETURN NULL; END IF;
+          IF is_own AND was_own AND OLD.owned_by_user_id = NEW.owned_by_user_id THEN RETURN NULL; END IF;
+          -- The lock lets a change of the date that runs at the same time wait, so that it finds this account.
+          IF is_own THEN SELECT account_expires INTO deadline FROM auth.users WHERE id = NEW.owned_by_user_id FOR SHARE; END IF;
+          PERFORM auth.schedule_identity_deadline('identity.deadline.service-account:' || COALESCE(NEW.id, OLD.id)::text,
+            jsonb_build_object('serviceAccountId', COALESCE(NEW.id, OLD.id)), deadline);
         ELSE
           IF TG_OP <> 'DELETE' AND NEW.revoked_at IS NULL THEN deadline := NEW.expires_at; END IF;
-          event_key := 'identity.deadline.session:' || COALESCE(NEW.sid, OLD.sid)::text;
           IF TG_OP = 'DELETE' OR NEW.revoked_at IS NOT NULL THEN
-            DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key LIKE 'identity.deadline.%'
-              AND ordering_key = 'identity.deadline.idle:' || COALESCE(NEW.sid, OLD.sid)::text;
+            PERFORM auth.schedule_identity_deadline('identity.deadline.idle:' || COALESCE(NEW.sid, OLD.sid)::text, '{}'::jsonb, NULL);
           END IF;
-        END IF;
-        DELETE FROM events.outbox WHERE app_id = 'core' AND kind = 'live' AND ordering_key LIKE 'identity.deadline.%' AND ordering_key = event_key;
-        IF deadline IS NOT NULL THEN
-          event_id := gen_random_uuid();
-          PERFORM events.enqueue(event_id, 'core', 'live', event_key,
-            jsonb_build_object('v', 1, 'k', event_key, 'd', jsonb_build_object('type', 'identity.access.changed', 'userId', CASE WHEN TG_TABLE_NAME = 'users' THEN to_jsonb(NEW)->>'id' ELSE to_jsonb(NEW)->>'user_id' END, 'sid', CASE WHEN TG_TABLE_NAME = 'session_families' THEN to_jsonb(NEW)->>'sid' ELSE NULL END)));
-          UPDATE events.outbox SET attempts = 1, next_attempt_at = GREATEST(clock_timestamp(), deadline) WHERE id = event_id;
+          PERFORM auth.schedule_identity_deadline('identity.deadline.session:' || COALESCE(NEW.sid, OLD.sid)::text,
+            jsonb_build_object('userId', COALESCE(NEW.user_id, OLD.user_id), 'sid', COALESCE(NEW.sid, OLD.sid)), deadline);
         END IF;
         RETURN NULL;
       END $$`.simple();
