@@ -11,6 +11,7 @@ import {
   inside,
   leftovers,
   marked,
+  newWindow,
   nextFrames,
   pull,
   soon,
@@ -269,6 +270,47 @@ test("something from outside lands on a time, and nowhere beside the calendar", 
     expect((await heard()).length).toBe(1);
   });
 }, 20_000);
+
+test("something from outside leaves the window for a new event and its marked times where they are", async () => {
+  for (const step of ["week", "month"] as const) {
+    await pages.open(scene({ step }), WIDE, async (page) => {
+      await page.evaluate(() => {
+        const card = document.createElement("div");
+        card.style.cssText = "position: fixed; left: 500px; top: 4px; width: 80px; height: 20px; z-index: 9";
+        document.body.append(card);
+        card.addEventListener("pointerdown", (event) =>
+          window.calendarPage.controller!.dragIn(event, { title: "Lieferschein", minutes: 45 }, () => window.calendarPage.heard.push("in")),
+        );
+      });
+      const card = { x: 540, y: 14 };
+      const at = step === "week" ? await atTime(page, "2027-03-08", 15) : await inDay(page, "2027-03-22");
+      const to = step === "week" ? await atTime(page, "2027-03-11", 16.5) : await inDay(page, "2027-03-25");
+      await page.mouse.dblclick(at.x, at.y);
+      await page.keyboard.type("Betriebsausflug");
+      const own = step === "week" ? "15:00–16:00" : "2027-03-22";
+      const goal = step === "week" ? [own] : [own, "2027-03-25"];
+      const seen = async () => [step, await marked(page), (await newWindow(page))?.text];
+      const open = [step, [own], "Betriebsausflug"];
+      expect(await soon(seen, open)).toEqual(open);
+      for (const ending of ["drop", "Escape", "beside"] as const) {
+        await pull(page, card, to);
+        const marks = await marked(page);
+        expect([step, ending, marks.length, goal.every((one) => marks.includes(one))]).toEqual([step, ending, 2, true]);
+        if (ending === "Escape") await page.keyboard.press("Escape");
+        if (ending === "beside") {
+          await page.mouse.move(card.x, card.y);
+          await nextFrames(page);
+          expect(await seen()).toEqual(open);
+        }
+        await page.mouse.up();
+        expect([ending, ...(await soon(seen, open))]).toEqual([ending, ...open]);
+      }
+      expect(await page.evaluate(() => window.calendarPage.heard)).toEqual(["in"]);
+      await page.keyboard.press("Escape");
+      expect(await soon(() => leftovers(page), [])).toEqual([]);
+    });
+  }
+}, 40_000);
 
 test("new events never end a movement, unless the one in the hand is gone", async () => {
   await pages.open(scene(), WIDE, async (page) => {

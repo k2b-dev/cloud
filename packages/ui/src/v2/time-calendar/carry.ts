@@ -4,7 +4,7 @@ import { editMessages } from "./edit-messages";
 import { type Entry, STEP_MINUTES, spanDays } from "./entries";
 import { canMove, canResize } from "./entry";
 import { GLIDE, isStill } from "./glide";
-import { blockOf, element, type Marks } from "./marks";
+import { blockOf, createMarks, element } from "./marks";
 import { type Carried, FINGER_WOBBLE, type Pressed } from "./press";
 import type { Saving } from "./saving";
 import { type Aim, type Hold, offsetIn, sameTimes, type Times, targetOf } from "./target";
@@ -40,7 +40,6 @@ export type CarryOptions = {
   root: HTMLElement;
   area: HTMLElement;
   calendar: Calendar;
-  marks: Marks;
   saving: Saving;
   entryOf: (id: string) => Entry | undefined;
   find: (id: string) => HTMLElement | undefined;
@@ -59,7 +58,8 @@ export type CarryOptions = {
  * goes straight to the elements, because it changes in every frame.
  */
 export const createCarry = (options: CarryOptions) => {
-  const { root, area, calendar, marks, saving } = options;
+  const { root, area, calendar, saving } = options;
+  const marks = createMarks(calendar);
   const words = () => calendar.words();
   const inHours = () => calendar.view() === "hours";
 

@@ -26,6 +26,7 @@ export type Editing = ReturnType<typeof createEditing>;
  * for all views, on what `ViewHandle` offers, and is there only where the application takes such changes.
  */
 export const createEditing = (calendar: Calendar, save: SaveChange) => {
+  /** Where something new will stand. What the pointer holds has marks of its own, because both can be there at once. */
   const marks = createMarks(calendar);
   type Attached = { root: HTMLElement; area: HTMLElement; clicks: Clicks };
   const [attached, setAttached] = createSignal<Attached>();
@@ -55,7 +56,6 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
       root,
       area,
       calendar,
-      marks,
       saving,
       entryOf: clicks.entryOf,
       find,
