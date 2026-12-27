@@ -45,7 +45,14 @@ import { v2Parts } from "./v2-parts";
 // and a redraw of 300 nodes still fits into a frame; leaving out the ways an inner part never needs saves a fifth of
 // that. `src/v2/island-css-cost.browser.test.ts` holds it there (its comment has the measured ratios). So a `:has()`
 // whose last-child question is about the app's content, not about parts of one primitive, asks it outside the
-// `:has()` (the last but phone forms of a table). A form this cannot make transparent
+// `:has()` (the last but phone forms of a table).
+// An app that inserts elements one at a time paid most for a place asked inside `:has()` (#7048). WebKit files every
+// compound there that asks a place under its class or tag, also inside `:where()` and `:not()`, and looks up only what a
+// new element has. `:where(:last-child)` and `W:first-child`, whose tags stand in a `:where()`, name neither, so it
+// asked them again for every new element of any page, and a match (every last child) restyled below each anchor. The
+// shipped sheet asks the same places by the tags of the wrappers (`TAGGED`), which match the same elements
+// (`src/v2/island-css-match.browser.test.ts`).
+// A form this cannot make transparent
 // (`:nth-*`, `:*-of-type`, `:empty`, a sibling relation inside `:has()` after its first step, also inside `:is()`,
 // a `:has()` before a sibling relation unless it stands on an inner part, two sibling relations in a row, an escaped
 // pseudo-class)
@@ -62,12 +69,33 @@ const PLACE: Record<string, string> = {
   ":last-child": `:nth-last-child(1 of :not(${EMPTY}))`,
   ":only-child": `:nth-child(1 of :not(${EMPTY})):where(:nth-last-child(1 of :not(${EMPTY})))`,
 };
+/** How a selector asks for places in a wrapper: that an element has a place in one, or that it stands in none or in one with a place. */
+type Places = { of: (place: string) => string; around: (place: string) => string };
+const PLACES: Places = {
+  of: (place) => `:where(${place})`,
+  around: (place) => `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`,
+};
+/** The same, with each wrapper by its tag; `of` holds only for an element that the relation before it puts in a wrapper. */
+const TAGGED: Places = {
+  of: (place) => `:where(solid-island>${place},solid-client>${place})`,
+  around: (place) => `:where(:not(solid-island>*):not(solid-client>*),solid-island${place}>*,solid-client${place}>*)`,
+};
 const STRUCTURAL = new Set(Object.keys(PLACE));
 const LOGICAL = new Set([":is", ":where", ":not", ":matches", ":-webkit-any", ":-moz-any"]);
 const PSEUDO_ELEMENTS = new Set([":before", ":after", ":first-line", ":first-letter"]);
 
-/** `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive. */
-type Context = { inHas: boolean; placeholder: boolean; internal: boolean; rule: string; parts: ReadonlySet<string> };
+/**
+ * `internal`: the comment before the rule begins `one primitive:`, so its `+` relates two parts of one primitive.
+ * `placesInHas`: how places in a wrapper are asked inside `:has()`.
+ */
+type Context = {
+  inHas: boolean;
+  placeholder: boolean;
+  internal: boolean;
+  rule: string;
+  parts: ReadonlySet<string>;
+  placesInHas: Places;
+};
 /** `part`: the compound names an inner part of a primitive (`parts`), which no wrapper ever holds. */
 type Compound = { body: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
 type Relation = " " | ">" | "+" | "~";
@@ -116,7 +144,7 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
       (node.nodes[0] as Selector).nodes.every((inner) => inner.type !== "combinator") &&
       (node.nodes[0] as Selector).nodes.some(names));
   const part = nodes.some(names);
-  const inWrapper = (place: string) => (part ? "" : `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`);
+  const inWrapper = (place: string) => (part ? "" : (context.inHas ? context.placesInHas : PLACES).around(place));
   for (const node of nodes) {
     if (node.type === "comment") continue;
     if (pseudoElement) {
@@ -285,8 +313,10 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
         const relation = before === "+" ? `+${`${EMPTY}+`.repeat(step.gap)}` : before;
         chain += entered && !leaves ? `${relation}${WRAPPER}>` : relation;
       }
-      const first = before === "+" && entered ? ":where(:first-child)" : "";
-      const last = after === "+" && leaves ? ":where(:last-child)" : "";
+      // a side that leaves its wrapper stands in the wrapper's own `:has()`
+      const places = context.inHas || leaves ? context.placesInHas : PLACES;
+      const first = before === "+" && entered ? places.of(":first-child") : "";
+      const last = after === "+" && leaves ? places.of(":last-child") : "";
       chain += leaves
         ? `${WRAPPER}:has(${part.hasSubjects.map((subject) => `>${subject}${first}${last}`).join(",")})`
         : `${part.body}${first}`;
@@ -360,8 +390,11 @@ const paths = (parsed: Parsed, context: Context): string[] => {
   );
 };
 
-/** v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none. */
-export const shippedV2Css = (css: string): string => transparentIslands(css, v2Parts());
+/**
+ * v2.css as it ships: every relation also holds through one island wrapper, except where an inner part needs none, and
+ * inside `:has()` a place in a wrapper names the wrapper's tag.
+ */
+export const shippedV2Css = (css: string, parts = v2Parts()): string => transparentIslands(css, parts, TAGGED);
 
 /**
  * The sources of the shipped v2.css in order, relative to the package: v2.css through island wrappers, then as written
@@ -383,12 +416,19 @@ export const shippedV2Sheet = (uiRoot: string): string =>
   }).join("\n");
 
 /** A list of selectors as whole selectors that also hold through one island wrapper (see `ruleSelectors`). */
-const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
+const throughIslands = (list: string, parts: ReadonlySet<string>, placesInHas: Places): string =>
   selectorParser()
     .astSync(list)
     .nodes.flatMap((selector) => {
       const text = String(selector).trim();
-      return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal: false, rule: text, parts });
+      return ruleSelectors(selector, {
+        inHas: false,
+        placeholder: text.includes(".k2-skel"),
+        internal: false,
+        rule: text,
+        parts,
+        placesInHas,
+      });
     })
     .join(", ");
 
@@ -396,11 +436,11 @@ const throughIslands = (list: string, parts: ReadonlySet<string>): string =>
  * The prelude of `@scope (roots) to (limits)` with its roots and limits through island wrappers, as a rule's selector:
  * a bar whose root crosses a wrapper (`.k2-scroll > solid-island > .k2-unsaved`) still starts its scope.
  */
-const scopePrelude = (params: string, parts: ReadonlySet<string>): string => {
+const scopePrelude = (params: string, parts: ReadonlySet<string>, placesInHas: Places): string => {
   const { roots, limits } = scopeLists(params);
   return [
-    roots === undefined ? "" : `(${throughIslands(roots, parts)})`,
-    limits === undefined ? "" : `to (${throughIslands(limits, parts)})`,
+    roots === undefined ? "" : `(${throughIslands(roots, parts, placesInHas)})`,
+    limits === undefined ? "" : `to (${throughIslands(limits, parts, placesInHas)})`,
   ]
     .filter(Boolean)
     .join(" ");
@@ -453,11 +493,14 @@ export const scopeLists = (params: string): { roots?: string; limits?: string } 
   return { roots, limits };
 };
 
-/** `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none. */
-export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set()): string => {
+/**
+ * `css` with every relation also through one island wrapper; `parts`: the inner parts of primitives, which need none.
+ * `placesInHas` changes what a browser pays and never what matches; `shippedV2Css` is the sheet as it ships.
+ */
+export const transparentIslands = (css: string, parts: ReadonlySet<string> = new Set(), placesInHas = PLACES): string => {
   const root = postcss.parse(css);
   root.walkAtRules("scope", (scope) => {
-    scope.params = scopePrelude(scope.params, parts);
+    scope.params = scopePrelude(scope.params, parts, placesInHas);
   });
   root.walkRules((rule) => {
     if (rule.parent?.type === "atrule" && /keyframes$/i.test((rule.parent as postcss.AtRule).name)) return;
@@ -467,7 +510,7 @@ export const transparentIslands = (css: string, parts: ReadonlySet<string> = new
     rule.selector = selectors.nodes
       .flatMap((selector) => {
         const text = String(selector).trim();
-        return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal, rule: text, parts });
+        return ruleSelectors(selector, { inHas: false, placeholder: text.includes(".k2-skel"), internal, rule: text, parts, placesInHas });
       })
       .join(",\n");
   });

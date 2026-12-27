@@ -42,6 +42,11 @@ import { browserName, launchBrowser, launchHookMs, settled } from "../../test/br
 // costlier than today's. WebKit still pays four to five times the plain sheet's time; most of it is the ways through
 // a wrapper that an app's content needs (`A > W > B`).
 const limit = browserName === "webkit" ? 6 : 3;
+//
+// Single insertions (#7048): a redraw in one go hides what each new element costs, because WebKit asks a rule once per
+// change. Before #7048 the shipped sheet asked for places in a wrapper that WebKit could file under no tag or class, so
+// a letter in the SQL console held the page for 0.7 s while the redraw above stayed within its limit.
+const insertLimit = browserName === "webkit" ? 4.5 : 3;
 
 const plain = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
 const shipped = shippedV2Css(plain);
@@ -59,6 +64,9 @@ const rows = Array.from(
   { length: 30 },
   (_, i) => `<div class="k2-row" data-k2-part="Row"><span class="k2-row-main">Zeile ${i}</span></div>`,
 ).join("");
+/** A row as applications fill their lists with: a sign, two words and a button. */
+const appRow = (i: number) =>
+  `<div class="k2-row" data-k2-part="Row"><span class="k2-row-lead"><i class="k2-icon"></i></span><span class="k2-row-main"><span>Zeile</span><span>${i}</span></span><button class="k2-btn" type="button" data-k2-part="Button" data-variant="text">Mehr</button></div>`;
 const page = (css: string, body: string) =>
   `<!doctype html><html lang="de"><head><meta charset="utf-8"><style>${css}</style></head><body class="k2-ui">${body}</body></html>`;
 const graphPage = (css: string) =>
@@ -197,6 +205,61 @@ test("a page that redraws 300 nodes styles them with the shipped v2.css in at mo
     `island-css cost ${browserName}: ${passes.map((pass) => `plain ${pass.plain.toFixed(1)} ms, shipped ${pass.shipped.toFixed(1)} ms`).join("; ")}; ratios ${ratios.map((r) => r.toFixed(2)).join(" / ")} (limit ${limit}; ${cpus()[0]?.model ?? "unknown CPU"})`,
   );
   expect({ browser: browserName, ratio: Math.round(ratio * 100) / 100, within: ratio <= limit }).toMatchObject({ within: true });
+}, 180_000);
+
+const ROWS = 300;
+const SINGLES = 40;
+/** Milliseconds to put `SINGLES` rows one by one into a list beside `ROWS` others, the best of two batches after a warm-up. */
+const insertTime = async (css: string): Promise<number> => {
+  const tab = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  try {
+    const long = Array.from({ length: ROWS }, (_, i) => appRow(i)).join("");
+    await tab.setContent(
+      page(
+        css,
+        `<div class="k2-ws" data-k2-workspace=""><div class="k2-ws-main"><div class="k2-split">` +
+          `<section class="k2-pane"><div class="k2-scroll">${section(0)}<solid-island><div class="k2-list">${long}</div></solid-island></div></section>` +
+          `<div class="k2-seam"></div>` +
+          `<section class="k2-pane"><div class="k2-scroll"><solid-island><div class="k2-list" id="filled"></div></solid-island></div></section>` +
+          `</div></div></div>`,
+      ),
+    );
+    return await tab.evaluate(
+      ({ row, singles }) => {
+        const list = document.getElementById("filled")!;
+        const template = document.createElement("template");
+        template.innerHTML = row;
+        // as a list that an application fills: one row, then a question about its place and look, then the next
+        const fill = () => {
+          list.replaceChildren();
+          void document.body.offsetHeight;
+          const start = performance.now();
+          for (let i = 0; i < singles; i++) {
+            list.append(template.content.cloneNode(true));
+            void document.body.offsetHeight;
+            void getComputedStyle(list.lastElementChild!).color;
+          }
+          return performance.now() - start;
+        };
+        fill();
+        return Math.min(fill(), fill());
+      },
+      { row: appRow(0), singles: SINGLES },
+    );
+  } finally {
+    await tab.close();
+  }
+};
+
+test("a page that takes in rows one by one styles them with the shipped v2.css in at most the measured multiple of the plain sheet's time", async () => {
+  const passes: { plain: number; shipped: number }[] = [];
+  for (let pass = 0; pass < 3; pass++) passes.push({ plain: await insertTime(plain), shipped: await insertTime(shipped) });
+  const ratios = passes.map((pass) => pass.shipped / pass.plain);
+  const ratio = [...ratios].sort((a, b) => a - b)[1]!;
+  console.log(
+    `island-css single insertions ${browserName}: ${passes.map((pass) => `plain ${pass.plain.toFixed(1)} ms, shipped ${pass.shipped.toFixed(1)} ms`).join("; ")}; ratios ${ratios.map((r) => r.toFixed(2)).join(" / ")} (limit ${insertLimit}; ${cpus()[0]?.model ?? "unknown CPU"})`,
+  );
+  expect({ browser: browserName, ratio: Math.round(ratio * 100) / 100, within: ratio <= insertLimit }).toMatchObject({ within: true });
 }, 180_000);
 
 // A list of whole selectors drops the whole rule when one of them does not parse, where `:is()` forgave it: the
