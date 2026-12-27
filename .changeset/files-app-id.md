@@ -9,6 +9,6 @@ The app ID `files` now belongs to a built-in application that is being built and
 - **Who can use the app:** a list that you saved stays with the ID `files`. The new Files starts with that list, and your app starts without one. Check both apps afterwards.
 - **Package name:** an app with another ID that declares `package: "files"` no longer starts. It says `Package "files" is reserved for its built-in application`. Choose another package name and copy the objects.
 
-App keys, settings, domains, and rsql databases also belong to the ID. Follow the steps in [Give your own app another ID](https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#give-your-own-app-another-id) in their order.
+App keys, settings, domains, Assistant Skills, and rsql databases also belong to the ID. Follow the steps in [Give your own app another ID](https://cloud.k2b.dev/en/docs/operations/deployment-upgrades#give-your-own-app-another-id) in their order.
 
 New for app developers: `isManagerEntry` and `ManagerCandidate` can also be imported from `@k2b/cloud/server`, so a server can tell which access entries manage a resource without loading browser code.

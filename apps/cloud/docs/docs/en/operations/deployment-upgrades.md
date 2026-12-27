@@ -157,8 +157,11 @@ The steps use the old ID `files` and the new ID `my-files`. Choose an ID that no
 other app has as its ID or package name.
 
 1. Write down what is set for the app: who can use it and who manages access
-   (**Administration → Apps**, the app, **Access**), its settings, its domains,
-   and the mail senders that it may use.
+   (**Administration → Apps**, the app, **Access**), its domains and which of them
+   redirect to another one (**Domains**), and the mail senders and send logs that
+   it may use (**Administration → Outgoing mail → Apps**). Administration does not
+   show the values of secret settings. Step 5 moves them for you. Have them ready
+   from their source only if you want to enter them again yourself.
 2. Stop every instance of the app. Back up the database and the object store.
 3. If the app keeps its data in a schema named after the ID, rename the schema:
 
@@ -168,40 +171,75 @@ other app has as its ID or package name.
 
 4. If the app stores objects and declares no `package` of its own, copy
    `private/files/` to `private/my-files/` and `public/files/` to
-   `public/my-files/` in every bucket that it uses. Do this before the first
-   start with the new ID. An app looks for its objects under its package name,
-   which is the app ID unless it declares another one. Without the copies it
-   starts normally but no longer finds its documents and images.
-5. If the app keeps databases on the rsql server, assign them to the new ID:
+   `public/my-files/` in every bucket that it uses. Cloud has no command for this,
+   so use an S3 client. Do this before the first start with the new ID. An app
+   looks for its objects under its package name, which is the app ID unless it
+   declares another one. Without the copies it starts normally but no longer finds
+   its documents and images.
+5. Assign the rsql databases, the saved settings, and the Assistant Skills of the
+   app to the new ID. A statement changes nothing if the app has none of them.
 
    ```sql
    UPDATE rsql.namespaces SET app_id = 'my-files' WHERE app_id = 'files';
+
+   UPDATE settings.entries
+   SET key = 'my-files.' || substr(key, length('files.') + 1)
+   WHERE key LIKE 'files.%';
+
+   UPDATE ai.app_skills
+   SET app_id = 'my-files', key = 'app:my-files/' || name
+   WHERE app_id = 'files';
    ```
+
+   Do this before the first start too: a Skill name can be used only once, so Cloud
+   would not install the Skills of the renamed app while they belong to the old ID.
 
 6. In the app, change the ID, the schema name, and the addresses that contain the
    old ID, such as `/app/files`, `/api/files`, and `/public/files`. If its setting
-   keys start with the old ID, rename them too. Also update public object URLs
-   that the app has stored, because they contain the package name.
+   keys start with `files.`, let them start with `my-files.`, as step 5 did. Also
+   update public object URLs that the app has stored, because they contain the
+   package name.
 7. [Create an app key](/en/docs/operations/app-keys) for `my-files` and start the
    app with it. A key belongs to one ID, so the old key does not work.
-8. Set again what you wrote down in step 1. Everything else that belongs to the
-   ID starts empty, for example background permissions, notification choices,
-   shortcuts, workflows, and event subscriptions. One-time links that the app
-   already sent stop working.
-9. Open the app and check that its data, an older private document, and a public
-   image are there.
-10. Revoke the app keys of `files`, and the API keys and tokens with a scope such
-    as `files:read`. They would count for the new built-in app. Then delete the
-    objects that you copied from `private/files/` and `public/files/`, and the
-    reservation of the old ID. If your app declared a `package`, this row would
-    keep the built-in app from starting:
+8. Move the domains right after this start. Cloud does not accept them for the new
+   ID earlier, so the public site is away from step 2 until here. A domain belongs
+   to one app: remove it from `files` before you add it to `my-files`. Remove
+   domains that redirect to another one first, and add them last:
+
+   ```bash
+   cld --profile operator admin apps domains rm files example.org --yes
+   cld --profile operator admin apps domains rm files www.example.org --yes
+   cld --profile operator admin apps domains add my-files www.example.org --yes
+   cld --profile operator admin apps domains add my-files example.org --redirect-to www.example.org --yes
+   ```
+
+   Then give `my-files` the mail senders and send logs from step 1 and take them
+   away from `files`. See
+   [Control application access](/en/docs/operations/outgoing-mail#control-application-access).
+   Everything else that belongs to the ID starts empty, for example background
+   permissions, notification choices, shortcuts, workflows, and API keys for single
+   items of the app. One-time links that the app already sent stop working.
+9. Open the app and check that its data, its settings, an older private document,
+   and a public image are there. Open its public site at each of its domains.
+10. Revoke the app keys of `files`, and every API key that belongs to `files` or
+    has a scope such as `files:read`. They would count for the new built-in app. No
+    page lists keys by app or scope, so look for `owner.appId` and `scopes` in this
+    output, page by page:
+
+    ```bash
+    cld --profile operator accounts service-accounts list --status active --page 1 --json
+    ```
+
+    Then delete the objects that you copied from `private/files/` and
+    `public/files/`, and the reservation of the old ID. If your app declared a
+    `package`, this row would keep the built-in app from starting:
 
     ```sql
     DELETE FROM platform.application_packages WHERE app_id = 'files';
     ```
 
 Now install the release and check who can use each of the two apps, in
-**Administration → Apps**, the app, **Access**:
+**Administration → Apps**, the app, **Access**. Set your app's list from step 1 again:
 
 - **The built-in app** takes over the access list that was saved for the old ID.
   If only some people could use your app, only they can open the built-in app, and
