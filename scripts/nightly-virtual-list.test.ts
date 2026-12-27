@@ -57,3 +57,15 @@ test("nightly compares virtual scroll with the reference in both engines, and a 
   expect(build.env).toEqual({ VIRTUAL_LIST_REFERENCE: "${{ runner.temp }}/virtual-list-reference" });
   expect(job.steps[comparison]?.env).toEqual(build.env);
 });
+
+test("the measurement runs the whole comparison job with the real browser, and leaves nothing out", () => {
+  const fixture = readFileSync(new URL("../packages/ui/test/virtual-list-benchmark.test-fixture.ts", import.meta.url), "utf8");
+  // What the job builds, checks and compares is held by virtual-list-comparison.test.ts. Here is how the fixture hands it over.
+  for (const line of [
+    "  folders: () => ({ current: ownFolder, reference: referenceFolder() }),",
+    "  build: buildList,",
+    "  measure: timeScroll,",
+    "for (const { name, run, timeout } of job.tests) test(name, run, timeout);",
+  ])
+    expect(fixture.split("\n")).toContain(line);
+});

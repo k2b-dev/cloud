@@ -2,11 +2,10 @@ import { expect } from "bun:test";
 import type { CDPSession, Page } from "playwright";
 import { browserName, settled } from "./browser";
 import { type BuiltList, scroll, scroller, withPage } from "./virtual-list.browser-harness";
-
-type Mode = "list" | "table";
+import { type ComparedList, everyPlace, type Mode, measuredPlaces, type Pass } from "./virtual-list-comparison";
 
 /** Shows 10,000 rows and draws a first window of them once, so that neither the check nor the comparison counts what only a first scroll costs. */
-export const warmUpScroll = async (page: Page, mode: Mode, width: number) => {
+const warmUpScroll = async (page: Page, mode: Mode, width: number) => {
   await page.evaluate(() => window.__virtual.replace(10000));
   await settled(page);
   // A same-key refresh now preserves hydrated rows. Solid creates its cached DOM templates only on the
@@ -22,12 +21,14 @@ export const warmUpScroll = async (page: Page, mode: Mode, width: number) => {
 const slowDown = (cdp: CDPSession) => cdp.send("Emulation.setCPUThrottlingRate", { rate: 4 });
 
 /**
- * Scrolls `steps` times by five rows and takes the time of every step, up to the layout of the new rows. This is the only
- * ruler: the check and both sides of the comparison use it.
+ * Scrolls to one place after another, five rows apart, and takes the time of every step, up to the layout of the new rows.
+ * A place that does not follow the one before it is reached by a jump, which draws a whole window. The jump and the two steps
+ * after it only lead there and are not timed.
+ * This is the only ruler: the check and both sides of the comparison use it.
  */
-export const scrollThrough = (page: Page, mode: Mode, width: number, steps: number) =>
+const scrollThrough = (page: Page, mode: Mode, width: number, places: readonly number[]) =>
   page.evaluate(
-    async ({ table, phone, steps }) => {
+    async ({ table, phone, places }) => {
       const scroller = document.querySelector<HTMLElement>(table && !phone ? ".k2-table-scroll" : ".k2-pane > .k2-scroll")!;
       const selector = table ? (phone ? ".k2-table-phone [data-virtual-index]" : "tbody tr[data-virtual-index]") : ".k2-virtual-item";
       const rowHeight = document.querySelector(selector)!.getBoundingClientRect().height;
@@ -38,11 +39,22 @@ export const scrollThrough = (page: Page, mode: Mode, width: number, steps: numb
       let highestIndex = -1;
       const renderedBefore = window.__virtual.renderedCells;
       let previousRendered = renderedBefore;
-      for (let step = 0; step < steps; step++) {
+      for (const [step, place] of places.entries()) {
+        const jumps = step > 0 && place !== places[step - 1]! + 1;
+        for (const lead of jumps ? [place - 3, place - 2, place - 1] : []) {
+          await new Promise<void>((done) =>
+            requestAnimationFrame(() => {
+              scroller.scrollTop = lead * 5 * rowHeight;
+              scroller.dispatchEvent(new Event("scroll"));
+              previousRendered = window.__virtual.renderedCells;
+              done();
+            }),
+          );
+        }
         await new Promise<void>((done) =>
           requestAnimationFrame(() => {
             const start = performance.now();
-            scroller.scrollTop = step * 5 * rowHeight;
+            scroller.scrollTop = place * 5 * rowHeight;
             scroller.dispatchEvent(new Event("scroll"));
             const rows = document.querySelectorAll(selector);
             const first = rows[0];
@@ -82,7 +94,7 @@ export const scrollThrough = (page: Page, mode: Mode, width: number, steps: numb
         rendered: previousRendered - renderedBefore,
       };
     },
-    { table: mode === "table", phone: width === 390, steps },
+    { table: mode === "table", phone: width === 390, places },
   );
 
 export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: number, frames: "controlled" | "real") => {
@@ -102,7 +114,7 @@ export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: nu
   const domBefore = cdp ? await cdp.send("Memory.getDOMCounters") : undefined;
   const heapBefore = cdp ? (await cdp.send("Runtime.getHeapUsage")).usedSize : undefined;
   const [{ times, ...measurement }] = await Promise.all([
-    scrollThrough(page, mode, width, 2000), // 2,000 controlled 16 ms frames, plus two to flush the return to the start.
+    scrollThrough(page, mode, width, everyPlace), // 2,000 controlled 16 ms frames, plus two to flush the return to the start.
     frames === "controlled" ? page.clock.runFor(32_032) : Promise.resolve(),
   ]);
   if (frames === "controlled") await page.clock.resume();
@@ -142,8 +154,8 @@ export const checkVirtualScrollBudget = async (page: Page, mode: Mode, width: nu
   await cdp?.detach();
 };
 
-/** The times of one side of a pair: a fresh page of `list`, warmed up as for the check, scrolled with the same ruler. */
-export const timeScroll = async (list: BuiltList, mode: Mode, width: number, steps: number) => {
+/** The times of one pass: a fresh page of `list`, warmed up as for the check, scrolled with the same ruler. */
+export const timeScroll = async (list: BuiltList, { mode, width }: ComparedList): Promise<Pass> => {
   let measured: number[] = [];
   await withPage(
     { mode, initial: 50, total: 10000 },
@@ -151,7 +163,7 @@ export const timeScroll = async (list: BuiltList, mode: Mode, width: number, ste
       const cdp = browserName === "chromium" ? await page.context().newCDPSession(page) : undefined;
       if (cdp) await slowDown(cdp);
       await warmUpScroll(page, mode, width);
-      const { times, missing, highestIndex } = await scrollThrough(page, mode, width, steps);
+      const { times, missing, highestIndex } = await scrollThrough(page, mode, width, measuredPlaces);
       await cdp?.detach();
       // The page itself says which build it ran, and it must have done the whole work, or its times say nothing.
       const [css, client] = await page.evaluate(() => [
@@ -159,9 +171,8 @@ export const timeScroll = async (list: BuiltList, mode: Mode, width: number, ste
         [...document.scripts].at(-1)?.textContent ?? "",
       ]);
       expect(css.startsWith(list.css) && client === list.client.replaceAll("</script", "<\\/script")).toBe(true);
-      expect(times).toHaveLength(steps);
       expect(missing).toBe(0);
-      expect(highestIndex).toBeGreaterThanOrEqual((steps - 1) * 5);
+      expect(highestIndex).toBeGreaterThanOrEqual(9990);
       measured = times;
     },
     width,
@@ -169,5 +180,5 @@ export const timeScroll = async (list: BuiltList, mode: Mode, width: number, ste
     false,
     list,
   );
-  return measured;
+  return { folder: list.folder, times: measured };
 };

@@ -5,15 +5,12 @@ import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "./browser";
 import type { VirtualScene } from "./v2-virtual.fixture";
+import type { State } from "./virtual-list-comparison";
 
 const testCss = "html,body{margin:0;height:100%}#root{position:fixed;inset:0;display:flex}.ti{display:inline-block;width:1em;height:1em}";
 
 /** The list of one checkout, built: the page that shows it, its script and its styles. */
-export type BuiltList = {
-  css: string;
-  client: string;
-  server: (scene: VirtualScene) => { html: string; script: string };
-};
+export type BuiltList = State & { server: (scene: VirtualScene) => { html: string; script: string } };
 /** Builds the list of the checkout at `folder` with the sources, the packages and the build of that checkout. */
 export const buildList = async (folder: string): Promise<BuiltList> => {
   const ui = resolve(folder, "packages/ui");
@@ -23,6 +20,7 @@ export const buildList = async (folder: string): Promise<BuiltList> => {
     await Bun.write(serverFile, await bundleV2Entry("v2-virtual.server.tsx", "ssr"));
     const { render }: typeof import("./v2-virtual.server") = await import(serverFile);
     return {
+      folder,
       css: readFileSync(resolve(ui, "src/v2/v2.css"), "utf8"),
       client: await bundleV2Entry("v2-virtual.client.tsx", "dom"),
       server: render,
@@ -35,7 +33,7 @@ export const buildList = async (folder: string): Promise<BuiltList> => {
 /** The checkout this file belongs to. */
 export const ownFolder = resolve(import.meta.dir, "../../..");
 let browser: Browser;
-export let ownList: BuiltList;
+let ownList: BuiltList;
 export let server: BuiltList["server"];
 beforeAll(async () => {
   [browser, ownList] = await Promise.all([launchBrowser(), buildList(ownFolder)]);

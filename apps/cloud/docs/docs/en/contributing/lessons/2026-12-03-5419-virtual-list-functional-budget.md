@@ -30,8 +30,12 @@
   state scrolls the same steps three times, and the shortest time of each step
   counts. With a single pass, the slowest 5 % of the fixed commit differed from
   themselves by up to 21 %, because one short pause of the machine moves them.
-  `packages/ui/test/virtual-list-comparison.test.ts` proves that anything but a
-  proper comparison fails. `scripts/nightly-virtual-list.test.ts` proves that the
-  job builds both states and that its failure counts.
+  The steps lie at the top, in the middle and at the end of the list, and each of
+  these stretches is also judged alone, so a cost that only some rows have counts.
+  `packages/ui/test/virtual-list-comparison.test.ts` runs the whole job without a
+  browser and proves that it builds and scrolls both states, and that a list that
+  is missing or comes twice fails.
+  `scripts/nightly-virtual-list.test.ts` proves that the workflow builds both
+  states and that a failure of the job counts.
   [Scroll time of long lists](/en/docs/contributing/testing-ci#scroll-time-of-long-lists)
   says what a red job means.
