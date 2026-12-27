@@ -25,7 +25,8 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const calendar = useCalendar();
   let root!: HTMLDivElement;
   let face!: HTMLElement;
-  let shadow!: HTMLElement;
+  let leftShadow!: HTMLElement;
+  let rightShadow!: HTMLElement;
   /** The room between the edge of the track and the steps, in px. */
   let rim = 0;
   const [widths, setWidths] = createSignal<{ words: SliderWords; form: SliderForm }>();
@@ -52,11 +53,16 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     if (!widths()) return;
     const { left, width } = sliderFace(place, slotsFor, steps());
     const from = rim + left;
+    const to = from + width;
+    const middle = from + Math.round(width / 2);
     // Cut out of a face over the whole slider, which glides without rounding to whole px and lays out nothing.
-    face.style.clipPath = `inset(0 calc(100% - ${from + width}px) 0 ${from}px round var(--k2-seg-value-radius))`;
-    // A cut shape casts no `box-shadow`, so a box of its own does. CSS keeps its layout away from the head.
-    shadow.style.left = `${from}px`;
-    shadow.style.width = `${width}px`;
+    face.style.clipPath = `inset(0 calc(100% - ${to}px) 0 ${from}px round var(--k2-seg-value-radius))`;
+    // A cut shape casts no `box-shadow`. Two boxes as wide as the slider do, one for each end of the face, and each shows
+    // only up to the middle of it. So both ends move without a change of any size.
+    leftShadow.style.clipPath = `inset(-20px calc(100% - ${middle}px) -20px -20px)`;
+    (leftShadow.firstElementChild as HTMLElement).style.transform = `translateX(${from}px)`;
+    rightShadow.style.clipPath = `inset(-20px -20px -20px ${middle}px)`;
+    (rightShadow.firstElementChild as HTMLElement).style.transform = `translateX(calc(${to}px - 100%))`;
   };
   const rest = () => {
     setNear(undefined);
@@ -244,7 +250,12 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     >
       <i class="k2-tcal-face" aria-hidden="true">
         <i ref={face} />
-        <i ref={shadow} />
+        <i ref={leftShadow}>
+          <i />
+        </i>
+        <i ref={rightShadow}>
+          <i />
+        </i>
       </i>
       <For each={before()}>{(step) => <Step step={step} />}</For>
       <div class="k2-tcal-points" hidden={points().length === 0}>

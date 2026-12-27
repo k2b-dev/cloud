@@ -32,16 +32,16 @@ const looks = () => {
   const placed = slider.hasAttribute("data-placed");
   // Before its place is known, the chosen step is white itself; afterward the face lies under it and its step is clear.
   const chosen = steps.filter((step) => (placed ? step.ariaChecked === "true" : getComputedStyle(step).boxShadow !== "none"));
-  const [cut, raised] = [slider.querySelector(".k2-tcal-face > i")!, slider.querySelector(".k2-tcal-face > i:last-child")!];
-  const box = (element: Element) => {
-    const { left, top, right, bottom } = element.getBoundingClientRect();
-    return [left, top, right, bottom];
-  };
-  const off = (a: Element, b: Element) => Math.max(...box(a).map((edge, index) => Math.abs(edge - box(b)[index]!)));
+  const cut = slider.querySelector(".k2-tcal-face > i")!;
+  // The shadow has two halves: one box ends on the left of the face, the other one on the right.
+  const halves = [...slider.querySelectorAll(".k2-tcal-face i > i")];
+  const shadows = [...new Set(halves.map((half) => getComputedStyle(half)).map((css) => `${css.boxShadow}, corner ${css.borderRadius}`))];
+  const off = (a: DOMRect, b: DOMRect, side: "left" | "right") =>
+    Math.max(Math.abs(a[side] - b[side]), Math.abs(a.top - b.top), Math.abs(a.bottom - b.bottom));
   const face = {
     fill: getComputedStyle(cut).backgroundColor,
     corner: / round (.+)\)$/.exec(getComputedStyle(cut).clipPath)?.[1],
-    shadow: getComputedStyle(raised).boxShadow,
+    shadow: halves[0] ? getComputedStyle(halves[0]).boxShadow : "none",
   };
   return {
     control: {
@@ -55,8 +55,11 @@ const looks = () => {
       others: kinds(steps.filter((step) => !chosen.includes(step))),
     },
     step: chosen.map((step) => (step as HTMLElement).dataset.step).join(),
-    /** The shadow is a box of its own: how many px it lies beside the chosen step, and its corner. */
-    raised: placed ? { off: off(raised, chosen[0]!), corner: getComputedStyle(raised).borderRadius } : undefined,
+    shadows,
+    /** How many px each half of the shadow lies beside its end of the chosen step. */
+    off: placed
+      ? halves.map((half, index) => off(half.getBoundingClientRect(), chosen[0]!.getBoundingClientRect(), index === 0 ? "left" : "right"))
+      : [],
     tints: tints(steps),
     points: [
       ...new Set(steps.filter((step) => step.matches("[data-point]")).map((step) => getComputedStyle(step, "::before").backgroundColor)),
@@ -69,11 +72,10 @@ const same = async (page: Page, step: string) => {
   expect(seen.slider).toEqual(seen.control);
   expect(seen.step).toBe(step);
   expect(seen.tints).toEqual(["rgba(0, 0, 0, 0)"]);
-  if (seen.raised) {
-    // The face stands on whole px, and on a phone the steps share the width in parts of a px.
-    expect(seen.raised.off).toBeLessThan(1.5);
-    expect(seen.raised.corner).toBe(seen.control.chosen[0].corner);
-  }
+  const { shadow, corner } = seen.control.chosen[0];
+  expect(seen.shadows).toEqual([`${shadow}, corner ${corner}`]);
+  // The face stands on whole px, and on a phone the steps share the width in parts of a px.
+  for (const px of seen.off) expect(px).toBeLessThan(1.5);
   return seen;
 };
 
@@ -186,6 +188,7 @@ for (const dark of [false, true])
 test("a step that was pressed to drag the face away has no tint under it", async () => {
   await pages.open({ step: "month", segmented: true }, { width: 1126 }, async (page) => {
     const middle = async (step: string) => {
+      await settled(page);
       const box = (await page.locator(`.k2-tcal-step[data-step="${step}"]`).boundingBox())!;
       return [box.x + box.width / 2, box.y + box.height / 2] as const;
     };
