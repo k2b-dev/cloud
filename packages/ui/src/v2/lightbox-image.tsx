@@ -10,7 +10,7 @@ import {
   onCleanup,
   onMount,
 } from "solid-js";
-import { clampZoom, type FitMode, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
+import { clampZoom, type FitMode, fitAcross, followsStart, type LightboxPoint, type ReadingPlace } from "./lightbox-zoom";
 
 /**
  * A picture on its sheet. Its zoom counts from the picture's own size: it opens fitted into the view, never larger than
@@ -59,10 +59,15 @@ export const LightboxImage = (props: {
     // the stylesheet owns the room around the sheet; the picture reads it from there
     const inset = 2 * Number.parseFloat(getComputedStyle(stack).paddingInlineStart);
     const [width, height] = sideways() ? [own.height, own.width] : [own.width, own.height];
-    const across = (area.clientWidth - inset) / width;
+    const across = () =>
+      fitAcross(
+        area,
+        (room) => clampZoom((room - inset) / width),
+        (zoom) => height * zoom + inset,
+      );
     // a whole picture needs no scroll bars, so the room of those a larger one showed belongs to it
     const whole = Math.min((area.offsetWidth - inset) / width, (area.offsetHeight - inset) / height);
-    const value = clampZoom(mode === "width" ? across : mode === "page" ? whole : Math.min(1, whole));
+    const value = clampZoom(mode === "width" ? across() : mode === "page" ? whole : Math.min(1, whole));
     props.place.start = mode === "start" ? value : undefined;
     props.onScale(value);
   };

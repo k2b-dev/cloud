@@ -5,9 +5,9 @@ import { PDF_POINT, PDF_TOO_LARGE, type PdfDocumentHandle, type PdfPageSize, pag
 import { usePdfMessages } from "../content/pdf-messages";
 import { Button } from "./button";
 import { useLightboxMessages } from "./lightbox-frame-messages";
-import { type PagesView, placeAt, viewAt } from "./lightbox-pdf-place";
+import { heightOf, type PagesView, placeAt, viewAt } from "./lightbox-pdf-place";
 import { printDocument } from "./lightbox-print";
-import { clampZoom, type FitMode, followsStart, type ReadingPlace } from "./lightbox-zoom";
+import { clampZoom, type FitMode, fitAcross, followsStart, type ReadingPlace } from "./lightbox-zoom";
 
 /** Why a PDF is not drawn: too large for the page, protected with a password, or broken. */
 export type PdfFailure = "too-large" | "protected" | "failed";
@@ -220,16 +220,23 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
   /** The scale at which these pages fit the view; `n` is the page that counts where they differ. */
   const fitted = (mode: FitMode, list: readonly PdfPageSize[], n: number) => {
     const page = list[Math.min(n, list.length - 1)];
-    if (!page || !area?.clientWidth || !area.clientHeight) return;
+    const scroller = area;
+    if (!page || !scroller?.clientWidth || !scroller.clientHeight) return;
     const start = mode === "start";
     const across = (entry: PdfPageSize) => (rotated() ? entry.height : entry.width);
     // a document opens with its widest page in view, never larger than it is; a caller's own fit may enlarge it
     const widest = start && !props.initialFit ? Math.max(...list.map(across)) : across(page);
-    const width = (area.clientWidth - 2 * inset()) / widest;
-    const height = (area.clientHeight - 2 * inset()) / (rotated() ? page.width : page.height);
+    const height = (scroller.offsetHeight - 2 * inset()) / (rotated() ? page.width : page.height);
     const whole = mode === "page" || (start && props.initialFit === "page");
-    const value = (whole ? Math.min(width, height) : width) / PDF_POINT;
-    return clampZoom(start && !props.initialFit ? Math.min(1, value) : value);
+    return fitAcross(
+      scroller,
+      (room) => {
+        const width = (room - 2 * inset()) / widest;
+        const value = (whole ? Math.min(width, height) : width) / PDF_POINT;
+        return clampZoom(start && !props.initialFit ? Math.min(1, value) : value);
+      },
+      (zoom) => heightOf(sizes(list, zoom), view(scroller)),
+    );
   };
   const fit = (mode: FitMode) => {
     const value = fitted(mode, pages(), current());
@@ -540,7 +547,10 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       mark();
       // a scale the person never chose is fitted again, as at the opening
       const zoom = (followsStart(props.place, props.scale) && fitted("start", handle.pages, current())) || props.scale;
-      const landing = viewAt(sizes(handle.pages, zoom), view(scroller), props.place.at ?? { page: 0, x: 0, y: 0 });
+      const at = props.place.at ?? { page: 0, x: 0, y: 0 };
+      // without the bars of the shown pages: the newer ones can lose them, and then more of them is in view
+      const whole = { ...view(scroller), width: scroller.offsetWidth, height: scroller.offsetHeight };
+      const landing = viewAt(sizes(handle.pages, zoom), whole, at);
       const wanted = (index: number) => target(handle.pages[index]!, zoom * PDF_POINT);
       const page = landing.shown.find((index) => !fits(drawn.get(index), wanted(index)));
       if (page !== undefined) {
@@ -571,7 +581,7 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
         if (image) small.set(thumb, image.picture);
         continue;
       }
-      return { drawn, zoom, landing };
+      return { drawn, zoom, at };
     }
   };
   /** Everything of the newer state takes the place of the shown one, before the browser paints again. */
@@ -595,7 +605,8 @@ export default function LightboxPdf(props: LightboxPdfProps): JSX.Element {
       }
       props.onReady({ pages: count });
     });
-    show(scroller, made.landing);
+    // the newer pages stand with their own scroll bars now
+    show(scroller, viewAt(sizes(pages(), props.scale), view(scroller), made.at));
     locate();
     if (query().trim() && searched() === query()) {
       clearTimeout(timer);

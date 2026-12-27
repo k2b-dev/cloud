@@ -22,6 +22,9 @@ const layout = (pages: readonly Size[], view: PagesView) => {
   return { boxes, across, down: top - view.gap + view.inset };
 };
 
+/** The height of the pages with the room around them. */
+export const heightOf = (pages: readonly Size[], view: PagesView) => layout(pages, view).down;
+
 export const placeAt = (pages: readonly Size[], view: PagesView, scroll: Scroll): PagePlace => {
   const { boxes } = layout(pages, view);
   const found = boxes.findIndex((box) => box.top + box.height > scroll.top);

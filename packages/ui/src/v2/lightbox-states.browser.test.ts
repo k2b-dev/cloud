@@ -22,7 +22,7 @@ type State = {
   landscape?: number;
   /** Lines of text on a page; 70 fill it. */
   lines?: number;
-  kind?: "pdf" | "svg" | "csv" | "xlsx" | "mp4";
+  kind?: "pdf" | "svg" | "csv" | "xlsx" | "mp4" | "md" | "ts";
   name?: string;
   /** The identity; `null` leaves the property out. */
   stateOf?: string | null;
@@ -55,6 +55,7 @@ const built = await Bun.build({
     import { createSignal } from "solid-js";
     import { createComponent, render } from "solid-js/web";
     import { Lightbox } from ${JSON.stringify(resolve(ui, "dist/browser/v2/index.js"))};
+    import { lightboxRenderers } from ${JSON.stringify(resolve(ui, "dist/browser/index.js"))};
     const query = new URLSearchParams(location.search);
     const held = {};
     const harness = Object.assign(window.states, {
@@ -66,10 +67,14 @@ const built = await Bun.build({
       name,
       ...(stateOf === null ? {} : { stateOf }),
       downloadUrl: "/download?state=" + state,
-      src: (signal) => {
+      // a text comes as its words, every other kind from an address
+      [kind === "md" || kind === "ts" ? "load" : "src"]: (signal) => {
         harness.asked.push(state);
         harness.signals[state] = signal;
-        const address = "/state." + kind + "?" + new URLSearchParams({ state, pages, landscape, lines });
+        const words = Array.from({ length: pages * 20 }, (_, n) => "// state " + state + ", line " + n);
+        const address = kind === "md" ? { encoding: "utf8", mediaType: "text/markdown", content: words.join("\\n\\n") }
+          : kind === "ts" ? { encoding: "utf8", mediaType: "text/plain", content: words.join("\\n") }
+          : "/state." + kind + "?" + new URLSearchParams({ state, pages, landscape, lines });
         if (!hold) return Promise.resolve(address);
         return new Promise((resolve, reject) => {
           held[state] = { answer: () => resolve(address), refuse: reject };
@@ -90,6 +95,7 @@ const built = await Bun.build({
         get index() { return embedded ? undefined : index(); },
         onIndexChange: setIndex,
         onClose: () => {},
+        renderers: lightboxRenderers,
       }), document.getElementById("app"));
     };
     harness.give = (state, options) => { setItems([item(state, options)]); mount(); };
@@ -144,6 +150,8 @@ const shots = process.env.LIGHTBOX_SHOTS;
 // each test draws many documents, and the test machines are busy
 setDefaultTimeout(60_000);
 let browser: Browser;
+/** With scroll bars that take room, as on a computer with a mouse; only while "scroll bars that take room" runs. */
+let barred: Browser | undefined;
 beforeAll(async () => {
   browser = await launchBrowser();
 }, 30_000);
@@ -154,10 +162,10 @@ afterAll(async () => {
 const EMBEDDED = "dialog.k2-lightbox[data-inline]";
 const WHOLE = "dialog.k2-lightbox[open]";
 const CLOCK = Date.UTC(2026, 0, 5, 9);
-type Options = { embedded?: boolean; width?: number; dark?: boolean; clock?: boolean; motion?: boolean };
-const open = async ({ embedded = false, width = 1440, dark = false, clock = false, motion = false }: Options = {}) => {
+type Options = { embedded?: boolean; bars?: boolean; width?: number; dark?: boolean; clock?: boolean; motion?: boolean };
+const open = async ({ embedded = false, bars = false, width = 1440, dark = false, clock = false, motion = false }: Options = {}) => {
   const phone = width < 600;
-  const context = await browser.newContext({
+  const context = await ((bars && barred) || browser).newContext({
     viewport: { width, height: phone ? 844 : 900 },
     reducedMotion: motion ? "no-preference" : "reduce",
     colorScheme: dark ? "dark" : "light",
@@ -226,7 +234,7 @@ const open = async ({ embedded = false, width = 1440, dark = false, clock = fals
       contentType: "text/html",
       body:
         `<!doctype html><html lang="en"${dark ? ' class="dark"' : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
-        `<style>${css}</style><style>${icons}</style><style>body{margin:0;padding:${phone ? 0 : 32}px}</style></head>` +
+        `<style>${css}</style><style>${icons}</style><style>body{margin:0;padding:${phone ? 0 : 32}px;--k2b-surface:Canvas}</style></head>` +
         `<body><main id="app" class="k2-ui" style="height:600px"></main><script type="module" src="/entry.js"></script></body></html>`,
     });
   });
@@ -621,7 +629,7 @@ describe("a newer state of the shown file", () => {
     }
   });
 
-  test("a picture stays with its scale until the newer one is there", async () => {
+  test("a picture stays with its scale and its place until the newer one is there", async () => {
     const { page, viewer } = await open();
     const picture = viewer.locator(".k2-lightbox-image");
     const shown = (state: number) =>
@@ -629,7 +637,11 @@ describe("a newer state of the shown file", () => {
     try {
       await give(page, 1, { kind: "svg" });
       await shown(1);
-      await viewer.getByRole("button", { name: "Zoom in" }).click();
+      for (let press = 0; press < 3; press++) await viewer.getByRole("button", { name: "Zoom in" }).click();
+      const area = viewer.locator(".k2-lightbox-picture");
+      const place = () => area.evaluate((area) => [area.scrollLeft, area.scrollTop]);
+      await area.evaluate((area) => area.scrollTo(150, 90));
+      expect(await place()).toEqual([150, 90]);
       const percent = await page.locator(".k2-lightbox-percent").textContent();
       await give(page, 2, { kind: "svg", hold: "listens" });
       await settled(page);
@@ -638,10 +650,70 @@ describe("a newer state of the shown file", () => {
       await shown(2);
       expect(await picture.count()).toBe(1);
       expect(await page.locator(".k2-lightbox-percent").textContent()).toBe(percent);
+      await settled(page);
+      expect(await place()).toEqual([150, 90]);
     } finally {
       await page.context().close();
     }
   });
+
+  for (const [kind, embedded] of [
+    ["md", false],
+    ["md", true],
+    ["ts", false],
+  ] as const)
+    test(`a ${kind === "md" ? "Markdown" : "code"} text keeps its place in every frame, ${embedded ? "in the page" : "over the whole page"}`, async () => {
+      const { page, viewer, errors } = await open({ embedded });
+      const stage = viewer.locator(".k2-lightbox-stage");
+      const top = () => stage.evaluate((area) => Math.round(area.scrollTop));
+      const shown = (state: number) => viewer.getByText(`// state ${state}, line 30`, { exact: true }).waitFor();
+      try {
+        await give(page, 1, { kind, pages: 8 });
+        await shown(1);
+        await settled(page);
+        await stage.evaluate((area) => area.scrollTo(0, 500));
+        await settled(page);
+        await stage.evaluate((area) => {
+          const seen: string[] = [];
+          const look = () => {
+            const state = /state \d+/.exec(area.textContent ?? "")?.[0] ?? "no text";
+            const now = `${state} at ${Math.round(area.scrollTop)}`;
+            if (seen.at(-1) !== now) seen.push(now);
+            requestAnimationFrame(look);
+          };
+          look();
+          Object.assign(window, { seen });
+        });
+        for (const state of [2, 3]) {
+          await give(page, state, { kind, pages: 8 });
+          await shown(state);
+          await settled(page);
+        }
+        expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen)).toEqual(
+          [1, 2, 3].map((state) => `state ${state} at 500`),
+        );
+        // a failure takes the text away; the next state shows where the person was
+        await give(page, 4, { kind, pages: 8, hold: "listens" });
+        await page.evaluate(() => window.states.refuse(4));
+        await viewer.getByRole("alert").waitFor();
+        await give(page, 5, { kind, pages: 8 });
+        await shown(5);
+        await settled(page);
+        expect(await top()).toBe(500);
+        // a shorter text shows its end, and another file starts at its first line
+        await give(page, 6, { kind, pages: 1 });
+        await viewer.getByText("// state 6, line 0", { exact: true }).waitFor();
+        await settled(page);
+        expect(await top()).toBe(await stage.evaluate((area) => Math.min(500, area.scrollHeight - area.clientHeight)));
+        await give(page, 7, { kind, pages: 8, stateOf: "another" });
+        await shown(7);
+        await settled(page);
+        expect(await top()).toBe(0);
+        expect(errors).toEqual([]);
+      } finally {
+        await page.context().close();
+      }
+    });
 
   test("a table stays until the newer one is read, and a workbook keeps its sheet while it has it", async () => {
     const { page, viewer } = await open();
@@ -697,6 +769,68 @@ describe("a newer state of the shown file", () => {
         await page.context().close();
       }
     });
+});
+
+describe("scroll bars that take room", () => {
+  beforeAll(async () => {
+    barred = await launchBrowser({ ignoreDefaultArgs: ["--hide-scrollbars"] });
+  }, 30_000);
+  afterAll(async () => {
+    await barred?.close();
+  });
+
+  for (const [what, options, first, second] of [
+    ["a longer document in the page", { embedded: true, width: 684 }, { pages: 1, landscape: 1 }, { pages: 5 }],
+    ["a longer document over the whole page", { width: 620 }, { pages: 1, landscape: 1 }, { pages: 3 }],
+    ["a shorter document over the whole page", { width: 620 }, { pages: 3 }, { pages: 1, landscape: 1 }],
+  ] as const)
+    test(`${what} stands as at its opening, with the scroll bars it needs itself`, async () => {
+      const stands = (page: Page) =>
+        page.locator(".k2-lightbox-pdf").evaluate((area) => ({
+          percent: area.closest("dialog")!.querySelector(".k2-lightbox-percent")!.textContent,
+          across: [area.clientWidth, area.scrollWidth],
+          bar: (area as HTMLElement).offsetWidth - area.clientWidth,
+        }));
+      const fresh = await open({ ...options, bars: true });
+      const { page, root } = await open({ ...options, bars: true });
+      try {
+        await give(fresh.page, 1, second);
+        await stateShows(fresh.page, fresh.root, 1);
+        await settled(fresh.page);
+        const opening = await stands(fresh.page);
+        expect(opening.across[1]).toBe(opening.across[0]!);
+        // the test means something only while the bar takes room
+        expect(opening.bar > 0).toBe(second.pages > 1);
+        await give(page, 1, first);
+        await stateShows(page, root, 1);
+        for (const state of [2, 3]) {
+          await give(page, state, second);
+          await stateShows(page, root, state);
+          await settled(page);
+          expect(await stands(page)).toEqual(opening);
+        }
+      } finally {
+        await fresh.page.context().close();
+        await page.context().close();
+      }
+    });
+
+  test("a picture higher than the view fits its width beside the scroll bar", async () => {
+    const { page, viewer } = await open({ bars: true });
+    const area = viewer.locator(".k2-lightbox-picture");
+    try {
+      await give(page, 1, { kind: "svg", pages: 1 });
+      await area.locator("img").waitFor();
+      await settled(page);
+      await viewer.getByRole("button", { name: "Fit width" }).click();
+      await settled(page);
+      const [client, scroll, offset] = await area.evaluate((area: HTMLElement) => [area.clientWidth, area.scrollWidth, area.offsetWidth]);
+      expect(client).toBeLessThan(offset!);
+      expect(scroll).toBe(client!);
+    } finally {
+      await page.context().close();
+    }
+  });
 });
 
 describe("another file", () => {

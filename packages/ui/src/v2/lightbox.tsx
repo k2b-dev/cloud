@@ -99,6 +99,8 @@ export type LightboxProps = (Overlay | Embedded) & {
   items: readonly LightboxItem[];
   /** The page of a PDF in view, from 1, so another view of the file can go on there (`LightboxItem.page`). */
   onPageChange?: (page: number) => void;
+  /** The file, or the state of it (`stateOf`), that is drawn now; `undefined` once one could not be shown. */
+  onShown?: (item: LightboxItem | undefined) => void;
   /** A control before the viewer's own commands, such as a Select button in a file chooser. */
   actions?: (item: LightboxItem) => JSX.Element;
   /** Show the page column of a PDF at first. The default opens it beside the pages of a wide viewer, over 1120 px. */

@@ -1,13 +1,19 @@
 import { i18n } from "@k2b/stdlib";
 import { lightboxRenderers, useLocale } from "@k2b/ui";
 import { Button, Lightbox, type LightboxItem } from "@k2b/ui/v2";
-import { type Accessor, createMemo, createSignal, on, onCleanup, onMount, Show } from "solid-js";
+import { type Accessor, createMemo, createSignal, mergeProps, on, onCleanup, onMount, Show } from "solid-js";
 
 /** A selection rests this long before its file is read, so going through a folder with the arrow keys reads nothing. */
 const SETTLE_MS = 150;
 
 /** One file as the Lightbox shows it in place, once its selection rests. A newer state of the file (`stateOf`) does not wait. */
-export function SmallViewer(props: { item: LightboxItem; onOpen: () => void; onPageChange: (page: number) => void; settleMs?: number }) {
+export function SmallViewer(props: {
+  item: LightboxItem;
+  onOpen: () => void;
+  onPageChange: (page: number) => void;
+  onShown?: (item: LightboxItem | undefined) => void;
+  settleMs?: number;
+}) {
   const [rested, setRested] = createSignal(false);
   onMount(() => {
     const timer = setTimeout(() => setRested(true), props.settleMs ?? SETTLE_MS);
@@ -22,6 +28,7 @@ export function SmallViewer(props: { item: LightboxItem; onOpen: () => void; onP
         items={[props.item]}
         onOpen={props.onOpen}
         onPageChange={props.onPageChange}
+        onShown={props.onShown}
       />
     </Show>
   );
@@ -42,9 +49,11 @@ const messages = i18n.define({
  */
 export function createSmallViewer(item: Accessor<LightboxItem | undefined>, settleMs?: number) {
   const locale = useLocale();
-  /** The page the large view opens on, while it is open. */
-  const [large, setLarge] = createSignal<number>();
+  /** The large view while it is open: the page it opens on, and the state it starts with until that is drawn. */
+  const [large, setLarge] = createSignal<{ page: number; from?: LightboxItem }>();
   let page = 1;
+  /** The state drawn in the small view; a newer one can still be on its way. */
+  let drawn: LightboxItem | undefined;
   let latest: LightboxItem | undefined;
   // Another file mounts the views anew; a newer state of the shown one goes to the views that stand.
   const file = createMemo((before: { first: LightboxItem } | undefined) => {
@@ -54,7 +63,7 @@ export function createSmallViewer(item: Accessor<LightboxItem | undefined>, sett
     return same ? before : next && { first: next };
   });
   const open = () => {
-    if (item()) setLarge(page);
+    if (item()) setLarge({ page, from: drawn });
   };
   const canExpand = () => {
     const current = item();
@@ -71,10 +80,14 @@ export function createSmallViewer(item: Accessor<LightboxItem | undefined>, sett
     <Show keyed when={file()}>
       {({ first }) => {
         page = first.page ?? 1;
+        drawn = undefined;
         onCleanup(() => setLarge(undefined));
         const current = () => item() ?? first;
-        // one stable item per state, on the page the small view showed as the large one opened
-        const shown = createMemo(on([current, large], ([state, start]) => ({ ...state, page: start })));
+        const state = createMemo(() => large()?.from ?? current());
+        const start = createMemo(() => large()?.page);
+        // One stable item per state, on the page the small view showed as the large one opened. It is not a copy: a
+        // name or a download that changes with the state stays current.
+        const shown = createMemo(on([state, start], ([state, page]) => mergeProps(state, { page })));
         return (
           <>
             <SmallViewer
@@ -84,6 +97,9 @@ export function createSmallViewer(item: Accessor<LightboxItem | undefined>, sett
               onPageChange={(value) => {
                 page = value;
               }}
+              onShown={(state) => {
+                drawn = state;
+              }}
             />
             <Show when={large()}>
               <Lightbox
@@ -91,6 +107,7 @@ export function createSmallViewer(item: Accessor<LightboxItem | undefined>, sett
                 index={0}
                 onIndexChange={() => {}}
                 onClose={() => setLarge(undefined)}
+                onShown={() => setLarge((open) => open && { page: open.page })}
                 renderers={lightboxRenderers}
               />
             </Show>

@@ -153,6 +153,36 @@ test("the large view stays open, follows ten states in the same way and closes o
   }
 }, 120_000);
 
+test("the large view opens on the shown state while a newer one is on its way", async () => {
+  const page = await open();
+  try {
+    await give(page, 1);
+    await stateShows(page, SMALL, 1);
+    await give(page, 2, { hold: true });
+    await page.getByRole("button", { name: "Open large preview" }).click();
+    await stateShows(page, LARGE, 1);
+    await page.locator(`${LARGE} .k2-lightbox-newer`).waitFor();
+    expect(await page.locator(`${LARGE} .k2-lightbox-download a`).getAttribute("href")).toBe("/download?state=1");
+    await watchPages(page, LARGE);
+    await answer(page, 2);
+    await stateShows(page, LARGE, 2);
+    const seen = await watchedPages(page);
+    expect({ bare: seen.bare, mixed: seen.mixed }).toEqual({ bare: [], mixed: [] });
+    // after a failure there is no older state to open on
+    await page.keyboard.press("Escape");
+    await give(page, 3, { hold: true });
+    await refuse(page, 3);
+    await page.locator(SMALL).getByRole("button", { name: "Try again" }).waitFor();
+    await give(page, 4, { hold: true });
+    await page.getByRole("button", { name: "Open large preview" }).click();
+    await page.locator(`${LARGE} .k2-lightbox-placeholder`).waitFor();
+    await answer(page, 4);
+    await stateShows(page, LARGE, 4);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
 test("a failed state shows its error with Try again in both views, and the next one shows at the old place", async () => {
   const page = await open();
   try {

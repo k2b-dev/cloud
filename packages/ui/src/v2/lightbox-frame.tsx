@@ -926,6 +926,7 @@ export const LightboxFrame = (props: LightboxProps): JSX.Element => {
                     }}
                     onSource={setSource}
                     onShown={staged.show}
+                    onSettled={props.onShown}
                     onWaiting={setWaiting}
                     onState={(next) => {
                       // the state after a failure shows again as the person left the file
@@ -1046,6 +1047,8 @@ const LightboxStage = (props: {
   onSource: (address: string | undefined) => void;
   /** This state shows now, drawn or with its failure. */
   onShown: (item: LightboxItem) => void;
+  /** This state is drawn; `undefined` for a failure. */
+  onSettled?: (item: LightboxItem | undefined) => void;
   /** A newer state is on its way behind the shown one. */
   onWaiting: (waiting: boolean) => void;
   onState: (state: StageState) => void;
@@ -1076,7 +1079,17 @@ const LightboxStage = (props: {
   let shown: Load | undefined;
   /** The newest load while it is not shown: it is under way, or it failed. */
   let next: Load | undefined;
+  /** How far down a text was read as its shown state left. */
+  let read = 0;
+  /** The words of a newer text take the place of the old ones right after `drawn`; WebKit then starts at the first line. */
+  const keepReading = () => {
+    const stage = content.parentElement!;
+    const words = new MutationObserver(() => stage.scrollTo(0, read));
+    words.observe(content, { childList: true, characterData: true, subtree: true });
+    requestAnimationFrame(() => words.disconnect());
+  };
   const settle = (load: Load, end: StageState, before: Load | undefined) => {
+    if (before) read = content.parentElement!.scrollTop;
     const held = content.closest("dialog")?.contains(document.activeElement);
     batch(() => {
       props.onShown(load.item);
@@ -1087,6 +1100,8 @@ const LightboxStage = (props: {
     if (before !== load) before?.stop.abort();
     // a failure takes the pages and the tools away, but not the keys
     if (held && document.activeElement === document.body) content.parentElement?.focus({ preventScroll: true });
+    if (props.kind === "text" && end === "ready" && read) keepReading();
+    props.onSettled?.(end === "ready" ? load.item : undefined);
   };
   const failed = () => {
     const load = next ?? shown;

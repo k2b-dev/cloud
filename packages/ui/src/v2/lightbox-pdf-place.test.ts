@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { placeAt, viewAt } from "./lightbox-pdf-place";
+import { heightOf, placeAt, viewAt } from "./lightbox-pdf-place";
 
 // Pages of 600 × 800 px in a view of 1000 × 500 px, 20 px around them and 10 px between them.
 const view = { width: 1000, height: 500, inset: 20, gap: 10 };
@@ -28,6 +28,11 @@ describe("the reading place in a document", () => {
   test("the last pages stop at the end of the document", () => {
     expect(viewAt(pages(2), view, { page: 1, x: 0, y: 0.9 }).top).toBe(2 * 20 + 2 * 800 + 10 - 500);
     expect(viewAt(pages(1, 600, 200), view, { page: 0, x: 0, y: 0.5 })).toEqual({ left: 0, top: 0, shown: [0] });
+  });
+
+  test("the height counts the room around the pages and between them", () => {
+    expect(heightOf(pages(1), view)).toBe(20 + 800 + 20);
+    expect(heightOf(pages(3), view)).toBe(20 + 3 * 800 + 2 * 10 + 20);
   });
 
   test("it names every page in view", () => {
