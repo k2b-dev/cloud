@@ -85,7 +85,7 @@ suite("Venue keeps a manager", () => {
     const venueId = await insertVenue();
     const manager = await bindAdmin(venueId, "user");
     const codeId = crypto.randomUUID();
-    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${codeId}::uuid, ${`code:venue:${venueId}`}, 'code')`;
+    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${codeId}::uuid, ${`code:venue.venue:${venueId}`}, 'code')`;
     created.serviceAccounts.push(codeId);
     const createdGrant = await venueService.access.grant(
       venueId,

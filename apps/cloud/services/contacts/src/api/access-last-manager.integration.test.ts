@@ -136,7 +136,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     const manager = await person();
     await grant(target.id, { userId: manager.id });
     const codeId = await account(target.id, "agent");
-    await sql`UPDATE auth.service_accounts SET kind = 'code' WHERE id = ${codeId}::uuid`;
+    await sql`UPDATE auth.service_accounts SET kind = 'code', name = ${`code:demo.item:${codeId}`} WHERE id = ${codeId}::uuid`;
     const response = await request(`/books/${target.shortId}/access`, manager, "POST", {
       principal: { type: "service_account", serviceAccountId: codeId },
       permission: "read",
@@ -160,7 +160,7 @@ suite("Contacts keeps its last manager (ACC-06)", () => {
     await grant(target.id, { userId: other.id });
     const own = await grant(target.id, { userId: manager.id });
     const codeId = await account(target.id, "agent");
-    await sql`UPDATE auth.service_accounts SET kind = 'code' WHERE id = ${codeId}::uuid`;
+    await sql`UPDATE auth.service_accounts SET kind = 'code', name = ${`code:demo.item:${codeId}`} WHERE id = ${codeId}::uuid`;
     const [revoked, stale, key] = await inLockOrder(holdBook(target.id), [
       () => request(`/books/${target.shortId}/access/${own}`, other, "DELETE"),
       () =>

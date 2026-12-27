@@ -72,7 +72,7 @@ suite("Pulse base keeps a manager", () => {
       userId = await insertUser(),
       accountId = crypto.randomUUID();
     await bind(baseId, { type: "user", userId }, "admin");
-    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${accountId}::uuid, ${accountId}, 'code')`;
+    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${accountId}::uuid, ${`code:pulse.base:${accountId}`}, 'code')`;
     try {
       const granted = await grantBaseAccess({
         baseId,

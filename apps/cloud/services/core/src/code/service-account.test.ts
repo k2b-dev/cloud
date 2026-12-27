@@ -8,7 +8,12 @@ test("a handle collision redraws without aborting the caller transaction", async
     handles.push(String(values[2]));
     return handles.length === 1 ? [] : [{ id: "same-account-uuid", handle: values[2] }];
   }) as unknown as SQL;
-  const result = await createCodeServiceAccount(db, { name: "code:app:fixture", title: "Fixture", createdBy: "creator" });
+  const result = await createCodeServiceAccount(db, {
+    codeId: "fixture1",
+    owner: { kind: "app", appId: "fixture" },
+    title: "Fixture",
+    createdBy: "creator",
+  });
   expect(new Set(CODE_HANDLE_ALPHABET).size).toBe(32);
   expect(handles).toHaveLength(2);
   for (const handle of handles) expect(String(handle)).toMatch(/^code-[0123456789abcdefghjkmnpqrstvwxyz]{10}$/);

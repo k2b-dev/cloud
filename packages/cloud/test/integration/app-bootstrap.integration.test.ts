@@ -405,7 +405,7 @@ suiteFor(
     for (const binding of bindings) {
       const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
         (name, kind, app_id, resource_type, resource_id, delegated_user_id)
-        VALUES (${`bootstrap-denied-${binding.kind}`}, ${binding.kind}, ${binding.appId}, ${binding.resourceType},
+        VALUES (${binding.kind === "code" ? "code:demo.item:bootstrap-denied" : `bootstrap-denied-${binding.kind}`}, ${binding.kind}, ${binding.appId}, ${binding.resourceType},
           ${binding.resourceId}, ${binding.delegated}::uuid) RETURNING id`;
       if (!account) throw new Error("Missing test account");
       try {

@@ -55,7 +55,8 @@ suite("Mail REST access for service-account credentials", () => {
     const [row] = boundMailboxId
       ? await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
           VALUES (${name}, 'resource_bound', 'mail', 'mailbox', ${boundMailboxId}) RETURNING id`
-      : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind) VALUES (${name}, ${kind}) RETURNING id`;
+      : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
+          VALUES (${kind === "code" ? `code:demo.item:${name}` : name}, ${kind}) RETURNING id`;
     if (!row) throw new Error("Service account was not created");
     accountIds.push(row.id);
     return row.id;

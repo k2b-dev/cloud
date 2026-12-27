@@ -2428,7 +2428,7 @@ suite("OAuth resource access tokens", () => {
       ).toBe(200);
 
       // A stale client or token can never authenticate a Code account.
-      await sql`UPDATE auth.service_accounts SET kind = 'code' WHERE id = ${agent.data.id}::uuid`;
+      await sql`UPDATE auth.service_accounts SET kind = 'code', name = ${`code:demo.item:${agent.data.id}`} WHERE id = ${agent.data.id}::uuid`;
       const codeDenied = await requestClientCredentialsToken({ clientId: client.data.clientId, clientSecret: rotated.data.clientSecret });
       expect(codeDenied.status).toBe(400);
       expect(await codeDenied.json()).toMatchObject({ error: "invalid_client" });

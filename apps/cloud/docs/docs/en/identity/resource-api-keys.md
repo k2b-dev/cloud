@@ -70,7 +70,9 @@ if (!serviceAccount.ok) return serviceAccount;
 Retain the selected service-account ID with the application resource.
 `getOrCreateResourceBound()` is a convenience lookup. It is not a database
 uniqueness boundary. Serialize provisioning when duplicates would be
-incorrect.
+incorrect. The one exception is the account of an application itself,
+`cloud.app/<appId>`: the database keeps one, so containers that start at the same
+time get the same account.
 
 Grant the service-account principal a stable maximum permission through the
 application's resource adapter. For example, grant `admin` when this

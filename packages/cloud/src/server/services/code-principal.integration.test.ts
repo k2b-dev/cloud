@@ -17,7 +17,7 @@ const suite = databaseSuite();
 suite("Code accounts in normal grants", () => {
   test("platform and database refuse Manage on create and update", async () => {
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`code-principal-${crypto.randomUUID()}`}, 'code') RETURNING id`;
+      VALUES (${`code:demo.item:principal-${crypto.randomUUID()}`}, 'code') RETURNING id`;
     if (!account) throw new Error("Missing account");
     const principal = { type: "service_account" as const, serviceAccountId: account.id };
     try {
@@ -42,9 +42,9 @@ suite("Code accounts in normal grants", () => {
 
   test("single, batched and joined resolvers ignore group, authenticated and public grants", async () => {
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`code-inherits-nothing-${crypto.randomUUID()}`}, 'code') RETURNING id`;
+      VALUES (${`code:demo.item:inherits-nothing-${crypto.randomUUID()}`}, 'code') RETURNING id`;
     const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups (cn, name, provider)
-      VALUES (${`code-inherits-nothing-${crypto.randomUUID()}`}, 'Fixture', 'local') RETURNING id`;
+      VALUES (${`code:demo.item:inherits-nothing-${crypto.randomUUID()}`}, 'Fixture', 'local') RETURNING id`;
     if (!account || !group) throw new Error("Missing fixture");
     const subject = { type: "service_account" as const, serviceAccountId: account.id };
     const ids: string[] = [];

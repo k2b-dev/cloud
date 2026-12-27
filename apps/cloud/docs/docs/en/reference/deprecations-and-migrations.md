@@ -5,10 +5,27 @@ section: Reference
 order: 1250
 description: Find removed or superseded APIs and the supported migration path.
 tags: [deprecations, migrations, compatibility]
-updated: 2026-12-24
+updated: 2026-12-26
 ---
 
 # Deprecations and migrations
+
+## Service accounts name their owner
+
+Core adds an owner, the access and the managing application to every service
+account when it starts. Nothing changes for people, keys or rights, and there is
+no manual step. `kind` and its fields keep working.
+
+Start the new Core before applications that use the new `@k2b/cloud`, because
+their sign-in reads the new columns. See
+[Start Core first when service accounts get their owner](/en/docs/operations/deployment-upgrades#start-core-first-when-service-accounts-get-their-owner).
+Applications with an older version keep working, because the database fills the
+columns for them.
+
+A program that writes `auth.service_accounts` itself can keep its statements. The
+database now refuses a `code` account whose name does not contain its owner, and a
+row whose old and new columns contradict each other. See
+[API surface](/en/docs/reference/api-surface) for the new fields of `ServiceAccount`.
 
 ## Cloud's deployment files are in one folder
 
