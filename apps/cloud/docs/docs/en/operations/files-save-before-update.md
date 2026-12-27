@@ -111,7 +111,7 @@ pages() {
 for storage in cloud freeipa; do
   # Cloud does not list or open anything in an area that is switched off.
   issue=$(cld --profile "$profile" filesv2 admin inventory --storage "$storage" --kind users --json \
-    2> /dev/null | jq -r '.issue // empty')
+    | jq -r '.issue // empty')
   if [ "$issue" = area_disabled ]; then
     echo "Switched off: $storage" >> "$target/not-saved.txt"
     continue
