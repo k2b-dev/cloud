@@ -91,6 +91,32 @@ in an application:
 When a person ends one of their keys, Cloud also disables its account, so that
 older history entries still show its name.
 
+### What the keys of one person share
+
+What is somebody's own follows whose rights apply. A personal key acts with all
+rights of its person, so all personal keys of this person share what one of them
+made, also after that key has ended. This covers saved SQL queries and runs in
+Grids, comments and Undo in Mail, comments on notes, claimed tasks in Spaces, and
+repeated requests with the same idempotency key. The history still names the key
+that acted. An account with rights of its own, such as an agent, keeps its things
+to itself.
+
+Two things stay with the single key. Only the key that confirmed a permanent
+removal in Grids can retry it, and only the key that began a file upload in Grids
+can finish it.
+
+An application that stores the id of the acting account must not compare it with
+`===`. `serviceAccounts.ownIds({ kind, id })` in `@k2b/cloud/services` returns all
+ids that count as the same owner, the oldest first. `serviceAccounts.ownIdsSql()`
+is the same as a subquery:
+
+```ts
+const mine = await sql`
+  SELECT id FROM app.notes
+  WHERE author_id IN ${serviceAccounts.ownIdsSql({ kind: "service_account", id: account.id })}
+`;
+```
+
 ### Older keys
 
 Keys from before keep their scopes and their rights. An empty list means "no
@@ -99,7 +125,9 @@ limit" for the key of a person. For every other key it allows nothing.
 An application that compares scopes by name refuses a key without scopes, because
 `actor.scopes` is an empty list there. `actor.unscoped` is `true` for such a key.
 Use a [permission context](/en/docs/identity/permission-context), which knows both
-cases, instead of comparing names. An application with an older `@k2b/cloud`
+cases, instead of comparing names. An application that stores a caller for later
+work must also store that the key had no limit, or read the key again. An empty
+list alone means "nothing". An application with an older `@k2b/cloud`
 refuses a request that another application passes on for such a key.
 
 ## Code accounts
@@ -208,9 +236,10 @@ signed-in account and create resources where the account is eligible.
 
 Spaces, Notebooks and Grids still compare scopes by name in some places. A key
 without scopes opens a single space, notebook or base there with the account's
-grant, but lists, search, capabilities and imports into Grids refuse it until
-these applications are changed. In Grids and Pulse, such a key cannot create a
-base yet. Use an OAuth client or an existing key there.
+grant, but lists, search and AI tools refuse it until these applications are
+changed. The same is true for live updates in Spaces and Grids, and for imports
+and exports in Grids. In Grids and Pulse, such a key cannot create a base yet.
+Use an OAuth client or an existing key there.
 
 The API still accepts explicit `scopes` and stores them unchanged; an empty
 list is refused with `400`. This input is deprecated for new keys: omit it. Issuing a key never
