@@ -527,6 +527,7 @@ class Comparison {
     for (const [key, value] of source.entries(before)) {
       const entry = `AcroForm.${source.nameOf(key)}`;
       if (!ORDER.form.has(key) && source.get(value)) this.told(account.ofEntry(before!, key), entry);
+      else if (key === FIELDS && source.array(value).some((field) => source.dict(field) && !this.side.pageFor(field))) this.lost(entry);
     }
   }
 }

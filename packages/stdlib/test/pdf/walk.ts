@@ -25,6 +25,7 @@ const name = (text: string) => PDFName.of(text);
 const ORDER = new Set(["Parent", "Prev", "Next", "First", "Last", "Count", "Kids", "Limits", "Type"]);
 /** Lead back to a page. When another program took this page out, nothing that a person sees is gone. */
 const BACK = new Set(["P", "Pg", "Parent"]);
+const ACTIONS = new Set(["A", "PA", "NA", "OpenAction"]);
 const INHERITED = ["Resources", "MediaBox", "CropBox"];
 /** The notice about the loss of such an entry has a code of its own. */
 const CODES: Record<string, PdfNotice["code"]> = {
@@ -54,6 +55,13 @@ const open = (bytes: Uint8Array) => PDFDocument.load(bytes, { updateMetadata: fa
 const keyOf = (key: PDFName) => key.decodeText();
 const textOf = (value: PDFObject) =>
   value instanceof PDFString || value instanceof PDFHexString ? `(${Buffer.from(value.asBytes()).toString("latin1")})` : String(value);
+
+/** The library that this test reads with takes line ends away from the end of a stream. */
+const withoutEnd = (bytes: Uint8Array) => {
+  let end = bytes.length;
+  while (end > 0 && (bytes[end - 1] === 10 || bytes[end - 1] === 13)) end--;
+  return bytes.subarray(0, end);
+};
 
 /** `offset`: the position of the first page in the result. Without `notices`, everything counts, as in the result. */
 class Walk {
@@ -167,7 +175,9 @@ class Walk {
         this.others(level, "Pages");
         levels.push(...this.list(level.get(name("Kids"))));
       }
-    } else if (entry === "PageLabels")
+    } else if (entry === "OpenAction" && this.get(value) instanceof PDFArray)
+      this.target(entry, value, { ...way, holder: { kind: "links_removed", of: {} } });
+    else if (entry === "PageLabels")
       for (const [, label] of this.tree(value, "Nums", entry)) this.others(this.dict(label), "Label", "PageLabels");
     else if (entry === "URI") this.others(dict, "URI");
     else if (entry === "OCProperties") this.layers(dict);
@@ -239,10 +249,11 @@ class Walk {
     const tree = this.dict(this.dict(catalog.get(name("Names")))?.get(name("Dests")));
     const nodes = [tree];
     const pairs: [PDFObject, PDFObject][] = [];
-    for (let node = nodes.pop(); node; node = nodes.pop()) {
-      const items = this.list(node.get(name("Names")));
+    while (nodes.length > 0) {
+      const node = nodes.pop();
+      const items = this.list(node?.get(name("Names")));
       for (let at = 0; at + 1 < items.length; at += 2) pairs.push([this.get(items[at])!, items[at + 1]!]);
-      for (const kid of this.list(node.get(name("Kids")))) nodes.push(this.dict(kid));
+      for (const kid of this.list(node?.get(name("Kids")))) nodes.push(this.dict(kid));
     }
     const bytes = (key: PDFObject) => (key instanceof PDFName ? `(${keyOf(key)})` : textOf(key));
     const lists: (readonly [PDFObject, PDFObject][])[] = value instanceof PDFName ? [old, pairs] : [pairs, old];
@@ -259,8 +270,8 @@ class Walk {
   private bookmarks(root: PDFDict | undefined) {
     const levels = [this.dict(root?.get(name("First")))];
     const seen = new Set<PDFDict>();
-    for (let level = levels.pop(); level; level = levels.pop())
-      for (let item: PDFDict | undefined = level; item && !seen.has(item); item = this.dict(item.get(name("Next")))) {
+    while (levels.length > 0)
+      for (let item = levels.pop(); item && !seen.has(item); item = this.dict(item.get(name("Next")))) {
         seen.add(item);
         this.dictionary(item, { path: "Bookmark", holder: { kind: "bookmarks_removed", of: item } }, "bookmark");
         levels.push(this.dict(item.get(name("First"))));
@@ -301,7 +312,7 @@ class Walk {
     if (tag && this.later && this.notices.has("tags_removed")) page = this.pageOfTag(page as PDFDict);
     const position = page && this.positions.get(page);
     const values = view.map((part) => this.get(part) ?? PDFNull);
-    const texts = values.map((part) => (part instanceof PDFDict || part instanceof PDFArray ? "" : textOf(part)));
+    const texts = values.map((part) => (part instanceof PDFDict || part instanceof PDFArray || part === PDFNull ? "" : textOf(part)));
     this.fact(`${key} leads to ${position ?? (tag ? "a tag" : "no page")} with ${texts.join(" ")}`, way);
     for (const part of values) if (part instanceof PDFDict || part instanceof PDFArray) this.value(`${key} view`, part, way);
   }
@@ -341,7 +352,7 @@ class Walk {
       return;
     }
     if (found instanceof PDFArray) {
-      this.fact(`${key} is a list of ${this.later ? found.asArray().filter((item) => this.get(item)).length : found.size()}`, { ...way });
+      this.fact(`${key} is a list of ${found.asArray().filter((item) => this.get(item)).length}`, way);
       if (this.seen.has(found)) return;
       this.seen.add(found);
       for (const item of found.asArray()) this.value(`${key}[]`, item, way);
@@ -349,7 +360,7 @@ class Walk {
       this.fact(`${key} is ${found instanceof PDFDict ? "a dictionary" : "a stream"}`, way);
       if (this.seen.has(found)) return;
       this.seen.add(found);
-      if (found instanceof PDFRawStream) this.fact(`stream ${Bun.hash(found.contents)}`, way);
+      if (found instanceof PDFRawStream) this.fact(`stream ${Bun.hash(withoutEnd(found.contents))}`, way);
       this.dictionary(found instanceof PDFStream ? found.dict : found, way, found instanceof PDFDict ? "data" : "stream");
     } else this.fact(`${key} is ${textOf(found)}`, way);
   }
@@ -362,7 +373,8 @@ class Walk {
     for (const [name, value] of dict.entries()) {
       const key = keyOf(name);
       const path = `${way.path}.${key}`;
-      const next: Way = { ...own, path };
+      const acts = !own.holder && ACTIONS.has(key) && this.dict(value);
+      const next: Way = acts ? { path, holder: { kind: "links_removed", of: acts } } : { ...own, path };
       if (kind === "bookmark" && ORDER.has(key)) continue;
       if (kind === "page" && (["Parent", "Type", "Rotate"].includes(key) || this.named(`Page.${key}`))) continue;
       if (kind === "page" && ((key === "B" && this.named("Threads")) || (key === "DPart" && this.named("DPartRoot")))) continue;
@@ -377,6 +389,8 @@ class Walk {
       if (key === "Dest" && (kind === "bookmark" || this.get(dict.get(PDFName.of("Subtype"))) === PDFName.of("Link")))
         this.target("Dest", value, { ...next, holder: way.holder ?? { kind: "links_removed", of: dict } });
       else if (key === "D" && isAction && action === PDFName.of("GoTo")) this.target("GoTo", value, next);
+      // Another file can have an attached file with this key. Then the link names the new key.
+      else if (key === "N" && this.later && path.endsWith(".T.N") && this.get(dict.get(PDFName.of("R"))) === PDFName.of("C")) continue;
       else if (key === "P" && path.endsWith(".T.P") && this.get(dict.get(PDFName.of("R"))) === PDFName.of("C"))
         this.pageNumber(value, next);
       else if (key === "URI" && isAction && this.document.catalog.has(PDFName.of("URI"))) continue;

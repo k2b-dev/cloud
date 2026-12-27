@@ -100,13 +100,18 @@ describe("small things of an appended file", () => {
   const removed = (...entries: string[]): PdfNotice[] => entries.map((entry) => ({ code: "document_entry_removed", document: 1, entry }));
   const lost: PdfNotice[] = [{ code: "links_removed", document: 1, count: 1 }];
   const nothing = () => "";
-  const CASES: Record<string, { file: Uint8Array; notices: PdfNotice[] }> = {
+  const CASES: Record<string, { first?: Uint8Array; file: Uint8Array; notices: PdfNotice[] }> = {
     "the name of the list of layers and how it is shown": {
+      first: LAYERS("", ""),
       file: LAYERS("", "/Name (view) /Creator (program) /ListMode /VisiblePages"),
       notices: removed("OCProperties.D.Name", "OCProperties.D.Creator", "OCProperties.D.ListMode"),
     },
-    "other views of the layers": { file: LAYERS("/Configs [<< /Name (other) >>]", ""), notices: removed("OCProperties.Configs") },
-    "no other view of the layers": { file: LAYERS("/Configs []", ""), notices: [] },
+    "other views of the layers": {
+      first: LAYERS("", ""),
+      file: LAYERS("/Configs [<< /Name (other) >>]", ""),
+      notices: removed("OCProperties.Configs"),
+    },
+    "no other view of the layers": { first: LAYERS("", ""), file: LAYERS("/Configs []", ""), notices: [] },
     "fonts and settings of a form without fields": {
       file: withEntries(({ font }) => `/AcroForm << /Fields [] /DR << /Font << /F ${font} 0 R >> >> /DA (/F 9 Tf) /SigFlags 2 >>`),
       notices: removed("AcroForm.DR", "AcroForm.DA"),
@@ -146,11 +151,27 @@ describe("small things of an appended file", () => {
       notices: removed("Page.Mark", "Mark"),
     },
   };
-  for (const [label, { file, notices }] of Object.entries(CASES))
+  for (const [label, { first = plain, file, notices }] of Object.entries(CASES))
     test(label, async () => {
-      const result = await pdf.append([plain, file]);
+      const result = await pdf.append([first, file]);
       if (!result.ok) throw new Error(result.error.message);
       expect(result.data.notices).toEqual(notices);
-      expect(await missing([plain, file], result.data)).toEqual([]);
+      expect(await missing([first, file], result.data)).toEqual([]);
+    });
+});
+
+test("a form that lists a field below another one, which does not know it", async () => {
+  const draft = new Draft("form");
+  const [parent, known, unknown] = [draft.pdf.reserve(), draft.pdf.reserve(), draft.pdf.reserve()];
+  draft.pdf.set(parent, `<< /T (parent) /FT /Tx /Kids [${known} 0 R] >>`);
+  draft.pdf.set(known, `<< /T (known) /Parent ${parent} 0 R >>`);
+  draft.pdf.set(unknown, `<< /T (unknown) /Parent ${parent} 0 R >>`);
+  draft.page();
+  const file = draft.build(`/AcroForm << /Fields [${parent} 0 R ${unknown} 0 R] >>`);
+  for (const result of [await pdf.append([file, plain]), await pdf.rotatePages(file, { degrees: 90 }), await pdf.reorderPages(file, [1])])
+    expect(result.ok ? "ok" : result.error).toMatchObject({
+      code: "UNSUPPORTED",
+      message: "Something in the file cannot be kept, and no notice can name it: AcroForm.Fields.",
+      document: 0,
     });
 });

@@ -231,7 +231,7 @@ result.
 | `DAMAGED` | 422 | The file is no PDF, is cut off or contradicts itself |
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
-| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also when something in the file would be lost or changed and no notice can name it. The message then says where it stands. |
+| `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password. Also when something in the file would be lost or changed and no notice can name it. The message then says where it stands. One example is a form that lists a field below another field which does not know it. |
 | `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
 | `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
 | `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
