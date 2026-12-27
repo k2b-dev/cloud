@@ -25,6 +25,9 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const calendar = useCalendar();
   let root!: HTMLDivElement;
   let face!: HTMLElement;
+  let shadow!: HTMLElement;
+  /** The room between the edge of the track and the steps, in px. */
+  let rim = 0;
   const [widths, setWidths] = createSignal<{ words: SliderWords; form: SliderForm }>();
   /** The step the face is closest to while it is dragged or leans. */
   const [near, setNear] = createSignal<ScaleStep>();
@@ -48,8 +51,12 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   const draw = (place: number) => {
     if (!widths()) return;
     const { left, width } = sliderFace(place, slotsFor, steps());
-    // Cut out of a face over the whole slider, because changing a width would lay out the head in every frame.
-    face.style.clipPath = `inset(0 calc(100% - ${left + width}px) 0 ${left}px round 6px)`;
+    const from = rim + left;
+    // Cut out of a face over the whole slider, which glides without rounding to whole px and lays out nothing.
+    face.style.clipPath = `inset(0 calc(100% - ${from + width}px) 0 ${from}px round var(--k2-seg-value-radius))`;
+    // A cut shape casts no `box-shadow`, so a box of its own does. CSS keeps its layout away from the head.
+    shadow.style.left = `${from}px`;
+    shadow.style.width = `${width}px`;
   };
   const rest = () => {
     setNear(undefined);
@@ -64,10 +71,11 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
   };
 
   const measure = () => {
+    rim = Number.parseFloat(getComputedStyle(root).paddingLeft);
     const box = (selector: string) => root.querySelector(selector)?.getBoundingClientRect().width ?? 0;
     const word = (step: ScaleStep) => box(`[data-step="${step}"]`) - 24;
     // On a phone, or for fingers, the steps are plain words and their room is not there.
-    const form: SliderForm = calendar.phone() ? { equal: root.clientWidth } : calendar.size().touch ? "words" : "points";
+    const form: SliderForm = calendar.phone() ? { equal: root.clientWidth - 2 * rim } : calendar.size().touch ? "words" : "points";
     const point =
       form === "words"
         ? Math.max(0, ...steps().map((step) => (WEEKS_OF[step] ? word(step) + 4 : 0)))
@@ -138,7 +146,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
       root.setPointerCapture(drag.id);
       calendar.handle()?.finish();
     }
-    const place = sliderPlace(event.clientX - drag.left, slotsFor(undefined));
+    const place = sliderPlace(event.clientX - drag.left - rim, slotsFor(undefined));
     const step = steps()[Math.round(place)]!;
     drag.step = step;
     const band = calendar.bandSteps();
@@ -203,7 +211,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
           calendar.open(item.step);
         }}
       >
-        <span data-word={name()}>{name()}</span>
+        <span>{name()}</span>
       </button>
     );
   };
@@ -236,6 +244,7 @@ export const Slider = (props: { ref: (handle: SliderHandle) => void }) => {
     >
       <i class="k2-tcal-face" aria-hidden="true">
         <i ref={face} />
+        <i ref={shadow} />
       </i>
       <For each={before()}>{(step) => <Step step={step} />}</For>
       <div class="k2-tcal-points" hidden={points().length === 0}>
