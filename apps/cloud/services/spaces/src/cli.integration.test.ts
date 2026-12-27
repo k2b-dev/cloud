@@ -298,7 +298,7 @@ if (process.env.SPACES_CLI_CHILD !== "1") {
           const [left] = await sql<{ rrule: string; exdate: string[] }[]>`
             SELECT recurrence_rrule AS rrule, array_to_json(recurrence_exdate) AS exdate FROM spaces.items
             WHERE id = ${series.id}::uuid`;
-          expect(left!.rrule).toContain("UNTIL=20270413T065959Z");
+          expect(left!.rrule).toBe("FREQ=WEEKLY;COUNT=4");
           expect(left!.exdate.map((date) => new Date(date).toISOString()).sort()).toEqual([
             "2027-03-30T07:00:00.000Z",
             "2027-04-06T07:00:00.000Z",
