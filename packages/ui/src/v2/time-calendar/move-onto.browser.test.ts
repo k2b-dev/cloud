@@ -194,6 +194,7 @@ test("a task dropped on a full time stays in view when its own ring is clicked",
       page.locator("[data-front] [data-entry]").evaluateAll((all) => all.map((one) => (one as HTMLElement).dataset.entry));
     const before = await shown();
     expect([before.includes("hand"), await page.locator("[data-front] .k2-tcal-hour-more").count()]).toEqual([true, 1]);
+    // settled: the task was just put there, and nothing moves afterwards
     const ring = (await page.locator("[data-front] [data-check='hand']").boundingBox())!;
     await page.mouse.click(ring.x + ring.width / 2, ring.y + ring.height / 2);
     await nextFrames(page);
@@ -222,7 +223,6 @@ test("the edges that change a length take at most a third of the height, at ever
         });
         await atRest(page);
       }
-      // settled: the hours are at rest, and nothing else moves here
       const found = await page.evaluate(() => {
         const wrong: string[] = [];
         let [seen, pulled] = [0, 0];
