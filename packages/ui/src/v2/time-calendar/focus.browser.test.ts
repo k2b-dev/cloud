@@ -50,23 +50,24 @@ const works = async (page: Page) => {
   return (await from()) > before;
 };
 /**
- * Waits until the weeks have not moved for a while. A band that stretches or straightens itself is not there yet, and after
- * a gesture it stands still for up to 0.8 seconds before it does.
+ * Waits until the picture has not moved for a while, the weeks or the hours that zooming led to. A band that stretches or
+ * straightens itself is not there yet, and after a gesture it stands still for up to 0.8 seconds before it does.
  */
 const rested = async (page: Page, cause: string) => {
   // settled: this is the wait itself
   await page.evaluate(
     async (still) => {
       const at = () => {
-        const band = document.querySelector<HTMLElement>(".k2-tcal-band")!;
-        return `${band.scrollTop} ${band.style.gridAutoRows} ${band.dataset.free}`;
+        const shown = document.querySelector<HTMLElement>(".k2-tcal-band, .k2-tcal-hours-scroll")!;
+        const { scrollLeft, scrollTop, scrollHeight, style, dataset } = shown;
+        return `${shown.className} ${scrollLeft} ${scrollTop} ${scrollHeight} ${style.gridAutoRows} ${dataset.free}`;
       };
       for (let [before, since, end] = [at(), performance.now(), performance.now() + 8000]; performance.now() < end; ) {
         await new Promise((done) => setTimeout(done, 50));
         if (at() !== before) [before, since] = [at(), performance.now()];
         else if (performance.now() - since > still && before.endsWith("undefined")) return;
       }
-      throw new Error(`the weeks never came to rest: ${at()}`);
+      throw new Error(`the picture never came to rest: ${at()}`);
     },
     /wheel|pinch/.test(cause) ? 900 : 250,
   );
@@ -153,6 +154,14 @@ const MOTION = {
   wheel: (page: Page, at?: At) => move(page, "wheel", at),
   "pinch in": (page: Page, at?: At) => move(page, "pinch in", at),
   "pinch out": (page: Page, at?: At) => move(page, "pinch out", at),
+  "pinch into the hours and back": async (page: Page, at?: At) => {
+    do {
+      await move(page, "pinch in", at);
+      await rested(page, "pinch in");
+    } while (!(await page.locator(".k2-tcal-hours-scroll").count()));
+    await move(page, "pinch out", at);
+    await page.locator(".k2-tcal-band").waitFor();
+  },
   "another step": (page: Page) => setPlace(page, "2weeks"),
   "another start of the week": (page: Page) => page.evaluate(() => window.calendarPage.setWeekStart(0)),
   "a place years away": (page: Page) =>
