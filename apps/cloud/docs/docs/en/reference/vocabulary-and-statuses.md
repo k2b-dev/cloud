@@ -26,6 +26,9 @@ read in the interface.
 | Principal | User, group, service account, authenticated users, or public |
 | Permission | `none`, `read`, `write`, or `admin` |
 | Resource-bound service account | Machine identity behind the API keys of one application resource; in other applications it gets only what is public or shared with it |
+| Account of a person with rights of its own | Machine identity that a person gave access to single objects; each grant counts only while the person manages the object |
+| Basis | The grant that allowed a grant of such an account |
+| At rest | A grant whose basis exists but does not count now |
 | Delegated service account | Machine credential acting for a user |
 | Standalone service account | Machine identity with its own grants and no resource binding (`standalone` or `agent`) |
 | Agent | Standalone service account that surfaces as an agent in pickers, activity, and audit |

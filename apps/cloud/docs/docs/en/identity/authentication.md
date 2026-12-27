@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Request identity
@@ -75,7 +75,7 @@ invalid explicit bearer does not silently fall back to the cookie.
 | Session cookie | Browser | User |
 | App session cookie (preview) | The installed [Cloud app](#app-sessions-preview) | User |
 | Personal API key | CLI or personal automation | Service account with delegated user |
-| Resource API key | Integration bound to one resource | Resource-bound service account |
+| Resource API key | Integration of one resource; in other applications it gets only what is public or shared with its account | Resource-bound service account |
 | Standalone API key | Integration or agent with its own identity | Standalone service account |
 | OAuth authorization-code token | App acting for a user | User |
 | OAuth client-credentials token | Service integration or agent | Resource-bound or standalone service account |
@@ -238,8 +238,8 @@ Code of a resource is then called by its type, such as "Code of a mailbox".
 
 | Fact | Answers |
 | --- | --- |
-| `account` | Who acts: a person or a service account, with `id`, `name`, and `avatarHash`. A history saves its kind and `id`, because `name` can be a title that not everyone may see. The account of a person's API key also has `ownerName`, only for display |
-| `person` | The user whose rights apply. Null for every account with rights of its own, such as a key of an object or of the organization, or Code of an object |
+| `account` | Who acts: a person or a service account, with `id`, `name`, and `avatarHash`. A history saves its kind and `id`, because `name` can be a title that not everyone may see. The account of a person's API key, and an account of a person with rights of its own, also have `ownerName`, only for display |
+| `person` | The user whose rights apply. Null for every account with rights of its own, such as a key of an object or of the organization, Code of an object, or [an account that a person gave less than they have](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own) |
 | `credential` | How the request signed in: `session` (browser), `mobile` (Cloud app), `oauth`, or `api_key`. `id` is the key or OAuth client. `scopes` is the upper limit, and null means no limit. `expiresAt` is the end of the sign-in, and null for a key without an end |
 | `relayedBy` | The application that passed the request on, such as `core` for a capability call. Null when the browser, phone, or program sent it directly |
 | `mandate` | `id` and `revision` of the lasting order behind the call, such as an approved version of Code. `credential` is then null, because nobody signed in |

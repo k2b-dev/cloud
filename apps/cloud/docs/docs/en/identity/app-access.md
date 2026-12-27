@@ -5,7 +5,7 @@ section: Identity and access
 order: 315
 description: Declare who may use an application and keep entry and discovery decisions consistent.
 tags: [identity, applications, authorization]
-updated: 2026-11-13
+updated: 2026-12-27
 ---
 
 # App access
@@ -46,6 +46,7 @@ For a service account, its access and its owner decide:
 | Account | `signedIn()`, `noGuests()` | `roles()` | `resources()` | `grants()` |
 | --- | --- | --- | --- | --- |
 | Uses the rights of a person, such as a personal API key | Like the person | Like the person | Like the person | Like the person |
+| Account of a person with rights of its own | If the person may enter | No | With a right of its own, if the person may enter | With an entry for exactly this account, if the person may enter |
 | Account of the organization, such as an agent | Yes | No | With a right of its own or of its group | With an entry for the account or its group |
 | Account of an object or an app, such as an API key at a Space | Yes, also in other applications | No | With a right of its own | With an entry for exactly this account |
 | Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
@@ -116,6 +117,7 @@ const workspace = {
         groupId: db`a.group_id`,
         serviceAccountId: db`a.service_account_id`,
         authenticatedOnly: db`a.authenticated_only`,
+        basisId: db`a.basis_id`,
       },
     });
     const query = db<{ allowed: boolean }[]>`

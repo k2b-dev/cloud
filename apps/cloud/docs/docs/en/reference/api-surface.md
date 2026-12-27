@@ -303,6 +303,8 @@ code that builds a `ServiceAccount` itself still compiles. For a resource of an
 application, `ref` is the older `<appId>.<resourceType>` and `resourceId`, which can
 differ from the reference that the application publishes. Until applications have
 moved, keep `kind` for the checks that this documentation describes.
+`kind` is `null` for an account that a person owns and that has rights of its own. See
+[An account of a person with rights of its own](/en/docs/identity/service-accounts#an-account-of-a-person-with-rights-of-its-own).
 `@k2b/cloud/contracts` exports `ServiceAccountOwnerSchema`,
 `ServiceAccountAccessSchema` and `ServiceAccountManagerSchema` with their types.
 

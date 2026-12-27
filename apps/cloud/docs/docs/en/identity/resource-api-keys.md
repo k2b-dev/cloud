@@ -39,7 +39,9 @@ for the complete binding, grant, and scope check.
 
 ## Create a resource API key
 
-A resource API key gives an integration access to one application resource.
+A resource API key gives an integration access to one application resource. The
+key can also enter other applications that are open to all signed-in people. There
+it gets only what is public or shared with its account.
 
 Each create, list, and revoke route requires a user-backed actor with `admin`
 permission on that resource.
