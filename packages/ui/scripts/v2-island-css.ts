@@ -423,42 +423,34 @@ const namesAround = (node: Node): string[] => {
 
 /**
  * A rule that matches nothing and keeps WebKit's look up to date. When an element comes or goes, WebKit asks
- * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent it has marked as
- * "my children ask for the last place". `:has()` sets that mark while WebKit styles the anchor, and WebKit clears it when
- * it goes on to the children, so the anchor kept an outdated look, also with v2.css as written. A selector that asks the
- * children themselves sets the mark again each time, whether it matches or not.
+ * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent that carries a mark.
+ * The mark "my children ask for the last place" does not last: `:has()` sets it while WebKit styles the anchor, and WebKit
+ * clears it when it goes on to the children, so the anchor kept an outdated look, also with v2.css as written. The mark "a
+ * `:has()` asks for siblings here" lasts, and below it WebKit asks both neighbours of a change again. So for each element
+ * that a `:has()` of the sheet asks for a place, the rule asks its parent for two of them side by side.
  *
- * It asks only the elements that a `:has()` of the sheet asks for a place. The browser styles an element it has asked
- * again, with everything in it, when something comes or goes beside it: with `:last-child` asked of every element, a
- * menu beside a whole app restyled the app. So each selector names its element first and asks the place after that, and
- * `:not(*)` ends it. In `:where()` WebKit keeps the order, outside of it a place comes before all other pseudo-classes.
+ * It never asks an element for its place. That would set the lost mark too, but the browser then styles the element
+ * again, with everything in it, whenever something comes or goes beside it: a table, a pane or a whole app.
+ *
+ * Only WebKit gets the rule. Chromium keeps no outdated look, and there the same marks make every change restyle all
+ * elements beside it. `-webkit-nbsp-mode` is a property that only WebKit knows.
  */
 export const placeMarks = (css: string): string => {
-  const marks = new Set<string>();
-  const inside = WRAPPERS.map((tag) => `${tag}>*`).join(",");
+  const names = new Set<string>();
   postcss.parse(css).walkRules((rule) => {
     if (!rule.selector.includes(":has(") || !rule.selector.includes("-child")) return;
     selectorParser((root) =>
       root.walkPseudos((has) => {
         if (has.value !== ":has") return;
         has.walkPseudos((asked) => {
-          if (!STRUCTURAL.has(asked.value)) return;
-          const { nodes } = asked.parent as Selector;
-          const compound = compoundAround(asked);
-          const before = nodes.slice(0, nodes.indexOf(compound[0] as Selector["nodes"][number])).map((node) => String(node).trim());
-          const wrapper = WRAPPERS.find((tag) => String(compound[0]).trim() === tag);
-          const inWrapper = before.length === 2 && WRAPPERS.includes(before[0]!) && before[1] === ">";
-          // the place of a wrapper is asked for the element it holds, around which this selector stands
-          for (const name of namesAround(wrapper ? pseudoAround(asked) : asked))
-            for (const place of asked.value === ":only-child" ? [":first-child", ":last-child"] : [asked.value])
-              if (wrapper) marks.add(`:not(*)>${wrapper}${place}>${name}`);
-              else if (inWrapper) marks.add(`${name}:where(${inside}):where(${place}):where(:not(*))`);
-              else marks.add(`${name}${place}:not(*)`);
+          if (STRUCTURAL.has(asked.value)) for (const name of namesAround(asked)) names.add(name);
         });
       }),
     ).processSync(rule.selector);
   });
-  return marks.size ? `${[...marks].sort().join(",")}{color:inherit}` : "";
+  // `:not(*)` stands first, because a browser reads a selector from its end and must come to the `:has()`
+  const marks = [...names].sort().map((name) => `:not(*)>:has(>${name}+${name})>${name}`);
+  return marks.length ? `@supports (-webkit-nbsp-mode:normal){${marks.join(",")}{color:inherit}}` : "";
 };
 
 /**

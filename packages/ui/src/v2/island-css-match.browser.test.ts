@@ -458,16 +458,18 @@ test("random pages stay up to date through random changes at an end", async () =
 }, 120_000);
 
 // The pages are drawn from the rules, so a new rule draws others. This shows that they still find what they are for:
-// without either half of the last rule, WebKit keeps an old look on one of them. When this fails after an update of
-// WebKit, it no longer needs that half.
-test.skipIf(browserName !== "webkit").each([":first-child", ":last-child"])(
+// without the part of the last rule for elements, or without the one for wrappers, WebKit keeps an old look on one of
+// them. When this fails after an update of WebKit, it no longer needs that part.
+test.skipIf(browserName !== "webkit").each(["elements", "wrappers"])(
   "without the marks for %s, one of the same random pages shows an old look in WebKit",
-  async (place) => {
+  async (part) => {
     const sheet = postcss.parse(shippedV2Css(source));
-    const last = sheet.last as postcss.Rule;
-    expect(String(last)).toBe(placeMarks(shippedV2Css(source)));
+    const gate = sheet.last as postcss.AtRule;
+    expect(String(gate)).toBe(placeMarks(shippedV2Css(source)));
+    const last = gate.first as postcss.Rule;
     const all = selectorParser().astSync(last.selector).nodes.map(String);
-    const left = all.filter((selector) => !selector.includes(place));
+    const left = all.filter((selector) => /solid-(island|client)/.test(selector) === (part === "elements"));
+    expect(left.length).toBeGreaterThan(0);
     expect(left.length).toBeLessThan(all.length);
     last.selector = left.join(",");
     expect(await outdatedPage(String(sheet))).toBeDefined();

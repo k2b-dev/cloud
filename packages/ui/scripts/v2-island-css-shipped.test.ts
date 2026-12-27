@@ -66,17 +66,20 @@ test("inside :has(), no place of the shipped sheet stands on a wrapper without i
   expect([...found]).toEqual([]);
 }, 30_000);
 
-test("the marks that keep WebKit up to date name each element that a :has() asks for a place, where it stands", () => {
+test("the marks that keep WebKit up to date name each element that a :has() asks for a place, and ask none for it", () => {
   const of = (css: string) => placeMarks(shippedV2Css(css, none));
-  const held = (place: string) => `:not(*)>solid-client${place}>.b,:not(*)>solid-island${place}>.b`;
-  expect(of(".a:has(> .b:last-child){x:1}")).toBe(`.b:last-child:not(*),${held(":last-child")}{color:inherit}`);
-  expect(of(".a:has(> .b:not(:first-child)){x:1}")).toContain(".b:first-child:not(*)");
-  expect(of(".a:has(> :is(.b, .c):only-child){x:1}")).toContain(".c:first-child:not(*),.c:last-child:not(*)");
-  // only in a wrapper does `.a + .c` ask `.a` for a place, and there the wrapper is asked first
-  expect(of(".a + .c{x:1}")).toBe(".a:where(solid-island>*,solid-client>*):where(:last-child):where(:not(*)){color:inherit}");
+  const mark = (...names: string[]) =>
+    `@supports (-webkit-nbsp-mode:normal){${names.map((name) => `:not(*)>:has(>${name}+${name})>${name}`).join(",")}{color:inherit}}`;
+  expect(of(".a:has(> .b:last-child){x:1}")).toBe(mark(".b", "solid-client", "solid-island"));
+  expect(of(".a:has(> .b:not(:first-child)){x:1}")).toBe(mark(".b", "solid-client", "solid-island"));
+  expect(of(".a:has(> :is(.b, .c):only-child){x:1}")).toBe(mark(".b", ".c", "solid-client", "solid-island"));
+  // only in a wrapper does `.a + .c` ask `.a` for a place
+  expect(of(".a + .c{x:1}")).toBe(mark(".a"));
   expect(of(".a:last-child{x:1} .a:has(.b){x:1}")).toBe("");
   // without a name every element is asked: dear, and right
-  expect(of(".a:has(> :last-child){x:1}")).toContain("*:last-child:not(*)");
+  expect(of(".a:has(> :last-child){x:1}")).toBe(mark("*", "solid-client", "solid-island"));
+  // a browser styles an element that was asked for its place again, with all it holds, when something comes beside it
+  expect(marks).not.toMatch(/-child|-of-type|:empty/);
 });
 
 test("the marks end the shipped sheet and stay when Bun minifies it", async () => {
@@ -86,12 +89,15 @@ test("the marks end the shipped sheet and stay when Bun minifies it", async () =
     const entry = join(folder, "marks.css");
     writeFileSync(entry, marks);
     const build = await Bun.build({ entrypoints: [entry], minify: true });
+    const minified = await build.outputs[0]!.text();
+    // only WebKit may read them: in Chromium they cost a lot (`placeMarks`)
+    expect(minified).toMatch(/^@supports \(-webkit-nbsp-mode:normal\)\{[^@]+\}\}\s*$/);
     // it writes them as several rules, and an attribute's value without quotes
     const selectors = (css: string) =>
       selectorNodes(css).flatMap((node) =>
         node.type === "rule" ? selectorParser().astSync(node.selector.replaceAll('"', "")).nodes.map(String) : [],
       );
-    expect(selectors(await build.outputs[0]!.text()).sort()).toEqual(selectors(marks).sort());
+    expect(selectors(minified).sort()).toEqual(selectors(marks).sort());
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
