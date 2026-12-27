@@ -357,14 +357,15 @@ for (const [width, height, last] of [
     );
   }, 20_000);
 
-// However long the words are, they never lie over a button: a click anywhere on it reaches it.
+// However long the words are, they never lie over a button or behind one: a click anywhere on it reaches it, and every
+// word can be read.
 const wordy = {
   de: `${long} ${long}`,
   en: "The payment does not cover the whole invoice. An amount of 120.00 € stays open and is kept as a part payment. Send a reminder when it is not paid within the next two weeks.",
 };
 for (const width of [1440, 390])
   for (const wide of [true, false])
-    test(`${width} px, ${wide ? "a wide" : "a regular"} dialog: each button can be pressed over its whole area beside long words`, async () => {
+    test(`${width} px, ${wide ? "a wide" : "a regular"} dialog: long words stand clear of the buttons, and each can be pressed over its whole area`, async () => {
       await withPage(
         width,
         844,
@@ -378,8 +379,21 @@ for (const width of [1440, 390])
                 const words = foot.querySelector(".k2-dialog-status")!;
                 const range = document.createRange();
                 range.selectNodeContents(words);
+                const rects = [...range.getClientRects()];
                 return {
-                  lines: new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size,
+                  lines: new Set(rects.map((rect) => Math.round(rect.top))).size,
+                  behind: [...foot.querySelectorAll<HTMLElement>(".k2-btn")].flatMap((button) => {
+                    const box = button.getBoundingClientRect();
+                    return rects.some(
+                      (rect) =>
+                        rect.left < box.right - 0.5 &&
+                        box.left < rect.right - 0.5 &&
+                        rect.top < box.bottom - 0.5 &&
+                        box.top < rect.bottom - 0.5,
+                    )
+                      ? [button.textContent]
+                      : [];
+                  }),
                   covered: [...foot.querySelectorAll<HTMLElement>(".k2-btn")].flatMap((button) => {
                     const box = button.getBoundingClientRect();
                     // the corners are round, so the points keep a little off them
@@ -390,7 +404,8 @@ for (const width of [1440, 390])
                   }),
                 };
               });
-              expect({ lang, kind, several: found.lines > 1, covered: found.covered }).toEqual({ lang, kind, several: true, covered: [] });
+              const { lines, behind, covered } = found;
+              expect({ lang, kind, several: lines > 1, behind, covered }).toEqual({ lang, kind, several: true, behind: [], covered: [] });
             }
         },
         wide,

@@ -10875,17 +10875,25 @@
 }
 /* A version that does not show is hidden as a whole, its own box too: the versions lie on each other, so that box would
    take every press meant for the one shown. Hidden, nothing in it is reached by a pointer, by Tab, by the search in the
-   page or by a screen reader, also no part that shows itself whatever stands around it (the chosen stars of a rating). */
-.k2-ui .k2-fswap > fieldset:disabled * {
+   page or by a screen reader, also no part that shows itself whatever stands around it (the chosen stars of a rating).
+   The attribute, not `:disabled`: in a form that is locked as a whole the version shown is disabled too, and stays. */
+.k2-ui .k2-fswap > fieldset[disabled] * {
   visibility: hidden !important;
 }
 .k2-ui .k2-fswap-version > .k2-frow {
   padding: 0;
 }
-/* as a cell of a row, each version's field stands on the row's lines: labels, controls and hints */
+/* as a cell of a row, the one field of a version stands on the row's lines: labels, controls and hints. Several fields
+   stand below each other, and the height they need more goes under the controls of the row, not between them. */
+.k2-ui .k2-frow:where(:has(> .k2-fswap)) {
+  grid-template-rows: minmax(20px, auto) auto 1fr;
+}
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version {
+  grid-row: 1 / -1;
+}
 .k2-ui .k2-frow > .k2-fswap,
-.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version,
-.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field {
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version:where(:has(> .k2-field:only-child)),
+.k2-ui .k2-frow > .k2-fswap > fieldset > .k2-fswap-version > .k2-field:where(:only-child) {
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
   row-gap: 4px;
@@ -21754,7 +21762,7 @@
     align-self: auto;
   }
   .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap,
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > .k2-fswap-version {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > fieldset > .k2-fswap-version {
     grid-row: auto;
     grid-template-rows: none;
   }

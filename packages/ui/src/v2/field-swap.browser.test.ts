@@ -12,9 +12,11 @@ let browser: Browser;
 let bundle: string;
 let markup: string;
 let press: { bundle: string; markup: string };
+let cells: { bundle: string; markup: string };
 beforeAll(async () => {
   [browser, bundle, markup] = await Promise.all([launchBrowser(), demoBundle("../v2-field-swap"), serverMarkup("../v2-field-swap")]);
   press = { bundle: await demoBundle("../v2-field-swap-press"), markup: await serverMarkup("../v2-field-swap-press") };
+  cells = { bundle: await demoBundle("../v2-field-swap-cells"), markup: await serverMarkup("../v2-field-swap-cells") };
 }, launchHookMs);
 afterAll(async () => {
   await browser?.close();
@@ -132,6 +134,8 @@ test("in a wide pane the place ends where the fields around it end", async () =>
 declare global {
   interface Window {
     __pressed?: EventTarget | null;
+    __cell?: (shown: "one" | "two" | "three") => void;
+    __lock?: (locked: boolean) => void;
     __show?: (pair: "low" | "high", trio: "first" | "second" | "third") => void;
     find(text: string, caseSensitive?: boolean, backwards?: boolean, wrap?: boolean): boolean;
   }
@@ -202,7 +206,7 @@ for (const { by, width } of [
           const wrong = await page.evaluate(() => {
             const target = window.__pressed;
             if (!(target instanceof Element)) return "not pressed";
-            return target.closest(".k2-fswap > fieldset:disabled > .k2-fswap-version") ? "pressed a hidden version" : undefined;
+            return target.closest(".k2-fswap > fieldset[disabled] > .k2-fswap-version") ? "pressed a hidden version" : undefined;
           });
           if (wrong) missed.push(`${x} ${y} ${wrong}`);
         }
@@ -210,7 +214,7 @@ for (const { by, width } of [
 
         // not seen, not found by the search in the page, not said by a screen reader
         await settled(page);
-        const seen = await page.locator(".k2-fswap > fieldset:disabled > .k2-fswap-version").evaluateAll((versions) => ({
+        const seen = await page.locator(".k2-fswap > fieldset[disabled] > .k2-fswap-version").evaluateAll((versions) => ({
           versions: versions.length,
           visible: versions
             .flatMap((version) => [version, ...version.querySelectorAll("*")])
@@ -240,6 +244,99 @@ for (const { by, width } of [
           if (stop === "After") break;
         }
         expect([...stops]).toEqual([...shown, "After"]);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+// Field.Swap alone and as a cell of a row, its versions with one, two and three fields (v2-field-swap-cells.demo.tsx).
+const labels = { one: ["Group"], two: ["Address", "Key"], three: ["Host", "Port", "Path"] };
+const kinds = ["one", "two", "three"] as const;
+for (const width of [1440, 390])
+  test(`at ${width} px the fields of a version stand below each other, and a form locked as a whole still shows them`, async () => {
+    const page = await browser.newPage({ viewport: { width, height: 1200 } });
+    page.setDefaultTimeout(10_000);
+    const errors = pageErrors(page);
+    try {
+      await page.setContent(
+        `<!doctype html><html lang="en"><head><meta charset="utf-8"><style>${css}</style><style>html, body { margin: 0; height: 100%; } #root { position: fixed; inset: 0; display: flex; }</style></head><body class="k2-ui"><div id="root">${cells.markup}</div></body></html>`,
+      );
+      await page.addScriptTag({ content: cells.bundle });
+      await page.waitForFunction(() => window.__mounted === true && !!window.__cell);
+      const read = async () => {
+        await settled(page);
+        return page.locator("[data-case]").evaluateAll((cases) =>
+          cases.map((place) => {
+            // every field a person sees: its words, and where its label and its control stand
+            const fields = [...place.querySelectorAll(".k2-field")].filter((field) => getComputedStyle(field).visibility === "visible");
+            const top = (part: Element) => Math.round(part.getBoundingClientRect().top);
+            const parts = fields.map((field) => {
+              const { left, right, top: from, bottom } = field.getBoundingClientRect();
+              const label = field.querySelector(".k2-field-label")!;
+              const control = field.querySelector(".k2-input")!;
+              return { name: label.textContent!, left, right, from, bottom, label: top(label), control: top(control) };
+            });
+            const own = parts.filter((part) => part.name !== "Name");
+            return {
+              case: place.getAttribute("data-case")!,
+              shown: own.map((part) => part.name),
+              height: Math.round(place.getBoundingClientRect().height),
+              on: parts.flatMap((one, at) =>
+                parts
+                  .slice(at + 1)
+                  .filter(
+                    (other) =>
+                      one.left < other.right - 0.5 &&
+                      other.left < one.right - 0.5 &&
+                      one.from < other.bottom - 0.5 &&
+                      other.from < one.bottom - 0.5,
+                  )
+                  .map((other) => `${one.name} on ${other.name}`),
+              ),
+              columns: new Set(own.map((part) => `${Math.round(part.left)} ${Math.round(part.right)}`)).size,
+              gaps: own.slice(1).map((part, at) => Math.round(part.from - own[at]!.bottom)),
+              // from the label of each field to its control
+              reach: parts.map((part) => part.control - part.label),
+              name: parts.filter((part) => part.name === "Name").map((part) => [part.label, part.control]),
+              first: [own[0]?.label, own[0]?.control],
+              off: [...place.querySelectorAll("input")].filter((input) => input.matches(":disabled")).length,
+            };
+          }),
+        );
+      };
+      let still: { case: string; height: number; name: number[][] }[] | undefined;
+      // each choice once in an open form and once in a locked one, so that the lock also stands while the choice changes
+      for (const locked of [false, true]) {
+        await page.evaluate((locked) => window.__lock!(locked), locked);
+        for (const kind of kinds) {
+          await page.evaluate((kind) => window.__cell!(kind), kind);
+          const rows = await read();
+          for (const row of rows) {
+            const beside = row.case === "pair" || (row.case === "row" && width === 1440);
+            const at = `${kind} in ${row.case}${locked ? ", locked" : ""}`;
+            const { shown, on, columns, gaps, reach, first } = row;
+            expect({ at, shown, on, columns, gaps, reach, first }).toEqual({
+              at,
+              shown: labels[kind],
+              on: [],
+              columns: 1,
+              gaps: labels[kind].slice(1).map(() => 12),
+              reach: reach.map(() => 24),
+              // beside a field, the first one of the version stands on its lines
+              first: beside ? row.name[0]! : first,
+            });
+            // locked, every control is disabled; open, those of the other versions and the one disabled by itself
+            const inputs = row.case === "alone" ? 6 : 7;
+            const open = row.case === "alone" ? labels[kind].length : labels[kind].length + 1;
+            expect({ at, off: row.off }).toEqual({ at, off: locked ? inputs : inputs - open + (kind === "two" ? 1 : 0) });
+          }
+          // neither a choice nor the lock moves the place, or the field beside it
+          const fixed = rows.map((row) => ({ case: row.case, height: row.height, name: row.name }));
+          still ??= fixed;
+          expect({ kind, locked, fixed }).toEqual({ kind, locked, fixed: still });
+        }
       }
       expect(errors).toEqual([]);
     } finally {
