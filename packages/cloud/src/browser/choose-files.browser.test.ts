@@ -99,6 +99,47 @@ const invoices = {
 };
 // IDs only have to be unique within one provider: Vault also has a file "notes".
 const vault = providerApp("vault", "Vault", "ti ti-lock");
+/** An application that had its own `detail` or `thumbnailHref` before the contract knew these names. */
+const withOwnField = (appId: string, field: Record<string, z.ZodType>) => ({
+  ...providerApp(appId, appId, "ti ti-archive"),
+  manifest: compileCapabilityManifest(
+    appId,
+    defineCapabilities({
+      protocolVersion: 2,
+      queries: {
+        "folder.list": {
+          ...listQuery,
+          data: z
+            .object({
+              items: z
+                .array(
+                  z
+                    .object({
+                      kind: z.literal("file"),
+                      id: z.string().min(1).max(2048),
+                      name: z.string().min(1).max(255),
+                      size: z.number().int().min(0),
+                      ...field,
+                    })
+                    .strict(),
+                )
+                .max(100),
+              next: z.string().min(1).max(16_384).nullable(),
+              writable: z.boolean(),
+            })
+            .strict(),
+        },
+        "file.read": readQuery,
+      },
+      fileProvider: { list: "folder.list", read: "file.read" },
+    }),
+  ),
+});
+const ownFields = [
+  { app: withOwnField("alpha", { detail: z.string().optional() }), entry: { detail: "Shelf four" } },
+  { app: withOwnField("beta", { detail: z.object({ shelf: z.string() }).optional() }), entry: { detail: { shelf: "Shelf four" } } },
+  { app: withOwnField("gamma", { thumbnailHref: z.string().nullable() }), entry: { thumbnailHref: "/api/gamma/own.png" } },
+];
 const notes = {
   appId: "notes",
   appName: "Notes",
@@ -170,6 +211,7 @@ const trees: Record<string, Record<string, FileProviderEntry[]>> = {
     reports: [],
   },
   vault: { "": [file("notes", "notes.txt", vaultText.notes)] },
+  ...Object.fromEntries(ownFields.map(({ app, entry }) => [app.appId, { "": [file("own", "own.txt", "own", entry)] }])),
   scans: {
     "": [folder("buero", "Büro")],
     buero: [folder("ablage", longNames.ablage)],
@@ -577,6 +619,33 @@ describe("choosing files in a browser", () => {
       }
     }
   }, 60_000);
+
+  test("an application whose own field has the name of an optional part shows its files without that part", async () => {
+    catalogApps = ownFields.map(({ app }) => app);
+    const { page, close } = await open(desktop);
+    try {
+      const pictures: string[] = [];
+      page.on("request", (request) => {
+        if (request.url().includes("own.png")) pictures.push(request.url());
+      });
+      await attach(page);
+      expect(await sourceNames(page)).toEqual(["This device", "alpha", "beta", "gamma"]);
+      for (const { app } of ownFields) {
+        await source(page, app.appName).click();
+        await page.waitForFunction(
+          (name) => document.querySelector(".cloud-file-chooser__toolbar")?.textContent?.includes(name),
+          app.appName,
+        );
+        await row(page, "own.txt").waitFor();
+        expect(await rowNames(page)).toEqual(["own.txt"]);
+        expect(await page.locator("dialog[open]").textContent()).not.toContain("Shelf four");
+        expect(await page.locator("dialog[open] img").count()).toBe(0);
+      }
+      expect(pictures).toEqual([]);
+    } finally {
+      await close();
+    }
+  }, 30_000);
 
   test("one grid: sources, toolbar, list, and buttons share their edges, and loading a folder moves nothing", async () => {
     catalogApps = [drive, vault];

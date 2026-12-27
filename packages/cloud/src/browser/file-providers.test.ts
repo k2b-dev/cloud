@@ -14,6 +14,7 @@ import {
   FileProviderContextListInputSchema,
   FileProviderListDataSchema,
   FileProviderListInputSchema,
+  FileProviderPreviewListDataSchema,
   FileProviderReadInputSchema,
   FileProviderSaveDataSchema,
   FileProviderSaveInputSchema,
@@ -83,6 +84,7 @@ const provider: FileProviderSource = {
   list: "folder.list",
   context: false,
   tree: false,
+  parts: ["thumbnailHref", "detail"],
   read: "file.read",
   maxBytes: 1024,
 };
@@ -118,6 +120,7 @@ describe("file provider discovery", () => {
         list: "folder.list",
         context: false,
         tree: false,
+        parts: [],
         read: "file.read",
         maxBytes: 1024,
       },
@@ -128,6 +131,7 @@ describe("file provider discovery", () => {
         list: "folder.list",
         context: false,
         tree: false,
+        parts: [],
         read: "file.read",
         maxBytes: 2048,
       },
@@ -1011,5 +1015,36 @@ describe("the picture and the short line of an entry", () => {
     // Markup stays text; the page never renders it.
     expect(await listed({ detail: "<b>Ada</b>" })).toEqual([{ ...plain, detail: "<b>Ada</b>" }]);
     for (const detail of ["", " \n", "x".repeat(256), 7, null]) expect(await listed({ detail })).toEqual([plain]);
+  });
+
+  test("leaves out a part that the provider does not declare as the contract means it, and keeps the entry", async () => {
+    const entry = { ...file("a", 1), thumbnailHref: "/api/drive/a.png", detail: "Ada Example" };
+    const names = { id: z.string().min(1).max(2048), name: z.string().min(1).max(255) };
+    const page = (extra: Record<string, z.ZodType>) =>
+      z
+        .object({
+          items: z.array(z.object({ kind: z.literal("file"), ...names, size: z.number().int().min(0), ...extra }).strict()).max(100),
+          next: z.string().min(1).max(16_384).nullable(),
+          writable: z.boolean(),
+        })
+        .strict();
+    const shown = async (data: z.ZodType, sent: Record<string, unknown>) => {
+      const declared = defineCapabilities({
+        protocolVersion: 2,
+        queries: { "folder.list": { ...list, data }, "file.read": read(1024) },
+        fileProvider: { list: "folder.list", read: "file.read" },
+      });
+      const [source] = fileProviderSources([app("drive", "Drive", declared)], "en");
+      const fetch = async () => json({ data: { items: [{ ...entry, ...sent }], next: null, writable: false } });
+      return (await listProviderFolder(source!, {}, { locale: "en", fetch })).items;
+    };
+    const { thumbnailHref, detail } = entry;
+    expect(await shown(FileProviderPreviewListDataSchema, {})).toEqual([{ ...plain, thumbnailHref, detail }]);
+    // Fields that the application had before the contract knew the names.
+    expect(await shown(page({ detail: z.string().optional() }), {})).toEqual([plain]);
+    expect(await shown(page({ detail: z.object({ pages: z.number() }).optional() }), { detail: { pages: 3 } })).toEqual([plain]);
+    expect(await shown(page({ thumbnailHref: z.string().nullable() }), {})).toEqual([plain]);
+    expect(await shown(page({ thumbnailHref: z.string().nullable() }), { thumbnailHref: null })).toEqual([plain]);
+    expect(await shown(page({}), {})).toEqual([plain]);
   });
 });

@@ -285,10 +285,48 @@ const objectShapes = (root: Json, value: unknown, depth = 0): Json[] => {
   return [...(isObject(schema.properties) ? [schema.properties] : []), ...parts.flatMap((part) => objectShapes(root, part, depth + 1))];
 };
 
+/** The declarations of every entry shape in the pages of `list`. */
+const entryShapes = ({ dataSchema: root }: CapabilityManifest["queries"][number]): Json[] =>
+  objectShapes(root, root).flatMap((page) => {
+    const list = resolved(root, page.items);
+    return list ? objectShapes(root, list.items) : [];
+  });
+
+const entryPartIssues = (
+  operation: CapabilityManifest["queries"][number],
+  entry: Json,
+  part: FileProviderEntryPart,
+): CapabilityContractIssue[] => {
+  const properties = { [part]: entry[part] };
+  const dataSchema = { $defs: operation.dataSchema.$defs ?? {}, type: "object", properties, additionalProperties: false };
+  const contract = { ...fileProvider.list, data: z.object({ [part]: FileProviderEntryPreviewSchema.shape[part] }) };
+  return capabilityContractIssues(contract, { kind: "query", operation: { ...operation, dataSchema } }).map((issue) => ({
+    ...issue,
+    path: issue.path.replace("$", "$.items[]"),
+  }));
+};
+
+export type FileProviderEntryPart = keyof FileProviderEntryPreview;
+const ENTRY_PARTS = FileProviderEntryPreviewSchema.keyof().options;
+
+/**
+ * The optional parts of an entry that the provider declares as the contract means them. Entries are open, so an
+ * application may use the same name for something else; a consumer leaves such a field out, whatever it holds.
+ */
+export const fileProviderEntryParts = (manifest: CapabilityManifest): FileProviderEntryPart[] => {
+  const operation = listOperation(manifest);
+  if (!operation) return [];
+  const entries = entryShapes(operation);
+  return ENTRY_PARTS.filter((part) => {
+    const declared = entries.filter((entry) => Object.hasOwn(entry, part));
+    return declared.length > 0 && declared.every((entry) => entryPartIssues(operation, entry, part).length === 0);
+  });
+};
+
 /**
  * Explains why the optional parts that a provider names, `recent` in the list input and `thumbnailHref` and `detail` in
- * its entries, do not match the contract. Apps run it at start and fail, like `fileProviderIssues`. Core does not:
- * consumers check each part where they use it, so a wrong one never takes a running provider away.
+ * its entries, do not match the contract. Such a provider stays valid: these names were free before the contract had
+ * them. Apps log the issues as a warning at start, and consumers leave out the part.
  */
 export const fileProviderOptionIssues = (manifest: CapabilityManifest): FileProviderIssue[] => {
   const operation = listOperation(manifest);
@@ -296,20 +334,8 @@ export const fileProviderOptionIssues = (manifest: CapabilityManifest): FileProv
   const issues = namesProperty(operation.inputSchema, "recent")
     ? capabilityContractIssues(fileProviderRecentList, { kind: "query", operation })
     : [];
-  const root = operation.dataSchema;
-  const items = objectShapes(root, root).flatMap((page) => {
-    const list = resolved(root, page.items);
-    return list ? objectShapes(root, list.items) : [];
-  });
-  for (const entry of items) {
-    for (const [name, field] of Object.entries(FileProviderEntryPreviewSchema.shape)) {
-      if (!Object.hasOwn(entry, name)) continue;
-      const dataSchema = { $defs: root.$defs ?? {}, type: "object", properties: { [name]: entry[name] }, additionalProperties: false };
-      const contract = { ...fileProvider.list, data: z.object({ [name]: field }) };
-      for (const issue of capabilityContractIssues(contract, { kind: "query", operation: { ...operation, dataSchema } }))
-        issues.push({ ...issue, path: issue.path.replace("$", "$.items[]") });
-    }
-  }
+  for (const entry of entryShapes(operation))
+    for (const part of ENTRY_PARTS) if (Object.hasOwn(entry, part)) issues.push(...entryPartIssues(operation, entry, part));
   // Folders and files usually share one declaration; it is reported once.
   const reported = new Map(issues.map((issue) => [`${issue.path} ${issue.message}`, issue]));
   return [...reported.values()].map((issue) => ({ ...issue, function: "list", localId: operation.localId }));

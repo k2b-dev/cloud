@@ -130,7 +130,13 @@ import { appFaviconHref } from "./app-favicon";
 import { compileAppPresentation } from "./app-presentation";
 import { readBoundedJson } from "./bounded-json";
 import { appRuntimeMetadata, buildMetadata } from "./build-metadata";
-import { compileCapabilities, invokeCompiledCapability, reviewCompiledCapability, serializeCapabilityProviderResult } from "./capabilities";
+import {
+  compileCapabilities,
+  fileProviderOptionProblem,
+  invokeCompiledCapability,
+  reviewCompiledCapability,
+  serializeCapabilityProviderResult,
+} from "./capabilities";
 import { catalogIslandVariants } from "./catalog-variants";
 import { cliPluginRoutePrefixes, createCliPluginRoutes, validateAppCliModules } from "./cli-plugins";
 import { FONT_FALLBACK_HEAD, fontPreloadLinks } from "./font-preloads";
@@ -864,6 +870,8 @@ export const defineApp = <
       const compiledCapabilities = startOpts.capabilities ? compileCapabilities(meta.id, startOpts.capabilities, meta.routes) : undefined;
       if (compiledCapabilities) {
         const { manifest } = compiledCapabilities;
+        const optionProblem = fileProviderOptionProblem(manifest);
+        if (optionProblem) log.warn(optionProblem, { appId: meta.id });
         resourcePages = (manifest.resourcePages ?? []).flatMap((page) => {
           const type = `${meta.id}.${page.type}`;
           return resolveCapabilityResourceReader(manifest, { type, id: "candidate" })

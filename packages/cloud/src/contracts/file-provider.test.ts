@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { z } from "zod";
-import { capabilityHash, compileCapabilities, resolveCapabilityManifestPresentation } from "../_internal/capabilities";
+import {
+  capabilityHash,
+  compileCapabilities,
+  fileProviderOptionProblem,
+  resolveCapabilityManifestPresentation,
+} from "../_internal/capabilities";
 import previousFilesManifest from "../_internal/fixtures/filesv2-manifest-cloud-v0.29.0.json";
 import { resolveLiveCapabilityRegistryEntry } from "../_internal/registry";
 import { compileCapabilityManifest } from "../capabilities/testing";
@@ -26,6 +31,7 @@ import {
   FileProviderSaveInputSchema,
   fileProvider,
   fileProviderAcceptsContext,
+  fileProviderEntryParts,
   fileProviderIssues,
   fileProviderListsRecent,
   fileProviderOptionIssues,
@@ -474,29 +480,40 @@ describe("recent files, pictures and short lines", () => {
       expect(page(wrong)).toBe(false);
   });
 
-  test("app start names a wrong declaration of each new part", () => {
+  test("a wrong declaration of a new part is named and left out, and the provider stays valid", () => {
     const entries = (extra: Record<string, z.ZodType>) =>
       earlierPage(z.discriminatedUnion("kind", [z.object({ ...folder, ...extra }).strict(), z.object({ ...file, ...extra }).strict()]));
-    const problem = (parts: { input?: z.ZodType; data?: z.ZodType }) => {
-      try {
-        compileCapabilities("drive", declared(parts));
-        return "";
-      } catch (error) {
-        return error instanceof Error ? error.message : String(error);
-      }
+    const checked = (parts: { input?: z.ZodType; data?: z.ZodType }) => {
+      const manifest = compileCapabilities("drive", declared(parts)).manifest;
+      expect(fileProviderIssues(manifest)).toEqual([]);
+      return {
+        problem: fileProviderOptionProblem(manifest),
+        parts: fileProviderEntryParts(manifest),
+        recent: fileProviderListsRecent(manifest),
+      };
     };
     const heading = "fileProvider does not match the file-provider contract:\n- list (folder.list) ";
-    const recent = FileProviderListInputSchema.extend({ recent: z.string().optional().describe("Wrong.") }).strict();
-    expect(problem({ input: recent })).toStartWith(`${heading}$.recent: `);
-    expect(problem({ data: entries({ thumbnailHref: z.number().optional() }) })).toStartWith(`${heading}$.items[].thumbnailHref: `);
-    expect(problem({ data: entries({ detail: z.string().min(1).max(4000).optional() }) })).toStartWith(`${heading}$.items[].detail: `);
-    // Folders and files declare the same field; one line reports it.
-    expect(problem({ data: entries({ detail: z.number().optional() }) }).split("\n")).toHaveLength(2);
-    expect(problem(withPreview)).toBe("");
+    const wrong: [part: string, declaration: { input?: z.ZodType; data?: z.ZodType }][] = [
+      ["$.recent", { input: FileProviderListInputSchema.extend({ recent: z.string().optional().describe("Wrong.") }).strict() }],
+      ["$.items[].detail", { data: entries({ detail: z.string().optional() }) }],
+      ["$.items[].detail", { data: entries({ detail: z.object({ pages: z.number() }).strict().optional() }) }],
+      ["$.items[].thumbnailHref", { data: entries({ thumbnailHref: z.string().nullable() }) }],
+    ];
+    for (const [part, declaration] of wrong) {
+      const result = checked(declaration);
+      expect(result).toEqual({ problem: expect.stringContaining(`${heading}${part}`), parts: [], recent: false });
+      // Folders and files declare the same field; each issue is reported once.
+      const lines = result.problem?.split("\n") ?? [];
+      expect(lines).toEqual([...new Set(lines)]);
+    }
+    expect(checked({ data: entries({ detail: z.number(), thumbnailHref: z.string().min(1).max(100).optional() }) }).parts).toEqual([
+      "thumbnailHref",
+    ]);
+    expect(checked(withPreview)).toEqual({ problem: undefined, parts: ["thumbnailHref", "detail"], recent: true });
+    expect(checked({})).toEqual({ problem: undefined, parts: [], recent: false });
   });
 
   test("Core keeps a running provider whose optional parts are wrong", () => {
-    // Such a manifest comes from an app that another release compiled; this one would not start it.
     const wrong = structuredClone(manifestFor(withPreview));
     const listing = wrong.queries.find((query) => query.localId === "folder.list")!;
     listing.dataSchema = JSON.parse(

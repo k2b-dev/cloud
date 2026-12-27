@@ -697,11 +697,14 @@ a loose object that only allows extra properties does not opt in. The base
 `fileProviderIssues` check stays unchanged.
 
 The optional parts have their own check, `fileProviderOptionIssues`. It reads
-`recent`, `thumbnailHref`, and `detail` where you name them. `app.start()`
-runs it after `fileProviderIssues` and fails in the same words, for example
-`list (folder.list) $.items[].detail: must be at most 255 characters`. Core does not
-run it. A provider with a wrong optional part from another release stays
-available, and consumers leave out only that part.
+`recent`, `thumbnailHref`, and `detail` where you name them. A wrong part never
+stops your application: `app.start()` runs the check after `fileProviderIssues`,
+writes one warning to the log in the same words, for example
+`list (folder.list) $.items[].detail: must be at most 255 characters`, and goes
+on. Your provider stays available without that part. A consumer does not send
+`recent`, and it leaves `thumbnailHref` or `detail` out of every entry. The
+entries themselves stay. A consumer uses `thumbnailHref` and `detail` only when
+your schema names them; `fileProviderEntryParts` returns the parts it uses.
 
 Test a declaration with the same function Cloud uses:
 
@@ -748,8 +751,9 @@ Consumers use `fileProviderAcceptsContext`, `fileProviderSearchesTree`, and
 accepts entries with them and ignores them.
 
 If your entries already have a field named `thumbnailHref` or `detail` with
-another meaning, rename it before you build with this release. Otherwise
-`app.start()` fails with the message above.
+another meaning, you do not have to change anything. Your application starts and
+writes the warning above, and consumers leave the field out of your entries.
+Rename the field only if you want to offer a picture or a short line.
 
 `title` and `icon` are new fields in `fileProvider`. A catalog reader from a
 release before them leaves out a declaration that carries them, so the

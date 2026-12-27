@@ -245,11 +245,15 @@ attachments of their assigned conversations, however large the mailbox is.
 A mailbox folder costs six statements, whatever the page size: one to find
 the mailbox, four for access, and one for the folder.
 
-**All files** and the recent files take one query over all mailboxes. For a
-mailbox that the person can read as a whole, it reads the newest attachments
-from the index `attachment_files_newest_idx`. For assigned access, it reads the
-attachments of the person's assigned conversations. The number of statements
-does not grow with the number of mailboxes.
+**All files** and the recent files read the newest attachments of all
+mailboxes from the index `attachment_files_newest_idx`, one by one, until the
+page is full. For a person with assigned access to a mailbox, Mail first looks
+through the 2,000 newest attachments of their mailboxes and takes those of
+their assigned conversations. If these do not fill the page, a second query
+reads all attachments of their assigned conversations. Both ways return the
+same files. The first one takes the same time however many conversations are
+assigned to the person. The number of statements does not grow with the number
+of mailboxes.
 
 ### Upgrade
 

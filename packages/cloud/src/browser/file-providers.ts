@@ -9,6 +9,7 @@ import { CapabilityStreamStatusSchema } from "../contracts/capability-streams";
 import {
   type FileProviderContext,
   type FileProviderEntry,
+  type FileProviderEntryPart,
   type FileProviderEntryPreview,
   FileProviderEntryPreviewSchema,
   type FileProviderIssue,
@@ -17,6 +18,7 @@ import {
   FileProviderSaveDataSchema,
   FileProviderSaveInputSchema,
   fileProviderAcceptsContext,
+  fileProviderEntryParts,
   fileProviderIssues,
   fileProviderSearchesTree,
 } from "../contracts/file-provider";
@@ -35,6 +37,8 @@ export type FileProviderSource = {
   context: boolean;
   /** Whether a name filter can also search every folder below the open one (`scope: "tree"`). */
   tree: boolean;
+  /** The optional parts of an entry that the provider declares; the others are left out of its entries. */
+  parts: readonly FileProviderEntryPart[];
   read: string;
   /** The provider's read limit; a consumer combines it with its own. */
   maxBytes: number;
@@ -130,6 +134,14 @@ const issuesOf = (app: CapabilityCatalogApp): FileProviderIssue[] | null => {
   }
 };
 
+const partsOf = (app: CapabilityCatalogApp): FileProviderEntryPart[] => {
+  try {
+    return fileProviderEntryParts(app.manifest);
+  } catch {
+    return [];
+  }
+};
+
 const optsIn = (app: CapabilityCatalogApp, check: (manifest: CapabilityCatalogApp["manifest"]) => boolean): boolean => {
   try {
     return check(app.manifest);
@@ -161,6 +173,7 @@ export const fileProviderSources = (apps: readonly CapabilityCatalogApp[], local
           list: declaration.list,
           context: optsIn(app, fileProviderAcceptsContext),
           tree: optsIn(app, fileProviderSearchesTree),
+          parts: partsOf(app),
           read: declaration.read,
           maxBytes: read.stream.maxBytes,
           ...(save?.stream ? { save: { id: save.localId, maxBytes: save.stream.maxBytes } } : {}),
@@ -224,8 +237,8 @@ export const listProviderFolder = async (
   // A location is display text from another application, cleaned like a name but keeping its " / " separators.
   const items = result.data.data.items.map(({ location, thumbnailHref, detail, ...entry }) => {
     const where = location === undefined ? "" : safeLocation(location);
-    const picture = providerThumbnailHref(thumbnailHref, provider.appId);
-    const line = safeDetail(detail);
+    const picture = provider.parts.includes("thumbnailHref") ? providerThumbnailHref(thumbnailHref, provider.appId) : undefined;
+    const line = provider.parts.includes("detail") ? safeDetail(detail) : undefined;
     return {
       ...entry,
       name: safeFileName(entry.name),

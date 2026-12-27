@@ -10,6 +10,7 @@ const source = (appId: string): FileProviderSource => ({
   list: "folder.list",
   context: false,
   tree: false,
+  parts: [],
   read: "file.read",
   maxBytes: 1_000,
 });
