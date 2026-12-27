@@ -381,8 +381,9 @@ export const writeNames = async (
 };
 
 /**
- * Layers. A layer that was switched off stays switched off. Some programs leave out the default view or the list. Viewers
- * then show all layers, in the result as well.
+ * Layers. A layer that was switched off stays switched off. Viewers switch layers only in a document that has both a list of
+ * them and a view. Without one of these, they show everything, and so does the result, because it gets no list that the file
+ * does not have.
  */
 export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): Promise<PDFDict | undefined> => {
   const { source } = copier;
@@ -392,7 +393,8 @@ export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): 
   if ((settings && !(settings instanceof PDFDict)) || (listed && !(listed instanceof PDFArray)))
     throw source.damaged("The list of layers is damaged.");
   const result = copier.dictionary(from, new Set([OCGS, D]));
-  result.set(OCGS, copier.list(source.array(from.get(OCGS)), true));
+  // Some viewers stop at an empty place in the list, so it stays.
+  if (listed) result.set(OCGS, copier.list(source.array(listed)));
   if (!settings) return result;
   const view = PDFDict.withContext(out);
   for (const [key, value] of source.entries(settings)) {
@@ -402,32 +404,46 @@ export const writeLayers = async (copier: Copier, out: PDFContext, pace: Pace): 
   result.set(D, view);
   return result;
 };
+/** How a label can count. Viewers throw away the whole list of labels when one entry has anything else. */
+const STYLES: ReadonlySet<PDFName> = new Set(["D", "R", "r", "A", "a"].map(name));
+const LARGEST = 2 ** 31 - 1;
 type Label = { style?: PDFName; prefix?: PDFString | PDFHexString; number: number };
 const labelsOf = perSource((source: Source, pages: readonly SourcePage[]) => {
-  const ranges = source
-    .tree(source.catalog.get(name("PageLabels")), "Nums")
-    .flatMap(([key, value]) => (key instanceof PDFNumber ? [{ from: key.asNumber(), dict: source.dict(value) }] : []))
+  const entries = source.tree(source.catalog.get(name("PageLabels")), "Nums");
+  /** Entries of labels that the result does not take over. */
+  const lost = new Set<string>();
+  // Viewers do not look at a key that is no position of a page.
+  const ranges = entries
+    .flatMap(([key, value]) => {
+      const from = key instanceof PDFNumber ? key.asNumber() : -1;
+      if (!Number.isInteger(from) || from < 0 || from >= pages.length) return [];
+      const [found, dict] = [source.get(value), source.dict(value)];
+      const [style, prefix, start] = ["S", "P", "St"].map((key) => source.get(dict?.get(name(key))));
+      if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
+      // Acrobat can write an empty text here.
+      if (found && !dict) lost.add("PageLabels.Nums");
+      const first = start instanceof PDFNumber ? start.asNumber() : start ? 0 : 1;
+      const counts = Number.isInteger(first) && first > 0 && first <= LARGEST;
+      if (!counts) lost.add("PageLabels.St");
+      if (style && !STYLES.has(style)) lost.add("PageLabels.S");
+      return [{ from, style: style && STYLES.has(style) ? style : undefined, prefix, first: counts ? first : 1 }];
+    })
     .sort((a, b) => a.from - b.from);
   let position = -1;
   const labels = pages.map((_, index): Label => {
     while (ranges[position + 1] && ranges[position + 1]!.from <= index) position++;
     const range = ranges[position];
     // A file without a list shows 1, 2, 3. Pages in front of the first entry of a list show nothing.
-    if (!range) return ranges.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
-    const [style, prefix] = ["S", "P"].map((key) => source.get(range.dict?.get(name(key))));
-    if ((style && !(style instanceof PDFName)) || (prefix && !isText(prefix))) throw source.damaged("A page label is damaged.");
-    return {
-      style,
-      prefix,
-      number: (source.number(range.dict?.get(name("St"))) ?? 1) + index - range.from,
-    };
+    if (!range) return entries.length > 0 ? { number: index + 1 } : { style: name("D"), number: index + 1 };
+    return { style: range.style, prefix: range.prefix, number: range.first + index - range.from };
   });
-  return { listed: ranges.length > 0, labels };
+  return { listed: entries.length > 0, labels, lost };
 });
 /** Each page keeps the number that a reader shows for it. */
 export const writeLabels = (copier: Copier, order: readonly number[], out: PDFContext): PDFDict | undefined => {
-  const { listed, labels } = labelsOf(copier.source, copier.all);
+  const { listed, labels, lost } = labelsOf(copier.source, copier.all);
   if (!listed) return undefined;
+  for (const entry of lost) copier.lostEntries.add(entry);
   const list = PDFArray.withContext(out);
   let before: Label | undefined;
   for (const [position, index] of order.entries()) {
