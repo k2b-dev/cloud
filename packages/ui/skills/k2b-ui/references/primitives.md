@@ -2594,6 +2594,9 @@ For a button whose only deed is its menu, use `Menu` with words or an
   as a text button "From a file" beside the buttons of "New base";
   while the status has words they take its place. The phone's sheet leaves
   it out, so offer that task another way there.
+  `firstFocus` names the field that takes the focus where that is not the first
+  one, such as the name below a question that is answered already; the phone
+  still skips text fields.
   From the first press or key in it, a dialog keeps its top: content that
   grows (the part a choice shows) does not centre it again, it grows down.
   A dialog about one thing (a base to export, a field to change) carries

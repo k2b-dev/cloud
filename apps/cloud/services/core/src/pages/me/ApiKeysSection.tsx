@@ -16,6 +16,7 @@ import {
   Illustration,
   Input,
   Notice,
+  Picture,
   Row,
   Section,
   Select,
@@ -143,7 +144,8 @@ export const useApiKeys = (props: {
   });
   const create = async () => {
     setTried(true);
-    if (typed.check()) await createMutation.mutate();
+    // text in the field of a day of one's own counts only while that is chosen
+    if (expiry() !== "date" || typed.check()) await createMutation.mutate();
   };
 
   // Back from "Confirm identity": continue where the person started, with what they entered.
@@ -230,21 +232,29 @@ export const useApiKeys = (props: {
     switch (expiry()) {
       case "15m":
         return words().testHint;
-      case "1h":
-        return words().hourHint;
       case "never":
         return words().unlimitedHint;
-      case "date":
-        return words().dateHint({ zone: props.timeZone });
       default:
         return words().expiryHint;
     }
   };
 
+  let nameInput: HTMLInputElement | HTMLTextAreaElement | undefined;
   const dialogs = (): JSX.Element => (
     <>
       {connect.dialog()}
       <Dialog
+        wide
+        firstFocus={() => nameInput}
+        status={
+          <Show when={error()}>
+            {(message) => (
+              <Text tone="bad" icon="alert-circle">
+                {message()}
+              </Text>
+            )}
+          </Show>
+        }
         title={created() ? t().apiKeyCreated : words().create}
         open={open()}
         busy={busy()}
@@ -286,34 +296,53 @@ export const useApiKeys = (props: {
           when={created()}
           fallback={
             <>
-              <Field name="name" label={t().name} error={tried() && !name().trim() ? t().passkeyNameRequired : undefined} required>
-                <Input
-                  value={name()}
-                  onInput={setName}
-                  maxLength={120}
-                  autocomplete="off"
-                  placeholder={t().apiKeyNamePlaceholder}
-                  ref={(input) => input.addEventListener("focus", () => input.select(), { once: true })}
-                />
-              </Field>
               <Show
                 when={modelsAvailable}
                 fallback={
                   <Show when={!unavailable()}>
-                    <Text icon="cloud">{words().fullDescription}</Text>
+                    <Text icon="key">{words().onlyFull}</Text>
                   </Show>
                 }
               >
-                <Field name="access" label={t().keyAccess}>
-                  {/* k2b-ui gap: Choice cards stack on phones only. A desktop dialog always uses two columns. */}
+                <Field>
                   <Choice
                     cards
                     name="access"
+                    label={words().access}
                     value={access()}
-                    onChange={(value) => setAccess(value === "models" ? "models" : "full")}
+                    onChange={(value) => {
+                      setAccess(value === "models" ? "models" : "full");
+                      setError(null);
+                    }}
                     options={[
-                      { value: "full", label: words().full, mark: { icon: "cloud" }, meta: words().fullDescription },
-                      { value: "models", label: t().modelsOnly, mark: { icon: "sparkles" }, meta: words().modelsDescription },
+                      {
+                        value: "full",
+                        label: words().full,
+                        meta: words().fullDescription,
+                        picture: (
+                          <>
+                            <Picture.Sign icon="key" />
+                            <Picture.Gap dotted />
+                            <Picture.Row>
+                              <Picture.Sign icon="mail" color="var(--k2-data-cyan)" />
+                              <Picture.Sign icon="folders" color="var(--k2-data-blue)" />
+                              <Picture.Sign icon="table" color="var(--k2-data-emerald)" />
+                            </Picture.Row>
+                          </>
+                        ),
+                      },
+                      {
+                        value: "models",
+                        label: t().modelsOnly,
+                        meta: words().modelsDescription,
+                        picture: (
+                          <>
+                            <Picture.Sign icon="key" />
+                            <Picture.Gap dotted />
+                            <Picture.Sign icon="sparkles" color="var(--k2-data-violet)" />
+                          </>
+                        ),
+                      },
                     ]}
                   />
                 </Field>
@@ -321,37 +350,63 @@ export const useApiKeys = (props: {
               <Show when={unavailable()}>
                 <Notice tone="warn">{words().modelsUnavailable}</Notice>
               </Show>
-              <Field name="expires" label={words().lifetime}>
-                <Select
-                  value={expiry()}
-                  onChange={(value) => setExpiry(EXPIRY_CHOICES.find((choice) => choice === value) ?? "15m")}
-                  options={[
-                    { value: "15m", label: words().minutes15 },
-                    { value: "1h", label: words().hour1 },
-                    { value: "30", label: t().days30 },
-                    { value: "90", label: t().days90 },
-                    { value: "365", label: words().days365 },
-                    { value: "date", label: t().customDate },
-                    { value: "never", label: words().unlimited },
-                  ]}
+              <Field.Row pair>
+                <Field
+                  name="name"
+                  label={t().name}
+                  hint={words().nameHint}
+                  error={tried() && !name().trim() ? t().passkeyNameRequired : undefined}
+                  required
+                >
+                  <Input
+                    value={name()}
+                    onInput={setName}
+                    maxLength={120}
+                    autocomplete="off"
+                    placeholder={t().apiKeyNamePlaceholder}
+                    ref={(input) => {
+                      nameInput = input;
+                      input.addEventListener("focus", () => input.select(), { once: true });
+                    }}
+                  />
+                </Field>
+                <Field name="expires" label={words().lifetime} hint={hint()}>
+                  <Select
+                    value={expiry()}
+                    onChange={(value) => setExpiry(EXPIRY_CHOICES.find((choice) => choice === value) ?? "15m")}
+                    options={[
+                      { value: "15m", label: words().minutes15 },
+                      { value: "1h", label: words().hour1 },
+                      { value: "30", label: t().days30 },
+                      { value: "90", label: t().days90 },
+                      { value: "365", label: words().days365 },
+                      { value: "date", label: words().otherDay },
+                      { value: "never", label: words().unlimited },
+                    ]}
+                  />
+                </Field>
+              </Field.Row>
+              <typed.Fields>
+                <Field.Swap
+                  shown={expiry() === "date" ? "date" : "none"}
+                  versions={{
+                    none: null,
+                    date: (
+                      <Field
+                        name="expiresOn"
+                        label={t().expiryDate}
+                        hint={words().dateHint({ zone: props.timeZone })}
+                        error={
+                          tried() && expiryInstant("date", expiryDay(), props.timeZone) === undefined ? t().expiryDateRequired : undefined
+                        }
+                        required
+                      >
+                        <DateInput value={expiryDay()} onInput={setExpiryDay} timeZone={props.timeZone} />
+                      </Field>
+                    ),
+                  }}
                 />
-              </Field>
-              <Show when={expiry() === "date"}>
-                <typed.Fields>
-                  <Field
-                    name="expiresOn"
-                    label={t().expiryDate}
-                    error={tried() && expiryInstant("date", expiryDay(), props.timeZone) === undefined ? t().expiryDateRequired : undefined}
-                    required
-                  >
-                    <DateInput value={expiryDay()} onInput={setExpiryDay} timeZone={props.timeZone} />
-                  </Field>
-                </typed.Fields>
-              </Show>
-              <Text icon="clock" muted={expiry() !== "never"} tone={expiry() === "never" ? "warn" : undefined} type="meta">
-                <span role="status">{hint()}</span>
-              </Text>
-              <Show when={error()}>{(message) => <Notice tone="bad">{message()}</Notice>}</Show>
+              </typed.Fields>
             </>
           }
         >

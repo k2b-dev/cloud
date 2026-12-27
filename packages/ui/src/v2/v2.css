@@ -9000,6 +9000,8 @@
   gap: 8px;
   font: var(--k2-t-row);
   font-weight: 500;
+  /* a day in the words may change with a choice: the button keeps its width */
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
   flex: none;
   color: var(--k2-text);
@@ -9540,8 +9542,12 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
 }
+/* three stand in one line where each has 200 px, such as in a wide dialog */
+.k2-ui .k2-choices[data-cards="3"] {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(200px, (100% - 16px) / 3)), 1fr));
+}
 @media not all and (min-width: 64rem) {
-  .k2-ui .k2-choices[data-cards] {
+  .k2-ui .k2-choices:is([data-cards], [data-cards="3"]) {
     grid-template-columns: minmax(0, 1fr);
   }
 }
