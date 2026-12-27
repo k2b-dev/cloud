@@ -28,8 +28,6 @@ export type MarkdownChartOptions = {
   maxValues: number;
   /** The host supplies any input policy beyond portable chart parsing. */
   schema: z.ZodType<ChartInput>;
-  /** The language in which the note shows its tables, so that a label reads as in its cell. */
-  locale?: string;
   drawingIssue?: (input: ChartInput) => string | undefined;
 };
 export type ChartBlock = { line: number; input: ChartInput };
@@ -83,7 +81,7 @@ const namedSource = (
         ? valueRows
             .slice(0, options.maxValues + 1)
             .map((row) => row.map((cell) => ({ raw: cell, result: { kind: "ok" as const, value: cell } })))
-        : evaluatePrettyTable(data, options.locale)
+        : evaluatePrettyTable(data)
             .filter((row) => !row.isTotalRow)
             .map((row) => row.cells);
     return { columns, rows, implicit: false };

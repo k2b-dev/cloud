@@ -199,7 +199,7 @@ export const notePreviewChart = (markdown: string, lines: NotePreviewLine[], loc
   const text = markdown.replace(/\r\n?/g, "\n");
   const line = lines.length + 1;
   if (!/^ {0,3}:::chart[ \t]*$/.test(text.split("\n")[line - 1] ?? "")) return null;
-  const block = parseNotebookChartBlocks(text, { ...notebookChartOptions, line, locale }).blocks[0];
+  const block = parseNotebookChartBlocks(text, { ...notebookChartOptions, line }).blocks[0];
   if (!block) return null;
   const body = text.split("\n").slice(line);
   const frame = chartBlockFrame(

@@ -68,7 +68,7 @@ const composeContext = {
 export const INITIAL = `Before\n\n${T.tableFromGrid([baseMarks.slice(0, 3), baseMarks.slice(3, 6), baseMarks.slice(6)])}\n\nAfter`;
 
 /** Below the marked cells of INITIAL, formulas that name three of them by address. Typing leaves these cells alone. */
-const FORMULAS = `Before\n\n${T.tableFromGrid([baseMarks.slice(0, 3), baseMarks.slice(3, 6), baseMarks.slice(6), ["=A2", '=$B3 & ""', "=JOIN(A2:C3)"]])}\n\nAfter`;
+const FORMULAS = `Before\n\n${T.tableFromGrid([baseMarks.slice(0, 3), baseMarks.slice(3, 6), baseMarks.slice(6), ["=A2", "=CONCAT($B3)", "=COUNT(A2:C3)"]])}\n\nAfter`;
 const FORMULA_TARGETS = [baseMarks.slice(3, 4), baseMarks.slice(7, 8), [baseMarks[3]!, baseMarks[8]!]];
 
 function randomFor(seed: number) {

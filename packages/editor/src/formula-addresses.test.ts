@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { evaluateFormula, evaluateTableCell, isTotalRow, MAX_RANGE_CELLS, MAX_RESULT_LENGTH } from "./formula";
 import { MAX_FORMULA_DEPTH, MAX_FORMULA_LENGTH } from "./formula-syntax";
 import { formatFormulaError } from "./markdown/pretty-table";
@@ -108,15 +108,13 @@ describe("addresses", () => {
 });
 
 describe("spelling", () => {
-  test("=, <>, & and ^ work as in other spreadsheets, and the old spellings stay", () => {
+  test("=, <> and ^ work as in other spreadsheets, and the old spellings stay", () => {
     expect(value("=C2 = 10")).toBe(1);
     expect(value("=C2 <> 10")).toBe(0);
     expect(value('=IF(B2="open"; "yes"; "no")')).toBe("yes");
-    expect(value('=A2 & " " & B2 & 1 + 2')).toBe("Lamp open3");
     expect(value("=2 ^ 10")).toBe(1024);
     expect(value("=2 * 3 ^ 2")).toBe(18);
     expect(value("=(-8) ^ 0.5")).toBe("NON_NUMERIC");
-    expect(value('="a" & "b" = "ab"')).toBe(1);
   });
 
   test("a comma starts decimals outside a function and separates inside", () => {
@@ -146,56 +144,7 @@ describe("new functions", () => {
     expect(value("=ROUNDDOWN(1234, -2)")).toBe(1200);
   });
 
-  test("a condition is read once, however many cells it meets", () => {
-    const reads = (source: string, count: number) => {
-      const table = { headers: ["Item", "Price"], rows: Array.from({ length: count }, (_, row) => [`Item ${row}`, String(row)]) };
-      const exec = spyOn(RegExp.prototype, "exec");
-      try {
-        const result = value(source, 0, 0, table);
-        return { result, reads: exec.mock.calls.filter(([text]) => String(text).includes("7.25")).length };
-      } finally {
-        exec.mockRestore();
-      }
-    };
-    for (const [condition, found] of [
-      ['">7.25"', 992],
-      ['"<=7.25"', 8],
-      ['"=7.25"', 0],
-      ['"<>7.25"', 1000],
-      ["7.25", 0],
-    ] as const)
-      for (const source of [
-        `=COUNTIFS(Price, ${condition})`,
-        `=IF(SUMIFS(Price, Price, ${condition}) >= 0, COUNTIFS(Price, ${condition}), 0)`,
-      ]) {
-        const long = reads(source, 1000);
-        expect(long).toEqual({ result: found, reads: reads(source, 10).reads });
-      }
-    expect(reads('=COUNTIFS(Price, ">7.25")', 1000).reads).toBeGreaterThan(0);
-  });
-
-  test("SUMIFS and COUNTIFS combine conditions", () => {
-    expect(value('=COUNTIFS(Status, "open", Price, ">9")')).toBe(2);
-    expect(value('=SUMIFS(Price, Status, "open", Count, "<4")')).toBe(10);
-    expect(value('=SUMIFS(C2:C6, B2:B6, "<>open")')).toBe(47);
-    expect(value('=COUNTIFS(Price, ">=10", Price, "<=40")')).toBe(3);
-    expect(value('=COUNTIFS(Status, "")')).toBe(1);
-    expect(value('=COUNTIFS(Status, "<>")')).toBe(4);
-    expect(value("=COUNTIFS(Price, 40)")).toBe(1);
-    expect(value('=COUNTIFS(Price, "<=" & C2)')).toBe(2);
-    expect(value("=COUNTIFS(Price)")).toBe("WRONG_ARG_COUNT");
-    expect(value("=SUMIFS(Price, Status)")).toBe("WRONG_ARG_COUNT");
-    expect(value('=SUMIFS(C2:C3, Status, "open")')).toBe("SIZE_MISMATCH");
-  });
-
-  test("LOOKUP, JOIN and IFS", () => {
-    expect(value('=LOOKUP("Chair", Item, Price)')).toBe("25,5");
-    expect(value('=LOOKUP("Chair", A, C) * 2')).toBe(51);
-    expect(value("=LOOKUP(40, C2:C4, A2:A4)")).toBe("Desk");
-    expect(value('=LOOKUP("Sofa", Item, Price)')).toBe("NOT_FOUND");
-    expect(value('=IFERROR(LOOKUP("Sofa", Item, Price), 0)')).toBe(0);
-    expect(value("=JOIN(Item)")).toBe("Lamp, Desk, Chair, Shelf");
-    expect(value('=JOIN(A2:B3, "-")')).toBe("Lamp-open-Desk-paid");
+  test("IFS", () => {
     expect(value('=IFS(C2 > 90, "A", C2 > 5, "B", "C")')).toBe("B");
     expect(value('=IFS(C2 > 90, "A", "C")')).toBe("C");
     expect(value('=IFS(C2 > 90, "A")')).toBe("");
@@ -294,7 +243,7 @@ describe("limits", () => {
 
   test("a text cannot grow without end", () => {
     // Each row doubles the text of the row above.
-    const doubling = { headers: ["t"], rows: [["ab"], ...Array.from({ length: 60 }, (_, row) => [`=A${row + 2} & A${row + 2}`])] };
+    const doubling = { headers: ["t"], rows: [["ab"], ...Array.from({ length: 60 }, (_, row) => [`=CONCAT(A${row + 2}, A${row + 2})`])] };
     expect(evaluateTableCell(13, 0, { ...doubling, currentRow: 0, currentCol: 0 })).toMatchObject({ kind: "ok" });
     expect(value(doubling.rows[60]![0]!, 60, 0, doubling)).toBe("RESULT_TOO_LONG");
     const text = "x".repeat(4000);

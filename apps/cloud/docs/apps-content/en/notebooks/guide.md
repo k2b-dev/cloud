@@ -181,8 +181,7 @@ undo preserves other people's concurrent text.
 
 Start a table cell with `=` to calculate, for example `=SUM(Price)` for the
 column **Price**. While you type, the editor suggests functions and column
-names, explains each function with a short example and shows the result below
-the cell.
+names and shows the result below the cell.
 
 A formula can also name cells as in a spreadsheet:
 
@@ -200,23 +199,14 @@ their cells. A formula shows `#REF!` when you delete a cell that it uses; undo
 brings the cell and the formula back. When you rename a column, the formulas
 that name it change as soon as you leave the header cell.
 
-Compare with `=` and `<>`, join text with `&` and write a power with `^`. A
-decimal comma works outside the parentheses of a function, for example
-`=Price * 0,05`. Inside the parentheses, `,` and `;` separate the values.
-
-`&` and `JOIN` write a value as its cell shows it, for example `98,34 EUR` for
-`=C2 & " EUR"`. A progress bar becomes its label, such as `50%`. To compare with
-a cell in `SUMIFS` or `COUNTIFS`, join it to the sign: `">" & C2`. If that cell
-is empty, the formula shows an error.
+Compare with `=` and `<>`, and write a power with `^`. A decimal comma works
+outside the parentheses of a function, for example `=Price * 0,05`. Inside the
+parentheses, `,` and `;` separate the values.
 
 | To | Use | Example |
 | --- | --- | --- |
 | Multiply a column or a range | `PRODUCT` | `=PRODUCT(D2:D5)` |
 | Find the place in a ranking | `RANK` | `=RANK(Points, Points)` |
-| Add up rows that meet several conditions | `SUMIFS` | `=SUMIFS(Price, Status, "open", Price, ">10")` |
-| Count rows that meet several conditions | `COUNTIFS` | `=COUNTIFS(Status, "open", Due, "<2026-11-01")` |
-| Find a value in another column | `LOOKUP` | `=LOOKUP("Ada", Name, Phone)` |
-| Write cells as one text | `JOIN` | `=JOIN(Name, ", ")` |
 | Choose between several cases | `IFS` | `=IFS(Points > 90, "A", Points > 75, "B", "C")` |
 | Round up or down | `ROUNDUP`, `ROUNDDOWN` | `=ROUNDUP(Price, 1)` |
 | Move a date | `DATEADD` | `=DATEADD(Start, 2, "weeks")` |

@@ -26,12 +26,12 @@ export type PrettyTableData = {
 };
 
 /** The table and its charts consume the same values, including formula failures. */
-export const evaluatePrettyTable = (data: PrettyTableData, locale?: string) =>
+export const evaluatePrettyTable = (data: PrettyTableData) =>
   data.rows.map((row, currentRow) => ({
     isTotalRow: isTotalRow(row),
     cells: data.headers.map((_, currentCol) => {
       const raw = row[currentCol] ?? "";
-      const ctx = { headers: data.headers, rows: data.rows, currentRow, currentCol, locale };
+      const ctx = { headers: data.headers, rows: data.rows, currentRow, currentCol };
       return { raw, result: isFormula(raw) ? evaluateFormula(raw, ctx) : evaluateTableCell(currentRow, currentCol, ctx) };
     }),
   }));
@@ -106,12 +106,21 @@ const renderInlineMarkdown = (raw: string, options: PrettyTableOptions, locale?:
   return restoreHtml(withTags, placeholders);
 };
 
-const renderProgressCell = (progress: ProgressValue, alignCls: string, title: string, label: string): string => {
-  const pct = Math.round(progress.ratio * 100);
-  return `<span class="md-table-cell md-table-progress${alignCls}" title="${escapeHtml(title)}"><span class="md-table-progress-track" aria-hidden="true"><span class="md-table-progress-fill" style="width:${pct}%"></span></span><span>${escapeHtml(label)}</span></span>`;
+const localizeProgressLabel = (label: string, locale: string): string => {
+  const values = label.match(/^(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)$/);
+  if (!values) return label;
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false }).format(Number(values[1]))}/${new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false }).format(Number(values[2]))}`;
 };
 
-export const formatFormulaValue = (value: EvalValue, locale?: string): string => formatValue(value, locale);
+const renderProgressCell = (progress: ProgressValue, alignCls: string, title: string, locale: string): string => {
+  const pct = Math.round(progress.ratio * 100);
+  return `<span class="md-table-cell md-table-progress${alignCls}" title="${escapeHtml(title)}"><span class="md-table-progress-track" aria-hidden="true"><span class="md-table-progress-fill" style="width:${pct}%"></span></span><span>${escapeHtml(localizeProgressLabel(progress.label, locale))}</span></span>`;
+};
+
+export const formatFormulaValue = (value: EvalValue, locale?: string): string => {
+  if (typeof value !== "number" || !Number.isFinite(value)) return formatValue(value);
+  return new Intl.NumberFormat(locale, { maximumFractionDigits: 6, useGrouping: false }).format(value);
+};
 
 const errorSubject = (error: EvalError): string | undefined => {
   const quoted = error.message.match(/["“]([^"”]+)["”]/)?.[1];
@@ -158,12 +167,6 @@ export const formatFormulaError = (error: EvalError, locale?: string): string =>
         return t.referenceGone;
       case "SIZE_MISMATCH":
         return t.sizeMismatch({ name });
-      case "NOT_FOUND":
-        return t.notFound({ name });
-      case "EMPTY_SEARCH":
-        return t.emptySearch;
-      case "EMPTY_LIMIT":
-        return t.emptyLimit({ sign: name });
       case "NOT_A_DATE":
         // A message without a quoted text is about a result outside the calendar.
         return error.message.includes('"') ? t.notADate({ name }) : t.dateOutOfRange;
@@ -198,7 +201,7 @@ const renderBodyCellContent = (
   }
   if (result.kind === "ok") {
     const progress = parseProgressValue(result.value);
-    if (progress) return renderProgressCell(progress, alignCls, cell, formatFormulaValue(result.value, locale ?? "en"));
+    if (progress) return renderProgressCell(progress, alignCls, cell, locale ?? "en");
     return `<span class="md-table-cell md-formula-ok${alignCls}" title="${escapeHtml(cell)}"><i class="ti ti-math-function"></i>${escapeHtml(formatFormulaValue(result.value, locale))}</span>`;
   }
   const tooltip = formatFormulaError(result, locale);
@@ -217,7 +220,7 @@ export type PrettyTableOptions = {
 export const createPrettyTablePresentation = (data: PrettyTableData, options: PrettyTableOptions = {}) => {
   const locale = options.locale ?? (typeof document === "undefined" ? "en" : document.documentElement.lang || "en");
   const align = data.align ?? [];
-  const rows = evaluatePrettyTable(data, locale);
+  const rows = evaluatePrettyTable(data);
   return {
     rows,
     headerHtml: (column: number): string => {

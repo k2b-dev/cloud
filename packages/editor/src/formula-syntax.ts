@@ -55,7 +55,7 @@ export const writeAddress = (address: Address): string =>
 // Tree
 // =============================================================================
 
-export type BinOp = "+" | "-" | "*" | "/" | "^" | "&" | "==" | "!=" | "<" | "<=" | ">" | ">=";
+export type BinOp = "+" | "-" | "*" | "/" | "^" | "==" | "!=" | "<" | "<=" | ">" | ">=";
 
 /** `from` and `to` are places in the source; `list` marks an argument that means many cells, such as the one of SUM. */
 type Span = { from: number; to: number; list?: true };
@@ -86,16 +86,13 @@ export type ParsedFormula = {
 /** Which arguments of a function mean many cells. Everywhere else a name or a letter is the cell of the own row. */
 const LIST_ARGUMENTS: Record<string, (index: number) => boolean> = {
   ...Object.fromEntries(
-    ["SUM", "AVG", "MEAN", "MIN", "MAX", "COUNT", "MEDIAN", "UNIQUE", "STDEV", "PRODUCT", "COUNTIF", "JOIN"].map((name) => [
+    ["SUM", "AVG", "MEAN", "MIN", "MAX", "COUNT", "MEDIAN", "UNIQUE", "STDEV", "PRODUCT", "COUNTIF"].map((name) => [
       name,
       (index: number) => index === 0,
     ]),
   ),
   SUMIF: (index) => index < 2,
-  SUMIFS: (index) => index === 0 || index % 2 === 1,
-  COUNTIFS: (index) => index % 2 === 0,
   RANK: (index) => index === 1,
-  LOOKUP: (index) => index === 1 || index === 2,
 };
 
 // =============================================================================
@@ -124,7 +121,6 @@ const OPERATORS: Record<string, BinOp> = {
   "*": "*",
   "/": "/",
   "^": "^",
-  "&": "&",
 };
 
 const matchAt = (pattern: RegExp, source: string, at: number): string | undefined => {
@@ -196,7 +192,7 @@ const tokenize = (source: string, start: number, end: number): Token[] | SyntaxE
 // Parser — recursive descent, weakest operator first
 // =============================================================================
 
-const LEVELS: readonly (readonly BinOp[])[] = [["==", "!=", "<", "<=", ">", ">="], ["&"], ["+", "-"], ["*", "/"], ["^"]];
+const LEVELS: readonly (readonly BinOp[])[] = [["==", "!=", "<", "<=", ">", ">="], ["+", "-"], ["*", "/"], ["^"]];
 
 class FormulaSyntaxError extends Error {
   constructor(readonly error: SyntaxError) {

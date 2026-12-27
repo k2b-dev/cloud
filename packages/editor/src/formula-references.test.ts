@@ -163,7 +163,7 @@ describe("what a formula says after a step", () => {
   };
 
   test("$ stays, titles stay, and everything else in the formula stays", () => {
-    expect(formula('=$B$2 +  b3*Price & "B2"', insert("row", 1))).toBe('=$B$3 +  B4*Price & "B2"');
+    expect(formula('=$B$2 +  b3*Price = "B2"', insert("row", 1))).toBe('=$B$3 +  B4*Price = "B2"');
     expect(formula("=SUM(Price) + SUM(B) + B", insert("column", 0))).toBe("=SUM(Price) + SUM(C) + C");
     expect(formula("=SUM(D4:B2)", insert("row", 2))).toBe("=SUM(D5:B2)");
     expect(formula("=B2 + (", insert("row", 1))).toBe("=B2 + (");
@@ -206,7 +206,7 @@ describe("what a formula says after a step", () => {
     expect(rename("Net price", "Price", "=SUM(`Net price`)")).toBe("=SUM(Price)");
     expect(rename("Price", "", "=SUM(Price) + Price")).toBe("=SUM(B:B) + B");
     expect(rename("Price", "Item", "=SUM(Price)")).toBe("=SUM(B:B)");
-    expect(rename("Price", "Cost", '=Other & "Price"')).toBe('=Other & "Price"');
+    expect(rename("Price", "Cost", '=Other = "Price"')).toBe('=Other = "Price"');
     expect(rename("Price", "A", "=SUM(A:A) + SUM(A)")).toBe("=SUM(A:A) + SUM(A:A)");
     // Somebody else left the title while it was half typed.
     expect(rename("Price", "Cost", "=SUM(Co) + Price", ["C", "Co", "Cost"])).toBe("=SUM(Cost) + Cost");

@@ -1,8 +1,7 @@
 /**
- * One rule for every function and operator that came with cell addresses, with every kind of value that a cell can hold
- * and with German and English numbers: a number is read as a comparison between two cells reads it, a text is written as
- * the cell shows it, and an empty cell is named as empty. What is expected comes from the lists below, which say what
- * each cell shows and which number a person reads in it.
+ * Every function and operator that came with cell addresses, with every kind of value that a cell can hold and with
+ * German and English numbers. What is expected comes from the lists below, which say what each cell shows and which
+ * number a person reads in it.
  */
 import { describe, expect, test } from "bun:test";
 import { type EvalResult, evaluateFormula, formatValue } from "./formula";
@@ -20,9 +19,10 @@ type Kind = {
   /** The error that the cell shows instead of a value. */
   fails?: string;
 };
-type Language = { name: string; locale?: string; kinds: Kind[]; limits: { cell: string; reads: number }[] };
+type Language = { name: string; locale: string; kinds: Kind[]; limits: { cell: string; reads: number }[] };
 
-const others = (progress: string): Kind[] => [
+/** `thousands` is what the third kind of the language shows, in B4. */
+const others = (progress: string, thousands: string): Kind[] => [
   { name: "date", cell: "2026-10-12", shows: "2026-10-12", reads: "unreadable" },
   { name: "task", cell: "[x] Oak", shows: "[x] Oak", reads: "text" },
   { name: "progress", cell: "=PROGRESS(1, 2)", shows: "1/2", reads: "text" },
@@ -31,32 +31,41 @@ const others = (progress: string): Kind[] => [
   { name: "empty", cell: "", shows: "", reads: "text" },
   { name: "error", cell: "=1/0", shows: "", reads: "text", fails: "DIV_BY_ZERO" },
   { name: "text", cell: "Oak", shows: "Oak", reads: "text" },
+  { name: "Markdown", cell: "**Oak**", shows: "Oak", reads: "text" },
+  { name: "passed on", cell: '=IF(1, B4, "")', shows: thousands, reads: 2500, whole: true },
+  { name: "passed on by its address", cell: "=B4", shows: thousands, reads: 2500, whole: true },
 ];
-const german = (long: string, short: string, progress: string): Omit<Language, "name"> => ({
-  kinds: [
-    { name: "plain", cell: "1500", shows: "1500", reads: 1500, whole: true },
-    { name: "zero", cell: "0,00", shows: "0,00", reads: 0, whole: true },
-    { name: "thousands", cell: "2.500", shows: "2.500", reads: 2500, whole: true },
-    { name: "decimals", cell: "89,40", shows: "89,40", reads: 89.4, whole: true },
-    { name: "thousands with decimals", cell: "1.234,50", shows: "1.234,50", reads: 1234.5, whole: true },
-    { name: "calculated", cell: "=89.4 * 1.1", shows: long, reads: 89.4 * 1.1, whole: true },
-    { name: "calculated with three decimals", cell: "=1.234 * 1", shows: short, reads: 1.234, whole: true },
-    { name: "percentage", cell: "19%", shows: "19%", reads: 19 },
-    { name: "currency", cell: "3.500 €", shows: "3.500 €", reads: 3500 },
-    ...others(progress),
-  ],
-  limits: [
-    { cell: "1.500", reads: 1500 },
-    { cell: "250", reads: 250 },
-    { cell: "1.234,50", reads: 1234.5 },
-    { cell: "12,50", reads: 12.5 },
-    { cell: "2.500 €", reads: 2500 },
-  ],
-});
+/** Texts that another function wrote. A function writes a decimal point, whatever the table does. */
+const written: Kind[] = [
+  { name: "a unit added by a function", cell: '=CONCAT(2.5 * 4.95, " kg")', shows: "12.375 kg", reads: 12.375 },
+  { name: "a number written by a function", cell: "=TRIM(2.5 * 4.95)", shows: "12.375", reads: 12.375, whole: true },
+  { name: "a unit removed by a function", cell: '=REPLACE("12.375 kg", " kg", "")', shows: "12.375", reads: 12.375, whole: true },
+];
 const LANGUAGES: Language[] = [
-  { name: "German", locale: "de", ...german("98,34", "1,234", "0,5/2") },
-  // Chat and other places without a language show calculated numbers with a point beside German cells.
-  { name: "German cells without a language", ...german("98.34", "1.234", "0.5/2") },
+  {
+    name: "German",
+    locale: "de",
+    kinds: [
+      { name: "plain", cell: "1500", shows: "1500", reads: 1500, whole: true },
+      { name: "zero", cell: "0,00", shows: "0,00", reads: 0, whole: true },
+      { name: "thousands", cell: "2.500", shows: "2.500", reads: 2500, whole: true },
+      { name: "decimals", cell: "89,40", shows: "89,40", reads: 89.4, whole: true },
+      { name: "thousands with decimals", cell: "1.234,50", shows: "1.234,50", reads: 1234.5, whole: true },
+      { name: "calculated", cell: "=89.4 * 1.1", shows: "98,34", reads: 89.4 * 1.1, whole: true },
+      { name: "calculated with three decimals", cell: "=1.234 * 1", shows: "1,234", reads: 1.234, whole: true },
+      { name: "percentage", cell: "19%", shows: "19%", reads: 19 },
+      { name: "currency", cell: "3.500 €", shows: "3.500 €", reads: 3500 },
+      ...written,
+      ...others("0,5/2", "2.500"),
+    ],
+    limits: [
+      { cell: "1.500", reads: 1500 },
+      { cell: "250", reads: 250 },
+      { cell: "1.234,50", reads: 1234.5 },
+      { cell: "12,50", reads: 12.5 },
+      { cell: "12,375", reads: 12.375 },
+    ],
+  },
   {
     name: "English",
     locale: "en",
@@ -70,42 +79,30 @@ const LANGUAGES: Language[] = [
       { name: "calculated with three decimals", cell: "=1.234 * 1", shows: "1.234", reads: 1.234, whole: true },
       { name: "percentage", cell: "19%", shows: "19%", reads: 19 },
       { name: "currency", cell: "$3,500", shows: "$3,500", reads: 3500 },
-      ...others("0.5/2"),
+      ...written,
+      ...others("0.5/2", "2,500"),
     ],
     limits: [
       { cell: "1,500", reads: 1500 },
       { cell: "250", reads: 250 },
       { cell: "1,234.50", reads: 1234.5 },
       { cell: "12.50", reads: 12.5 },
-      { cell: "$2,500", reads: 2500 },
+      { cell: "12.375", reads: 12.375 },
     ],
   },
 ];
 
-const SIGNS: Record<string, (a: number, b: number) => boolean> = {
-  ">": (a, b) => a > b,
-  ">=": (a, b) => a >= b,
-  "<": (a, b) => a < b,
-  "<=": (a, b) => a <= b,
-  "=": (a, b) => a === b,
-  "<>": (a, b) => a !== b,
-};
-const total = (values: number[]) => values.reduce((sum, value) => sum + value, 0);
-
 describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
-  // A names the row, B holds the kind of value, C the numbers that are searched, D and E are free for formulas.
-  const headers = ["Name", "Value", "Number", "Made", "Read"];
-  const tableWith = (made: (row: number) => string, read: (row: number) => string = () => "") =>
-    kinds.map((kind, index) => [kind.name, kind.cell, limits[index]?.cell ?? "", made(index + 2), read(index + 2)]);
-  const rows = tableWith(() => "");
-  const evaluate = (source: string, table = rows): EvalResult =>
-    evaluateFormula(source, { headers, rows: table, currentRow: table.length - 1, currentCol: 4, locale });
+  // A names the row, B holds the kind of value, C the numbers that are searched. The formulas stand in D.
+  const headers = ["Name", "Value", "Number", "Result"];
+  const rows = kinds.map((kind, index) => [kind.name, kind.cell, limits[index]?.cell ?? "", ""]);
+  const evaluate = (source: string): EvalResult => evaluateFormula(source, { headers, rows, currentRow: rows.length - 1, currentCol: 3 });
   const outcome = (result: EvalResult) => (result.kind === "ok" ? result.value : result.code);
 
   /** Every kind for which the formula shows something else than expected. */
-  const wrong = (source: (cell: string, row: number) => string, expected: (kind: Kind) => unknown) =>
+  const wrong = (source: (cell: string) => string, expected: (kind: Kind) => unknown) =>
     kinds.flatMap((kind, index) => {
-      const formula = source(`B${index + 2}`, index + 2);
+      const formula = source(`B${index + 2}`);
       const result = evaluate(formula);
       const shown = outcome(result);
       const wanted = kind.fails ?? expected(kind);
@@ -119,40 +116,9 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
     typeof kind.reads === "number" ? calculate(kind.reads) : "NON_NUMERIC";
 
   test("the lists say what the cells show", () => {
-    const html = renderPrettyTableHtml({ headers, rows }, { locale: locale ?? "en" });
+    const html = renderPrettyTableHtml({ headers, rows }, { locale });
     const shown = [...html.matchAll(/<tr><td>.*?<\/td><td>(.*?)<\/td>/g)].map((match) => match[1]!.replace(/<[^>]*>/g, ""));
     expect(shown).toEqual(kinds.map((kind) => (kind.fails ? `⚠ ${kind.cell}` : kind.shows)));
-  });
-
-  test("&", () => {
-    expect(
-      wrong(
-        (cell) => `=${cell} & "!"`,
-        (kind) => `${kind.shows}!`,
-      ),
-    ).toEqual([]);
-    expect(
-      wrong(
-        (cell) => `="!" & ${cell}`,
-        (kind) => `!${kind.shows}`,
-      ),
-    ).toEqual([]);
-  });
-
-  test("JOIN", () => {
-    // Like every function over a column, JOIN skips a cell whose own formula fails.
-    const joined = kinds.filter((kind) => kind.shows !== "");
-    expect(outcome(evaluate("=JOIN(B:B)"))).toBe(joined.map((kind) => kind.shows).join(", "));
-    expect(outcome(evaluate('=JOIN(B:B, " / ")'))).toBe(joined.map((kind) => kind.shows).join(" / "));
-  });
-
-  test("a text of & or JOIN is read again as the number that it shows", () => {
-    const numbers = kinds.flatMap((kind, index) => (typeof kind.reads === "number" && kind.whole ? [{ ...kind, row: index + 2 }] : []));
-    for (const made of [(row: number) => `=B${row} & " kg"`, (row: number) => `="" & B${row}`, (row: number) => `=JOIN(B${row}:B${row})`]) {
-      const table = tableWith(made, (row) => `=D${row} * 2`);
-      const read = numbers.map(({ name, row }) => [name, outcome(evaluate(`=ROUND(E${row}, 6)`, table))]);
-      expect(read).toEqual(numbers.map(({ name, reads }) => [name, Number(((reads as number) * 2).toFixed(6))]));
-    }
   });
 
   test("= and <> are == and !=, and find the number of a cell", () => {
@@ -198,78 +164,6 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
     }
   });
 
-  test("SUMIFS and COUNTIFS compare with a limit from a cell", () => {
-    for (const [sign, compare] of Object.entries(SIGNS)) {
-      const met = (value: number) => limits.map((limit) => limit.reads).filter((limit) => compare(limit, value));
-      const expected = (count: (values: number[]) => number) => (kind: Kind) => {
-        if (typeof kind.reads === "number") return count(met(kind.reads));
-        if (sign === "=") return kind.shows === "" ? count(rows.slice(limits.length).map(() => 0)) : 0;
-        if (sign === "<>") return count(limits.map((limit) => limit.reads));
-        if (kind.shows === "") return "EMPTY_LIMIT";
-        // A number is neither before nor after a date.
-        return kind.name === "date" ? 0 : "NON_NUMERIC";
-      };
-      for (const condition of [(cell: string) => `"${sign}" & ${cell}`, (cell: string) => `CONCAT("${sign} ", ${cell})`]) {
-        expect(
-          wrong(
-            (cell) => `=COUNTIFS(C:C, ${condition(cell)})`,
-            expected((values) => values.length),
-          ),
-        ).toEqual([]);
-        expect(wrong((cell) => `=SUMIFS(C:C, C:C, ${condition(cell)})`, expected(total))).toEqual([]);
-      }
-      // The same answer as the comparison of the two cells.
-      for (const [index, kind] of kinds.entries()) {
-        if (typeof kind.reads !== "number") continue;
-        const each = limits.map((_, limit) => outcome(evaluate(`=C${limit + 2} ${sign} B${index + 2}`)));
-        expect(outcome(evaluate(`=COUNTIFS(C:C, "${sign}" & B${index + 2})`))).toBe(total(each.map(Number)));
-      }
-    }
-  });
-
-  test("SUMIFS and COUNTIFS compare with a typed limit as the column writes its numbers", () => {
-    for (const [sign, compare] of Object.entries(SIGNS))
-      for (const { cell, reads } of [...limits, ...kinds.filter((kind) => !kind.cell.startsWith("="))]) {
-        if (typeof reads !== "number") continue;
-        const met = limits.map((limit) => limit.reads).filter((limit) => compare(limit, reads));
-        for (const typed of [`${sign}${cell}`, `${sign} ${cell}`]) {
-          expect([typed, outcome(evaluate(`=COUNTIFS(C:C, "${typed}")`))]).toEqual([typed, met.length]);
-          expect([typed, outcome(evaluate(`=SUMIFS(C:C, C:C, "${typed}")`))]).toEqual([typed, total(met)]);
-        }
-      }
-    expect(outcome(evaluate('=COUNTIFS(B:B, ">2026-10-11")'))).toBe(1);
-    for (const sign of [">", ">=", "<", "<="]) {
-      expect(outcome(evaluate(`=COUNTIFS(C:C, "${sign}")`))).toBe("EMPTY_LIMIT");
-      expect(outcome(evaluate(`=COUNTIFS(C:C, "${sign}Oak")`))).toBe("NON_NUMERIC");
-    }
-  });
-
-  test("LOOKUP finds every kind of value and gives it back", () => {
-    expect(
-      wrong(
-        (cell) => `=LOOKUP(${cell}, B:B, A:A)`,
-        (kind) => (kind.shows === "" ? "EMPTY_SEARCH" : kind.name),
-      ),
-    ).toEqual([]);
-    expect(
-      wrong(
-        (cell, row) => `=LOOKUP(A${row}, A:A, B:B) & ""`,
-        (kind) => kind.shows,
-      ),
-    ).toEqual([]);
-    expect(
-      wrong(
-        (cell, row) => `=LOOKUP(A${row}, A:A, B:B) ^ 1`,
-        number((value) => value),
-      ),
-    ).toEqual([]);
-    expect(outcome(evaluate(`=LOOKUP(2500, B:B, A:A)`))).toBe("thousands");
-    for (const kind of kinds)
-      if (kind.whole && !kind.cell.startsWith("=")) expect(outcome(evaluate(`=LOOKUP("${kind.cell}", B:B, A:A)`))).toBe(kind.name);
-    const missing = evaluate("=LOOKUP(B7, C:C, A:A)");
-    expect(missing).toMatchObject({ code: "NOT_FOUND", message: `LOOKUP: "${kinds[5]!.shows}" was not found` });
-  });
-
   test("IFS", () => {
     // As with IF: a number decides by itself, every other text is true unless it is empty.
     expect(
@@ -284,12 +178,8 @@ describe.each(LANGUAGES)("$name", ({ locale, kinds, limits }) => {
         (kind) => outcome(evaluate(`=IF(B${kinds.indexOf(kind) + 2}, 1, 0)`)),
       ),
     ).toEqual([]);
-    expect(
-      wrong(
-        (cell) => `=IFS(1, ${cell}) & ""`,
-        (kind) => kind.shows,
-      ),
-    ).toEqual([]);
+    // The chosen value stays what it is, so that a further calculation reads it like the cell itself.
+    for (const row of kinds.keys()) expect(evaluate(`=IFS(1, B${row + 2})`)).toEqual(evaluate(`=B${row + 2}`));
   });
 
   test("dates", () => {
@@ -328,21 +218,17 @@ describe("messages", () => {
   };
 
   test("an empty value is named as empty and never as the name of the function", () => {
-    expect(message("=LOOKUP(B2, A:A, B:B)", "en")).toBe("The value to search for is empty");
-    expect(message("=LOOKUP(B2, A:A, B:B)", "de")).toBe("Der gesuchte Wert ist leer");
-    expect(message('=COUNTIFS(A:A, ">" & B2)', "en")).toBe("The value after “>” is empty");
-    expect(message('=SUMIFS(A:A, A:A, "<=" & B2)', "de")).toBe("Der Wert hinter „<=“ ist leer");
     expect(message("=YEAR(B2)", "en")).toBe("The date is empty");
     expect(message("=DATEADD(B2, 1)", "de")).toBe("Das Datum ist leer");
   });
 
   test("a message names a progress bar as its cell shows it", () => {
     expect(message("=YEAR(B3)", "de")).toBe("„1/4“ ist kein Datum wie 2026-10-12");
-    expect(message("=LOOKUP(B3, A:A, B:B)", "en")).toBe("“1/4” was not found");
+    expect(message("=YEAR(B3)", "en")).toBe("“1/4” is not a date such as 2026-10-12");
   });
 
   test("a text that only looks like a progress bar is text", () => {
-    expect(formatValue("__progress:1:%__", "de")).toBe("__progress:1:%__");
+    expect(formatValue("__progress:1:%__")).toBe("__progress:1:%__");
   });
 });
 
@@ -356,25 +242,26 @@ describe("what stays", () => {
     currentRow: 1,
     currentCol: 1,
   };
-  test("CONCAT, COUNTIF and SUMIF keep their results in every language", () => {
-    for (const locale of [undefined, "en", "de"])
-      for (const [source, value] of [
-        ['=CONCAT(B2, " EUR")', "98.34000000000002 EUR"],
-        ['=CONCAT(A2, " EUR") * 2', 2],
-        ["=CONCAT(B3)", "__progress:0.5:1%2F2__"],
-        ['=COUNTIF(A:A, "1.000")', 1],
-        ['=COUNTIF(A:A, ">1.000")', 0],
-        ["=SUMIF(A:A, A:A, 1000)", 1000],
-        ["=LEN(B2)", 17],
-      ] as const)
-        expect([source, evaluateFormula(source, { ...context, locale })]).toEqual([source, { kind: "ok", value }]);
+  test("CONCAT, COUNTIF and SUMIF keep their results", () => {
+    for (const [source, value] of [
+      ['=CONCAT(B2, " EUR")', "98.34000000000002 EUR"],
+      ['=CONCAT(A2, " EUR") * 2', 2],
+      ["=CONCAT(B3)", "__progress:0.5:1%2F2__"],
+      ['=COUNTIF(A:A, "1.000")', 1],
+      ['=COUNTIF(A:A, ">1.000")', 0],
+      ["=SUMIF(A:A, A:A, 1000)", 1000],
+      ["=LEN(B2)", 17],
+    ] as const)
+      expect([source, evaluateFormula(source, context)]).toEqual([source, { kind: "ok", value }]);
   });
 
-  test("one table shown in two languages writes its texts in each of them", () => {
-    const shown = (locale?: string) => evaluateFormula('=B2 & " EUR"', { ...context, locale });
-    expect(shown("de")).toEqual({ kind: "ok", value: "98,34 EUR" });
-    expect(shown("en")).toEqual({ kind: "ok", value: "98.34 EUR" });
-    expect(shown()).toEqual({ kind: "ok", value: "98.34 EUR" });
-    expect(shown("de")).toEqual({ kind: "ok", value: "98,34 EUR" });
+  test("the functions and the sign that this language does not have", () => {
+    for (const name of ["SUMIFS", "COUNTIFS", "LOOKUP", "JOIN"])
+      expect(evaluateFormula(`=${name}(A2, A:A)`, context)).toMatchObject({ kind: "error", code: "UNKNOWN_FUNCTION" });
+    expect(evaluateFormula('=A2 & " EUR"', context)).toMatchObject({
+      kind: "error",
+      code: "PARSE_ERROR",
+      message: 'Unexpected character "&" at position 3',
+    });
   });
 });

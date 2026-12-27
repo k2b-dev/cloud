@@ -66,8 +66,6 @@ In a formula, write a decimal point, as in `=Price * 1.19`. Outside the parenthe
 
 Arithmetic: `+`, `-`, `*`, `/`, and `^` for a power, as in `=2^10`.
 
-Text: `&` joins two values, as in `=First & " " & Last`. It writes what the cells show: `=B2 & " EUR"` is `1.500,00 EUR` when B2 is `1.500,00`. A calculated number has at most six decimals and the decimal sign of the reader's language, as in its own cell, so the same formula can show `98,34 EUR` in German and `98.34 EUR` in English. A progress bar becomes its label, such as `50%` or `1/2`. `CONCAT` instead writes a calculated number with a decimal point and all its digits.
-
 Comparison: `=` or `==`, `<>` or `!=`, `<`, `<=`, `>`, `>=`. ISO dates such as `2026-10-12` and timestamps such as `2026-10-12 09:30` compare in time order, so `=Due < TODAY()` works; ordering a date against a value that is not a date is a formula error.
 
 ## Progress
@@ -93,16 +91,10 @@ Each `column` can be a title, a letter, `E:E`, or a range such as `D2:D5`.
 | `STDEV(column)` | Standard deviation of numeric values. |
 | `COUNTIF(column, value)` | Count cells equal to the value. |
 | `SUMIF(sumColumn, conditionColumn, value)` | Sum values whose corresponding condition cell equals the value. |
-| `COUNTIFS(column, condition, ...)` | Count rows that meet every condition. |
-| `SUMIFS(sumColumn, column, condition, ...)` | Sum values of the rows that meet every condition. |
 | `PRODUCT(column)` | Multiply numeric cells. |
 | `RANK(number, column)` | Place of the number among the numbers of the column. The largest has place 1. |
-| `LOOKUP(value, searchColumn, resultColumn)` | Find the first cell that equals the value and return the cell beside it. No match and an empty value to search for are errors. |
-| `JOIN(column, separator?)` | Join the non-empty cells into one text. The separator is `", "` unless you give another. Values are written as with `&`. |
 
-`COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`.
-
-A condition of `COUNTIFS` and `SUMIFS` is a value that must match in the same way, or a text that starts with `=`, `<>`, `<`, `<=`, `>`, or `>=`. Examples are `">10"`, `"<=2026-10-12"`, and `"<" & B2`. `"<" & B2` compares with the value of B2 as `=B3 < B2` does. A number that you type into the condition, such as `">1.000"`, is read like the numbers of the compared column; so is a number in quotes that `LOOKUP` searches for. `""` and `"="` match empty cells, and `"<>"` matches cells that are not empty. After `<`, `<=`, `>`, or `>=`, an empty value and a text that is neither a number nor a date are errors. Ranges that are read side by side must have the same size.
+`COUNTIF` and `SUMIF` match a cell the way `==` does: text exactly, numbers and ISO dates by value. A `1,50` cell matches `1.5`. A `5 €` cell matches both `5` and `"5 €"`, but not `"5.00 €"`. The two columns or ranges of `SUMIF` must have the same size.
 
 A column aggregate reads every row of the column except its own cell, including other summary rows. Empty cells, text, and cells whose formula fails are skipped, except when the failure is a [number that cannot be read](#numbers): then the aggregate shows that error too. `COUNT` counts non-empty cells. Keep one summary row at the end of a table. A row in which at least half of the formulas start with `SUM`, `AVG`, `MEAN`, `MIN`, `MAX`, `COUNT`, `MEDIAN`, `ROWSUM`, `ROWAVG`, or `ROWMEAN` is styled as a total row. A function over cells of one row only, such as `=SUM(B4:D4)`, does not count for this.
 
@@ -170,7 +162,7 @@ Write dates as ISO dates, such as `2026-10-12`, or ISO timestamps, such as `2026
 
 `DATEADD` accepts the units `d`, `w`, `m`, and `y`, or `days`, `weeks`, `months`, and `years`. Here `m` means months, while `DATEDIFF` reads `m` as minutes. A negative count goes back. If the month has no such day, the result is its last day: `DATEADD("2026-01-31", 1, "months")` is `2026-02-28`. A time in the text stays.
 
-An empty cell is an error in the functions that read a date.
+An empty cell is an error in the functions that read a part of a date, and in `DATEADD`.
 
 `WEEK` starts a week on Monday and counts it in the year of its Thursday, so `WEEK("2027-01-01")` is `53`. These functions read the date as it is written and do not depend on a time zone.
 
@@ -185,9 +177,6 @@ An empty cell is an error in the functions that read a date.
 =PROGRESS(Completed, Total)
 =CONCAT(UPPER(Category), ": ", TRIM(Name))
 =SUM(D2:D5) * 0,05
-=B2 & " " & C2
-=SUMIFS(Amount, Status, "open", Due, "<2026-11-01")
-=LOOKUP("Ada", Name, Phone)
 =IFS(Points >= 90, "A", Points >= 75, "B", "C")
 =DATEADD(Start, 2, "weeks")
 ```

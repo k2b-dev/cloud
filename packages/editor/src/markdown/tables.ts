@@ -258,7 +258,6 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
   const decorations: Range<Decoration>[] = [];
   const startLine = state.doc.lineAt(tableNode.from);
   const endLine = state.doc.lineAt(tableNode.to);
-  const locale = typeof document === "undefined" ? undefined : document.documentElement.lang;
   // Lines: [0]=header, [1]=separator, [2..]=body rows
   for (let lineNum = startLine.number + 2; lineNum <= endLine.number; lineNum++) {
     const line = state.doc.line(lineNum);
@@ -274,9 +273,9 @@ const buildLivePreviewDecorations = (state: EditorState, tableNode: { from: numb
         rows: data.rows,
         currentRow: bodyRowIdx,
         currentCol: colIdx,
-        locale,
       };
       const result = evaluateFormula(trimmed, ctx);
+      const locale = typeof document === "undefined" ? undefined : document.documentElement.lang;
       decorations.push(
         Decoration.widget({
           widget: formulaPreviewWidget(result, locale),

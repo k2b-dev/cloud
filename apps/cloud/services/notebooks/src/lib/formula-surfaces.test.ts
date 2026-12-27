@@ -15,21 +15,21 @@ const body = [
   ["Oak", "Wood", "10", "2", "=C2*D2"],
   ["Ash", "Wood", "0.5", "4", "=PRODUCT(C3:D3)"],
   ["Slate", "Stone", "30", "1", "=RANK(C4, C2:C6)"],
-  ["Granite", "Stone", "25", "3", '=SUMIFS(Price, Group, "Stone")'],
-  ["Marble", "Stone", "99", "", '=COUNTIFS(Group, "Stone", Price, ">=30")'],
-  ["Flint", "Stone", "7", "8", '=LEN(LOOKUP("Ash", A:A, B:B))'],
-  ["Row 7", "", "", "", '=LEN(JOIN(A2:A4, " / "))'],
+  ["Granite", "Stone", "25", "3", '=SUMIF(C2:C7, B2:B7, "Stone")'],
+  ["Marble", "Stone", "99", "", "=0 + COUNT(C5:D6)"],
+  ["Flint", "Stone", "7", "8", "=LEN(B3)"],
+  ["Row 7", "", "", "", '=LEN(CONCAT(A2, " / ", A3))'],
   ["Row 8", "", "", "", "=IFS(C2 > 50, 1, C2 = 10, 2, 3)"],
   ["Row 9", "", "", "", "=ROUNDUP(C3 + 0.61, 1)"],
   ["Row 10", "", "", "", "=ROUNDDOWN(C3 + 0.69, 1)"],
   ["Row 11", "", "", "", '=DAY(DATEADD("2027-01-31", 1, "months"))'],
   ["Row 12", "", "", "", '=YEAR("2026-10-12") + MONTH("2026-10-12")'],
   ["Row 13", "", "", "", '=WEEK("2027-01-01") * 10 + WEEKDAY("2027-01-01")'],
-  ["Row 14", "", "", "", '=LEN(A2 & " and " & A3)'],
+  ["Row 14", "", "", "", "=(A2 = A3) + (A2 <> A3) * 10"],
   ["Row 15", "", "", "", "=2^10"],
   ["Row 16", "", "", "", "=0 + SUM(D)"],
 ];
-const results = [20, 2, 2, 161, 2, 4, 17, 2, 1.2, 1.1, 28, 2036, 535, 11, 1024, 18].map(String);
+const results = [20, 2, 2, 161, 3, 4, 9, 2, 1.2, 1.1, 28, 2036, 535, 10, 1024, 18].map(String);
 const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
 const markdown = [
   "@results",
@@ -105,30 +105,4 @@ test("one table calculates the same in the editor, Book, the PDF and the preview
     .replace(/<[^>]*>/g, " ")
     .split(/\s+/);
   for (const result of results) expect(chart).toContain(Number(result).toLocaleString("en"));
-});
-
-test("text that a formula writes shows numbers and progress as their cells do, in the language of the page", () => {
-  const columns = ["Item", "Price", "Gross", "Done", "Label"];
-  const cells = [
-    ["Oak", "89,40", "=B2 * 1,1", "=PROGRESS(0.5, 2)", '=A2 & " " & C2 & " EUR"'],
-    ["Ash", "1.500", "=B3 * 1", "=PROGRESS(0.5)", '=A3 & " " & D2'],
-    ["Elm", "2.250,50", "=B4 / 1000", "", "=JOIN(B2:C4)"],
-    ["Fir", "250", '=SUMIFS(B2:B5, B2:B5, ">=" & B3)', "", '=COUNTIFS(B2:B5, ">1.000") & " / " & B3'],
-  ];
-  const shownIn = {
-    de: ["98,34", "Oak 98,34 EUR", "1500", "Ash 0,5/2", "2,2505", "89,40, 98,34, 1.500, 1500, 2.250,50, 2,2505", "3750,5", "2 / 1.500"],
-    en: ["98.34", "Oak 98.34 EUR", "1500", "Ash 0.5/2", "2.2505", "89,40, 98.34, 1.500, 1500, 2.250,50, 2.2505", "3750.5", "2 / 1.500"],
-  };
-  const source = ["@texts", line(columns), line(columns.map(() => "---")), ...cells.map(line), ""].join("\n");
-  const chart = [":::chart", "type: bar", "title: Texts", "data: @texts", "x: Label", "y: Gross", ":::"].join("\n");
-  for (const locale of ["de", "en"] as const) {
-    expect(shown(renderPrettyTableHtml({ headers: columns, rows: cells }, { locale }))).toEqual(shownIn[locale]);
-    const book = renderNotebookBook({ markdown: `${source}\n${chart}`, notebookId: "ABC123", locale });
-    expect(book.diagnostics).toEqual([]);
-    expect(shown(book.html)).toEqual(shownIn[locale]);
-    // The chart names its bars as the cells of the table read.
-    expect(book.html.slice(book.html.indexOf("notebook-book-chart"))).toContain(shownIn[locale][1]!);
-    const pdf = buildNotePdfHtml({ markdown: source, notebookShortId: "ABC123", publicOrigin: "https://cloud.example.test", locale });
-    expect(shown(pdf.html)).toEqual(shownIn[locale]);
-  }
 });
