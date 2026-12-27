@@ -7,6 +7,7 @@ import { imageConverter } from "./image-converter/tool";
 import { lorem } from "./lorem/tool";
 import { mailto } from "./mailto/tool";
 import { password } from "./password/tool";
+import { pdfPages } from "./pdf/tool";
 import { qr } from "./qr/tool";
 import { speedtest } from "./speedtest/tool";
 import type { Tool } from "./tool";
@@ -17,6 +18,8 @@ export const tools: readonly Tool[] = [
   // Images
   image,
   imageConverter,
+  // Documents
+  pdfPages,
   // Text and codes
   qr,
   mailto,
