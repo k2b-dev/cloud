@@ -147,8 +147,7 @@ export const listRecords = async (
     };
 
     if (!cut) return ok(answer(page.rows.length));
-    // A record behind a title that found no room starts the next page, unless it is the first one.
-    let most = Math.min(page.rows.length, Math.max(1, reading.titled));
+    let most = page.rows.length;
     const fits = (count: number) => Buffer.byteLength(JSON.stringify(answer(count))) <= RESULT_BYTES;
     if (most > 0 && fits(most)) return ok(answer(most));
     // The most records whose whole answer fits, with the people and titles they name.

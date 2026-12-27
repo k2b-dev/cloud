@@ -48,7 +48,7 @@ export type PageQuery = {
   /**
    * Reads a table page after page, each `after` the place where the one before ended, without a grouping. Texts are
    * ordered by their first `PLACE_CHARS` characters, so that a place always fits in a mark, and the page tells the
-   * place of its records (`Page.reading`).
+   * place of its records (`Page.reading`). It reads no `reversals`.
    */
   reading?: {
     /** The bytes the records may take as JSON: the page ends before the one that goes past them. Without it, it is not cut. */
@@ -116,8 +116,6 @@ export type PageReading = {
   follows: boolean;
   /** The place of every record in `rows`; of the first record found when not even that one fits. */
   places: { id: number; sort: string | number | null }[];
-  /** Records at the start of `rows` that have all their titles; behind them, one stayed away because the answer had no room. */
-  titled: number;
 };
 
 /** The platform's page sizes and the bounds that keep one page one cheap statement. */
@@ -174,8 +172,10 @@ const TITLE_ROOM = GRIDS_QUERY_BYTES - 64;
 
 /** The characters of a text a place in the order holds: four bytes each at most, six in JSON, far below a mark's 2,048. */
 const PLACE_CHARS = 200;
-/** What the records of a page with `reading.room` take of one answer at most; the rest is for places and titles. */
+/** What the records of a page with `reading.room` and their titles take of one answer at most; the rest is for places. */
 const READING_ROOM = (GRIDS_QUERY_BYTES * 3) / 4;
+/** The same without `reading.room`: records behind it come without their titles, as in a table view. */
+const TITLED_ROOM = (GRIDS_QUERY_BYTES * 15) / 16;
 /** Columns every record holds: their order needs no place for empty values, so an index on them finds the next page. */
 const NEVER_EMPTY = new Set(["id", "revision", "created_at", "updated_at"]);
 
@@ -348,19 +348,17 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     : "json('[]')";
   // Titles of the records the page points to, for every reference field whose table has a title: those of the page's
   // rows first, then those of a reference group's keys (all the filtered records name). They take what the rows and
-  // groups leave of one answer (`TITLE_ROOM`); a title past it stays away, and the page names that record by its number.
+  // groups leave of one answer (`head.room` of `TITLE_ROOM`); a title past it stays away, and the page names that record
+  // by its number.
   const titled = t.fields.flatMap((f) => {
     if (f.type !== "reference") return [];
     const target = base.schema.tables.find((x) => x.name === f.table);
     const title = target && titleSql(target, (name) => `t.${q(name)}`);
-    if (!title) return [];
-    const keys = `SELECT ${q(f.name)} AS id, 0 AS rank FROM pg${group?.name === f.name ? ` UNION ALL SELECT ${q(f.name)}, 1 FROM f` : ""}`;
-    return [
-      {
-        field: f.name,
-        sql: `SELECT '${f.name.replace(/'/g, "''")}' AS field, t.id AS id, ${title} AS title, min(k.rank) AS rank FROM ${q(f.table)} t JOIN (${keys}) k ON k.id = t.id GROUP BY t.id`,
-      },
-    ];
+    return title ? [{ field: f.name, table: f.table, title }] : [];
+  });
+  const titleReads = titled.map(({ field, table, title }) => {
+    const keys = `SELECT ${q(field)} AS id, 0 AS rank FROM pg${group?.name === field ? ` UNION ALL SELECT ${q(field)}, 1 FROM f` : ""}`;
+    return `SELECT '${field.replace(/'/g, "''")}' AS field, t.id AS id, ${title} AS title, min(k.rank) AS rank FROM ${q(table)} t JOIN (${keys}) k ON k.id = t.id GROUP BY t.id`;
   });
   // Both sides of the finalised reversals the page's rows take part in, each by its number; `reverses_id` is indexed as
   // every reference is, so the original's side reads only the page's ids.
@@ -372,7 +370,7 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
         SELECT r.reverses_id, r.${number} FROM ${q(table)} r WHERE r.state = 'final' AND r.reverses_id IN (SELECT id FROM pg))))`
     : "json('{}')";
   const titles = titled.length
-    ? `, tt AS (SELECT field, id, title, sum(${wire(`json_quote(field) || json_quote(CAST(id AS TEXT)) || json_quote(title) || ':,{}'`)}) OVER (ORDER BY rank, field, id ROWS UNBOUNDED PRECEDING) AS used FROM (${titled.map((title) => title.sql).join(" UNION ALL ")}))`
+    ? `, tt AS (SELECT field, id, title, sum(${wire(`json_quote(field) || json_quote(CAST(id AS TEXT)) || json_quote(title) || ':,{}'`)}) OVER (ORDER BY rank, field, id ROWS UNBOUNDED PRECEDING) AS used FROM (${titleReads.join(" UNION ALL ")}))`
     : "";
   // rsql's SQLite drops the JSON mark of a value that comes out of a subquery; json(…) sets it again, so the parts nest.
   // the first records of each group (`perGroup`): numbered within their group in the page's order
@@ -380,51 +378,60 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     perGroup !== undefined && group
       ? `(SELECT * FROM (SELECT *, row_number() OVER (PARTITION BY ${q(group.name)} ORDER BY (${q(sortColumn.name)} IS NULL), ${q(sortColumn.name)} ${direction}, id ${direction}) AS grids_nth FROM f${continues ? ` WHERE ${continues}` : ""}) WHERE grids_nth <= ${bind(perGroup)})`
       : `f${continues ? ` WHERE ${continues}` : ""}`;
-  // `reading`: each record as JSON (`o`) with what the page takes up to it, in the page's order; `pg` are those that fit.
-  // Kept as tables of their own, so that a record is written as JSON once and only for the page.
-  const fits =
-    reading?.room === undefined
-      ? "nth <= " + limit
-      : `bytes <= ${Math.trunc(reading.room)} AND wired <= ${READING_ROOM} AND nth <= ${limit}`;
-  const read = `ro AS MATERIALIZED (SELECT row_number() OVER (ORDER BY ${order}) AS nth, id, ${sortKey} AS place, json_object(${rowObject}) AS o FROM pn),
-    rs AS MATERIALIZED (SELECT nth, id, place${
-      reading?.room === undefined
-        ? ""
-        : `, sum(length(CAST(o AS BLOB)) + 1) OVER (ORDER BY nth ROWS UNBOUNDED PRECEDING) AS bytes, sum(${wire("o")}) OVER (ORDER BY nth ROWS UNBOUNDED PRECEDING) AS wired`
-    } FROM ro),
-    pg AS (SELECT * FROM pn WHERE id IN (SELECT id FROM rs WHERE ${fits})),`;
-  // A page that is read on uses the filtered records in place, so an index or the record ids lead it to its records; a
-  // table view keeps them, because its groups, sums and counts read them several times.
-  const inPlace = reading ? "NOT MATERIALIZED " : "";
   const count = `(SELECT count(*) FROM ${q(table)})`;
-  // `pn`: the page and the record after it, if one follows, so whether the list goes on is read with the page (`more`)
-  const sql = `WITH b AS ${inPlace}(${base.selectSql(table)}), f AS ${inPlace}(SELECT * FROM b${where.length ? ` WHERE ${allSql(where)}` : ""}),
+  // SQLite writes a table of WITH out again wherever it is named, and rsql refuses a statement of 100 tables or more. So
+  // `head` measures the answer once, not again for every title, and is named once; a page that is read on names its
+  // records (`ro`) twice, however many references they have.
+  const viewSql = () => `WITH b AS (${base.selectSql(table)}), f AS (SELECT * FROM b${where.length ? ` WHERE ${allSql(where)}` : ""}),
     pn AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit + 1)} OFFSET ${bind(offset)}),
-    ${reading ? read : `pg AS (SELECT * FROM pn ORDER BY ${order} LIMIT ${bind(limit)}),`}
-    head AS (SELECT json_object(
-      'total', ${reading?.counted ? "NULL" : count},
-      'matching', ${reading?.counted ? "NULL" : reading && !where.length ? count : "(SELECT count(*) FROM f)"},
-      'more', (SELECT count(*) FROM pn) > (SELECT count(*) FROM pg),
+    pg AS (SELECT * FROM pn ORDER BY ${order} LIMIT ${bind(limit)}),
+    answer AS MATERIALIZED (SELECT json_object(
+      'total', ${count},
+      'matching', (SELECT count(*) FROM f),
+      'more', (SELECT count(*) FROM pn) > ${limit},
       'groups', ${groups},
-      'rows', json((${
-        reading
-          ? `SELECT json_group_array(json(o)) FROM (SELECT o FROM ro WHERE id IN (SELECT id FROM pg) ORDER BY nth)`
-          : `SELECT json_group_array(json_object(${rowObject})) FROM pg`
-      })),
-      'reversals', ${reversals}${
-        reading
-          ? `,
-      'tableId', (SELECT id FROM grids_table_lifetimes WHERE name = ${bind(table)} AND last_audit_id IS NULL),
-      'found', (SELECT count(*) FROM pn),
-      'places', json((SELECT json_group_array(json_array(id, place)) FROM (SELECT id, place FROM rs WHERE nth = 1 OR (${fits}) ORDER BY nth)))`
-          : ""
-      }
-    ) AS j)${titles}
+      'rows', json((SELECT json_group_array(json_object(${rowObject})) FROM pg)),
+      'reversals', ${reversals}
+    ) AS j),
+    head AS MATERIALIZED (SELECT j, ${TITLE_ROOM} - ${wire("j")} AS room FROM answer)${titles}
     SELECT json_set(j, '$.titles', json(${
       titled.length
-        ? `coalesce((SELECT json_group_object(field, json(per)) FROM (SELECT field, json_group_object(id, title) AS per FROM tt WHERE used <= ${bind(TITLE_ROOM)} - ${wire("j")} GROUP BY field)), '{}')`
+        ? `(SELECT json_group_object(field, json(per)) FROM (SELECT field, json_group_object(id, title) AS per FROM tt WHERE used <= head.room GROUP BY field))`
         : "'{}'"
-    })${reading && titled.length ? `, '$.titlesCut', (SELECT count(*) FROM tt WHERE used > ${TITLE_ROOM} - ${wire("j")})` : ""}) AS page FROM head`;
+    })) AS page FROM head`;
+  // `ro`: each record as JSON (`o`), in the page's order, written once and only for the page. `rn`: the titles its
+  // references show, each with the first record that needs it. `rs`: what the answer takes up to and with each record.
+  // The filtered records are used in place, so an index or the record ids lead the page to its records.
+  const readSql = ({ room, counted }: NonNullable<PageQuery["reading"]>) => {
+    const fits = `nth <= ${limit}${room === undefined ? "" : ` AND bytes <= ${Math.trunc(room)} AND wired <= ${READING_ROOM}`}`;
+    const upTo = "OVER (ORDER BY ro.nth ROWS UNBOUNDED PRECEDING)";
+    const named = titled.length ? "coalesce(rn.names, '[]')" : "'[]'";
+    return `WITH b AS NOT MATERIALIZED (${base.selectSql(table)}), f AS NOT MATERIALIZED (SELECT * FROM b${where.length ? ` WHERE ${allSql(where)}` : ""}),
+    pn AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit + 1)} OFFSET ${bind(offset)}),
+    ro AS MATERIALIZED (SELECT row_number() OVER (ORDER BY ${order}) AS nth, id, ${sortKey} AS place, json_object(${rowObject}) AS o,
+      json_array(${titled.map(({ field }) => q(field)).join(", ")}) AS refs FROM pn),${
+        titled.length
+          ? `
+    rn AS MATERIALIZED (SELECT nth, json_group_array(json_array(ref, id, title)) AS names FROM (
+      SELECT nth, ref, id, CASE ref ${titled.map(({ table, title }, i) => `WHEN ${i} THEN (SELECT ${title} FROM ${q(table)} t WHERE t.id = k.id)`).join(" ")} END AS title
+      FROM (SELECT min(ro.nth) AS nth, e.key AS ref, e.value AS id FROM ro, json_each(ro.refs) e WHERE e.value IS NOT NULL GROUP BY e.key, e.value) k
+    ) WHERE title IS NOT NULL GROUP BY nth),`
+          : ""
+      }
+    rs AS MATERIALIZED (SELECT ro.nth AS nth, ro.id AS id, ro.place AS place, ro.o AS o, ${named} AS names,
+      sum(length(CAST(ro.o AS BLOB)) + 1) ${upTo} AS bytes, sum(${wire("ro.o")} + ${wire(named)}) ${upTo} AS wired
+      FROM ro${titled.length ? " LEFT JOIN rn ON rn.nth = ro.nth" : ""})
+    SELECT json_object(
+      'total', ${counted ? "NULL" : count},
+      'matching', ${counted ? "NULL" : where.length ? "(SELECT count(*) FROM f)" : count},
+      'tableId', (SELECT id FROM grids_table_lifetimes WHERE name = ${bind(table)} AND last_audit_id IS NULL),
+      'found', count(*),
+      'rows', json_group_array(json(o)) FILTER (WHERE ${fits}),
+      'names', json_group_array(json(names)) FILTER (WHERE ${fits} AND wired <= ${TITLED_ROOM}),
+      'places', json_group_array(json_array(id, place)) FILTER (WHERE nth = 1 OR (${fits}))
+    ) AS page FROM (SELECT * FROM rs ORDER BY nth)`;
+  };
+  const sql = reading ? readSql(reading) : viewSql();
   let raw: unknown;
   try {
     [raw] = (await base.store.query(sql, params)).map((row) => row.page);
@@ -432,49 +439,63 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     if (query.search && error instanceof GridsDbError && error.code === "sql") throw new GridsDbError(error.message, "search");
     throw error;
   }
+  const booleans = t.fields.filter((f) => f.type === "boolean").map((f) => f.name);
+  const shown = (row: Row) => {
+    for (const name of booleans) if (row[name] !== null && row[name] !== undefined) row[name] = row[name] === 1;
+    return row;
+  };
+  if (reading) {
+    const page = JSON.parse(String(raw)) as {
+      total: number | null;
+      matching: number | null;
+      tableId: string | null;
+      found: number;
+      rows: Row[];
+      names: [ref: number, id: number, title: string][][];
+      places: [id: number, sort: string | number | null][];
+    };
+    const names: Page["titles"] = {};
+    for (const [ref, id, title] of page.names.flat()) {
+      const { field } = titled[ref]!;
+      names[field] = Object.assign(names[field] ?? {}, { [id]: title });
+    }
+    return {
+      total: page.total ?? reading.counted?.total ?? 0,
+      matching: page.matching ?? reading.counted?.matching ?? 0,
+      more: page.found > page.rows.length,
+      groups: [],
+      rows: page.rows.map(shown),
+      titles: names,
+      reversals: {},
+      reading: {
+        tableId: page.tableId ?? "",
+        found: Math.min(page.found, limit),
+        follows: page.found > limit,
+        places: page.places.map(([id, sort]) => ({ id, sort })),
+      },
+    };
+  }
   const page = JSON.parse(String(raw)) as {
-    total: number | null;
-    matching: number | null;
+    total: number;
+    matching: number;
     more: number;
-    tableId?: string | null;
-    found?: number;
-    places?: [number, string | number | null][];
-    titlesCut?: number;
     groups: Record<string, unknown>[];
     rows: Row[];
     titles: Record<string, Record<string, string>>;
     reversals: Record<string, string>;
   };
-  const booleans = t.fields.filter((f) => f.type === "boolean").map((f) => f.name);
-  const untitled = page.titlesCut
-    ? page.rows.findIndex((row) => titled.some(({ field }) => row[field] !== null && !(String(row[field]) in (page.titles[field] ?? {}))))
-    : -1;
   return {
-    total: page.total ?? reading?.counted?.total ?? 0,
-    matching: page.matching ?? reading?.counted?.matching ?? 0,
+    total: page.total,
+    matching: page.matching,
     more: page.more === 1,
     groups: page.groups.map((g) => ({
       key: g.key,
       count: Number(g.count),
       sums: Object.fromEntries(numbers.map((c) => [c.name, Number(g[`s_${c.name}`] ?? 0)])),
     })),
-    rows: page.rows.map((row) => {
-      for (const name of booleans) if (row[name] !== null && row[name] !== undefined) row[name] = row[name] === 1;
-      return row;
-    }),
+    rows: page.rows.map(shown),
     titles: page.titles,
     reversals: page.reversals,
-    ...(reading
-      ? {
-          reading: {
-            tableId: page.tableId ?? "",
-            found: Math.min(page.found ?? 0, limit),
-            follows: (page.found ?? 0) > limit,
-            places: (page.places ?? []).map(([id, sort]) => ({ id, sort })),
-            titled: untitled === -1 ? page.rows.length : untitled,
-          },
-        }
-      : {}),
   };
 }
 

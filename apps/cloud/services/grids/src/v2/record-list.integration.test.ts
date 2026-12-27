@@ -12,7 +12,8 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../../..
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 import type { GridsBase, Row } from "../engine/base";
-import type { Field, Table } from "../engine/model";
+import { invoicesSchema } from "../engine/engine.test-fixture";
+import type { Field, Formula, Table } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
 import { grantBaseAccess } from "./access";
@@ -366,6 +367,49 @@ describe("reading a whole table with records.list", () => {
       { customers: [{ name: null }, { name: "Mia" }], orders: [{ customer: 1 }, { customer: 2 }, { customer: null }] },
     );
     expect((await page({ table: "orders" })).titles).toEqual({ customer: { "2": "Mia" } });
+  });
+
+  listTest("tables with the deepest formulas, many references, finalising and reversals fit rsql's limits for a statement", async () => {
+    const deep = (depth: number): Formula => (depth === 1 ? { ref: "a" } : { op: "div", args: [deep(depth - 1), { ref: "b" }] });
+    const sums = table("sums", [
+      { name: "title", type: "text" },
+      { name: "customer", type: "reference", table: "customers" },
+      { name: "a", type: "decimal", scale: 0 },
+      { name: "b", type: "decimal", scale: 0 },
+      { name: "x", type: "decimal", scale: 2, rounding: "half-even", formula: deep(8) },
+    ]);
+    const links = Array.from({ length: 40 }, (_, i) => `link_${i}`);
+    const linked = table(
+      "linked",
+      links.map((name) => ({ name, type: "reference", table: "customers" })),
+    );
+    const { page } = await baseWith(
+      [table("customers", [{ name: "name", type: "text" }]), { ...sums, rules: { search: ["title"] } }, linked],
+      {
+        customers: [{ name: "Mia" }],
+        linked: [Object.fromEntries(links.map((name) => [name, 1]))],
+        sums: [7, 8, 9].map((a) => ({ title: "One", customer: 1, a, b: 2 })),
+      },
+    );
+    const refused: string[] = [];
+    const attempt = async (name: string, read: () => Promise<unknown>) => {
+      await read().catch((error) => refused.push(`${name}: ${error}`));
+    };
+    const narrow = { search: "One", filters: [{ field: "x", min: 0 }] };
+    for (const query of [{}, narrow, { sort: { field: "x", direction: "asc" } }, { ...narrow, sort: { field: "x", direction: "desc" } }])
+      await attempt(JSON.stringify(query), async () => {
+        const first = await page({ table: "sums", limit: 2, ...query });
+        if (!first.page.hasMore) throw new Error("the first page is the last");
+        const last = await page({ table: "sums", limit: 2, ...query, cursor: first.page.nextCursor });
+        expect([first.rows.length, last.rows.length, last.titles]).toEqual([2, 1, { customer: { "1": "Mia" } }]);
+      });
+    await attempt("linked", async () => {
+      const { titles } = await page({ table: "linked", limit: 200 });
+      expect(titles).toEqual(Object.fromEntries(links.map((name) => [name, { "1": "Mia" }])));
+    });
+    const invoices = await baseWith(invoicesSchema.tables);
+    for (const { name } of invoicesSchema.tables) await attempt(name, () => invoices.page({ table: name, limit: 200 }));
+    expect(refused).toEqual([]);
   });
 
   listTest("a page by the default order seeks its place instead of reading from the front", async () => {
