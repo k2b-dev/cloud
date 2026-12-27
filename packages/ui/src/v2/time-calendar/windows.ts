@@ -7,12 +7,15 @@ export type CalendarWindows = {
   readonly window: Accessor<SmallWindow | undefined>;
   /** Shows a window instead of the one that is there. The focus goes into it and comes back to where it was. */
   openWindow: (shown: SmallWindow, back?: () => HTMLElement | undefined) => void;
-  /** Closes it; `back` gives the focus back, which a click elsewhere does not want. */
-  closeWindow: (back?: boolean) => void;
+  /**
+   * Closes it. The focus that was in it goes to the title of the window for something new that stands behind it, or back to
+   * where it came from. Whoever has it elsewhere meanwhile keeps it.
+   */
+  closeWindow: () => void;
   /** Puts it beside what it belongs to again, because that moved. */
   placeWindow: () => void;
   /** A window that shows says how it is placed, until the returned function runs. The one for something new can stand below another. */
-  followWindow: (place: () => void) => () => void;
+  followWindow: (window: HTMLElement, place: () => void) => () => void;
   /** Entries that only a window knows, such as those of a day that loaded for its list. */
   lendEntries: (find: ((id: string) => Entry | undefined) | undefined) => void;
   lentEntry: (id: string) => Entry | undefined;
@@ -24,7 +27,7 @@ export type CalendarWindows = {
  */
 export const createWindows = (opening: () => void): CalendarWindows => {
   const [shown, setShown] = createSignal<SmallWindow>();
-  const places = new Set<() => void>();
+  const places = new Map<HTMLElement, () => void>();
   let lent: ((id: string) => Entry | undefined) | undefined;
   let goBack: (() => HTMLElement | undefined) | undefined;
   return {
@@ -35,17 +38,25 @@ export const createWindows = (opening: () => void): CalendarWindows => {
       if (back || !shown()) goBack = back;
       setShown(next);
     },
-    closeWindow(back = false) {
+    closeWindow() {
       if (!shown()) return;
+      const typing = [...places.keys()].find((window) => window.dataset.kind === "new");
+      const active = document.activeElement ?? document.body;
+      const goes = active === document.body || [...places.keys()].some((window) => window !== typing && window.contains(active));
+      const back = goBack;
+      const go = () => (typing?.querySelector<HTMLElement>(".k2-tcal-new-title") ?? back?.())?.focus({ preventScroll: true });
       setShown(undefined);
-      if (back) goBack?.()?.focus({ preventScroll: true });
+      if (!goes) return;
+      go();
+      // It can close because the picture is about to change, and what has the focus now then leaves with the old one.
+      queueMicrotask(() => document.activeElement === document.body && go());
     },
     placeWindow() {
-      for (const place of places) place();
+      for (const place of places.values()) place();
     },
-    followWindow(place) {
-      places.add(place);
-      return () => places.delete(place);
+    followWindow(window, place) {
+      places.set(window, place);
+      return () => places.delete(window);
     },
     lendEntries: (find) => {
       lent = find;

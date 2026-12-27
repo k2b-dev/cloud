@@ -59,6 +59,10 @@ export type CalendarScene = {
   menus?: boolean;
   /** The page has a menu and a select of its own beside the calendar. */
   around?: boolean;
+  /** The calendar stands in an open dialog: one of the browser, or the one of v2. */
+  inside?: "native" | "v2";
+  /** Two calendars with the same events in `#one` and `#two`, and the page hides the second one. */
+  twice?: boolean;
   /** Answers every request after so many ms, and says until then that the days are loading. */
   answers?: number;
   /** The time of gestures and motion only runs when the test says so, through `calendarPage.clock`. */
@@ -215,49 +219,76 @@ export const TimeCalendarScene = (props: { scene: CalendarScene }) => {
   // the guard of the test browser fails a test in which the calendar reads one outside any owner.
   const given = () => true;
   const own = <T,>(value: T) => value;
+  const [opened, setOpened] = createSignal(false);
+  onMount(() => setOpened(true));
+  const Frame = () => (
+    <Show when={there()}>
+      <TimeCalendarFrame
+        clock={clock}
+        views={scene.views === "real" ? real : trial}
+        events={given() ? events() : []}
+        timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
+        now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
+        weekStart={given() ? weekStart() : undefined}
+        steps={given() ? steps() : undefined}
+        times={given() ? own(scene.times) : undefined}
+        place={given() ? place() : own(page.known)}
+        load={given() ? load() : undefined}
+        omitted={given() ? own(scene.omitted) : undefined}
+        loadDay={given() ? own(loadDay) : undefined}
+        open={given() ? open() : undefined}
+        card={given() ? own(scene.card) : undefined}
+        onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
+        onCheck={scene.checks ? own(check) : undefined}
+        onCreate={creates() ? own(edits.onCreate) : undefined}
+        createKinds={given() ? own(scene.createKinds) : undefined}
+        onCreateMore={scene.more ? own(more) : undefined}
+        eventMenu={scene.menus ? own(eventMenu) : undefined}
+        freeMenu={scene.menus ? own(freeMenu) : undefined}
+        controller={
+          given()
+            ? own((controller: TimeCalendarController) => {
+                page.controller = controller;
+              })
+            : undefined
+        }
+        onPlaceChange={
+          given()
+            ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
+                page.known = next;
+                page.places.push([next, history]);
+              })
+            : undefined
+        }
+        onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
+        onNeed={given() ? own(need) : undefined}
+      />
+    </Show>
+  );
   return (
     <LocaleProvider locale={scene.locale ?? "de"}>
-      <Show when={there()}>
-        <TimeCalendarFrame
-          clock={clock}
-          views={scene.views === "real" ? real : trial}
-          events={given() ? events() : []}
-          timeZone={given() ? own(scene.timeZone ?? "Europe/Berlin") : ""}
-          now={given() ? own(scene.now ?? "2027-03-10T09:24:00Z") : ""}
-          weekStart={given() ? weekStart() : undefined}
-          steps={given() ? steps() : undefined}
-          times={given() ? own(scene.times) : undefined}
-          place={given() ? place() : own(page.known)}
-          load={given() ? load() : undefined}
-          omitted={given() ? own(scene.omitted) : undefined}
-          loadDay={given() ? own(loadDay) : undefined}
-          open={given() ? open() : undefined}
-          card={given() ? own(scene.card) : undefined}
-          onOpen={scene.opens ? own((event: TimeCalendarEvent) => page.opened.push(event.id)) : undefined}
-          onCheck={scene.checks ? own(check) : undefined}
-          onCreate={creates() ? own(edits.onCreate) : undefined}
-          createKinds={given() ? own(scene.createKinds) : undefined}
-          onCreateMore={scene.more ? own(more) : undefined}
-          eventMenu={scene.menus ? own(eventMenu) : undefined}
-          freeMenu={scene.menus ? own(freeMenu) : undefined}
-          controller={
-            given()
-              ? own((controller: TimeCalendarController) => {
-                  page.controller = controller;
-                })
-              : undefined
-          }
-          onPlaceChange={
-            given()
-              ? own<TimeCalendarProps["onPlaceChange"]>((next, { history }) => {
-                  page.known = next;
-                  page.places.push([next, history]);
-                })
-              : undefined
-          }
-          onVisibleChange={given() ? own(({ from, to }: TimeCalendarRange) => page.ranges.push(`${from} ${to}`)) : undefined}
-          onNeed={given() ? own(need) : undefined}
-        />
+      <Show when={!scene.inside && !scene.twice}>
+        <Frame />
+      </Show>
+      <Show when={scene.twice}>
+        <div id="one" style={{ height: "100%" }}>
+          <Frame />
+        </div>
+        <div id="two" style={{ height: "100%", display: "none" }}>
+          <Frame />
+        </div>
+      </Show>
+      <Show when={scene.inside === "native"}>
+        <dialog ref={(dialog) => onMount(() => dialog.showModal())} style={{ width: "1000px", height: "700px" }}>
+          <Frame />
+        </dialog>
+      </Show>
+      <Show when={scene.inside === "v2"}>
+        <Dialog title="Termin" stage open={opened()} onOpenChange={setOpened} foot={<button type="button">Fertig</button>}>
+          <div style={{ height: "560px" }}>
+            <Frame />
+          </div>
+        </Dialog>
       </Show>
       <Show when={scene.around}>
         <div style={{ position: "fixed", bottom: "0", right: "0", width: "200px" }}>

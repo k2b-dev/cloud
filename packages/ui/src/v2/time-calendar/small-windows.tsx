@@ -2,13 +2,13 @@ import { isComposingKey } from "@k2b/stdlib/browser";
 import { createEffect, createMemo, createSignal, For, type JSX, on, onCleanup, onMount, Show, untrack } from "solid-js";
 import { standAbove } from "../../internal/open-layers";
 import { Button } from "../button";
-import { type Calendar, useCalendar } from "./calendar";
+import { useCalendar } from "./calendar";
 import { isSameEntry } from "./changes";
 import { clamp, type Day, keyOfDay } from "./days";
 import { type Entry, entryOrder, readEntry } from "./entries";
 import { EntryLink } from "./entry";
 import { entryMessages } from "./entry-messages";
-import { isInFront } from "./layers";
+import { isInFront, isShown } from "./layers";
 import { eventTone, toneStyle } from "./tones";
 
 /** The one small window that lies on the picture. */
@@ -71,8 +71,8 @@ export const placeOf = (shown: { kind?: SmallWindow["kind"]; beside?: boolean; x
  * Whether an Escape is for a small window of the calendar. What opened in front of it, such as a question of the page,
  * takes the key first, an input method needs it for itself, and while the page hides the calendar it means what shows instead.
  */
-export const isEscapeFor = (event: KeyboardEvent, root: Element, calendar: Calendar): boolean =>
-  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && !calendar.isHidden() && isInFront(root);
+export const isEscapeFor = (event: KeyboardEvent, root: Element): boolean =>
+  event.key === "Escape" && !event.defaultPrevented && !isComposingKey(event) && isShown(root) && isInFront(root);
 
 /** The surface: above everything on the page, beside what it belongs to, and closed by what people expect to close it. */
 const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLElement | undefined; children: JSX.Element }) => {
@@ -80,7 +80,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
   let root!: HTMLDivElement;
   onMount(() => {
     root.showPopover();
-    onCleanup(standAbove(root, () => root.matches(":popover-open")));
+    onCleanup(standAbove(root, () => root.matches(":popover-open") && isShown(root)));
     let placed = false;
     const place = () => {
       const anchor = props.shown.anchor();
@@ -93,7 +93,7 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     place();
     (props.focus?.() ?? root).focus({ preventScroll: true });
-    onCleanup(calendar.followWindow(place));
+    onCleanup(calendar.followWindow(root, place));
     const grown = new ResizeObserver(place);
     grown.observe(root);
     const stop = new AbortController();
@@ -104,13 +104,13 @@ const Surface = (props: { shown: SmallWindow; label: string; focus?: () => HTMLE
     };
     document.addEventListener("pointerdown", outside, { capture: true, signal: stop.signal });
     const escape = (event: KeyboardEvent) => {
-      if (!isEscapeFor(event, root, calendar)) return;
+      if (!isEscapeFor(event, root)) return;
       event.preventDefault();
-      calendar.closeWindow(true);
+      calendar.closeWindow();
     };
     document.addEventListener("keydown", escape, { signal: stop.signal });
     window.addEventListener("resize", place, { signal: stop.signal });
-    window.addEventListener("blur", () => calendar.closeWindow(true), { signal: stop.signal });
+    window.addEventListener("blur", () => calendar.closeWindow(), { signal: stop.signal });
     // Something around the calendar scrolls. Its own views say themselves what scrolling means.
     document.addEventListener(
       "scroll",
@@ -168,14 +168,14 @@ const Card = (props: { shown: Extract<SmallWindow, { kind: "card" }> }) => {
             onNavigate={
               calendar.props.onOpen
                 ? () => {
-                    calendar.closeWindow(true);
+                    calendar.closeWindow();
                     calendar.props.onOpen?.(event());
                   }
                 : undefined
             }
             onClick={() => {
               if (event().href !== undefined) return;
-              calendar.closeWindow(true);
+              calendar.closeWindow();
               calendar.props.onOpen?.(event());
             }}
           >
@@ -330,7 +330,7 @@ export const SmallWindows = () => {
       calendar.index,
       (index, before) => {
         const shown = untrack(calendar.window);
-        if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) calendar.closeWindow(true);
+        if (shown?.kind === "card" && before?.get(shown.entry.id) && !calendar.entry(shown.entry.id)) calendar.closeWindow();
         else calendar.placeWindow();
       },
       { defer: true },

@@ -261,6 +261,34 @@ test("the menu shows what the application offers on an entry, and what a free pl
     await page.getByRole("menu").waitFor();
     expect((await items(page)).slice(0, 2)).toEqual(["Neuer Termin um 14:30", "Tag öffnen"]);
   });
+  // the ring of a task belongs to it
+  for (const step of ["month", "week"] as const) {
+    await pages.open(scene({ step, menus: true, checks: true, events: signEvents() }), WIDE, async (page) => {
+      const ring = page.locator(".k2-tcal-area [data-check='open-task']").first();
+      await ring.click({ button: "right" });
+      await page.getByRole("menu").waitFor();
+      expect([step, await items(page)]).toEqual([step, ["Duplizieren", "Löschen"]]);
+      expect(await page.locator("[data-menu-open]").getAttribute("data-entry")).toBe("open-task");
+      await page.keyboard.press("Escape");
+      await page.getByRole("menu").waitFor({ state: "detached" });
+      await ring.focus();
+      await page.keyboard.press("Shift+F10");
+      await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+      expect([step, await page.evaluate(() => window.calendarPage.heard)]).toEqual([step, ["duplicate open-task"]]);
+    });
+  }
+  const crowd = Array.from({ length: 9 }, (_, nr) => ({
+    id: `task ${nr}`,
+    title: `Aufgabe ${nr}`,
+    start: "2027-03-16",
+    kind: "task" as const,
+  }));
+  await pages.open(scene({ menus: true, checks: true, events: crowd }), WIDE, async (page) => {
+    await page.locator(".k2-tcal-area [data-more]").first().click();
+    await page.locator(".k2-tcal-window [data-check='task 8']").click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Duplizieren" }).click();
+    expect(await page.evaluate(() => window.calendarPage.heard)).toEqual(["duplicate task 8"]);
+  });
   // who may not write is offered nothing new
   await pages.open(scene({ edits: undefined }), WIDE, async (page) => {
     const free = await inDay(page, "2027-03-16");

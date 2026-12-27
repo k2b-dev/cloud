@@ -131,6 +131,15 @@ export const newWindow = (page: Page) =>
       typing: document.activeElement === form.querySelector("input"),
     };
   });
+/** What stands over the calendar, and where the letters go. */
+export const standing = async (page: Page) => {
+  const shown = await page.evaluate(() => [
+    ...[...document.querySelectorAll<HTMLElement>(".k2-tcal-window")].map((element) => element.dataset.kind!).sort(),
+    ...[...document.querySelectorAll("[role='alertdialog']")].map(() => "question"),
+  ]);
+  const { text, typing } = (await newWindow(page)) ?? {};
+  return { shown, text, typing };
+};
 /** What is marked right now: the days of the band, or the times that a block in the hours names. */
 export const marked = (page: Page): Promise<string[]> =>
   page.evaluate(() =>

@@ -27,7 +27,12 @@ export const createEditing = (calendar: Calendar, save: SaveChange) => {
   type Attached = { root: HTMLElement; area: HTMLElement; clicks: Clicks };
   const [attached, setAttached] = createSignal<Attached>();
   const saving: Saving = createSaving(calendar, save);
-  const creating = createCreating(calendar, { marks, saving: () => saving, focusDay: () => attached()?.clicks.anyDay() });
+  const creating = createCreating(calendar, {
+    marks,
+    saving: () => saving,
+    focusDay: () => attached()?.clicks.anyDay(),
+    endPress: () => attached()?.clicks.press.cancel(),
+  });
 
   /** Where someone clicked or went with the keyboard last. */
   let touched = false;

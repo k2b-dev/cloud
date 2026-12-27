@@ -172,6 +172,10 @@ export type Calendar = CalendarWindows & {
   readonly appeared: Accessor<number>;
   /** The frame says with it that the calendar shows again. */
   appear: () => void;
+  /** Grows whenever the page hides the calendar. */
+  readonly vanished: Accessor<number>;
+  /** The frame says with it that the page hides the calendar. */
+  vanish: () => void;
 
   /** Shows events differently before the application does, such as while it saves: another version, or a new one. */
   setChanged: (events: ReadonlyMap<string, TimeCalendarEvent>) => void;
@@ -275,6 +279,7 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
   /* ---- Events ---- */
   const [changed, setChanged] = createSignal<ReadonlyMap<string, TimeCalendarEvent>>(new Map());
   const [appeared, setAppeared] = createSignal(0);
+  const [vanished, setVanished] = createSignal(0);
   const index = createMemo((last: EntryIndex | undefined) => {
     // Nobody sees them, so they are read once when the calendar shows again and not with every change.
     if (last && calendar.isHidden()) {
@@ -625,6 +630,8 @@ export const createCalendar = (props: TimeCalendarProps, clock: Clock, draws: (v
     // The frame holds the element and sets this.
     isHidden: () => false,
     appeared,
+    vanished,
+    vanish: () => setVanished((count) => count + 1),
     appear: () => {
       setAppeared((count) => count + 1);
       touch();

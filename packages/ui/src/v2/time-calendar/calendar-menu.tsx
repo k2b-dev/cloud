@@ -5,7 +5,6 @@ import type { Clicks } from "./clicks";
 import type { Creating } from "./creating";
 import { DAY_MINUTES, dayOfKey, dayOfMinute } from "./days";
 import { editMessages } from "./edit-messages";
-import { titleOfNew } from "./layers";
 import { halfHour, oneHour, type Times, wholeDay } from "./target";
 
 /** The menu of the calendar: the application's own on an entry, and creating and opening on a day or an hour. */
@@ -30,6 +29,8 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
   });
   // It would go on offering something new to someone who may not create any more.
   createEffect(on(creating.allowed, () => close(), { defer: true }));
+  // It stands outside of the calendar, so it would stay when the page hides that.
+  createEffect(on(calendar.vanished, () => close(), { defer: true }));
 
   /** The times below a point or at the element with the focus; nothing where there is no free time. */
   const timesAt = (target: Element, event: MouseEvent): Times | undefined => {
@@ -80,14 +81,16 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
     const { target } = event;
     if (!(target instanceof Element) || creating.draft() || (event instanceof PointerEvent && event.pointerType === "touch"))
       return undefined;
-    const link = target.closest<HTMLElement>("[data-entry]");
+    // The ring of a task stands beside its element and belongs to it.
+    const link = target.closest<HTMLElement>("[data-entry], [data-check]");
     if (link) {
-      const id = link.dataset.entry!;
+      const id = (link.dataset.entry ?? link.dataset.check)!;
       const entry = clicks.entryOf(id);
       const entries = entry && !entry.event.busy && !calendar.isMade(id) ? calendar.props.eventMenu?.(entry.event) : undefined;
       if (!entries?.length) return undefined;
       origin = () => (link.isConnected ? link : (clicks.find(id) ?? clicks.anyDay()));
-      mark(link);
+      const { previousElementSibling: before } = link;
+      mark(link.dataset.check !== undefined && before instanceof HTMLElement ? before : link);
       return entries;
     }
     if (!area.contains(target)) return undefined;
@@ -111,7 +114,7 @@ export const CalendarMenu = (props: { root: HTMLElement; area: HTMLElement; clic
         calendar.closeWindow();
         stays = calendar.closeOnRoll(close);
       }}
-      focusAfter={() => titleOfNew(root) ?? origin?.()}
+      focusAfter={() => root.querySelector<HTMLElement>(".k2-tcal-new-title") ?? origin?.()}
     />
   );
 };
