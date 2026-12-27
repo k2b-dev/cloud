@@ -67,26 +67,31 @@ these three cases:
   suite runs`, and no suite ran.
 - **The machine was too slow, and nothing is red.** The job ran into its limit
   and has a log, one step took many times as long as in green runs, and no test
-  and no check of the job had failed by then. In
-  [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
-  the download of the repository took 13 min 39 s instead of less than 25 s. All
-  131 checks that had run were green, and the job stopped at its limit of 21
-  minutes.
+  and no check of the job had failed by then.
 
   Prove this case first, with a comment in
-  [#6685](https://github.com/k2b-dev/cloud/issues/6685) that names the run, the
-  step, the measured time and the usual time. The usual time is what the same
-  step took in recent green runs, not an estimate. Without this comment, start
-  nothing. A job in which something is red never counts, however slow the machine
-  was.
+  [#6685](https://github.com/k2b-dev/cloud/issues/6685). Without this comment,
+  start nothing. It names:
 
-  The comment must prove that the machine was slow, and that this is why the job
-  ran into its limit. Only steps that the change cannot affect count, such as the
-  download of the repository. A step that runs code, tests or checks of the
-  repository does not count, because the change may have made it slow or made it
-  hang. Take the usual time of the whole job and add the time that the counted
-  steps lost. The sum must be more than the limit of the job. Otherwise look for
-  a hang in the change first.
+  - the run and the step;
+  - the measured time and the usual time. The usual time is what the same step
+    took in recent green runs, not an estimate;
+  - the calculation that without the lost time the job would have ended in time:
+    the usual time of the whole job plus the lost time is more than the limit of
+    the job.
+
+  Only time lost in steps that the change cannot affect counts, such as the
+  download of the repository. A slow step that runs code, tests or checks of the
+  repository does not prove the case alone, and its time does not go into the
+  calculation: the change may have made it slow or made it hang. If the
+  calculation does not work out, look for a hang in the change first. A job in
+  which something is red never counts, however slow the machine was.
+
+  In [this `check` job](https://github.com/k2b-dev/cloud/actions/runs/52166281158/job/161310922876),
+  the download of the repository took 13 min 39 s instead of less than 25 s, so
+  more than 13 minutes were lost. The whole job takes about 9 to 15 minutes in
+  green runs. Even 9 minutes plus the 13 lost minutes are more than its limit of
+  21 minutes. All 131 checks that had run were green.
 
 In all three cases, start the job again once, on the same commit. Putting the
 pull request into the merge queue again after such a run is this one start; there
