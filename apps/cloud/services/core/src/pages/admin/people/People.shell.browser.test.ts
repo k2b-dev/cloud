@@ -9,7 +9,6 @@ import { openShellPage, type ShellAssets } from "@k2b/cloud/ssr/shell-page.test-
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import { Hono } from "hono";
 import type { Browser, Locator, Page } from "playwright";
-import { createAdminPeopleRoutes } from "../../../../../../../../packages/cloud/src/api/admin-people";
 import { launchBrowser, launchHookMs, settled } from "../../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../../packages/ui/test/dialog-places";
 import { registerSsrTestPlugin } from "../../../../../../../../packages/ui/test/ssr-test-plugin";
@@ -38,6 +37,7 @@ import {
   worstOverview,
   worstPerson,
 } from "./people.fixture";
+import { askPeopleApi } from "./people-api.test-fixture";
 
 // The real Personen page in the Cloud shell, from invented people: its first HTML with the shell's own stylesheets keeps
 // the v2 layout rules at 1440, 1024 and 390 px. `CLOUD_PEOPLE_SHOTS=<dir>` also saves light pictures.
@@ -756,11 +756,6 @@ describe("Personen in the Cloud shell", () => {
 
     test(`${width} px: each reason of a refusal stands at its own field, and nothing moves`, async () => {
       // the real route judges what the dialogs send; every body here is refused before a service is asked
-      const routes = createAdminPeopleRoutes({} as Parameters<typeof createAdminPeopleRoutes>[0], undefined, async (c, next) => {
-        c.set("actor", { kind: "user", user });
-        c.set("user", user);
-        await next();
-      });
       const long = "Maximiliane-".repeat(17).slice(0, 201);
       for (const [data, open, title, send, shot] of [
         [{ ...all, open: milan }, "Bearbeiten", "Milan Horvat bearbeiten", "Speichern", "edit"],
@@ -771,11 +766,8 @@ describe("Personen in the Cloud shell", () => {
           await tab.route("**/api/admin/core/people**", async (route) => {
             const request = route.request();
             if (request.method() === "GET") return route.fallback();
-            const response = await routes.request(new URL(request.url()).pathname.slice("/api/admin/core/people".length) || "/", {
-              method: request.method(),
-              headers: { "content-type": "application/json", "accept-language": "de" },
-              body: request.postData(),
-            });
+            const path = new URL(request.url()).pathname.slice("/api/admin/core/people".length);
+            const response = await askPeopleApi(request.method(), path, request.postData());
             return route.fulfill({ status: response.status, json: await response.json() });
           });
           await tab.getByRole("button", { name: open }).first().click();
