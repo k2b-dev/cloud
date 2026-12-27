@@ -12,6 +12,7 @@ import { ssr } from "../../../config";
 import { toAccountsActor } from "../../../shared/actor";
 import AccountsNavigation from "../../AccountsNavigation.island";
 import { accountsNavigationItems } from "../../accounts-nav";
+import { type AuditActors, accountActors } from "../../audit/actors";
 import { buildGroupsUrl, GROUPS_CONTEXT_QUERY_KEYS, parseGroupsListState } from "../../lib/url-state";
 import { accountsMessages } from "../../messages";
 import { parseRelationsUrl, type RecordRelationsState } from "../relations/relations-view";
@@ -158,7 +159,7 @@ const nameAll = async (
 };
 
 /** The events as sentences: who did what to whom, and when (relative to the time of this answer). */
-const sentences = (events: AuditEvents, people: Map<string, Named>, locale: string): GroupActivity[] => {
+const sentences = (events: AuditEvents, people: Map<string, Named>, actors: AuditActors, locale: string): GroupActivity[] => {
   const now = new Date();
   return events.map((event) => {
     const subjectId = [event.metadata.userId, event.metadata.groupId, event.metadata.serviceAccountId].find(isId);
@@ -169,6 +170,7 @@ const sentences = (events: AuditEvents, people: Map<string, Named>, locale: stri
       at: event.createdAt,
       action: ACTIVITY_ACTIONS[event.action]!,
       actor: { name: by?.name ?? event.actor.uid ?? "?", image: by?.image },
+      via: actors.get(event.id),
       subject: subject ? { kind: subject.kind, name: subject.name } : null,
       time: dates.formatDateTimeRelative(event.createdAt, { locale, base: now }),
     };
@@ -271,7 +273,9 @@ export default ssr<AuthContext>(async (c) => {
   const wanted: Wanted = { user: new Set(), group: new Set(), service_account: new Set() };
   if (events) eventIds(events, wanted);
   const known = new Map([...entries.items, ...managersRead.items].map((item) => named(item, locale)));
-  const activity = events ? sentences(events, await nameAll(accountsActor, known, wanted, locale), locale) : null;
+  const activity = events
+    ? sentences(events, ...(await Promise.all([nameAll(accountsActor, known, wanted, locale), accountActors(events, locale)])), locale)
+    : null;
   const figures = { members: people + agents, mix: { people, agents }, subGroups };
   const parentCount = tab === "member-of" ? entries.total : parents;
 

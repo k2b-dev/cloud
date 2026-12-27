@@ -1,7 +1,8 @@
 import type { AuditEvent, AuditOutcome } from "@k2b/cloud/services";
-import { principalLabel } from "@k2b/cloud/shared";
+import { type HistoryActorNames, principalLabel } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import type { AccountsMessages } from "../messages";
+import type { AuditActors } from "./actors";
 import { actionLabel } from "./audit-labels";
 
 /** One audit event as the list shows it, worded and dated on the server, so the first picture and the live page agree. */
@@ -11,7 +12,7 @@ export type AuditRow = {
   day: string;
   time: string;
   at: string;
-  actor: { label: string; userId: string | null };
+  actor: { label: string; userId: string | null; via?: HistoryActorNames };
   action: { label: string; code: string };
   target: { label: string; kind: string; type: string | null; href: string | null };
   outcome: AuditOutcome;
@@ -28,6 +29,8 @@ export const auditRows = (
     locale: string;
     timeZone: string;
     names: readonly NamedUser[];
+    /** The entries that a service account made, by their id (`auditActors`). */
+    actors: AuditActors;
     now: Date;
     today: string;
     yesterday: string;
@@ -66,6 +69,7 @@ export const auditRows = (
       actor: {
         label: actorLabel(event.actor),
         userId: event.actor.userId,
+        via: context.actors.get(event.id),
       },
       action: { label: actionLabel(event.action, t), code: event.action },
       target: {

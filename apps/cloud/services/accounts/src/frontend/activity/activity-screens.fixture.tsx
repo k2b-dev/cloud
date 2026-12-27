@@ -8,7 +8,7 @@ import { formatNumber } from "@k2b/cloud/shared";
 import { dates } from "@k2b/stdlib";
 import AuditScreen from "../audit/AuditScreen";
 import { auditQuery, parseAuditAddress } from "../audit/query";
-import { AUDIT_EVENTS, denseAuditEvents, FIRST_ENTRY, LAST_ENTRY } from "../audit/render-fixture";
+import { AUDIT_EVENTS, denseAuditEvents, FIRST_ENTRY, LAST_ENTRY, madeByAccounts } from "../audit/render-fixture";
 import { auditRows } from "../audit/rows";
 import DeletedAccountsScreen from "../deleted-accounts/DeletedAccountsScreen";
 import { deletedQuery, parseDeletedAddress } from "../deleted-accounts/query";
@@ -37,7 +37,7 @@ const worstEvents = (length = 24) =>
   Array.from({ length }, (_, index) => ({
     ...AUDIT_EVENTS[index % AUDIT_EVENTS.length]!,
     id: 100 + index,
-    actor: { userId: null, uid: index % 2 ? UNBROKEN : "ü", provider: "local", roles: [] },
+    actor: { userId: index % 8 === 1 ? `u-${index}` : null, uid: index % 2 ? UNBROKEN : "ü", provider: "local", roles: [] },
     target: { type: "group", id: `g-${index}`, label: LONG, provider: "ipa" },
     reason: index % 3 ? `${LONG}: ${UNBROKEN}` : null,
   }));
@@ -51,6 +51,7 @@ export const AuditFixture = (props: { worst?: boolean; huge?: boolean; empty?: b
   const outcome = address.state.filters.outcome;
   const sample = props.empty ? [] : props.huge ? denseAuditEvents(NOW, 100) : props.worst ? worstEvents() : denseAuditEvents(NOW);
   const events = sample.filter((event) => !outcome || event.outcome === outcome);
+  const actors = madeByAccounts(sample, props.worst ? [UNBROKEN, `${LONG}: ${LONG}`, "سكربت النسخ الاحتياطي"] : undefined);
   return (
     <AuditScreen
       state={address.state}
@@ -60,7 +61,7 @@ export const AuditFixture = (props: { worst?: boolean; huge?: boolean; empty?: b
       cursors={{ first: FIRST_ENTRY, last: LAST_ENTRY }}
       total={props.huge ? 10_000 : props.worst ? 2_480 : events.length}
       moreEvents={Boolean(props.huge)}
-      rows={auditRows(events, { t, locale, timeZone, names: [], now: NOW, today: "Heute", yesterday: "Gestern" })}
+      rows={auditRows(events, { t, locale, timeZone, names: [], actors, now: NOW, today: "Heute", yesterday: "Gestern" })}
       names={{ actor: [], target: [], serviceAccountId: [], action: [] }}
       automatic={{ shown: address.automatic, hidden: props.huge ? 40_000 : 32, href: `${location.pathname}?automatic=yes` }}
       ignored={null}

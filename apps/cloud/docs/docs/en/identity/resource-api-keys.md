@@ -136,7 +136,7 @@ const existing = await serviceAccounts.getByResource({
 const serviceAccount = existing
   ? ok(existing)
   : await serviceAccounts.createResourceBound({
-      name: `${item.name} API access`,
+      name: "Item API keys",
       appId: "inventory",
       resourceType: "item",
       resourceId: item.id,
@@ -145,6 +145,10 @@ const serviceAccount = existing
 
 if (!serviceAccount.ok) return serviceAccount;
 ```
+
+Never put the title of the resource into the name. The name appears in every history and
+[stays after the account is deleted](/en/docs/identity/service-accounts#after-an-account-is-deleted).
+An account that serves one key carries the name of that key.
 
 Retain the selected service-account ID with the application resource.
 `getOrCreateResourceBound()` is a convenience lookup. It is not a database

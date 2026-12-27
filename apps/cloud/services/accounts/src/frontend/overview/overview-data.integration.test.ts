@@ -23,6 +23,7 @@ const { default: overviewPage } = await import("../page");
 const suite = suiteFor("database", "nats", "valkey");
 const tag = crypto.randomUUID().slice(0, 8);
 const created: string[] = [];
+const action = `test.overview.${tag}`;
 
 const person = async (name: string, admin: boolean) => {
   const [row] = await sql<{ id: string }[]>`
@@ -45,15 +46,23 @@ const kind = (statement: string) =>
           ? "audit latest"
           : statement.startsWith("SELECT g.id, g.provider, g.name")
             ? "groups"
-            : statement;
+            : statement.startsWith("SELECT id, name, kind, title, handle")
+              ? "accounts that acted"
+              : statement.startsWith("SELECT id, display_name, uid, avatar_hash")
+                ? "their people"
+                : statement;
 
 suite("the Accounts overview's statements per SSR load (integration)", () => {
   afterAll(async () => {
+    await sql`DELETE FROM audit.events WHERE action = ${action}`;
     for (const id of created) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
   });
 
   test("an administrator's overview reads a pinned, small number of statements", async () => {
     const adminId = await person("Ada", true);
+    // Every newest event was made by another account of a person, so the page has all these names to look up.
+    await sql`INSERT INTO audit.events(action, outcome, actor_user_id, actor_account_kind, actor_account_id)
+      SELECT ${action}, 'allowed', ${adminId}::uuid, 'service_account', gen_random_uuid() FROM generate_series(1, 20)`;
     const rail = stubRailSnapshot();
     const app = new Hono<AuthContext & { Variables: { runtime: CloudRuntime } }>();
     app.use("*", async (c, next) => {
@@ -81,9 +90,19 @@ suite("the Accounts overview's statements per SSR load (integration)", () => {
     try {
       const admin = await load(adminId);
       console.info(`overview statements: admin ${admin.length}`);
-      // administrators (6): the dashboard figures, the newest audit events, and their own managed and member groups (one
-      // statement each, the count rides along); the number of all groups comes with the dashboard
-      expect(admin.map(kind).sort()).toEqual(["audit latest", "dashboard", "groups", "groups", "screen preferences", "session person"]);
+      // administrators (8): the dashboard figures, the newest audit events, and their own managed and member groups (one
+      // statement each, the count rides along); the number of all groups comes with the dashboard. The names of the accounts
+      // that made the events and of their people take one statement each, however many there are.
+      expect(admin.map(kind).sort()).toEqual([
+        "accounts that acted",
+        "audit latest",
+        "dashboard",
+        "groups",
+        "groups",
+        "screen preferences",
+        "session person",
+        "their people",
+      ]);
     } finally {
       rail.mockRestore();
     }

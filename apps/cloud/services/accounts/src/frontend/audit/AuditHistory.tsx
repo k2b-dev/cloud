@@ -1,4 +1,5 @@
-import { Chip, Digest, Icon } from "@k2b/ui/v2";
+import { historyActivity } from "@k2b/cloud/history/v2";
+import { Chip, Digest, Icon, useLocale } from "@k2b/ui/v2";
 import { useAccountsMessages } from "../messages";
 import type { AuditRow } from "./rows";
 
@@ -17,11 +18,18 @@ const targetIcon = (type: string | null): { name: string; color?: string } =>
 type AuditHistoryProps = {
   label: string;
   rows: readonly AuditRow[];
-} & ({ view: "overview" } | { view: "day"; byActor: (userId: string) => string | undefined });
+} & (
+  | { view: "overview" }
+  | { view: "day"; byActor: (userId: string) => string | undefined; byAccount: (serviceAccountId: string) => string | undefined }
+);
 
 /** The overview and the audit log name the same activity. A day in the full log also shows reasons and action codes. */
 export default function AuditHistory(props: AuditHistoryProps) {
   const t = useAccountsMessages();
+  const locale = useLocale();
+  /** The entries of the same account, or of the same person when the person acted. */
+  const sameActor = ({ via, userId }: AuditRow["actor"]) =>
+    props.view !== "day" ? undefined : via?.account ? props.byAccount(via.account.id) : userId ? props.byActor(userId) : undefined;
   return (
     <Digest
       timeline
@@ -32,8 +40,12 @@ export default function AuditHistory(props: AuditHistoryProps) {
         const reason = row.reason ?? (row.action.code !== row.action.label ? row.action.code : undefined);
         return {
           id: row.id,
-          person: actor.userId ? { name: actor.label } : { name: actor.label, initials: "S", color: "#475569" },
-          actor: actor.label,
+          ...(actor.via
+            ? historyActivity(actor.via, locale())
+            : {
+                person: actor.userId ? { name: actor.label } : { name: actor.label, initials: "S", color: "#475569" },
+                actor: actor.label,
+              }),
           text: (
             <>
               {row.action.label}
@@ -59,7 +71,7 @@ export default function AuditHistory(props: AuditHistoryProps) {
             ) : undefined,
           time: props.view === "day" ? row.time : `${row.day}, ${row.time}`,
           at: row.at,
-          href: row.target.href ?? (props.view === "day" && actor.userId ? props.byActor(actor.userId) : undefined),
+          href: row.target.href ?? sameActor(actor),
         };
       })}
     />

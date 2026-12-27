@@ -13,6 +13,7 @@ test("the day after a short Sunday, yesterday still names Sunday and the clock s
     locale: "en-US",
     timeZone: "Europe/Berlin",
     names: [],
+    actors: new Map(),
     now: new Date("2026-03-29T22:30:00Z"),
     today: "Today",
     yesterday: "Yesterday",

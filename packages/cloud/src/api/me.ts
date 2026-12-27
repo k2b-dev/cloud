@@ -45,6 +45,7 @@ import { sql } from "../runtime/clients";
 import { type AuthContext, auth, getLocale, getTimeZone, jsonResponse, rateLimit, requiresAuth, respond, v } from "../server";
 import { APP_SESSION_FORBIDDEN } from "../server/middleware/auth";
 import { noTransform } from "../server/middleware/no-transform";
+import { resolveHistoryActors } from "../server/services/history-actors";
 import {
   accountLifecycle,
   accountsAppService as accountsService,
@@ -60,6 +61,7 @@ import { hasReservedEmergencyUid } from "../services/accounts/identity";
 import { MandatePolicyV1Schema } from "../services/mandates";
 import { ConfirmedBrowserSignInError, requireConfirmedBrowserSignIn } from "../services/session/recent";
 import { coreSettings } from "../services/settings/api";
+import { historyActorLabel } from "../shared/history-actor";
 import { localizeAdminAuthorityErrors } from "./admin-authority-messages";
 import { lastingAccessApiMessages } from "./lasting-access-messages";
 import { createMeFileChooserRoutes } from "./me-file-chooser";
@@ -314,7 +316,17 @@ const app = new Hono<AuthContext>()
           days: c.req.valid("query").days,
           pagination: { page: 1, perPage: 50 },
         });
-        return ok({ items: page.items });
+        const locale = getLocale(c);
+        const actors = await resolveHistoryActors(
+          page.items.map(({ account }) => (account ? { account, personId: c.get("user").id } : {})),
+          { locale },
+        );
+        return ok({
+          items: page.items.map((item, index) => {
+            const actor = actors[index];
+            return actor ? { ...item, actor: historyActorLabel(actor, locale) } : item;
+          }),
+        });
       }),
   )
 

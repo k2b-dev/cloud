@@ -116,6 +116,7 @@ export {
   codeMessages,
   codeOwnerKindTitle,
 } from "./services/code-account-display";
+export { type HistoryActorIds, type HistoryViewer, resolveHistoryActors } from "./services/history-actors";
 export type { Authorized, FactLoader, PermissionContext, PermissionRule } from "./services/permission-context";
 export {
   authorizedId,

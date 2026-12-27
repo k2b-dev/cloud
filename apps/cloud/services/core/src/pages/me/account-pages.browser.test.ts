@@ -151,6 +151,11 @@ beforeEach(() => {
     }),
     spyOn(services.serviceAccountCredentials, "listForDelegatedUser").mockResolvedValue(fixture.apiKeys),
     spyOn(services.webauthn, "listForUser").mockResolvedValue(fixture.passkeys(localUser.id)),
+    spyOn(server, "resolveHistoryActors").mockImplementation(async (entries) =>
+      entries.map(({ account, personId }) =>
+        account ? { person: { id: personId!, name: localUser.displayName }, account: { id: account.id, name: "Backup-Skript" } } : null,
+      ),
+    ),
     spyOn(services.audit, "listSelfServiceActivity").mockResolvedValue({
       items: fixture.accountEvents,
       page: 1,
@@ -355,6 +360,13 @@ describe("account pages on v2", () => {
           } else {
             expect(text).toContain("Anmeldung mit Passkey");
             expect(text.match(/Abgelehnt/g)).toHaveLength(1);
+            // only the entry of a key says who acted
+            const named = await events.evaluateAll((rows) =>
+              rows.flatMap((row) => row.querySelector(".k2-event-actor")?.textContent ?? []),
+            );
+            expect(named).toEqual([`${localUser.displayName} · über Backup-Skript`]);
+            const detail = await content("/me/activity", "de", `?kind=sign-ins&entry=${fixture.accountEvents[4]!.id}`);
+            expect(detail).toContain(`${localUser.displayName} über Backup-Skript`);
           }
           expect(await problem.getByRole("button").count()).toBe(0);
           expect(await problem.evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);

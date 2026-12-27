@@ -1,4 +1,5 @@
 import type { ApprovalPage } from "@k2b/cloud/contracts/approvals";
+import { historyActorLabel } from "@k2b/cloud/shared/history-actor";
 import { swapPage } from "@k2b/ssr/nav";
 import {
   Bar,
@@ -19,6 +20,7 @@ import {
   StatusRow,
   Tabs,
   Text,
+  useLocale,
 } from "@k2b/ui/v2";
 import type { ListQueryState } from "@k2b/ui/v2/list-query";
 import { createMemo, createSignal, For, Show } from "solid-js";
@@ -57,6 +59,7 @@ export type ActivityScreenProps = {
  */
 export default function ActivityScreen(props: ActivityScreenProps) {
   const t = useAccountMessages();
+  const locale = useLocale();
   const [state, setState] = createSignal(props.state);
   const kind = props.content.kind;
   const query = activityQueryFor(t(), kind);
@@ -73,10 +76,11 @@ export default function ActivityScreen(props: ActivityScreenProps) {
     if (!all && props.find) next.set("find", props.find);
     return address(next);
   };
+  const via = (row: ActivityRow) => (row.via ? historyActorLabel(row.via, locale()) : undefined);
   const rows = createMemo(() => {
     const word = props.find.trim().toLowerCase();
     return props.content.rows.filter((row) =>
-      [row.title, row.source, row.outcome?.label ?? t().outcomeAllowed, row.detail, row.day, row.time]
+      [row.title, row.source, row.outcome?.label ?? t().outcomeAllowed, row.detail, row.day, row.time, via(row)]
         .join(" ")
         .toLowerCase()
         .includes(word),
@@ -303,6 +307,7 @@ export default function ActivityScreen(props: ActivityScreenProps) {
                             { label: t().status, value: outcomeChip(row()) ?? row().outcome?.label ?? t().outcomeAllowed },
                             { label: t().accountContext, value: row().source },
                             ...(row().detail ? [{ label: t().details, value: row().detail }] : []),
+                            ...(row().via ? [{ label: t().madeBy, value: via(row()) }] : []),
                           ]}
                         />
                         <Show when={kind === "deliveries"}>

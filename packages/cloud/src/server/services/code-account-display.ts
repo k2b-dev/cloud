@@ -129,7 +129,9 @@ export const codeAccountPresenter = (context: CodeAccountDisplayContext = {}) =>
           : undefined;
     const displayName = visibleTitle
       ? t.accountName({ title: visibleTitle })
-      : (ownerType?.codeAccount?.name ?? (type ? t.accountType({ type }) : t.unknownType));
+      : owner?.kind === "app"
+        ? t.unknownApp
+        : (ownerType?.codeAccount?.name ?? (type ? t.accountType({ type }) : t.unknownType));
     return {
       displayName,
       serviceAccountDescription: [

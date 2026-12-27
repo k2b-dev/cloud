@@ -1,3 +1,4 @@
+import { historyActivity } from "@k2b/cloud/history/v2";
 import { groupDisplayName } from "@k2b/cloud/shared";
 import { useLocale } from "@k2b/ui";
 import {
@@ -778,8 +779,9 @@ export default function UserScreen(props: Props) {
                             label={r().activity}
                             activity={entries().map((entry) => ({
                               id: entry.id,
-                              person: { name: entry.actor, image: entry.actorImage },
-                              actor: entry.actor,
+                              ...(entry.via
+                                ? historyActivity(entry.via, locale())
+                                : { person: { name: entry.actor, image: entry.actorImage }, actor: entry.actor }),
                               text: entry.action,
                               at: entry.at,
                               time: entry.when,

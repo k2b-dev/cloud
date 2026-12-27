@@ -1,6 +1,7 @@
 import type { SQL } from "bun";
 import type { UserProvider } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
+import { requestAccount } from "../../runtime/request-sql";
 import { err, fail, type PageParams, type Paginated, paginate, type Result, type ServiceError } from "../../server/services";
 import { logger } from "../logging";
 import { escapeLikePattern, parsePgJsonRecord, toPgTextArray } from "../postgres";
@@ -22,16 +23,22 @@ export type AuditTarget = {
   provider?: UserProvider | string | null;
 };
 
+/** The account that acted: a person's own, or a service account. */
+export type AuditAccount = { kind: "person" | "service_account"; id: string };
+
 export type AuditEvent = {
   id: number;
   createdAt: string;
   action: string;
   outcome: AuditOutcome;
   actor: {
+    /** The person whose rights applied, also when a key of this person acted. */
     userId: string | null;
     uid: string | null;
     provider: string | null;
     roles: string[];
+    /** Absent when the entry was written outside a request, for somebody else, or before Cloud recorded accounts. */
+    account?: AuditAccount;
   };
   target: {
     type: string | null;
@@ -66,6 +73,8 @@ export type SelfServiceAuditActivity = {
   label: string;
   outcome: AuditOutcome;
   context: string | null;
+  /** The service account that acted for the person, such as an API key. Absent when the person acted. */
+  account?: AuditAccount;
 };
 
 export type AuditRecordParams = {
@@ -92,6 +101,8 @@ type DbAuditRow = {
   actor_uid: string | null;
   actor_provider: string | null;
   actor_roles: string[] | null;
+  actor_account_kind: AuditAccount["kind"] | null;
+  actor_account_id: string | null;
   target_type: string | null;
   target_id: string | null;
   target_label: string | null;
@@ -167,6 +178,9 @@ export const sanitizeAuditText = (value: string | null | undefined): string | nu
   return text.length > MAX_STRING_LENGTH ? `${text.slice(0, MAX_STRING_LENGTH)}...` : text;
 };
 
+const accountOf = (row: DbAuditRow): { account?: AuditAccount } =>
+  row.actor_account_kind && row.actor_account_id ? { account: { kind: row.actor_account_kind, id: row.actor_account_id } } : {};
+
 const mapRow = (row: DbAuditRow): AuditEvent => ({
   id: Number(row.id),
   createdAt: row.created_at instanceof Date ? row.created_at.toISOString() : row.created_at,
@@ -177,6 +191,7 @@ const mapRow = (row: DbAuditRow): AuditEvent => ({
     uid: row.actor_uid,
     provider: row.actor_provider,
     roles: row.actor_roles ?? [],
+    ...accountOf(row),
   },
   target: {
     type: row.target_type,
@@ -198,6 +213,7 @@ const mapSelfServiceActivityRow = (row: DbAuditRow): SelfServiceAuditActivity =>
   label: SELF_SERVICE_ACTION_LABELS[row.action as keyof typeof SELF_SERVICE_ACTION_LABELS] ?? row.action,
   outcome: row.outcome as AuditOutcome,
   context: row.target_label ?? null,
+  ...(row.actor_account_kind === "service_account" ? accountOf(row) : {}),
 });
 
 const outcomeForError = (error: { status: number } | null | undefined): AuditOutcome => {
@@ -205,32 +221,67 @@ const outcomeForError = (error: { status: number } | null | undefined): AuditOut
   return error.status === 401 || error.status === 403 ? "denied" : "failed";
 };
 
+/** Sign-ins with a key name the account in their metadata, and are written before the request knows who acts. */
+const NAMES_ACCOUNT_ITSELF = new Set(["service_account_credential.authenticate"]);
+
+/**
+ * The account of the running request, when it is the one the entry speaks about. An entry can name somebody else on
+ * purpose, such as work in the name of another person or a part of Cloud. It then stays without an account.
+ */
+const actingAccount = (entry: AuditRecordParams) => {
+  const account = requestAccount();
+  // Cloud or an app acted by itself, also when a request was the occasion.
+  if (!account || entry.metadata?.provenance === "system" || NAMES_ACCOUNT_ITSELF.has(entry.action)) return null;
+  const userId = asString(entry.actor?.userId);
+  const uid = asString(entry.actor?.uid);
+  if (userId) return userId === account.personId ? account : null;
+  if (!uid) return asString(entry.actor?.provider) ? null : account;
+  // Writers that know no person name the account by its id, some with a prefix such as `service-account:`, or by its name.
+  return uid === account.id || uid.endsWith(`:${account.id}`) || account.names.includes(uid) ? account : null;
+};
+
+/**
+ * `actor_uid` is the sign-in name of the person, also when a service account uses that person's rights: writers often put
+ * the account there, and the entry must still name the person when both are gone. An account with rights of its own has
+ * no person; where a writer calls it by its name, the id takes the place, because an entry stores no name of an account.
+ */
+const actorUid = (entry: AuditRecordParams, account: ReturnType<typeof actingAccount>) => {
+  const uid = asString(entry.actor?.uid);
+  if (account?.kind !== "service_account") return uid;
+  return account.signInName ?? (uid !== null && account.names.includes(uid) ? account.id : uid);
+};
+
 /** Write a caller-bounded set of events atomically, with the same sanitization as a single event. */
 const recordMany = async (params: readonly AuditRecordParams[], db: AuditDb = sql): Promise<void> => {
   if (!params.length) return;
-  const rows = params.map((entry) => ({
-    action: entry.action,
-    outcome: entry.outcome,
-    actor_user_id: asString(entry.actor?.userId),
-    actor_uid: asString(entry.actor?.uid),
-    actor_provider: asString(entry.actor?.provider),
-    actor_roles: asRoleArray(entry.actor?.roles),
-    target_type: asString(entry.target?.type),
-    target_id: asString(entry.target?.id),
-    target_label: asString(entry.target?.label),
-    target_provider: asString(entry.target?.provider),
-    reason: sanitizeAuditText(entry.reason),
-    error_code: asString(entry.error?.code ?? null),
-    error_message: sanitizeAuditText(entry.error?.message ?? null),
-    request_id: asString(entry.requestId),
-    metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
-  }));
+  const rows = params
+    .map((entry) => ({ entry, account: actingAccount(entry) }))
+    .map(({ entry, account }) => ({
+      action: entry.action,
+      outcome: entry.outcome,
+      actor_user_id: asString(entry.actor?.userId) ?? account?.personId ?? null,
+      actor_uid: actorUid(entry, account),
+      actor_provider: asString(entry.actor?.provider),
+      actor_account_kind: account?.kind ?? null,
+      actor_account_id: account?.id ?? null,
+      actor_roles: asRoleArray(entry.actor?.roles),
+      target_type: asString(entry.target?.type),
+      target_id: asString(entry.target?.id),
+      target_label: asString(entry.target?.label),
+      target_provider: asString(entry.target?.provider),
+      reason: sanitizeAuditText(entry.reason),
+      error_code: asString(entry.error?.code ?? null),
+      error_message: sanitizeAuditText(entry.error?.message ?? null),
+      request_id: asString(entry.requestId),
+      metadata: sanitizeAuditMetadata(entry.metadata ?? {}) ?? {},
+    }));
   try {
     await db`INSERT INTO audit.events (
-      action, outcome, actor_user_id, actor_uid, actor_provider, actor_roles,
+      action, outcome, actor_user_id, actor_uid, actor_provider, actor_account_kind, actor_account_id, actor_roles,
       target_type, target_id, target_label, target_provider, reason, error_code, error_message, request_id, metadata
     ) SELECT * FROM jsonb_to_recordset(${JSON.stringify(rows)}::text::jsonb) AS event(
-      action text, outcome text, actor_user_id uuid, actor_uid text, actor_provider text, actor_roles text[],
+      action text, outcome text, actor_user_id uuid, actor_uid text, actor_provider text,
+      actor_account_kind text, actor_account_id uuid, actor_roles text[],
       target_type text, target_id text, target_label text, target_provider text, reason text,
       error_code text, error_message text, request_id text, metadata jsonb
     )`;
@@ -315,6 +366,24 @@ const deny = async <T>(params: {
   return fail(error);
 };
 
+/**
+ * Service accounts by name, also deleted ones. An account of Code is left out: its name is a technical one that no screen
+ * shows, and its title must not be searchable, because a match would tell it to somebody who does not manage the object.
+ */
+const accountsNamed = (pattern: string) => sql`
+  SELECT id FROM auth.service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'
+  UNION ALL
+  SELECT id FROM auth.deleted_service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'`;
+
+/**
+ * Entries that a service account made with the rights of a person whose sign-in name matches. `actor_uid` keeps the name
+ * from the time of the entry, and the log shows the one of today.
+ */
+const madeForPersonNamed = (pattern: string) => sql`(
+  actor_account_kind = 'service_account'
+  AND actor_user_id IN (SELECT id FROM auth.users WHERE uid ILIKE ${pattern} ESCAPE '\\')
+)`;
+
 const buildWhere = (filter: AuditListFilter = {}) => {
   const conditions: SQL.Query<unknown>[] = [sql`TRUE`];
   const search = filter.search?.trim();
@@ -329,6 +398,9 @@ const buildWhere = (filter: AuditListFilter = {}) => {
       action ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_user_id::text, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(actor_account_id::text, '') ILIKE ${pattern} ESCAPE '\\'
+      OR actor_account_id IN (${accountsNamed(pattern)})
+      OR ${madeForPersonNamed(pattern)}
       OR COALESCE(target_label, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(target_id, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(reason, '') ILIKE ${pattern} ESCAPE '\\'
@@ -339,7 +411,12 @@ const buildWhere = (filter: AuditListFilter = {}) => {
 
   if (actor) {
     const pattern = `%${escapeLikePattern(actor)}%`;
-    conditions.push(sql`(actor_user_id::text = ${actor} OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\')`);
+    conditions.push(sql`(
+      actor_user_id::text = ${actor}
+      OR actor_account_id::text = ${actor}
+      OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\'
+      OR ${madeForPersonNamed(pattern)}
+    )`);
   }
   if (target) {
     const pattern = `%${escapeLikePattern(target)}%`;
@@ -358,6 +435,7 @@ const buildWhere = (filter: AuditListFilter = {}) => {
     conditions.push(sql`(
       (target_type = 'service_account' AND target_id = ${serviceAccountId})
       OR metadata->>'serviceAccountId' = ${serviceAccountId}
+      OR actor_account_id::text = ${serviceAccountId}
     )`);
   }
   if (filter.outcome) conditions.push(sql`outcome = ${filter.outcome}`);
