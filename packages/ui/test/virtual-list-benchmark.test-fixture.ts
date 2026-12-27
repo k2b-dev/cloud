@@ -55,11 +55,13 @@ beforeAll(async () => {
   for (const note of notes) console.info(note);
 }, 2 * launchHookMs);
 
-afterAll(() => {
-  const { markdown } = job.report(notes);
-  console.info(markdown);
-  if (process.env.GITHUB_STEP_SUMMARY)
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Scroll time of long lists, ${browserName}\n\n${markdown}`);
-});
+// Fails the run when a list is missing, even if every test that ran has passed.
+afterAll(() =>
+  job.finish(notes, (markdown) => {
+    console.info(markdown);
+    if (process.env.GITHUB_STEP_SUMMARY)
+      appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Scroll time of long lists, ${browserName}\n\n${markdown}`);
+  }),
+);
 
 for (const { name, run, timeout } of job.tests) test(name, run, timeout);

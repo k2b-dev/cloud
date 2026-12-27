@@ -160,13 +160,15 @@ const judge = ({ name, measured }: Result) =>
 export const failuresIn = (result: Result) => judge(result).flatMap((row) => row.failure ?? []);
 
 /**
- * The result of the whole job, always about all of `comparedLists`: a list without a result, or with two, fails. The Markdown
- * is the summary of the job and starts with what a person reads first, which list got slower and by how much.
+ * The result of the whole job, always about all of `comparedLists`: a list that did not pass its limits, or has no result or
+ * two, fails. The Markdown is the summary of the job and starts with what a person reads first, which list got slower and by
+ * how much.
  */
-export const report = (results: readonly Result[], notes: readonly string[]) => {
+export const report = (checked: readonly string[], results: readonly Result[], notes: readonly string[]) => {
   const names = comparedLists.map(({ name }) => name);
   const rows = results.flatMap(judge);
   const failures = [
+    ...names.flatMap((name) => (checked.includes(name) ? [] : `${name}: limits not checked, or not kept`)),
     ...names.flatMap((name) => {
       const count = results.filter((result) => result.name === name).length;
       return count === 1 ? [] : `${name}: ${count ? `compared ${count} times` : "not compared"}`;
@@ -175,9 +177,7 @@ export const report = (results: readonly Result[], notes: readonly string[]) => 
     ...rows.flatMap((row) => row.failure ?? []),
   ];
   const markdown = [
-    failures.length
-      ? `**Slower than the reference, or not compared:** ${failures.join("; ")}`
-      : "No list is slower than the reference allows.",
+    failures.length ? `**Failed:** ${failures.join("; ")}` : "Every list keeps its limits, and none is slower than the reference allows.",
     "",
     "| List | Steps | Current | Reference | Change (median) | Range | Pairs | Allowed | Result |",
     "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -236,18 +236,12 @@ export const comparisonJob = <Built extends State>(browser: {
           failWith(failuresIn(result));
         },
       })),
-      {
-        // the last one, about the job as a whole
-        name: "every list was checked and compared",
-        timeout: 5000,
-        run: async () => {
-          failWith([
-            ...comparedLists.flatMap(({ name }) => (checked.includes(name) ? [] : `${name}: limits not checked, or not kept`)),
-            ...report(results, []).failures,
-          ]);
-        },
-      },
     ],
-    report: (notes: readonly string[]) => report(results, notes),
+    /** Hands out the summary and then fails for the job as a whole, also when some of the tests above never ran. */
+    finish: (notes: readonly string[], publish: (markdown: string) => void) => {
+      const { failures, markdown } = report(checked, results, notes);
+      publish(markdown);
+      failWith(failures);
+    },
   };
 };

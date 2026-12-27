@@ -193,7 +193,11 @@ test("both states are built from their own folder, and one state on both sides i
 });
 
 /** Runs the whole job with a browser that only writes down what it is asked for. */
-const runJob = async (cost: (folder: string, list: ComparedList) => number, limits: (list: ComparedList) => boolean = () => true) => {
+const runJob = async (
+  cost: (folder: string, list: ComparedList) => number,
+  limits: (list: ComparedList) => boolean = () => true,
+  runs: (name: string) => boolean = () => true,
+) => {
   const checked: ComparedList[] = [];
   const passes: string[] = [];
   const job = comparisonJob({
@@ -211,11 +215,20 @@ const runJob = async (cost: (folder: string, list: ComparedList) => number, limi
   });
   await job.prepare();
   const failed: string[] = [];
-  for (const { name, run } of job.tests)
+  for (const { name, run } of job.tests.filter((test) => runs(test.name)))
     await run().catch((error: Error) => {
       failed.push(`${name}: ${error.message}`);
     });
-  return { checked, passes, failed, names: job.tests.map(({ name }) => name), report: job.report([]) };
+  let summary = "";
+  let end = "";
+  try {
+    job.finish([], (markdown) => {
+      summary = markdown;
+    });
+  } catch (error) {
+    end = String(error);
+  }
+  return { checked, passes, failed, names: job.tests.map(({ name }) => name), summary, end };
 };
 
 test("the job checks and compares a list and a table at both widths, each against the reference", async () => {
@@ -227,51 +240,71 @@ test("the job checks and compares a list and a table at both widths, each agains
     for (const folder of ["/current", "/reference"]) expect(count(`${list} ${folder}`)).toBe(measuredPairs * measuredPasses);
   expect(job.passes).toHaveLength(lists.length * 2 * measuredPairs * measuredPasses);
   expect(job.failed).toEqual([]);
-  expect(job.report.failures).toEqual([]);
-  expect(job.names).toHaveLength(9);
-  expect(new Set(job.names).size).toBe(9);
+  expect(job.end).toBe("");
+  expect(job.summary).toStartWith("Every list keeps its limits, and none is slower than the reference allows.");
+  expect(new Set(job.names).size).toBe(8);
 });
 
 test("one slower list, or one that breaks its limits, fails the job by name", async () => {
   const slower = await runJob((folder, { mode, width }) => (folder === "/current" && mode === "table" && width === 390 ? 5 : 4));
-  expect(slower.failed).toHaveLength(2);
+  expect(slower.failed).toHaveLength(1);
   expect(slower.failed[0]).toStartWith(
     "Table at 390 px: a scroll step takes no longer than in the reference: Table at 390 px, all steps: +25.0 %",
   );
-  expect(slower.report.failures.every((failure) => failure.startsWith("Table at 390 px, "))).toBe(true);
+  expect(slower.end).toContain("Table at 390 px, all steps: +25.0 % per step");
+  expect(slower.end).not.toContain("1440 px");
 
   const broken = await runJob(
     () => 4,
     ({ name }) => name !== "List at 390 px",
   );
-  expect(broken.failed).toEqual([
-    "List at 390 px: 2,000 real frames keep bounded DOM, scroll work and memory: too many rows",
-    "every list was checked and compared: List at 390 px: limits not checked, or not kept",
-  ]);
+  expect(broken.failed).toEqual(["List at 390 px: 2,000 real frames keep bounded DOM, scroll work and memory: too many rows"]);
+  expect(broken.end).toBe("Error: List at 390 px: limits not checked, or not kept");
+});
+
+test("a run that leaves tests out fails at its end, although every test that ran has passed", async () => {
+  const only = (runs: (name: string) => boolean) =>
+    runJob(
+      () => 4,
+      () => true,
+      runs,
+    );
+  const one = await only((name) => name.startsWith("List at 390 px"));
+  expect(one.failed).toEqual([]);
+  for (const name of ["List at 1440 px", "Table at 1440 px", "Table at 390 px"]) {
+    expect(one.end).toContain(`${name}: limits not checked, or not kept`);
+    expect(one.end).toContain(`${name}: not compared`);
+    expect(one.summary.split("\n")[0]).toContain(`${name}: not compared`);
+  }
+  expect(one.end).not.toContain("List at 390 px");
+  expect((await only((name) => !name.startsWith("Table at 1440 px: a scroll step"))).end).toBe("Error: Table at 1440 px: not compared");
+  expect((await only(() => false)).end.split("\n")).toHaveLength(8);
 });
 
 test("a list that is missing, comes twice or belongs to nothing fails the job", () => {
   const names = ["List at 1440 px", "Table at 1440 px", "List at 390 px", "Table at 390 px"];
   expect(comparedLists.map(({ name }) => name)).toEqual(names);
   const all = names.map((name) => ({ name, measured: equal }));
-  expect(report(all, []).failures).toEqual([]);
+  expect(report(names, all, []).failures).toEqual([]);
   for (const name of names) {
     const { failures, markdown } = report(
+      names,
       all.filter((result) => result.name !== name),
       [],
     );
     expect(failures).toEqual([`${name}: not compared`]);
     expect(markdown.split("\n")[0]).toContain(`${name}: not compared`);
-    expect(report([...all, { name, measured: equal }], []).failures).toEqual([`${name}: compared 2 times`]);
+    expect(report(names, [...all, { name, measured: equal }], []).failures).toEqual([`${name}: compared 2 times`]);
   }
-  expect(report([...all, { name: "List at 800 px", measured: equal }], []).failures).toEqual([
+  expect(report(names, [...all, { name: "List at 800 px", measured: equal }], []).failures).toEqual([
     "List at 800 px: not one of the lists of this job",
   ]);
-  expect(report([], []).failures).toHaveLength(4);
+  expect(report(names, [], []).failures).toHaveLength(4);
 });
 
 test("the summary names the slower list and by how much, before the numbers", () => {
   const { failures, markdown } = report(
+    comparedLists.map(({ name }) => name),
     [
       { name: "List at 1440 px", measured: { ...equal, "all steps": pairs(1.27, 1.27, 1.27, 1.27, 1.27) } },
       { name: "Table at 1440 px", measured: equal },

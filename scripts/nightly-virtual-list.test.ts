@@ -65,6 +65,7 @@ test("the measurement runs the whole comparison job with the real browser, and l
     "  folders: () => ({ current: ownFolder, reference: referenceFolder() }),",
     "  build: buildList,",
     "  measure: timeScroll,",
+    "  job.finish(notes, (markdown) => {",
     "for (const { name, run, timeout } of job.tests) test(name, run, timeout);",
   ])
     expect(fixture.split("\n")).toContain(line);
