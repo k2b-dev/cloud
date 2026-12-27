@@ -166,7 +166,8 @@ const open = async (options: BrowserContextOptions = { viewport: { width: 1440, 
       const made = document.createElement(tree.tag);
       made.className = tree.classes.join(" ");
       for (const [name, value] of tree.attributes) made.setAttribute(name, value);
-      made.append(...tree.children.map(build));
+      // a parser never puts anything into a field, and a browser never draws what stands in one
+      if (tree.tag !== "input") made.append(...tree.children.map(build));
       return made;
     };
     Object.assign(window, { build });
@@ -421,7 +422,7 @@ test("random pages stay up to date through random changes", async () => {
         document.body.replaceChildren(...trees.map(build));
         look();
         const rules = changes.flatMap(({ at, place, goes, tree }) => {
-          const all = [document.body, ...document.body.querySelectorAll("*")];
+          const all = [document.body, ...document.body.querySelectorAll(":not(input)")];
           const target = all[Math.floor(at * all.length)]!;
           const child = target.children[Math.floor(place * (target.children.length + 1))] ?? null;
           if (goes) child?.remove();
