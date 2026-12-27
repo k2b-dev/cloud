@@ -5,7 +5,7 @@ section: Operations
 order: 1143
 description: Configure the default S3 bucket, further buckets and public image delivery.
 tags: [operations, storage, s3, configuration]
-updated: 2026-12-27
+updated: 2026-12-23
 ---
 
 # Object store operations
@@ -330,11 +330,6 @@ Confirm that the new name is not another app ID. Restart those apps with matchin
 `package` declarations and verify private documents and public URLs before
 removing old objects. Update stored public URLs and CDN caches as needed.
 Changing the declaration or metadata alone does not move data.
-
-These steps are for an app that keeps its ID. If the app gets a new ID, copy the
-objects in the same way, but do not write the new name into the row of the old ID.
-The app would then not start, because its new name would already be taken. Its
-first start with the new ID adds a row of its own.
 
 ## Object size and durability
 
