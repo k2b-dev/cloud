@@ -14,23 +14,31 @@ let browser: Browser;
 let fixture: Awaited<ReturnType<typeof codeAreaBrowserFixture>>;
 let page: Page;
 let errors: string[] = [];
+let endedTests = 0;
 const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de", hasTouch = false) => {
+  const startedIn = endedTests;
   if (page && !page.isClosed()) {
     expect(errors).toEqual([]);
     await page.close();
   }
-  page = await browser.newPage({ viewport, hasTouch });
-  page.setDefaultTimeout(8000);
-  await page.addInitScript((at) => {
+  const opened = await browser.newPage({ viewport, hasTouch });
+  // A test that ran into its limit while its page opened must not write the page of the test after it, or navigate it.
+  if (startedIn !== endedTests) {
+    await opened.close();
+    throw new Error(`goto("${query}"): its test has ended`);
+  }
+  page = opened;
+  opened.setDefaultTimeout(8000);
+  await opened.addInitScript((at) => {
     globalThis.Date = new Proxy(Date, {
       construct: (target, args) => Reflect.construct(target, args.length ? args : [at]),
       apply: (target) => new target(at).toString(),
       get: (target, key, receiver) => (key === "now" ? () => at : Reflect.get(target, key, receiver)),
     });
   }, FIXTURE_NOW);
-  errors = pageErrors(page);
-  await page.goto(`${fixture.url}?locale=${locale}&${query}`);
-  await page.locator('main.k2-ui[data-ready="true"]').waitFor();
+  errors = pageErrors(opened);
+  await opened.goto(`${fixture.url}?locale=${locale}&${query}`);
+  await opened.locator('main.k2-ui[data-ready="true"]').waitFor();
 };
 const reload = async () => {
   await page.waitForLoadState("load");
@@ -56,8 +64,9 @@ beforeAll(async () => {
 }, 120_000);
 beforeEach(() => fixture.reset());
 // Each test's page closes with it. A test that ran into its limit keeps running: its next step then fails on the closed
-// page, so it goes no further and never closes the page of the test after it (#6799).
+// page, or in goto() where it was still opening one, so it never touches the page of the test after it (#6799).
 afterEach(async () => {
+  endedTests++;
   await page?.close();
   expect(errors).toEqual([]);
 });
