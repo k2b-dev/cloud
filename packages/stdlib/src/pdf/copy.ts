@@ -145,6 +145,8 @@ export class Copier {
   readonly strayFiles = new Set<string>();
   private readonly once = new Map<PDFObject, PDFObject>();
   private readonly losses = new Map<PDFDict, Loss>();
+  /** Parts of the frame that something refers to, and whether all of that only leads back. Not every result has each part. */
+  private readonly named = new Map<PDFRef, boolean>();
   private readonly tagPages = new Map<PDFDict, PDFRef | undefined>();
 
   constructor(
@@ -175,6 +177,11 @@ export class Copier {
   private without(value: PDFObject): typeof PDFNull {
     this.account.value(value, this.quiet ? "=back" : this.lose("Private"));
     return PDFNull;
+  }
+  /** Reports references to a part that the finished result does not have, for example to the form of a later file. */
+  reportMissing() {
+    for (const [ref, back] of this.named)
+      if (!this.out.lookup(this.target(this.frame.get(ref)!.part))) this.account.value(ref, back ? "=back" : this.lose("Private"));
   }
   /** Copies everything that was referred to so far. */
   async drain(pace: Pace) {
@@ -337,7 +344,10 @@ export class Copier {
     }
     const known = this.copies.get(ref);
     if (known) return known;
-    if (place) return this.target(place.part);
+    if (place) {
+      this.named.set(ref, this.quiet && this.named.get(ref) !== false);
+      return this.target(place.part);
+    }
     if (this.source.roles.frame.get(ref) === CATALOG) return this.target("Catalog");
     if (!this.source.get(ref)) return PDFNull;
     const copy = this.out.nextRef();

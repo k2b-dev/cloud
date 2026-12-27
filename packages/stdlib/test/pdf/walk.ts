@@ -337,6 +337,7 @@ class Walk {
   }
   /** A page or a catalog that another program took out or replaced. */
   private isPast(found: PDFDict) {
+    if (this.positions.has(found) || found === this.document.catalog) return false;
     const type = found.get(name("Type"));
     return type === name("Catalog") || ((type === name("Page") || found.has(name("MediaBox"))) && found.has(name("Parent")));
   }
@@ -352,7 +353,11 @@ class Walk {
       return;
     }
     if (found instanceof PDFArray) {
-      this.fact(`${key} is a list of ${found.asArray().filter((item) => this.get(item)).length}`, way);
+      const items = found.asArray().filter((item) => {
+        const value = this.get(item);
+        return value && !this.parts.has(value) && !(value instanceof PDFDict && this.isPast(value));
+      });
+      this.fact(`${key} is a list of ${items.length}`, way);
       if (this.seen.has(found)) return;
       this.seen.add(found);
       for (const item of found.asArray()) this.value(`${key}[]`, item, way);

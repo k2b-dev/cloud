@@ -382,6 +382,7 @@ const build = async (opened: readonly Opened[], picks: readonly Pick[], limits: 
   }
   await drain();
   out.assign(root, catalog);
+  for (const copier of copiers) copier.reportMissing();
   out.trailerInfo.Root = root;
   const written = await checkFrame(out, { root, info: out.trailerInfo.Info, pages: refs, levels }, pace);
   // The copy leaves such files out. This looks at the result itself, in case one found another way.

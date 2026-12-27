@@ -143,6 +143,15 @@ describe("small things of an appended file", () => {
       ),
       notices: removed("Private"),
     },
+    "data that names the form, which has no fields": {
+      file: (() => {
+        const draft = new Draft("form");
+        const form = draft.pdf.add("<< /Fields [] >>");
+        draft.page({ entries: `/PieceInfo << /App << /Private [${form} 0 R] >> >>` });
+        return draft.build(`/AcroForm ${form} 0 R`);
+      })(),
+      notices: removed("Private"),
+    },
     "an unknown entry of the catalog and the page": {
       file: withEntries(
         () => "/Mark (catalog)",
