@@ -347,7 +347,7 @@ beforeAll(async () => {
   const css = [
     "@layer properties, theme, base, components, utilities;",
     await sheet(resolve(import.meta.dir, "../../../../styles/app.css")),
-    await sheet(resolve(import.meta.dir, "../../../../../../../../../styles.css")),
+    await sheet(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css")),
     await Bun.file(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css"))).text(),
     "solid-client,solid-island{display:contents}",
   ].join("\n");

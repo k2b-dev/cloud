@@ -248,7 +248,7 @@ const handleApi = async (request: Request, path: string): Promise<Response> => {
 
 const harness = await buildHarness();
 const css =
-  (await buildCss(resolve(import.meta.dir, "../../../../../../../../../styles.css"))) +
+  (await buildCss(resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"))) +
   (await buildCss(resolve(import.meta.dir, "../../../../styles/app.css")));
 const server = Bun.serve({
   port: 0,

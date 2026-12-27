@@ -7,7 +7,7 @@ import { appAppearanceStyle } from "@k2b/cloud/ssr/app-appearance";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import tailwind from "bun-plugin-tailwind";
 import type { Browser, BrowserContext, Page } from "playwright";
-import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
+import { launchBrowser, launchHookMs, missedByFinger, offLook, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { recordResizeObservers } from "../../../../../../../packages/ui/test/resize-observers";
 import "../../../../../../../packages/ui/test/solid-ssr-preload";
 import {
@@ -82,7 +82,10 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const styles = [resolve(import.meta.dir, "../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
@@ -626,6 +629,34 @@ describe("a new account on v2", () => {
         }
       }
   }, 120_000);
+
+  test("a finger gets 44 × 44 px on every account type", async () => {
+    for (const view of [{ ...wide, touch: true }, phone]) {
+      const { context, tab, errors } = await open(view, "/app/accounts/users/new", api());
+      try {
+        expect({ view: view.name, missed: await missedByFinger(tab.locator(".nu-seg input")) }).toEqual({ view: view.name, missed: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
+
+  test("the account type has the quiet look of a segmented control, with a mouse and with a finger", async () => {
+    for (const view of [wide, phone]) {
+      const { context, tab, errors } = await open(view, "/app/accounts/users/new", api());
+      try {
+        const types = tab.locator(".nu-seg label");
+        await types.first().click();
+        await tab.mouse.move(2, 2);
+        await settled(tab);
+        expect({ view: view.name, off: await offLook(types) }).toEqual({ view: view.name, off: [] });
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }
+  }, 60_000);
 
   test("required fields say so, a refusal keeps the form, and the result leads to the account", async () => {
     const answers = api({ user: [409] });

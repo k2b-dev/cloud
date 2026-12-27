@@ -31,7 +31,7 @@ beforeAll(async () => {
     spyOn(rail, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
   );
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile panel styles");
   const css = await styles.outputs[0]!.text();
   const solid = (await import(Bun.resolveSync("babel-preset-solid", import.meta.dir))).default;

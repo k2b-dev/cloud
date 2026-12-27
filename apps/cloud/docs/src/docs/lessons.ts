@@ -23,7 +23,7 @@ export function renderLessons(template: string, fragments: LessonFragment[]): st
   // Catch old PRs that still append a row or incident to the shared source page.
   const prose = withoutFencedCode(template);
   if (/^\||^- \*\*(?:What happened|Root cause|Error class|Guard):/m.test(prose)) {
-    throw new Error("Move inline lessons into contributing/lessons/YYYY-MM-DD-<unique-slug>.md; keep lessons-learned.md from main.");
+    throw new Error("Lessons learned gets no new entries; keep lessons-learned.md from main.");
   }
 
   const classes: string[] = [];

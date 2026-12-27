@@ -75,7 +75,7 @@ beforeAll(async () => {
     spyOn(railSnapshot, "readRailSnapshot").mockResolvedValue(defaultRailPreferences()),
     spyOn(settings, "preloadLayoutAnnouncements").mockResolvedValue(undefined),
   );
-  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const build = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!build.success) throw new AggregateError(build.logs, "Global print fixture CSS");
   css = await build.outputs[0]!.text();
   const entry = resolve(import.meta.dir, "print-lightbox.fixture.ts");

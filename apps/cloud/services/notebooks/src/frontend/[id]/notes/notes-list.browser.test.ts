@@ -68,7 +68,7 @@ beforeAll(async () => {
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
   // the sidebar body is still v1 (k2b-ui gap: Nav tree), so the page loads Cloud's and the app's stylesheets beside v2
   const [globalCss, appCss] = await Promise.all([
-    buildCss(resolve(import.meta.dir, "../../../../../../../../styles.css")),
+    buildCss(resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css")),
     buildCss(resolve(import.meta.dir, "../../../styles/app.css")),
   ]);
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");

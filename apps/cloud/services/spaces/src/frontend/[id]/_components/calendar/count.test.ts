@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
-import type { DateContext } from "@k2b/stdlib";
+import { type DateContext, dates } from "@k2b/stdlib";
 import type { CalendarEvent } from "@k2b/ui";
 import { countCalendarEvents } from "./count";
 
@@ -28,6 +28,30 @@ describe("Spaces calendar event counts", () => {
 
   test("count all six events over the whole grid, padding days included", () => {
     expect(countCalendarEvents(events, "2026-09-28", "2026-11-02", berlin)).toBe(6);
+  });
+
+  // The clocks go back on October 25, 2026; the week of December 28 crosses New Year. The list counts from its date on.
+  test.each([
+    ["2 weeks", "2026-10-19", "2026-11-02"],
+    ["3 weeks", "2026-10-19", "2026-11-09"],
+    ["4 weeks", "2026-10-19", "2026-11-16"],
+    ["2 weeks", "2026-12-28", "2027-01-11"],
+    ["3 weeks", "2026-12-28", "2027-01-18"],
+    ["4 weeks", "2026-12-28", "2027-01-25"],
+    ["the list", "2026-10-25", "2026-12-20"],
+    ["the list", "2026-12-31", "2027-02-25"],
+  ])("count %s from %s up to %s by their own midnights", (_, first, end) => {
+    const at = (key: string, minutes: number) => new Date(dates.parseCalendarDate(key, berlin).getTime() + minutes * 60_000).toISOString();
+    const inside = [
+      timed(at(first, -30), at(first, 30)),
+      timed(at(first, 0), at(first, 60)),
+      timed(at(end, -60), at(end, 0)),
+      deadline(at(first, 0)),
+      allDay(at(first, 0), at(end, 0)),
+    ];
+    const outside = [timed(at(first, -60), at(first, 0)), timed(at(end, 0), at(end, 60)), deadline(at(end, 0))];
+    expect(countCalendarEvents(inside, first, end, berlin)).toBe(inside.length);
+    expect(countCalendarEvents(outside, first, end, berlin)).toBe(0);
   });
 
   test("count a deadline at the month's first midnight, not one at the next month's, and no range that ends at the first", () => {

@@ -17,7 +17,7 @@ const { tools } = await import("./tools");
 const { startMeasurementServer } = await import("./tools/speedtest/test-server");
 
 /** What the search has to find, from the list of tools, so a new tool needs no change here. */
-const found = (locale: Locale, search: string) => findTools(search, siteFor(tools, locale).tools, (tool) => tool.words);
+const found = (locale: Locale, search: string) => findTools(search, siteFor(tools, locale).tools);
 
 // The built folder in a real browser. Every request is answered from the folder as a plain static server would, and a
 // request to another origin fails the test. The origin is a secure one, so storage and the clipboard are the real ones.
@@ -176,30 +176,93 @@ test("the start address follows the language of the browser, and an unknown addr
   });
 }, 60_000);
 
+/** What the search window marks: the field that has the focus, and the result it names to assistive technology. */
+const markedTool = (page: Page) =>
+  page.evaluate(() => {
+    const field = document.activeElement;
+    const row = document.getElementById(field?.getAttribute("aria-activedescendant") ?? "");
+    const box = row?.getBoundingClientRect();
+    const view = row?.closest(".k2-scroll")?.getBoundingClientRect();
+    return {
+      field: field?.getAttribute("role"),
+      tool: row?.querySelector("a")?.getAttribute("href"),
+      marked: [
+        ...document.querySelectorAll('dialog [role="option"][aria-selected="true"], [role="dialog"] [role="option"][aria-selected="true"]'),
+      ].length,
+      inView: !!box && !!view && box.top >= view.top - 1 && box.bottom <= view.bottom + 1,
+    };
+  });
+const marks = (locale: Locale, id: string | undefined) => ({ field: "combobox", tool: pageHref(locale, id), marked: 1, inView: true });
+
 test("the keyboard opens the search on every page, walks its results and opens a tool", async () => {
-  await visit({}, async (page) => {
+  // a low window, so the marked result has to come into view
+  await visit({ viewport: { width: 1440, height: 420 } }, async (page) => {
     await open(page, "/de/color/");
     const dialog = page.getByRole("dialog", { name: "Werkzeuge suchen" });
+    const field = dialog.getByRole("combobox", { name: "Werkzeuge suchen" });
     await page.keyboard.press(searchKeys);
-    await dialog.getByRole("searchbox").waitFor();
-    await page.keyboard.type("colors");
-    await dialog.getByRole("option").filter({ hasText: "Farben" }).first().waitFor();
-    expect(await visibleCount(dialog.getByRole("option"))).toBe(found("de", "colors").length);
-    await dialog.getByRole("searchbox").fill("§§§§");
+    await field.waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "combobox");
+    const all = siteFor(tools, "de").tools;
+    await settled(page);
+    expect(await markedTool(page)).toEqual(marks("de", all[0]?.id));
+    await page.keyboard.press("ArrowUp");
+    await settled(page);
+    expect(await markedTool(page)).toEqual(marks("de", all.at(-1)?.id));
+    // typing marks the first result again
+    await page.keyboard.type("text");
+    await settled(page);
+    const texts = found("de", "text");
+    expect(await visibleCount(dialog.getByRole("option"))).toBe(texts.length);
+    expect(await markedTool(page)).toEqual(marks("de", texts[0]?.id));
+    await page.keyboard.press("ArrowDown");
+    await settled(page);
+    expect(await markedTool(page)).toEqual(marks("de", texts[1]?.id));
+    // Enter that ends a composed character, and Enter without a result, open nothing
+    await field.evaluate((input) =>
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", isComposing: true, bubbles: true, cancelable: true })),
+    );
+    await field.fill("asas");
+    await dialog.getByRole("button", { name: "Suche zurücksetzen" }).waitFor();
+    await page.keyboard.press("Enter");
+    expect(page.url()).toBe(`${origin}/de/color/`);
     await dialog.getByRole("button", { name: "Suche zurücksetzen" }).click();
-    expect(await dialog.getByRole("searchbox").evaluate((field) => field === document.activeElement)).toBe(true);
+    expect(await field.evaluate((input) => input === document.activeElement)).toBe(true);
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     await page.keyboard.press(searchKeys);
-    await page.keyboard.type("wifi");
+    await field.waitFor();
+    await page.keyboard.type("text");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
-    await page.waitForURL(`${origin}${pageHref("de", found("de", "wifi")[0]?.id)}`);
+    await page.waitForURL(`${origin}${pageHref("de", texts[1]?.id)}`);
     await alive(page);
     await page.keyboard.press(searchKeys);
     await page.keyboard.type("palette");
     await page.keyboard.press("Enter");
     await page.waitForURL(`${origin}${pageHref("de", found("de", "palette")[0]?.id)}`);
+  });
+}, 60_000);
+
+test("the search marks the found words in names without an underline, and a result opens in a new tab too", async () => {
+  await visit({}, async (page) => {
+    await open(page, "/en/");
+    await page.keyboard.press(searchKeys);
+    const dialog = page.getByRole("dialog", { name: "Search tools" });
+    await dialog.getByRole("combobox").fill("pass");
+    const first = dialog.getByRole("option").first();
+    await first.getByText("Password", { exact: true }).waitFor();
+    expect(await visibleTexts(first.locator("mark"))).toEqual(["Pass", "pass"]);
+    expect(await first.locator(".k2-row-title").evaluate((title) => getComputedStyle(title).textDecorationLine)).toBe("none");
+    for (const press of [{ modifiers: ["ControlOrMeta" as const] }, { button: "middle" as const }]) {
+      const tab = page.context().waitForEvent("page");
+      await first.click(press);
+      const opened = await tab;
+      // Playwright's WebKit on Linux opens the tab of a link but never loads it, also for a bare link
+      if (browserName === "chromium") await opened.waitForURL(`${origin}/en/password/`);
+      await opened.close();
+    }
+    expect(page.url()).toBe(`${origin}/en/`);
   });
 }, 60_000);
 
@@ -236,7 +299,16 @@ test("the phone reaches the other tools, the search and the other language", asy
     await alive(page);
     await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Werkzeuge suchen" }).click();
-    await page.getByRole("dialog", { name: "Werkzeuge suchen" }).getByRole("searchbox").fill("wlan");
+    const field = page.getByRole("dialog", { name: "Werkzeuge suchen" }).getByRole("combobox");
+    await field.waitFor();
+    // the keyboard comes with the window, and iOS does not zoom into words of 16 px
+    await page.waitForFunction(() => document.activeElement?.getAttribute("role") === "combobox");
+    expect(await field.evaluate((input) => Number.parseFloat(getComputedStyle(input).fontSize))).toBeGreaterThanOrEqual(16);
+    await page.getByRole("button", { name: "Abbrechen" }).click();
+    await field.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Seitenleiste zeigen" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Werkzeuge suchen" }).click();
+    await field.fill("wlan");
     await page.getByRole("option").filter({ hasText: "QR-Code" }).first().click();
     await page.waitForURL(`${origin}/de/qr/`);
     await alive(page);
@@ -250,7 +322,7 @@ test("the speed test contacts its measurement server and nobody else, and sends 
   await visit({}, async (page, seen) => {
     await open(page, "/de/speedtest/");
     await page.keyboard.press(searchKeys);
-    await page.getByRole("dialog").getByRole("searchbox").fill(typed);
+    await page.getByRole("dialog").getByRole("combobox").fill(typed);
     await page.keyboard.press("Escape");
     measurement.requests.length = 0;
     await page.getByRole("button", { name: "Test starten" }).click();
@@ -264,7 +336,17 @@ test("the speed test contacts its measurement server and nobody else, and sends 
 }, 90_000);
 
 test("nothing a person enters is in an address, a request, stored data or the delivered pages", async () => {
-  const typed = ["geheim-4711", "Werkstatt-Netz", "#a1b2c3", "161, 178, 195", "suche-0815", "dialog-0816", "urlaub-2207", "73119"];
+  const typed = [
+    "geheim-4711",
+    "Werkstatt-Netz",
+    "#a1b2c3",
+    "161, 178, 195",
+    "suche-0815",
+    "dialog-0816",
+    "urlaub-2207",
+    "73119",
+    "strand-5309",
+  ];
   const leaked = (text: string) => typed.filter((value) => text.includes(value) || text.includes(encodeURIComponent(value)));
   await visit({}, async (page, seen) => {
     await open(page, "/de/qr/");
@@ -281,7 +363,7 @@ test("nothing a person enters is in an address, a request, stored data or the de
     expect((await download).suggestedFilename()).toMatch(/\.png$/);
     expect(leaked(await stored(page))).toEqual([]);
     await page.keyboard.press(searchKeys);
-    await page.getByRole("dialog").getByRole("searchbox").fill("dialog-0816");
+    await page.getByRole("dialog").getByRole("combobox").fill("dialog-0816");
     expect(leaked(await stored(page))).toEqual([]);
     await page.keyboard.press("Escape");
     await page.getByRole("link", { name: "English" }).click();
@@ -302,6 +384,12 @@ test("nothing a person enters is in an address, a request, stored data or the de
     const picture = page.waitForEvent("download");
     await page.getByRole("button", { name: "1 Bild exportieren" }).last().click();
     expect((await picture).suggestedFilename()).toMatch(/^urlaub-2207\./);
+    expect(leaked(await stored(page))).toEqual([]);
+    await open(page, "/de/image/");
+    const photoChooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: "Foto öffnen" }).click();
+    await (await photoChooser).setFiles([{ name: "strand-5309.png", mimeType: "image/png", buffer: Buffer.from(pixel, "base64") }]);
+    await page.locator(".luma-name").filter({ hasText: "strand-5309.png" }).waitFor();
     expect(leaked(await stored(page))).toEqual([]);
     await open(page, "/de/");
     await page.getByRole("searchbox", { name: "Werkzeuge suchen" }).fill("suche-0815");

@@ -65,7 +65,10 @@ beforeAll(async () => {
     const file = fileURLToPath(new URL(match.replace(/\?.*$/, ""), plexUrl));
     fonts = fonts.replaceAll(match, `data:font/woff2;base64,${Buffer.from(await Bun.file(file).arrayBuffer()).toString("base64")}`);
   }
-  const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
@@ -100,8 +103,8 @@ const answerList = (url: URL, state = "normal") => ({
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 
-/** How the list API answers one call: `delay` holds the answer back, `status` fails it. */
-type Answer = { delay?: number; status?: number; until?: Promise<void>; empty?: boolean };
+/** How the list API answers one call: `until` holds the answer back, `status` fails it. */
+type Answer = { status?: number; until?: Promise<void>; empty?: boolean };
 
 const open = async (view: View, address: string, options: { locale?: string; state?: string; answer?: (call: number) => Answer } = {}) => {
   const context: BrowserContext = await browser.newContext({
@@ -130,7 +133,6 @@ const open = async (view: View, address: string, options: { locale?: string; sta
       times.push(performance.now());
       const how = options.answer?.(calls.length) ?? {};
       if (how.until) await how.until;
-      if (how.delay) await new Promise((done) => setTimeout(done, how.delay));
       if (how.status) return route.fulfill({ status: how.status, json: { message: "Unavailable" } });
       if (how.empty) {
         const { minutes: _, ...rest } = fixtureMinutes(1);
@@ -161,7 +163,11 @@ const shoot = async (tab: Page, name: string) => {
 describe("the runs list on v2", () => {
   test("failed server reads keep their failure until the operator retries", async () => {
     for (const address of ["/admin/observability/runs", "/admin/observability/runs?tab=minutes"]) {
-      const { context, tab, errors, calls } = await open(desktop, address, { state: "storefailed", answer: () => ({ delay: 500 }) });
+      const held = Promise.withResolvers<void>();
+      const { context, tab, errors, calls } = await open(desktop, address, {
+        state: "storefailed",
+        answer: () => ({ until: held.promise }),
+      });
       try {
         expect(calls).toEqual([]);
         const minutes = address.includes("tab=minutes");
@@ -173,15 +179,18 @@ describe("the runs list on v2", () => {
         const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
         await tab.getByRole("button", { name: "Retry" }).click();
         await requested;
+        await settled(tab);
         expect(await tab.locator('[data-k2-part="Empty"]').count()).toBe(0);
         expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
         // settled: the deliberately held retry must preserve the strip height before its response.
         expect((await failure.boundingBox())!.height).toBe(height);
         if (row) expect(await row.evaluate((element) => element.isConnected)).toBe(true);
+        held.resolve();
         await failure.waitFor({ state: "detached" });
         expect(calls).toHaveLength(1);
         expect(errors).toEqual([]);
       } finally {
+        held.resolve();
         await context.close();
       }
     }
@@ -428,8 +437,9 @@ describe("the runs list on v2", () => {
   test("a failed same-source refresh keeps the run or minute row elements beside a stable retry strip", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
       for (const address of ["/admin/observability/runs?kind=job", "/admin/observability/runs?tab=minutes"]) {
+        const retryHeld = Promise.withResolvers<void>();
         const { context, tab, errors, calls } = await open(view, address, {
-          answer: (call) => ({ delay: 1_000, ...(call === 1 ? { status: 503 } : {}) }),
+          answer: (call) => (call === 1 ? { status: 503 } : { until: retryHeld.promise }),
         });
         try {
           const row = tab
@@ -450,16 +460,19 @@ describe("the runs list on v2", () => {
           const requested = tab.waitForRequest((request) => new URL(request.url()).pathname.startsWith("/api/gateway/runs"));
           await failure.getByRole("button", { name: "Retry" }).click();
           await requested;
+          await settled(tab);
           expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
           // settled: the deliberately held retry must preserve the strip height before its response.
           expect((await failure.boundingBox())!.height).toBe(height);
           expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
           expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]:not([data-more] *, .k2-virtual-end *)').count()).toBe(0);
+          retryHeld.resolve();
           await failure.waitFor({ state: "detached" });
           expect(calls).toHaveLength(2);
           expect(calls[0]).toBe(calls[1]);
           expect(errors).toEqual([]);
         } finally {
+          retryHeld.resolve();
           await context.close();
         }
       }

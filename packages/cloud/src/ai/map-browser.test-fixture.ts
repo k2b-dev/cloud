@@ -48,7 +48,7 @@ export async function startMapBrowserFixture() {
     ],
   });
   if (!build.success) throw new AggregateError(build.logs, "Assistant map browser build failed");
-  const style = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] });
+  const style = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] });
   if (!style.success) throw new AggregateError(style.logs, "Assistant map styles failed");
   const css = await style.outputs[0]!.text();
   const uiDist = resolve(fileURLToPath(import.meta.resolve("@k2b/ui/fonts/onest.css")), "..");

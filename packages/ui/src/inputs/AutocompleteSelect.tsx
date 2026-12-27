@@ -350,7 +350,8 @@ export function AutocompleteSelect(props: AutocompleteSelectProps): JSX.Element 
               pendingCommitQuery = undefined;
               startSearch(typed);
             }}
-            onKeyDown={onKeyDown}
+            // on the field itself: a dialog around it hears Escape before Solid's delegated handlers
+            on:keydown={onKeyDown}
             onBlur={(event) => {
               setFocused(false);
               if (event.relatedTarget instanceof Node && popoverRef?.contains(event.relatedTarget)) return;

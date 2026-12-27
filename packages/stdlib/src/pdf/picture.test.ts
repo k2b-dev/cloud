@@ -183,10 +183,7 @@ describe("whatever the content of the page leaves behind", () => {
   });
   test("content that ends in the middle", async () => {
     for (const content of ["(never ends", "[1 2", "/P << /MCID 0", "<41", "BI /W 1 /H 1 ID abc"])
-      expect(refused(await pdf.placePicture(onePage(`${box} ${content}`), png(), [PLACE]))).toMatchObject({
-        code: "DAMAGED",
-        document: 0,
-      });
+      expect(refused(await pdf.placePicture(onePage(`${box} ${content}`), png(), [PLACE]))).toMatchObject({ code: "DAMAGED" });
   });
   test("the end of a picture is the first one that content can follow", async () => {
     const start = "q BI /W 2 /H 2 /BPC 8 /CS /G ID ";
@@ -213,7 +210,24 @@ describe("whatever the content of the page leaves behind", () => {
       draft.set(catalog, `<< /Type /Catalog /Pages ${tree} 0 R >>`);
       const bytes = draft.build(catalog);
       expect((await pdf.placePicture(bytes, png(), [PLACE])).ok).toBe(true);
-      expect(refused(await pdf.placePicture(bytes, png(), [{ ...PLACE, page: 2 }]))).toMatchObject({ code: "TOO_LARGE", document: 0 });
+      expect(refused(await pdf.placePicture(bytes, png(), [{ ...PLACE, page: 2 }]))).toMatchObject({ code: "TOO_LARGE" });
+    }
+  });
+  test("many pages that share one long content", async () => {
+    for (const deflate of [false, true]) {
+      const draft = new RawPdf();
+      const [catalog, tree] = [draft.reserve(), draft.reserve()];
+      const content = draft.stream("", " ".repeat(200_000), deflate);
+      const count = 500;
+      const pages = Array.from({ length: count }, () =>
+        draft.add(`<< /Type /Page /Parent ${tree} 0 R /MediaBox [0 0 300 200] /Contents ${content} 0 R >>`),
+      );
+      draft.set(tree, `<< /Type /Pages /Count ${count} /Kids [${pages.map((page) => `${page} 0 R`).join(" ")}] >>`);
+      draft.set(catalog, `<< /Type /Catalog /Pages ${tree} 0 R >>`);
+      const bytes = draft.build(catalog);
+      const places = pages.map((_, index) => ({ ...PLACE, page: index + 1 }));
+      expect((await pdf.placePicture(bytes, png(), places.slice(0, 20))).ok).toBe(true);
+      expect(refused(await pdf.placePicture(bytes, png(), places)).code).toBe("TOO_LARGE");
     }
   });
   test("a long row of one letter: the time grows with its length, and the work can be cancelled", async () => {
@@ -394,10 +408,7 @@ describe("pictures and calls that are refused", () => {
   };
   for (const [name, picture] of Object.entries(pictures))
     test(name, async () => {
-      const error = refused(await pdf.placePicture(bytes, picture, [PLACE]));
-      expect(error).toMatchObject({ code: "INVALID_PICTURE", status: 422 });
-      // The picture is the reason and not the file.
-      expect(error.document).toBeUndefined();
+      expect(refused(await pdf.placePicture(bytes, picture, [PLACE]))).toMatchObject({ code: "INVALID_PICTURE", status: 422 });
     });
   test("wrong bytes in a picture give a result or a named error", async () => {
     // The same places in every run: a row of numbers that looks random.
@@ -428,9 +439,20 @@ describe("pictures and calls that are refused", () => {
     const longer = made([0, 0, 0, 1, 0, 0, 0, 1, 8, 2, 0, 0, 0], chunk("IDAT", deflateSync(new Uint8Array(20))));
     expect((await pdf.placePicture(bytes, longer, [PLACE])).ok).toBe(true);
     const huge = made([0, 1, 0, 0, 0, 1, 0, 0, 8, 6, 0, 0, 0]);
-    const error = refused(await pdf.placePicture(bytes, huge, [PLACE]));
-    expect(error.code).toBe("TOO_LARGE");
-    expect(error.document).toBeUndefined();
+    expect(refused(await pdf.placePicture(bytes, huge, [PLACE])).code).toBe("TOO_LARGE");
+  });
+  test("a picture may be far larger than the file", async () => {
+    const [width, height] = [3700, 3300];
+    const rows = deflateSync(new Uint8Array(height * (width * 3 + 1)), { level: 0 });
+    const picture = concat([
+      PNG_START,
+      chunk("IHDR", [width, height].flatMap((value) => [0, 0, value >> 8, value & 255]).concat([8, 2, 0, 0, 0])),
+      chunk("IDAT", rows),
+      chunk("IEND", []),
+    ]);
+    // More than any result may get from a small file.
+    expect(picture.length).toBeGreaterThan(36_000_000);
+    expect(data(await pdf.placePicture(bytes, picture, [PLACE])).bytes.length).toBeGreaterThan(picture.length);
   });
   test("a picture that is not completely on the page", async () => {
     const size = { page: 1, width: 100, height: 50 };
@@ -473,7 +495,7 @@ describe("pictures and calls that are refused", () => {
   test("protected and damaged files", async () => {
     for (const { bytes, protection } of protectedFiles())
       expect(refused(await pdf.placePicture(bytes, whole, [PLACE])).code).toBe(protection === "open" ? "PASSWORD_REQUIRED" : "RESTRICTED");
-    expect(refused(await pdf.placePicture(whole, whole, [PLACE]))).toMatchObject({ code: "DAMAGED", document: 0 });
+    expect(refused(await pdf.placePicture(whole, whole, [PLACE]))).toMatchObject({ code: "DAMAGED" });
   });
 });
 
@@ -487,13 +509,13 @@ describe("what the result says", () => {
     expect(data(await pdf.placePicture(unsigned, png(), [{ ...PLACE, x: 100 }])).notices).toEqual([]);
   });
   test("a digital signature is no longer valid", async () => {
-    const notice = { code: "signature_invalidated", document: 0, field: "Signature1" } as const;
+    const notice = { code: "signature_invalidated", field: "Signature1" } as const;
     expect(await notices("signed")).toEqual([notice]);
     expect(await notices("signed-unlisted")).toEqual([notice]);
-    expect(await notices("certified")).toEqual([notice, { code: "document_entry_removed", document: 0, entry: "Perms" }]);
+    expect(await notices("certified")).toEqual([notice, { code: "document_entry_removed", entry: "Perms" }]);
   });
   test("nobody checked the standard that the file claims", async () => {
-    expect(await notices("page-files")).toEqual([{ code: "standard_unverified", document: 0, standard: "PDF/UA-1" }]);
+    expect(await notices("page-files")).toEqual([{ code: "standard_unverified", standard: "PDF/UA-1" }]);
   });
   test("the same call gives the same bytes, and another picture or place gives another file ID", async () => {
     const run = async (picture: Uint8Array, place: Place) => data(await pdf.placePicture(file("plain"), picture, [place])).bytes;

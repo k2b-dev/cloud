@@ -724,7 +724,8 @@ export const Input = (incoming: InputProps) => {
             max={props.max}
             onInput={(event) => props.onInput?.(event.currentTarget.value)}
             onChange={(event) => props.onCommit?.(event.currentTarget.value)}
-            onKeyDown={(event) => {
+            // on the field itself, not delegated: an overlay hears Escape on its own element, before the document
+            on:keydown={(event) => {
               props.onKeyDown?.(event);
               const input = event.currentTarget;
               if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && input.value && send()?.clearOnEscape) {
@@ -752,7 +753,7 @@ export const Input = (incoming: InputProps) => {
           }}
           onInput={(event) => props.onInput?.(event.currentTarget.value)}
           onChange={(event) => props.onCommit?.(event.currentTarget.value)}
-          onKeyDown={(event) => props.onKeyDown?.(event)}
+          on:keydown={(event) => props.onKeyDown?.(event)}
         >
           {isServer ? `\n${props.value ?? ""}` : undefined}
         </textarea>
@@ -1645,7 +1646,8 @@ export type SliderProps = {
 
 /**
  * A number on a range, such as a volume, a zoom or an opacity: a track with one round thumb in the control's 36 px, the
- * number as it reads at the end. Arrows, Page keys, Home and End move it; a phone's screen reader adjusts it with its
+ * number as it reads at the end. The track is filled from its start to the thumb; where 0 lies between `min` and `max`,
+ * it is filled from 0 to the thumb instead, so 0 shows no fill. Arrows, Page keys, Home and End move it; a phone's screen reader adjusts it with its
  * own gestures (the behaviour layer on the ui-sdk core).
  */
 export const Slider = (incoming: SliderProps) => {
@@ -1655,6 +1657,13 @@ export const Slider = (incoming: SliderProps) => {
   const locale = useLocale();
   const initial = props.value ?? props.min ?? 0;
   const withUnit = (text: string) => (props.unit && text ? `${text} ${props.unit}` : text);
+  // on both sides of 0 a value is a change in one of two directions, so the track fills from 0 (v2.css). The percent is
+  // rounded as core rounds the thumb's, so at 0 nothing is left of the fill
+  const zero = () => {
+    const min = props.min ?? 0;
+    const max = props.max ?? 100;
+    return min < 0 && max > 0 ? Math.round(((0 - min) / (max - min)) * 100 * 1e4) / 1e4 : undefined;
+  };
   const range = useRange(() => ({
     ...(props.onChange ? { value: props.value ?? props.min ?? 0 } : { defaultValue: props.value ?? props.min ?? 0 }),
     onValueChange: (next: number) => props.onChange?.(next),
@@ -1673,6 +1682,8 @@ export const Slider = (incoming: SliderProps) => {
       class="k2-slider"
       data-k2-part="Slider"
       data-disabled={props.disabled ? "" : undefined}
+      data-from-zero={zero() === undefined ? undefined : ""}
+      style={zero() === undefined ? undefined : `--k2-slider-zero:${zero()}%`}
       aria-label={field?.label ? undefined : props.label}
       aria-labelledby={field?.label}
       aria-describedby={field?.described}

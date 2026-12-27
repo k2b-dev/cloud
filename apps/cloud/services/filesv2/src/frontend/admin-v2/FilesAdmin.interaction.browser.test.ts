@@ -53,7 +53,10 @@ beforeAll(async () => {
   // the plugin belongs to Cloud, as in the other browser tests
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", resolve(import.meta.dir, "../../../../../../../packages/cloud"))))
     .default;
-  const css = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../../styles.css")], plugins: [tailwind] });
+  const css = await Bun.build({
+    entrypoints: [resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css")],
+    plugins: [tailwind],
+  });
   if (!css.success) throw new AggregateError(css.logs, "Files admin styles failed");
   const styles =
     (await css.outputs[0]!.text()) +

@@ -62,7 +62,7 @@ const PASSES = [
 /** Largest color profile. Those for printing have up to a few MB. */
 const MAX_PROFILE = 16 * 1024 * 1024;
 
-const inflate = async (data: Uint8Array, limit: number, out: PDFContext, pace: Pace) => {
+const unpacked = async (data: Uint8Array, limit: number, out: PDFContext, pace: Pace) => {
   try {
     // Some programs write a few bytes too many.
     const unpacker = unpackerOf(PDFRawStream.of(out.obj({ Filter: "FlateDecode" }), data), limit + 1024 * 1024);
@@ -122,7 +122,7 @@ const readPng = async (bytes: Uint8Array, scratch: PDFContext, pace: Pace): Prom
     throw new Refusal("TOO_LARGE", `The picture unpacks to more than ${MAX_DECODED} bytes.`);
 
   /** Each row starts with the number of its filter, as in the file. */
-  let rows = await inflate(join(packed), expected, scratch, pace);
+  let rows = await unpacked(join(packed), expected, scratch, pace);
   if (rows.length < expected) throw cutOff();
   let row = 0;
   for (const pass of passes)
@@ -191,7 +191,7 @@ const readPng = async (bytes: Uint8Array, scratch: PDFContext, pace: Pace): Prom
   // A picture with a damaged profile still shows, with the usual colors.
   const profile =
     packedProfile &&
-    (await inflate(packedProfile.subarray(start), MAX_PROFILE, scratch, pace).catch((error: unknown) => {
+    (await unpacked(packedProfile.subarray(start), MAX_PROFILE, scratch, pace).catch((error: unknown) => {
       if (error instanceof Refusal && error.code === "INVALID_PICTURE") return undefined;
       throw error;
     }));

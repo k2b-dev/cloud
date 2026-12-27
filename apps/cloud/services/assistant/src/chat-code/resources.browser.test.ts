@@ -50,7 +50,7 @@ beforeAll(async () => {
   const tailwind = (
     await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../packages/cloud/", import.meta.url).pathname))
   ).default;
-  const stylesheets = ["../styles/app.css", "../../../../../../styles.css"];
+  const stylesheets = ["../styles/app.css", "../../../../../../packages/cloud/src/styles/global.css"];
   const styles = await Promise.all(
     stylesheets.map(async (entry) => {
       const build = await Bun.build({ entrypoints: [new URL(entry, import.meta.url).pathname], plugins: [tailwind] });

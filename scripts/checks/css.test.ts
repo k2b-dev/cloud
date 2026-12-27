@@ -62,6 +62,13 @@ ${css}
   }
 };
 
+test("CSS check names an !important that the bundler drops on the way to the built page", async () => {
+  const css = ".k2b-ui .a { width: 1px !important; inset-inline-start: 0 !important; }";
+  expect(await check("--k2b-surface-muted", css)).toEqual([
+    "the bundler drops this !important, so write it without this logical property: inset-inline-start: 0 !important",
+  ]);
+});
+
 test("CSS check recognizes UI-owned semantic tokens used by applications", async () => {
   expect(await check("--k2b-surface-muted")).toEqual([]);
 });
@@ -87,6 +94,11 @@ test("CSS check lets a ported screen's *.port.css read the v2 tokens, and still 
   expect(await check("--k2-surface")).toEqual([
     "--k2-surface is a @k2b/ui v2 token; only Cloud's shared stylesheets and a ported screen's *.port.css read it, an app uses the v2 primitives",
   ]);
+});
+
+// They are v2 tokens like the others, but lie with the v1 styles, in one file for both libraries.
+test("CSS check knows the tokens of the segmented control in a ported screen's *.port.css", async () => {
+  expect(await check("--k2b-surface-muted", "", {}, "", ".ov { background: var(--k2-seg-track); }")).toEqual([]);
 });
 
 test("applications can each override a token owned by UI", async () => {

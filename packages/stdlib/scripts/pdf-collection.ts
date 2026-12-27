@@ -17,8 +17,8 @@ import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
 import { type PdfNotice, pdf } from "../src/pdf";
-import { comments, invoice, large, readable, type Sample, signed } from "../test/pdf/collection";
-import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
+import { invoice, large, readable, type Sample, signed } from "../test/pdf/collection";
+import { type Change, changes, expected, remainingFiles } from "../test/pdf/compare";
 import { png } from "../test/pdf/pictures";
 import { placesFor, wrongAround, wrongInside } from "../test/pdf/placed";
 import { checkSignatures, distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
@@ -72,8 +72,14 @@ const download = async (source: PublicSample): Promise<Sample> => {
 type Row = { name: string; pages: number; result: string; problems: string[]; notices: string[]; distance: number };
 const rows: Row[] = [];
 
-const partner = invoice("companion", "<companion/>");
-const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[], seen: PopplerPdf[] | undefined, row: Row) => {
+const problemsOf = async (
+  change: Change,
+  bytes: Uint8Array,
+  notices: PdfNotice[],
+  original: PopplerPdf | undefined,
+  row: Row,
+  file: Uint8Array,
+) => {
   const problems: string[] = [];
   const got = await readPdfjs(bytes);
   const want = expected(change, notices, got);
@@ -91,43 +97,32 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
     for (const [at, annotation] of page.annotations.entries())
       compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);
   }
-  if (!seen) return problems;
+  if (!original) return problems;
   const drawn = await readPoppler(bytes);
   if (drawn.pages.length !== change.picks.length) return [...problems, `Poppler: ${drawn.pages.length} pages`];
   // Poppler lists the files of the document and those that lie on its pages.
-  const attached = (read: ReadPdf, pages: readonly number[]) => [
-    ...read.attachments.map((entry) => entry.replace(/: \w+$/, "")),
-    ...pages.flatMap((index) => read.pages[index]!.annotations.flatMap(({ file }) => (file === undefined ? [] : [file]))),
+  const { source } = change;
+  const all = [
+    ...source.attachments.map((entry) => entry.replace(/: \w+$/, "")),
+    ...source.pages.flatMap(({ annotations }) => annotations.flatMap(({ file }) => (file === undefined ? [] : [file]))),
   ];
-  const all = change.sources.flatMap((source, document) =>
-    attached(
-      source,
-      change.picks.filter(([file]) => file === document).map(([, index]) => index),
-    ),
-  );
   const files = remainingFiles(all.sort(), notices, drawn.attachments);
   if (!isDeepStrictEqual(drawn.attachments, files)) problems.push(`Poppler: attachments ${files} became ${drawn.attachments}`);
   const named = new Set(notices.flatMap((notice) => (notice.code === "attachments_removed" ? notice.files : [])));
-  for (const file of new Set(seen.flatMap((source) => source.attachments)))
+  for (const file of new Set(original.attachments))
     if (!drawn.attachments.includes(file) && !named.has(file)) problems.push(`${file} is gone without a notice`);
   // The sign of a comment stays upright on a turned page, so such pages are compared without comments and fields.
-  const upright = change.picks.map(
-    ([file, index, turn]) => turn !== 0 && change.sources[file]!.pages[index]!.annotations.some(({ kind }) => kind === "Text"),
-  );
-  const bare =
-    upright.includes(true) && (await Promise.all([...change.files, bytes].map((content) => readPoppler(content, { annotations: false }))));
+  const upright = change.picks.map(([index, turn]) => turn !== 0 && source.pages[index]!.annotations.some(({ kind }) => kind === "Text"));
+  const bare = upright.includes(true) && (await Promise.all([file, bytes].map((content) => readPoppler(content, { annotations: false }))));
   const back = await turnedBack(change, bytes);
-  for (const [position, [file, index, turn]] of change.picks.entries()) {
+  for (const [position, [index, turn]] of change.picks.entries()) {
     const [before, after] =
-      bare && upright[position]
-        ? [bare[file]!.pages[index]!, bare.at(-1)!.pages[position]!]
-        : [seen[file]!.pages[index]!, drawn.pages[position]!];
-    if (back && distance(seen[file]!.pages[index]!.picture, back.pages[position]!.picture) > 0)
+      bare && upright[position] ? [bare[0]!.pages[index]!, bare[1]!.pages[position]!] : [original.pages[index]!, drawn.pages[position]!];
+    if (back && distance(original.pages[index]!.picture, back.pages[position]!.picture) > 0)
       problems.push(`Poppler: page ${position + 1} looks different after turning it back`);
     if (before.size !== after.size) problems.push(`Poppler: page ${position + 1} size ${before.size} became ${after.size}`);
     if ((((before.rotation + turn) % 360) + 360) % 360 !== ((after.rotation % 360) + 360) % 360)
       problems.push(`Poppler: page ${position + 1} rotation`);
-    if (mayLookDifferent(change, notices, position)) continue;
     if (turn === 0 && before.words !== after.words)
       problems.push(`Poppler: page ${position + 1} text: ${before.words.slice(0, 150)} became ${after.words.slice(0, 150)}`);
     const far = distance(turned(before.picture, turn), after.picture);
@@ -139,9 +134,9 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
 
 /** The result with every page turned back. It must look exactly like the original. */
 const turnedBack = async ({ picks }: Change, bytes: Uint8Array): Promise<PopplerPdf | undefined> => {
-  const turn = Math.max(...picks.map((pick) => pick[2])) as 0 | 90 | 180 | 270;
+  const turn = Math.max(...picks.map(([, turn]) => turn)) as 0 | 90 | 180 | 270;
   if (turn === 0) return undefined;
-  const pages = picks.flatMap((pick, position) => (pick[2] === 0 ? [] : [position + 1]));
+  const pages = picks.flatMap(([, turn], position) => (turn === 0 ? [] : [position + 1]));
   const result = await pdf.rotatePages(bytes, { degrees: (360 - turn) as 90 | 180 | 270, pages });
   if (!result.ok) throw new Error(result.error.message);
   return readPoppler(result.data.bytes);
@@ -241,7 +236,7 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
   const before = bytes.slice();
   const start = performance.now();
   const info = await pdf.inspect(bytes);
-  const attempt = await pdf.append([bytes]);
+  const attempt = await pdf.rotatePages(bytes, { degrees: 90 });
   if (!attempt.ok) {
     row.result = `refused: ${attempt.error.code}${own.length ? ` (${attempt.error.message})` : ""}`;
     if (!own.length && refusal !== attempt.error.code) row.problems.push(`not expected: ${attempt.error.message}`);
@@ -249,10 +244,10 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
   }
   if (refusal) row.problems.push(`expected ${refusal}`);
   let read: ReadPdf;
-  let seen: [PopplerPdf, PopplerPdf] | undefined;
+  let seen: PopplerPdf | undefined;
   try {
     read = await readPdfjs(bytes);
-    if (!quick) seen = await Promise.all([readPoppler(bytes), readPoppler(partner)]);
+    if (!quick) seen = await readPoppler(bytes);
   } catch (error) {
     row.result = `a reader cannot open the original: ${(error as Error).message}`;
     if (!own.length) row.problems.push(row.result);
@@ -270,63 +265,24 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
     )
       row.problems.push("inspect: size or rotation");
   } else row.problems.push("inspect refused");
-  const other = { bytes: partner, read: await readPdfjs(partner) };
   const codes = new Set<string>();
-  let list = changes({ bytes, read }, other);
-  // Reading 500 pages twice with two readers takes long enough once.
-  if (read.pages.length > 100) list = list.filter((change) => change.name !== "append it to itself");
+  const list = changes(bytes, read);
   for (const change of list) {
     try {
-      if (change.refusal) {
-        const reason = await change.run().then(String, (error: Error) => error.message);
-        if (!reason.startsWith(change.refusal)) row.problems.push(`${change.name}: expected ${change.refusal}, not ${reason}`);
-        codes.add(change.refusal);
-        continue;
-      }
       const result = await change.run();
       for (const notice of result.notices) codes.add(notice.code);
-      const own = seen && (change.files.length === 1 ? [seen[0]] : change.files.map((file) => (file === bytes ? seen[0] : seen[1])));
       row.problems.push(
-        ...(await problemsOf(change, result.bytes, result.notices, own, row)).map((problem) => `${change.name}: ${problem}`),
+        ...(await problemsOf(change, result.bytes, result.notices, seen, row, bytes)).map((problem) => `${change.name}: ${problem}`),
       );
     } catch (error) {
       row.problems.push(`${change.name}: ${(error as Error).message}`);
     }
   }
-  row.problems.push(...(await pictureProblems(bytes, read, seen?.[0], codes)).map((problem) => `put a picture on it: ${problem}`));
+  row.problems.push(...(await pictureProblems(bytes, read, seen, codes)).map((problem) => `put a picture on it: ${problem}`));
   if (!isDeepStrictEqual(before, bytes)) row.problems.push("the input was changed");
   row.notices = [...codes].sort();
-  row.result = `${list.filter((change) => !change.refusal).length + 1} results`;
+  row.result = `${list.length + 1} results`;
   if (own.length && performance.now() - start > 10_000) row.result += `, slow: ${Math.round((performance.now() - start) / 1000)} s`;
-};
-
-/** Appends every pair of files in both orders. */
-const checkPairs = async (name: string, samples: readonly Sample[]) => {
-  const row: Row = { name, pages: 0, result: "", problems: [], notices: [], distance: 0 };
-  rows.push(row);
-  const entries = await Promise.all(
-    samples.map(async ({ name, bytes }) => ({
-      name,
-      bytes,
-      read: await readPdfjs(bytes),
-      seen: quick ? undefined : await readPoppler(bytes),
-    })),
-  );
-  const codes = new Set<string>();
-  let results = 0;
-  for (const one of entries)
-    for (const two of entries) {
-      const change = appending(`${one.name} + ${two.name}`, one, two);
-      if (one === two || change.refusal) continue;
-      const { bytes, notices } = await change.run();
-      for (const { code } of notices) codes.add(code);
-      const seen = one.seen && two.seen && [one.seen, two.seen];
-      row.problems.push(...(await problemsOf(change, bytes, notices, seen, row)).map((problem) => `${change.name}: ${problem}`));
-      results++;
-    }
-  row.pages = entries.reduce((sum, { read }) => sum + read.pages.length, 0);
-  row.notices = [...codes].sort();
-  row.result = `${results} results`;
 };
 
 if (shard) {
@@ -341,7 +297,6 @@ if (shard) {
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
         ...(quick ? [] : [checkSigned]),
-        () => checkPairs("pairs: comments and a form", comments()),
       ];
   for (const [position, job] of jobs.entries()) if (position % count === index) await job();
   console.log(`\nROWS ${JSON.stringify(rows)}`);

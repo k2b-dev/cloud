@@ -11,7 +11,7 @@
       "apps/cloud/docs",
       "apps/cloud/pwas/*",
       "apps/cloud/services/*",
-      "fixtures/ui-ssr"
+      "tests/fixtures/ui-ssr"
     ],
     "catalog": {
       "@firecrawl/anydoc": "0.2.4",

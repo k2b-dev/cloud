@@ -82,18 +82,6 @@
   /* feat/code brand: the new commit of the sign, exactly as approved; never a surface colour. */
   --cloud-featcode-new: #16a34a;
   --ui-tooltip-radius: var(--ui-radius-control);
-  --ui-segment-surface: var(--ui-surface-muted);
-  --ui-segment-border: transparent;
-  --ui-segment-shadow: none;
-  --ui-segment-divider: var(--ui-border);
-  --ui-segment-hover: var(--ui-hover);
-  --ui-segment-inactive-text: var(--color-zinc-600);
-  --ui-segment-hover-text: var(--color-zinc-900);
-  --ui-segment-active-surface: var(--ui-surface-raised);
-  --ui-segment-active-text: var(--color-zinc-900);
-  --ui-segment-active-shadow: 0 0 0 1px var(--ui-border);
-  --ui-segment-item-radius: var(--ui-radius-control);
-  --ui-segment-active-radius: var(--ui-radius-control);
   --ui-pagination-hover: var(--ui-hover);
   --ui-pagination-current-surface: var(--ui-selected);
   --ui-pagination-current-border: transparent;
@@ -174,9 +162,6 @@
   --ui-progress-success: var(--color-green-400);
   --ui-progress-danger: var(--color-red-400);
   --cloud-featcode-new: #4ade80;
-  --ui-segment-inactive-text: var(--color-zinc-400);
-  --ui-segment-hover-text: var(--color-zinc-200);
-  --ui-segment-active-text: var(--color-zinc-100);
   --ui-pagination-current-text: var(--color-blue-200);
   --ui-shadow-surface: none;
 }

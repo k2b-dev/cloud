@@ -1,4 +1,4 @@
-import { PDFArray, PDFContext, PDFDict, PDFNumber, type PDFObject, PDFRawStream, type PDFRef } from "@cantoo/pdf-lib";
+import { PDFArray, PDFContext, PDFDict, PDFNumber, type PDFObject, PDFRawStream, PDFRef } from "@cantoo/pdf-lib";
 import { openEnd } from "./content";
 import type { PdfFile, PdfPicturePlace } from "./contracts";
 import { assemble, checkSize, type Limits, type Opened, open, turnOf, visibleBox, visibleSize } from "./engine";
@@ -69,8 +69,6 @@ const readContent = async (source: Source, page: SourcePage, pace: Pace): Promis
     if (pace.due) await pace.pause();
   }
   const bytes = new Uint8Array(size).fill(NEW_LINE);
-  // Many pages can share one long content.
-  source.spend(bytes.length >> 6);
   let at = 0;
   for (const part of parts) {
     bytes.set(part, at);
@@ -100,13 +98,13 @@ export const placePicture = async (
   limits: Limits,
 ): Promise<PdfFile> => {
   if (places.length === 0) throw invalid("Name at least one place for the picture.");
-  checkSize([file, bytes], limits);
+  checkSize(file, limits, bytes);
   const pace = new Pace(limits.signal);
   await pace.pause();
   const picture = await readPicture(bytes, PDFContext.create(), pace);
-  const opened = await open([file], limits);
-  const { source, pages } = opened[0]!;
-  const checked = checkPlaces(places, picture, opened[0]!);
+  const opened = await open(file, limits);
+  const { source, pages } = opened;
+  const checked = checkPlaces(places, picture, opened);
   const byPage = new Map<number, Required<PdfPicturePlace>[]>();
   for (const place of checked) {
     const list = byPage.get(place.page - 1) ?? [];
@@ -116,7 +114,10 @@ export const placePicture = async (
   const key = `${await hashOf(bytes, pace)} ${checked.map((place) => Object.values(place).join()).join(" ")}`;
 
   const draw = async (out: PDFContext, refs: readonly PDFRef[], pace: Pace) => {
+    const before = out.largestObjectNumber;
     const image = picture.write(out);
+    let size = 0;
+    for (let number = before + 1; number <= out.largestObjectNumber; number++) size += out.lookup(PDFRef.of(number))?.sizeInBytes() ?? 0;
     const start = out.register(out.stream("q\n"));
     /** Copies of lists that pages share, with the picture in them. */
     const known = new Map<PDFDict, { ref: PDFRef; label: string }>();
@@ -125,7 +126,7 @@ export const placePicture = async (
       const list = old instanceof PDFDict ? old : PDFDict.withContext(out);
       const found = known.get(list);
       if (found) return found;
-      const copy = PDFDict.fromMapWithContext(new Map(list.entries()), out);
+      const copy = PDFDict.fromMapWithContext(new Map(source.entriesToCopy(list)), out);
       const entry = { label: change(copy), ref: out.register(copy) };
       known.set(list, entry);
       return entry;
@@ -160,10 +161,11 @@ export const placePicture = async (
       page.set(CONTENTS, contents);
       if (pace.due) await pace.pause();
     }
+    return size;
   };
   return assemble(
     opened,
-    pages.map((_, index) => ({ document: 0, index, turn: 0 })),
+    pages.map((_, index) => ({ index, turn: 0 })),
     limits,
     { key, draw },
   );

@@ -61,7 +61,7 @@ beforeAll(async () => {
   // Match the shipped page-head order, including the app's Book styles and Cloud's responsive sidebar rules.
   const stylesheets = [
     resolve(import.meta.dir, "../../../../styles/app.css"),
-    resolve(import.meta.dir, "../../../../../../../../../styles.css"),
+    resolve(import.meta.dir, "../../../../../../../../../packages/cloud/src/styles/global.css"),
   ];
   const outputs = await Promise.all(
     stylesheets.map(async (entry) => {

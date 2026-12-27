@@ -1,6 +1,7 @@
 import { expect, jest, setSystemTime, spyOn, test } from "bun:test";
 import { type AddressInfo, createServer } from "node:net";
 import { TEST_CA_CERT, TEST_SERVER_CERT, TEST_SERVER_KEY } from "@k2b/cloud/server/services/freeipa/test-certificates.test-fixture";
+import { holdAddress, onOnePort } from "./silent-address.test-fixture";
 import { fetchUpstream } from "./upstream";
 
 const first: Bun.DNSLookup = { address: "127.0.0.1", family: 4, ttl: 0 };
@@ -149,14 +150,27 @@ test("a stream that a failed attempt already locked is not replayed", async () =
 
 test.each(["PUT", "POST"])("a streamed %s passes two replicas that do not listen yet and arrives complete", async (method) => {
   const bodies: string[] = [];
-  const server = Bun.serve({
-    hostname: "127.0.0.3",
-    port: 0,
-    fetch: async (req) => {
-      bodies.push(await req.text());
-      return new Response("ok");
+  const [server, starting] = await onOnePort(
+    () =>
+      Bun.serve({
+        hostname: "127.0.0.3",
+        port: 0,
+        fetch: async (req) => {
+          bodies.push(await req.text());
+          return new Response("ok");
+        },
+      }),
+    // Held without listening, so both refuse and no other program can listen there.
+    (port) => {
+      const one = holdAddress("127.0.0.1", port);
+      try {
+        return [one, holdAddress("127.0.0.2", port)];
+      } catch (error) {
+        one.stop();
+        throw error;
+      }
     },
-  });
+  );
   const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue([first, second, third]);
   const payload = "x".repeat(300_000);
   const body = new Response(payload).body!.pipeThrough(new TransformStream());
@@ -167,6 +181,7 @@ test.each(["PUT", "POST"])("a streamed %s passes two replicas that do not listen
     expect(bodies).toEqual([payload]);
   } finally {
     lookup.mockRestore();
+    for (const held of starting) held.stop();
     await server.stop(true);
   }
 });
@@ -176,21 +191,26 @@ test.each(["POST", "PATCH"])("a %s that reached a replica is never delivered twi
   // reads that second request, then stops listening and drops the socket. The
   // gateway must see a reset here. "Refused" would replay a delivered request.
   let delivered = 0;
-  const server = createServer((socket) => {
-    let requests = 0;
-    socket.on("error", () => {});
-    socket.on("data", (data) => {
-      if (!data.includes("HTTP/1.1")) return;
-      if (requests++ === 0) return void socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
-      delivered++;
-      server.close();
-      socket.destroy();
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
   let elsewhere = 0;
-  const survivor = Bun.serve({ hostname: "127.0.0.2", port, fetch: () => new Response(String(++elsewhere)) });
+  const [server, survivor] = await onOnePort(
+    async () => {
+      const server = createServer((socket) => {
+        let requests = 0;
+        socket.on("error", () => {});
+        socket.on("data", (data) => {
+          if (!data.includes("HTTP/1.1")) return;
+          if (requests++ === 0) return void socket.write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+          delivered++;
+          server.close();
+          socket.destroy();
+        });
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return { port: (server.address() as AddressInfo).port, stop: () => server.close() };
+    },
+    (port) => Bun.serve({ hostname: "127.0.0.2", port, fetch: () => new Response(String(++elsewhere)) }),
+  );
+  const { port } = server;
   const lookup = spyOn(Bun.dns, "lookup").mockResolvedValue([first, second]);
   const target = new URL(`http://breaking.invalid:${port}/`);
   try {
@@ -200,7 +220,7 @@ test.each(["POST", "PATCH"])("a %s that reached a replica is never delivered twi
     expect(elsewhere).toBe(0);
   } finally {
     lookup.mockRestore();
-    server.close();
+    server.stop();
     await survivor.stop(true);
   }
 });

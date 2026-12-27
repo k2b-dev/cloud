@@ -1,8 +1,7 @@
 # Change PDF files
 
-`@k2b/stdlib/pdf` checks a PDF file, appends files, changes the order of pages and
-rotates them. Every page of the files stays in the result. Bytes go in and bytes come
-out. It uses no network and no file system, and it runs in Bun, browsers and Web Workers.
+`@k2b/stdlib/pdf` checks a PDF file, changes the order of its pages, rotates them and puts pictures on them.
+Every page of the file stays in the result. Bytes go in and bytes come out. It uses no network and no file system, and it runs in Bun, browsers and Web Workers.
 
 ```sh
 bun add @k2b/stdlib @cantoo/pdf-lib@2.11.1
@@ -18,19 +17,18 @@ installs `tslib` under 0BSD.
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
 
-const result = await pdf.append([letter, terms]); // Uint8Array each
+const result = await pdf.rotatePages(scan, { degrees: 90, pages: [2] }); // scan is a Uint8Array
 if (!result.ok) {
-  console.error(result.error.code, result.error.document); // "PASSWORD_REQUIRED", 1
+  console.error(result.error.code); // "PASSWORD_REQUIRED"
 } else {
   await save(result.data.bytes);
-  for (const notice of result.data.notices) console.log(notice.code, notice.document);
+  for (const notice of result.data.notices) console.log(notice.code);
 }
 ```
 
 | Function | What it does |
 |---|---|
 | `pdf.inspect(file)` | Tells protection, pages with size and rotation, form fields, signatures and attached files |
-| `pdf.append(files)` | Puts the files one after the other. The first file is the base. Only one of them can have form fields, and it must be the first one. |
 | `pdf.reorderPages(file, order)` | Changes the order. `order` names every page once. |
 | `pdf.rotatePages(file, { degrees, pages })` | Turns pages by 90, 180 or 270 degrees clockwise from how they lie now. Without `pages` it turns all. |
 | `pdf.placePicture(file, picture, places)` | [Puts a PNG or JPEG on pages](#put-a-picture-on-a-page), for example a drawn signature. |
@@ -62,6 +60,10 @@ page. The crop, the rotation and the unit of the page are already part of them.
 
 A `restricted` file may still allow some or all changes. The functions do not look at that
 and refuse every such file, because the result would no longer be protected.
+
+`fields` lists every field, also one that only a page shows. The `name` is empty if the file
+gives the field no name, for example after a program removed the form but left its places on
+the pages.
 
 `signatures` lists the signed fields. `inspect` does not check whether a signature is
 valid. `inspect` also does not read bookmarks, layers, page numbers and what the pages
@@ -135,65 +137,19 @@ The text of the page stays, also below the picture, so do not use a picture to h
 ## Find out what was not kept
 
 `notices` is data for your program. Your application writes the texts for people. Each
-notice has a `code` and `document`, the position of the file in the call, counted from 0.
-An empty list means that nothing in the table below happened.
+notice has a `code`. An empty list means that nothing in the table below happened.
 
 | `code` | Further values | Meaning |
 |---|---|---|
 | `signature_invalidated` | `field` | The file was signed. The field stays, but the signature no longer fits the file. |
-| `comment_look_changed` | | Text comments of this file may look different. They have no stored look, so viewers draw them with a font of the form, and only the first file keeps its form. |
-| `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a tag of an appended file. |
+| `attachments_removed` | `files` | These files belonged to something that is not in the result, such as a part of a mailing. A name is empty if nothing in the PDF describes the file. |
 | `bookmarks_removed` | `count` | The page of these bookmarks, or what their action names, is not in the result. |
-| `links_removed` | `count` | These links and other actions named something that is not in the result, such as an article or a tag of an appended file. When you append, this is also for actions that could act on another file: one that resets, sends, fills or hides form fields and stands in an appended file, one that finds a movie by its title, and every kind of action that the PDF standard does not know. An action that names several things keeps the rest. Actions that start after a lost one still run. |
-| `destinations_removed` | `count` | These named places lost their page, or another file uses the same name. Links and bookmarks of the file still work. |
+| `links_removed` | `count` | These links and other actions named something that is not in the result, such as a page that another program took out. An action that names several things keeps the rest. Actions that start after a lost one still run. |
+| `destinations_removed` | `count` | These named places lost their page, or one list of the file has the name twice for different pages. Then the first place stays. |
 | `xfa_removed` | | The second description of the form (XFA) is gone. The normal fields stay. |
-| `tags_removed` | | The tags for screen readers of an appended file are gone. |
 | `reading_order_unchanged` | | Screen readers still follow the old order of the pages. |
-| `metadata_removed` | | Title, author and other data about an appended file are gone. |
-| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Names.JavaScript`, `ViewerPreferences` and `Lang`. An entry of a page that the standard does not know is named like `Page.Example`. |
-| `document_entry_shared` | `entry` | A setting or an action of this file now also counts for the pages of the other files. The [table below](#what-each-file-brings) says what that changes. |
-| `standard_unverified` | `standard` | The first file claims to meet `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether the result with the appended pages or the picture does. |
-| `multiple_invoices` | `files` | The result holds more than one electronic invoice. Do not send it as one. |
-
-### What each file brings
-
-A PDF has many settings that count for the whole document. When you append, only one file
-can bring them. This table says what happens to each part:
-
-| Part | In the result | Notice |
-|---|---|---|
-| Pages, comments, links, attached files, bookmarks, layers and page labels | From all files | |
-| Form fields | From the first file, unchanged. If another file has a field, `append` refuses with `FORM_NOT_FIRST` or `SEVERAL_FORMS`. | |
-| Links that name only the end of an address, when the file says how it starts (`URI`) | They get the full address, so they open the same page as before. | `document_entry_removed` if there is no full address |
-| Buttons that send the whole document and not only the form fields | They send the whole result. | `document_entry_shared` with `SubmitForm` |
-| Signature fields that nobody has signed yet | They stay. Whoever signs one signs the whole result, and a lock in the field also counts for all of it. | |
-| Scripts of buttons, fields and pages | They stay and can act on the pages of all files and on the form fields. | `document_entry_shared` with `JavaScript` |
-| Buttons that go to the first or the last page, print, or do something else to the whole document | They stay and act on the whole result. | `document_entry_shared` with `Named`, except for the next and the previous page |
-| Title, author, tags, articles, the first look of the window, and data that only programs read | From the first file. They do nothing to the pages of the other files. | `metadata_removed`, `tags_removed` or `document_entry_removed` for the other files |
-| Language (`Lang`) | From the first file. Programs may read the other pages aloud in the wrong language. | `document_entry_shared` |
-| The mark that the document has tags (`MarkInfo`) | From the first file. Screen readers may skip the pages of the other files. | `document_entry_shared` |
-| Colors for printing (`OutputIntents`) | From the first file. Colors on the other pages may look different. | `document_entry_shared` |
-| Settings for printing and the direction of reading (`ViewerPreferences`) | From the first file, for example the number of copies or the pages to print | `document_entry_shared` |
-| Scripts and actions that run when the document opens, closes, is saved or printed (`OpenAction`, `AA`, `Names.JavaScript`) | Those of the first file run for the whole document. Those of the other files are gone. | `document_entry_shared` |
-| A list of files that viewers show in place of the pages (`Collection`) | From the first file. People first see this list and not the other pages. | `document_entry_shared` |
-| A statement about what the document does not have (`Legal`) | From the first file. Nobody checked whether it is true for the other files. | `document_entry_shared` |
-| Which uses, such as viewing or design, switch layers on and off (`OCProperties.D.Intent`) | From the first file with layers. Layers of the other files may show or hide something else. | `document_entry_shared` |
-| Second description of the form (XFA), rights of a signed file (`Perms`), and settings and entries of pages that the PDF standard does not know | Gone, also from the first file | `xfa_removed` or `document_entry_removed` |
-
-`document_entry_shared` names the file that the setting comes from. If another file has a
-setting of this kind as well, that one is gone and `document_entry_removed` says so.
-There is no notice when both files say the same in a setting that names nothing in its
-file, such as the language. A setting that names pages, fields or scripts means something
-else in each file, so the notices come also when the text is the same.
-
-- A form without a field is no reason to refuse a file. It is left out.
-- With `FORM_NOT_FIRST` another order works. With `SEVERAL_FORMS` none does. Then print all
-  but one of these files to a new PDF, so that their fields become part of the pages.
-  `pdf.inspect` lists the fields of a file.
-- A name of a place or an attached file never finds something in another file. Only
-  scripts can still do that.
-- If two attached files have the same name, both stay. Links open the file of their own document.
-- Comments go with their page.
+| `standard_unverified` | `standard` | The file says that it meets `PDF/A` or `PDF/UA`, for example `PDF/A-3B`. Nobody checked whether it still does with the picture. |
+| `document_entry_removed` | `entry` | Another setting is gone, named as in the PDF standard. Examples are `Perms`, the rights of a signed file, and `DPartRoot`. An entry that the standard does not know is named after the part that had it, such as `Page.Example` or `Pages.Example`. `Private` means that data which a program stored for itself held or named a page or another part that is not in the result. The rest of this data stays. |
 
 ### When pages move
 
@@ -210,6 +166,13 @@ then removes these parts, also if they would still fit, and reports `document_en
 A setting or an entry of a page that the PDF standard does not know could name pages by their
 old number. When a page moves, it is removed and reported as `document_entry_removed`.
 
+A link or a bookmark can name its page by a number that is larger than the number of pages, for
+example because another program took pages out. It then leads nowhere, before and after, and there
+is no notice.
+
+If a file lists layers but does not say which of them are on, all of them are on, as viewers show
+them.
+
 ### What is not copied
 
 A result has one catalog and one list of pages, both new. Some objects refer to the old ones.
@@ -218,15 +181,31 @@ new part, or it is empty. Every object that nothing in the result refers to is t
 
 Some programs take out a page but leave it in the file, where no viewer shows it. The
 result does not have such a page. Links, bookmarks and named places that lead to it are
-reported. Tags of the first file that describe it stay, and so does everything else that
+reported. Tags that describe it stay, and so does everything else that
 the document still refers to. So a result may still tell something about a page that
 another program took out.
 
+Programs can store data of their own in a PDF, for example as `PieceInfo`, as properties of
+marked content, or under a name of their own in any object. This data stays as it is,
+whatever words it uses. A page, link or tag that it names keeps its meaning. There are three
+exceptions, each with a notice:
+
+- A page that was taken out of the document goes, also when only such data still names it.
+  Something counts as a page if it says so (`Type` is `Page`) and has a size, content or a
+  place in the list of pages. Without that type it needs both a size and content, or a place in
+  the list. Older versions of the catalog, the list of pages, the bookmarks and the root of the
+  tags go as well. The notice is `document_entry_removed` with `Private`.
+- The content of an attached file that no description in the PDF names goes, because nobody
+  could find it in the result. `attachments_removed` then has an empty name.
+- The list of pages, the page numbers, the named places, the list of attached files and the
+  trailer are written anew, by every function. So data that a program added to one of them
+  goes. The notice is `document_entry_removed`, for example with `Pages.Example` or
+  `Trailer.Example`. An entry at the top of the list of pages stays when you only rotate pages.
+
 ## Handle errors
 
-Every function returns a [`Result`](./core.md#result). An error has a stable `code`, a
-`status` for HTTP and, if one file is the reason, `document`. There is never a partial
-result.
+Every function returns a [`Result`](./core.md#result). An error has a stable `code` and
+a `status` for HTTP. There is never a partial result.
 
 | `code` | `status` | Reason |
 |---|---|---|
@@ -234,12 +213,10 @@ result.
 | `PASSWORD_REQUIRED` | 422 | The file opens only with a password |
 | `RESTRICTED` | 422 | The file is protected with an owner password |
 | `UNSUPPORTED` | 422 | A program builds the pages when the file opens (dynamic XFA), or the file is packed or protected in an unknown way, for example with a certificate instead of a password |
-| `INVALID_PICTURE` | 422 | The picture is no PNG or JPEG, is cut off or damaged, or is a kind of JPEG that no PDF can show. `document` is missing, because the PDF is not the reason. |
-| `TOO_LARGE` | 413 | The files or the unpacked data are over a limit, or the file repeats a list, a dictionary or a text far more often than a real document does |
-| `TOO_MANY_PAGES` | 413 | The files have more pages than `maxPages` |
-| `FORM_NOT_FIRST` | 422 | One file has form fields and is not the first one. Put this file, `document`, first. |
-| `SEVERAL_FORMS` | 422 | More than one file has form fields, and only one can. `document` is the second of them. |
-| `INVALID_INPUT` | 400 | The call names no file, a page that does not exist, an impossible rotation, or a place that is not completely on the page |
+| `INVALID_PICTURE` | 422 | The picture is no PNG or JPEG, is cut off or damaged, or is a kind of JPEG that no PDF can show |
+| `TOO_LARGE` | 413 | The file, the picture or their unpacked data are over a limit, the file repeats a page, a list, a dictionary or a value far more often than a real document does, or its parts overlap |
+| `TOO_MANY_PAGES` | 413 | The file has more pages than `maxPages` |
+| `INVALID_INPUT` | 400 | The call names no page, a page that does not exist, an impossible rotation, or a place that is not completely on the page |
 | `ABORTED` | 408 | The signal stopped the work |
 | `UNAVAILABLE` | 503 | `@cantoo/pdf-lib` is not installed |
 
@@ -250,11 +227,13 @@ helps.
 
 They refuse a file when, for example:
 
+- A table or an object does not stand where the file says.
 - A table names an older part or a size that cannot be right.
-- An object stands in the file, but no table lists it.
-- A number, a word or a reference does not end where it should.
+- An object stands in the file, but no table lists it, or only with another generation number.
+- A number, a word, a reference, an object or a stream does not end where it should.
 - The number of pages, a page box or the order of the bookmarks is wrong.
-- The content of a page is missing.
+- A page or its content is missing, or the page tree contains itself.
+- A list of names, attached files or page numbers has no entries, or a key without a value.
 - The content of a page ends in the middle of a text or a list. Only `placePicture` checks
   this, and only on the pages that get the picture.
 
@@ -266,16 +245,20 @@ report a wrong file ID or a wrong position of an object that the result does not
 
 | Limit | Value | Change it with |
 |---|---|---|
-| Size of all files of a call, with the picture | 100 MiB | `maxBytes` |
-| Pages of all files of a call | 5000 | `maxPages` |
-| Unpacked structure of one file, without page content and pictures | 128 MiB | Fixed |
+| Size of the file, with the picture | 100 MiB | `maxBytes` |
+| Pages | 5000 | `maxPages` |
+| Unpacked structure of the file, without page content, metadata and pictures | 16 MiB and 32 times the size of the file, at most 128 MiB | Fixed. If a part is packed several times, each time counts. |
 | Unpacked PNG, for example 33 million dots with transparency | 128 MiB | Fixed |
-| Unpacked content of a page that gets a picture | 128 MiB | Fixed |
-| Texts and values that the result gets from one file | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose links all get the same long address. |
+| Unpacked content of the pages that get a picture | 16 MiB and 32 times the size of the file, and at most 128 MiB for one page | Fixed. If pages share content, it counts for each of them. |
+| Values and names in the structure of the file, and rows of its tables | 1 million, and 4 for each byte of the file | Fixed. Four letters of a long name, text or number count as one value. |
+| One object, for example a list | 1 million of these values | Fixed. A text can have 4 million letters. |
+| Bytes that the functions read, also when they read a part again | 1 MiB, and 8 times the size of the file with its unpacked structure | Fixed. It stops a file whose parts overlap. |
+| Everything that the result gets from the file, before it is packed. For `inspect`, the list of attached files | 32 MiB and twice the size of the file with its unpacked structure | Fixed. It stops a small file whose pages all get the same long label. |
+| Places in which a file shows one and the same page | 100 | Fixed. A file that shows it more often is `TOO_LARGE`. Copies of a page count as pages of their own. |
 | Levels of form fields below each other | 1000 | Fixed. A deeper file is `DAMAGED`. |
 
 ```ts
-await pdf.append(files, { maxBytes: 20 * 1024 * 1024, maxPages: 200, signal: controller.signal });
+await pdf.rotatePages(file, { degrees: 90 }, { maxBytes: 20 * 1024 * 1024, maxPages: 200, signal: controller.signal });
 ```
 
 The input and the result are in memory at the same time.
@@ -288,9 +271,7 @@ at the next pause. One step blocks its thread for this long:
 | 500 pages of text, 0.2 MB | 0.05 s |
 | 585 pages with many drawings, 8 MB | 0.2 s |
 | 585 pages with many drawings, 26 MB | 0.4 s |
-| Two such files, 53 MB together | 0.5 s |
 | 300 pages with 120,000 links, 2 MB | 0.3 s |
-| Two such files, 4 MB together | 0.6 s |
 | A PNG with transparency, 1200 x 400 dots | 0.1 s |
 | A PNG with transparency, 4000 x 1500 dots | 0.3 s |
 | A photo as a PNG with transparency, 4000 x 3000 dots, 22 MB | 3.8 s |
@@ -303,40 +284,103 @@ because the time grows with the number of objects in a file.
 A PDF keeps transparency apart from the colors, so such a PNG is packed again in one step. If
 people can choose any photo, call `placePicture` in a worker or make the photo smaller first.
 
-A file made to cause harm costs more. In a test, a file of 45 MB with five million tiny
-objects blocked for up to 8 seconds and used several GB of memory. For files from strangers, set
-a lower `maxBytes` and use a worker or a process of its own.
+### Read files from strangers in a process of their own
 
-### Use a worker for long files
+Someone can build a small file that costs much more time and memory than a normal one. The
+functions count the bytes that they read and the parts that they find, and they refuse such
+a file with `TOO_LARGE`. The limits grow with the size of the file. So a lower `maxBytes`
+helps, but it promises no time and no memory. An `AbortSignal` does not help either while
+one step blocks the thread. In our tests, files of 4 KB to 4 MB with one very long value blocked
+their thread for up to 2 seconds and used up to 0.8 GB of memory. A larger file can cost more.
 
-In a page, run long files in a worker, so that typing and scrolling stay smooth. On a
-server, a worker keeps other requests going.
+So read files from strangers in a process or a worker of their own, and end it from outside
+when it takes too long or too much memory.
+
+On a server, start a process with a limit for both. This example is for Bun on Linux:
+
+```ts
+// pdf-process.ts
+import { pdf } from "@k2b/stdlib/pdf";
+
+const file = await Bun.stdin.bytes();
+const result = await pdf.rotatePages(file, { degrees: 90 });
+if (result.ok) await Bun.write(Bun.stdout, result.data.bytes);
+console.error(JSON.stringify(result.ok ? result.data.notices : result.error));
+process.exit(result.ok ? 0 : 1);
+```
+
+```ts
+// server.ts
+import { fileURLToPath } from "node:url";
+
+/** At most 1 GiB of memory, in KiB, and 30 seconds. */
+const MEMORY = 1024 * 1024;
+const TIME = 30_000;
+
+export const rotate = async (file: Uint8Array) => {
+  const script = fileURLToPath(new URL("./pdf-process.ts", import.meta.url));
+  const child = Bun.spawn(["/bin/sh", "-c", `ulimit -d ${MEMORY} && exec "$@"`, "sh", process.execPath, script], {
+    // The process gets no secrets of the server. The second value keeps Bun from reserving memory that it does not use.
+    env: { PATH: process.env.PATH, MIMALLOC_ARENA_EAGER_COMMIT: "0" },
+    stdin: file,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: TIME,
+    killSignal: "SIGKILL",
+  });
+  const [bytes, message, code] = await Promise.all([child.stdout.bytes(), child.stderr.text(), child.exited]);
+  // Bytes of a process that did not end well are no whole file.
+  return code === 0 ? { ok: true as const, bytes, notices: message } : { ok: false as const, message };
+};
+```
+
+If the process reaches a limit, it ends without a result, and `rotate` returns `ok: false`.
+Limit how many of these processes run at the same time as well. A container with a memory
+limit does the same job on other systems.
+
+### Use a worker in a page
+
+In a page, run long files and files from strangers in a worker. Typing and scrolling stay
+smooth, and `terminate()` ends the work at any time, also in a step that blocks.
 
 ```ts
 // pdf-worker.ts
 import { pdf } from "@k2b/stdlib/pdf";
 
-self.onmessage = async ({ data: files }: MessageEvent<Uint8Array[]>) => {
-  const result = await pdf.append(files);
-  self.postMessage(result);
+self.onmessage = async ({ data: file }: MessageEvent<Uint8Array>) => {
+  self.postMessage(await pdf.rotatePages(file, { degrees: 90 }, { maxBytes: 20 * 1024 * 1024 }));
 };
 ```
 
 ```ts
-const worker = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
-worker.onmessage = ({ data: result }) => {
-  worker.terminate();
-  show(result);
-};
-worker.onerror = () => showError();
-worker.postMessage(files);
+// page.ts
+import type { PdfFile, PdfResult } from "@k2b/stdlib/pdf";
+
+/** Gives undefined when the work takes longer than `time` milliseconds or the worker fails. */
+export const rotate = (file: Uint8Array, time = 30_000) =>
+  new Promise<PdfResult<PdfFile> | undefined>((resolve) => {
+    const worker = new Worker(new URL("./pdf-worker.ts", import.meta.url), { type: "module" });
+    const end = (result?: PdfResult<PdfFile>) => {
+      clearTimeout(timer);
+      worker.terminate();
+      resolve(result);
+    };
+    const timer = setTimeout(end, time);
+    worker.onmessage = ({ data }) => end(data);
+    worker.onerror = () => end();
+    worker.postMessage(file);
+  });
 ```
 
-To cancel, call `worker.terminate()`. It also stops a step that blocks. Results and
-errors are plain data, so they pass between threads unchanged.
+A page cannot limit the memory of its worker. If a worker takes too much, the browser can
+end the whole tab. So keep `maxBytes` low there. If the tab must stay open whatever the
+file is, change files from strangers on a server.
+
+Results and errors are plain data, so they pass between threads unchanged.
 
 ## What it does not do
 
+- It does not join files or take pages out.
 - It adds no digital signatures and does not check them. `placePicture` only draws a picture.
 - It does not remove passwords or repair damaged files.
 - It does not check whether a result meets PDF/A or is a valid electronic invoice.
@@ -357,23 +401,27 @@ functions must give the same bytes as in Bun.
 One test makes long lists of eight kinds in two sizes. Another one puts long rows of zeros,
 digits, spaces and open brackets into different places of a file. The time may only grow
 with the size, and an `AbortSignal` must stop the work in between. Small files that use one
-long text in thousands of places must end with `TOO_LARGE`. For long lists and dictionaries that
-many links, files, pages or fields share, a test counts how many parts the functions look at. A list in the test names
+long text in thousands of places must end with `TOO_LARGE`. A table puts twelve kinds of long
+values into eleven kinds of places and runs every function on each file. The result must stay
+small, and each value may be decoded only a few times. For long lists and dictionaries that
+many links, files, pages or fields share, a test counts how many parts the functions look at.
+
+Small files that were built to do harm belong to the collection as well: thousands of old states,
+objects or numbers in one line, damaged objects that many places name, protected files with
+numbers between their objects, and one long packed value of each type. A test counts the bytes
+that the reader takes. A file of four times the size may take about four times as many, or it
+ends with `TOO_LARGE`. The examples for a server and for a page run as they are printed here.
+
+A list in the test names
 every regular expression that repeats something, so a new one needs a test of its time.
 
-Files with text comments that have no stored look are appended to files with and without a
-form. Only the notice `comment_look_changed` allows a page to look different.
-
-A table in the code says for each setting of a document what happens to it. A test appends a
-file with this setting to a plain one, in both orders, and compares the setting and the
-notices with the table. A setting without such a test fails. The table also says whether a value
-names something of its own file, and the test appends every such file to itself. The kinds
-of action have such a table and such tests as well. Further tests go through every key that
-a form field can have, and through every place where a PDF names a page by its number.
+A table in the code says for each setting of a document what happens to it. A test rotates and
+reorders a file with this setting, and compares the setting and the notices with the table. A
+setting without such a test fails. Further tests go through every key that a form field can
+have, and through every place where a PDF names a page by its number.
 
 Another test puts each kind of action that can name a page, or something on it, into every place
-where an action can stand, and appends the file. An action that lost its target must be
-reported.
+where an action can stand. An action that lost its target must be reported.
 
 A picture whose four quarters have different colors goes onto pages with all rotations and
 different boxes, and onto every page of every file. The test compares every dot of the page
@@ -388,7 +436,6 @@ compares a picture of every page at 96 dpi:
 - A page that turned is drawn anew, and the edges of small letters differ. The mean
   color of each square of 4 mm may differ by up to 20 %. The page turned back must be the
   same in every pixel.
-- A page with text comments may differ if the notice `comment_look_changed` names its file.
 
 It also puts a picture on every page of these files and compares every dot around it with
 both readers. A made-up file gets a real digital signature from OpenSSL. `pdfsig` says

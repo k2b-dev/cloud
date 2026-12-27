@@ -41,7 +41,7 @@ beforeAll(async () => {
     await import(Bun.resolveSync("bun-plugin-tailwind", new URL("../../../../../../../packages/cloud/", import.meta.url).pathname))
   ).default;
   const css = await Promise.all(
-    ["../../../../../../../styles.css", "../../styles/app.css"].map(async (path) => {
+    ["../../../../../../../packages/cloud/src/styles/global.css", "../../styles/app.css"].map(async (path) => {
       const output = await Bun.build({ entrypoints: [new URL(path, import.meta.url).pathname], plugins: [tailwind] });
       if (!output.success) throw new AggregateError(output.logs, "Venue CSS build failed");
       return output.outputs[0]!.text();

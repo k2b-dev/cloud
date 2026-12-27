@@ -310,7 +310,7 @@ beforeAll(async () => {
   composer = await new Response(child.stdout).text();
   if (await child.exited) throw new Error(await new Response(child.stderr).text());
   const v2Css = readFileSync(fileURLToPath(import.meta.resolve("@k2b/ui/v2.css")), "utf8");
-  const root = resolve(import.meta.dir, "../../../../../../../styles.css");
+  const root = resolve(import.meta.dir, "../../../../../../../packages/cloud/src/styles/global.css");
   css = [
     fonts,
     "@layer properties, theme, base, components, utilities;",

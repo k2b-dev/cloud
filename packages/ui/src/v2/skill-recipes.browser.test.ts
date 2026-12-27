@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import type { Browser } from "playwright";
 import { createComponent, type JSX } from "solid-js";
 import { renderToString } from "solid-js/web";
+import { shippedV2Sheet } from "../../scripts/v2-island-css";
 import { launchBrowser } from "../../test/browser";
 import { registerSsrTestPlugin } from "../../test/ssr-test-plugin";
 import { describeV2Page, measureV2Layout } from "./testing";
@@ -38,7 +39,7 @@ for (const name of recipes) {
     markup.set(`${name} · ${state}`, renderToString(render));
   }
 }
-const css = readFileSync(resolve(import.meta.dir, "v2.css"), "utf8");
+const css = shippedV2Sheet(resolve(import.meta.dir, "../.."));
 const testCss =
   "html, body { margin: 0; height: 100%; } .frame { position: fixed; inset: 0; display: flex; } .ti { display: inline-block; width: 1em; height: 1em; }";
 

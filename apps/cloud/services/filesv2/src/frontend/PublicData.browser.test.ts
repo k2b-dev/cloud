@@ -69,8 +69,8 @@ beforeAll(async () => {
   const assets = new Map(await Promise.all(built.outputs.map(async (asset) => [basename(asset.path), await asset.arrayBuffer()] as const)));
   const tailwind = (await import(Bun.resolveSync("bun-plugin-tailwind", ui))).default;
   const stylesheets = await Promise.all(
-    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../styles.css")].map((entry) =>
-      Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
+    [resolve(import.meta.dir, "../styles/app.css"), resolve(import.meta.dir, "../../../../../../packages/cloud/src/styles/global.css")].map(
+      (entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] }),
     ),
   );
   for (const sheet of stylesheets) if (!sheet.success) throw new AggregateError(sheet.logs, "Public frame styles failed");

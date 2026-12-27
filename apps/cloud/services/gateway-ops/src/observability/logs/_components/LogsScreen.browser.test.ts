@@ -56,7 +56,10 @@ beforeAll(async () => {
   const fontAsset = iconCss.match(/url\((\.\/[^)"']+\.woff2(?:[?#][^)"']*)?)\)/)?.[1];
   if (!fontAsset) throw new Error("@k2b/ui Tabler preset does not reference a WOFF2 asset");
   icons = { css: iconCss.replace(fontAsset, "/tabler-icons.woff2"), font: fileURLToPath(new URL(fontAsset, iconCssUrl)) };
-  const styles = [resolve(import.meta.dir, "../../../styles/app.css"), resolve(import.meta.dir, "../../../../../../../../styles.css")];
+  const styles = [
+    resolve(import.meta.dir, "../../../styles/app.css"),
+    resolve(import.meta.dir, "../../../../../../../../packages/cloud/src/styles/global.css"),
+  ];
   const built = await Promise.all(styles.map((entry) => Bun.build({ entrypoints: [entry], plugins: [tailwind] })));
   for (const build of built) if (!build.success) throw new AggregateError(build.logs, "Could not compile the stylesheets.");
   const [appCss, globalCss] = await Promise.all(built.map((build) => build.outputs[0]!.text()));
@@ -174,8 +177,11 @@ describe("the log list on v2", () => {
 
   test("later filters replace the current rows in place and supersede an older read", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
+      // The test answers the two reads, the newer one first.
+      const older = Promise.withResolvers<void>();
+      const newer = Promise.withResolvers<void>();
       const { context, tab, errors, calls } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
-        answer: (call) => ({ delay: call === 1 ? 2_000 : 500 }),
+        answer: (call) => ({ until: call === 1 ? older.promise : newer.promise }),
       });
       try {
         expect(calls).toEqual([]);
@@ -223,12 +229,15 @@ describe("the log list on v2", () => {
         await shoot(tab, `later-load-light-${view.width}`);
         await search.fill("Upstream mail");
         await search.press("Enter");
+        newer.resolve();
         await tab.getByText("1 of 1 entries").waitFor();
         await tab.waitForFunction(() => !window.document.querySelector('[aria-busy="true"]'));
         expect(await visibleCount(tab.getByRole("row", { name: /Greylisting/ }))).toBe(0);
         expect(calls).toHaveLength(2);
         expect(errors).toEqual([]);
       } finally {
+        older.resolve();
+        newer.resolve();
         await context.close();
       }
     }
@@ -273,7 +282,10 @@ describe("the log list on v2", () => {
   // A message that wraps is not known before the read; every row on one line keeps its height exactly.
   test("later loading rows keep the heights of the rows whose message stands on one line", async () => {
     for (const view of [desktop, { width: 390, height: 844, touch: true }]) {
-      const { context, tab } = await open(view, "/admin/observability/logs?time=last-15m&live=off", { answer: () => ({ delay: 500 }) });
+      const held = Promise.withResolvers<void>();
+      const { context, tab } = await open(view, "/admin/observability/logs?time=last-15m&live=off", {
+        answer: () => ({ until: held.promise }),
+      });
       try {
         const row = view === desktop ? '[data-k2-part="Table"] tbody tr:not(.k2-virtual-gap)' : '.k2-table-phone [data-k2-part="Row"]';
         const heights = (rows: Element[]) =>
@@ -289,38 +301,52 @@ describe("the log list on v2", () => {
         const requested = tab.waitForRequest(listRequest);
         await search.press("Enter");
         await requested;
+        await settled(tab);
         const placeholder = view === desktop ? '[data-k2-part="Table"] tr[data-loading]' : ".k2-table-phone.k2-loading .k2-row";
         // settled: the deliberately held later read is the state whose geometry must match.
         const pending = await tab.locator(placeholder).evaluateAll(heights);
         expect(pending).toHaveLength(loaded.length);
         for (const [index, entry] of loaded.entries()) if (entry.oneLine) expect(pending[index]!.height).toBe(entry.height);
       } finally {
+        held.resolve();
         await context.close();
       }
     }
   }, 60_000);
 
   test("a live confirmation read keeps the mounted row and keyboard focus", async () => {
-    const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m", { answer: () => ({ delay: 500 }) });
+    const asked = Promise.withResolvers<void>();
+    const held = Promise.withResolvers<void>();
+    const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m", {
+      answer: () => {
+        asked.resolve();
+        return { until: held.promise };
+      },
+    });
     try {
       const button = tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).getByRole("button", { name: "7f3a9c" });
       await button.focus();
       const original = await button.elementHandle();
-      await tab.waitForRequest(listRequest);
+      await asked.promise;
+      await settled(tab);
       expect(await tab.locator("tr[data-loading]").count()).toBe(0);
       expect(await original!.evaluate((element) => element.isConnected && element === window.document.activeElement)).toBe(true);
-      await tab.waitForResponse((response) => listRequest(response.request()));
+      const answered = tab.waitForResponse((response) => listRequest(response.request()));
+      held.resolve();
+      await answered;
       await settled(tab);
       expect(await original!.evaluate((element) => element.isConnected && element === window.document.activeElement)).toBe(true);
       expect(errors).toEqual([]);
     } finally {
+      held.resolve();
       await context.close();
     }
   }, 60_000);
 
   test("an empty result stays empty during the next read", async () => {
+    const held = Promise.withResolvers<void>();
     const { context, tab, errors } = await open(desktop, "/admin/observability/logs?time=last-15m&live=off&q=nothing-here", {
-      answer: () => ({ delay: 500 }),
+      answer: () => ({ until: held.promise }),
     });
     try {
       const search = tab.getByRole("searchbox", { name: "Search messages" });
@@ -328,11 +354,14 @@ describe("the log list on v2", () => {
       const requested = tab.waitForRequest(listRequest);
       await search.press("Enter");
       await requested;
+      await settled(tab);
       await tab.getByText("No entries match these filters.").waitFor({ state: "visible" });
       expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]').count()).toBe(0);
+      held.resolve();
       await tab.getByText("3 of 3 entries").waitFor();
       expect(errors).toEqual([]);
     } finally {
+      held.resolve();
       await context.close();
     }
   }, 60_000);
@@ -359,8 +388,9 @@ describe("the log list on v2", () => {
   }, 60_000);
 
   test("a confirmed cleanup stays successful when its quiet confirming read fails", async () => {
+    const retryHeld = Promise.withResolvers<void>();
     const { context, tab, errors, calls } = await open(desktop, "/admin/observability/logs?live=off", {
-      answer: (call) => (call === 1 ? { status: 503 } : { delay: 1_000 }),
+      answer: (call) => (call === 1 ? { status: 503 } : { until: retryHeld.promise }),
     });
     try {
       const original = await tab.getByRole("row", { name: /Upstream mail: Zeitüberschreitung nach 30 s/ }).elementHandle();
@@ -379,15 +409,18 @@ describe("the log list on v2", () => {
       const requested = tab.waitForRequest(listRequest);
       await failure.getByRole("button", { name: "Retry" }).click();
       await requested;
+      await settled(tab);
       expect(await strip!.evaluate((element) => element.isConnected)).toBe(true);
       // settled: the deliberately held retry must preserve the strip height before its response.
       expect((await failure.boundingBox())!.height).toBe(height);
       expect(await original!.evaluate((element) => element.isConnected)).toBe(true);
       expect(await tab.locator('tr[data-loading], [data-k2-part="Loading"]:not([data-more] *, .k2-virtual-end *)').count()).toBe(0);
+      retryHeld.resolve();
       await failure.waitFor({ state: "detached" });
       expect(calls).toHaveLength(2);
       expect(errors).toEqual([]);
     } finally {
+      retryHeld.resolve();
       await context.close();
     }
   }, 60_000);

@@ -133,7 +133,7 @@ export async function startPageSwapApp(options: PageSwapAppOptions): Promise<Pag
       dev: false,
       verbose: false,
     });
-    const entries = [resolve(cloudRoot, "../../styles.css"), ...(options.stylesheet ? [options.stylesheet] : [])];
+    const entries = [resolve(cloudRoot, "src/styles/global.css"), ...(options.stylesheet ? [options.stylesheet] : [])];
     const css: string[] = [];
     for (const entry of entries) {
       const styles = await Bun.build({ entrypoints: [entry], plugins: [tailwind] });

@@ -73,7 +73,7 @@ const documents = new Map<boolean, string>();
 let browserScript: string;
 beforeAll(async () => {
   setSystemTime(new Date("2026-11-14T12:00:00.000Z"));
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Rights stylesheet failed");
   const iconPath = import.meta.resolve("@k2b/ui/icons/tabler.css");
   const fontPath = import.meta.resolve("@k2b/ui/fonts/onest.css");

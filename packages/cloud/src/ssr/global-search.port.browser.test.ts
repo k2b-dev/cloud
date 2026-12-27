@@ -94,7 +94,7 @@ const axeSource = readFileSync(Bun.resolveSync("axe-core/axe.min.js", ui), "utf8
 beforeAll(async () => {
   const [harness, styles] = await Promise.all([
     buildHarness(),
-    Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../../styles.css")], plugins: [tailwind] }),
+    Bun.build({ entrypoints: [resolve(import.meta.dir, "../styles/global.css")], plugins: [tailwind] }),
   ]);
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   const css = await styles.outputs[0]!.text();
@@ -307,7 +307,7 @@ describe("global search v2 (mockup port)", () => {
           expect(layout.top).toBeGreaterThanOrEqual(0);
           // no line between input and filters; the first line is under the filters
           const lines = await port(page).evaluate((root) => {
-            const q = root.querySelector(".gs-q")!;
+            const q = root.querySelector('[data-k2-part="SearchHead"]')!;
             const filters = root.querySelector(".gs-fl")!;
             return [getComputedStyle(q).borderBottomWidth, getComputedStyle(filters).borderBottomWidth];
           });
@@ -736,7 +736,7 @@ describe("global search v2 (mockup port)", () => {
       await page.getByRole("menuitem", { name: "Mahnung erstellen" }).waitFor();
       await page.keyboard.press("Escape");
       await page.getByRole("menuitem", { name: "Mahnung erstellen" }).waitFor({ state: "hidden" });
-      await page.locator(".gs-q input").focus();
+      await page.locator('[data-k2-part="SearchHead"] input').focus();
       // Mod+Enter asks Grids for its review and shows Cloud's approval; a second Mod+Enter does not approve it
       actionCalls.length = 0;
       const before = previews.filter((id) => id === "record1").length;

@@ -23,7 +23,7 @@ beforeAll(async () => {
   });
   if (!build.success) throw new AggregateError(build.logs, "Could not bundle the v2 chrome fixture.");
   const bundle = await build.outputs[0]!.text();
-  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../../styles.css")], plugins: [tailwind] });
+  const styles = await Bun.build({ entrypoints: [resolve(import.meta.dir, "../../cloud/src/styles/global.css")], plugins: [tailwind] });
   if (!styles.success) throw new AggregateError(styles.logs, "Could not compile the global stylesheet.");
   // the fonts of the page as data, so icons and type draw without a server for font files
   const ui = resolve(import.meta.dir, "../../ui/node_modules");
