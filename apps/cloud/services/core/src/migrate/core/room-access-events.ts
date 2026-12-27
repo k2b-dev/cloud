@@ -1,15 +1,92 @@
 import { sql } from "@k2b/cloud";
+import { createIndexes, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { sharedWorkstationIdleSeconds } from "@k2b/cloud/services/session/shared-workstation";
 import type { SQL } from "bun";
 
-/** Core's existing live outbox carries identity invalidations, including directory-sync writes and cascades. */
+/** What each trigger watches, in the words of `pg_get_triggerdef()`, so that a start finds an unchanged trigger. */
+type RoomTrigger = { table: string; name: string; on: string; when?: string; run?: string };
+
+const ROOM_TRIGGERS: RoomTrigger[] = [
+  ...[
+    "user_groups_v2",
+    "ipa_user_effective_groups",
+    "group_groups_v2",
+    "group_manager_users_v2",
+    "group_manager_groups_v2",
+    "groups",
+    "access",
+    "service_accounts",
+    "service_account_groups",
+    "group_manager_service_accounts",
+    "legal_acceptances",
+  ].map((table) => ({ table: `auth.${table}`, name: "room_access_changed", on: "INSERT OR DELETE OR UPDATE" })),
+  {
+    table: "auth.user_ipa_data",
+    name: "room_directory_lock_changed",
+    on: "UPDATE OF locked_at",
+    when: "(old.locked_at IS DISTINCT FROM new.locked_at)",
+  },
+  { table: "auth.user_ipa_data", name: "room_directory_lock_insert", on: "INSERT", when: "(new.locked_at IS NOT NULL)" },
+  { table: "auth.user_ipa_data", name: "room_directory_lock_delete", on: "DELETE", when: "(old.locked_at IS NOT NULL)" },
+  {
+    table: "auth.service_account_credentials",
+    name: "room_credential_changed",
+    on: "INSERT OR DELETE OR UPDATE OF status, revoked_at, expires_at, scopes, secret_hash",
+  },
+  {
+    table: "auth.users",
+    name: "room_account_changed",
+    on: "DELETE OR UPDATE OF auth_epoch, account_expires, provider, source, profile, admin",
+  },
+  // Older Core releases replace room_account_changed on every start. Keep
+  // the field invalidation separate so their startup cannot remove it.
+  { table: "auth.users", name: "room_account_admin_changed", on: "UPDATE", when: "(old.is_admin IS DISTINCT FROM new.is_admin)" },
+  { table: "auth.users", name: "room_account_status_changed", on: "UPDATE OF status", when: "(old.status IS DISTINCT FROM new.status)" },
+  {
+    table: "auth.session_families",
+    name: "room_session_changed",
+    on: "DELETE OR UPDATE OF revoked_at, expires_at, signing_kid, legal_pending",
+  },
+  // Time passing does not change a row. Put a deadline invalidation into the
+  // same durable outbox now; its existing dispatcher delivers it when due.
+  {
+    table: "auth.users",
+    name: "room_account_deadline",
+    on: "INSERT OR DELETE OR UPDATE OF account_expires",
+    run: "enqueue_room_access_deadline",
+  },
+  {
+    table: "auth.session_families",
+    name: "room_session_deadline",
+    on: "INSERT OR DELETE OR UPDATE OF expires_at, revoked_at",
+    run: "enqueue_room_access_deadline",
+  },
+  { table: "settings.entries", name: "room_setting_changed", on: "INSERT OR DELETE OR UPDATE", run: "enqueue_room_setting_changed" },
+  {
+    table: "auth.signing_keys",
+    name: "room_signer_changed",
+    on: "UPDATE OF state",
+    when: "(old.state IS DISTINCT FROM new.state)",
+    run: "enqueue_room_signer_changed",
+  },
+  { table: "auth.signing_keys", name: "room_signer_deleted", on: "DELETE", run: "enqueue_room_signer_changed" },
+];
+
+/**
+ * Core's existing live outbox carries identity invalidations, including directory-sync writes and cascades.
+ *
+ * The step touches the outbox and every table that decides access, and a writer holds one of them while it waits for
+ * another. So a start without changes takes no table lock, and a change that meets a deadlock or a long wait runs again.
+ */
 export const migrate = async (db: SQL = sql): Promise<void> => {
-  await db.begin(async (tx) => {
+  const tables = ["events.outbox", ...new Set(ROOM_TRIGGERS.map((trigger) => trigger.table))];
+  await withTableLock(db, tables, async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('cloud.room-access.migrate', 0))`;
     // Keep deadline replacement indexed without giving the generic outbox busy-key
     // probe a full-key index that scans an entire hot-key backlog.
-    await tx`CREATE INDEX IF NOT EXISTS idx_room_access_deadline_key ON events.outbox (app_id, kind, ordering_key)
-      WHERE ordering_key LIKE 'identity.deadline.%'`.simple();
+    await createIndexes(tx, "events.outbox", [
+      { name: "idx_room_access_deadline_key", definition: "(app_id, kind, ordering_key) WHERE ordering_key LIKE 'identity.deadline.%'" },
+    ]);
     await tx`CREATE OR REPLACE FUNCTION auth.publish_room_identity(subject jsonb) RETURNS void LANGUAGE plpgsql AS $$
       DECLARE key text := 'identity.access:' || COALESCE(subject->>'sid', subject->>'userId', subject->>'serviceAccountId', '*');
       BEGIN
@@ -55,44 +132,6 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         END LOOP;
         RETURN NULL;
       END $$`.simple();
-    for (const table of [
-      "user_groups_v2",
-      "ipa_user_effective_groups",
-      "group_groups_v2",
-      "group_manager_users_v2",
-      "group_manager_groups_v2",
-      "groups",
-      "access",
-      "service_accounts",
-      "service_account_groups",
-      "group_manager_service_accounts",
-      "legal_acceptances",
-    ]) {
-      await tx.unsafe(`CREATE OR REPLACE TRIGGER room_access_changed AFTER INSERT OR UPDATE OR DELETE ON auth.${table}
-        FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed()`);
-    }
-    await tx`DROP TRIGGER IF EXISTS room_directory_lock_changed ON auth.user_ipa_data`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_directory_lock_changed AFTER UPDATE OF locked_at ON auth.user_ipa_data
-      FOR EACH ROW WHEN (OLD.locked_at IS DISTINCT FROM NEW.locked_at) EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_directory_lock_insert AFTER INSERT ON auth.user_ipa_data
-      FOR EACH ROW WHEN (NEW.locked_at IS NOT NULL) EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_directory_lock_delete AFTER DELETE ON auth.user_ipa_data
-      FOR EACH ROW WHEN (OLD.locked_at IS NOT NULL) EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_credential_changed AFTER INSERT OR UPDATE OF status, revoked_at, expires_at, scopes, secret_hash OR DELETE ON auth.service_account_credentials
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_account_changed AFTER UPDATE OF auth_epoch, account_expires, provider, source, profile, admin OR DELETE ON auth.users
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    // Older Core releases replace room_account_changed on every start. Keep
-    // the field invalidation separate so their startup cannot remove it.
-    await tx`CREATE OR REPLACE TRIGGER room_account_admin_changed AFTER UPDATE ON auth.users
-      FOR EACH ROW WHEN (OLD.is_admin IS DISTINCT FROM NEW.is_admin)
-      EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_account_status_changed AFTER UPDATE OF status ON auth.users
-      FOR EACH ROW WHEN (OLD.status IS DISTINCT FROM NEW.status) EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_session_changed AFTER UPDATE OF revoked_at, expires_at, signing_kid, legal_pending OR DELETE ON auth.session_families
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_identity_access_changed()`.simple();
-    // Time passing does not change a row. Put a deadline invalidation into the
-    // same durable outbox now; its existing dispatcher delivers it when due.
     await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_access_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
       DECLARE deadline timestamptz; event_id uuid; event_key text;
       BEGIN
@@ -116,10 +155,26 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         END IF;
         RETURN NULL;
       END $$`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_account_deadline AFTER INSERT OR UPDATE OF account_expires OR DELETE ON auth.users
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_room_access_deadline()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_session_deadline AFTER INSERT OR UPDATE OF expires_at, revoked_at OR DELETE ON auth.session_families
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_room_access_deadline()`.simple();
+    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_setting_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF COALESCE(NEW.key, OLD.key) IN ('freeipa.groups.admin', 'user.session.shared_workstation_idle_minutes', 'user.category.login.enabled', 'user.category.guest.enabled', 'user.category.freeipa.enabled') THEN
+          PERFORM events.enqueue(gen_random_uuid(), 'core', 'live', 'identity.access',
+            jsonb_build_object('v', 1, 'k', 'identity.access', 'd', jsonb_build_object('type', 'identity.access.changed')), 'identity.access');
+        END IF;
+        RETURN NULL;
+      END $$`.simple();
+    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_signer_changed() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN PERFORM auth.publish_room_identity('{}'::jsonb); RETURN NULL; END $$`.simple();
+    // Before the first deadlines below: their tables stay locked, so no session slips in between.
+    for (const { table, name, on, when, run = "enqueue_identity_access_changed" } of ROOM_TRIGGERS) {
+      const condition = when ? ` WHEN (${when})` : "";
+      await replaceTrigger(
+        tx,
+        table,
+        name,
+        `CREATE TRIGGER ${name} AFTER ${on} ON ${table} FOR EACH ROW${condition} EXECUTE FUNCTION auth.${run}()`,
+      );
+    }
     await tx`CREATE TABLE IF NOT EXISTS auth.room_access_deadlines_initialized (singleton boolean PRIMARY KEY CHECK(singleton))`.simple();
     const seeded = await tx`INSERT INTO auth.room_access_deadlines_initialized VALUES (true) ON CONFLICT DO NOTHING RETURNING singleton`;
     if (seeded.length) {
@@ -153,22 +208,5 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         1, GREATEST(now(), last_input_at + ${idleSeconds} * interval '1 second')
       FROM auth.session_families WHERE last_input_at IS NOT NULL AND revoked_at IS NULL AND expires_at > now()`;
     }
-    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_setting_changed() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN
-        IF COALESCE(NEW.key, OLD.key) IN ('freeipa.groups.admin', 'user.session.shared_workstation_idle_minutes', 'user.category.login.enabled', 'user.category.guest.enabled', 'user.category.freeipa.enabled') THEN
-          PERFORM events.enqueue(gen_random_uuid(), 'core', 'live', 'identity.access',
-            jsonb_build_object('v', 1, 'k', 'identity.access', 'd', jsonb_build_object('type', 'identity.access.changed')), 'identity.access');
-        END IF;
-        RETURN NULL;
-      END $$`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_setting_changed AFTER INSERT OR UPDATE OR DELETE ON settings.entries
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_room_setting_changed()`.simple();
-    await tx`CREATE OR REPLACE FUNCTION auth.enqueue_room_signer_changed() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN PERFORM auth.publish_room_identity('{}'::jsonb); RETURN NULL; END $$`.simple();
-    await tx`DROP TRIGGER IF EXISTS room_signer_changed ON auth.signing_keys`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_signer_changed AFTER UPDATE OF state ON auth.signing_keys
-      FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state) EXECUTE FUNCTION auth.enqueue_room_signer_changed()`.simple();
-    await tx`CREATE OR REPLACE TRIGGER room_signer_deleted AFTER DELETE ON auth.signing_keys
-      FOR EACH ROW EXECUTE FUNCTION auth.enqueue_room_signer_changed()`.simple();
   });
 };

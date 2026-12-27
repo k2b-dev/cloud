@@ -248,9 +248,6 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         CREATE OR REPLACE TRIGGER bounded_call BEFORE INSERT OR UPDATE ON code.calls FOR EACH ROW EXECUTE FUNCTION code.guard_call();
         CREATE OR REPLACE TRIGGER immutable_version_delete BEFORE DELETE ON code.versions FOR EACH ROW EXECUTE FUNCTION code.guard_version_delete();
     `.simple();
-    // Code that a Core from before added while this one started. The triggers above hold the lock that keeps further ones out.
-    await tx`UPDATE auth.service_accounts account SET managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = c.id
-      FROM code.codes c WHERE c.service_account_id = account.id AND account.kind = 'code' AND account.managed_by_app IS NULL`;
     // Activation also runs without the optional version-review schema, so the base owns this function.
     // Invalidate the submitting person's card in the same transaction, independently of chat receipts.
     // A database without AI has no such viewers.
@@ -288,6 +285,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await migrateCodeRsqlNamespaces(tx);
     await migrateCodeActivity(tx);
   });
+  // Code that a Core from before added while this one started; from here on the trigger ties each new one. Outside the
+  // transaction above: its table locks and a row of an account that a writer holds would wait for each other.
+  await db`UPDATE auth.service_accounts account SET managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = c.id
+    FROM code.codes c WHERE c.service_account_id = account.id AND account.kind = 'code' AND account.managed_by_app IS NULL`;
 };
 
 /**
