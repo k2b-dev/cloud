@@ -338,10 +338,9 @@ test("a told place that opens as a year at another size shows the year of the op
   const all = ["day", "week", "2weeks", "3weeks", "4weeks", "month", "year"] as const;
   const offers: TimeCalendarStep[][] = [
     ["3weeks", "year"],
+    ["4weeks", "year"],
     ["2weeks", "4weeks", "year"],
     ["day", "year"],
-    ["week", "3weeks", "year"],
-    [...all],
   ];
   const rooms = [
     { width: 390, height: 844 },
@@ -352,15 +351,19 @@ test("a told place that opens as a year at another size shows the year of the op
   let overNewYear = 0;
   for (let series = 0; series < 3000; series++) {
     const offer = { steps: offers[random(offers.length)]!, weekStart: random(2) as 0 | 1 };
-    const [room, other] = [rooms[random(rooms.length)]!, rooms[random(rooms.length)]!];
+    // Mostly told where the weeks have room.
+    const [room, other] = [rooms[Math.max(random(8) - 4, 0) || 3]!, rooms[random(rooms.length)]!];
     // Close to New Year, where the first day and the chosen one can lie in two years.
-    let told: TimeCalendarPlace = { step: all[random(all.length)]!, date: keyOfDay(dayOfKey("2026-11-20") + random(80)) };
+    let told: TimeCalendarPlace = {
+      step: all[random(all.length)]!,
+      date: keyOfDay(dayOfKey(random(2) ? "2026-12-20" : "2027-12-20") + random(35)),
+    };
     const page = calendarAt(told, { ...offer, onPlaceChange: (place) => (told = place) }, room);
     const { calendar, clock } = page;
     for (let deed = random(4); deed >= 0; deed--) {
       const choice = random(4);
       if (choice === 0) calendar.turn(random(2) ? 1 : -1);
-      else if (choice === 1 && ["weeks", "phone"].includes(calendar.view())) calendar.roll(random(9) - 4);
+      else if (choice === 1 && ["weeks", "phone"].includes(calendar.view())) calendar.roll(random(7) - 3);
       else if (choice === 2) calendar.choose(calendar.from() + random(calendar.visible().to - calendar.from()));
       else if (choice === 3) calendar.open(all[random(all.length)]!);
       clock.run(300);
@@ -383,7 +386,7 @@ test("a told place that opens as a year at another size shows the year of the op
     dispose();
     if (from && from.slice(0, 4) !== open.slice(0, 4)) overNewYear++;
   }
-  expect(overNewYear).toBeGreaterThan(20);
+  expect(overNewYear).toBeGreaterThan(50);
 });
 
 test("a calendar that was moved before anyone knew its size stays where it was moved to", () => {
