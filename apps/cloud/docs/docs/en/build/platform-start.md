@@ -5,7 +5,7 @@ section: Build an app
 order: 125
 description: Use database and cache clients after Cloud initializes the application.
 tags: [startup, connections, sql, redis]
-updated: 2026-12-07
+updated: 2026-12-26
 ---
 
 # Platform start and connections
@@ -175,6 +175,9 @@ and unrelated Bun imports; running it again leaves migrated files unchanged.
 Review explicit Redis URLs, constructor spies, and subprocess startup manually.
 Standalone repository data commands initialize the same platform clients and need
 `DATABASE_URL` and `REDIS_URL`, including commands that query only Postgres.
+The one exception is `count-service-accounts.ts` in `apps/cloud/services/core/scripts`. It opens
+its own database connection, because it also runs in the Core container of an older version,
+which does not contain `@k2b/cloud`.
 The `platform-clients` repository check also catches native module aliases,
 computed literal keys, and constructor values passed to other functions.
 Type-only constructor use and `SQL.PostgresError` classification stay allowed. Native constructors and direct target

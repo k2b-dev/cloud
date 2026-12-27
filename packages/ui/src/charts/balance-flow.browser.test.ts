@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hoverInPlace, launchBrowser, pageErrors, settled } from "../../test/browser";
+import { hoverInPlace, launchBrowser, missedByFinger, offLook, pageErrors, settled } from "../../test/browser";
 import { balanceFlowPage, balanceFlowSpec as spec } from "../../test/charts/balance-flow-page";
 import { renderBalanceFlowSvg } from "./core/balance-flow";
 import { renderBalanceFlowHtml } from "./core/balance-flow-frame";
@@ -377,3 +377,44 @@ test("balance mark adapts to light and dark in base.css-only app frames", async 
     await browser.close();
   }
 });
+
+// The choice between diagram and data is a segmented control (#6911), in the full stylesheet and in base.css alone.
+test("the choice of view has the quiet look, as high as a button and 44 px for a finger", async () => {
+  const browser = await launchBrowser();
+  try {
+    for (const sheet of ["../../dist/styles.css", "../base/base.css"]) {
+      const css = await Bun.file(new URL(sheet, import.meta.url)).text();
+      for (const [options, height] of [
+        [{ viewport: { width: 1440, height: 900 } }, 36],
+        [{ viewport: { width: 390, height: 844 }, hasTouch: true }, 44],
+      ] as const) {
+        const page = await browser.newPage(options);
+        try {
+          await page.setContent(`<style>${css}</style>${renderBalanceFlowHtml({ ...spec, title: "Liquidity of the marketplace" })}`);
+          const views = page.locator("[data-balance-view]");
+          for (const theme of ["light", "dark"] as const) {
+            await page.locator("html").evaluate((element, theme) => (element.dataset.theme = theme), theme);
+            await page.locator("[data-balance-flow]").evaluate((element, theme) => element.setAttribute("data-theme", theme), theme);
+            await settled(page);
+            expect({ sheet, height, off: await offLook(views, theme) }).toEqual({ sheet, height, off: [] });
+          }
+          // both values fill the track, 2 px from its edges: no rule of the page around them may push one down
+          const inTrack = await views.evaluateAll((all) =>
+            all.map((value) => {
+              const track = value.parentElement!.getBoundingClientRect();
+              const box = value.getBoundingClientRect();
+              return [track.height, box.top - track.top, track.bottom - box.bottom];
+            }),
+          );
+          expect({ sheet, inTrack }).toEqual({ sheet, inTrack: inTrack.map(() => [height, 2, 2]) });
+          if (height === 44) expect(await missedByFinger(views)).toEqual([]);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+        } finally {
+          await page.close();
+        }
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}, 30000);

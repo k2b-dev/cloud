@@ -266,39 +266,10 @@
   gap: .25rem;
   margin-left: auto;
 }
-/* Device buttons change the viewport. Keep the underline for Preview and Code. */
-.ui-preview__devices .k2b-segmented-control[data-size] {
-  gap: 0;
-  padding: 0;
-  background: transparent;
-}
-.ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"] {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-}
-.ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"]:is(:hover, [aria-checked="true"]) {
-  background: transparent;
-  color: var(--fibel-accent);
-  box-shadow: none;
-}
-.ui-preview__devices [aria-checked="true"] > i {
-  -webkit-text-stroke: .45px currentColor;
-}
-.ui-preview__devices [role="radio"]:focus-visible,
 .ui-preview__open:focus-visible {
   outline: 2px solid var(--fibel-accent);
   outline-offset: -2px;
 }
-@media (forced-colors: active) {
-  .ui-preview__devices [aria-checked="true"] {
-    outline: 1px solid Highlight;
-    outline-offset: -4px;
-  }
-}
-.ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"],
 .ui-preview__open {
   display: inline-flex;
   align-items: center;
@@ -319,7 +290,6 @@
   white-space: nowrap;
 }
 .ui-preview__open:hover { color: var(--fibel-accent); }
-.ui-preview__devices [disabled] { opacity: .48; }
 .ui-preview__stage {
   container-type: inline-size;
   min-width: 0;
@@ -399,7 +369,6 @@
 }
 @media (pointer: coarse) {
   .ui-preview__tools .k2b-select-chip { min-height: 44px; }
-  .ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"],
   .ui-preview__open {
     width: 44px;
     height: 44px;
@@ -422,4 +391,6 @@
   .ui-preview__bar { column-gap: .125rem; padding-inline: .25rem 0; }
   .ui-preview__actions { gap: 0; }
   .ui-preview__tabs .k2-tabs { --k2-tabs-gap: .5rem; }
+  /* 42 px and the 2 px gap: a finger still gets 44 px, and the row holds tabs, devices and the link */
+  .ui-preview__devices .k2b-segmented-control[data-size] > [role="radio"] { min-width: 0; width: 2.625rem; padding: 0; }
 }

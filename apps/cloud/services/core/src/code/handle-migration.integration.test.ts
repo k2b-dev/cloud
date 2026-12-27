@@ -32,7 +32,12 @@ suite("Code account handles", () => {
       expect((await sql`SELECT handle FROM auth.service_accounts WHERE id=${legacy!.id}::uuid`)[0]!.handle).toBe(first!.handle);
       expect((await sql`SELECT service_account_id FROM auth.access WHERE id=${grant!.id}::uuid`)[0]!.service_account_id).toBe(legacy!.id);
       const created = await sql.begin((tx) =>
-        createCodeServiceAccount(tx, { name: "code:app:a2-created", title: "Werkstatt", createdBy: user!.id }),
+        createCodeServiceAccount(tx, {
+          codeId: "a2created",
+          owner: { kind: "app", appId: "a2-created" },
+          title: "Werkstatt",
+          createdBy: user!.id,
+        }),
       );
       expect(created.handle).toMatch(/^code-[0123456789abcdefghjkmnpqrstvwxyz]{10}$/);
       const [account] = await sql`SELECT title,app_id,resource_type,resource_id FROM auth.service_accounts WHERE id=${created.id}::uuid`;

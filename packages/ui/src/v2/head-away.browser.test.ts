@@ -189,10 +189,18 @@ for (const phone of [true, false])
       expect(await moved()).toBe(true);
       if (browserName === "chromium") {
         const cdp = await page.context().newCDPSession(page);
+        // The finger leaves while it moves, so the rows roll on: `scrollend` says when they stand, and only then are
+        // they set back. Set back while they still roll, they roll on and take the head along.
+        // (inside a function: a promise as the expression's value would be awaited here, before the finger moved)
+        await page.evaluate(`(() => {
+          const rows = ${scroller};
+          window.rowsStand = new Promise((done) => rows.addEventListener("scrollend", () => rows.scrollTop > 0 && done()));
+        })()`);
         await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
         for (let step = 1; step <= 10; step++)
           await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - step * 15 }] });
         await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await page.evaluate("window.rowsStand");
         expect(await moved()).toBe(true);
       }
       // a tap on the fact's link follows it

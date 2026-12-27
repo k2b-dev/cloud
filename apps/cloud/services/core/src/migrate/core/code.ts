@@ -208,11 +208,16 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql`.simple();
+    // A Core from before inserts the account without its Code, so the Code ties the two here.
     await tx`CREATE OR REPLACE FUNCTION code.guard_account() RETURNS TRIGGER AS $$
     BEGIN
-      IF NEW.service_account_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id
-        AND kind = 'code' AND name = CASE WHEN NEW.owner_kind = 'app' THEN 'code:app:' || NEW.owner_app_id ELSE 'code:' || NEW.owner_type || ':' || NEW.owner_id END) THEN
-        RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
+      IF NEW.service_account_id IS NOT NULL THEN
+        UPDATE auth.service_accounts SET managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = NEW.id
+          WHERE id = NEW.service_account_id AND kind = 'code' AND managed_by_app IS NULL;
+        IF NOT EXISTS (SELECT 1 FROM auth.service_accounts WHERE id = NEW.service_account_id AND kind = 'code' AND managed_for_id = NEW.id
+          AND name = CASE WHEN NEW.owner_kind = 'app' THEN 'code:app:' || NEW.owner_app_id ELSE 'code:' || NEW.owner_type || ':' || NEW.owner_id END) THEN
+          RAISE EXCEPTION 'invalid code account' USING ERRCODE = '23514';
+        END IF;
       END IF;
       RETURN NEW;
     END $$ LANGUAGE plpgsql`.simple();
@@ -280,6 +285,10 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
     await migrateCodeRsqlNamespaces(tx);
     await migrateCodeActivity(tx);
   });
+  // Code that a Core from before added while this one started; from here on the trigger ties each new one. Outside the
+  // transaction above: its table locks and a row of an account that a writer holds would wait for each other.
+  await db`UPDATE auth.service_accounts account SET managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = c.id
+    FROM code.codes c WHERE c.service_account_id = account.id AND account.kind = 'code' AND account.managed_by_app IS NULL`;
 };
 
 /**

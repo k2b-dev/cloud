@@ -11,6 +11,7 @@ import { enrollDevelopmentAppKeys } from "./development-app-keys";
 import { migrateGroupLabels } from "./group-labels";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 import { migratePosix } from "./posix";
+import { migrate as migrateServiceAccountFacts } from "./service-account-facts";
 import { migrate as migrateServiceAccountGroupManagers } from "./service-account-group-managers";
 import { migrate as migrateServiceAccountGroups } from "./service-account-groups";
 
@@ -731,7 +732,7 @@ export const migrate = async (): Promise<void> => {
     ON auth.service_accounts(app_id, resource_type, resource_id)
     WHERE app_id IS NOT NULL AND resource_type IS NOT NULL AND resource_id IS NOT NULL
   `.simple();
-  await sql`DROP INDEX IF EXISTS uniq_service_accounts_resource_bound`.simple();
+  await migrateServiceAccountFacts();
   console.log("  ✓ auth.service_accounts table");
   await migrateServiceAccountGroups();
   await migrateServiceAccountGroupManagers();

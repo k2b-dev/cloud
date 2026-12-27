@@ -148,7 +148,13 @@
 /* The room of the period control while its code loads with the drawing. */
 .k2b-ui .cloud-chart-period {
   inline-size: 9rem;
-  block-size: 2.125rem;
+  block-size: 2rem;
+}
+
+@media (any-pointer: coarse) {
+  .k2b-ui .cloud-chart-period {
+    block-size: 2.75rem;
+  }
 }
 
 .k2b-ui .k2b-chart-explorer:has(.cloud-chart-summary) .stdlib-chart {
@@ -168,13 +174,6 @@
   /* The first date always fits. Chart sets each later label's minimum width inline. */
   --k2b-tick-room: 0px;
   opacity: clamp(0, tan(atan2(calc(100cqw - 1.35 * var(--k2b-tick-room)), 1px)), 1);
-}
-
-.k2b-ui .cloud-chart-summary .k2b-segmented-control__option[aria-checked="true"] {
-  --k2b-edge-color: transparent;
-  background: var(--k2b-surface);
-  color: var(--k2b-text);
-  font-weight: 600;
 }
 
 .k2b-ui .cloud-chart-caption {

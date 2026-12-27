@@ -106,7 +106,7 @@ A button without words needs a `label`. It is the button's name and its tip. If 
 
 Use tiles when people choose between a few options that need a symbol or a short explanation. For more than about six options use a [`Combobox`](/en/ui/v2/forms-and-input/combobox); for a plain action use a [`Button`](/en/ui/v2/actions-and-menus/button).
 
-Put the tiles in `<Inline wrap>`. They share the line, grow to fill it and wrap when they get too narrow. A tile that chooses does nothing else: confirm the choice with a separate button.
+One below the other, tiles may stand directly in a section, a dialog, its form or a popover; they keep the same edge as a field there. Put them in `<Inline wrap>` to share a line: they grow to fill it and wrap when they get too narrow. A tile that chooses does nothing else: confirm the choice with a separate button.
 
 #### Details
 

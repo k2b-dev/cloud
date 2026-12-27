@@ -191,7 +191,7 @@ suite("Code version target mandates", () => {
     userId = user!.id;
     const [account] = await sql<
       { id: string }[]
-    >`INSERT INTO auth.service_accounts(name, kind, status) VALUES ('code-c2', 'code', 'active') RETURNING id`;
+    >`INSERT INTO auth.service_accounts(name, kind, status) VALUES ('code:demo.item:c2', 'code', 'active') RETURNING id`;
     codeId = account!.id;
     const [access] = await sql<
       { id: string }[]

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { workspaceManifests, workspaceRoot } from "../../../scripts/workspace";
 import "../src/test-ssr";
 import { escapeHtml } from "../src/config";
@@ -83,6 +83,14 @@ test("every page loads only files that the folder has, and only the code of its 
   const island = async (file: string) => /data-id="([^"]+)"/.exec(await page(file))?.[1];
   expect(await island("de/qr/index.html")).toBe(await island("en/qr/index.html"));
   expect(await island("de/qr/index.html")).not.toBe(await island("de/color/index.html"));
+});
+
+test("the folder has every file that its code loads by name, such as a font", async () => {
+  for (const file of files().filter((name) => /^_ssr\/.*\.js$/.test(name))) {
+    // A build gives such a file a name with its content behind a dash, and puts it beside the code.
+    const named = [...(await page(file)).matchAll(/["'`]\.\/([\w.-]+-[a-z0-9]{8}\.\w+)["'`]/g)].map((match) => match[1]!);
+    for (const name of named) expect(files(), `${file} loads ${name}`).toContain(join(dirname(file), name));
+  }
 });
 
 test("only a tool with a decoder may compile WebAssembly and start a worker, and no page may send anything", async () => {

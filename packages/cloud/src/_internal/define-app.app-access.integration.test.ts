@@ -16,7 +16,7 @@ import { inventory, person, publishedEntry } from "./define-app.test-fixture";
 databaseSuite()("an app with no Code declaration accepts a service account through normal sharing", () => {
   test("the app's normal share route grants View/Edit without generating Code rights operations", async () => {
     const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts(name,kind)
-      VALUES(${`code:no-declaration:${crypto.randomUUID()}`},'code') RETURNING id`;
+      VALUES(${`code:demo.item:${crypto.randomUUID()}`},'code') RETURNING id`;
     if (!account) throw new Error("Missing fixture account");
     const principal = { type: "service_account" as const, serviceAccountId: account.id };
     const authenticated = spyOn(auth, "loadAuthenticatedActor").mockImplementation(async (c) => {

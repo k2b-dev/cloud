@@ -77,15 +77,14 @@ export function MailDraftCollaborationDialog(props: {
           </div>
         )}
       </Show>
-      {/* Both choices share one row while their labels fit and stack, the main choice on top, once they do not. */}
-      <div class="mail-draft-collaboration-actions flex flex-wrap-reverse gap-2">
-        <Button variant="secondary" type="button" class="grow" onClick={() => props.close("readonly")}>
+      <footer class="k2b-dialog__actions">
+        <Button variant="secondary" type="button" onClick={() => props.close("readonly")}>
           {t().viewReadOnly}
         </Button>
-        <Button type="button" class="grow" onClick={() => props.close("takeover")}>
+        <Button type="button" onClick={() => props.close("takeover")}>
           {copy().takeoverLabel}
         </Button>
-      </div>
+      </footer>
     </div>
   );
 }

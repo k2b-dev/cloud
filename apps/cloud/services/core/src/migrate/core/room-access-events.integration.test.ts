@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import { toPgTextArray } from "@k2b/cloud/services";
+import { SQL } from "bun";
 import { meterSql } from "../../../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, useFreshDatabase } from "../../../../../../../scripts/fixtures/test-infra";
 import { migrate as auth } from "./auth";
@@ -21,6 +22,59 @@ databaseSuite()("identity recipient enumeration after a bulk directory write", (
   afterAll(async () => {
     await database?.drop();
   });
+
+  /** The outbox and every table with a trigger of this step. */
+  const watched = async () => [
+    "events.outbox",
+    ...(
+      await sql<{ name: string }[]>`SELECT DISTINCT tgrelid::regclass::text AS name FROM pg_trigger
+        WHERE tgname LIKE 'room\\_%' AND NOT tgisinternal ORDER BY name`
+    ).map((row) => row.name),
+  ];
+
+  // Two processes that created an account for the same app closed a circle with the locks of this step, and Core stopped.
+  test("a start that changes nothing waits for no writer", async () => {
+    const tables = await watched();
+    expect(tables.length).toBeGreaterThan(15);
+    const writer = new SQL({ url: database.url, max: 1 });
+    await writer.unsafe(`BEGIN; LOCK TABLE ${tables.join(", ")} IN ROW EXCLUSIVE MODE`).simple();
+    const start = migrate().then(() => "started");
+    try {
+      expect(await Promise.race([start, Bun.sleep(10_000).then(() => "waits for a writer")])).toBe("started");
+    } finally {
+      await writer`ROLLBACK`.simple();
+      await writer.close();
+      await start.catch(() => undefined);
+    }
+  }, 30_000);
+
+  test("a change that meets a deadlock runs again", async () => {
+    const triggers = () => sql`SELECT tgrelid::regclass::text AS name, pg_get_triggerdef(oid) AS definition FROM pg_trigger
+      WHERE tgname LIKE 'room\\_%' AND NOT tgisinternal ORDER BY 1, 2`;
+    const before = await triggers();
+    await sql`DROP TRIGGER room_access_changed ON auth.groups`.simple();
+    await sql`DROP TRIGGER room_access_changed ON auth.service_accounts`.simple();
+    const writer = new SQL({ url: database.url, max: 1 });
+    // The writer holds the accounts, so Core stops there with the groups in its hands. The writer never gives way.
+    await writer`SET deadlock_timeout = '1min'`.simple();
+    await writer`BEGIN; LOCK TABLE auth.service_accounts IN ROW EXCLUSIVE MODE`.simple();
+    const start = migrate();
+    try {
+      for (let waited = 0; ; waited += 10) {
+        const [lock] = await sql`SELECT 1 FROM pg_locks WHERE relation = 'auth.service_accounts'::regclass AND NOT granted`;
+        if (lock) break;
+        if (waited > 5_000) throw new Error("Core never asked for the lock on the accounts");
+        await Bun.sleep(10);
+      }
+      await writer`LOCK TABLE auth.groups IN ROW EXCLUSIVE MODE`.simple();
+      await writer`COMMIT`.simple();
+      await start;
+    } finally {
+      await writer.close();
+      await start.catch(() => undefined);
+    }
+    expect([...(await triggers())]).toEqual([...before]);
+  }, 60_000);
 
   test("nested and directory members are deduplicated", async () => {
     const ids = [1, 2, 3, 4].map((n) => `20000000-0000-4000-8000-00000000000${n}`);

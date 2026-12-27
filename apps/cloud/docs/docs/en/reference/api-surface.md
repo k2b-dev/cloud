@@ -292,6 +292,20 @@ projection and `provisioningIdentity` live check are documented under
 resource-grant resolution from credential eligibility. Code accounts have only
 the first property; see [Service accounts](/en/docs/identity/service-accounts#code-accounts).
 
+`ServiceAccount` names three facts beside the older `kind`. `owner` is a person, a
+resource (`{ kind: "resource", ref: { type, id } }`), or the organization. An
+application is the resource `cloud.app/<appId>`. `access` is `own` when the account
+reaches only what was shared with it, and `owner` when it uses all current rights
+of the person who owns it. `managedBy` names the application that looks after the
+account and what the account is for, or is `null` for an account created by hand.
+The database fills the facts for every account. The type leaves them optional, so
+code that builds a `ServiceAccount` itself still compiles. For a resource of an
+application, `ref` is the older `<appId>.<resourceType>` and `resourceId`, which can
+differ from the reference that the application publishes. Until applications have
+moved, keep `kind` for the checks that this documentation describes.
+`@k2b/cloud/contracts` exports `ServiceAccountOwnerSchema`,
+`ServiceAccountAccessSchema` and `ServiceAccountManagerSchema` with their types.
+
 `readAccountCategoryPolicy` supplies server-side presentation settings;
 `isAccountCategoryAllowed` and the per-account `isAccountAllowed` are for
 platform-owned credential eligibility checks, not application resource

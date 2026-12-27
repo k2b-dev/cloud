@@ -6,23 +6,31 @@ import { isAccountAllowed } from "../account-category-policy";
 import { isAccountExpired } from "../account-model";
 import { hasReservedEmergencyUid } from "../accounts/identity";
 import { isServiceAccountOAuthAuthorityCurrent } from "../oauth-tokens";
-import type { ServiceAccount } from "../service-accounts";
+import {
+  type ServiceAccount,
+  type ServiceAccountFacts,
+  type ServiceAccountFactsRow,
+  serviceAccountFacts,
+  serviceAccountFactsSql,
+  serviceAccountPersonJoin,
+} from "../service-accounts";
 import { buildProjectedUser, loadCurrentUser, userProjectionJoin, userProjectionSql, withoutAdminRole } from "../session/user";
 import type { CloudInvocationClaims } from "./invocation-token";
 import { isNestedSourceCurrent, nestedInvocationLeases } from "./nested-invocation";
 
-type ServiceAccountRow = Record<string, unknown> & {
-  service_account_id: string;
-  service_account_name: string;
-  service_account_kind: ServiceAccount["kind"];
-  service_account_status: ServiceAccount["status"];
-  delegated_user_id: string | null;
-  app_id: string | null;
-  resource_type: string | null;
-  resource_id: string | null;
-  service_account_created_by: string | null;
-  service_account_created_at: Date | string;
-};
+type ServiceAccountRow = Record<string, unknown> &
+  ServiceAccountFactsRow & {
+    service_account_id: string;
+    service_account_name: string;
+    service_account_kind: ServiceAccount["kind"];
+    service_account_status: ServiceAccount["status"];
+    delegated_user_id: string | null;
+    app_id: string | null;
+    resource_type: string | null;
+    resource_id: string | null;
+    service_account_created_by: string | null;
+    service_account_created_at: Date | string;
+  };
 
 export type ResolvedInvocationAuthority = {
   actor: RequestActor;
@@ -79,7 +87,7 @@ const provenance = (claims: InvocationPrincipalClaims): NonNullable<RequestActor
     : {}),
 });
 
-const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount => ({
+const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount & ServiceAccountFacts => ({
   id: row.service_account_id,
   name: row.service_account_name,
   kind: row.service_account_kind,
@@ -90,6 +98,7 @@ const mapServiceAccount = (row: ServiceAccountRow): ServiceAccount => ({
   resourceId: row.resource_id,
   createdBy: row.service_account_created_by,
   createdAt: new Date(row.service_account_created_at).toISOString(),
+  ...serviceAccountFacts(row),
 });
 
 export const resolveInvocationAuthority = async (
@@ -210,9 +219,10 @@ export const resolveInvocationAuthority = async (
       sa.resource_id,
       sa.created_by AS service_account_created_by,
       sa.created_at AS service_account_created_at,
+      ${serviceAccountFactsSql()},
       ${userProjectionSql()}
     FROM auth.service_accounts sa
-    LEFT JOIN auth.users u ON u.id = sa.delegated_user_id
+    ${serviceAccountPersonJoin()}
     ${userProjectionJoin()}
     WHERE sa.id = ${claims.sub}::uuid
       AND sa.status = 'active' AND ${codeMandateCurrent}
@@ -233,14 +243,14 @@ export const resolveInvocationAuthority = async (
       return null;
   }
 
-  const delegatedUser = serviceAccount.delegatedUserId ? buildProjectedUser(row) : null;
+  const delegatedUser = serviceAccount.access === "owner" ? buildProjectedUser(row) : null;
   if (
     delegatedUser &&
     hasReservedEmergencyUid(delegatedUser) &&
     (claims.credential_kind === "api_key" || claims.credential_kind === "oauth" || claims.credential_kind === "mandate")
   )
     return null;
-  if (serviceAccount.kind === "user_delegated" && (!delegatedUser || isAccountExpired(delegatedUser.accountExpires))) return null;
+  if (serviceAccount.access === "owner" && (!delegatedUser || isAccountExpired(delegatedUser.accountExpires))) return null;
   if (delegatedUser && !(await isAccountAllowed(delegatedUser, query))) return null;
 
   if (
