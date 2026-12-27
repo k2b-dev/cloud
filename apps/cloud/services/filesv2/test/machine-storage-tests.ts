@@ -389,7 +389,7 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
     };
     await read(2);
     // Two refs, one by path and one by ID, cost what twenty cost. Filegate answers the names in requests of its own.
-    const statements = store === "filegate" ? 7 : 10;
+    const statements = store === "filegate" ? 7 : 11;
     const meter = await meterSql();
     try {
       const two = await meter.during(() => read(2));
@@ -624,10 +624,20 @@ export function machineStorageTests(store: "filegate" | "s3"): void {
           await cache.put(source, "failed", {}, "EXTRACTION_FAILED");
           const processIdentity = await import("../../../../../scripts/fixtures/platform");
           processIdentity.bindProcessApplicationId("filesv2");
+          // With a bucket, a retry also asks the runtime of the application to draw the preview again.
+          const { setPreviewSubmit } = await import("@k2b/cloud/services/previews/index");
+          const submitted: string[] = [];
+          setPreviewSubmit(async (again) => {
+            submitted.push(again.key);
+          });
           try {
             expect((await request(issued.data.token, `/bases/${baseId}/preview/retry`, "POST", { path })).status).toBe(200);
             expect(await cache.find(source)).toBeNull();
+            expect(submitted).toEqual(store === "s3" ? [source.key] : []);
           } finally {
+            setPreviewSubmit(async () => {
+              throw new Error("Preview runtime is not started");
+            });
             processIdentity.clearProcessApplicationId();
           }
           const after = await download();
