@@ -335,6 +335,28 @@ describe("saving files into a provider in a browser", () => {
     }
   }, 90_000);
 
+  test("on a phone, a row without a checkbox gives its name the width of the row", async () => {
+    catalogApps = [drive];
+    const { page, close } = await open(phone);
+    try {
+      await page.locator("#save").click();
+      await row(page, "Home").click();
+      // A folder and a file.
+      await row(page, "report.pdf").waitFor();
+      const shares = await page
+        .locator('dialog [role="gridcell"]')
+        .evaluateAll((items) =>
+          items.map(
+            (item) => item.querySelector(".k2b-file-grid__name")!.getBoundingClientRect().width / item.getBoundingClientRect().width,
+          ),
+        );
+      expect(shares).toHaveLength(2);
+      for (const share of shares) expect(share).toBeGreaterThan(0.6);
+    } finally {
+      await close();
+    }
+  }, 30_000);
+
   test("a taken name asks for another, prefilled with the next number, and Enter saves it once", async () => {
     catalogApps = [drive];
     const { page, close } = await open(desktop);
