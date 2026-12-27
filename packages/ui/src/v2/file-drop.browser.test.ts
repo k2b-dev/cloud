@@ -312,7 +312,8 @@ test("a target that takes folders gets a dropped folder's files with their paths
 /**
  * Drops a tree of made-up entries on `selector`, as the browser hands a folder drop over: `tree` describes it as nested
  * arrays (`[name, children]` a folder, a string a file), read back in batches of `batch` names; a folder named "slow"
- * answers after 300 ms, one named "silent" only when the test calls `window.__k2Late`.
+ * answers its first read only when the test calls
+ * `window.__k2Slow`, one named "silent" only when the test calls `window.__k2Late`.
  */
 const dropFolders = (page: Page, selector: string, tree: unknown, batch: number) =>
   page.evaluate(
@@ -341,7 +342,7 @@ const dropFolders = (page: Page, selector: string, tree: unknown, batch: number)
                 }
                 const next = children.slice(at, at + batch).map(make);
                 at += batch;
-                if (name === "slow") setTimeout(() => ok(next), 300);
+                if (name === "slow" && at === batch) window.__k2Slow = () => ok(next);
                 else ok(next);
               },
             };
@@ -381,7 +382,8 @@ test("a target that leaves the page while a folder drop is read hands nothing ov
   await withPage(false, async (page) => {
     await dropFolders(page, ".zz-box", ["slow", ["1.jpg"]], 25);
     await page.evaluate(() => window.__k2Off.removeBox());
-    await page.waitForTimeout(600);
+    await page.evaluate(() => window.__k2Slow!());
+    await settled(page);
     expect(await received(page)).toEqual([]);
   });
 });

@@ -16,6 +16,8 @@ declare global {
     __k2Files: string[];
     /** The answer a folder of the test held back ("silent"), to give it after the read's deadline. */
     __k2Late?: () => void;
+    /** Gives the first batch of the folder named "slow". */
+    __k2Slow?: () => void;
     __k2Off: { page: (off: boolean) => void; box: (off: boolean) => void; removeBox: () => void };
   }
 }

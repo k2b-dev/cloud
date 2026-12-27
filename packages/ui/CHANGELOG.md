@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.82.0
+
+### Minor Changes
+
+- e17ff7e: The whole top line of the search window on the Tools website is now the text field, as in the global search. The arrow keys move the marked tool, Enter opens it, and the found words are highlighted. The window shows tools with the words in their name first. On the website and in the Tools application, a search still finds a tool after a small typing mistake, and no longer lists tools that merely contain the typed letters somewhere.
+  
+  For applications, `@k2b/ui/v2` offers this head as `SearchHead` and marks the results of such a field with `List results`. `fuzzySearch` in `@k2b/stdlib` searches things with a name and a text word by word.
+- 169bf1e: Segmented controls, such as Day, Week and Month in a calendar, now look the same in all of Cloud: a quiet grey track with the chosen value raised in white, as high as the button and the field beside it, and 44 px high on a touch screen. A value that is too long ends with "…" and shows its full text in a tooltip.
+  
+  Three choices whose words did not fit on a phone are now lists you open: how long a public link in Files stays valid, whether a search in Mail has to match all filters or any, and the kind of a section on a public page in Venue.
+
+### Patch Changes
+
+- 36d0fb8: On a touch screen the actions and deeds of a `Notice`, and a button that is the only element among its words, now take taps in an area at least 44 px high. A message with such a button under a title or with deeds under it is a little higher there.
+- 636641e: A press on a select with search that is still loading its list now opens the list. Before, the list sometimes stayed closed and you had to press again.
+- 73055e1: A video in the large view or the video player now plays on where it stopped when its address was renewed. Before, it could stand still while its controls offered Pause. If the browser refuses to play on, the video waits there paused, and one press plays it.
+- 0dd9f6c: A new mini game waits on the maintenance page, on the page of an app that takes long to restart, and on the generic "not found" and error pages. A small robot drives through the mountains on three lanes, with the keyboard, the mouse, or a finger. It finds things on the road that help for a while, among them a pocket watch, an umbrella, a snowball, a horn, and a magic hat. It replaces the old game. Nothing of it loads before someone starts it, so these pages open as fast as before. If the update finishes during a round, the page says so and waits until the person is done.
+- dceb3fc: The copy button beside a value, and a button at the end of a field of several lines, stand on the first line of the text,
+  also on a phone, and have a 44 px touch area that covers no other control.
+- 1b7841f: Dialog buttons with long labels now stand below each other instead of being cut off, also in `prompts.*`, with the main action last.
+- 87c666f: `Table` and `DataTable` warn once for each column in development when a render replaces the input a person is typing in. The input loses the focus and the text, and Chrome can save a half-typed value. The documentation of both tables names the three causes and shows a cell that keeps its input. Production builds do not contain the check.
+- 36d0fb8: A `Slider` with 0 between its `min` and `max` now fills its track from 0 to the thumb, so it looks different from before: at 0 nothing is filled.
+- 987da27: A `Slider` with 0 between its `min` and `max` now draws its fill from 0 to the thumb on built pages too, such as every page of Cloud. There, a person would have seen the blue part stuck at the start of the track, away from the handle.
+- 6c6d4fe: A tooltip closes in the same moment as its button disappears, for example when you turn a phone or make the window smaller. It no longer stands alone on the page for a moment, and the browser no longer reports an error about it.
+- 3c31973: Escape closes only what is on top: what opened last closes first, with up to three things above each other. In a floating window, such as a mail you are writing, the first Escape closes the open menu, picker, or popover, also after a click on its edge or on a disabled entry. The window and its text stay. A window that you opened from a popover closes before that popover. In a dialog, Escape puts back a row that you move with the keyboard, empties a search, or ends a rename, and the dialog stays open with your input. In an unfolded table row or timeline entry, an open list or your own field takes the first Escape, the next one folds the row or the entry, and only then the dialog closes. The focus returns to where it was. Escape that ends the composition of an input method no longer closes a floating window.
+- Updated dependencies [e17ff7e]
+  - @k2b/stdlib@0.43.0
+
 ## 0.81.1
 
 ### Patch Changes

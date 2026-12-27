@@ -130,8 +130,9 @@ declare global {
     showCards: (options: CardOptions) => Promise<void>;
     /** Replaces the inbox, e.g. when a request arrives or a recheck answers. */
     setInbox: (scenario: CardScenario) => void;
-    /** How long the fake Cloud takes to answer a recheck, and which inbox it answers with. */
-    recheckAnswer: (ms: number, scenario: CardScenario) => void;
+    /** Holds the fake Cloud's answer to a recheck until `finishRecheck`, and names the inbox it answers with. */
+    holdRecheck: (scenario: CardScenario) => void;
+    finishRecheck?: () => void;
     rechecks: number;
     expire: () => void;
   }
@@ -145,11 +146,11 @@ window.showCards = async ({ scenario, locale }) => {
   const [states, setStates] = createSignal<Record<string, InboxState>>(cardScenarios[scenario]);
   const [clock, setClock] = createSignal(now);
   const online = scenario !== "offline";
-  let answer = { ms: 0, scenario: scenario as CardScenario };
+  let answer = { held: false, scenario: scenario as CardScenario };
   window.rechecks = 0;
   window.setInbox = (next) => setStates(cardScenarios[next]);
-  window.recheckAnswer = (ms, next) => {
-    answer = { ms, scenario: next };
+  window.holdRecheck = (next) => {
+    answer = { held: true, scenario: next };
   };
   window.expire = () => setClock(Date.parse(until(5)));
   const noop = async () => {};
@@ -176,7 +177,7 @@ window.showCards = async ({ scenario, locale }) => {
     decideChange: noop,
     recheck: async () => {
       window.rechecks++;
-      await new Promise((done) => setTimeout(done, answer.ms));
+      if (answer.held) await new Promise<void>((done) => (window.finishRecheck = done));
       setStates(cardScenarios[answer.scenario]);
     },
     revoke: noop,

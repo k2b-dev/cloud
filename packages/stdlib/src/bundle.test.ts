@@ -83,4 +83,43 @@ describe("consumer bundles", () => {
     expect(result.exitCode).toBe(0);
     expect(result.stdout).toBe("1234567\n");
   });
+
+  it("the PDF functions name the missing package", async () => {
+    const file = join(tempDir, "no-pdf-library.ts");
+    await writeFile(
+      file,
+      'import { pdf } from "@k2b/stdlib/pdf";\nconst result = await pdf.inspect(new Uint8Array());\nconsole.log(result.ok || result.error.code);',
+    );
+    const outdir = join(tempDir, "no-pdf-library");
+    await Bun.build({ entrypoints: [file], target: "bun", splitting: true, external: ["@cantoo/pdf-lib"], outdir });
+    const child = Bun.spawn([process.execPath, "--no-install", join(outdir, "no-pdf-library.js")], { stdout: "pipe", stderr: "inherit" });
+    expect(await new Response(child.stdout).text()).toBe("UNAVAILABLE\n");
+  });
+
+  describe("the PDF library", async () => {
+    const { exports } = (await Bun.file(join(repoRoot, "package.json")).json()) as { exports: Record<string, string> };
+    for (const entry of Object.keys(exports))
+      it(`${entry === "./pdf" ? "is part of" : "stays out of"} ${entry}`, async () => {
+        const importers: string[] = [];
+        const file = join(tempDir, `pdf-library${entry.replace(/\W/g, "-")}.ts`);
+        await writeFile(file, `export * from "${join("@k2b/stdlib", entry)}";`);
+        const result = await Bun.build({
+          entrypoints: [file],
+          target: "bun",
+          plugins: [
+            {
+              name: "pdf-library",
+              setup: (build) => {
+                build.onResolve({ filter: /^@cantoo\/pdf-lib/ }, ({ importer }) => {
+                  importers.push(importer);
+                  return undefined;
+                });
+              },
+            },
+          ],
+        });
+        expect(result.success).toBe(true);
+        expect(importers.length > 0).toBe(entry === "./pdf");
+      });
+  });
 });
