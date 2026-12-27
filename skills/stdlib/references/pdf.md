@@ -5,6 +5,7 @@ Import `pdf` from `@k2b/stdlib/pdf`. The consuming package needs the optional pe
 
 ```text
 pdf.inspect: (file: Uint8Array, options?: PdfOptions) => Promise<PdfResult<PdfInfo>>
+pdf.append: (files: readonly Uint8Array[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.reorderPages: (file: Uint8Array, order: readonly number[], options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?: readonly number[] }, options?: PdfOptions) => Promise<PdfResult<PdfFile>>
 ```
@@ -13,20 +14,21 @@ pdf.rotatePages: (file: Uint8Array, rotation: { degrees: 90 | 180 | 270; pages?:
 type PdfOptions = { maxBytes?: number; maxPages?: number; signal?: AbortSignal };
 type PdfFile = { bytes: Uint8Array; notices: PdfNotice[] };
 type PdfResult<T> = Result<T, PdfError>;
-type PdfError = ServiceError<PdfErrorCode>;
+type PdfError = ServiceError<PdfErrorCode> & { document?: number };
 ```
 
-Every page of the file stays in the result. Page numbers start at 1. A list names no page
-twice. `reorderPages` names every page. `rotatePages` turns clockwise from the current
-position, and without `pages` it turns all. There is no function to join files or to take
-pages out.
+A PDF with form fields can only be the first file of `append`. `FORM_NOT_FIRST`: one file
+has fields, so put that file, `document`, first. `SEVERAL_FORMS`: more than one has fields,
+and only one can. Every page of the files stays in the result. Page numbers start at 1. A list names no
+page twice. `reorderPages` names every page. `rotatePages` turns clockwise from the
+current position. `document` in errors and notices counts the files from 0.
 
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
 
-async function turn(file: Uint8Array, pages: number[], signal: AbortSignal) {
-  const result = await pdf.rotatePages(file, { degrees: 90, pages }, { maxPages: 200, signal });
-  if (!result.ok) return { error: result.error.code };
+async function join(files: Uint8Array[], signal: AbortSignal) {
+  const result = await pdf.append(files, { maxPages: 200, signal });
+  if (!result.ok) return { error: result.error.code, file: result.error.document };
   return { bytes: result.data.bytes, lost: result.data.notices.map((notice) => notice.code) };
 }
 ```
@@ -43,41 +45,57 @@ not read bookmarks, layers and what the pages draw, so a damaged file can pass h
 ## Show what was lost
 
 Always handle `notices`. Write the texts in the application. Codes of `PdfNotice`:
-`signature_invalidated`, `attachments_removed`, `xfa_removed`, `bookmarks_removed`,
-`links_removed`, `destinations_removed`, `reading_order_unchanged` and
-`document_entry_removed`.
+`signature_invalidated`, `comment_look_changed`, `attachments_removed`,
+`xfa_removed`, `bookmarks_removed`, `links_removed`, `destinations_removed`, `tags_removed`,
+`reading_order_unchanged`, `metadata_removed`, `document_entry_removed`,
+`document_entry_shared`, `standard_unverified` and `multiple_invoices`.
 
+With `comment_look_changed` text comments of that file may get another font, so ask the
+person to look at the result.
+
+The first file of `append` keeps its title, settings, scripts, tags and form. Attached
+files, bookmarks, links, layers and page labels come from all files.
+Entries of the document and of pages that the PDF standard does not know are gone from all
+files, also from the first one, with `document_entry_removed`.
+`document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
+`OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
 `document_entry_removed` with `Private` says that data which a program stored for itself held or
 named a page or another part that is not in the result. All other private data stays as it is, in
 any object. Only parts that every function writes anew, such as the list of pages and the trailer,
 lose what a program added to them, with an entry such as `Pages.Example`.
+`document_entry_removed` with `URI` says that relative links of that file, for example to
+`terms.pdf`, lost the start of their address.
 
 When `reorderPages` moves a page, the pages for the print dialog (`PrintPageRange`), the parts of a
 mailing (`DPartRoot`) and entries that the PDF standard does not know go, each with
 `document_entry_removed`.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is a page that another program took out before, but left in the file. It is not
-in the result.
+usual reason is an article or a tag of an appended file. An action of an
+appended file that resets, sends, fills or hides fields goes as well, because only the first
+file has fields. A page that
+another program took out before, but left in the file, is not in the result. `append` also
+removes a target that names its page by a number that the file does not have.
 
 ## Errors and limits
 
 Codes of `PdfErrorCode`: `DAMAGED`, `PASSWORD_REQUIRED`, `RESTRICTED`, `UNSUPPORTED`,
-`TOO_LARGE`, `TOO_MANY_PAGES`, `INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
+`TOO_LARGE`, `TOO_MANY_PAGES`, `FORM_NOT_FIRST`, `SEVERAL_FORMS`,
+`INVALID_INPUT`, `ABORTED` and `UNAVAILABLE` (missing
 peer). There is no partial result.
 
 | Limit | Default |
 |---|---|
-| `maxBytes` | 100 MiB |
-| `maxPages` | 5000 |
-| Unpacked structure of the file | 16 MiB and 32 times the size of the file, at most 128 MiB, fixed |
-| Values, names and table rows of the file | 1 million and 4 for each byte of the file, fixed. One object: 1 million |
+| `maxBytes` for all files of a call | 100 MiB |
+| `maxPages` for all files of a call | 5000 |
+| Unpacked structure of one file with its metadata | 16 MiB and 32 times the size of the file, at most 128 MiB, fixed |
+| Values, names and table rows of one file | 1 million and 4 for each byte of the file, fixed. One object: 1 million |
 | Bytes read, also when a part is read again | 1 MiB and 8 times the size of the file with its unpacked structure, fixed |
-| Everything that the result, or the list of attached files of `inspect`, gets from the file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
+| Everything that the result, or the list of attached files of `inspect`, gets from one file | 32 MiB and twice the size of the file with its unpacked structure, fixed |
 | Places in which a file shows one and the same page | 100, fixed, then `TOO_LARGE` |
 
-One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.4 s with
-26 MB or 120,000 links. Run larger files in a worker. `terminate()` also cancels a step that blocks.
+One step blocks its thread for up to 0.05 s with 500 simple pages and up to 0.6 s with
+53 MB or 240,000 objects. Run larger files in a worker. `terminate()` also cancels a step that blocks.
 
 Files from strangers can be built to do harm. The limits refuse most of them with `TOO_LARGE`,
 but they promise no time and no memory, and an `AbortSignal` does not stop a step that blocks.

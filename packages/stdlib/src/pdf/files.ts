@@ -37,7 +37,7 @@ export const streamsOf = (source: Source, file: PDFDict, related = false): PDFRe
 };
 
 /** Files that the document itself lists. */
-const listedFiles = (source: Source): Names => {
+export const listedFiles = (source: Source): Names => {
   const files: Names = new Map();
   const add = (value: PDFObject, fallback = "") => {
     const dict = source.dict(value);

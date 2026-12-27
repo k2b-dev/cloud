@@ -38,6 +38,7 @@ const open = async (): Promise<Page> => {
 };
 
 const base64 = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64");
+const other = base64(readable().find((sample) => sample.name === "attachments")!.bytes);
 const groups = {
   "readable files": readable(),
   "damaged files": damaged(),
@@ -51,11 +52,11 @@ for (const [group, samples] of Object.entries(groups))
       for (const { name, bytes } of samples) {
         const file = base64(bytes);
         const inPage = await page.evaluate(
-          async ([url, file]) => ((await import(url!)) as { everyFunction: typeof everyFunction }).everyFunction(file!),
-          [`${ORIGIN}/every-function.js`, file],
+          async ([url, ...files]) => ((await import(url!)) as { everyFunction: typeof everyFunction }).everyFunction(files[0]!, files[1]!),
+          [`${ORIGIN}/every-function.js`, file, other],
         );
-        const here = await everyFunction(file);
-        expect(inPage).toHaveLength(4);
+        const here = await everyFunction(file, other);
+        expect(inPage).toHaveLength(6);
         for (const [index, result] of here.entries()) expect(`${name} ${index}: ${inPage[index]}`).toBe(`${name} ${index}: ${result}`);
       }
     } finally {
@@ -82,20 +83,20 @@ test("the example of the documentation: a worker gives the result, and one that 
         : route.fulfill({ contentType: "text/html", body: "<!doctype html>" });
     });
     await page.goto(ORIGIN);
-    const sample = readable().find(({ name }) => name === "attachments")!.bytes;
     const run = (time: number) =>
       page.evaluate(
         async ([url, file, time]) => {
-          const { rotate }: { rotate: (file: Uint8Array, time: number) => Promise<PdfResult<PdfFile> | undefined> } = await import(
+          const { append }: { append: (files: Uint8Array[], time: number) => Promise<PdfResult<PdfFile> | undefined> } = await import(
             String(url)
           );
           const bytes = Uint8Array.from(atob(String(file)), (char) => char.charCodeAt(0));
-          const result = await rotate(bytes, Number(time));
+          const result = await append([bytes, bytes], Number(time));
           return result && { ok: result.ok, size: result.ok ? result.data.bytes.length : 0 };
         },
-        [`${ORIGIN}/page.js`, base64(sample), time] as const,
+        [`${ORIGIN}/page.js`, other, time] as const,
       );
-    const here = await pdf.rotatePages(sample, { degrees: 90 });
+    const bytes = Uint8Array.from(Buffer.from(other, "base64"));
+    const here = await pdf.append([bytes, bytes]);
     expect(await run(30_000)).toEqual({ ok: true, size: here.ok ? here.data.bytes.length : -1 });
     endless = true;
     expect(await run(300)).toBeUndefined();

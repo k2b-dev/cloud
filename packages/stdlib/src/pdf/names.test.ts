@@ -108,8 +108,13 @@ const goals = async (bytes: Uint8Array, position: number) => {
   });
 };
 
+const plain = (() => {
+  const draft = new Draft("plain");
+  draft.page();
+  return draft.build();
+})();
 /** Each function with the position of the first page of the file. */
-const calls = (bytes: Uint8Array, count: number): [string, number, () => ReturnType<typeof pdf.rotatePages>][] => [
+const calls = (bytes: Uint8Array, count: number): [string, number, () => ReturnType<typeof pdf.append>][] => [
   ["rotatePages", 0, () => pdf.rotatePages(bytes, { degrees: 90 })],
   [
     "reorderPages",
@@ -120,6 +125,8 @@ const calls = (bytes: Uint8Array, count: number): [string, number, () => ReturnT
         Array.from({ length: count }, (_, index) => count - index),
       ),
   ],
+  ["append in front", 0, () => pdf.append([bytes, plain])],
+  ["append behind", 1, () => pdf.append([plain, bytes])],
 ];
 
 for (const [list, make] of Object.entries(LISTS))
@@ -137,33 +144,46 @@ for (const [list, make] of Object.entries(LISTS))
       });
   });
 
-describe("names that stand twice, and names in the other list", () => {
+describe("names of several files, and names that stand twice", () => {
+  const one = (name: string) => withPlaces([`/Dest <${name}>`], (two) => `/Names << /Dests << /Names [<${name}> ${two}] >> >>`);
+  test("two files with different names keep both, and one text in two encodings counts as one name", async () => {
+    for (const [kind, [a, b]] of Object.entries(PAIRS)) {
+      const { bytes, notices } = data(await pdf.append([one(a), one(b)]));
+      const same = kind.startsWith("one text") || kind === "damaged UTF-16";
+      expect({ kind, notices }).toEqual({ kind, notices: same ? [{ code: "destinations_removed", document: 1, count: 1 }] : [] });
+      expect([await goals(bytes, 0), await goals(bytes, 3)]).toEqual([["page 2"], ["page 2"]]);
+    }
+  });
+  test("the same name in the lists of different kind of two files", async () => {
+    const old = withPlaces(["/Dest /x"], (two) => `/Dests << /x ${two} >>`);
+    for (const files of [
+      [old, one("78")],
+      [one("78"), old],
+    ]) {
+      const { bytes, notices } = data(await pdf.append(files));
+      expect(notices).toEqual([{ code: "destinations_removed", document: 1, count: 1 }]);
+      expect([await goals(bytes, 0), await goals(bytes, 3)]).toEqual([["page 2"], ["page 2"]]);
+    }
+  });
   test("one name twice in one list: the first place stays, and a notice counts the other one", async () => {
     const twice = (same: boolean) =>
       withPlaces(["/Dest (x)"], (two, three) => `/Names << /Dests << /Names [(x) ${two} <78> ${same ? two : three}] >> >>`);
     for (const [call, position, run] of calls(twice(false), 3)) {
       const { bytes, notices } = data(await run());
-      expect({ call, notices }).toEqual({ call, notices: [{ code: "destinations_removed", count: 1 }] });
+      const document = call === "append behind" ? 1 : 0;
+      expect({ call, notices }).toEqual({ call, notices: [{ code: "destinations_removed", document, count: 1 }] });
       expect(await goals(bytes, position)).toEqual(["page 2"]);
     }
     for (const [, , run] of calls(twice(true), 3)) expect(data(await run()).notices).toEqual([]);
   });
-  test("a link whose place is in the other list or in another encoding goes with the page that was taken out", async () => {
-    const draft = new Draft("names");
-    const old = draft.pdf.add(`<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 9 9] >>`);
-    const page = draft.pdf.reserve();
-    const links = ["/Dest (old)", "/Dest /new", `/Dest ${unicode("text")}`, "/Dest (kept)"].map(link);
-    draft.page({ annotations: links, entries: "/ID (page 1)" }, page);
-    const gone = `[${old} 0 R /Fit]`;
-    const file = draft.build(
-      `/Dests << /old ${gone} >> /Names << /Dests << /Names [(kept) [${page} 0 R /Fit] (new) ${gone} (text) ${gone}] >> >>`,
+  test("a link finds its place in the other list or in another encoding if its own list does not have the name", async () => {
+    const file = withPlaces(
+      ["/Dest (old)", "/Dest /new", `/Dest ${unicode("text")}`],
+      (two, three) => `/Dests << /old ${two} >> /Names << /Dests << /Names [(new) ${three} (text) ${two}] >> >>`,
     );
-    const { bytes, notices } = data(await pdf.rotatePages(file, { degrees: 90 }));
-    expect(notices).toEqual([
-      { code: "destinations_removed", count: 3 },
-      { code: "links_removed", count: 3 },
-    ]);
-    expect(await goals(bytes, 0)).toEqual([undefined, undefined, undefined, "page 1"]);
+    const { bytes, notices } = data(await pdf.append([plain, file]));
+    expect(notices).toEqual([]);
+    expect(await goals(bytes, 1)).toEqual(["page 2", "page 3", "page 2"]);
   });
   test("pdf.js finds the same pages before and after", async () => {
     const [a, b] = PAIRS["two Cyrillic letters in UTF-8"]!;
@@ -172,6 +192,7 @@ describe("names that stand twice, and names in the other list", () => {
     expect(await targets(bytes, 0)).toEqual([2, 3]);
     expect(await targets(data(await pdf.rotatePages(bytes, { degrees: 90 })).bytes, 0)).toEqual([2, 3]);
     expect(await targets(data(await pdf.reorderPages(bytes, [1, 3, 2])).bytes, 0)).toEqual([3, 2]);
+    expect(await targets(data(await pdf.append([plain, bytes])).bytes, 1)).toEqual([3, 4]);
   });
   test("only `source.ts` decodes names and texts", async () => {
     // It decodes each one once, counts every use, and keeps apart what differs.

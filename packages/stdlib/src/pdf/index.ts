@@ -22,11 +22,14 @@ const STATUS: Record<PdfErrorCode, PdfError["status"]> = {
   UNSUPPORTED: 422,
   TOO_LARGE: 413,
   TOO_MANY_PAGES: 413,
+  FORM_NOT_FIRST: 422,
+  SEVERAL_FORMS: 422,
   INVALID_INPUT: 400,
   ABORTED: 408,
   UNAVAILABLE: 503,
 };
-const refuse = (code: PdfErrorCode, message: string) => fail<PdfError>({ code, status: STATUS[code], message });
+const refuse = (code: PdfErrorCode, message: string, document?: number) =>
+  fail<PdfError>({ code, status: STATUS[code], message, ...(document === undefined ? {} : { document }) });
 const invalid = (message: string) => refuse("INVALID_INPUT", message);
 
 type Engine = typeof import("./engine");
@@ -48,7 +51,7 @@ const run = async <T>(
     const result = await work(engine, limits);
     return isRefused(result) ? result : ok(result);
   } catch (error) {
-    if (engine.isRefusal(error)) return refuse(error.code, error.message);
+    if (engine.isRefusal(error)) return refuse(error.code, error.message, error.document);
     throw error;
   }
 };
@@ -72,16 +75,31 @@ const indexes = (pages: readonly number[], file: Opened): number[] | string => {
 const inspect = (file: Uint8Array, options: PdfOptions = {}): Promise<PdfResult<PdfInfo>> =>
   run(options, (engine, limits) => engine.inspect(file, limits));
 
+/**
+ * Puts files one after the other. The first one is the base: its title, settings, scripts and form fields stay. Pages,
+ * attached files, bookmarks, layers and page numbers come from all files. No other file can have form fields.
+ */
+const append = (files: readonly Uint8Array[], options: PdfOptions = {}): Promise<PdfResult<PdfFile>> =>
+  run(options, async (engine, limits) => {
+    if (files.length === 0) return invalid("Name at least one file.");
+    const opened = await engine.open(files, limits);
+    return engine.assemble(
+      opened,
+      opened.flatMap(({ pages }, document) => pages.map((_, index) => ({ document, index, turn: 0 }))),
+      limits,
+    );
+  });
+
 /** Puts all pages in another order. `order` names every page once. */
 const reorderPages = (file: Uint8Array, order: readonly number[], options: PdfOptions = {}): Promise<PdfResult<PdfFile>> =>
   run(options, async (engine, limits) => {
-    const opened = await engine.open(file, limits);
-    const list = indexes(order, opened);
+    const opened = await engine.open([file], limits);
+    const list = indexes(order, opened[0]!);
     if (typeof list === "string") return invalid(list);
-    if (list.length !== opened.pages.length) return invalid(`Name all ${opened.pages.length} pages.`);
+    if (list.length !== opened[0]!.pages.length) return invalid(`Name all ${opened[0]!.pages.length} pages.`);
     return engine.assemble(
       opened,
-      list.map((index) => ({ index, turn: 0 })),
+      list.map((index) => ({ document: 0, index, turn: 0 })),
       limits,
     );
   });
@@ -94,17 +112,17 @@ const rotatePages = (
 ): Promise<PdfResult<PdfFile>> =>
   run(options, async (engine, limits) => {
     if (![90, 180, 270].includes(rotation.degrees)) return invalid("Pages turn by 90, 180 or 270 degrees.");
-    const opened = await engine.open(file, limits);
-    const all = opened.pages.map((_, index) => index);
-    const list = rotation.pages ? indexes(rotation.pages, opened) : all;
+    const opened = await engine.open([file], limits);
+    const all = opened[0]!.pages.map((_, index) => index);
+    const list = rotation.pages ? indexes(rotation.pages, opened[0]!) : all;
     if (typeof list === "string") return invalid(list);
     const turned = new Set(list);
     return engine.assemble(
       opened,
-      all.map((index) => ({ index, turn: turned.has(index) ? rotation.degrees : 0 })),
+      all.map((index) => ({ document: 0, index, turn: turned.has(index) ? rotation.degrees : 0 })),
       limits,
     );
   });
 
 /** Changes PDF files from bytes to bytes, in a browser and on a server. The files that go in are never changed. */
-export const pdf = { inspect, reorderPages, rotatePages };
+export const pdf = { inspect, append, reorderPages, rotatePages };

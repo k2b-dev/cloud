@@ -13,7 +13,7 @@ const PACK = 50;
  * Writes all objects of `out`. The library has writers too, but the one for packed files searches its whole list for
  * each object, and neither of them can be stopped.
  *
- * `limit` is for the size of all objects before they are packed. The copier counts what it takes over and stops
+ * `limit` is for the size of all objects before they are packed. The copy of each file counts what it takes over and stops
  * earlier. This holds for everything, wherever it comes from.
  */
 export const writeFile = async (

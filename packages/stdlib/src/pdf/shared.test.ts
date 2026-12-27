@@ -147,12 +147,17 @@ const CASES: Record<string, (draft: Draft) => string> = {
 };
 
 /** Ends with a result or a named refusal after a number of looks that has a limit. */
-const run = async (label: string, work: () => ReturnType<typeof pdf.rotatePages> | ReturnType<typeof pdf.inspect>) => {
+const run = async (label: string, work: () => ReturnType<typeof pdf.append> | ReturnType<typeof pdf.inspect>) => {
   looks = 0;
   const result = await work();
   const code = result.ok ? "ok" : result.error.code;
   expect({ label, code, few: looks < MOST }).toEqual({ label, code: expect.stringMatching(/^(ok|TOO_LARGE|DAMAGED)$/), few: true });
 };
+const other = (() => {
+  const draft = new Draft("plain");
+  draft.page();
+  return draft.build();
+})();
 for (const [kind, build] of Object.entries(CASES))
   test(`${kind}: one long object in many places`, async () => {
     const draft = new Draft("shared");
@@ -160,6 +165,7 @@ for (const [kind, build] of Object.entries(CASES))
     expect(bytes.length).toBeLessThan(1_000_000);
     await run("inspect", () => pdf.inspect(bytes));
     await run("rotate", () => pdf.rotatePages(bytes, { degrees: 90 }));
+    await run("append", () => pdf.append([other, bytes]));
   });
 test("the test sees each look", () => {
   const context = PDFContext.create();

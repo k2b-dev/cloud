@@ -118,7 +118,13 @@ const withName = (key: string, apart: boolean): Uint8Array => {
   const info = pdf.add(`<< /${key} (mark) /Beside (mark) >>`);
   return draft.build(catalog.join(" "), { trailer: `/Info ${info} 0 R` }, `/Resources ${resources("level")}`);
 };
-/** What every function says about the file and makes of it. */
+const plain = (() => {
+  const draft = new Draft("plain");
+  draft.page();
+  return draft.build();
+})();
+
+/** What every function says about the file and makes of it, in each place that it can have. */
 const results = async (file: Uint8Array, order = [2, 1]) => {
   const text = (result: PdfResult<PdfFile>) => {
     if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
@@ -132,6 +138,9 @@ const results = async (file: Uint8Array, order = [2, 1]) => {
   if (!info.ok) throw new Error(info.error.message);
   return {
     info: info.data,
+    first: text(await pdf.append([file, plain])),
+    second: text(await pdf.append([plain, file])),
+    twice: text(await pdf.append([file, file])),
     moved: text(await pdf.reorderPages(file, order)),
     turned: text(await pdf.rotatePages(file, { degrees: 90 })),
   };
@@ -147,14 +156,15 @@ const usual = (length: number, apart: boolean) => {
 
 describe("a name that somebody chose never means what the same key means elsewhere", () => {
   test("the keys come from the code, and the file has every list", () => {
-    for (const key of ["SE", "P", "B", "EF", "JS", "S", "D", "Dest", "Type", "Kids", "AA", "Next"]) expect(KEYS).toContain(key);
+    for (const key of ["SE", "StructParent", "P", "B", "EF", "JS", "S", "D", "Dest", "Type", "Kids", "AA", "Next"])
+      expect(KEYS).toContain(key);
     const text = Buffer.from(withName("Mine", false)).toString("latin1");
     for (const key of LISTS) expect(text).toMatch(new RegExp(`/${key} <<[^<]*?/Mine `));
   });
   for (const apart of [false, true]) {
     const where = apart ? "lists that are objects of their own" : "lists inside other objects";
     test(`nothing is lost with a usual name in ${where}`, async () => {
-      const { info, moved, turned } = await usual(4, apart);
+      const { info, first, second, moved, turned } = await usual(4, apart);
       if (info.protection !== "none") throw new Error("the file is not protected");
       // What a page uses, the lists of the level above the second page, and the file of a comment. The form shows nothing.
       const own = (page: number, ...names: string[]) => names.map((name) => ({ name: `${name}.txt`, page }));
@@ -164,12 +174,13 @@ describe("a name that somebody chose never means what the same key means elsewhe
         ...own(2, "level", "pattern level", "note level", "data level", "glyph"),
       ];
       expect(names(info.attachments.filter(({ page }) => page !== undefined))).toEqual(names(pages));
-      for (const { notices } of [moved, turned]) expect(notices.map(({ code }) => code)).not.toContain("links_removed");
-      const lost = ({ notices }: typeof moved) => notices.filter(({ code }) => code === "attachments_removed");
+      for (const { notices } of [first, second, moved, turned]) expect(notices.map(({ code }) => code)).not.toContain("links_removed");
+      const lost = ({ notices }: typeof first) => notices.filter(({ code }) => code === "attachments_removed");
+      expect([first, turned].flatMap(lost)).toEqual([]);
       // The data of a mailing goes when pages move, with the file in it.
-      expect(lost(moved)).toEqual([{ code: "attachments_removed", files: ["data mailing.txt"] }]);
+      expect(lost(moved)).toEqual([{ code: "attachments_removed", document: 0, files: ["data mailing.txt"] }]);
       expect(turned.notices).toEqual([]);
-      for (const { written } of [moved, turned]) expect(written.match(/\/qqqq /g)!.length).toBeGreaterThan(20);
+      for (const { written } of [first, second, moved, turned]) expect(written.match(/\/qqqq /g)!.length).toBeGreaterThan(20);
     });
     for (const key of KEYS)
       test(`${key} in ${where}`, async () => {
@@ -241,17 +252,21 @@ describe("a type in private data is only a word", () => {
       expect(info).toEqual(usualInfo);
       const { page, mailing, document } = marks;
       const expected = {
+        first: [...page, ...mailing, ...document],
+        second: page,
+        twice: [...page, ...page, ...mailing, ...document],
         moved: [...page, ...document],
         turned: [...page, ...mailing, ...document],
       };
-      for (const place of ["moved", "turned"] as const) {
+      for (const place of ["first", "second", "twice", "moved", "turned"] as const) {
         const { written, notices } = files[place];
         const lost = new Set(expected[place].filter((mark) => !written.includes(mark)));
         if (type === "EmbeddedFile") {
           // The content of an attached file that nothing describes. Nobody could see it in the result, so it goes with a notice.
           expect([...lost]).toEqual([...new Set(expected[place].filter((mark) => mark.endsWith("stream)")))]);
+          const documents = { second: [1], twice: [0, 1] }[place as string] ?? [0];
           const removed = notices.filter(({ code }) => code === "attachments_removed");
-          expect(removed).toEqual([{ code: "attachments_removed", files: [""] }]);
+          expect(removed).toEqual(documents.map((document) => ({ code: "attachments_removed", document, files: [""] })));
           continue;
         }
         expect({ place, lost: [...lost], notices }).toEqual({ place, lost: [], notices: others[place].notices });
@@ -276,7 +291,9 @@ test("private data that names a page which was taken out before says so", async 
         draft.page({ entries: `/PieceInfo << /Mark << /Private ${value} >> >>`, annotations: comment ? [comment] : [] });
         const { info: _, ...files } = await results(draft.build(), [1]);
         for (const [place, { written, notices }] of Object.entries(files)) {
-          expect({ place, data, notices }).toEqual({ place, data, notices: [{ code: "document_entry_removed", entry: "Private" }] });
+          const notice = (document: number) => ({ code: "document_entry_removed" as const, document, entry: "Private" });
+          const documents = { first: [0], second: [1], twice: [0, 1] }[place] ?? [0];
+          expect({ place, data, notices }).toEqual({ place, data, notices: documents.map(notice) });
           expect(written).not.toContain("gone");
           if (/kept|LIST/.test(data)) expect(written).toContain("(kept)");
         }
@@ -290,10 +307,21 @@ test("a file that private data describes stays a file", async () => {
       const stream = draft.pdf.stream("/Type /EmbeddedFile", "private");
       draft.page({ entries: place.replace("FILE", `<< ${kind} /F (private.txt) /EF << /F ${stream} 0 R >> >>`) });
       const file = draft.build();
-      const { info, moved, turned } = await results(file, [1]);
+      const { info, second, turned } = await results(file, [1]);
       expect(info).toMatchObject({ attachments: [{ name: "private.txt", page: 1 }] });
-      for (const { notices } of [moved, turned]) expect(notices).toEqual([]);
+      for (const { notices } of [second, turned]) expect(notices).toEqual([]);
     }
+});
+
+test("a link that private data names still leads to its own page", async () => {
+  for (const data of ["[LINK]", "<< /Mine LINK >>", "<< /Mine [LINK] >>"]) {
+    const draft = new Draft("link");
+    const link = `${draft.pdf.add("<< /Subtype /Link /Rect [0 0 9 9] /Dest (place) >>")} 0 R`;
+    const page = draft.page({ annotations: [link], entries: `/PieceInfo << /Mark << /Private ${data.replace("LINK", link)} >> >>` });
+    const { second } = await results(draft.build(`/Names << /Dests << /Names [(place) [${page} 0 R /Fit]] >> >>`), [1]);
+    // The name could mean a place of the first file, so the link gets the place itself.
+    expect(second.written).toMatch(/\/Dest \[ ?\d+ 0 R \/Fit/);
+  }
 });
 
 test("a page that stands in a list of fonts is still damage, whatever names the list has", async () => {
