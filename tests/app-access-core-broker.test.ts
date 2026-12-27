@@ -83,6 +83,12 @@ const capability = (id: string): CapabilityRegistryEntry => ({
 });
 const token = `cld_${"a".repeat(24)}_${"b".repeat(64)}`;
 const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+/** Mail as an app that only administrators may use, for a caller whose scope is not what stops it. */
+const administratorsOnlyMail = () => {
+  const mail: AppRegistryEntry = { ...entries[1]!, access: appAccess.roles(["admin"]) };
+  spies.push(spyOn(registry, "listApps").mockResolvedValue([entries[0]!, mail]));
+  spies.push(spyOn(registry, "getApp").mockImplementation(async (id) => [entries[0]!, mail].find((app) => app.id === id) ?? null));
+};
 const fixture = (): AuthenticatedServiceAccountCredential => ({
   serviceAccount: {
     id: "11111111-1111-4111-8111-111111111111",
@@ -216,9 +222,21 @@ test("keys with a scope for one app cross Core and see only that app; the key of
   }
 });
 
-test("real invocation issuance allows the scoped target and rejects a different target before provider fetch", async () => {
+test("the key of an object calls another app for signed-in callers, and a scope for one app stops it before provider fetch", async () => {
   const { router, fetched } = broker();
+  const init = { method: "POST", headers, body: JSON.stringify({ input: { id: "fixture" } }) };
+  expect((await router.request("/api/capabilities/v1/queries/mail/get", init)).status).toBe(200);
+  expect(fetched).toHaveLength(1);
   current!.credential.scopes = ["notebooks:read"];
+  const blocked = await router.request("/api/capabilities/v1/queries/mail/get", init);
+  expect(blocked.status).toBe(403);
+  expect(await blocked.json()).toMatchObject({ code: "FORBIDDEN" });
+  expect(fetched).toHaveLength(1);
+});
+
+test("real invocation issuance allows the usable target and rejects a different target before provider fetch", async () => {
+  administratorsOnlyMail();
+  const { router, fetched } = broker();
   const init = { method: "POST", headers, body: JSON.stringify({ input: { id: "fixture" } }) };
   const allowed = await router.request("/api/capabilities/v1/queries/notebooks/get", init);
   expect(allowed.status).toBe(200);
@@ -228,15 +246,11 @@ test("real invocation issuance allows the scoped target and rejects a different 
   expect(blocked.status).toBe(403);
   expect(await blocked.json()).toMatchObject({ code: "app_access_denied", app: "mail" });
   expect(fetched).toHaveLength(1);
-  // The object that owns the key does not matter: with an ordinary scope the call reaches the other app, which decides.
-  current!.credential.scopes = ["read"];
-  expect((await router.request("/api/capabilities/v1/queries/mail/get", init)).status).toBe(200);
-  expect(fetched).toHaveLength(2);
 });
 
 test("Command links cross Core only for the currently usable target", async () => {
+  administratorsOnlyMail();
   const { router, fetched } = broker();
-  current!.credential.scopes = ["notebooks:read"];
   const init = { method: "POST", headers, body: JSON.stringify({ input: {} }) };
   const allowed = await router.request("/api/capabilities/v1/commands/notebooks/compose", init);
   expect(allowed.status).toBe(200);

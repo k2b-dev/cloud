@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { Hono } from "hono";
 import { z } from "zod";
 import { uniqueCallerAddress } from "../../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
 import { suiteFor } from "../../../../scripts/fixtures/test-infra";
 import { sql } from "../runtime/clients";
 import "../../../../scripts/fixtures/authorization-preload";
@@ -66,9 +67,13 @@ suite("Project and Skill credential limits and manager eligibility", () => {
     return { id: row.id, headers: { cookie: `session_token=${await createTestSession(row.id)}` } };
   };
   const account = async (kind: ServiceAccountKind, userId: string, resource: Resource, resourceId: string) => {
-    const name = kind === "code" ? `code:demo.item:${crypto.randomUUID()}` : `AI credential ${kind} ${crypto.randomUUID()}`;
+    const owner = `demo.item:${crypto.randomUUID()}`;
+    const name = kind === "code" ? `code:${owner}` : `AI credential ${kind} ${crypto.randomUUID()}`;
     const bound = kind === "resource_bound";
-    const [row] = await sql<{ id: string }[]>`
+    const [row] =
+      kind === "code"
+        ? [await insertCodeAccount(owner)]
+        : await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, delegated_user_id, app_id, resource_type, resource_id)
       VALUES (${name}, ${kind}, ${kind === "user_delegated" ? userId : null}::uuid,
         ${bound ? "assistant" : null}, ${bound ? resource.slice(0, -1) : null}, ${bound ? resourceId : null}) RETURNING id

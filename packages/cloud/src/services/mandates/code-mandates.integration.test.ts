@@ -3,6 +3,7 @@ import { err, fail, ok } from "@k2b/stdlib";
 import { Hono } from "hono";
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from "jose";
 import { z } from "zod";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { suiteFor, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 import { compileCapabilities, invokeCompiledCapability, serializeCapabilityProviderResult } from "../../_internal/capabilities";
 import * as registry from "../../_internal/registry";
@@ -189,10 +190,7 @@ suite("Code version target mandates", () => {
     const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid, provider, profile, display_name)
       VALUES ('code-c2-person', 'local', 'user', 'Example Person') RETURNING id`;
     userId = user!.id;
-    const [account] = await sql<
-      { id: string }[]
-    >`INSERT INTO auth.service_accounts(name, kind, status) VALUES ('code:demo.item:c2', 'code', 'active') RETURNING id`;
-    codeId = account!.id;
+    codeId = (await insertCodeAccount("demo.item:c2")).id;
     const [access] = await sql<
       { id: string }[]
     >`INSERT INTO auth.access(service_account_id, permission) VALUES (${codeId}::uuid, 'write') RETURNING id`;
