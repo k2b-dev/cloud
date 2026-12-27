@@ -468,7 +468,7 @@ suiteFor(
       kinds: ["service_account"],
       search: "warehouse",
     });
-    expect(found.items.map((item) => item.serviceAccount?.name)).not.toContain("Old warehouse");
+    expect(found.items.map((item) => (item.kind === "service_account" ? item.serviceAccount.name : null))).not.toContain("Old warehouse");
   });
 
   test("a deleted person takes along the names of their accounts, also of accounts deleted before", async () => {

@@ -61,6 +61,7 @@ suiteFor("database", "valkey")("anonymous internal Geo autocomplete", () => {
     await sql`CREATE TABLE audit.events (
       id bigserial PRIMARY KEY, created_at timestamptz DEFAULT now(), action text, outcome text,
       actor_user_id uuid, actor_uid text, actor_provider text, actor_roles text[],
+      actor_account_kind text, actor_account_id uuid,
       target_type text, target_id text, target_label text, target_provider text,
       reason text, error_code text, error_message text, request_id text, metadata jsonb
     )`;

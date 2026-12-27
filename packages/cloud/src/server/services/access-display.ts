@@ -42,7 +42,7 @@ export const namedServiceAccounts = async (ids: readonly string[], options: { de
         FROM auth.service_accounts
         WHERE id = ANY(${wanted}::uuid[])
         UNION ALL
-        SELECT id, name, kind, NULL, NULL, 'disabled', NULL, owned_by_user_id, account_access, true
+        SELECT id, name, kind, NULL, NULL, 'disabled', NULL, person_id, access, true
         FROM auth.deleted_service_accounts kept
         WHERE id = ANY(${wanted}::uuid[]) AND NOT EXISTS (SELECT 1 FROM auth.service_accounts live WHERE live.id = kept.id)`
     : await sql<NamedServiceAccount[]>`
