@@ -1,6 +1,7 @@
 // Cloud-specific server services
-export { recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
 
+export { canBecomeFirstManager } from "../../access/managers";
+export { recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
 export type {
   AccessDb,
   AccessEntry,
@@ -18,6 +19,7 @@ export type {
 export {
   AccessMutationBusyError,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   buildAccessPrincipalTierConditions,
   createAccess,
   deleteAccess,

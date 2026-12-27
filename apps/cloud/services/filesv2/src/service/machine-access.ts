@@ -58,6 +58,18 @@ export const machineActor = (actor: RequestActor) =>
 export function filesScope(actor: RequestActor): PermissionLevel {
   return actorCredentialScopeCeiling(actor, "filesv2");
 }
+/**
+ * Files stores nothing for an object or an app: no storage, favorites, recent files, shares or templates. Its key may
+ * sign in, but gets nothing here. Code of an object is no key: it uses what was shared with it. An account that does
+ * not say who owns it gets nothing either.
+ */
+export const hasNoStorage = (actor: RequestActor): boolean => {
+  if (actor.kind !== "service_account") return false;
+  const { owner, managedBy } = actor.serviceAccount;
+  if (managedBy?.appId === "core" && managedBy.for?.type === "core.code") return false;
+  return owner?.kind !== "person" && owner?.kind !== "organization";
+};
+
 export async function currentMachine(actor: RequestActor) {
   if (actor.kind !== "service_account" || !machineActor(actor) || actor.delegatedUser) throw new FilesError("forbidden", 403);
   return currentCredential(actor);
@@ -76,7 +88,12 @@ export async function currentLinkActor(
 }
 export async function currentCredential(actor: Extract<RequestActor, { kind: "service_account" }>) {
   const account = await serviceAccounts.get({ id: actor.serviceAccount.id });
-  if (!account || account.status !== "active" || account.kind !== actor.serviceAccount.kind || account.kind === "resource_bound")
+  if (
+    !account ||
+    account.status !== "active" ||
+    account.kind !== actor.serviceAccount.kind ||
+    hasNoStorage({ ...actor, serviceAccount: account })
+  )
     throw new FilesError("forbidden", 403);
   if (account.kind === "user_delegated" && (!actor.delegatedUser || account.delegatedUserId !== actor.delegatedUser.id))
     throw new FilesError("forbidden", 403);

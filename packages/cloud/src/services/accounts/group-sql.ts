@@ -106,6 +106,12 @@ export const buildManagedGroupScopeCondition = (params: { userId: SqlValue; grou
   )
 `;
 
+/**
+ * An account created by hand that the organization owns, for a query that calls `auth.service_accounts` `sa`. Only such an
+ * account can manage something and gets the rights of its groups.
+ */
+export const organizationAccountSql = () => sql`sa.owned_by_user_id IS NULL AND sa.owned_by_type IS NULL AND sa.managed_by_app IS NULL`;
+
 /** Local recipient membership only; never supplies user roles or directory identity. */
 export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlValue) => sql`
   WITH RECURSIVE account_subject AS (
@@ -117,7 +123,7 @@ export const recursiveServiceAccountGroupIdsSubquery = (serviceAccountId: SqlVal
     JOIN auth.service_accounts sa ON sa.id = sg.service_account_id
     JOIN account_subject subject ON subject.id = sa.id
     JOIN auth.groups g ON g.id = sg.group_id
-    WHERE sa.status = 'active' AND sa.kind IN ('standalone', 'agent')
+    WHERE sa.status = 'active' AND ${organizationAccountSql()}
       AND g.provider = 'local'
     UNION
     SELECT gg.parent_group_id
@@ -149,7 +155,7 @@ export const groupMemberCountsSubquery = (roots: SqlFragment) => sql`
     UNION ALL
     SELECT DISTINCT t.root, sg.service_account_id FROM tree t
     JOIN auth.service_account_groups sg ON sg.group_id = t.group_id
-    JOIN auth.service_accounts s ON s.id = sg.service_account_id AND s.kind IN ('agent', 'standalone')
+    JOIN auth.service_accounts sa ON sa.id = sg.service_account_id AND ${organizationAccountSql()}
     WHERE t.source = 'core'
   ) m GROUP BY m.root
 `;

@@ -159,7 +159,7 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
         for (const kind of ["resource_bound", "standalone"] as const) {
           current.serviceAccount =
             kind === "resource_bound" ? { ...boundAccount } : { ...boundAccount, kind, appId: null, resourceType: null, resourceId: null };
-          current.credential.scopes = kind === "resource_bound" ? ["read"] : [`${ownApp.id}:read`];
+          current.credential.scopes = [`${ownApp.id}:read`];
           audience.mockClear();
           for (const query of ["", `?name=${own.name}`, `?q=${own.name}`]) {
             const response = await router.request(`/api/ai/skills${query}`, { headers });
@@ -189,6 +189,13 @@ suiteFor("database", "valkey")("Core Skills broker mount order", () => {
           expect((await router.request(`/api/ai/skills/${own.shortId}`, { headers })).status).toBe(404);
           apps = [ownApp];
         }
+        // Without a scope for one app, the key of an object also reads what another app shares with it.
+        current.serviceAccount = { ...boundAccount };
+        current.credential.scopes = ["read"];
+        const listed = await (await router.request("/api/ai/skills", { headers })).json();
+        expect(listed.skills.map((entry: { id: string }) => entry.id).sort()).toEqual([own.shortId, other.shortId].sort());
+        expect((await router.request(`/api/ai/skills/${other.shortId}`, { headers })).status).toBe(200);
+        expect((await router.request(`/api/ai/skills/${ungranted.shortId}`, { headers })).status).toBe(404);
       }
       const router = mounted(core);
       const content = { name: `mount-new-${suffix}`, description: "Fixture.", instructions: "New instructions." };

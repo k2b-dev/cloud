@@ -425,7 +425,8 @@ suite("Template administration security audit", () => {
         expect(await service.get(request, templateId)).toMatchObject({ name: "Seed" });
         expect(await service.use(request, templateId, target)).toBe(created);
       });
-      expect(statements.filter((query) => query.includes("FROM auth.access a"))).toHaveLength(1);
+      // The meter keeps only the start of a statement, and the one for grants starts with the lowest level that a caller has.
+      expect(statements.filter((query) => query.includes("s.at_least"))).toHaveLength(1);
       expect(createCalls[0]?.call).toBe(request);
     } finally {
       await meter.close();

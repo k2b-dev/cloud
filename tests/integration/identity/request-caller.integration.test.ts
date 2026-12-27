@@ -377,7 +377,7 @@ suiteFor(
     });
   });
 
-  test("an API key of an object reaches only the application of that object", async () => {
+  test("an API key of an object, also at an application that does not own the object", async () => {
     const id = await createAccount("resource_bound", "Box import");
     const created = await serviceAccountCredentials.createResourceApiToken({
       serviceAccountId: id,
@@ -386,8 +386,7 @@ suiteFor(
       scopes: ["read"],
     });
     if (!created.ok) throw new Error(created.error.message);
-    const start = await follow({ bearer: created.data.token }, { secondStatus: 403 });
-    expect(seen.second).toBeUndefined();
+    const start = await follow({ bearer: created.data.token });
     expect(start.caller).toEqual({
       account: { kind: "service_account", id, name: "Box import", avatarHash: picture, ownerName: null },
       person: null,
@@ -395,7 +394,7 @@ suiteFor(
       relayedBy: null,
       mandate: null,
     });
-    expectNoPerson(start);
+    for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
   });
 
   test("an API key of the organization", async () => {
@@ -439,6 +438,7 @@ suiteFor(
     await follow({ bearer: (await keyOf("object", null)).token }, { secondStatus: 403 });
     expect(limitAt(seen.first!, FIRST)).toEqual(noLimit);
     expect(limitAt(seen.first!, SECOND)).toMatchObject({ admitted: false });
+    expect(seen.second).toBeUndefined();
   });
 
   test("an empty list from before still opens nothing at an object or for the organization", async () => {

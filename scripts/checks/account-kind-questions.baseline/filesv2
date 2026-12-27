@@ -6,7 +6,7 @@ apps/cloud/services/filesv2/src/data/activity.ts | 3
 apps/cloud/services/filesv2/src/data/bases.ts | 2
 apps/cloud/services/filesv2/src/data/machine-storage.ts | 1
 apps/cloud/services/filesv2/src/file-capabilities.ts | 1
-apps/cloud/services/filesv2/src/files-call.ts | 3
+apps/cloud/services/filesv2/src/files-call.ts | 1
 apps/cloud/services/filesv2/src/frontend/admin-v2/Machines.tsx | 3
 apps/cloud/services/filesv2/src/frontend/shares/FilesShares.island.tsx | 2
 apps/cloud/services/filesv2/src/service/activity-export.ts | 4

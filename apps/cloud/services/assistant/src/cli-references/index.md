@@ -64,7 +64,8 @@ the credential's `read`, `write`, or `admin` scopes. Creating a Project requires
 `write` or `admin`. These accounts can also read Skills granted to them.
 Skill access commands and other Skill writes require a user-backed caller
 with Core access, even when a machine account has an `admin` grant and scope.
-Resource-bound credentials are unsupported. Service accounts of kind
+Resource-bound credentials cannot use Projects or shared Skills. They can read the
+Skills of apps they may enter, with a Skill grant. Service accounts of kind
 `user_delegated` or `resource_bound` cannot replace the last eligible manager.
 Public grants are rejected. Grant changes require `admin` permission.
 

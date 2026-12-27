@@ -29,6 +29,7 @@ import { entryRefId } from "../resource-ref";
 import { filesService as service } from ".";
 import { verifyEditorToken } from "./collabora";
 import { FilesRoot } from "./filegate-facade";
+import { currentLinkActor } from "./machine-access";
 import { S3_ROOT } from "./s3-root";
 import { templateService } from "./templates";
 
@@ -622,6 +623,18 @@ suite("Files machine storage through actual API tokens", () => {
     }
   }, 60000);
 
+  test("a stored link never works for the account of an object or an app, also with a key without scopes", async () => {
+    for (const [resourceType, resourceId] of [
+      ["book", crypto.randomUUID()],
+      ["cloud.app", "contacts"],
+    ] as const) {
+      const created = await serviceAccounts.createResourceBound({ name: "Contacts key", appId: "contacts", resourceType, resourceId });
+      if (!created.ok) throw new Error(created.error.message);
+      const serviceAccount = created.data;
+      const stored = { kind: "service_account" as const, serviceAccount, delegatedUser: null, scopes: [] };
+      await expect(currentLinkActor(stored)).rejects.toMatchObject({ status: 403 });
+    }
+  });
   test("links and editor sessions of an agent's key without scopes work, and an empty list still allows nothing", async () => {
     const created = await serviceAccountCredentials.createServiceAccountWithKey({
       owner: { type: "organization", kind: "agent", actor: admin.user },

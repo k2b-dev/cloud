@@ -3,9 +3,11 @@ import type { ResourcePrincipal, ServiceAccountCredential } from "@k2b/cloud/con
 import { hasRole } from "@k2b/cloud/contracts";
 import {
   type AccessEntry,
+  type AccessPrincipalColumns,
   type AccessSubject,
   authorizedId,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   type CodeAccountDisplayContext,
   createAccess,
   createPermissionContext,
@@ -91,23 +93,28 @@ export const mayReadAcrossNotebooks = async (params: {
   return Boolean(account && serviceAccountUsesOwnGrants(account.kind));
 };
 
-export const buildNotebookVisibleAccessCondition = (params: { userId?: string | null; serviceAccountId?: string | null }) => {
-  const subject: AccessSubject | null = params.userId
+type NotebookReader = { userId?: string | null; serviceAccountId?: string | null };
+const readerGrant = (params: NotebookReader): { subject: AccessSubject | null; columns: Required<AccessPrincipalColumns> } => ({
+  subject: params.userId
     ? { type: "user", userId: params.userId }
     : params.serviceAccountId
       ? { type: "service_account", serviceAccountId: params.serviceAccountId }
-      : null;
-  const principalMatch = buildAccessPrincipalCondition({
-    subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
-  return sql`${principalMatch} AND a.permission <> 'none'`;
-};
+      : null,
+  columns: {
+    userId: sql`a.user_id`,
+    groupId: sql`a.group_id`,
+    serviceAccountId: sql`a.service_account_id`,
+    authenticatedOnly: sql`a.authenticated_only`,
+    permission: sql`a.permission`,
+  },
+});
+
+/** A query that needs more than read takes the level from `buildNotebookPermission()`, never from the row. */
+export const buildNotebookVisibleAccessCondition = (params: NotebookReader) =>
+  sql`${buildAccessPrincipalCondition(readerGrant(params))} AND a.permission <> 'none'`;
+
+/** The level that a matching `auth.access a` row gives the reader. */
+export const buildNotebookPermission = (params: NotebookReader) => buildAccessPrincipalPermission(readerGrant(params));
 
 const mapAccessRow = (row: DbNotebookAccess): AccessEntry => {
   const principal: AccessEntry["principal"] = row.user_id

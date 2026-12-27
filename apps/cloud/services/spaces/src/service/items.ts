@@ -37,7 +37,7 @@ import { newShortId, withShortId, withShortIdRetry } from "../lib/short-id";
 import { spaceRule } from "../permissions";
 import { descriptionPreview } from "../presentation/description-preview";
 import { CompletionInputSchema, type TaskWork } from "../work-contracts";
-import { buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
+import { buildSpacePermission, buildSpacePrincipalCondition, mayReadAcrossSpaces, SPACE_RESOURCE_TYPE, SPACES_APP_ID } from "./access";
 import type { SpaceActivityIdentity } from "./activity";
 import * as activity from "./activity";
 import { assigneeChange, hasChanges, itemChangeMetadata, listDifference, tagChange } from "./activity-metadata";
@@ -1776,7 +1776,8 @@ export const searchAcross = async (params: {
   const statusCondition = params.status === "open" ? sql`i.completed_at IS NULL` : sql`TRUE`;
   const priorityCondition =
     params.priority && params.priority.length > 0 ? sql`i.priority = ANY(${toPgTextArray(params.priority)}::text[])` : sql`TRUE`;
-  const permissionCondition = params.requiredLevel === "write" ? sql`a.permission IN ('write', 'admin')` : sql`a.permission <> 'none'`;
+  const permissionCondition =
+    params.requiredLevel === "write" ? sql`${buildSpacePermission(params.subject)} IN ('write', 'admin')` : sql`a.permission <> 'none'`;
   const requestedSpaceMatch = params.spaceId ? sql`s.id = ${params.spaceId}::uuid` : sql`true`;
   const assignmentMatch = calendarAssignmentMatch(params.assignedTo, params.subject);
   const activityMatch =

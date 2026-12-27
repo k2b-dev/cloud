@@ -1,5 +1,6 @@
 import type { SQL } from "bun";
 import { managerEligibility } from "../_internal/app-access-manager-sql";
+import { isOrganizationAccount, usesOwnerRights } from "../access/service-account-facts";
 import type { AppMeta } from "../contracts/app";
 import type { AppAccessDeclaration, AppAccessSnapshot } from "../contracts/app-access";
 import { publishAppAccessChanged, wakeAppAccessChanged } from "../events/app-access";
@@ -18,7 +19,7 @@ import {
 import { resolveDisplayNames } from "../server/services/access-display";
 import { authorizedId, createPermissionContext, grantRule } from "../server/services/permission-context";
 import { isAccountExpired } from "./account-model";
-import { recursiveGroupIdsSubquery } from "./accounts/group-sql";
+import { organizationAccountSql, recursiveGroupIdsSubquery } from "./accounts/group-sql";
 import { hasInstallationAdminInTransaction } from "./accounts/installation-admin";
 import { canUseApp } from "./app-access";
 import { audit } from "./audit";
@@ -50,8 +51,7 @@ const credentialIsEligible = (authority: RequestAuthority): boolean => {
   const { serviceAccount, credentialExpiresAt } = authority.actor;
   return (
     serviceAccount.status === "active" &&
-    serviceAccount.kind !== "resource_bound" &&
-    serviceAccount.kind !== "code" &&
+    (usesOwnerRights(serviceAccount) || isOrganizationAccount(serviceAccount)) &&
     (!credentialExpiresAt || new Date(credentialExpiresAt).getTime() > Date.now())
   );
 };
@@ -318,7 +318,7 @@ const hasRestrictedManager = async (
       ${serviceAccountFactsSql()}
     FROM auth.service_account_credentials c JOIN auth.service_accounts sa ON sa.id = c.service_account_id
     WHERE c.kind = 'api_token' AND c.status = 'active' AND (c.expires_at IS NULL OR c.expires_at > now())
-      AND sa.status = 'active' AND sa.kind IN ('standalone', 'agent')
+      AND sa.status = 'active' AND ${organizationAccountSql()}
       AND EXISTS (
         SELECT 1 FROM auth.app_access j JOIN auth.access a ON a.id = j.access_id
         WHERE j.app_id = ${appId} AND a.permission = 'admin' AND a.service_account_id = sa.id
@@ -359,7 +359,7 @@ const hasRestrictedManager = async (
   return false;
 };
 
-/** An empty group cannot keep the list manageable. User-delegated and resource-bound keys cannot be its last manager. */
+/** An empty group cannot keep the list manageable. Only a person or an account of the organization can be its last manager. */
 const hasEffectiveManager = async (
   app: ManagedApp,
   db: SQL,

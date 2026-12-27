@@ -9,6 +9,7 @@ import { buildNoteTitleTemplateContext, renderNoteTitleTemplate, validateNoteTit
 import { isPresentationMode, type PresentationMode } from "../lib/presentation-mode";
 import { generateUniqueShortId } from "../lib/short-id";
 import {
+  buildNotebookPermission,
   buildNotebookVisibleAccessCondition,
   getNotebookPermission,
   mayReadAcrossNotebooks,
@@ -166,6 +167,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
   const { userId } = params;
   if (!(await mayReadAcrossNotebooks(params))) return { items: [], total: 0 };
   const principalMatch = buildNotebookVisibleAccessCondition({ userId, serviceAccountId: params.serviceAccountId });
+  const level = buildNotebookPermission({ userId, serviceAccountId: params.serviceAccountId });
   const boundNotebookId = params.boundNotebookId ?? null;
   const requiredRank = params.requiredLevel === "admin" ? 3 : params.requiredLevel === "write" ? 2 : 1;
   const query = params.query?.trim().toLowerCase();
@@ -193,7 +195,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
           FROM notebooks.notebooks n
           LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
           JOIN LATERAL (
-            SELECT MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
+            SELECT MAX(CASE ${level} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
             FROM notebooks.notebook_access na
             JOIN auth.access a ON a.id = na.access_id
             WHERE na.notebook_id = n.id
@@ -227,7 +229,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
           FROM notebooks.notebooks n
           LEFT JOIN notebooks.notes h ON h.id = n.homepage_note_id
           JOIN LATERAL (
-            SELECT MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
+            SELECT MAX(CASE ${level} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
             FROM notebooks.notebook_access na
             JOIN auth.access a ON a.id = na.access_id
             WHERE na.notebook_id = n.id
@@ -249,7 +251,7 @@ export const listWithPermission = async (params: ListNotebooksParams): Promise<{
     SELECT COUNT(*)::int AS count
     FROM notebooks.notebooks n
     JOIN LATERAL (
-      SELECT MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
+      SELECT MAX(CASE ${level} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 ELSE 0 END)::int AS permission_rank
       FROM notebooks.notebook_access na
       JOIN auth.access a ON a.id = na.access_id
       WHERE na.notebook_id = n.id

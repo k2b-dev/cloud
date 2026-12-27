@@ -5,7 +5,7 @@ section: Operations
 order: 1255
 description: Upgrade and recover Code activation while preserving normal shares and version entries.
 tags: [code, operations, recovery]
-updated: 2026-12-08
+updated: 2026-12-27
 ---
 
 # Code activation recovery
@@ -175,8 +175,9 @@ the current manager's authority after waiting. Administration repairs recheck
 live Cloud-admin authority, including supported delegated credentials; an app
 session does not supply that authority.
 
-Code service accounts receive only direct View or Edit, never Manage or
-inherited group, signed-in or public access.
+Code service accounts receive View or Edit through a direct share. They can also
+read what is public, but never change it through a public share. They never
+receive Manage, and shares with groups or all signed-in people give them nothing.
 
 ## Version card snapshots
 

@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import { LIVE_LIMITS, type LiveViewer } from "@k2b/cloud/events";
 import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { ok, type Result } from "@k2b/stdlib";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import { type ContactPermissions, contactBook } from "../permissions";
@@ -57,6 +58,18 @@ const account = async (kind: "agent" | "standalone" | "resource_bound", resource
   return {
     actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read"] },
     accessSubject: { type: "service_account", serviceAccountId: row.id },
+  };
+};
+
+/** Code as a confirmed call of its version arrives: with more scopes than its shares give it. */
+const codeCaller = async (): Promise<BookCaller> => {
+  const { id } = await insertCodeAccount(`demo.item:${crypto.randomUUID()}`);
+  accountIds.push(id);
+  const serviceAccount = await serviceAccounts.get({ id });
+  if (!serviceAccount) throw new Error("Missing fixture account");
+  return {
+    actor: { kind: "service_account", serviceAccount, delegatedUser: null, scopes: ["read", "write"] },
+    accessSubject: { type: "service_account", serviceAccountId: id },
   };
 };
 
@@ -801,6 +814,46 @@ suite("Contacts service authorization (#1234 slice 2)", () => {
     } finally {
       await meter.close();
     }
+  });
+
+  test.each(["write", "admin"] as const)("Code reads a public book and changes nothing in it, also when everyone has %s", async (level) => {
+    const fresh = await makeFixture();
+    const code = await codeCaller();
+    const helper = scoped(await account("agent"), ["read", "write"]);
+    const share = async (bookId: string) => {
+      const [row] = await sql<{ id: string }[]>`INSERT INTO auth.access (permission) VALUES (${level}) RETURNING id`;
+      if (!row) throw new Error("Missing public grant");
+      accessIds.push(row.id);
+      await sql`INSERT INTO contacts.book_access (book_id, access_id) VALUES (${bookId}::uuid, ${row.id}::uuid)`;
+    };
+    const live = async (caller: BookCaller) =>
+      (await contactsLiveChannels.book.authorize(fresh.bookId, [{ id: "viewer", ...caller, scopes: ["read"] }])).size;
+    expect(await live(code)).toBe(0);
+    denied(await contactsService.book.get({ ...(await entry(code, fresh)), id: fresh.bookId }), "FORBIDDEN");
+    await share(fresh.bookId);
+    await share(fresh.targetBookId);
+    expect(await live(code)).toBe(1);
+
+    for (const operation of [...operations, ...denialOnly])
+      if (operation.level !== "read") denied(await operation.run(await entry(code, fresh), fresh), "FORBIDDEN");
+    // A favorite belongs to a person.
+    for (const operation of operations.filter(({ name, level }) => level === "read" && !name.startsWith("favorite.")))
+      expect((await operation.run(await entry(code, fresh), fresh)).ok, operation.name).toBeTrue();
+    const listed = async (caller: BookCaller) =>
+      unwrap(await contactsService.book.list(caller)).items.find((book) => book.id === fresh.bookId)?.permission;
+    const writable = async (caller: BookCaller) =>
+      unwrap(
+        await contactsService.book.listPage({ ...caller, pagination: { page: 1, perPage: 100 }, filter: { minimumPermission: "write" } }),
+      ).items.some((book) => book.id === fresh.bookId);
+    expect([await listed(code), await writable(code)]).toEqual(["read", false]);
+    // For everyone else the public share still gives its own level.
+    expect([await listed(helper), await writable(helper)]).toEqual(["write", true]);
+    const create = { bookId: fresh.bookId, data: { firstName: marker } };
+    expect((await contactsService.contact.create({ ...(await entry(helper, fresh)), ...create })).ok).toBeTrue();
+
+    await grant(fresh.bookId, code, "write");
+    expect([await listed(code), await writable(code)]).toEqual(["write", true]);
+    expect((await contactsService.contact.create({ ...(await entry(code, fresh)), ...create })).ok).toBeTrue();
   });
 
   test("new service reads and writes share identity grants, credential ceilings, and exact bindings", async () => {

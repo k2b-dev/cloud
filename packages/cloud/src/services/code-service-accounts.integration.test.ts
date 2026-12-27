@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { insertCodeAccount } from "../../../../scripts/fixtures/code-account";
 import { databaseSuite } from "../../../../scripts/fixtures/test-infra";
 import { appAccess } from "../contracts/app-access";
 import { sql } from "../runtime/clients";
@@ -21,9 +22,8 @@ suite("code service-account boundaries", () => {
     const appId = `code-test-${id}`;
     await sql`INSERT INTO auth.users(id, uid, provider, profile, admin)
       VALUES (${creatorId}::uuid, ${`creator-${id}`}, 'local', 'user', true)`;
-    await sql`INSERT INTO auth.service_accounts(id, name, kind, created_by)
-      VALUES (${id}::uuid, ${`code:app:${id}`}, 'code', ${creatorId}::uuid),
-        (${recipientId}::uuid, ${`recipient-${id}`}, 'agent', NULL)`;
+    await insertCodeAccount(`app:${id}`, { id });
+    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${recipientId}::uuid, ${`recipient-${id}`}, 'agent')`;
     const actor = await accounts.users.get({ id: creatorId });
     if (!actor) throw new Error("Missing creator");
     const principal = { type: "service_account" as const, serviceAccountId: id };
@@ -131,30 +131,33 @@ suite("code service-account boundaries", () => {
     }
   });
 
-  test("single resolvers and batched resource readers use only the exact code account grant", async () => {
+  test("single resolvers and batched resource readers use the exact code account grant and only read what is public", async () => {
     const id = crypto.randomUUID(),
       otherId = crypto.randomUUID(),
       groupId = crypto.randomUUID();
     const accessIds: string[] = [];
-    await sql`INSERT INTO auth.service_accounts(id, name, kind)
-      VALUES (${id}::uuid, ${`code:app:${id}`}, 'code'), (${otherId}::uuid, ${`code:app:${otherId}`}, 'code')`;
     await sql`INSERT INTO auth.groups(id, cn, name, provider) VALUES (${groupId}::uuid, ${id}, 'Fixture', 'local')`;
     // Even a stale membership row must never make a code account a group recipient.
-    await sql`INSERT INTO auth.service_account_groups(service_account_id, group_id) VALUES (${id}::uuid, ${groupId}::uuid)`;
+    await insertCodeAccount(`app:${id}`, { id, groupId });
+    await insertCodeAccount(`app:${otherId}`, { id: otherId });
     const principal = { type: "service_account" as const, serviceAccountId: id };
     try {
       const ambient = await sql<{ id: string }[]>`INSERT INTO auth.access(group_id, service_account_id, authenticated_only, permission)
-        VALUES (NULL, NULL, true, 'admin'), (NULL, NULL, false, 'admin'),
-          (${groupId}::uuid, NULL, false, 'admin'), (NULL, ${otherId}::uuid, false, 'write') RETURNING id`;
+        VALUES (NULL, NULL, true, 'admin'), (${groupId}::uuid, NULL, false, 'admin'), (NULL, ${otherId}::uuid, false, 'write') RETURNING id`;
       accessIds.push(...ambient.map((row) => row.id));
-      const check = async (expected: "none" | "write") => {
+      // Older callers that name only the account ask for its own entry alone.
+      const check = async (expected: "none" | "read" | "write", direct = expected) => {
         expect(await getEffectivePermission({ accessIds, subject: principal })).toBe(expected);
-        expect(await getEffectivePermission({ accessIds, serviceAccountId: id })).toBe(expected);
+        expect(await getEffectivePermission({ accessIds, serviceAccountId: id })).toBe(direct);
         const readers = await resolveResourceReaders([principal]);
         expect(readers).toHaveLength(1);
         expect(await getEffectivePermissions({ accessIds, subjects: readers.map((reader) => reader.subject) })).toEqual([expected]);
       };
       await check("none");
+      const [open] = await sql<{ id: string }[]>`INSERT INTO auth.access(permission) VALUES ('admin') RETURNING id`;
+      if (!open) throw new Error("Missing public grant");
+      accessIds.push(open.id);
+      await check("read", "none");
       const [own] = await sql<
         { id: string }[]
       >`INSERT INTO auth.access(service_account_id, permission) VALUES (${id}::uuid, 'write') RETURNING id`;
@@ -163,7 +166,7 @@ suite("code service-account boundaries", () => {
       await check("write");
       expect((await updateAccess({ id: own.id, permission: "admin" })).ok).toBe(false);
       await sql`DELETE FROM auth.access WHERE id = ${own.id}::uuid`;
-      await check("none");
+      await check("read", "none");
     } finally {
       for (const accessId of accessIds) await sql`DELETE FROM auth.access WHERE id = ${accessId}::uuid`;
       await sql`DELETE FROM auth.service_accounts WHERE id IN (${id}::uuid, ${otherId}::uuid)`;
@@ -174,8 +177,8 @@ suite("code service-account boundaries", () => {
   test("code accounts can never receive admin grants through inserts, upgrades, reassignment or account transitions", async () => {
     const codeId = crypto.randomUUID(),
       agentId = crypto.randomUUID();
-    await sql`INSERT INTO auth.service_accounts(id, name, kind)
-      VALUES (${codeId}::uuid, ${`code:app:${codeId}`}, 'code'), (${agentId}::uuid, ${`agent-${agentId}`}, 'agent')`;
+    await insertCodeAccount(`app:${codeId}`, { id: codeId });
+    await sql`INSERT INTO auth.service_accounts(id, name, kind) VALUES (${agentId}::uuid, ${`agent-${agentId}`}, 'agent')`;
     try {
       await expect(
         sql`INSERT INTO auth.access(service_account_id, permission)
@@ -192,9 +195,11 @@ suite("code service-account boundaries", () => {
       await expect(
         sql`UPDATE auth.access SET service_account_id = ${codeId}::uuid WHERE id = ${agentGrant.id}::uuid`.execute(),
       ).rejects.toMatchObject({ errno: "23514" });
-      await expect(sql`UPDATE auth.service_accounts SET kind = 'code' WHERE id = ${agentId}::uuid`.execute()).rejects.toMatchObject({
-        errno: "23514",
-      });
+      // The account of an agent has `admin`, so nothing may start to look after it.
+      await expect(
+        sql`UPDATE auth.service_accounts SET kind = 'code', name = ${`code:app:${agentId}`}, owned_by_type = 'cloud.app', owned_by_id = ${agentId},
+          managed_by_app = 'core', managed_for_type = 'core.code', managed_for_id = ${agentId} WHERE id = ${agentId}::uuid`.execute(),
+      ).rejects.toMatchObject({ errno: "23514", message: expect.stringContaining("admin") });
       expect(await sql<{ permission: string }[]>`SELECT permission FROM auth.access WHERE id = ${codeGrant.id}::uuid`).toEqual([
         { permission: "write" },
       ]);

@@ -479,10 +479,11 @@ test("HTTP disconnect propagates from the calling app through Core to the child 
   }
 });
 
-test("the child route preserves application-scoped credentials, resource binding and target entry policy", async () => {
+test("the child route preserves application-scoped credentials and the target entry policy", async () => {
   for (const options of [
     { serviceAccount: "standalone" as const, scopes: ["chat:read"] },
-    { serviceAccount: "resource_bound" as const, scopes: ["read"] },
+    { serviceAccount: "resource_bound" as const, scopes: ["chat:read"] },
+    { serviceAccount: "resource_bound" as const, scopes: ["read"], targetDenied: true },
     { targetDenied: true },
   ]) {
     const f = await fixture(options);
@@ -491,9 +492,15 @@ test("the child route preserves application-scoped credentials, resource binding
     expect(records.at(-1)).toMatchObject({
       parentInvocationId: parentId,
       status: "denied",
-      errorCode: options.serviceAccount === "standalone" ? "FORBIDDEN" : "app_access_denied",
+      errorCode: options.targetDenied ? "app_access_denied" : "FORBIDDEN",
     });
   }
+});
+
+test("the key of an object reaches another app for signed-in callers through a passed-on call", async () => {
+  const f = await fixture({ serviceAccount: "resource_bound", scopes: ["read"] });
+  expect((await f.request()).status).toBe(200);
+  expect(f.providerCalls()).toBe(1);
 });
 
 test("a mandate allowing the parent does not implicitly permit its child Query", async () => {

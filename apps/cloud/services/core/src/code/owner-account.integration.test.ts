@@ -7,7 +7,7 @@ import { compileCapabilities, invokeCompiledCapability } from "../../../../../..
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { aiCapabilities } from "../capabilities";
-import { type CodeContext } from "./access";
+import type { CodeContext } from "./access";
 import { readCodeOwnerAccount } from "./owner-account";
 import { codeOwnerCatalogFixture } from "./owner-registration.fixture";
 
@@ -220,12 +220,13 @@ suiteFor(
       await meter.close();
     }
   });
-  test("target app composes the identity with one live direct-only grant read, without granting on lookup", async () => {
+  test("target app composes the identity with one live grant read, without granting on lookup", async () => {
     const f = await fixture();
     const account = (await readCodeOwnerAccount({ owner: f.owner }, context())).account!;
     const grants = await sql<{ id: string }[]>`INSERT INTO auth.access(user_id,authenticated_only,permission)
       VALUES(NULL,false,'write'),(NULL,true,'write'),(${manager.id}::uuid,false,'write') RETURNING id`;
     const accessIds = grants.map((row) => row.id);
+    const publicAccessId = accessIds[0]!;
     const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,name,provider)
       VALUES('code-owner-target','Target group','local') RETURNING id`;
     await sql`INSERT INTO auth.service_account_groups(service_account_id,group_id) VALUES(${f.accountId}::uuid,${group!.id}::uuid)`;
@@ -236,16 +237,19 @@ suiteFor(
     const meter = await meterSql();
     try {
       const statements = await meter.during(async () => {
-        expect(await getEffectivePermission({ accessIds, subject: account.principal })).toBe("none");
+        // Of the public, signed-in, personal and group grants only the public one counts for Code, and only for reading.
+        expect(await getEffectivePermission({ accessIds, subject: account.principal })).toBe("read");
       });
       expect(statements).toHaveLength(1);
+      const withoutPublic = accessIds.filter((id) => id !== publicAccessId);
+      expect(await getEffectivePermission({ accessIds: withoutPublic, subject: account.principal })).toBe("none");
       const [direct] = await sql<
         { id: string }[]
       >`INSERT INTO auth.access(service_account_id,permission) VALUES(${f.accountId}::uuid,'write') RETURNING id`;
       accessIds.push(direct!.id);
       expect(await getEffectivePermission({ accessIds, subject: account.principal })).toBe("write");
       await sql`DELETE FROM auth.access WHERE id=${direct!.id}::uuid`;
-      expect(await getEffectivePermission({ accessIds, subject: account.principal })).toBe("none");
+      expect(await getEffectivePermission({ accessIds, subject: account.principal })).toBe("read");
     } finally {
       await meter.close();
     }

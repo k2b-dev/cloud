@@ -2,9 +2,11 @@ import { sql } from "@k2b/cloud";
 import type { AccessEntry } from "@k2b/cloud/contracts";
 import { CODE_LIST_MAX_ITEMS } from "@k2b/cloud/contracts";
 import {
+  type AccessPrincipalColumns,
   type AccessSubject,
   authorizedId,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   codeAccountPresenter,
   createAccess,
   createPermissionContext,
@@ -142,7 +144,7 @@ export const managedV2Bases = async (ids: string[], caller: BaseIdentity) => {
   return sql<{ id: string; name: string }[]>`SELECT b.id, b.name FROM grids.bases b
     WHERE b.id=ANY(${sql.array(allowed, "uuid")}) AND b.deleted_at IS NULL AND EXISTS (
       SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
-      WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
+      WHERE ba.base_id=b.id AND ${baseGrantLevel(caller.accessSubject)}='admin' AND ${basePrincipalCondition(caller.accessSubject)}) ORDER BY b.id`;
 };
 
 /** Exact ID or case-insensitive name, restricted to live management before bounding the result. */
@@ -156,7 +158,7 @@ export const lookupManagedV2Bases = async (reference: string, caller: BaseIdenti
   const managed = sql`b.deleted_at IS NULL
       AND (${boundId}::text IS NULL OR b.id::text=${boundId}) AND EXISTS (
         SELECT 1 FROM grids.base_access ba JOIN auth.access a ON a.id=ba.access_id
-        WHERE ba.base_id=b.id AND a.permission='admin' AND ${basePrincipalCondition(caller.accessSubject)})`;
+        WHERE ba.base_id=b.id AND ${baseGrantLevel(caller.accessSubject)}='admin' AND ${basePrincipalCondition(caller.accessSubject)})`;
   if (z.uuid().safeParse(reference).success) {
     const exact = await sql<{ id: string; name: string }[]>`SELECT b.id,b.name FROM grids.bases b
       WHERE b.id=${reference}::uuid AND ${managed}`;
@@ -182,17 +184,22 @@ export const basePermissions = async (baseId: string, callers: readonly BaseIden
   );
 };
 
-/** Canonical principal predicate over joined `auth.access a` rows, for list queries. */
-export const basePrincipalCondition = (subject: AccessSubject) =>
-  buildAccessPrincipalCondition({
-    subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+const accessRow = (): Required<AccessPrincipalColumns> => ({
+  userId: sql`a.user_id`,
+  groupId: sql`a.group_id`,
+  serviceAccountId: sql`a.service_account_id`,
+  authenticatedOnly: sql`a.authenticated_only`,
+  permission: sql`a.permission`,
+});
+
+/**
+ * Canonical principal predicate over joined `auth.access a` rows, for list queries. A query that needs more than read
+ * takes the level from `baseGrantLevel()`, never from the row.
+ */
+export const basePrincipalCondition = (subject: AccessSubject) => buildAccessPrincipalCondition({ subject, columns: accessRow() });
+
+/** The level that a matching `auth.access a` row gives the subject. */
+export const baseGrantLevel = (subject: AccessSubject) => buildAccessPrincipalPermission({ subject, columns: accessRow() });
 
 type AccessRow = {
   access_id: string;

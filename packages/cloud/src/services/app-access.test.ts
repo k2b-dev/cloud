@@ -110,7 +110,7 @@ describe("application entry rules", () => {
     expect(evaluateAppAccess(person({ roles: ["admin"] }), app, { app_id: app.id, configured: true, permission: null })).toBe(false);
     expect(evaluateAppAccess(person(), { id: "new", access: appAccess.grants() })).toBe(false);
   });
-  test("credential scope, resource binding and expiry cap all rules", () => {
+  test("credential scope and expiry cap all rules; the key of another app's object enters like any other account", () => {
     setSystemTime(new Date("2026-10-22T12:00:00Z"));
     const authority = service();
     const app = { id: "invoices", access: appAccess.signedIn() };
@@ -118,11 +118,61 @@ describe("application entry rules", () => {
     expect(evaluateAppAccess({ ...authority, scopes: ["ai:inference"] }, app)).toBe(false);
     if (authority.actor.kind !== "service_account") throw new Error("fixture");
     authority.actor.serviceAccount = { ...authority.actor.serviceAccount, kind: "resource_bound", appId: "files" };
-    expect(evaluateAppAccess(authority, app)).toBe(false);
+    expect(evaluateAppAccess(authority, app)).toBe(true);
+    expect(evaluateAppAccess(authority, { id: "ops", access: appAccess.roles(["admin"]) })).toBe(false);
+    expect(evaluateAppAccess(authority, { id: "listed", access: appAccess.grants() })).toBe(false);
     authority.actor.serviceAccount.appId = "invoices";
     expect(evaluateAppAccess(authority, app)).toBe(true);
     authority.actor.credentialExpiresAt = "2026-10-22T12:00:00Z";
     expect(evaluateAppAccess(authority, app)).toBe(false);
+  });
+  test("a key without scopes sets no limit, an empty list only for the key of a person", () => {
+    const thing = { type: "contacts.book", id: "book" };
+    const own = { access: "own" as const, managedBy: null };
+    const accounts = {
+      person: {
+        kind: "user_delegated" as const,
+        owner: { kind: "person" as const, userId: user.id },
+        access: "owner" as const,
+        managedBy: null,
+      },
+      agent: { kind: "agent" as const, owner: { kind: "organization" as const }, ...own },
+      object: { kind: "resource_bound" as const, appId: "contacts", owner: { kind: "resource" as const, ref: thing }, ...own },
+    };
+    const listed = { id: "listed", access: appAccess.grants() };
+    const state = (permission: "read" | null) => ({ app_id: listed.id, configured: true, permission });
+    const enters = (name: keyof typeof accounts, unscoped: boolean, admin = false) => {
+      const base = service();
+      if (base.actor.kind !== "service_account") throw new Error("fixture");
+      const authority: RequestAuthority = {
+        ...base,
+        scopes: [],
+        actor: {
+          ...base.actor,
+          scopes: [],
+          ...(unscoped ? { unscoped: true as const } : {}),
+          delegatedUser: name === "person" ? { ...user, roles: admin ? ["user", "admin"] : ["user"] } : null,
+          serviceAccount: { ...base.actor.serviceAccount, ...accounts[name] },
+        },
+      };
+      return {
+        signedIn: evaluateAppAccess(authority, { id: "open", access: appAccess.signedIn() }),
+        onList: evaluateAppAccess(authority, listed, state("read")),
+        notOnList: evaluateAppAccess(authority, listed, state(null)),
+        admins: evaluateAppAccess(authority, { id: "ops", access: appAccess.roles(["admin"]) }),
+        ownApp: evaluateAppAccess(authority, { id: "contacts", access: appAccess.signedIn() }),
+      };
+    };
+    const admitted = { signedIn: true, onList: true, notOnList: false, admins: false, ownApp: true };
+    const refused = { signedIn: false, onList: false, notOnList: false, admins: false, ownApp: false };
+    expect(enters("person", true)).toEqual(admitted);
+    expect(enters("person", false)).toEqual(admitted);
+    expect(enters("person", true, true)).toEqual({ ...admitted, admins: true });
+    expect(enters("agent", true)).toEqual(admitted);
+    expect(enters("agent", false)).toEqual(refused);
+    // The key of an object without scopes stays in the application of the object.
+    expect(enters("object", true)).toEqual({ ...refused, ownApp: true });
+    expect(enters("object", false)).toEqual(refused);
   });
   test("personal full-access API keys keep their empty-scope meaning; prefixed scopes remain bounded", () => {
     const authority = service();
@@ -190,7 +240,7 @@ describe("resource-derived app access", () => {
     }
   });
 
-  test("credential ceilings are checked before the adapter; a bound account selects only its resource type", async () => {
+  test("credential ceilings are checked before the adapter; a bound account of this app selects only its resource type", async () => {
     setSystemTime(new Date("2026-10-28T12:00:00Z"));
     const workspace = mock(async () => true);
     const project = mock(async () => true);
@@ -209,10 +259,14 @@ describe("resource-derived app access", () => {
         resourceType: "project",
         resourceId: "one",
       };
-      expect(await canUseApp(authority, app)).toBe(false);
       authority.actor.serviceAccount.appId = app.id;
       expect(await canUseApp(authority, app)).toBe(true);
       expect(workspace).not.toHaveBeenCalled();
+      expect(project).toHaveBeenCalledTimes(1);
+      // The account of another app's object has no type here, so what was shared with it decides, whatever its type is called.
+      authority.actor.serviceAccount.appId = "other";
+      expect(await canUseApp({ ...authority }, app)).toBe(true);
+      expect(workspace).toHaveBeenCalledTimes(1);
       expect(project).toHaveBeenCalledTimes(1);
       authority.actor.credentialExpiresAt = "2026-10-28T12:00:00Z";
       expect(await canUseApp(authority, app)).toBe(false);

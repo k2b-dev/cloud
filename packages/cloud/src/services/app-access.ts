@@ -7,6 +7,7 @@ import {
   resourceAccessSignal,
   resourceAppAccess,
 } from "../_internal/app-access-resources";
+import { isCodeAccount } from "../access/service-account-facts";
 import { startBounded } from "../api/fanout";
 import type { AppMeta } from "../contracts/app";
 import { AppAccessRuleSchema, type FixedAppAccessRule } from "../contracts/app-access";
@@ -23,7 +24,7 @@ const confirmedCodeInvocation = (authority: RequestAuthority | null): boolean =>
   return (
     authority?.credentialKind === "invocation" &&
     actor?.kind === "service_account" &&
-    actor.serviceAccount.kind === "code" &&
+    isCodeAccount(actor.serviceAccount) &&
     actor.serviceAccount.status === "active" &&
     actor.delegation?.credentialKind === "mandate" &&
     !!actor.delegation.mandateId &&
@@ -45,18 +46,22 @@ export const appAccessAuthority = <E extends AuthContext>(c: Context<E>): Reques
   return auth.getAuthority(c);
 };
 
-/** Credential ceilings alone: status, binding, expiry and scopes. Pure, so a batch can recheck it per target. */
+/** Credential ceilings alone: status, expiry and scopes. Pure, so a batch can recheck it per target. */
 export const credentialAllows = (authority: RequestAuthority, appId: string): boolean => {
   const actor = authority.actor;
   if (actor.kind === "service_account") {
-    if (actor.serviceAccount.status !== "active" || actor.serviceAccount.kind === "code") return false;
-    if (actor.serviceAccount.kind === "resource_bound" && actor.serviceAccount.appId !== appId) return false;
+    if (actor.serviceAccount.status !== "active" || isCodeAccount(actor.serviceAccount)) return false;
     if (actor.credentialExpiresAt && !(new Date(actor.credentialExpiresAt).getTime() > Date.now())) return false;
   }
   const credentialKind = authority.credentialKind === "invocation" ? actor.delegation?.credentialKind : authority.credentialKind;
   if (authority.scopes.includes("ai:inference")) return false;
   // Keys with scopes retain their caps; app-prefixed scopes are already used by applications.
-  if (credentialKind === "session" || credentialKind === "mandate" || isUnlimitedApiKey(authority)) return true;
+  if (credentialKind === "session" || credentialKind === "mandate") return true;
+  if (isUnlimitedApiKey(authority)) {
+    // Without scopes, nothing limits the key of an object in another application, so it enters only its own.
+    const ownApp = actor.kind === "service_account" ? actor.serviceAccount.appId : null;
+    return ownApp === null || ownApp === appId;
+  }
   return authority.scopes.some((scope) =>
     ["read", "write", "admin", `${appId}:read`, `${appId}:write`, `${appId}:admin`, `${appId}:*`].includes(scope),
   );
@@ -78,7 +83,7 @@ const fixedAllows = (authority: RequestAuthority, rule: FixedAppAccessRule): boo
 
 /** Pure decision shared by single-app and batched reads. Missing grant state means unconfigured, not an implicit grant. */
 export const evaluateAppAccess = (authority: RequestAuthority | null, app: AccessApp, state?: GrantState): boolean => {
-  if (authority?.actor.kind === "service_account" && authority.actor.serviceAccount.kind === "code")
+  if (authority?.actor.kind === "service_account" && isCodeAccount(authority.actor.serviceAccount))
     return confirmedCodeInvocation(authority);
   if (app.access === undefined) return true; // Step 1 compatibility; no inferred entry rule.
   if (!authority || !credentialAllows(authority, app.id)) return false;

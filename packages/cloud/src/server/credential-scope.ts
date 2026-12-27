@@ -1,3 +1,4 @@
+import { usesOwnerRights } from "../access/service-account-facts";
 import type { ServiceAccount } from "../services/service-accounts";
 import type { InvocationProvenance, RequestActor, RequestAuthority } from "./middleware/auth";
 import { hasPermission, PERMISSION_LEVELS, type PermissionLevel } from "./services/access";
@@ -50,7 +51,7 @@ export const isUnlimitedApiKey = (authority: RequestAuthority): boolean => {
   const kind = authority.credentialKind === "invocation" ? actor.delegation?.credentialKind : authority.credentialKind;
   if (kind !== "api_key" || actor.kind !== "service_account") return false;
   const scopes = signedInScopes(authority);
-  return scopes === null || (actor.serviceAccount.kind === "user_delegated" && scopes.length === 0);
+  return scopes === null || (usesOwnerRights(actor.serviceAccount) && scopes.length === 0);
 };
 
 /** Actors retain raw scopes for durable authorization; invocation provenance identifies their source. */

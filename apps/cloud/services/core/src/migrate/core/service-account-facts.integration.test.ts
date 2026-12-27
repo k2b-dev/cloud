@@ -74,6 +74,24 @@ const toReleaseSchema = async () => {
   await sql`CREATE OR REPLACE TRIGGER service_account_credential_transition
     BEFORE UPDATE OF kind, app_id, resource_type, resource_id ON auth.service_accounts
     FOR EACH ROW EXECUTE FUNCTION auth.check_service_account_credential_transition()`.simple();
+  await sql`CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
+    DECLARE account_kind TEXT;
+    BEGIN
+      SELECT kind INTO account_kind FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
+      IF account_kind = 'code' AND NEW.permission = 'admin' THEN
+        RAISE EXCEPTION 'Code accounts cannot receive admin access' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
+    BEGIN
+      IF NEW.kind = 'code' AND EXISTS (SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin') THEN
+        RAISE EXCEPTION 'Code accounts cannot retain admin access' USING ERRCODE = '23514';
+      END IF;
+      RETURN NEW;
+    END $$ LANGUAGE plpgsql;
+    CREATE OR REPLACE TRIGGER code_access_transition BEFORE UPDATE OF kind ON auth.service_accounts
+      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition()`.simple();
   await sql`ALTER TABLE auth.service_accounts DROP COLUMN IF EXISTS owned_by_user_id, DROP COLUMN IF EXISTS owned_by_type,
     DROP COLUMN IF EXISTS owned_by_id, DROP COLUMN IF EXISTS account_access, DROP COLUMN IF EXISTS managed_by_app,
     DROP COLUMN IF EXISTS managed_for_type, DROP COLUMN IF EXISTS managed_for_id`.simple();
@@ -314,7 +332,7 @@ databaseSuite()("the facts about a service account", () => {
         const principal = { sub: accountId, principal_type: "service_account" as const, ...subject };
 
         const code = row.kind === "code";
-        // An account at an object may use only the app of that object.
+        // The account of an object runs its orders in the app of that object.
         const app = row.binding?.[0] ?? "grids";
         const [mandate] = await sql<{ id: string }[]>`INSERT INTO auth.mandates
           (subject_kind, subject_service_account_id, owner_app_id, workload_type, workload_id, policy)

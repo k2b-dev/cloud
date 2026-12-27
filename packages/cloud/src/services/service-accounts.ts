@@ -18,7 +18,7 @@ export type StandaloneServiceAccountKind = Extract<ServiceAccountKind, "standalo
 export const STANDALONE_SERVICE_ACCOUNT_KINDS = ["standalone", "agent"] as const satisfies readonly StandaloneServiceAccountKind[];
 
 /** Accounts that resolve their own resource grants instead of a user or resource binding.
- * Code accounts use only their exact account grant; other principal tiers never apply.
+ * Code uses its own grant and reads what is public; groups and all signed-in people never include it.
  */
 export const serviceAccountUsesOwnGrants = (kind: ServiceAccountKind): kind is StandaloneServiceAccountKind | "code" =>
   kind === "standalone" || kind === "agent" || kind === "code";

@@ -383,7 +383,9 @@ for (const app of apps)
         expect(await canUseApp(service(app.id, kind, [`${app.id}:read`]), app)).toBe(!adminOnly);
         expect(await canUseApp(service(app.id, kind, ["different-app:read"]), app)).toBe(false);
       }
-      expect(await canUseApp(service("different-app", "resource_bound"), app)).toBe(false);
+      // The key of an object also gets into every other app for signed-in callers, and never into one for administrators.
+      expect(await canUseApp(service("different-app", "resource_bound"), app)).toBe(!adminOnly);
+      expect(await canUseApp(service("different-app", "resource_bound", ["different-app:read"]), app)).toBe(false);
       expect(await canUseApp(service(app.id, "user_delegated", []), app)).toBe(!adminOnly);
       expect(await canUseApp(service(app.id, "user_delegated", [], true), app)).toBe(true);
       expect(await canUseApp(service(app.id, "user_delegated", ["ai:inference"], true), app)).toBe(false);
