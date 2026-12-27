@@ -266,7 +266,8 @@ export async function main(input, cloud) {
       if (opened === 1) {
         await Bun.sleep(5);
         stored += size;
-        if (stored > 10 * MiB) return { ok: false, error: { code: "code_file_size_limit", status: 413, message: "Die Datei ist zu groß." } };
+        if (stored > 10 * MiB)
+          return { ok: false, error: { code: "code_file_size_limit", status: 413, message: "Die Datei ist zu groß." } };
       }
       files.set(input.id, (files.get(input.id) ?? 0) + size);
     }
