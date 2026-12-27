@@ -1470,6 +1470,39 @@ describe("Grids durable destruction jobs", () => {
     expect(receipt!.started_by).toBe(`service_account:${account.data.id}`);
   });
 
+  jobTest("a key without scopes keeps no limit in a queued job, and an empty list still allows nothing", async () => {
+    const created = await serviceAccounts.createStandalone({ name: "Fixture agent", kind: "agent" });
+    if (!created.ok) throw new Error(created.error.message);
+    const agent = created.data;
+    const keyed = (limit: { scopes: string[]; unscoped?: true }): BaseCaller =>
+      testCaller({
+        actor: { kind: "service_account", serviceAccount: agent, delegatedUser: null, ...limit, credentialId: testUuid() },
+        accessSubject: { type: "service_account", serviceAccountId: agent.id },
+      });
+    const unscoped = keyed({ scopes: [], unscoped: true });
+    const f = await fixture(1);
+    const granted = await grantBaseAccess({
+      baseId: f.id,
+      principal: { type: "service_account", serviceAccountId: agent.id },
+      permission: "admin",
+      caller,
+    });
+    if (!granted.ok) throw new Error(granted.error.message);
+    expect((await createDestruction(f.id, f.input, keyed({ scopes: [] }))).ok).toBe(false);
+    expect((await createDestruction(f.id, f.input, unscoped)).ok).toBe(true);
+    expect((await loadDestruction(f.input.id))!.authority.actor).toMatchObject({ scopes: null });
+    // A stored empty list is the one of a key from before.
+    await sql`UPDATE grids.destruction_jobs SET authority=jsonb_set(authority,'{actor,scopes}','[]'::jsonb) WHERE id=${f.input.id}::uuid`;
+    await runDestruction(f.input.id, 1, context());
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "failed" });
+    expect(await f.base.getTrashed("entry", 1)).not.toBeNull();
+    await sql`UPDATE grids.destruction_jobs SET authority=jsonb_set(authority,'{actor,scopes}','null'::jsonb) WHERE id=${f.input.id}::uuid`;
+    expect((await retryDestruction(f.id, f.input.id, unscoped)).ok).toBe(true);
+    await runDestruction(f.input.id, 2, context());
+    expect(await loadDestruction(f.input.id)).toMatchObject({ status: "done" });
+    expect(await f.base.getTrashed("entry", 1)).toBeNull();
+  });
+
   jobTest("cancellation waits for an accepted step, then prevents later items and settles an external fence", async () => {
     const f = await fixture(2);
     await createDestruction(f.id, f.input, caller);

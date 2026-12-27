@@ -26,7 +26,7 @@ import {
   DestructionInputSchema,
 } from "./destruction-contracts";
 import { auditDestructionState, reconcileAuditDestruction } from "./destruction-state";
-import { actorIdOf } from "./people";
+import { actorIdOf, ownActorIds } from "./people";
 import { GRIDS_RSQL_BUDGETS, PlatformHost } from "./platform-store";
 import { purgeRecord } from "./records";
 
@@ -37,7 +37,12 @@ const jobs = lazySync((sync) => sync.job<{ id: string; attempt: number }>({ id: 
 const AuthoritySchema = z.object({
   actor: z.discriminatedUnion("type", [
     z.object({ type: z.literal("user"), id: z.uuid() }),
-    z.object({ type: z.literal("service_account"), id: z.uuid(), scopes: z.array(z.string()) }),
+    z.object({
+      type: z.literal("service_account"),
+      id: z.uuid(),
+      scopes: z.array(z.string()).nullable(),
+      credentialId: z.uuid().nullish(),
+    }),
   ]),
   subject: z.discriminatedUnion("type", [
     z.object({ type: z.literal("user"), userId: z.uuid(), delegatedByServiceAccountId: z.uuid().nullable().optional() }),
@@ -105,7 +110,14 @@ async function currentCaller(authority: Authority): Promise<BaseCaller | null> {
       return null;
   } else if (authority.subject.type !== "service_account" || authority.subject.serviceAccountId !== account.id || user) return null;
   return {
-    actor: { kind: "service_account", serviceAccount: account, delegatedUser: user, scopes: authority.actor.scopes },
+    actor: {
+      kind: "service_account",
+      serviceAccount: account,
+      delegatedUser: user,
+      scopes: authority.actor.scopes ?? [],
+      ...(authority.actor.scopes === null ? { unscoped: true as const } : {}),
+      credentialId: authority.actor.credentialId ?? null,
+    },
     destruction: true,
     accessSubject: authority.subject,
   };
@@ -150,7 +162,13 @@ export async function createDestruction(baseId: string, input: DestructionInput,
     actor:
       caller.actor.kind === "user"
         ? { type: "user", id: caller.actor.user.id }
-        : { type: "service_account", id: caller.actor.serviceAccount.id, scopes: [...caller.actor.scopes] },
+        : {
+            type: "service_account",
+            id: caller.actor.serviceAccount.id,
+            // `null` for a key without scopes. An empty list allows nothing and must stay one.
+            scopes: caller.actor.unscoped && caller.actor.scopes.length === 0 ? null : [...caller.actor.scopes],
+            credentialId: caller.actor.credentialId ?? null,
+          },
     subject: caller.accessSubject,
   };
   const result = await managed(baseId, caller, async (tx, baseId, base): Promise<Result<Destruction>> => {
@@ -159,7 +177,7 @@ export async function createDestruction(baseId: string, input: DestructionInput,
     const existing = await loadDestruction(parsed.data.id, tx);
     if (existing)
       return existing.base_id === baseId.toLowerCase() &&
-        existing.created_by === actorIdOf(caller.actor) &&
+        (await ownActorIds(caller.actor, tx)).includes(existing.created_by) &&
         (
           await tx`SELECT 1 FROM grids.destruction_jobs WHERE id=${parsed.data.id}::uuid AND selection=${JSON.stringify(parsed.data)}::text::jsonb`
         ).length > 0

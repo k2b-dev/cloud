@@ -423,6 +423,16 @@ suiteFor(
     expect([laptop, server, models].map((key) => key.credential.scopes)).toEqual([null, null, [AI_INFERENCE_SCOPE]]);
     const names = async () => (await serviceAccountCredentials.listForDelegatedUser({ userId: user.id })).map((key) => key.name).sort();
     expect(await names()).toEqual(["Laptop", "Models", "Old", "Older", "Server"]);
+    // What one of them stored belongs to all of them, and to nobody else.
+    const stranger = valueOf(await createServiceAccountWithKey({ owner: await ofPerson(await person()), name: "Laptop" }));
+    const agent = valueOf(await createServiceAccountWithKey({ owner: ofOrganization(await person(true)), name: "Agent" }));
+    const own = (id: string, kind = "service_account") => serviceAccounts.ownIds({ kind, id });
+    const together = await own(shared.id);
+    expect(together[0]).toBe(shared.id);
+    expect(together.toSorted()).toEqual([shared.id, ...accounts].toSorted());
+    for (const id of accounts) expect(await own(id)).toEqual(together);
+    for (const { credential } of [stranger, agent]) expect(await own(credential.serviceAccountId)).toEqual([credential.serviceAccountId]);
+    expect(await own(user.id, "user")).toEqual([user.id]);
     // The page of the administrator reads the same keys by the person.
     const overview = await serviceAccountCredentials.listOverview({
       filter: { userId: user.id, serviceAccountKind: "user_delegated", credentialStatus: "active" },
@@ -437,6 +447,7 @@ suiteFor(
     expect(await serviceAccounts.get({ id: accounts[0]! })).toMatchObject({ name: "Laptop", status: "disabled" });
     expect(await statusOf(accounts[2]!)).toBe("disabled");
     expect(await names()).toEqual(["Old", "Older", "Server"]);
+    expect(await own(accounts[1]!)).toEqual(together);
     for (const key of [old, older, server]) expect(await authenticateApiToken(key.token), key.credential.name).not.toBeNull();
     for (const key of [laptop, models]) expect(await authenticateApiToken(key.token), key.credential.name).toBeNull();
 

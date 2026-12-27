@@ -9,7 +9,7 @@ import {
   type RequestAuthority,
   recursiveServiceAccountGroupIdsSubquery,
 } from "@k2b/cloud/server";
-import { escapeLikePattern, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { escapeLikePattern, logger, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { type DateContext, dates } from "@k2b/stdlib";
 import type {
   AssignedToFilter,
@@ -1946,6 +1946,10 @@ const writableSpaceId = async (tx: SqlExecutor, id: string, authority?: RequestA
 
 const createRequest = (spaceId: string, data: CreateItem) => ({ spaceId, ...data, requestKey: undefined });
 
+/** The API keys of one person share their request keys. The oldest account comes first and stands for all in the lock. */
+const requestOwners = async ({ kind, id }: SpaceActivityIdentity, db: SqlExecutor): Promise<string[]> =>
+  id === null ? [] : serviceAccounts.ownIds({ kind, id }, db);
+
 const readCreateReceipt = async (
   db: SqlExecutor,
   params: {
@@ -1958,7 +1962,8 @@ const readCreateReceipt = async (
   const [receipt] = await db<{ item_id: string | null; same_request: boolean; response: SpaceItem; public_response: SpaceItem }[]>`
     SELECT item_id, response, public_response, request = ${createRequest(params.spaceId, params.data)}::jsonb AS same_request
     FROM spaces.item_create_requests
-    WHERE actor_kind = ${params.actor.kind} AND actor_id = ${params.actor.id}::uuid
+    WHERE actor_kind = ${params.actor.kind}
+      AND actor_id = ANY(${toPgUuidArray(await requestOwners(params.actor, db))}::uuid[])
       AND request_key = ${params.data.requestKey?.trim()} AND expires_at > now()
   `;
   if (!receipt) return { ok: true, data: null };
@@ -2006,7 +2011,7 @@ export const create = async (params: {
       const actor = params.actor ?? (createdBy ? { kind: "user" as const, id: createdBy } : systemActor);
       const keyed = requestKey !== undefined && ItemRequestKeySchema.safeParse(requestKey).success && actor.id && actor.kind !== "system";
       if (keyed) {
-        await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-create'), hashtext(${`${actor.kind}:${actor.id}:${requestKey}`}))`;
+        await tx`SELECT pg_advisory_xact_lock(hashtext('spaces.item-create'), hashtext(${`${actor.kind}:${(await requestOwners(actor, tx))[0]}:${requestKey}`}))`;
       }
       const replay = keyed
         ? await readCreateReceipt(tx, {

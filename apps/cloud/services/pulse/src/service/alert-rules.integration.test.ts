@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { suiteFor, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { adminFixtureIdentity } from "../store/admin-identity.test-fixture";
 import { baseStore } from "../store/base-store";
@@ -229,6 +230,22 @@ suiteFor("database")("alert rules preserve rights, revisions and bounded control
     if (!created.ok) throw new Error("Cannot create alert fixture");
     expect(await alertRules.save(input)).toEqual(created);
     expect(await alertRules.save({ ...input, warn: 81 })).toMatchObject({ ok: false, error: { status: 409 } });
+    // Two API keys of one person share a repeated request.
+    const keyOf = async () => {
+      const account = await serviceAccounts.createUserDelegated({ name: "Personal key", delegatedUserId: writer!.id });
+      const { actor } = adminFixtureIdentity(writer!.id, false);
+      if (!account.ok || actor.kind !== "user") throw new Error("Missing personal key fixture");
+      return {
+        actor: { kind: "service_account" as const, serviceAccount: account.data, delegatedUser: actor.user, scopes: ["write"] },
+        accessSubject: { type: "user" as const, userId: writer!.id, delegatedByServiceAccountId: account.data.id },
+      };
+    };
+    const keyed = { ...input, name: "By key", idempotencyKey: "by-key" };
+    const byKey = await alertRules.save({ ...keyed, ...(await keyOf()) });
+    if (!byKey.ok) throw new Error(byKey.error.message);
+    expect(await alertRules.save({ ...keyed, ...(await keyOf()) })).toEqual(byKey);
+    await sql`DELETE FROM pulse.alert_rules WHERE short_id=${byKey.data.id}`;
+    await sql`DELETE FROM pulse.base_activity WHERE base_id=${baseId}::uuid AND actor->>'id'<>${writer!.id}`;
     expect(await alertRules.get({ ...read, ruleId: created.data.id })).toEqual(created);
     const activity = await sql<
       { kind: string; actor: { id: string }; request_id: string }[]

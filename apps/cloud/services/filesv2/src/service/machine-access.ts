@@ -62,6 +62,18 @@ export async function currentMachine(actor: RequestActor) {
   if (actor.kind !== "service_account" || !machineActor(actor) || actor.delegatedUser) throw new FilesError("forbidden", 403);
   return currentCredential(actor);
 }
+/**
+ * The caller of a link that was issued earlier, checked against its live account and key. The link stores a key without
+ * scopes as an empty list, so whether the key sets no limit comes from the key itself.
+ */
+export async function currentLinkActor(
+  stored: Omit<Extract<RequestActor, { kind: "service_account" }>, "unscoped">,
+): Promise<Extract<RequestActor, { kind: "service_account" }>> {
+  await currentCredential(stored);
+  const credential =
+    stored.credentialId && stored.scopes.length === 0 ? await serviceAccountCredentials.getOverview({ id: stored.credentialId }) : null;
+  return credential?.scopes === null ? { ...stored, unscoped: true } : stored;
+}
 export async function currentCredential(actor: Extract<RequestActor, { kind: "service_account" }>) {
   const account = await serviceAccounts.get({ id: actor.serviceAccount.id });
   if (!account || account.status !== "active" || account.kind !== actor.serviceAccount.kind || account.kind === "resource_bound")
@@ -467,7 +479,7 @@ export async function readTransferTicket(token: string) {
       (!delegatedUser || (delegatedUser.accountExpires && Date.parse(delegatedUser.accountExpires) <= Date.now()))
     )
       throw new FilesError("forbidden", 403);
-    const machine: Extract<RequestActor, { kind: "service_account" }> = {
+    actor = await currentLinkActor({
       kind: "service_account",
       serviceAccount: account,
       delegatedUser,
@@ -475,9 +487,7 @@ export async function readTransferTicket(token: string) {
       credentialId: ticket.credential_id,
       oauthClientId: ticket.oauth_client_id,
       credentialExpiresAt: ticket.credential_expires_at?.toISOString() ?? null,
-    };
-    await currentCredential(machine);
-    actor = machine;
+    });
   }
   const payload: unknown = await secrets.decrypt(ticket.payload);
   // Encrypted, application-generated values only; never accept a caller-selected upstream URL.

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { sql } from "@k2b/cloud";
-import { audit, encryptSecret, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
+import { accounts, audit, encryptSecret, serviceAccountCredentials, serviceAccounts, toPgTextArray } from "@k2b/cloud/services";
 import { createTestBrowserSignIn } from "@k2b/cloud/services/session/session.test-fixture";
 import { signedInLimit } from "../../../../../../scripts/fixtures/personal-api-keys";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
@@ -9,6 +9,7 @@ import type { CommandState } from "../contracts";
 import { newShortId } from "../lib/short-id";
 import { grantMailboxAccess } from "./access";
 import { auditActorFromRequest, type MailRequestContext } from "./auth";
+import { commandStillAuthorized, type StoredCommandAuthorization } from "./command-authorization";
 import { executeMutationCommand, finishUndoRequests, runMailboxCommandsJob } from "./command-runtime";
 import { recordUndoRequests, resolveUndoRequests } from "./command-undo";
 import { createActorCommands } from "./commands";
@@ -455,6 +456,101 @@ suite("mail conversation action undo", () => {
         request_id: requestId,
       },
     ]);
+  });
+
+  test("the API keys of one person repeat and undo each other's moves, another person's key does not", async () => {
+    const keyOf = async (id: string) => {
+      const [user, browserSignIn] = [await accounts.users.get({ id }), await createTestBrowserSignIn(id)];
+      if (!user) throw new Error("Missing person");
+      const created = await serviceAccountCredentials.createUserApiToken({ user, browserSignIn, name: `Key ${crypto.randomUUID()}` });
+      if (!created.ok) throw new Error(created.error.message);
+      const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+      if (!authenticated?.delegatedUser) throw new Error("The personal API key did not authenticate as its user");
+      return {
+        actor: {
+          kind: "service_account",
+          serviceAccount: authenticated.serviceAccount,
+          delegatedUser: authenticated.delegatedUser,
+          ...signedInLimit(authenticated.credential),
+          credentialId: authenticated.credential.id,
+          credentialExpiresAt: authenticated.credential.expiresAt,
+        },
+        accessSubject: { type: "user", userId: id },
+        requestId: `undo-two-keys-${crypto.randomUUID()}`,
+      } satisfies MailRequestContext;
+    };
+    const [first, second, stranger] = [await keyOf(userId), await keyOf(userId), await keyOf(readerId)];
+    await sql`UPDATE auth.access SET permission = 'write' WHERE user_id = ${readerId}::uuid
+      AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+    try {
+      const row = await fixture("queued", inboxId, 1, first);
+      const [stored] = await sql<{ idempotency_key: string; correlation_id: string }[]>`
+        SELECT idempotency_key, correlation_id FROM mail.commands WHERE id = ${row.commandId}::uuid`;
+      const again = (context: MailRequestContext) =>
+        createActorCommands({
+          context,
+          mailboxId,
+          inputs: [
+            {
+              kind: "move",
+              idempotencyKey: stored!.idempotency_key,
+              correlationId: stored!.correlation_id,
+              messageId: row.messageId,
+              remoteMessageRefId: row.refId,
+              sourceFolderId: inboxId,
+              destinationFolderId: archiveId,
+            },
+          ],
+        });
+      expect(await again(second)).toMatchObject({ ok: true, data: [{ id: row.commandId }] });
+      expect(await again(stranger)).toMatchObject({ ok: false, error: { status: 409 } });
+      await serviceAccounts.setStatus({ id: first.actor.serviceAccount.id, status: "disabled" });
+      expect(await undo(row, [row.commandId], stranger)).toMatchObject({ ok: false, error: { code: "NOT_FOUND" } });
+      expect(await undo(row, [row.commandId], second)).toMatchObject({ ok: true, data: { commands: [{ outcome: "cancelled" }] } });
+    } finally {
+      await sql`UPDATE auth.access SET permission = 'read' WHERE user_id = ${readerId}::uuid
+        AND id IN (SELECT access_id FROM mail.mailbox_access WHERE mailbox_id = ${mailboxId}::uuid)`;
+    }
+  });
+
+  test("a queued move of an agent's key without scopes stays allowed, and an empty list still allows nothing", async () => {
+    if (context.actor.kind !== "user") throw new Error("The test context must be a user");
+    await sql`UPDATE auth.users SET admin = true WHERE id = ${userId}::uuid`;
+    const created = await serviceAccountCredentials.createServiceAccountWithKey({
+      owner: { type: "organization", kind: "agent", actor: { ...context.actor.user, roles: ["user", "admin"] } },
+      name: `Mail agent ${suffix}`,
+    });
+    await sql`UPDATE auth.users SET admin = false WHERE id = ${userId}::uuid`;
+    if (!created.ok) throw new Error(created.error.message);
+    const { credential } = created.data;
+    const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+    if (!authenticated) throw new Error("The key of the agent did not authenticate");
+    const principal = { type: "service_account" as const, serviceAccountId: credential.serviceAccountId };
+    const granted = await grantMailboxAccess({ context, mailboxId, principal, permission: "write" });
+    if (!granted.ok) throw new Error(granted.error.message);
+    const agent: MailRequestContext = {
+      actor: {
+        kind: "service_account",
+        serviceAccount: authenticated.serviceAccount,
+        delegatedUser: null,
+        ...signedInLimit(authenticated.credential),
+        credentialId: authenticated.credential.id,
+        credentialExpiresAt: authenticated.credential.expiresAt,
+      },
+      accessSubject: principal,
+      requestId: `agent-move-${suffix}`,
+    };
+    const row = await fixture("queued", inboxId, 1, agent);
+    const stored = async () => {
+      const [command] = await sql<StoredCommandAuthorization[]>`SELECT * FROM mail.commands WHERE id = ${row.commandId}::uuid`;
+      return command!;
+    };
+    expect(await stored()).toMatchObject({ credential_id: credential.id, credential_scopes: [] });
+    expect(await commandStillAuthorized(await stored(), "write")).toBe(true);
+    expect(await commandStillAuthorized(await stored(), "admin")).toBe(false);
+    // A key from before with an empty list stores the same command.
+    await sql`UPDATE auth.service_account_credentials SET scopes = '{}' WHERE id = ${credential.id}::uuid`;
+    expect(await commandStillAuthorized(await stored(), "write")).toBe(false);
   });
 
   test("a pending service-account Undo without a durable requester credential fails closed", async () => {

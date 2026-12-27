@@ -1,7 +1,7 @@
 import { Readable } from "node:stream";
 import { sql } from "@k2b/cloud";
 import { capabilityIdempotencyConflict } from "@k2b/cloud/contracts";
-import { audit, logger, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
+import { audit, logger, serviceAccounts, toPgTextArray, toPgUuidArray } from "@k2b/cloud/services";
 import { err, fail, isServiceError, ok, type Result } from "@k2b/stdlib";
 import { z } from "zod";
 import {
@@ -184,8 +184,18 @@ const actorDatabaseId = (actor: ActorRef): string | null => {
   return null;
 };
 
-export const commandActorMatches = (command: Pick<DbCommand, "actor_kind" | "actor_id">, actor: ActorRef): boolean =>
-  command.actor_kind === actor.kind && command.actor_id === actorDatabaseId(actor);
+/** The ids whose commands this actor may repeat or undo: the API keys of one person share them. */
+export const commandActorIds = async (actor: ActorRef, db: typeof sql = sql): Promise<string[]> => {
+  const id = actorDatabaseId(actor);
+  return id ? serviceAccounts.ownIds({ kind: actor.kind, id }, db) : [];
+};
+
+export const commandActorMatches = (
+  command: Pick<DbCommand, "actor_kind" | "actor_id">,
+  actor: ActorRef,
+  actorIds: readonly string[],
+): boolean =>
+  command.actor_kind === actor.kind && (command.actor_id === null ? actorIds.length === 0 : actorIds.includes(command.actor_id));
 
 /**
  * A message command, optionally pinned to one provider copy of the message. Internal callers that act on every copy
@@ -777,7 +787,8 @@ const createActorCommandInTransaction = async (params: CreateActorCommandInterna
     FOR UPDATE
   `;
   if (existing) {
-    if (!commandActorMatches(existing, actor)) return fail(capabilityIdempotencyConflict("Idempotency key is already in use"));
+    if (!commandActorMatches(existing, actor, await commandActorIds(actor, tx)))
+      return fail(capabilityIdempotencyConflict("Idempotency key is already in use"));
     return existing.request_hash === requestHash
       ? ok(mapCommand(existing))
       : fail(capabilityIdempotencyConflict("Idempotency key with a different mail command"));
@@ -1117,7 +1128,8 @@ export const createMaintenanceCommand = async (params: {
         FOR UPDATE
       `;
       if (existing) {
-        if (!commandActorMatches(existing, actor)) return fail(capabilityIdempotencyConflict("Idempotency key is already in use"));
+        if (!commandActorMatches(existing, actor, await commandActorIds(actor, tx)))
+          return fail(capabilityIdempotencyConflict("Idempotency key is already in use"));
         return existing.request_hash === requestHash
           ? ok(mapCommand(existing))
           : fail(capabilityIdempotencyConflict("Idempotency key with a different mail command"));

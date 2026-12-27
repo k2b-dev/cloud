@@ -13,6 +13,7 @@ import { sql } from "../runtime/clients";
 import type { RequestAuthority } from "../server";
 import type { withActiveIdentitySigner } from "../services/identity/key-ring";
 import { serviceAccountCredentials } from "../services/service-account-credentials";
+import { serviceAccounts } from "../services/service-accounts";
 import {
   CAPABILITY_CLAIM_RETENTION_HOURS,
   capabilityIdempotencyKeyHash,
@@ -201,6 +202,53 @@ suite("platform capability idempotency claims", () => {
     const rows = executions.items.filter((item) => item.idempotencyKey === key);
     expect(rows).toHaveLength(2);
     expect(rows.filter((item) => item.replayed)).toHaveLength(1);
+  });
+
+  test("the API keys of one person share a stored success, another person's key does not", async () => {
+    const people = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile)
+      VALUES (${`claims-a-${crypto.randomUUID()}`}, 'local', 'user'), (${`claims-b-${crypto.randomUUID()}`}, 'local', 'user') RETURNING id`;
+    try {
+      const signIn = async (userId: string): Promise<RequestAuthority> => {
+        const account = await serviceAccounts.createUserDelegated({ name: "Personal key", delegatedUserId: userId });
+        if (!account.ok) throw new Error(account.error.message);
+        const created = await serviceAccountCredentials.createApiToken({
+          serviceAccountId: account.data.id,
+          name: "Key",
+          scopes: ["write"],
+        });
+        if (!created.ok) throw new Error(created.error.message);
+        const authenticated = await serviceAccountCredentials.authenticateApiToken(created.data.token);
+        if (!authenticated) throw new Error("Personal key did not authenticate");
+        return {
+          actor: {
+            kind: "service_account",
+            serviceAccount: authenticated.serviceAccount,
+            delegatedUser: authenticated.delegatedUser,
+            scopes: ["write"],
+            credentialId: authenticated.credential.id,
+            credentialExpiresAt: authenticated.credential.expiresAt,
+          },
+          accessSubject: { type: "user", userId },
+          credentialKind: "api_key",
+          scopes: ["write"],
+        };
+      };
+      const [first, second, stranger] = [await signIn(people[0]!.id), await signIn(people[0]!.id), await signIn(people[1]!.id)];
+      const key = `person-${crypto.randomUUID()}`;
+      let forwarded = 0;
+      const counting: UpstreamFetch = async (...args) => {
+        forwarded += 1;
+        return succeeds(...args);
+      };
+      const answer = await invoke({ key, fetch: counting, authority: first });
+      expect(answer.status).toBe(200);
+      expect(await invoke({ key, fetch: counting, authority: second })).toEqual(answer);
+      expect(forwarded).toBe(1);
+      expect((await invoke({ key, fetch: counting, authority: stranger })).status).toBe(200);
+      expect(forwarded).toBe(2);
+    } finally {
+      for (const { id } of people) await sql`DELETE FROM auth.users WHERE id = ${id}::uuid`;
+    }
   });
 
   test("rejects the same key with different input", async () => {

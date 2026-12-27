@@ -106,6 +106,29 @@ export const managedWithoutApiKeysSql = () =>
 /** Joins as `u` the person whose current rights the account `sa` uses. An account with access of its own has none. */
 export const serviceAccountPersonJoin = () => sql`LEFT JOIN auth.users u ON sa.account_access = 'owner' AND u.id = sa.owned_by_user_id`;
 
+type StoredActor = { kind: string; id: string };
+
+/**
+ * A subquery with the ids under which the things of this caller are stored. What is somebody's own follows whose rights
+ * apply: accounts that act with all rights of the same person share it, also after one of them has ended. Everybody else
+ * has only the own id. New entries still store the account that acted.
+ */
+export const ownIdsSql = (actor: StoredActor) =>
+  actor.kind === "service_account"
+    ? sql`(SELECT own.id FROM auth.service_accounts acting JOIN auth.service_accounts own ON own.id = acting.id
+        OR (acting.account_access = 'owner' AND own.account_access = 'owner' AND own.owned_by_user_id = acting.owned_by_user_id)
+        WHERE acting.id = ${actor.id}::uuid)`
+    : sql`(SELECT ${actor.id}::uuid)`;
+
+/** {@link ownIdsSql} as a list, the oldest account first. That one stays the same, so it can stand for all in a key. */
+export const ownIds = async (actor: StoredActor, db: SQL = sql): Promise<[string, ...string[]]> => {
+  if (actor.kind !== "service_account") return [actor.id];
+  const [first, ...rest] = await db<{ id: string }[]>`
+    SELECT sa.id FROM auth.service_accounts sa WHERE sa.id IN ${ownIdsSql(actor)} ORDER BY sa.created_at, sa.id
+  `;
+  return first ? [first.id, ...rest.map((row) => row.id)] : [actor.id];
+};
+
 type DbServiceAccount = ServiceAccountFactsRow & {
   id: string;
   name: string;
@@ -351,6 +374,8 @@ export const deleteForResource = async (params: { appId: string; resourceType: s
 
 export const serviceAccounts = {
   get,
+  ownIds,
+  ownIdsSql,
   createUserDelegated,
   createResourceBound,
   createStandalone,

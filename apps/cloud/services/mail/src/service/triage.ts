@@ -17,7 +17,7 @@ import { actorRefFromRequest, type MailRequestContext } from "./auth";
 import { commandTargetVisibleTo } from "./command-authorization";
 import { finishUndoRequests, notifyCommandState, recordCommandState } from "./command-runtime";
 import { recordUndoRequests } from "./command-undo";
-import { commandActorMatches, createActorCommands } from "./commands";
+import { commandActorIds, commandActorMatches, createActorCommands } from "./commands";
 import { isKeepProtectedDestination, isKeptConversation, keepError } from "./conversation-keep-rules";
 import { resolveMailExecution } from "./execution";
 import { resolveRoleFolder } from "./folders";
@@ -277,7 +277,8 @@ export const undoConversationTriageCommands = async (params: {
       ORDER BY c.id
       FOR UPDATE OF c
     `;
-    if (commands.length !== ids.length || commands.some((command) => !commandActorMatches(command, actor))) {
+    const actorIds = await commandActorIds(actor, tx);
+    if (commands.length !== ids.length || commands.some((command) => !commandActorMatches(command, actor, actorIds))) {
       return fail(err.notFound("Mail command"));
     }
     const outcomes = new Map<string, ConversationTriageUndoOutcome>();

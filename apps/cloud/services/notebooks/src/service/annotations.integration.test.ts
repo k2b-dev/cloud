@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "@k2b/cloud";
 import type { CapabilityExecutionContext } from "@k2b/cloud/contracts";
+import { serviceAccounts } from "@k2b/cloud/services";
 import { SQL } from "bun";
 import { connectTestNats, requireDatabaseUrl, testFor, testSyncNamespace } from "../../../../../../scripts/fixtures/test-infra";
 import { testShortId } from "../../../../../../scripts/fixtures/test-short-id";
@@ -477,6 +478,32 @@ if (process.env.NOTEBOOK_ANNOTATIONS_CHILD !== "1") {
       ok: false,
       error: { status: 403 },
     });
+  });
+  test("the API keys of one person edit and repeat each other's comments, a browser of the person does not", async () => {
+    const note = await noteFixture();
+    const keyOf = async (name: string): Promise<CapabilityExecutionContext> => {
+      const account = await serviceAccounts.createUserDelegated({ name, delegatedUserId: user.id });
+      if (!account.ok) throw new Error(account.error.message);
+      return withAuthority({
+        ...personContext,
+        actor: { kind: "service_account", serviceAccount: account.data, delegatedUser: user, scopes: ["write"] },
+        accessSubject: { type: "user", userId: user.id, delegatedByServiceAccountId: account.data.id },
+      });
+    };
+    const [first, second] = [await keyOf("Laptop"), await keyOf("Server")];
+    const input = { quote: "target", body: "From the laptop", idempotencyKey: "personal-key" };
+    const created = await annotations.create(note.shortId, input, first);
+    if (!created.ok) throw new Error(created.error.message);
+    const { id } = created.data;
+    // The database clock is real, the one of this test is not.
+    await sql`UPDATE notebooks.annotations SET created_at = ${new Date(Date.now())} WHERE id = ${id}::uuid`;
+    expect(await annotations.create(note.shortId, input, second)).toMatchObject({ ok: true, data: { id, canEdit: true } });
+    expect(await annotations.list(note.shortId, { author: "me" }, second)).toMatchObject({ ok: true, data: { items: [{ id }] } });
+    expect(await annotations.mutate(note.shortId, id, { kind: "edit", body: "Changed" }, personContext)).toMatchObject({
+      ok: false,
+      error: { status: 403 },
+    });
+    expect((await annotations.mutate(note.shortId, id, { kind: "edit", body: "Changed" }, second)).ok).toBeTrue();
   });
   test("concurrent accepts apply once; retries and exact-range undo preserve unrelated text", async () => {
     const note = await noteFixture();

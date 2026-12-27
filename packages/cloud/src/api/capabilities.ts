@@ -115,6 +115,7 @@ import {
 import type { AuthenticatedWorkload } from "../services/identity/workload-auth";
 import { logger } from "../services/logging";
 import { withMandateIssueAuthority } from "../services/mandates";
+import { serviceAccounts } from "../services/service-accounts";
 import * as settings from "../services/settings";
 import { resolveAppPresentation } from "../shared/app-presentation";
 import { capabilityMessages } from "../shared/capability-messages";
@@ -880,6 +881,9 @@ const runCapabilityDispatch = async (
   if (claimScope) {
     let claim: Awaited<ReturnType<typeof claimCapabilityIdempotency>>;
     try {
+      // The API keys of one person share their claims: a repeated request can come with another key.
+      if (claimPrincipal?.type === "service_account" && !params.appCaller)
+        claimScope.principal = `service_account:${(await serviceAccounts.ownIds({ kind: "service_account", id: claimPrincipal.id }))[0]}`;
       claim = await claimCapabilityIdempotency(claimScope, boundCall ? capabilityCallDigest(call) : capabilityRequestHash(input.data));
     } catch (error) {
       // Nothing has been forwarded yet, so refusing the call is the safe answer.

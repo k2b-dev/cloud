@@ -103,7 +103,7 @@ import { createDirectoryLifecycle, shownEntry } from "./lifecycle";
 import { createListingFactsReader } from "./listing-facts";
 import {
   checkStorage,
-  currentCredential,
+  currentLinkActor,
   currentMachine,
   filesAuditActor,
   filesRequestActor,
@@ -1286,14 +1286,7 @@ export function createFilesService(
       const delegatedUser = delegatedUserId ? await deps.userById(delegatedUserId) : null;
       if (delegatedUserId && (!delegatedUser || account.kind !== "user_delegated" || account.delegatedUserId !== delegatedUserId))
         throw new FilesError("forbidden", 403);
-      const serviceActor: Extract<RequestActor, { kind: "service_account" }> = {
-        kind: "service_account",
-        serviceAccount: account,
-        delegatedUser,
-        ...credential,
-      };
-      await currentCredential(serviceActor);
-      actor = serviceActor;
+      actor = await currentLinkActor({ kind: "service_account", serviceAccount: account, delegatedUser, ...credential });
     } else {
       const user = await deps.userById(payload.userId);
       if (!user) throw new FilesError("forbidden", 403);
