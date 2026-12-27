@@ -77,6 +77,14 @@ const same = async (page: Page, step: string) => {
   return seen;
 };
 
+/** Waits until a step is chosen and nothing in the slider moves. A click or a drag can arrive in the page after its call ended. */
+const chosenAndStill = (page: Page, step: string) =>
+  page.waitForFunction((step) => {
+    const slider = document.querySelector(".k2-tcal-slider")!;
+    const chosen = slider.querySelector<HTMLElement>('[aria-checked="true"]')?.dataset.step;
+    return chosen === step && slider.getAnimations({ subtree: true }).length === 0;
+  }, step);
+
 for (const dark of [false, true])
   test(`${dark ? "dark" : "light"}: the slider looks like a SegmentedControl, also in the first picture of the server`, async () => {
     for (const { width, step, shown = step, touch } of [
@@ -184,7 +192,7 @@ test("a step that was pressed to drag the face away has no tint under it", async
     await page.mouse.move(...(await middle("day")));
     await page.mouse.down();
     await page.mouse.move(...(await middle("year")), { steps: 12 });
-    await settled(page);
+    await chosenAndStill(page, "year");
     await same(page, "year");
     await page.mouse.up();
   });
@@ -203,8 +211,22 @@ test("choosing a step moves no word and changes no width", async () => {
     const before = await places();
     for (const step of ["day", "week", "2weeks", "3weeks", "4weeks", "year"]) {
       await page.locator(`.k2-tcal-step[data-step="${step}"]`).click();
-      await settled(page);
+      await chosenAndStill(page, step);
       expect({ step, places: await places() }).toEqual({ step, places: before });
     }
+  });
+}, 20_000);
+
+test("with less motion nothing of the slider fades or glides", async () => {
+  await pages.open({ step: "3weeks" }, { width: 1126, reducedMotion: "reduce" }, async (page) => {
+    const moving = await page.evaluate(() =>
+      [...document.querySelectorAll(".k2-tcal-slider, .k2-tcal-slider *")].flatMap((element) =>
+        [undefined, "::before", "::after"].flatMap((part) => {
+          const { transitionDuration } = getComputedStyle(element, part);
+          return /[1-9]/.test(transitionDuration) ? [`${element.className}${part ?? ""} ${transitionDuration}`] : [];
+        }),
+      ),
+    );
+    expect(moving).toEqual([]);
   });
 }, 20_000);

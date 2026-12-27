@@ -424,7 +424,8 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step, .k2-tcal-step > span),
+  .k2-ui .k2-tcal-slider :is(.k2-tcal-face > i, .k2-tcal-step, .k2-tcal-step[data-point][aria-checked] > span),
+  .k2-ui .k2-tcal-step[data-point]::before,
   .k2-ui .k2-tcal-step::after {
     transition: none;
   }
