@@ -18,10 +18,11 @@ type PdfError = ServiceError<PdfErrorCode> & { document?: number };
 ```
 
 A PDF with form fields can only be the first file of `append`. `FORM_NOT_FIRST`: one file
-has fields, so put that file, `document`, first. `SEVERAL_FORMS`: more than one has fields,
-and only one can. Every page of the files stays in the result. Page numbers start at 1. A list names no
-page twice. `reorderPages` names every page. `rotatePages` turns clockwise from the
-current position. `document` in errors and notices counts the files from 0.
+has fields, so put that file, `document`, first. `SEVERAL_FORMS`: more than one has
+fields, and only one can. Every page of the files stays in the result. Page numbers start
+at 1. A list names no page twice. `reorderPages` names every page. `rotatePages` turns
+clockwise from the current position. `document` in errors and notices counts the files
+from 0.
 
 ```ts
 import { pdf } from "@k2b/stdlib/pdf";
@@ -57,17 +58,17 @@ Every function compares the files with the result before it returns. Something t
 different and that no notice names ends the call with `UNSUPPORTED`.
 
 The first file of `append` keeps its title, settings, scripts, tags and form. Attached
-files, bookmarks, links, layers and page labels come from all files.
-Settings of a form without fields and the name of the list of layers come from the first file only,
-with an entry such as `AcroForm.DR` or `OCProperties.D.Name` for the others.
-Entries of the document and of pages that the PDF standard does not know are gone from all
-files, also from the first one, with `document_entry_removed`.
-`document_entry_shared` names a setting or action of `document`, such as `Lang`, `MarkInfo`,
-`OutputIntents`, `SubmitForm` or `JavaScript`, that now also counts for the other files.
-`document_entry_removed` with `Private` says that data which a program stored for itself held or
-named a page or another part that is not in the result. All other private data stays as it is, in
-any object. Only parts that every function writes anew, such as the list of pages and the trailer,
-lose what a program added to them, with an entry such as `Pages.Example`.
+files, bookmarks, links, layers and page labels come from all files. Settings of a form
+without fields and the name of the list of layers come from the first file only, with an
+entry such as `AcroForm.DR` or `OCProperties.D.Name` for the others. Entries of the
+document and of pages that the PDF standard does not know are gone from all files, also
+from the first one, with `document_entry_removed`. `document_entry_shared` names a setting
+or action of `document`, such as `Lang`, `MarkInfo`, `OutputIntents`, `SubmitForm` or
+`JavaScript`, that now also counts for the other files. `document_entry_removed` with
+`Private` says that data which a program stored for itself held or named a page or another
+part that is not in the result. All other private data stays as it is, in any object. Only
+parts that every function writes anew, such as the list of pages and the trailer, lose
+what a program added to them, with an entry such as `Pages.Example`.
 `document_entry_removed` with `URI` says that relative links of that file, for example to
 `terms.pdf`, lost the start of their address.
 
@@ -76,12 +77,11 @@ mailing (`DPartRoot`) and entries that the PDF standard does not know go, each w
 `document_entry_removed`.
 
 `links_removed` counts all actions that lost their target, not only jumps to a page. The
-usual reason is an article or a tag of an appended file, or a named place that the file itself does
-not have. An action of an
-appended file that resets, sends, fills or hides fields goes as well, because only the first
-file has fields. A page that
-another program took out before, but left in the file, is not in the result. `append` also
-removes a target that names its page by a number that the file does not have.
+usual reason is an article or a tag of an appended file, or a named place that the file
+itself does not have. An action of an appended file that resets, sends, fills or hides
+fields goes as well, because only the first file has fields. A page that another program
+took out before, but left in the file, is not in the result. `append` also removes a
+target that names its page by a number that the file does not have.
 
 ## Errors and limits
 

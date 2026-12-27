@@ -20,6 +20,9 @@ import type { PdfNotice } from "../../src/pdf";
  * finds what the check in the code misses.
  */
 
+/** The library that this walk reads with takes two numbers of this made-up file for a single number. */
+export const MISREAD: ReadonlySet<string> = new Set(["packed-without-space"]);
+
 const name = (text: string) => PDFName.of(text);
 /** Written anew. The page tree, the order of the bookmarks and the inner levels of lists say the same in another way. */
 const ORDER = new Set(["Parent", "Prev", "Next", "First", "Last", "Count", "Kids", "Limits", "Type"]);
@@ -295,6 +298,7 @@ class Walk {
   /** The page and the view of a target, whatever way it is written in. */
   private target(key: string, value: PDFObject, way: Way) {
     let found = this.get(value);
+    if (!found) return;
     let named = false;
     if (found instanceof PDFName || found instanceof PDFString || found instanceof PDFHexString) {
       found = this.get(this.find(found));
@@ -335,6 +339,17 @@ class Walk {
     }
     return undefined;
   }
+  /** An attached file whose loss a notice names. */
+  private isRemovedFile(found: PDFDict) {
+    const names = this.side?.notices.flatMap((notice) =>
+      notice.code === "attachments_removed" && notice.document === this.side!.index ? notice.files : [],
+    );
+    if (!names || names.length === 0 || !found.has(name("EF"))) return false;
+    return ["UF", "F"].some((key) => {
+      const text = this.get(found.get(name(key)));
+      return (text instanceof PDFString || text instanceof PDFHexString) && names.includes(text.decodeText());
+    });
+  }
   /** A page or a catalog that another program took out or replaced. */
   private isPast(found: PDFDict) {
     if (this.positions.has(found) || found === this.document.catalog) return false;
@@ -348,6 +363,7 @@ class Walk {
     if (this.parts.has(found)) return;
     const position = this.positions.get(found);
     if (position !== undefined) return this.fact(`${key} is page ${position}`, way);
+    if (found instanceof PDFDict && this.isRemovedFile(found)) return;
     if (found instanceof PDFDict && this.isPast(found)) {
       if (!BACK.has(key) && !this.notices.has("Private")) this.fact(`${key} is a part of an older state`, way);
       return;
@@ -355,9 +371,12 @@ class Walk {
     if (found instanceof PDFArray) {
       const items = found.asArray().filter((item) => {
         const value = this.get(item);
-        return value && !this.parts.has(value) && !(value instanceof PDFDict && this.isPast(value));
+        // An older catalog becomes the new one, so the result can name it more often.
+        if (!value || value === this.document.catalog || this.parts.has(value)) return false;
+        return !(value instanceof PDFDict && (this.isPast(value) || this.isRemovedFile(value)));
       });
-      this.fact(`${key} is a list of ${items.length}`, way);
+      // An empty list says nothing.
+      if (items.length > 0) this.fact(`${key} is a list of ${items.length}`, way);
       if (this.seen.has(found)) return;
       this.seen.add(found);
       for (const item of found.asArray()) this.value(`${key}[]`, item, way);
@@ -404,6 +423,9 @@ class Walk {
   }
 }
 
+/** A bookmark can also lose only its action. */
+const codesOf = (kind: Holder["kind"]): PdfNotice["code"][] => (kind === "bookmarks_removed" ? [kind, "links_removed"] : [kind]);
+
 /** What is gone from the files although no notice names it. Empty when nothing is. */
 export const missing = async (
   files: readonly Uint8Array[],
@@ -419,30 +441,22 @@ export const missing = async (
     const walk = new Walk(document, offset, { index, notices: result.notices, first: documents[0]! });
     walk.run();
     offset += document.getPageCount();
-    const lost = new Map<string, Set<object>>();
+    const lost = new Map<Holder["kind"], Set<object>>();
     for (const [text, { count, ways }] of walk.facts) {
       const found = left.get(text) ?? 0;
       left.set(text, found - Math.min(found, count));
       if (found >= count) continue;
-      const holders = walk.holders.get(text) ?? [];
-      const kind = holders[0]?.kind;
-      const kinds = new Set([kind, kind === "bookmarks_removed" ? "links_removed" : kind]);
-      const told = result.notices.some((notice) => notice.document === index && kinds.has(notice.code as Holder["kind"]));
-      if (!kind || !told || holders.length < count - found)
+      // The same text can hang on a link and on a named place, and only one of them is gone.
+      const holders = (walk.holders.get(text) ?? []).filter(({ kind }) =>
+        result.notices.some(({ code, document }) => document === index && codesOf(kind).includes(code)),
+      );
+      if (holders.length < count - found)
         problems.push(`file ${index}: ${text.slice(0, 200)} (${ways.join(", ")}): ${count}, now ${found}`);
-      else {
-        const of = lost.get(kind) ?? new Set();
-        lost.set(kind, of);
-        if (holders.length === count - found) for (const holder of holders) of.add(holder.of);
-      }
+      else if (holders.length === count - found) for (const { kind, of } of holders) lost.set(kind, (lost.get(kind) ?? new Set()).add(of));
     }
     for (const [kind, of] of lost) {
       const counted = result.notices.reduce((sum, notice) => {
-        const fits =
-          notice.document === index &&
-          "count" in notice &&
-          (notice.code === kind || (kind === "bookmarks_removed" && notice.code === "links_removed"));
-        return fits ? sum + notice.count : sum;
+        return notice.document === index && "count" in notice && codesOf(kind).includes(notice.code) ? sum + notice.count : sum;
       }, 0);
       if (of.size > counted) problems.push(`file ${index}: ${kind} says ${counted}, but ${of.size} are gone`);
     }

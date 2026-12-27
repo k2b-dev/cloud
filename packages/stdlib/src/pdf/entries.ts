@@ -4,7 +4,7 @@ import { name, type Pace, type Source } from "./source";
 /**
  * What becomes of an entry that stands once in a file and can count for all of its pages:
  * - `each`: kept for every file. It is written anew from all files, or moved to the pages and links. The form is kept from
- *   the first file. No other file can have fields, so an empty form goes without a notice.
+ *   the first file. No other file can have fields, so the empty list of its fields goes without a notice.
  * - `first`: kept from the first file. It changes nothing for the pages of the other files.
  * - `all`: kept from the first file, and it now counts for the other files as well. A notice says so.
  * - `gone`: left out. A notice says so.

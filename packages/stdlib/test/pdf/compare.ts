@@ -96,6 +96,8 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
   for (const [position, [file, page]] of picks.entries())
     if (!positions.has(`${file}:${page}`)) positions.set(`${file}:${page}`, position + 1);
   const move = (file: number, target: number) => positions.get(`${file}:${target - 1}`)!;
+  /** pdf.js does not follow a target that names a tag. In the result it names a page, which the walk through the file compares. */
+  const untagged = (file: number) => notices.some((notice) => notice.code === "tags_removed" && notice.document === file);
   const pages = picks.map(([file, index, turn], position): ReadPage => {
     const page = sources[file]!.pages[index]!;
     const sideways = turn % 180 !== 0;
@@ -105,10 +107,11 @@ export const expected = (change: Change, notices: readonly PdfNotice[], found: R
       rotation: (page.rotation + turn) % 360,
       width: sideways ? page.height : page.width,
       height: sideways ? page.width : page.height,
-      annotations: page.annotations.map(({ target, ...rest }) => ({
-        ...rest,
-        ...(target === undefined ? {} : { target: typeof target === "number" ? move(file, target) : target }),
-      })),
+      annotations: page.annotations.map(({ target, ...rest }, at) => {
+        const moved = typeof target === "number" ? move(file, target) : target;
+        const now = moved ?? (rest.kind === "Link" && untagged(file) ? found.pages[position]?.annotations[at]?.target : undefined);
+        return { ...rest, ...(now === undefined ? {} : { target: now }) };
+      }),
     };
   });
   return {

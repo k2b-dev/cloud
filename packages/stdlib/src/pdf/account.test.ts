@@ -1,7 +1,7 @@
 import { describe, expect, setDefaultTimeout, spyOn, test } from "bun:test";
 import { type PDFDict, PDFName, PDFNull, PDFString } from "@cantoo/pdf-lib";
 import { Draft, readable } from "../../test/pdf/collection";
-import { marked, missing } from "../../test/pdf/walk";
+import { MISREAD, marked, missing } from "../../test/pdf/walk";
 import { type PdfNotice, pdf } from ".";
 import { Copier } from "./copy";
 
@@ -24,8 +24,7 @@ const forms = async (file: Uint8Array) => {
 };
 
 describe("nothing disappears without a notice", () => {
-  // The library that reads the files for this test takes two numbers of this one for a single number.
-  for (const { name, bytes } of readable().filter((sample) => sample.name !== "packed-without-space"))
+  for (const { name, bytes } of readable().filter((sample) => !MISREAD.has(sample.name)))
     for (const kind of ["as it is", "with an unknown entry in every dictionary"])
       test(`${name}, ${kind}`, async () => {
         const file = kind === "as it is" ? bytes : await marked(bytes);
