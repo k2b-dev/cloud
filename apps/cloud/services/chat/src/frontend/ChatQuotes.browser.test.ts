@@ -1,9 +1,14 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { mkdir } from "node:fs/promises";
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { launchBrowser, pageErrors, settled } from "../../../../../../packages/ui/test/browser";
+import { launchBrowser, pageErrors, recordMarks, settled } from "../../../../../../packages/ui/test/browser";
 import { chatTestNow, pinPageClock, startChatHarness, viewer } from "./ChatWorkspace.browser-fixture";
 
+declare global {
+  interface Window {
+    tints: { text: string; over: boolean }[];
+  }
+}
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
 let browser: Browser;
 beforeAll(async () => {
@@ -47,6 +52,24 @@ const shot = async (page: Page, name: string) => {
   if (!process.env.CHAT_QUOTE_SHOTS) return;
   await mkdir(process.env.CHAT_QUOTE_SHOTS, { recursive: true });
   await page.screenshot({ path: `${process.env.CHAT_QUOTE_SHOTS}/${name}.png` });
+};
+/**
+ * Records in `window.tints` every passage the feed tints and whether the tint is gone again. The tint ends by itself, so
+ * a slow machine can miss it when it only looks afterwards.
+ */
+const recordTints = () => {
+  const name = "k2b-virtual-feed-passage";
+  const set = CSS.highlights.set.bind(CSS.highlights);
+  const remove = CSS.highlights.delete.bind(CSS.highlights);
+  window.tints = [];
+  CSS.highlights.set = (key, highlight) => {
+    if (key === name) window.tints.push({ text: [...highlight].join(""), over: false });
+    return set(key, highlight);
+  };
+  CSS.highlights.delete = (key) => {
+    if (key === name) for (const tint of window.tints) tint.over = true;
+    return remove(key);
+  };
 };
 /** Selects `text` inside the message that contains it, as the keyboard or a script does. */
 const select = (page: Page, text: string) =>
@@ -137,13 +160,14 @@ test("a selected passage goes into the composer as a quote, is sent with the ans
     await settled(page);
     await shot(page, "03-sent-light-1440");
 
-    await sent.locator("button.k2b-message-quote").click();
-    await page.waitForFunction(() => CSS.highlights.has("k2b-virtual-feed-passage"));
-    const tinted = await page.evaluate(() => [...CSS.highlights.get("k2b-virtual-feed-passage")!][0]!.toString());
-    expect(tinted).toBe(passage);
     // Only the passage is tinted, not the whole message.
-    expect(await page.locator(".k2b-virtual-feed__item[data-highlighted]").count()).toBe(0);
+    await page.evaluate(recordMarks, { selector: ".k2b-virtual-feed__item[data-highlighted]", name: "data-key" });
+    await page.evaluate(recordTints);
+    await sent.locator("button.k2b-message-quote").click();
     await shot(page, "04-jump-light-1440");
+    await page.waitForFunction(() => window.tints.length > 0 && window.tints.every((tint) => tint.over));
+    expect(await page.evaluate(() => window.tints)).toEqual([{ text: passage, over: true }]);
+    expect(await page.evaluate(() => window.marks)).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
     await page.context().close();

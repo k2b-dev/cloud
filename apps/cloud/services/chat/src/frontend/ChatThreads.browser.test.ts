@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Browser, BrowserContextOptions, Locator, Page } from "playwright";
-import { launchBrowser, pageErrors, settled, viewTransitionEnded } from "../../../../../../packages/ui/test/browser";
+import {
+  launchBrowser,
+  marksOnceOver,
+  pageErrors,
+  recordMarks,
+  settled,
+  viewTransitionEnded,
+} from "../../../../../../packages/ui/test/browser";
 import { chatTestNow, nora, startChatHarness, tobias, viewer } from "./ChatWorkspace.browser-fixture";
 
 let harness: Awaited<ReturnType<typeof startChatHarness>>;
@@ -221,8 +228,10 @@ describe("Chat threads on a desktop", () => {
       expect(harness.posted.find((post) => post.body === "On it")?.replyTo).toBeDefined();
       const reply = page.locator(".k2b-message-row[data-own]", { hasText: "On it" });
       // The stored reply's quote is a button; the send that is still on its way shows it as text.
+      const quoted = await page.locator(".k2b-virtual-feed__item", { has: original }).getAttribute("data-key");
+      await page.evaluate(recordMarks, { selector: ".k2b-virtual-feed__item[data-highlighted]", name: "data-key" });
       await reply.locator("button.k2b-message-row__quote", { hasText: "Problems: update 4" }).click();
-      await page.locator(".k2b-virtual-feed__item[data-highlighted]", { hasText: "Problems: update 4" }).waitFor();
+      expect(await marksOnceOver(page)).toEqual([{ of: quoted!, over: true }]);
       expect(await page.locator(".k2b-chat-composer__reply").count()).toBe(0);
       expect(errors).toEqual([]);
     } finally {

@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Browser, Page } from "playwright";
-import { browserName, launchBrowser, settled } from "../../test/browser";
+import { browserName, launchBrowser, marksOnceOver, recordMarks, settled } from "../../test/browser";
 import { layoutProblems } from "../../test/layout-check";
 import { overflowFixture, testCalendarOverflow } from "./calendar-overflow.browser-suite";
 
@@ -348,21 +348,22 @@ describe(`continuous month in ${browserName}`, () => {
     const page = await open("no-preference");
     try {
       await scrollRow(page, "2026-11-09");
+      // The pulse ends by itself after a second, possibly before the test gets to look.
+      await page.evaluate(recordMarks, { selector: "[data-pulse='true']", name: "data-calendar-day-key" });
+      const pulse = { of: "2026-10-09", over: true };
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      await page.locator(`${cell("2026-10-09")} [data-pulse="true"]`).waitFor();
-      await page.waitForFunction(() => !document.querySelector("[data-pulse='true']"));
+      expect(await marksOnceOver(page)).toEqual([pulse]);
       await scrollRow(page, "2026-11-09");
       await page.locator("body").click({ position: { x: 1, y: 1 } });
       await page.keyboard.press("h");
       await atWeek(page, "2026-09-28");
-      await page.locator(`${cell("2026-10-09")} [data-pulse="true"]`).waitFor();
+      expect(await marksOnceOver(page, 2)).toEqual([pulse, pulse]);
       await page.emulateMedia({ reducedMotion: "reduce" });
-      await page.waitForFunction(() => !document.querySelector("[data-pulse='true']"));
       await scrollRow(page, "2026-11-09");
       await page.getByRole("button", { name: "Today", exact: true }).click();
       await atWeek(page, "2026-09-28");
-      expect(await page.locator("[data-pulse='true']").count()).toBe(0);
+      expect(await page.evaluate(() => window.marks)).toEqual([pulse, pulse]);
     } finally {
       await page.close();
     }

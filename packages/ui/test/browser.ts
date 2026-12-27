@@ -1115,6 +1115,47 @@ export const waitInPageAsync = async <Arg = void>(
   }
 };
 
+/** One stretch in which an element matched what `recordMarks` watches. */
+export type Mark = { of: string; over: boolean };
+
+declare global {
+  interface Window {
+    marks: Mark[];
+  }
+}
+
+/**
+ * Records every element that matches `selector` in `window.marks`: from when it first does until it no longer does,
+ * named by its closest `name` attribute. For a state that ends by itself, such as a highlight: it can be over before a
+ * slow machine looks for it, so install this before the state starts, with `page.evaluate` or `addInitScript`, and
+ * read the marks with `marksOnceOver`.
+ */
+export const recordMarks = ({ selector, name }: { selector: string; name: string }) => {
+  const marks: Mark[] = [];
+  const open = new Map<Element, Mark>();
+  window.marks = marks;
+  new MutationObserver(() => {
+    const matching = new Set(document.querySelectorAll(selector));
+    for (const [element, mark] of open) {
+      if (matching.has(element)) continue;
+      mark.over = true;
+      open.delete(element);
+    }
+    for (const element of matching) {
+      if (open.has(element)) continue;
+      const mark = { of: element.closest(`[${name}]`)?.getAttribute(name) ?? "", over: false };
+      marks.push(mark);
+      open.set(element, mark);
+    }
+  }).observe(document, { subtree: true, childList: true, attributes: true });
+};
+
+/** Waits until `recordMarks` has seen `count` marks and every one of them is over, and returns them all. */
+export const marksOnceOver = async (page: Page, count = 1): Promise<Mark[]> => {
+  await page.waitForFunction((count) => window.marks.length >= count && window.marks.every((mark) => mark.over), count);
+  return page.evaluate(() => window.marks);
+};
+
 /**
  * Waits until no document view transition is active. Every enhanced link starts one. While it is active, WebKit
  * sends pointer input to `<html>`, so a click is lost, and it can stay active after its own animations ended, so
