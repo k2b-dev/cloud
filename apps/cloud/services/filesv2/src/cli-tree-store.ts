@@ -42,6 +42,8 @@ const HeaderSchema = z.object({
   bytes: z.number().int().min(0),
   neverListed: z.array(z.string()),
 });
+/** Only for more than one: how many entries of the storage arrive under this one path. The header counts each of them. */
+const entries = z.number().int().min(2).optional();
 const LineSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("file"),
@@ -55,7 +57,7 @@ const LineSchema = z.discriminatedUnion("type", [
   }),
   z.object({ type: z.literal("folder"), path: z.string().min(1), modified: z.string().optional() }),
   /** Not saved, or not known to be saved whole. The path "/" is the saved folder itself. */
-  z.object({ type: z.literal("missing"), path: z.string().min(1), reason: z.string() }),
+  z.object({ type: z.literal("missing"), path: z.string().min(1), reason: z.string(), entries }),
   /** Lies in the local folder, but not in the storage. */
   z.object({ type: z.literal("extra"), path: z.string().min(1), reason: z.string() }),
 ]);
@@ -69,7 +71,7 @@ export const unsafeSegment = (segment: string, platform: NodeJS.Platform = proce
   segment === ".." ||
   /[/\0]/.test(segment) ||
   (platform === "win32" && (/[<>:"\\|?*\x01-\x1f]|[ .]$/.test(segment) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(segment)));
-const unsafePath = (path: string) => path.split("/").some((segment) => unsafeSegment(segment));
+export const unsafePath = (path: string) => path.split("/").some((segment) => unsafeSegment(segment));
 
 export class TreeListError extends Error {
   constructor(readonly text: CloudCliText) {
@@ -110,7 +112,7 @@ export async function* readTreeList(file: string): AsyncGenerator<ListLine, List
     const parsed = LineSchema.safeParse(value);
     // Nothing is read or written under the path of a problem, and the name itself can be the problem.
     if (!parsed.success || (!("reason" in parsed.data) && unsafePath(parsed.data.path))) throw damaged(number);
-    seen[parsed.data.type]++;
+    seen[parsed.data.type] += parsed.data.type === "missing" ? (parsed.data.entries ?? 1) : 1;
     if (parsed.data.type === "file") seen.bytes += parsed.data.size;
     return parsed.data;
   };
@@ -154,6 +156,12 @@ export type TreeRow = {
   modified: string | null;
   /** Only a missing or extra entry has one. */
   reason: string | null;
+  /** How many entries of the storage arrive under this path. More than one is never saved. */
+  entries: number;
+  /** 1 for a folder whose listing is not known, so nobody can say what is gone from it. */
+  unread: number;
+  /** 1 when the second look of this run found the entry again. */
+  looked: number;
   /** The run that met this entry last. */
   run: number;
   /** The local file when it was hashed; the same file unchanged is not read again. */
@@ -162,7 +170,9 @@ export type TreeRow = {
   /** 1 when this run wrote the local file, so this run may take it back. */
   written: number;
 };
-type NewRow = Partial<Omit<TreeRow, "path" | "run">> & Pick<TreeRow, "kind">;
+type NewRow = Partial<Omit<TreeRow, "path" | "run" | "looked">> & Pick<TreeRow, "kind">;
+/** `entries` stands only where one path means more than one entry of the storage. */
+export type TreeProblem = { path: string; reason: string; entries?: number };
 export type ListedEntry = { item: AdminEntry; path: string };
 
 /** The working state of one save, on disk, so a large tree never has to fit into memory and a second run continues. */
@@ -186,10 +196,12 @@ export class TreeStore {
           db.run("CREATE TABLE facts (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID");
           db.run(`CREATE TABLE entries (
             path TEXT PRIMARY KEY, kind TEXT NOT NULL, size INTEGER NOT NULL, sha256 TEXT, stamp TEXT, modified TEXT, reason TEXT,
-            run INTEGER NOT NULL, local TEXT, inode TEXT, written INTEGER NOT NULL) WITHOUT ROWID`);
+            entries INTEGER NOT NULL, unread INTEGER NOT NULL, looked INTEGER NOT NULL DEFAULT 0, run INTEGER NOT NULL, local TEXT, inode TEXT, written INTEGER NOT NULL) WITHOUT ROWID`);
           db.run("CREATE INDEX entries_inode ON entries(inode) WHERE inode IS NOT NULL");
           db.run("CREATE TABLE folders (path TEXT PRIMARY KEY) WITHOUT ROWID");
-          db.run("CREATE TABLE listing (path TEXT PRIMARY KEY, item TEXT NOT NULL, pass INTEGER NOT NULL) WITHOUT ROWID");
+          db.run(
+            "CREATE TABLE listing (path TEXT, number INTEGER, item TEXT NOT NULL, pass INTEGER NOT NULL, PRIMARY KEY (path, number)) WITHOUT ROWID",
+          );
           db.run("PRAGMA user_version = 1");
         }
         db.run("INSERT INTO facts VALUES ('run', '1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1");
@@ -226,8 +238,8 @@ export class TreeStore {
   }
   put(path: string, row: NewRow, run = this.run) {
     this.#query(
-      `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, modified, reason, run, local, inode, written)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT OR REPLACE INTO entries (path, kind, size, sha256, stamp, modified, reason, entries, unread, run, local, inode, written)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       path,
       row.kind,
@@ -236,6 +248,8 @@ export class TreeStore {
       row.stamp ?? null,
       row.modified ?? null,
       row.reason ?? null,
+      row.entries ?? 1,
+      row.unread ?? 0,
       run,
       row.local ?? null,
       row.inode ?? null,
@@ -266,35 +280,54 @@ export class TreeStore {
   clearListing() {
     this.#db.run("DELETE FROM listing");
   }
-  /** One page of the folder that is read now. What an earlier pass said about an entry is replaced. */
+  /**
+   * One page of the folder that is read now. What an earlier pass said about an entry is replaced. A path that comes again
+   * in the same pass is another entry: the file server sends every byte that is not UTF-8 as the same character.
+   */
   addListing(entries: ListedEntry[], pass: number) {
     this.transaction(() => {
       for (const { item, path } of entries)
-        this.#query("INSERT OR REPLACE INTO listing VALUES (?, ?, ?)").run(path, JSON.stringify(item), pass);
+        this.#query("INSERT OR REPLACE INTO listing SELECT ?1, count(*) + 1, ?2, ?3 FROM listing WHERE path = ?1 AND pass = ?3").run(
+          path,
+          JSON.stringify(item),
+          pass,
+        );
     });
   }
   /** This pass reached the end, so an entry that only an earlier one met is gone. */
   finishListing(pass: number) {
     this.#query("DELETE FROM listing WHERE pass < ?").run(pass);
   }
-  /** The entries of the folder, some at a time, so a caller may wait and write in between. */
-  *listing(size = 100): Generator<ListedEntry> {
+  /** The listing never came to its end because somebody writes there, so a path that came twice proves no second entry. */
+  breakListing() {
+    this.#db.run("DELETE FROM listing WHERE number > 1");
+  }
+  /** The paths of the folder with the number of entries behind each, some at a time, so a caller may wait and write in between. */
+  *listing(size = 100): Generator<ListedEntry & { entries: number }> {
     let after = "";
     for (;;) {
-      const rows = this.#query<{ path: string; item: string }>("SELECT path, item FROM listing WHERE path > ? ORDER BY path LIMIT ?").all(
-        after,
-        size,
-      );
+      const rows = this.#query<{ path: string; item: string; entries: number }>(
+        "SELECT path, item, max(number) AS entries FROM listing WHERE path > ? GROUP BY path ORDER BY path LIMIT ?",
+      ).all(after, size);
       if (rows.length === 0) return;
-      for (const row of rows) yield { path: row.path, item: JSON.parse(row.item) };
+      for (const row of rows) yield { path: row.path, item: JSON.parse(row.item), entries: row.entries };
       after = rows.at(-1)!.path;
     }
   }
+  /** The second look met everything that the listing holds now. */
+  looked() {
+    this.#query("UPDATE entries SET looked = 1 WHERE run = ? AND path IN (SELECT path FROM listing)").run(this.run);
+  }
+  date(path: string, modified: string) {
+    this.#query("UPDATE entries SET modified = ? WHERE path = ?").run(modified, path);
+  }
   /** The same rows that the list names, so the command never fails for a reason that the list does not hold. */
-  problems(): { path: string; reason: string }[] {
-    return this.#query<{ path: string; reason: string }>(
-      "SELECT path, reason FROM entries WHERE kind IN ('missing', 'extra') ORDER BY path",
-    ).all();
+  problems(): TreeProblem[] {
+    return this.#query<{ path: string; reason: string; entries: number }>(
+      "SELECT path, reason, entries FROM entries WHERE kind IN ('missing', 'extra') ORDER BY path",
+    )
+      .all()
+      .map(({ path, reason, entries }) => ({ path, reason, ...(entries > 1 ? { entries } : {}) }));
   }
   /** Rows in path order, a page at a time, so callers may wait and write between pages. */
   *pages(size = 100): Generator<TreeRow[]> {
@@ -309,7 +342,7 @@ export class TreeStore {
   totals() {
     return this.#query<{ files: number; folders: number; missing: number; extra: number; bytes: number }>(
       `SELECT count(*) FILTER (WHERE kind = 'file') AS files, count(*) FILTER (WHERE kind = 'folder') AS folders,
-        count(*) FILTER (WHERE kind = 'missing') AS missing,
+        coalesce(sum(entries) FILTER (WHERE kind = 'missing'), 0) AS missing,
         count(*) FILTER (WHERE kind = 'extra') AS extra, coalesce(sum(size) FILTER (WHERE kind = 'file'), 0) AS bytes
        FROM entries`,
     ).get()!;

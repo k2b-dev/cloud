@@ -64,12 +64,14 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
-type Stored = { content: string; revision: string };
+type Stored = { content: string; revision: string; modified?: string };
 type Answer = Response | undefined | Promise<Response | undefined>;
 /** A storage in memory behind the two routes that a save calls. `entries`, `lease` and `content` step in front of an answer. */
 function storage(files: Record<string, string>, pageSize = 50) {
   const stored = new Map<string, Stored>(Object.entries(files).map(([path, content]) => [path, { content, revision: "1" }]));
   const emptyFolders = new Set<string>();
+  /** More entries that arrive under the path of a file or folder, because their names are not UTF-8. */
+  const twins = new Map<string, number>();
   const hooks: {
     entries?: (path: string, after: string | null) => Answer;
     lease?: (path: string, signal: AbortSignal | null | undefined) => Answer;
@@ -81,7 +83,7 @@ function storage(files: Record<string, string>, pageSize = 50) {
     const found = new Map<string, AdminEntry>();
     const directory = (name: string) =>
       found.set(name, { name, path: prefix + name, directory: true, size: 0, modified: "2026-05-15T12:00:00Z" });
-    for (const [path, { content, revision }] of stored) {
+    for (const [path, { content, revision, modified = "2026-05-15T12:00:00Z" }] of stored) {
       if (!path.startsWith(prefix)) continue;
       const name = path.slice(prefix.length);
       if (name.includes("/")) directory(name.slice(0, name.indexOf("/")));
@@ -91,13 +93,15 @@ function storage(files: Record<string, string>, pageSize = 50) {
           path,
           directory: false,
           size: Buffer.byteLength(content),
-          modified: "2026-05-15T12:00:00Z",
+          modified,
           revision,
         });
     }
     for (const path of emptyFolders)
       if (path.startsWith(prefix) && !path.slice(prefix.length).includes("/")) directory(path.slice(prefix.length));
-    return [...found.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
+    return [...found.values()]
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+      .flatMap((item) => Array.from({ length: 1 + (twins.get(item.path) ?? 0) }, () => item));
   };
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -117,6 +121,7 @@ function storage(files: Record<string, string>, pageSize = 50) {
       const answer = await hooks.entries?.(path, after);
       if (answer) return answer;
       const items = list(path);
+      if (path !== "" && items.length === 0 && !emptyFolders.has(path)) return refusal(404, "The file or folder was not found.");
       const start = Number(after ?? 0);
       const size = Math.min(pageSize, Number(url.searchParams.get("limit") ?? 50));
       const next = start + size < items.length ? String(start + size) : null;
@@ -159,12 +164,12 @@ function storage(files: Record<string, string>, pageSize = 50) {
     const saved = await saveTree(ctx, { locator, path, source: `cloud/users/alex:/${path}`, output });
     const [header, ...lines] = await listOf(output);
     const named = lines.filter((line) => line.reason !== undefined);
-    expect(named.map((line) => ({ path: line.path, reason: line.reason }))).toEqual(saved.problems);
-    expect(header.missing + header.extra).toBe(saved.problems.length);
+    expect(named.map(({ type: _type, ...problem }) => problem)).toEqual(saved.problems);
+    expect(header.missing + header.extra).toBe(saved.problems.reduce((sum, { entries }) => sum + (entries ?? 1), 0));
     expect(header.neverListed).toEqual(saved.neverListed);
     return saved;
   };
-  return { stored, emptyFolders, hooks, requests, save };
+  return { stored, emptyFolders, twins, hooks, requests, save };
 }
 const refusal = (status: number, message = "refused") => Response.json({ message }, { status });
 const listOf = async (folder: string) =>
@@ -531,4 +536,204 @@ test("a file number that went to another file after an interruption is no second
   state.query("UPDATE entries SET inode = ? WHERE path = 'a.txt'").run(inode?.inode ?? null);
   state.close();
   expect(await cloud.save(folder)).toMatchObject({ files: 3, problems: [] });
+});
+
+/** Everything in which the folder differs from the storage as it is now, found without the command. */
+async function differences(cloud: ReturnType<typeof storage>, folder: string) {
+  const there = new Map<string, string>();
+  const parents = (path: string) =>
+    path
+      .split("/")
+      .slice(0, -1)
+      .map((_, depth, all) => all.slice(0, depth + 1).join("/"));
+  for (const [path, { content, modified = "2026-05-15T12:00:00Z" }] of cloud.stored) {
+    for (const parent of parents(path)) there.set(parent, "folder");
+    there.set(path, `${content} ${Date.parse(modified)}`);
+  }
+  for (const path of cloud.twins.keys()) there.set(path, "several");
+  const here = new Map<string, string>();
+  for (const entry of await readdir(join(folder, "files"), { recursive: true, withFileTypes: true })) {
+    const full = join(entry.parentPath, entry.name);
+    const path = full.slice(join(folder, "files").length + 1);
+    here.set(path, entry.isDirectory() ? "folder" : `${await readFile(full, "utf8")} ${(await stat(full)).mtime.getTime()}`);
+  }
+  return [...new Set([...there.keys(), ...here.keys()])].filter((path) => there.get(path) !== here.get(path)).sort();
+}
+
+const newer = { revision: "2", modified: "2026-05-16T12:00:00Z" };
+/** Every way in which one entry of a storage can become another one. `M/x.txt` is the entry, `M` its folder. */
+const CHANGES: Record<string, (cloud: ReturnType<typeof storage>) => void> = {
+  "a new file": ({ stored }) => stored.set("M/neu.txt", { content: "neu", ...newer }),
+  "a new folder": ({ stored }) => stored.set("M/neu/n.txt", { content: "neu", ...newer }),
+  "a file deleted": ({ stored }) => stored.delete("M/x.txt"),
+  "a folder deleted": ({ stored }) => ["M/x.txt", "M/y.txt", "M/tief/t.txt"].forEach((path) => stored.delete(path)),
+  "a second file under the name": ({ twins }) => twins.set("M/x.txt", 1),
+  "a second folder under the name": ({ twins }) => twins.set("M/tief", 2),
+  "a file becomes a folder": ({ stored }) => {
+    stored.delete("M/x.txt");
+    stored.set("M/x.txt/in.txt", { content: "in", ...newer });
+  },
+  "a folder becomes a file": ({ stored }) => {
+    stored.delete("M/tief/t.txt");
+    stored.set("M/tief", { content: "tief", ...newer });
+  },
+  "another size": ({ stored }) => stored.set("M/x.txt", { content: "viel länger", ...newer }),
+  "another content of the same size": ({ stored }) => stored.set("M/x.txt", { content: "X", ...newer }),
+  "another content of the same size and date": ({ stored }) => stored.set("M/x.txt", { content: "X", revision: "2" }),
+  "only another date": ({ stored }) => stored.set("M/x.txt", { content: "x", revision: "1", modified: newer.modified }),
+  "deleted and made anew": ({ stored }) => stored.set("M/x.txt", { content: "x", ...newer }),
+  "a file renamed": ({ stored }) => {
+    stored.delete("M/x.txt");
+    stored.set("M/w.txt", { content: "x", revision: "1" });
+  },
+  "a file moved to a folder before": ({ stored }) => {
+    stored.delete("M/x.txt");
+    stored.set("A/x.txt", { content: "x", revision: "1" });
+  },
+  "a file moved to a folder after": ({ stored }) => {
+    stored.delete("M/x.txt");
+    stored.set("Z/x.txt", { content: "x", revision: "1" });
+  },
+};
+const TOO_LATE = "during the last look, after its folder";
+/** When it happens. The folders are read in the order "", A, M, M/tief, Z, first for the downloads and then once more. */
+const MOMENTS: Record<string, (cloud: ReturnType<typeof storage>, change: () => void) => void> = {
+  "before the listing": (_cloud, change) => change(),
+  "between listing and download": ({ hooks }, change) => {
+    hooks.lease = (path) => void (path === "M/x.txt" && change());
+  },
+  "during the download": ({ hooks, stored }, change) => {
+    hooks.content = (path) => {
+      if (path !== "M/x.txt") return undefined;
+      const before = stored.get(path)!.content;
+      change();
+      return new Response(before);
+    };
+  },
+  "after the download": ({ hooks }, change) => {
+    let looks = 0;
+    hooks.entries = (path) => void (path === "" && ++looks === 2 && change());
+  },
+  "during the last look, before its folder": ({ hooks }, change) => {
+    let looks = 0;
+    hooks.entries = (path) => void (path === "M" && ++looks === 2 && change());
+  },
+  [TOO_LATE]: ({ hooks }, change) => {
+    let looks = 0;
+    hooks.entries = (path) => void (path === "Z" && ++looks === 2 && change());
+  },
+};
+const once = (run: () => void) => {
+  let done = false;
+  return () => {
+    if (!done) run();
+    done = true;
+  };
+};
+
+/** Runs a save with one change at one moment and the next run after it. Returns the paths that each left without a word. */
+async function changedAt(moment: string, name: string) {
+  const cloud = storage({ "A/a.txt": "a", "M/x.txt": "x", "M/y.txt": "y", "M/tief/t.txt": "t", "Z/z.txt": "z" });
+  MOMENTS[moment]!(
+    cloud,
+    once(() => CHANGES[name]!(cloud)),
+  );
+  const folder = await newFolder();
+  const saveAndCompare = async () => {
+    const named = (await cloud.save(folder)).problems.map(({ path }) => path);
+    const different = await differences(cloud, folder);
+    return { named, hidden: different.filter((path) => !named.some((problem) => `${path}/`.startsWith(`${problem}/`))) };
+  };
+  const first = await saveAndCompare();
+  cloud.hooks.entries = cloud.hooks.lease = cloud.hooks.content = undefined;
+  return { ...first, several: [...cloud.twins.keys()], next: (await saveAndCompare()).hidden };
+}
+
+test.each(Object.keys(CHANGES))("the end of a save names every difference, at whatever moment it arose: %s", async (name) => {
+  await Promise.all(
+    Object.keys(MOMENTS).map(async (moment) => {
+      const { named, hidden, several, next } = await changedAt(moment, name);
+      // The next run finds a storage at rest, and nothing that differs stays without a name.
+      expect({ moment, next }).toEqual({ moment, next: [] });
+      if (moment === "before the listing") expect({ named, hidden }).toEqual({ named: several, hidden: [] });
+      // Nobody can see what happens in a folder after the last look at it. A move is named where that look was still to come.
+      else if (moment === TOO_LATE) expect(named).toEqual(name === "a file moved to a folder after" ? ["Z/x.txt"] : []);
+      else {
+        expect({ moment, named: named.length > 0 }).toEqual({ moment, named: true });
+        const passed = name === "a file moved to a folder before" && moment.startsWith("during the last look");
+        expect({ moment, hidden }).toEqual({ moment, hidden: passed ? ["A/x.txt"] : [] });
+      }
+    }),
+  );
+});
+
+test("entries that arrive under one name are counted and never taken for one", async () => {
+  const cloud = storage({ "a.txt": "a", "Gr\uFFFDn.txt": "zwei", "M\uFFFD/b.txt": "b" });
+  cloud.twins.set("Gr\uFFFDn.txt", 2);
+  cloud.twins.set("M\uFFFD", 1);
+  const folder = await newFolder();
+  const several = (entries: number) =>
+    `${entries} entries of the storage arrive under this name, probably because names are not UTF-8; only an administrator of the file server can tell them apart`;
+  const saved = await cloud.save(folder);
+  expect(saved).toMatchObject({ files: 1, folders: 0 });
+  expect(saved.problems).toEqual([
+    { path: "Gr\uFFFDn.txt", reason: several(3), entries: 3 },
+    { path: "M\uFFFD", reason: several(2), entries: 2 },
+  ]);
+  expect((await listOf(folder))[0]).toMatchObject({ files: 1, missing: 5, extra: 0 });
+  expect(cloud.requests.leases).toEqual(["a.txt"]);
+  // The next run reads its own list, and a single entry is saved again as soon as the others have a readable name.
+  cloud.twins.clear();
+  expect(await cloud.save(folder)).toMatchObject({ files: 3, folders: 1, problems: [] });
+});
+
+test("a single name that is not UTF-8 is named with its cause", async () => {
+  const cloud = storage({ "a.txt": "a", "Gr\uFFFDn.txt": "x", "M\uFFFD/b.txt": "b" });
+  cloud.hooks.lease = (path) => (path === "a.txt" ? undefined : refusal(404, "The file or folder was not found."));
+  cloud.hooks.entries = (path) => (path === "" ? undefined : refusal(404, "The file or folder was not found."));
+  const reason = "the file server does not find it under this name, probably because the name is not UTF-8";
+  expect(reasons(await cloud.save(await newFolder()))).toEqual({
+    "Gr\uFFFDn.txt": reason,
+    "M\uFFFD": `${reason} (the folder with everything in it)`,
+  });
+});
+
+test("an entry that comes twice because somebody writes is no second entry", async () => {
+  const cloud = storage(Object.fromEntries(Array.from({ length: 25 }, (_, index) => [`${String(index).padStart(2, "0")}.txt`, "x"])), 10);
+  const item = (name: string): AdminEntry => ({
+    name,
+    path: name,
+    directory: false,
+    size: 1,
+    modified: "2026-05-15T12:00:00Z",
+    revision: "1",
+  });
+  // The second page brings an entry of the first one again, and the third is refused.
+  let broken = 3;
+  cloud.hooks.entries = (_path, after) => {
+    if (broken <= 0) return undefined;
+    if (after === "10") return Response.json({ items: [item("09.txt"), item("10.txt")], next: "20" });
+    if (after !== "20") return undefined;
+    broken--;
+    return refusal(409, "The folder or filters changed. Reload the first page.");
+  };
+  expect(await cloud.save(await newFolder())).toMatchObject({ files: 25, problems: [] });
+  // Even if the listing never ends, only the folder is named.
+  broken = Number.POSITIVE_INFINITY;
+  const saved = await cloud.save(await newFolder());
+  expect(saved.files).toBe(11);
+  expect(saved.problems.map(({ path }) => path)).toEqual(["/"]);
+});
+
+test("a local name that is not UTF-8 is named and hides nothing", async () => {
+  const cloud = storage({ "a.txt": "a", "Gr\uFFFDn.txt": "x" });
+  const folder = await newFolder();
+  expect(await cloud.save(folder)).toMatchObject({ files: 2, problems: [] });
+  const place = (name: number[]) => Buffer.concat([Buffer.from(`${folder}/files/`), Buffer.from(name)]);
+  await writeFile(place([0x47, 0x72, 0xfc, 0x6e, 0x2e, 0x74, 0x78, 0x74]), "von hier");
+  await mkdir(place([0x4d, 0xe4]));
+  expect(reasons(await cloud.save(folder))).toEqual({
+    "Gr\\xfcn.txt": "it lies in the folder, but not in the storage",
+    "M\\xe4": "it lies in the folder, but not in the storage",
+  });
 });

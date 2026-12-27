@@ -680,6 +680,11 @@ each of these entries, and the path `/` means the saved folder itself. The list
 holds the same entries as lines of the type `missing` or `extra`. Report success
 only when the command exits zero.
 
+A name that is not UTF-8 is named, but not saved. The file server sends the
+character � for each byte that it cannot read, so several names can arrive as one
+path. Such a problem also holds `entries`, the number of entries behind the path.
+Add these numbers when you count what is missing.
+
 The file server never lists symbolic links, names with a backslash, names that
 begin with `.fg-` and the name `.filegate`. The command can neither save nor name
 them, also when it exits zero. Say this when you report a save. A file server with

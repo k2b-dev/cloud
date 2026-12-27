@@ -27,14 +27,14 @@ export type CommandResult = { exitCode: number; stdout: string; stderr: string }
  * A Cloud with both stores and the real `cld` command beside it: Files answers over HTTP with its own accounts, keys,
  * database, file server and bucket, and a test can step in front of single requests.
  */
-export async function savedCloud() {
+export async function savedCloud(fileServerOf: () => ReturnType<typeof activityFilegate> = activityFilegate) {
   await assertPrivateDatabase();
   await migrate();
   const prefix = `storage-save-${Bun.randomUUIDv7()}`;
   const directory = await mkdtemp(join(tmpdir(), "files-storage-save-"));
   const plugins = join(directory, "plugins");
   await installFirstPartyModules(plugins, ["filesv2"]);
-  const gateway = await activityFilegate();
+  const gateway = await fileServerOf();
   const fileServer = new Filegate({ baseUrl: gateway.url, token: gateway.token, transferBaseUrl: gateway.url });
   const root: RootClient = fileServer.root("cloud");
   const unindexed: RootClient = fileServer.root("freeipa");
@@ -262,12 +262,14 @@ export async function localTree(folder: string): Promise<Tree> {
   await walk("");
   return tree;
 }
+/** The commands on the operations page, block by block. */
+export async function pageCommands(): Promise<string[]> {
+  const page = await readFile(join(repoRoot, "apps/cloud/docs/docs/en/operations/files-save-before-update.md"), "utf8");
+  return [...page.matchAll(/^```bash\n([\s\S]*?)^```/gm)].map((block) => block[1]!);
+}
 /** The script on the operations page whose first lines name it. */
 export async function pageScript(name: string): Promise<string> {
-  const page = await readFile(join(repoRoot, "apps/cloud/docs/docs/en/operations/files-save-before-update.md"), "utf8");
-  const found = [...page.matchAll(/^```bash\n([\s\S]*?)^```/gm)]
-    .map((block) => block[1]!)
-    .filter((text) => text.includes(`# Usage: ./${name} `));
+  const found = (await pageCommands()).filter((text) => text.includes(`# Usage: ./${name} `));
   if (found.length !== 1) throw new Error(`The page has ${found.length} scripts named ${name}`);
   return found[0]!;
 }

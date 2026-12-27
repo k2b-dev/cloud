@@ -1,5 +1,16 @@
-import { type BigIntStats, closeSync, constants, linkSync, lstatSync, mkdirSync, openSync, renameSync, unlinkSync } from "node:fs";
-import { lutimes, open, opendir, rename, rm, utimes } from "node:fs/promises";
+import {
+  type BigIntStats,
+  closeSync,
+  constants,
+  linkSync,
+  lstatSync,
+  lutimesSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  unlinkSync,
+} from "node:fs";
+import { lutimes, open, readdir, rename, rm, utimes } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { type CloudCliContext, type CloudCliText, cliText } from "@k2b/cloud/cli";
 import type { ApiType } from "./api";
@@ -28,9 +39,11 @@ import {
   readTreeList,
   type TreeLayout,
   TreeListError,
+  type TreeProblem,
   type TreeRow,
   TreeStore,
   treeLayout,
+  unsafePath,
   unsafeSegment,
 } from "./cli-tree-store";
 import { pause } from "./cli-wait";
@@ -50,7 +63,7 @@ export type SavedTree = {
   /** What a listing never names, so it is neither saved nor among the problems. */
   neverListed: string[];
   /** Everything in which the folder differs from the storage, sorted by path. Empty means the save is complete. */
-  problems: { path: string; reason: string }[];
+  problems: TreeProblem[];
 };
 
 /** What the storage says about a file; it changes with the content. */
@@ -79,6 +92,14 @@ const texts = {
     en: "something else already lies at this place in the folder and was not replaced",
     de: "an dieser Stelle im Ordner liegt schon etwas anderes und wurde nicht ersetzt",
   },
+  notUtf8: {
+    en: "the file server does not find it under this name, probably because the name is not UTF-8",
+    de: "der Dateiserver findet den Eintrag unter diesem Namen nicht, vermutlich weil der Name nicht UTF-8 ist",
+  },
+  several: (entries: number): CloudCliText => ({
+    en: `${entries} entries of the storage arrive under this name, probably because names are not UTF-8; only an administrator of the file server can tell them apart`,
+    de: `${entries} Einträge der Ablage kommen unter diesem Namen an, vermutlich weil Namen nicht UTF-8 sind; nur wer den Dateiserver verwaltet, kann sie unterscheiden`,
+  }),
   different: {
     en: "the folder already holds a different file with this name, which was not replaced",
     de: "der Ordner enthält unter diesem Namen schon eine andere Datei, die nicht ersetzt wurde",
@@ -125,6 +146,11 @@ const inspect = (path: string): BigIntStats | null => {
     throw error;
   }
 };
+/** Where a name was not UTF-8, this character stands for each of its bytes that could not be read. */
+const UNREADABLE = "\uFFFD";
+/** A local name that is not UTF-8, with the bytes above ASCII as `\\xfc`, so two of them never look the same. */
+const shownBytes = (name: Buffer) =>
+  [...name].map((byte) => (byte < 0x80 ? String.fromCharCode(byte) : `\\x${byte.toString(16)}`)).join("");
 /** Names that some disks take for one. The first in the order of the storage is done before the second begins. */
 const alike = (path: string) => path.normalize("NFC").toUpperCase().toLowerCase();
 
@@ -184,7 +210,12 @@ async function readEarlierList(store: TreeStore, layout: TreeLayout, source: str
     const flush = () => {
       store.transaction(() => {
         for (const line of rows) {
-          if (line.type === "missing" || line.type === "extra" || store.get(line.path)) continue;
+          if (line.type === "missing" || store.get(line.path)) continue;
+          // Why it lies in the folder stays true until the storage has it again. The name of a problem was not checked yet.
+          if (line.type === "extra") {
+            if (!unsafePath(line.path)) store.put(line.path, { kind: "extra", reason: line.reason }, BEFORE);
+            continue;
+          }
           // The local file belongs to the name that was saved, before any other name that this computer takes for the same.
           const info = inspect(join(layout.files, ...line.path.split("/")));
           store.put(line.path, { ...line, kind: line.type, inode: info && inodeOf(info) }, BEFORE);
@@ -244,6 +275,7 @@ class TreeSave {
     try {
       await this.#load();
       await this.#lookAgain();
+      this.#nameGone();
       await this.#compareFolder();
       await this.#dateFolders();
       return { kept: this.#count.kept, trashLeftOut: this.#trashLeftOut };
@@ -315,12 +347,20 @@ class TreeSave {
     }
   }
 
-  #missing(path: string, reason: CloudCliText | string) {
+  #missing(path: string, reason: CloudCliText | string, more: { entries?: number; unread?: 1 } = {}) {
     const text = typeof reason === "string" ? reason : this.#text(reason);
-    this.store.put(path, { kind: "missing", reason: text });
+    this.store.put(path, { kind: "missing", reason: text, ...more });
   }
-  #missingFolder(path: string, reason: CloudCliText | string, extent: CloudCliText = texts.withContent) {
-    this.#missing(path || WHOLE, `${typeof reason === "string" ? reason : this.#text(reason)} ${this.#text(extent)}`);
+  #missingFolder(path: string, reason: CloudCliText | string, extent: CloudCliText = texts.withContent, more: { unread?: 1 } = {}) {
+    this.#missing(path || WHOLE, `${typeof reason === "string" ? reason : this.#text(reason)} ${this.#text(extent)}`, more);
+  }
+  /** Nobody can say which of them a download would bring, so not one of them is saved. */
+  #several(path: string, entries: number) {
+    this.#missing(path, texts.several(entries), { entries, unread: 1 });
+  }
+  /** The file server lists an entry whose name is not UTF-8, but it knows nothing under the name that it sent. */
+  #reasonFor(path: string, error: unknown): CloudCliText | string {
+    return statusOf(error) === 404 && path.slice(path.lastIndexOf("/") + 1).includes(UNREADABLE) ? texts.notUtf8 : reasonOf(error);
   }
 
   /** Every folder above an entry is a real one, so a link that lies there never leads out of the target. */
@@ -346,8 +386,20 @@ class TreeSave {
   async #load() {
     this.store.queue("");
     for (let folder = this.store.nextFolder(); folder !== null; folder = this.store.nextFolder()) {
-      await this.#list(folder);
-      for (const { item, path } of this.store.listing()) {
+      const broken = await this.#list(folder);
+      if (broken) {
+        // Without its first page there is nothing to save, and the reason belongs to the command itself.
+        if (folder === "" && !broken.begun) throw broken.error;
+        await this.#concernsOnlyOne(broken.error);
+        if (folder === "") this.#topUnread = true;
+        const extent = broken.begun ? texts.partly : texts.withContent;
+        this.#missingFolder(folder, this.#reasonFor(folder, broken.error), extent, { unread: 1 });
+      }
+      for (const { item, path, entries } of this.store.listing()) {
+        if (entries > 1) {
+          this.#several(path, entries);
+          continue;
+        }
         if (item.directory) {
           if (this.#openFolder(path, item.modified)) this.store.queue(path);
           continue;
@@ -364,8 +416,11 @@ class TreeSave {
     }
     await this.#pool.drain();
   }
-  /** The whole listing of a folder goes to the disk before its first download, which could take longer than a listing lives. */
-  async #list(folder: string) {
+  /**
+   * The whole listing of a folder goes to the disk before its first download, which could take longer than a listing lives.
+   * Returns why it did not come to its end; what was read until then stays.
+   */
+  async #list(folder: string): Promise<{ error: unknown; begun: boolean } | null> {
     this.store.clearListing();
     let last = 0;
     try {
@@ -374,12 +429,10 @@ class TreeSave {
         last = pass;
       }
       this.store.finishListing(last);
+      return null;
     } catch (error) {
-      // Without its first page there is nothing to save, and the reason belongs to the command itself.
-      if (folder === "" && last === 0) throw error;
-      await this.#concernsOnlyOne(error);
-      if (folder === "") this.#topUnread = true;
-      this.#missingFolder(folder, reasonOf(error), last === 0 ? texts.withContent : texts.partly);
+      this.store.breakListing();
+      return { error, begun: last > 0 };
     }
   }
 
@@ -411,7 +464,7 @@ class TreeSave {
       else await this.#saveFile(item, path);
     } catch (error) {
       await this.#concernsOnlyOne(error);
-      const reason = error instanceof TransferError ? texts.notDelivered(error.status) : reasonOf(error);
+      const reason = error instanceof TransferError ? texts.notDelivered(error.status) : this.#reasonFor(path, error);
       this.#missing(path, refusedByDisk(error) ? texts.refused : reason);
     }
     this.#count.files++;
@@ -472,8 +525,20 @@ class TreeSave {
     if (!info || localStamp(info) !== file.local) return this.#missing(path, texts.occupied);
     const other = this.#occupant(info, path);
     if (other) return this.#missing(path, other);
-    this.store.put(path, { kind: "file", stamp: stampOf(item), modified: item.modified, ...file });
+    this.store.put(path, { kind: "file", stamp: stampOf(item), modified: item.modified, ...file, local: this.#date(path, item, info) });
     this.#count.kept++;
+  }
+
+  /** The content is the same, but the storage can have a new date for it. */
+  #date(path: string, item: AdminEntry, info: BigIntStats): string {
+    const date = new Date(item.modified);
+    if (BigInt(date.getTime()) === info.mtimeNs / 1_000_000n) return localStamp(info);
+    try {
+      lutimesSync(this.#local(path), date, date);
+    } catch {
+      // The list holds the date too, for a disk that does not take it.
+    }
+    return localStamp(lstatSync(this.#local(path), { bigint: true }));
   }
 
   async #download(item: AdminEntry, part: string) {
@@ -504,30 +569,51 @@ class TreeSave {
   }
 
   /**
-   * Reads the folders once more. Whatever changed or was added since its page was read is not in this save, and only this
-   * look finds a file that kept its size. A file that this run wrote goes again, so that the next run loads it anew.
+   * The end of every save: reads the folders once more and compares what the storage holds now with what this run saved.
+   * Only in the storage, only in the save, or different: each is named. A file that this run wrote and that is different
+   * now goes again, so that the next run loads it anew.
    */
   async #lookAgain() {
-    for (const folder of this.#savedFolders())
-      try {
-        for await (const { entries } of this.#pages(folder))
-          for (const { item, path } of entries) {
-            const row = this.store.get(path);
-            if (!row || row.run !== this.store.run) {
-              if (item.directory) this.#missingFolder(path, texts.added);
-              else this.#missing(path, texts.added);
-            } else if (row.kind === "missing" || (row.kind === "folder" && item.directory)) continue;
-            else if (row.kind === "folder" || item.directory || row.stamp !== stampOf(item)) {
-              await this.#takeBack(row);
-              this.#missing(path, texts.changed);
-            }
-          }
-      } catch (error) {
-        // A folder that was removed meanwhile is saved as it was.
-        if (statusOf(error) === 404 && folder !== "") continue;
-        await this.#concernsOnlyOne(error);
-        this.#missingFolder(folder, reasonOf(error), texts.notCompared);
+    for (const folder of this.#savedFolders()) {
+      // Its parent can have named it meanwhile.
+      if (folder !== "" && this.store.get(folder)?.kind !== "folder") continue;
+      const broken = await this.#list(folder);
+      if (broken && folder !== "" && statusOf(broken.error) === 404) {
+        this.#gone(folder);
+        continue;
       }
+      if (broken) await this.#concernsOnlyOne(broken.error);
+      for (const { item, path, entries } of this.store.listing()) {
+        const known = this.store.get(path);
+        const row = known?.run === this.store.run ? known : null;
+        if (entries > 1) {
+          if (row) await this.#takeBack(row);
+          this.#several(path, Math.max(entries, row?.entries ?? 0));
+        } else if (!row) {
+          if (item.directory) this.#missingFolder(path, texts.added);
+          else this.#missing(path, texts.added);
+        } else if (row.kind === "missing") continue;
+        // Everything that comes or goes in a folder gives it a new date, so the last one counts.
+        else if (row.kind === "folder" && item.directory) this.store.date(path, item.modified);
+        else if (row.kind === "folder" || item.directory || row.stamp !== stampOf(item) || row.modified !== item.modified) {
+          await this.#takeBack(row);
+          this.#missing(path, texts.changed);
+        }
+      }
+      if (broken) this.#missingFolder(folder, reasonOf(broken.error), texts.notCompared, { unread: 1 });
+      else this.store.looked();
+    }
+  }
+  /** What the second look did not meet again was deleted or moved after it was saved. The local file stays: it can be the last one. */
+  #nameGone() {
+    for (const rows of this.store.pages())
+      for (const { path, kind, run, looked } of rows) {
+        if (run !== this.store.run || looked || (kind !== "file" && kind !== "folder")) continue;
+        if (!this.store.get(path.slice(0, Math.max(path.lastIndexOf("/"), 0)) || WHOLE)?.unread) this.#gone(path);
+      }
+  }
+  #gone(path: string) {
+    this.store.put(path, { kind: "extra", reason: this.#text(texts.gone) });
   }
   /** Without the folders that the first look did not read to the end: there nobody can say what was added later. */
   *#savedFolders(): Generator<string> {
@@ -546,27 +632,35 @@ class TreeSave {
     for (const rows of this.store.pages())
       for (const row of rows) {
         if (row.run === this.store.run) continue;
-        // A problem of an interrupted run says nothing about this one.
-        if (row.kind === "missing" || row.kind === "extra") {
-          this.store.remove(row.path);
+        // What an earlier run could not save says nothing about this one.
+        const left = row.kind !== "missing" && this.#inside(row.path) ? inspect(this.#local(row.path)) : null;
+        if (left && row.kind === "extra") {
+          this.store.put(row.path, row);
           continue;
         }
-        const left = this.#inside(row.path) ? inspect(this.#local(row.path)) : null;
         // The storage could not be asked about it: what an earlier run saved stays in the list as long as it is unchanged.
         if (left && this.#belowMissingFolder(row.path) && (await this.#unchanged(row, left))) this.store.put(row.path, row);
-        else if (left) this.store.put(row.path, { kind: "extra", reason: this.#text(texts.gone) });
+        else if (left) this.#gone(row.path);
         else this.store.remove(row.path);
       }
     this.store.queue("");
     for (let folder = this.store.nextFolder(); folder !== null; folder = this.store.nextFolder()) {
       this.#signal.throwIfAborted();
       const directory = folder ? this.#local(folder) : this.layout.files;
-      for await (const entry of await opendir(directory)) {
-        const path = folder ? `${folder}/${entry.name}` : entry.name;
+      for (const bytes of await readdir(directory, { encoding: "buffer" })) {
+        const name = bytes.toString("utf8");
+        const inFolder = (entry: string) => (folder ? `${folder}/${entry}` : entry);
+        if (!Buffer.from(name).equals(bytes)) {
+          // Not UTF-8, so it reads like another name, and nothing that was saved here has such a one.
+          this.store.put(inFolder(shownBytes(bytes)), { kind: "extra", reason: this.#text(texts.stranger) });
+          continue;
+        }
+        const path = inFolder(name);
+        const info = inspect(this.#local(path));
         // Some file systems return a name in another composition of its letters than it was written with.
-        const info = this.store.get(path) ? null : inspect(this.#local(path));
-        if (info && !this.#occupant(info, path)) this.store.put(path, { kind: "extra", reason: this.#text(texts.stranger) });
-        else if (entry.isDirectory()) this.store.queue(path);
+        if (info && !this.store.get(path) && !this.#occupant(info, path))
+          this.store.put(path, { kind: "extra", reason: this.#text(texts.stranger) });
+        else if (info?.isDirectory()) this.store.queue(path);
       }
       this.store.folderDone(folder);
     }
@@ -636,5 +730,5 @@ const listLine = (row: TreeRow) => {
   if (row.kind === "file")
     return { type: "file", path: row.path, size: row.size, sha256: row.sha256, stamp: row.stamp, modified: row.modified };
   if (row.kind === "folder") return { type: "folder", path: row.path, modified: row.modified };
-  return { type: row.kind, path: row.path, reason: row.reason ?? "" };
+  return { type: row.kind, path: row.path, reason: row.reason ?? "", ...(row.entries > 1 ? { entries: row.entries } : {}) };
 };

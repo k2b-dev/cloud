@@ -52,13 +52,34 @@ command **on the file server**, with the folder of the storage:
 find /path/to/storage \( -type l -o -name '*\\*' -o -name '.fg-*' -o -name .filegate \)
 ```
 
-It prints one path for each entry. Copy these entries yourself.
+It prints one path for each entry. Copy these entries yourself, into a folder of
+their own beside the save.
 
 For the last kind, rebuild the index before the save. The new index has these files:
 
 ```bash
 cld --profile work filesv2 admin root rebuild --storage cloud --yes
 ```
+
+With `managed: false` in the configuration of the file server, a change that keeps
+both the size and the date of a file is invisible too. Ordinary programs give a
+changed file a new date.
+
+### Names that are not UTF-8
+
+Old home directories can hold names from before UTF-8. The command names such an
+entry, but it cannot save it. The file server sends the character � for each byte
+that it cannot read, so several entries can arrive under the same name. The command
+then says how many there are, counts each of them, and saves none of them. Only an
+administrator of the file server can tell them apart. To find them, run this
+command **on the file server**:
+
+```bash
+find /path/to/storage -print0 | LC_ALL=C.UTF-8 grep -zavx '.*' | tr '\0' '\n'
+```
+
+Rename these entries on the file server and run the save again, or copy them
+yourself into a folder of their own beside the save.
 
 ## Before you start
 
@@ -74,10 +95,13 @@ cld --profile work filesv2 admin root rebuild --storage cloud --yes
   macOS disks take `Report.txt` and `report.txt` for one file. The command then
   saves the first and names the second as missing.
 
-Ask people not to change files while you save. The command compares the storage
-with the save at the end and names what changed in the meantime. A change in any
-storage also makes the file server break off a listing that is being read. The
-command then reads the folder again, up to 20 times.
+Ask people not to change files while you save. At the end the command reads every
+folder of the storage once more and compares it with the save. It names what was
+added, changed, moved or deleted in the meantime. It cannot see what happens in a
+folder after this last look.
+
+A change in any storage also makes the file server break off a listing that is
+being read. The command then reads the folder again, up to 20 times.
 
 ### How long it takes
 
@@ -111,10 +135,11 @@ The folder then holds:
   folder, also the empty ones
 
 The list also holds every problem that the command named, with its reason. The
-type `missing` is an entry that is not saved, or not known to be saved whole. The
-path `/` means the saved folder itself. The type `extra` is an entry that lies in
-the local folder, but not in the storage. The first line counts both. The save is
-complete only if both are 0.
+type `missing` is an entry that is not saved, or not known to be saved whole. If
+several entries share one name, `entries` says how many. The path `/` means the
+saved folder itself. The type `extra` is an entry that lies in the local folder, but
+not in the storage. The first line counts both. The save is complete only if both
+are 0.
 
 The command never overwrites a local file and never writes outside the folder.
 
@@ -193,6 +218,9 @@ cat "$target/not-saved.txt"
 exit "$failed"
 ```
 
+The script writes the addresses down once, at its start. It does not save a storage
+that somebody creates later.
+
 If the script ends before it saves the first storage, a listing failed. Correct
 the reason it prints and start again.
 
@@ -261,7 +289,8 @@ again in every run, so run it again after you removed the cause.
 | --- | --- |
 | It changed or was added while it was saved | Run the same command again. It loads only these files. |
 | The folder already holds a different file | The file changed in the storage after an earlier save. The local file stays as it is. Save into a new folder, or move the local file away and run the command again. |
-| It is no longer in the storage, but still in the folder | It was deleted or moved in the storage after an earlier save. Save into a new folder if you need the current state. |
+| It is no longer in the storage, but still in the folder | It was deleted or moved in the storage after it was saved, in this run or an earlier one. The local file stays, because it can be the last copy. Save into a new folder if you need the current state. |
+| Several entries arrive under this name, or the file server does not find it under this name | See [Names that are not UTF-8](#names-that-are-not-utf-8). |
 | It lies in the folder, but not in the storage | Somebody put it there. Move it away. |
 | This computer takes the name for the same as another one | Save to a Linux disk, or rename one of the two in the storage. |
 | This computer cannot store the name | Save to a Linux disk, or shorten the name in the storage. |

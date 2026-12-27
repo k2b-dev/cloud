@@ -58,6 +58,10 @@ test("a problem is counted by the header and may have any name", async () => {
   expect((await read([{ ...header, missing: 2, extra: 1 }, ...lines])).found.map(({ path }) => path)).toContain("/");
   for (const counted of [header, { ...header, missing: 2 }, { ...header, missing: 3 }])
     await expect(read([counted, ...lines])).rejects.toThrow("The list is incomplete.");
+  // Several entries behind one path count each.
+  const several = { type: "missing", path: "Gr\uFFFDn.txt", reason: "3 entries arrive under this name", entries: 3 };
+  expect((await read([{ ...header, missing: 5, extra: 1 }, ...lines, several])).found.at(-1)).toEqual(several as ListLine);
+  await expect(read([{ ...header, missing: 3, extra: 1 }, ...lines, several])).rejects.toThrow("The list is incomplete.");
 });
 
 test("no name in a list leads out of its folder", async () => {

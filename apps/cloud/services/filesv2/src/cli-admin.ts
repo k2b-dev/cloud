@@ -590,8 +590,8 @@ export function adminCommands(locale?: string) {
         de: "Eine Datei oder mit --recursive eine ganze Ablage sichern",
       }),
       description: t({
-        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Files and folders keep their dates. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved. The file server never lists symbolic links, names with a backslash, names that begin with .fg- and the name .filegate. With an index it does not list files that were put there without Cloud after the index was built. The command cannot save or name any of these.",
-        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Dateien und Ordner behalten ihr Datum. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert. Der Dateiserver listet symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und den Namen .filegate nie auf. Mit Index listet er auch Dateien nicht auf, die nach dessen Aufbau ohne Cloud dort abgelegt wurden. All das kann der Befehl weder sichern noch nennen.",
+        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Everything in which the folder differs from the storage is named at the end, and the command then ends with an error. Run it again to save only what is missing. Files and folders keep their dates. Earlier versions, trash, shares, public links, permissions, favorites and tags are not saved. The file server never lists symbolic links, names with a backslash, names that begin with .fg- and the name .filegate. With an index it does not list files that were put there without Cloud after the index was built. The command cannot save or name any of these. A name that is not UTF-8 is named, but not saved. Several such names can look the same; the command then says how many entries share the name.",
+        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Jede Abweichung des Ordners von der Ablage wird am Ende genannt, und der Befehl endet dann mit einem Fehler. Ein neuer Lauf sichert nur, was fehlt. Dateien und Ordner behalten ihr Datum. Frühere Versionen, Papierkorb, Freigaben, öffentliche Links, Berechtigungen, Favoriten und Tags werden nicht gesichert. Der Dateiserver listet symbolische Links, Namen mit Backslash, Namen mit .fg- am Anfang und den Namen .filegate nie auf. Mit Index listet er auch Dateien nicht auf, die nach dessen Aufbau ohne Cloud dort abgelegt wurden. All das kann der Befehl weder sichern noch nennen. Ein Name, der nicht UTF-8 ist, wird genannt, aber nicht gesichert. Mehrere solche Namen können gleich aussehen; der Befehl sagt dann, wie viele Einträge sich den Namen teilen.",
       }),
       args: {
         file: entry,
@@ -626,9 +626,10 @@ export function adminCommands(locale?: string) {
         }
         const source = `${args.file.replace(/:.*$/s, "")}:/${path}`;
         const saved = await saveTree(ctx, { locator, path, source, output: args.local });
+        const different = saved.problems.reduce((sum, problem) => sum + (problem.entries ?? 1), 0);
         if (!printStructured(ctx, saved)) {
-          if (saved.problems.length) {
-            ctx.error(`${t({ en: "Not as in the storage", de: "Nicht wie in der Ablage" })} (${saved.problems.length}):`);
+          if (different) {
+            ctx.error(`${t({ en: "Not as in the storage", de: "Nicht wie in der Ablage" })} (${different}):`);
             for (const problem of saved.problems) ctx.error(`  ${problem.path}: ${problem.reason}`);
           }
           const size = `${(saved.bytes / 1024 ** 2).toFixed(1)} MiB`;
@@ -652,11 +653,11 @@ export function adminCommands(locale?: string) {
             }),
           );
         }
-        if (saved.problems.length)
+        if (different)
           throw new Error(
             t({
-              en: `The save is incomplete. Entries that are not as in the storage: ${saved.problems.length}.`,
-              de: `Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: ${saved.problems.length}.`,
+              en: `The save is incomplete. Entries that are not as in the storage: ${different}.`,
+              de: `Die Sicherung ist unvollständig. Einträge, die nicht wie in der Ablage sind: ${different}.`,
             }),
           );
         if (ctx.options.output === "text") ctx.print(t({ en: "The save is complete.", de: "Die Sicherung ist vollständig." }));
