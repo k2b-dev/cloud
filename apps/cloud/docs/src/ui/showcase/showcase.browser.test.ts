@@ -118,7 +118,8 @@ describe("overview", () => {
       const field = page.getByRole("searchbox", { name: "Find a component or topic" });
       await page.locator('.ui-show__aside a[href="#topics"]').click();
       await field.fill("VirtualList");
-      expect(new URL(page.url()).searchParams.get("q")).toBe("VirtualList");
+      // Playwright learns a new address after the page has it, so page.url() read once can still be the old one.
+      await page.waitForURL((url) => url.searchParams.get("q") === "VirtualList");
       const visible = await page.locator(".ui-show__tile:visible").evaluateAll((links) => links.map((link) => link.getAttribute("href")));
       expect(visible).toContain("/en/ui/v2/lists-and-tables");
       expect(await page.locator(".ui-search-results a").first().getAttribute("href")).toBe("/en/ui/v2/lists-and-tables/virtual-list");
@@ -148,7 +149,7 @@ describe("overview", () => {
       expect(await field.inputValue()).toBe("");
       await page.locator(".ui-show__aside").waitFor({ state: "visible" });
       expect(await field.evaluate((element) => element === document.activeElement)).toBe(true);
-      expect(new URL(page.url()).search).toBe("");
+      await page.waitForURL((url) => url.search === "");
       expect(await page.locator(".ui-show__tile:visible").count()).toBe(topics.length);
       expect(errors).toEqual([]);
     } finally {
@@ -529,7 +530,7 @@ describe("iPad showcase", () => {
       const frame = page.frameLocator(".ui-pwa iframe");
       await frame.locator("#pageTitle").waitFor();
       expect(await page.locator(".ui-pwa iframe").getAttribute("data-scene")).toBe("reception");
-      expect(new URL(page.url()).search).toBe("?flow=reception");
+      await page.waitForURL((url) => url.search === "?flow=reception");
       await page.goto(origin + "/assets/pwa/flows.html#einlass", { waitUntil: "networkidle" });
       await page.getByRole("heading", { name: "Admission", level: 1 }).waitFor();
       await page.goto(origin + "/assets/pwa/showcase.html#bauplan");
@@ -550,15 +551,15 @@ describe("iPad showcase", () => {
       await page.getByRole("button", { name: "Details for Lina Vogt" }).tap();
       const detail = page.getByRole("heading", { level: 1, name: "Detail" });
       await detail.waitFor();
+      await page.waitForURL((url) => /^#detail-person-\d+$/.test(url.hash));
       const address = page.url();
-      expect(new URL(address).hash).toMatch(/^#detail-person-\d+$/);
       await page.goBack();
       await selected.waitFor();
       expect(await selected.isChecked()).toBe(true);
-      expect(new URL(page.url()).hash).toBe("#list");
+      await page.waitForURL((url) => url.hash === "#list");
       await page.goForward();
       await detail.waitFor();
-      expect(page.url()).toBe(address);
+      await page.waitForURL(address);
       expect(errors).toEqual([]);
     } finally {
       await page.close();
@@ -648,7 +649,7 @@ describe("iPad showcase", () => {
         await frame.getByRole("button", { name: "Open menu" }).click();
         await frame.getByRole("link", { name: label, exact: true }).click();
         await frame.getByRole("heading", { name: title, level: 1, exact: true }).waitFor();
-        expect(page.url()).toBe(origin + path);
+        await page.waitForURL(origin + path);
         expect(await page.locator(".ui-preview__open").getAttribute("href")).toEndWith("/assets/pwa/" + target);
         await page.locator(".ui-pwa .ui-preview__tabs").getByText("Code", { exact: true }).click();
         expect(await page.locator(".ui-pwa .ui-preview__code").innerText()).toContain(source);

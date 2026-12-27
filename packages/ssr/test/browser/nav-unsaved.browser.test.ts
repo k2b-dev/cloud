@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import * as swap from "../../src/nav-swap";
 import { protectUnsavedInput } from "../../src/nav-unsaved";
-import { allowsLeave, onBeforeLeave } from "../../src/nav-veto";
+import { allowsLeave, carriedPass, onBeforeLeave } from "../../src/nav-veto";
 
 const target = "https://example.test/app/B";
 const disposers: Array<() => void> = [];
@@ -35,6 +35,50 @@ test("a confirmed swap passes once and a fallback document load does not ask aga
   await settle();
   expect(swapped.mock.calls).toEqual([[target]]);
   expect(asksBeforeUnload()).toBe(false);
+});
+
+test.each([
+  ["another address", "https://example.test/app/C", undefined],
+  ["Back to the same address", target, -1],
+] as const)("consent to one navigation does not let another one pass (%s)", async (_name, href, delta) => {
+  let asked = 0;
+  disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => ++asked === 1 }));
+  // The confirmed swap is on its way and has not asked the checks yet when the person goes somewhere else.
+  swapped.mockImplementation(async () => {});
+  expect(leave()).toBe(false);
+  await settle();
+  expect(swapped).toHaveBeenCalledTimes(1);
+  const restore = allowsLeave(document.querySelector("main")!, new URL(href), delta);
+  expect(restore).toBeDefined();
+  restore?.();
+  await settle();
+  expect(asked).toBe(2);
+  expect(swapped).toHaveBeenCalledTimes(1);
+});
+
+test("an older confirmed swap that ends does not take back the consent to the newer one", async () => {
+  disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => true }));
+  swapped.mockImplementation(async () => {});
+  expect(leave()).toBe(false);
+  await settle();
+  const endOlder = carriedPass();
+  allowsLeave(document.querySelector("main")!, new URL("https://example.test/app/C"))?.();
+  await settle();
+  expect(swapped).toHaveBeenCalledTimes(2);
+  endOlder();
+  expect(asksBeforeUnload()).toBe(false);
+});
+
+test("the document load of a confirmed swap still asks for an input that did not agree", async () => {
+  let late = false;
+  disposers.push(protectUnsavedInput({ dirty: () => true, confirm: () => true }));
+  disposers.push(protectUnsavedInput({ dirty: () => late, confirm: () => false }));
+  swapped.mockImplementation(async () => {});
+  expect(leave()).toBe(false);
+  await settle();
+  expect(asksBeforeUnload()).toBe(false);
+  late = true;
+  expect(asksBeforeUnload()).toBe(true);
 });
 
 test("a confirmed swap that another guard vetoes protects the input again", async () => {
