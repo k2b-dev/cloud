@@ -27,6 +27,7 @@ import {
 } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
 import { useClearCache } from "../_area/clear-cache";
+import { revealError } from "../_area/reveal-error";
 import StateWord from "../_area/StateWord";
 import { adminMessages } from "../messages";
 
@@ -128,9 +129,12 @@ const MomentField = (props: {
   );
 };
 
-/** Which fields the server refuses, by the rules of `CreateAnnouncementSchema` and the announcement service. */
+/**
+ * Which fields the server would refuse, by the rules of `CreateAnnouncementSchema` and the announcement service, so
+ * they are marked before anything is sent. Without a start the entry begins now.
+ */
 const refusedFields = (draft: Draft): Refused => {
-  const from = Date.parse(draft.publishedAt);
+  const from = Date.parse(draft.publishedAt || new Date().toISOString());
   const until = Date.parse(draft.expiresAt);
   return {
     title: draft.title.trim().length > 180,
@@ -140,6 +144,13 @@ const refusedFields = (draft: Draft): Refused => {
   };
 };
 type Refused = { title?: boolean; body?: boolean; publishedAt?: boolean; expiresAt?: boolean };
+/** The field an answer of the server names first ("expiresAt: …"): what this browser's clock could not know. */
+const refusedByServer = async (response: { json(): Promise<unknown> }): Promise<Refused | undefined> => {
+  const body = await response.json().catch(() => null);
+  const said = body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : "";
+  const field = (["title", "body", "publishedAt", "expiresAt"] as const).find((name) => said.startsWith(`${name}:`));
+  return field && { [field]: true };
+};
 
 /**
  * Announcements and banners on v2: the list with its key figures, and the open entry beside it as a form that creates,
@@ -177,13 +188,12 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
       ...dates,
     }));
   };
+  let failedLine: HTMLDivElement | undefined;
+  // the buttons stand fixed on the phone, so what went wrong comes into view wherever the form is scrolled
   const fail = (words: string) => {
     setError(words);
     announce(words, { assertive: true });
-  };
-  const message = async (response: { json(): Promise<unknown> }, fallback: string) => {
-    const body = await response.json().catch(() => null);
-    return body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : fallback;
+    revealError(() => failedLine);
   };
 
   const saveMutation = mutation.create({
@@ -191,10 +201,13 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
     mutation: async (_: void, { abortSignal, intent }) => {
       setTried(true);
       const value = intent.draft;
-      if (!value.title.trim() || !value.body.trim()) return;
-
       setError(null);
-      setRefused({});
+      if (!value.title.trim() || !value.body.trim()) return void revealError();
+
+      const fields = refusedFields(value);
+      setRefused(fields);
+      if (Object.values(fields).some(Boolean)) return void revealError();
+
       const current = intent.entry;
       try {
         const payload = {
@@ -202,7 +215,8 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
           title: value.title.trim(),
           body: value.body.trim(),
           tone: value.tone,
-          publishedAt: toIso(value.publishedAt),
+          // without a start the server would keep the one it has; the form says that the entry begins now
+          publishedAt: toIso(value.publishedAt) ?? (current ? new Date().toISOString() : undefined),
         };
         const response = current
           ? await coreClient.admin.core.announcements[":id"].$patch(
@@ -216,19 +230,19 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               { json: { ...payload, expiresAt: toIso(value.expiresAt) } },
               { init: { signal: abortSignal } },
             );
-        if (response.status === 400) {
-          const fields = refusedFields(value);
-          if (Object.values(fields).some(Boolean)) {
-            setRefused(fields);
-            return;
+        if (!response.ok) {
+          const refusal = await refusedByServer(response);
+          if (refusal) {
+            setRefused(refusal);
+            return void revealError();
           }
+          throw new Error();
         }
-        if (!response.ok) throw new Error(await message(response, current ? t().updateFailed : t().createFailed));
         toast(current ? t().updated : t().created, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        fail(failure instanceof Error ? failure.message : t().updateFailed);
+        fail(current ? t().updateFailed : t().createFailed);
         throw failure;
       }
     },
@@ -241,17 +255,18 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
       if (!current) return;
       if (!(await Dialog.confirm({ title: t().deleteConfirm({ title: current.title }), confirm: t().delete, danger: true }))) return;
 
+      setError(null);
       try {
         const response = await coreClient.admin.core.announcements[":id"].$delete(
           { param: { id: current.id } },
           { init: { signal: abortSignal } },
         );
-        if (!response.ok) throw new Error(await message(response, t().deleteFailed));
+        if (!response.ok) throw new Error();
         toast(t().deleted, { status: "ok" });
         return swapPage(ANNOUNCEMENTS_PATH);
       } catch (failure) {
         if (abortSignal.aborted) throw failure;
-        fail(failure instanceof Error ? failure.message : t().deleteFailed);
+        fail(t().deleteFailed);
         throw failure;
       }
     },
@@ -441,9 +456,11 @@ export default function AnnouncementsScreen(props: AnnouncementsScreenProps) {
               versions={{
                 quiet: null,
                 failed: (
-                  <Text tone="bad" icon="alert-circle">
-                    {error() ?? t().updateFailed}
-                  </Text>
+                  <div ref={failedLine}>
+                    <Text tone="bad" icon="alert-circle">
+                      {error() ?? t().updateFailed}
+                    </Text>
+                  </div>
                 ),
               }}
             />

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, beforeEach, expect, setDefaultTimeout, test } from
 import { measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Page } from "playwright";
 import { launchBrowser, pageErrors, settled } from "../../../../../../../../packages/ui/test/browser";
+import { inSight } from "../../../../../../../../packages/ui/test/dialog-places";
 import { adminV2BrowserFixture } from "../admin-v2.browser-fixture";
 
 // The form of an announcement or a banner: the two cards send what the choice always sent, nothing moves while an
@@ -50,12 +51,12 @@ test("an announcement and a banner send what they always sent, new and stored", 
     await title().fill("Maintenance");
     await body().fill("On Saturday.");
     await button("Create").click();
-    await page.getByText("Synthetic refusal").first().waitFor();
+    await page.locator(".k2-fswap").getByText("Could not create the announcement.").waitFor();
     expect(sent.pop()).toEqual({ kind: value, title: "Maintenance", body: "On Saturday.", tone: "info" });
     await goto(stored);
     await kind(value).check();
     await button("Save").click();
-    await page.getByText("Synthetic refusal").first().waitFor();
+    await page.locator(".k2-fswap").getByText("Could not update the announcement.").waitFor();
     expect(sent.pop()).toMatchObject({ kind: value, title: "Wartung am Samstag", tone: "warning", expiresAt: null });
   }
 });
@@ -96,23 +97,33 @@ for (const size of [
     expect(await page.locator(".k2-field").getByRole("alert").count()).toBe(2);
     expect(sent).toEqual([]);
     expect(await places()).toEqual(before);
+    // a title that is too long is marked before anything is sent, and so is one only the server refuses
     const long = "x".repeat(181);
     await title().fill(long);
     await body().fill("On Saturday.");
     expect(await places()).toEqual(before);
-    refusal = { status: 400, json: { message: "title: Too big: expected string to have <=180 characters" } };
     await button("Create").click();
     await page.getByRole("alert").getByText("The title may have at most 180 characters.").waitFor();
+    expect(sent).toEqual([]);
     expect(await places()).toEqual(before);
     expect([await title().inputValue(), await body().inputValue(), await kind("banner").isChecked()]).toEqual([long, "On Saturday.", true]);
     await title().fill("Maintenance");
     expect(await page.getByRole("alert").filter({ hasText: "180" }).count()).toBe(0);
+    refusal = { status: 400, json: { message: "title: Too big: expected string to have <=180 characters" } };
+    await button("Create").click();
+    await page.getByRole("alert").getByText("The title may have at most 180 characters.").waitFor();
+    expect(sent).toHaveLength(1);
+    expect(await places()).toEqual(before);
+    await title().fill("Maintenance ");
     refusal = { status: 500, json: { message: "Internal server error" } };
     await button("Create").click();
-    await page.locator(".k2-fswap").getByText("Internal server error").waitFor();
+    await page.locator(".k2-fswap").getByText("Could not create the announcement.").waitFor();
+    expect(await page.getByText("Internal server error").count()).toBe(0);
+    // on the phone the form scrolls to the words; back at its start everything stands where it stood
+    await kind("banner").evaluate((radio) => radio.closest(".k2-field")?.scrollIntoView({ block: "end" }));
     expect(await places()).toEqual(before);
     expect([await title().inputValue(), await body().inputValue(), await kind("banner").isChecked()]).toEqual([
-      "Maintenance",
+      "Maintenance ",
       "On Saturday.",
       true,
     ]);
@@ -129,3 +140,126 @@ for (const size of [
     // the refused answers are the only thing the browser reports
     expect(errors.filter((error) => !/status of (400|500)/.test(error))).toEqual([]);
   });
+
+const words = {
+  en: {
+    create: "Create",
+    save: "Save",
+    failed: "Could not create the announcement.",
+    required: "Required",
+    start: "From when?",
+    end: "Until when?",
+    clear: "Clear",
+    now: "Now",
+    early: "The end must be after the start.",
+  },
+  de: {
+    create: "Erstellen",
+    save: "Speichern",
+    failed: "Die Ankündigung konnte nicht erstellt werden.",
+    required: "Pflichtfeld",
+    start: "Ab wann?",
+    end: "Bis wann?",
+    clear: "Leeren",
+    now: "Sofort",
+    early: "Das Ende muss nach dem Beginn liegen.",
+  },
+};
+for (const size of [
+  { width: 1440, height: 900 },
+  { width: 390, height: 844 },
+])
+  for (const lang of ["en", "de"] as const) {
+    const t = words[lang];
+    const pane = () => page.locator(".k2-pane[data-detail]").last();
+    const inputs = () => pane().locator("input[type=text], input:not([type]), textarea");
+    /** Where the button stands that was pressed. */
+    const place = async (name: string) => {
+      await settled(page);
+      const box = (await button(name).boundingBox())!;
+      return [box.x, box.y, box.width, box.height].map(Math.round);
+    };
+    const field = (name: string) => pane().locator(".k2-field").filter({ hasText: name });
+
+    test(`at ${size.width} px, ${lang}: every refusal comes into sight wherever the form is scrolled`, async () => {
+      await page.route("**/api/admin/core/announcements**", (route) =>
+        route.fulfill({ status: 500, json: { message: `Internal server error ${"and more ".repeat(40)}` } }),
+      );
+      // a low window is the worst place for words at either end of the form
+      for (const height of [size.height, 520]) {
+        await goto("new", { width: size.width, height }, lang);
+        await button(t.create).focus();
+        const before = await place(t.create);
+        // both fields are missing: the first of them comes into sight
+        await button(t.create).click();
+        expect({ height, missing: await inSight(field(t.required).first()) }).toEqual({ height, missing: true });
+        await inputs().nth(0).fill("Maintenance");
+        await inputs().nth(1).fill("On Saturday.");
+        await inputs().nth(0).focus();
+        await button(t.create).click();
+        const failed = page.locator(".k2-fswap").getByText(t.failed);
+        await failed.waitFor();
+        expect({ height, failed: await inSight(failed) }).toEqual({ height, failed: true });
+        // the fixed buttons of the phone stay where they are
+        if (size.width === 390) expect({ height, place: await place(t.create) }).toEqual({ height, place: before });
+        expect(await page.getByText("and more").count()).toBe(0);
+      }
+    });
+
+    test(`at ${size.width} px, ${lang}: an end that is over stands at its field, without a start and with a cleared one`, async () => {
+      // today is 10 December; the clock goes on, because a dialog that closes waits for it
+      await page.addInitScript(`{
+        const Real = Date, shift = Real.parse("2026-12-10T12:00:00Z") - Real.now();
+        globalThis.Date = class extends Real {
+          constructor(...parts) { parts.length ? super(...parts) : super(Real.now() + shift); }
+          static now() { return Real.now() + shift; }
+        };
+      }`);
+      const sent: { [key: string]: unknown }[] = [];
+      await page.route("**/api/admin/core/announcements**", async (route) => {
+        sent.push(route.request().postDataJSON());
+        await route.fulfill({ status: 400, json: { message: "expiresAt: Expiry date must be after publish date." } });
+      });
+      const pick = async (name: string, day?: string) => {
+        await field(name).getByRole("button").click();
+        const dialog = page.getByRole("dialog", { name });
+        if (day) {
+          await dialog.locator(`[data-value="${day}"]`).click();
+          await dialog.getByRole("button", { name: lang === "en" ? "Apply" : "Übernehmen", exact: true }).click();
+        } else await dialog.getByRole("button", { name: t.clear, exact: true }).click();
+        await dialog.waitFor({ state: "detached" });
+      };
+      const early = () => field(t.end).getByRole("alert").getByText(t.early);
+      await goto("new", size, lang);
+      await inputs().nth(0).fill("Maintenance");
+      await inputs().nth(1).fill("On Saturday.");
+      await pick(t.end, "2026-12-01");
+      const before = await place(t.create);
+      await button(t.create).click();
+      await early().waitFor();
+      expect({ sent, seen: await inSight(early()), place: await place(t.create) }).toEqual({ sent: [], seen: true, place: before });
+      // another end takes the words away; only the server's clock knows better, and its answer stands at the field too
+      await pick(t.end, "2026-12-11");
+      expect(await early().count()).toBe(0);
+      await button(t.create).click();
+      await early().waitFor();
+      expect({ sent: sent.length, start: sent[0]?.publishedAt, seen: await inSight(early()) }).toEqual({
+        sent: 1,
+        start: undefined,
+        seen: true,
+      });
+
+      // a stored start that is cleared means now, for the check and for what is sent
+      await goto(stored, size, lang);
+      await pick(t.start);
+      await field(t.start).getByRole("button", { name: t.now }).waitFor();
+      await pick(t.end, "2026-12-01");
+      await button(t.save).click();
+      await early().waitFor();
+      expect({ sent: sent.length, seen: await inSight(early()) }).toEqual({ sent: 1, seen: true });
+      await pick(t.end, "2026-12-11");
+      await button(t.save).click();
+      await early().waitFor();
+      expect(sent[1]?.publishedAt).toStartWith("2026-12-10T12:0");
+    });
+  }

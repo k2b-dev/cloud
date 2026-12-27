@@ -70,7 +70,8 @@ Administrators can open `/admin` to change [account policies](/en/docs/operation
 under **Sign-in & security → Sign-in** or publish a notice under **Announcements**.
 An announcement opens once as a window. A banner stands at the top until a person
 closes it. Both reach signed-in people in the browser, once for each browser. The
-mobile app shows neither.
+mobile app shows neither. Without a start it shows at once, and its end must lie
+after its start.
 
 If a saved change is missing, reload the page first. For an announcement or
 banner, check publication and expiry times and whether the reader

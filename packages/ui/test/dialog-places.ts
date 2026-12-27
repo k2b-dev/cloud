@@ -19,3 +19,14 @@ export const dialogPlaces = async (dialog: Locator) => {
     };
   });
 };
+
+/** Whether a person sees all of it: inside the window, and nothing lies over its middle, such as a fixed row of buttons. */
+export const inSight = async (part: Locator) => {
+  await settled(part.page());
+  return part.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    if (!box.width || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight) return false;
+    const over = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return over !== null && (element.contains(over) || over.contains(element));
+  });
+};
