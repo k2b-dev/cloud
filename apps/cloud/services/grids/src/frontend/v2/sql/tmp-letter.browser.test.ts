@@ -9,7 +9,7 @@ beforeAll(buildV2Browser, v2BuildMs);
 beforeAll(() => startV2Browser(), launchHookMs);
 afterAll(stopV2Browser);
 test("letter", async () => {
-  const only = ["main", "now", "noHas"];
+  const only = ["main", "now unmarked", "now", "noHas"];
   const { context, tab } = await openV2(
     wide,
     `/app/grids/${WERKSTATT_BASE.id}/-/sql?worst`,

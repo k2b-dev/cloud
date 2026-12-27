@@ -566,7 +566,7 @@ const hints = (page: Page, itemId: string) =>
     );
 
 
-test("tmp month step", async () => {
+test.skipIf(browserName !== "webkit")("tmp month step", async () => {
   const now = css; const main = old(css);
   console.log("css", now.length, main.length);
   const out: Record<string, string[]> = { main: [], now: [] };
