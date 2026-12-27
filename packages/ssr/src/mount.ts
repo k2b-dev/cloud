@@ -2,7 +2,7 @@ import { fromJSON } from "seroval";
 import { batch, type Component, getOwner, type Owner } from "solid-js";
 import { createComponent, ErrorBoundary, render } from "solid-js/web";
 import { PROPS_COMMENT } from "./props-comment";
-import { captureTypedFields, composingIn, focusTypedField, restoreTypedFields } from "./typed-fields";
+import { captureTypedFields, composingIn, focusInPlace, focusTypedField, restoreTypedFields } from "./typed-fields";
 
 /** Props received by a configured island error fallback component. */
 export type IslandErrorProps = {
@@ -179,8 +179,7 @@ const mountElement = <Props extends object>(
           if (typedFocus) focusTypedField(typedFocus);
           else if (node instanceof HTMLElement) {
             restoreHeading(active, node);
-            // The person may have scrolled on since they pressed or focused it.
-            node.focus({ preventScroll: true });
+            focusInPlace(node);
           }
         };
       }
