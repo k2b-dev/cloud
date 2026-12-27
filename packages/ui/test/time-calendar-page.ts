@@ -17,9 +17,9 @@ export type CalendarPages = {
   ) => Promise<void>;
   close: () => Promise<void>;
 };
-type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce" };
+type Size = { width: number; height?: number; touch?: boolean; reducedMotion?: "reduce"; dark?: boolean };
 
-const styles = ["v2.css", "time-calendar/time-calendar.css"];
+const styles = ["../styles/segmented-tokens.css", "v2.css", "time-calendar/time-calendar.css"];
 /**
  * The trial views and the icons, whose font is not part of the library. Before the calendar is measured the page gives the
  * weeks their height and cuts off those that do not fit, as the real ones do it.
@@ -51,7 +51,7 @@ export const calendarPages = async (): Promise<CalendarPages> => {
   const server: { render: (scene: CalendarScene) => string; script: string } = await import(file);
   const css = styles.map((name) => readFileSync(resolve(import.meta.dir, "../src/v2", name), "utf8")).join("\n");
   return {
-    async open(scene, { width, height = 820, touch = false, reducedMotion }, run, { early } = {}) {
+    async open(scene, { width, height = 820, touch = false, reducedMotion, dark = false }, run, { early } = {}) {
       const page = await browser.newPage({
         viewport: { width, height },
         hasTouch: touch,
@@ -63,7 +63,7 @@ export const calendarPages = async (): Promise<CalendarPages> => {
       const errors = pageErrors(page);
       try {
         await page.setContent(
-          `<!doctype html><html lang="${scene.locale ?? "de"}"><head><meta name="viewport" content="width=device-width">${server.script}<style>${css}${trial}</style></head>
+          `<!doctype html><html lang="${scene.locale ?? "de"}"${dark ? ' class="dark"' : ""}><head><meta name="viewport" content="width=device-width">${server.script}<style>${css}${trial}</style></head>
            <body class="k2-ui"><div id="root">${server.render(scene)}</div></body></html>`,
         );
         await page.evaluate(likeTrackpad);

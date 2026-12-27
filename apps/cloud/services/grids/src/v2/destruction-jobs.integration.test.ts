@@ -1694,57 +1694,65 @@ describe("Grids durable destruction jobs", () => {
     }
   });
 
-  jobTest(
-    "an independent heartbeat renews PG and NATS while a storage step is waiting",
-    async () => {
-      const f = await fixture(1);
-      await createDestruction(f.id, f.input, caller);
-      const original = GridsBase.prototype.purge;
-      let release = () => {};
-      let entered = () => {};
-      const gate = new Promise<void>((resolve) => {
-        release = resolve;
-      });
-      const accepted = new Promise<void>((resolve) => {
-        entered = resolve;
-      });
-      const paused = spyOn(GridsBase.prototype, "purge").mockImplementation(async function (this: GridsBase, ...args) {
-        entered();
-        await gate;
-        return original.apply(this, args);
-      });
-      let pulsed = () => {};
-      const heartbeat = new Promise<void>((resolve) => {
-        pulsed = resolve;
-      });
-      const running = runDestruction(f.input.id, 1, {
-        ...context(),
-        heartbeat: async () => {
-          pulsed();
-        },
-      });
-      try {
-        await accepted;
-        const before = (await loadDestruction(f.input.id))!.heartbeat_at;
-        const timeout = AbortSignal.timeout(DESTRUCTION_LEASE_MS / 3 + 5000);
-        await Promise.race([
-          heartbeat,
-          new Promise<never>((_resolve, reject) => timeout.addEventListener("abort", () => reject(timeout.reason), { once: true })),
-        ]);
-        const after = await loadDestruction(f.input.id);
-        expect(after!.status).toBe("running");
-        expect(after!.heartbeat_at.getTime()).toBeGreaterThan(before.getTime());
-        release();
-        await running;
-        expect((await loadDestruction(f.input.id))!.status).toBe("done");
-      } finally {
-        release();
-        await running;
-        paused.mockRestore();
-      }
-    },
-    DESTRUCTION_LEASE_MS / 3 + 15_000,
-  );
+  jobTest("an independent heartbeat renews PG and NATS while a storage step is waiting", async () => {
+    const f = await fixture(1);
+    await createDestruction(f.id, f.input, caller);
+    const original = GridsBase.prototype.purge;
+    let release = () => {};
+    let entered = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const accepted = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const paused = spyOn(GridsBase.prototype, "purge").mockImplementation(async function (this: GridsBase, ...args) {
+      entered();
+      await gate;
+      return original.apply(this, args);
+    });
+    let pulsed = () => {};
+    const renewed = new Promise<void>((resolve) => {
+      pulsed = resolve;
+    });
+    // Records the heartbeat's timer so the test can tick it, instead of waiting a third of the lease for it.
+    const timers = spyOn(globalThis, "setInterval");
+    const running = runDestruction(f.input.id, 1, { ...context(), heartbeat: async () => pulsed() });
+    // One deadline for both waits: well past the 15 s for which rsql once stalled in CI (#7017), and early
+    // enough for the cleanup below to run within the test's 30 s.
+    const overdue = new Promise<void>((resolve) => AbortSignal.timeout(20_000).addEventListener("abort", () => resolve(), { once: true }));
+    // Ends a wait with its reason, so that a broken run fails here and still reaches the cleanup.
+    const reach = (step: Promise<void>, missing: string) =>
+      Promise.race([
+        step,
+        Promise.race([running, overdue]).then(() => {
+          throw new Error(missing);
+        }),
+      ]);
+    try {
+      await reach(accepted, "the storage step was not reached");
+      const beats = timers.mock.calls.filter(([, ms]) => ms === DESTRUCTION_LEASE_MS / 3);
+      expect(beats).toHaveLength(1);
+      // Age the claim, so that only a renewal can make it current again.
+      await sql`UPDATE grids.destruction_jobs SET heartbeat_at=heartbeat_at-interval '1 minute' WHERE id=${f.input.id}::uuid`;
+      const before = (await loadDestruction(f.input.id))!.heartbeat_at;
+      const tick = beats[0]![0];
+      if (typeof tick !== "function") throw new Error("The heartbeat timer has no function");
+      tick();
+      await reach(renewed, "the tick did not renew PostgreSQL and NATS");
+      const after = await loadDestruction(f.input.id);
+      expect(after!.status).toBe("running");
+      expect(after!.heartbeat_at.getTime()).toBeGreaterThan(before.getTime());
+      release();
+      await running;
+      expect((await loadDestruction(f.input.id))!.status).toBe("done");
+    } finally {
+      release();
+      timers.mockRestore();
+      paused.mockRestore();
+      await running;
+    }
+  });
 
   jobTest("status polling has two statements for either one or twenty items and routes keep the result schema", async () => {
     for (const count of [1, 20]) {

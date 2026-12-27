@@ -162,6 +162,9 @@
   --k2-terminal-hover: #2a2d33;
   --k2-terminal-ok: #6ee7b7;
   --k2-terminal-bad: #fca5a5;
+  /* the ground of white words on a picture (a `Preview`'s number of photos and the type beside it): fixed, so it reads
+     on any picture, and the same in both themes and in every app */
+  --k2-picture-label: rgb(20 22 27 / 72%);
   --k2-t-meta: 400 12px/16px var(--k2-font);
   --k2-t-preview: 400 12.5px/20px var(--k2-font);
   --k2-t-row: 400 13px/20px var(--k2-font);
@@ -8862,13 +8865,45 @@
   text-align: center;
   overflow-wrap: anywhere;
 }
-.k2-ui .k2-mk.k2-preview > .k2-mk-kind {
+.k2-ui .k2-mk.k2-preview .k2-mk-kind {
   left: 8px;
   bottom: 8px;
   padding: 2px 6px;
   border-radius: 4px;
   font-size: 10px;
   line-height: 14px;
+}
+/* A type and a number of photos share the foot. Side by side while both fit; else the number keeps the corner and the
+   type stands above it, so neither cuts or covers the other. Words wider than the picture end in an ellipsis.
+   Floats, because their sides are those of the picture on every page: a flex row turns around on a right-to-left one,
+   and the build turns `:dir()` into a list of languages. */
+.k2-ui .k2-preview-foot {
+  position: absolute;
+  right: 8px;
+  bottom: 4px;
+  left: 8px;
+  z-index: 1;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > span {
+  max-width: 100%;
+  margin-bottom: 4px;
+  border-radius: 6px;
+  background: var(--k2-picture-label);
+  color: var(--k2-white);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.k2-ui .k2-mk.k2-preview .k2-preview-foot > .k2-mk-kind {
+  position: static;
+  float: left;
+  /* the least room to a number beside it */
+  margin-right: 8px;
+}
+.k2-ui .k2-preview-count {
+  float: right;
+  padding: 2px 6px;
+  font: 500 12px/14px var(--k2-font);
 }
 /* ── Cover: a picture across its place, from edge to edge, cut to a height that follows the place's width ─────── */
 /* A third of the width, 120 to 180 px (a sixth, 72 to 88 px, when slim): CSS alone, so the server's page holds the
