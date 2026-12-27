@@ -1072,6 +1072,21 @@ suite("Spaces series removal", () => {
     expect(await commentDates(id)).toEqual([at(given.noted)]);
   });
 
+  // Monday evening in New York is Tuesday in Berlin, so the new weekdays leave Berlin no event on the comment's day.
+  test("a comment goes to the zone that has an event on its day when the start and the weekdays change", async () => {
+    installationZone = "Europe/Berlin";
+    const dateConfig = { timeZone: "America/New_York" };
+    const space = await board();
+    const at = (day: string) => local(dateConfig.timeZone, day, "19:00").toISOString();
+    const id = await series(space, { startsAt: at("2027-04-05"), rrule: "FREQ=WEEKLY;COUNT=20", dateConfig });
+    await commentOn(space, id, at("2027-05-03"), dateConfig);
+
+    await moveBy("form", space, id, dateConfig.timeZone, local(dateConfig.timeZone, "2027-03-15", "19:00"), ["MO", "WE"]);
+
+    expect(await commentDates(id)).toEqual([at("2027-04-12")]);
+    expect(await calendar(space, dateConfig)).toContain(`Standup ${at("2027-04-12")}`);
+  });
+
   // The repetition changes together with the start. The second to fourth Monday stay what they are, at the new time.
   const repetitions: { rule: string; next: string; repeat: Partial<RepeatDraft>; days: number }[] = [
     { rule: "FREQ=WEEKLY", next: "FREQ=DAILY", repeat: { choice: "daily" }, days: 0 },

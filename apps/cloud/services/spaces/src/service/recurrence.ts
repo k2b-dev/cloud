@@ -461,7 +461,7 @@ const keepsRepetition = (move: SeriesMove, dateConfig: DateContext): boolean => 
 /** The event of an ordered list that belongs to this time: at most hours away. */
 const eventAt = (starts: number[], time: number): number | undefined => starts.find((start) => Math.abs(start - time) < HALF_DAY);
 
-/** Which of a series' dates one zone calculates, and where the move takes them there. `last` is the latest date asked for. */
+/** The events one zone calculates before and after a move, and where it takes a date. `last` is the latest date asked for. */
 const movedPlaces = (move: SeriesMove, last: number, byNumber: boolean, dateConfig: DateContext) => {
   const { rrule } = move.event.recurrence!;
   const from = toDate(move.from).getTime();
@@ -483,7 +483,7 @@ const movedPlaces = (move: SeriesMove, last: number, byNumber: boolean, dateConf
     const known = instants(series, end).length + 1;
     const [starts, targets] = [instants(series, FAR, known), instants(next(nextSteps), FAR, known)];
     const first = starts.findIndex((start) => start > from - HALF_DAY);
-    return (time: number): number => {
+    const place = (time: number): number => {
       const ordinal = starts.findLastIndex((start) => start - HALF_DAY < time);
       const [start, following] = [starts[ordinal], starts[ordinal + 1]];
       const [target, followingTarget] = [targets[ordinal - first], targets[ordinal - first + 1]];
@@ -493,20 +493,23 @@ const movedPlaces = (move: SeriesMove, last: number, byNumber: boolean, dateConf
       // Days after the event: a shorter month must not carry the date onto the next one.
       return target + Math.round((beside * (followingTarget - target)) / (following - start));
     };
+    return { place, targets };
   };
 
   const events = instants(withRule(move.event, unboundedRule(rrule)), end);
-  const exact = new Set(events);
-  const has = (time: number): boolean => exact.has(time);
   const nextRule = unboundedRule(move.nextRrule ?? rrule);
-  if (byNumber) return { has, place: numbered(unboundedRule(rrule), nextRule) };
+  if (byNumber) {
+    const { place, targets } = numbered(unboundedRule(rrule), nextRule);
+    return { events: new Set(events), nextEvents: new Set(targets), place };
+  }
 
   // Another repetition: the third week is not the third day. A date keeps its day, moved as many days as the start, and
   // takes the time of the event there. Without one on that day it stays there and touches no other event.
-  const byDay = numbered("FREQ=DAILY", "FREQ=DAILY");
+  const byDay = numbered("FREQ=DAILY", "FREQ=DAILY").place;
   const nextEvents = instants(next(nextRule), new Date(byDay(last) + 2 * HALF_DAY));
   return {
-    has,
+    events: new Set(events),
+    nextEvents: new Set(nextEvents),
     place: (time: number): number => {
       const event = eventAt(events, time);
       if (event === undefined) return byDay(time);
@@ -525,7 +528,9 @@ const movedPlaces = (move: SeriesMove, last: number, byNumber: boolean, dateConf
  *
  * Zones calculate the same event at different instants during a part of the year. `zones` names the one that decides
  * first, the installation's, and the one of the person who moves the series. A date moves as the zones calculate it
- * that have it; an excluded date that both have, and that they place apart afterwards, stays excluded in both.
+ * that have it, and a place where a zone has an event goes before one where it has none. An excluded date that both
+ * have, and that they place apart afterwards, stays excluded in both. A comment opens only from an event, so it goes to
+ * the event any zone has on that day.
  */
 export const movedSeriesDates = (
   params: SeriesMove & {
@@ -548,13 +553,18 @@ export const movedSeriesDates = (
   const main = places[0]!;
   const targets = (date: string): number[] => {
     const time = toDate(date).getTime();
-    const having = places.filter((zone) => zone.has(time));
-    return [...new Set((having.length > 0 ? having : [main]).map((zone) => zone.place(time)))];
+    const having = places.filter((zone) => zone.events.has(time));
+    const found = (having.length > 0 ? having : [main]).map((zone) => {
+      const place = zone.place(time);
+      return { place, shown: zone.nextEvents.has(place) };
+    });
+    // With another repetition a zone can have no event on that day: its place would be in nobody's calendar.
+    return [...new Set(found.sort((one, other) => Number(other.shown) - Number(one.shown)).map(({ place }) => place))];
   };
 
   const taken = new Set<number>();
   const elsewhere: number[] = [];
-  const decides = (date: string) => Number(main.has(toDate(date).getTime()));
+  const decides = (date: string) => Number(main.events.has(toDate(date).getTime()));
   for (const date of [...changed].sort((one, other) => decides(other) - decides(one))) {
     const [target, ...others] = targets(date);
     // Two zones can each have changed the same event. Where they agree again, the second one stays beside it.
@@ -573,7 +583,16 @@ export const movedSeriesDates = (
     ...left.flatMap((dates) => dates.slice(1)),
     ...elsewhere.filter((time) => !taken.has(time)),
   ]);
-  for (const date of commented) if (!moved.has(date)) moved.set(date, toIso(new Date(targets(date)[0]!)));
+  for (const date of commented) {
+    if (moved.has(date)) continue;
+    const time = toDate(date).getTime();
+    const [target] = targets(date);
+    // Without an event there, the zone that did not have the date can still have one. It opens the comment then.
+    const shown = places.some((zone) => zone.nextEvents.has(target!))
+      ? target
+      : places.map((zone) => eventAt([...zone.nextEvents], zone.place(time))).find((event) => event !== undefined);
+    moved.set(date, toIso(new Date(shown ?? target!)));
+  }
   return { exdate: [...exdate].map((time) => toIso(new Date(time))), moved };
 };
 
