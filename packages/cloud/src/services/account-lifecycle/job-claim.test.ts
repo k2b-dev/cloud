@@ -7,6 +7,9 @@ const SECOND = 1_000;
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
+/** The result or the error of a run. `expect(run).rejects` would wait at once and block the clock that the run needs. */
+const outcome = (run: Promise<unknown>): Promise<unknown> => run.catch((error: unknown) => error);
+
 /** The broker's side of a claim: it goes to another worker once `ackWaitMs` pass without a report. */
 const claim = (report: () => Promise<void> = async () => {}) => {
   const stop = new AbortController();
@@ -35,10 +38,10 @@ const claim = (report: () => Promise<void> = async () => {}) => {
 test("a single step of five minutes keeps its claim", async () => {
   const { state, context, options, pass } = claim();
   const step = Promise.withResolvers<string>();
-  const run = withJobClaim(context, options, () => step.promise);
+  const run = outcome(withJobClaim(context, options, () => step.promise));
   await pass(300 * SECOND);
   expect(state.longestSilenceMs).toBeLessThan(ackWaitMs / 2);
-  expect(state.reports).toBe(10);
+  expect(state.reports).toBe(12);
   step.resolve("done");
   expect(await run).toBe("done");
 });
@@ -55,10 +58,12 @@ test("nothing is reported after success, an error or an abort", async () => {
   for (const end of ["success", "error", "abort"] as const) {
     const { state, context, options, pass } = claim();
     const step = Promise.withResolvers<void>();
-    const run = withJobClaim(context, options, async (signal) => {
-      await step.promise;
-      signal.throwIfAborted();
-    });
+    const run = outcome(
+      withJobClaim(context, options, async (signal) => {
+        await step.promise;
+        signal.throwIfAborted();
+      }),
+    );
     await pass(40 * SECOND);
     if (end === "abort") {
       state.stop.abort(new Error("stopping"));
@@ -68,8 +73,7 @@ test("nothing is reported after success, an error or an abort", async () => {
     }
     if (end === "error") step.reject(new Error("failed step"));
     else step.resolve();
-    if (end === "success") await run;
-    else await expect(run).rejects.toThrow(end === "error" ? "failed step" : "stopping");
+    expect(await run).toEqual({ success: undefined, error: new Error("failed step"), abort: new Error("stopping") }[end]);
     const reports = state.reports;
     await pass(600 * SECOND);
     expect(state.reports).toBe(reports);
@@ -81,10 +85,12 @@ test("a report in flight at the end starts no new watch", async () => {
   const { context, options, pass } = claim(() => report.promise);
   const step = Promise.withResolvers<void>();
   let aborted = false;
-  const run = withJobClaim(context, options, async (signal) => {
-    signal.addEventListener("abort", () => (aborted = true));
-    await step.promise;
-  });
+  const run = outcome(
+    withJobClaim(context, options, async (signal) => {
+      signal.addEventListener("abort", () => (aborted = true));
+      await step.promise;
+    }),
+  );
   await pass(31 * SECOND);
   step.resolve();
   await run;
@@ -93,21 +99,24 @@ test("a report in flight at the end starts no new watch", async () => {
   expect(aborted).toBe(false);
 });
 
-test("a failed report is handed on and the next one keeps the claim", async () => {
+test("two failed reports in a row are handed on and the third keeps the claim", async () => {
   let failures = 2;
   const { state, context, options, pass } = claim(async () => {
     if (failures-- > 0) throw new Error("broker unavailable");
   });
   const step = Promise.withResolvers<void>();
-  const run = withJobClaim(context, options, async (signal) => {
-    await step.promise;
-    signal.throwIfAborted();
-  });
+  const run = outcome(
+    withJobClaim(context, options, async (signal) => {
+      await step.promise;
+      signal.throwIfAborted();
+    }),
+  );
   await pass(300 * SECOND);
   expect(state.errors).toEqual([new Error("broker unavailable"), new Error("broker unavailable")]);
-  expect(state.longestSilenceMs).toBeLessThan(ackWaitMs);
+  // Well before the run would give up at 90 seconds.
+  expect(state.longestSilenceMs).toBeLessThanOrEqual(80 * SECOND);
   step.resolve();
-  await run;
+  expect(await run).toBeUndefined();
 });
 
 test("the run stops before another worker can take it over when reports fail or hang", async () => {
@@ -115,19 +124,19 @@ test("the run stops before another worker can take it over when reports fail or 
   for (const outage of outages) {
     const { state, context, options, pass } = claim(outage);
     let stoppedAfterMs = 0;
-    const run = withJobClaim(context, options, async (signal) => {
-      const stopped = Promise.withResolvers<void>();
-      signal.addEventListener("abort", () => {
-        stoppedAfterMs = state.silentMs;
-        stopped.resolve();
-      });
-      await stopped.promise;
-      signal.throwIfAborted();
-    });
-    // Attach the expectation first: the run fails while the clock moves.
-    const failed = expect(run).rejects.toThrow("claim of this job could not be renewed");
+    const run = outcome(
+      withJobClaim(context, options, async (signal) => {
+        const stopped = Promise.withResolvers<void>();
+        signal.addEventListener("abort", () => {
+          stoppedAfterMs = state.silentMs;
+          stopped.resolve();
+        });
+        await stopped.promise;
+        signal.throwIfAborted();
+      }),
+    );
     await pass(ackWaitMs);
-    await failed;
+    expect(String(await run)).toContain("claim of this job could not be renewed");
     expect(stoppedAfterMs).toBeGreaterThan(ackWaitMs / 2);
     expect(stoppedAfterMs).toBeLessThan(ackWaitMs);
   }

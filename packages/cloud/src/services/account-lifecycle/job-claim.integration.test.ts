@@ -93,8 +93,8 @@ integration(
         // A redelivery would arrive within one more claim.
         await Bun.sleep(ackWaitMs);
         expect(runs).toHaveLength(1);
-        // Submit (2), delivery, release, and one report per half second.
-        expect(await writes()).toBeLessThanOrEqual(4 + STEP_MS / (ackWaitMs / 4));
+        // Submit (2), delivery, release, and one report every 400 ms.
+        expect(await writes()).toBeLessThanOrEqual(4 + STEP_MS / (ackWaitMs / 5));
       },
     );
   },

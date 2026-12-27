@@ -162,7 +162,7 @@ heap-block ranges sized from the 10,000-row batch budget (34 blocks with 8-KiB
 Postgres pages), with a cancellation check per range. Deletion batches remain at
 most 10,000 rows. A check ends after an hour at the latest, and the next one goes on.
 
-Both jobs renew their claim in NATS every 30 seconds while they work, however
+Both jobs renew their claim in NATS every 24 seconds while they work, however
 large the tables are. If no renewal succeeds for 90 seconds, the run stops before
 another worker could take it over, and it is retried. Each failed renewal is
 logged as `Job claim renewal failed`.
