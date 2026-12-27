@@ -181,9 +181,9 @@ test("a script in a chat writes a 40 MiB file with the default memory, and no pi
   expect(core.seen.script).toBeLessThan(config.processMemoryBytes);
 }, 60_000);
 
-test("a script in a chat writes a wide CSV near the limit of a file with the default memory", async () => {
-  // Every number and text of a row is a small object of its own. V8 must collect them while the file is written: a script
-  // that keeps nothing was ended after 22 to 28 MiB when the collection came late.
+test("a script in a chat writes 48 MiB of CSV from pages of rows with the default memory", async () => {
+  // Every number and text of a row is a small object of its own, and a page lives long enough that V8 keeps it for later.
+  // Without the collection in host.js, this script holds one page and needs about 170 MiB.
   const core = receiver();
   const { result } = await runChat("/app/chat-csv-fixture.json", core, () => ({ name: "wide.csv", size: core.seen.bytes }));
   console.log(
@@ -194,6 +194,94 @@ test("a script in a chat writes a wide CSV near the limit of a file with the def
   expect(core.seen.bytes).toBeGreaterThan(40 * MiB);
   expect(core.seen.bytes).toBeLessThan(CODE_FILE_LIMITS.fileBytes);
 }, 60_000);
+
+test("a script that writes no file needs no more memory than with V8's own settings", async () => {
+  // It keeps the last ten pages while it reads on. V8's own settings need about 122 MiB. Settings that helped the large
+  // files needed 220 MiB here, so what helps a file must not reach other scripts.
+  const engine = new WorkerdEngine();
+  const stop = new AbortController();
+  const run = lease({ input: null });
+  try {
+    await engine.load(
+      run,
+      `export async function main() {
+  const keep = [];
+  for (let page = 0; page < 600; page++) {
+    keep.push(Array.from({ length: 5000 }, (_, i) => ({ i, name: "Person " + i + page, sum: i * 1.1 })));
+    if (keep.length > 10) keep.shift();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}`,
+      { ...limits, processMemoryBytes: 170 * MiB },
+      async () => null,
+      stop.signal,
+    );
+    expect(await engine.run(run, stop.signal)).toBe("succeeded");
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 30_000);
+
+test("a script cannot reach the garbage collection of the sandbox", async () => {
+  const engine = new WorkerdEngine();
+  const stop = new AbortController();
+  const run = lease({ input: null });
+  const pieces = createRunnerPieces({ pieces: receiver().pieces }, { runId: run.runId, generation: 1, token: run.token }, stop.signal, 5);
+  let seen: unknown;
+  try {
+    await engine.load(
+      run,
+      `${piecesSdk("personal").runtime}
+const early = typeof globalThis.gc;
+const attempt = async (get) => { try { return typeof (await get()); } catch (error) { return error.name; } };
+export async function main(input, cloud) {
+  __codeSdk.bind(cloud);
+  const look = async () => ({
+    early,
+    name: typeof gc,
+    global: typeof globalThis.gc,
+    self: typeof self.gc,
+    property: typeof Object.getOwnPropertyDescriptor(globalThis, "gc")?.value,
+    timer: await new Promise((resolve) => setTimeout(function () { resolve(typeof this?.gc); }, 0)),
+    evaluated: await attempt(() => (0, eval)("gc")),
+    constructed: await attempt(() => Function("return gc")()),
+    entry: Object.keys(await import("./entry.js")),
+    host: await attempt(() => import("./host.js")),
+    cloud: Object.getOwnPropertyNames(cloud),
+  });
+  const before = await look();
+  await core.file.text.fromPieces.v1({ name: "a.txt", mediaType: "text/plain", pieces: ["x"] });
+  await cloud.call("seen", [before, await look()]);
+}`,
+      limits,
+      async (operation, input) => {
+        if (operation === "seen") seen = input;
+        if (operation === CODE_FILE_PIECES_OPERATION) return pieces(input);
+        return { id: "opaque", name: "a.txt", mediaType: "text/plain", size: 1 };
+      },
+      stop.signal,
+    );
+    expect(await engine.run(run, stop.signal)).toBe("succeeded");
+    const nothing = {
+      early: "undefined",
+      name: "undefined",
+      global: "undefined",
+      self: "undefined",
+      property: "undefined",
+      timer: "undefined",
+      evaluated: "EvalError",
+      constructed: "EvalError",
+      entry: ["default"],
+      host: "Error",
+      cloud: ["call", "logger"],
+    };
+    expect(seen).toEqual([nothing, nothing]);
+  } finally {
+    stop.abort();
+    await engine.close();
+  }
+}, 20_000);
 
 test("an attempt that ends in the middle of a file stops its generator", async () => {
   const engine = new WorkerdEngine();

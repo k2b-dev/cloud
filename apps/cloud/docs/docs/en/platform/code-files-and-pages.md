@@ -241,9 +241,9 @@ at storing them. It can also read page after page from an app between two rows.
   A generator without an end stops there, or at the time limit of the run.
 - **Memory.** What the script itself holds counts towards the 128 MiB that its
   process has by default, together with other runs in that process. Pass rows on
-  as you read them instead of collecting them first. A script that holds very
-  many rows, or two runs that each write a file near 50 MiB at the same moment,
-  can still end with `memory_limit`.
+  as you read them, one by one or page by page, instead of collecting all of
+  them first. A script that holds very many rows can still end with
+  `memory_limit`.
 - **Calls.** Pieces do not count as calls of the run and are not part of its
   input. The finished file counts as one call. The run shows its name and size,
   not its content.
