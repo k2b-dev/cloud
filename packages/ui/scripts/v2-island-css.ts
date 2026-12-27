@@ -421,13 +421,18 @@ const namesAround = (node: Node): string[] => {
   return around.value === ":has" ? ["*"] : namesAround(around);
 };
 
+/** Asks the parent of `name`. `:not(*)` stands first: a browser reads a selector from its end and must come to the `:has()`. */
+const besideItself = (name: string): string => `:not(*)>:has(>${name}+${name})>${name}`;
+
 /**
  * A rule that matches nothing and keeps WebKit's look up to date. When an element comes or goes, WebKit asks
  * `.a:has(> .b:last-child)` again for the neighbour that was or becomes last, but only below a parent that carries a mark.
  * The mark "my children ask for the last place" does not last: `:has()` sets it while WebKit styles the anchor, and WebKit
  * clears it when it goes on to the children, so the anchor kept an outdated look, also with v2.css as written. The mark "a
  * `:has()` asks for siblings here" lasts, and below it WebKit asks both neighbours of a change again. So for each element
- * that a `:has()` of the sheet asks for a place, the rule asks its parent for two of them side by side.
+ * that a `:has()` of the sheet asks for a place, the rule asks its parent for two of them side by side. A wrapper is
+ * asked for its place on behalf of the element in it, so only a wrapper that holds such an element is marked: one around
+ * a whole app costs nothing.
  *
  * It never asks an element for its place. That would set the lost mark too, but the browser then styles the element
  * again, with everything in it, whenever something comes or goes beside it: a table, a pane or a whole app.
@@ -436,21 +441,23 @@ const namesAround = (node: Node): string[] => {
  * elements beside it. `-webkit-nbsp-mode` is a property that only WebKit knows.
  */
 export const placeMarks = (css: string): string => {
-  const names = new Set<string>();
+  const marks = new Set<string>();
   postcss.parse(css).walkRules((rule) => {
     if (!rule.selector.includes(":has(") || !rule.selector.includes("-child")) return;
     selectorParser((root) =>
       root.walkPseudos((has) => {
         if (has.value !== ":has") return;
         has.walkPseudos((asked) => {
-          if (STRUCTURAL.has(asked.value)) for (const name of namesAround(asked)) names.add(name);
+          if (!STRUCTURAL.has(asked.value)) return;
+          const wrapper = compoundAround(asked).find((each) => WRAPPERS.includes(String(each).trim()));
+          const held = wrapper && pseudoAround(asked).value !== ":has";
+          for (const name of namesAround(held ? pseudoAround(asked) : asked))
+            marks.add(held ? `${besideItself(String(wrapper).trim())}>${name}` : besideItself(name));
         });
       }),
     ).processSync(rule.selector);
   });
-  // `:not(*)` stands first, because a browser reads a selector from its end and must come to the `:has()`
-  const marks = [...names].sort().map((name) => `:not(*)>:has(>${name}+${name})>${name}`);
-  return marks.length ? `@supports (-webkit-nbsp-mode:normal){${marks.join(",")}{color:inherit}}` : "";
+  return marks.size ? `@supports (-webkit-nbsp-mode:normal){${[...marks].sort().join(",")}{color:inherit}}` : "";
 };
 
 /**

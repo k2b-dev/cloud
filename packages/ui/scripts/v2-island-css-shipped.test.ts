@@ -68,16 +68,19 @@ test("inside :has(), no place of the shipped sheet stands on a wrapper without i
 
 test("the marks that keep WebKit up to date name each element that a :has() asks for a place, and ask none for it", () => {
   const of = (css: string) => placeMarks(shippedV2Css(css, none));
-  const mark = (...names: string[]) =>
-    `@supports (-webkit-nbsp-mode:normal){${names.map((name) => `:not(*)>:has(>${name}+${name})>${name}`).join(",")}{color:inherit}}`;
-  expect(of(".a:has(> .b:last-child){x:1}")).toBe(mark(".b", "solid-client", "solid-island"));
-  expect(of(".a:has(> .b:not(:first-child)){x:1}")).toBe(mark(".b", "solid-client", "solid-island"));
-  expect(of(".a:has(> :is(.b, .c):only-child){x:1}")).toBe(mark(".b", ".c", "solid-client", "solid-island"));
+  const beside = (name: string) => `:not(*)>:has(>${name}+${name})>${name}`;
+  const rule = (...marks: string[]) => `@supports (-webkit-nbsp-mode:normal){${marks.sort().join(",")}{color:inherit}}`;
+  // the element, and a wrapper that holds it, whose place is asked on its behalf
+  const both = (...names: string[]) =>
+    rule(...names.flatMap((name) => [beside(name), `${beside("solid-client")}>${name}`, `${beside("solid-island")}>${name}`]));
+  expect(of(".a:has(> .b:last-child){x:1}")).toBe(both(".b"));
+  expect(of(".a:has(> .b:not(:first-child)){x:1}")).toBe(both(".b"));
+  expect(of(".a:has(> :is(.b, .c):only-child){x:1}")).toBe(both(".b", ".c"));
   // only in a wrapper does `.a + .c` ask `.a` for a place
-  expect(of(".a + .c{x:1}")).toBe(mark(".a"));
+  expect(of(".a + .c{x:1}")).toBe(rule(beside(".a")));
   expect(of(".a:last-child{x:1} .a:has(.b){x:1}")).toBe("");
   // without a name every element is asked: dear, and right
-  expect(of(".a:has(> :last-child){x:1}")).toBe(mark("*", "solid-client", "solid-island"));
+  expect(of(".a:has(> :last-child){x:1}")).toBe(both("*"));
   // a browser styles an element that was asked for its place again, with all it holds, when something comes beside it
   expect(marks).not.toMatch(/-child|-of-type|:empty/);
 });
