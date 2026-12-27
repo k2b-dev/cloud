@@ -8,7 +8,7 @@ export const reference = "ae804f9f002c6f29e910eaf8b65563f516e2c8e6";
 
 /**
  * A list may take 12 % longer than the reference on the same machine. Compared with itself on GitHub's machines, the
- * reference moved by 4 % at the most, and a fault like the one of #6715 costs 25 %. The limit lies between the two.
+ * reference moved by less than 5 %, and a fault like the one of #6715 costs 25 %. The limit lies between the two.
  */
 export const allowedRatio = 1.12;
 
