@@ -1,7 +1,7 @@
 import { type DateContext, dates } from "@k2b/stdlib";
 import { personColor, useLocale } from "@k2b/ui";
 import { Button, Canvas, Failed, Popover, VirtualList } from "@k2b/ui/v2";
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
+import { createEffect, createSignal, Index, on, onCleanup, onMount, Show } from "solid-js";
 import type { NotebookActivityActor } from "../../../../lib/activity-actions";
 import { describeNoteActivityEntry } from "../../../activity-messages";
 import { dayAndTime, shortWhen } from "../../../lib/short-when";
@@ -71,21 +71,26 @@ const ChangePanel = (props: Props) => {
               <span>{t().versionCount({ count: shown().total })}</span>
             </h3>
             <ul>
-              <For each={shown().items}>
+              {/* The panel reads them anew when it opens, with the focus on the first: a row stays the same element, or the
+                  focus would fall out of the panel. */}
+              <Index each={shown().items}>
                 {(version) => {
-                  const by = () => version.contributors[0] ?? null;
-                  const names = () => version.contributors.map((person) => name(person)).join(", ") || t().automatic;
+                  const by = () => version().contributors[0] ?? null;
+                  const names = () =>
+                    version()
+                      .contributors.map((person) => name(person))
+                      .join(", ") || t().automatic;
                   return (
                     <li>
-                      <a class="nb-event" href={buildVersionsUrl(props.head.notebookId, props.head.noteId(), version.id)}>
+                      <a class="nb-event" href={buildVersionsUrl(props.head.notebookId, props.head.noteId(), version().id)}>
                         <Face actor={by()} name={by()?.displayName ?? names()} />
                         <span class="nb-nm">{names()}</span>
-                        <time dateTime={version.createdAt}>{dayAndTime(version.createdAt, props.dateConfig)}</time>
+                        <time dateTime={version().createdAt}>{dayAndTime(version().createdAt, props.dateConfig)}</time>
                       </a>
                     </li>
                   );
                 }}
-              </For>
+              </Index>
             </ul>
           </section>
         )}

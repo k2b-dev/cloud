@@ -48,6 +48,8 @@ const text = [
   "![Plan](attach://File01)",
   "",
   ...Array.from({ length: 8 }, (_, index) => ["", `### Rule ${index + 1}`, "", paragraph, "", paragraph]).flat(),
+  "",
+  "Everybody signs the rules before leaving.",
 ].join("\n");
 const ada = { kind: "user" as const, id: "u-ada", displayName: "Ada Renz", avatarHash: null };
 const plan: NotePage = {
@@ -194,6 +196,10 @@ for (const width of [1440, 390])
       await panel(tab).waitFor();
       for (const words of ["7 versions", "All versions", "Ada Renz", "Created"]) expect(await panel(tab).innerText()).toContain(words);
       expect(await part(tab, "change").getAttribute("aria-expanded")).toBe("true");
+      // the panel read the versions anew when it opened, and the focus is still in it
+      while (!site.calls.some((call) => call.includes("/versions"))) await Bun.sleep(20);
+      await settled(tab);
+      expect(await tab.evaluate(() => !!document.activeElement?.closest('[data-k2-part="Popover"]'))).toBe(true);
       const inside = await tab.evaluate(() => {
         const box = document.querySelector(".nb-panel")!.getBoundingClientRect();
         return box.left >= 0 && box.right <= innerWidth;
