@@ -16,10 +16,13 @@ export const defaultShiftRange = (now = new Date()): DateRangeValue => {
 };
 export const joinedSlot = (slot: UpcomingSlot, userId: string): boolean => slot.assignments.some((entry) => entry.userId === userId);
 
-export const readError = async (res: Pick<Response, "json">, fallback: string): Promise<string> => {
-  const body = (await res.json().catch(() => null)) as { message?: string } | null;
-  return body?.message ?? fallback;
+/** What the server says about a refused request: its message, and the stable code of a reason it names. */
+export const readRefusal = async (res: Pick<Response, "json">, fallback: string): Promise<{ message: string; code?: string }> => {
+  const body = (await res.json().catch(() => null)) as { message?: string; code?: string } | null;
+  return { message: body?.message ?? fallback, code: body?.code };
 };
+export const readError = async (res: Pick<Response, "json">, fallback: string): Promise<string> =>
+  (await readRefusal(res, fallback)).message;
 
 export const canWrite = (venue: Venue): boolean => venue.permission === "write" || venue.permission === "admin";
 export const canAdmin = (venue: Venue): boolean => venue.permission === "admin";

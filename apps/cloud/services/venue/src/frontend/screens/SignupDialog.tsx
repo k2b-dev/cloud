@@ -21,15 +21,22 @@ import {
   usePhone,
   useToast,
 } from "@k2b/ui/v2";
-import { createMemo, createSignal, For, onCleanup, Show } from "solid-js";
+import { createMemo, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { apiClient } from "../../api/client";
-import type { ShiftAssignment, UpcomingSlot, VenueDashboard } from "../../contracts";
+import {
+  ALREADY_SIGNED_UP,
+  FREE_SIGNUP_DISABLED,
+  SHIFT_ENDED,
+  type ShiftAssignment,
+  type UpcomingSlot,
+  type VenueDashboard,
+} from "../../contracts";
 import { formatDateKey, formatVenueTimeRange } from "../../time-format";
 import { slotStaffingLabel } from "../_components/venue-workspace/schedule";
 import { cancelAssignment, createActionKeys, leaveQuestion, takeShift } from "../_components/venue-workspace/shift-actions";
 import { assignmentActionKey, slotActionKey } from "../_components/venue-workspace/shift-detail";
 import { SIGNUP_PAGE_DAYS, signupSlots } from "../_components/venue-workspace/signup-slots";
-import { defaultShiftRange, isSlotActive, readError } from "../_components/venue-workspace/utils";
+import { defaultShiftRange, isSlotActive, readRefusal } from "../_components/venue-workspace/utils";
 import { shiftDate } from "../dashboard-query";
 import { useVenueWords } from "./messages";
 
@@ -55,6 +62,9 @@ const spanAt = (range: { start: string | null; end: string | null }, timeZone: s
 
 /** A day in the list and in what stands below it: "Mon, Dec 28". */
 const DAY = { weekday: "short", day: "numeric", month: "short" } as const;
+
+/** How long a button that changed its meaning takes no press: longer than the pause in a double click. */
+const SETTLE_MS = 600;
 
 /** The most a note holds, as the server reads it. */
 const NOTE_MAX = 500;
@@ -113,6 +123,35 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     },
     getNextCursor: (page) => shiftDate(page.startDate, SIGNUP_PAGE_DAYS),
   });
+  // A row takes and leaves a shift with the same button, and the question before leaving closes over the rows. So a press
+  // that began for the one never does the other: the row stays busy for a moment once its button says something else,
+  // no row acts right after the question closed, and the second click of a double click and a key that is still held do
+  // nothing.
+  let keyHeld = false;
+  let doubled = false;
+  let askedAt = Number.NEGATIVE_INFINITY;
+  const settle = () => new Promise<void>((resolve) => setTimeout(resolve, SETTLE_MS));
+  const leftover = () => keyHeld || doubled || performance.now() - askedAt < SETTLE_MS;
+  onMount(() => {
+    const down = (event: KeyboardEvent) => {
+      keyHeld = event.repeat;
+    };
+    const up = () => {
+      keyHeld = false;
+    };
+    // before the row's own handler, which gets no event
+    const click = (event: MouseEvent) => {
+      doubled = event.detail > 1;
+    };
+    window.addEventListener("click", click, true);
+    window.addEventListener("keydown", down, true);
+    window.addEventListener("keyup", up, true);
+    onCleanup(() => {
+      window.removeEventListener("click", click, true);
+      window.removeEventListener("keydown", down, true);
+      window.removeEventListener("keyup", up, true);
+    });
+  });
   onCleanup(() => {
     pages.abort();
     actions.abortAll();
@@ -149,30 +188,34 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     slot.assignments.find((assignment) => assignment.userId === props.userId);
   const joined = (slot: UpcomingSlot) => own(slot) !== undefined || taken().has(slotActionKey(slot));
   const take = async (slot: UpcomingSlot) => {
+    if (leftover()) return;
     const key = slotActionKey(slot);
     setPlanError(undefined);
     const done = await actions.run([key], async (signal) => {
-      await takeShift({ venueId: venue().id, templateId: slot.template.id, date: slot.date }, signal, t());
+      await takeShift({ venueId: venue().id, templateId: slot.template.id, date: slot.date, title: slot.template.title }, signal, t());
       setChanged(true);
       setTaken((current) => new Set([...current, key]));
       toast(t().shiftTaken, { status: "ok" });
       await refreshSlots();
       if (!pages.error()) setTaken((current) => new Set([...current].filter((entry) => entry !== key)));
+      await settle();
     });
     if (done || planError() === undefined) return;
-    // refused: read again who has which shift, and say it when the last place went to someone else
+    // refused: read again who has which shift
     await refreshSlots();
-    const now = slots().get(key);
-    if (now?.full && !joined(now)) setPlanError(t().shiftFullMeanwhile({ title: now.template.title }));
   };
   const leave = async (slot: UpcomingSlot, assignment: ShiftAssignment) => {
-    if (!(await Dialog.confirm(leaveQuestion(assignment, venue().timezone, locale(), t())))) return;
+    if (leftover()) return;
+    const agreed = await Dialog.confirm(leaveQuestion(assignment, venue().timezone, locale(), t()));
+    askedAt = performance.now();
+    if (!agreed) return;
     setPlanError(undefined);
     await actions.run([slotActionKey(slot), assignmentActionKey(assignment)], async (signal) => {
       await cancelAssignment({ venueId: venue().id, assignmentId: assignment.id }, signal, t().leaveShiftFailed);
       setChanged(true);
       toast(t().shiftLeft, { status: "ok" });
       await refreshSlots();
+      await settle();
     });
   };
   /** What a row says about its places: how many are free, that the person has one, or that none is left. */
@@ -186,7 +229,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
     if (assignment)
       return {
         label: t().leave,
-        busy: actions.pending(assignmentActionKey(assignment)),
+        busy: actions.pending(slotActionKey(slot)) || actions.pending(assignmentActionKey(assignment)),
         onClick: () => void leave(slot, assignment),
       };
     if (joined(slot)) return { label: t().leave, busy: true, onClick: () => {} };
@@ -211,10 +254,12 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
         { param: { id: venue().id }, json },
         { init: { signal: abortSignal } },
       );
-      if (response.ok) return toast(t().shiftTaken, { status: "ok" });
-      // the server refuses a time as such for two reasons only: it is over, or the person has it already
-      if (response.status === 400) return void setSpanError(new Date(json.endsAt) < new Date() ? t().freeTimeOver : t().freeTimeTaken);
-      throw new Error(await readError(response, t().signupFailed));
+      if (response.ok) return toast(t().ownTimeEntered, { status: "ok" });
+      const refusal = await readRefusal(response, t().signupFailed);
+      // what is wrong with the time itself stands at its field; every reason without a code keeps the server's words
+      if (refusal.code === SHIFT_ENDED) return void setSpanError(t().freeTimeOver);
+      if (refusal.code === ALREADY_SIGNED_UP) return void setSpanError(t().freeTimeTaken);
+      throw new Error(refusal.code === FREE_SIGNUP_DISABLED ? t().ownTimeDisabled : refusal.message);
     },
     onError: (failure) => setFreeError(failure.message || t().signupFailed),
   });
@@ -255,6 +300,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
                           `${formatVenueTimeRange(slot().startsAt, slot().endsAt, venue().timezone, locale())} · ${places(slot())}`,
                         ]}
                         action={deed(slot())}
+                        actionBeside
                       />
                     )}
                   </Show>
@@ -337,7 +383,7 @@ function SignupForm(props: { dashboard: VenueDashboard; userId: string; close: (
           </Button>
         }
       >
-        <Field name="note" label={t().note} optional={words().optional}>
+        <Field name="note" label={t().ownTimeNote} optional={words().optional}>
           <Input value={note()} onInput={setNote} maxLength={NOTE_MAX} />
         </Field>
       </Field.Row>

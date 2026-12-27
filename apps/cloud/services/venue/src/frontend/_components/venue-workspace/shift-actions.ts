@@ -1,9 +1,9 @@
 import { createSignal } from "solid-js";
 import { apiClient } from "../../../api/client";
-import type { ShiftAssignment } from "../../../contracts";
+import { SHIFT_FULL, type ShiftAssignment } from "../../../contracts";
 import type { VenueMessages } from "../../../messages";
 import { formatVenueSpan } from "../../../time-format";
-import { readError } from "./utils";
+import { readError, readRefusal } from "./utils";
 
 /**
  * Running actions by key, so an action disables only the controls that would start the same conflicting
@@ -41,7 +41,14 @@ export const createActionKeys = (onError: (message: string) => void) => {
  * sign-ups: the server skips weeks the viewer already has or that are full.
  */
 export const takeShift = async (
-  input: { venueId: string; templateId: string; date: string; weeks?: number },
+  input: {
+    venueId: string;
+    templateId: string;
+    date: string;
+    weeks?: number;
+    /** Names the shift when it was full. */
+    title?: string;
+  },
   signal: AbortSignal,
   t: VenueMessages,
 ): Promise<number> => {
@@ -53,7 +60,10 @@ export const takeShift = async (
     return (await res.json()).length;
   }
   const res = await target.signup.$post({ param, json: { date: input.date } }, { init: { signal } });
-  if (!res.ok) throw new Error(await readError(res, t.signupFailed));
+  if (!res.ok) {
+    const refusal = await readRefusal(res, t.signupFailed);
+    throw new Error(refusal.code === SHIFT_FULL && input.title ? t.shiftFullMeanwhile({ title: input.title }) : refusal.message);
+  }
   return 1;
 };
 

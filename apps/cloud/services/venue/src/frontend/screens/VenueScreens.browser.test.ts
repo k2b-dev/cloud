@@ -6,6 +6,7 @@ import { measureV2Layout, visibleCount } from "@k2b/ui/v2/testing";
 import { launchBrowser, launchHookMs, pageErrors, settled } from "../../../../../../../packages/ui/test/browser";
 import { dialogPlaces } from "../../../../../../../packages/ui/test/dialog-places";
 import { inSmallWindow } from "../../../../../../../packages/ui/test/dialog-small-window";
+import { ALREADY_SIGNED_UP, FREE_SIGNUP_DISABLED, SHIFT_ENDED, SHIFT_FULL } from "../../contracts";
 import {
   emptyDashboard,
   FIXTURE_NOW,
@@ -826,17 +827,18 @@ describe("Venue on v2", () => {
         expect(await dialogPlaces(dialog)).toEqual(before);
         // the button that was pressed keeps the focus with its new words
         expect(await leave.evaluate((button) => button === document.activeElement)).toBe(true);
-        await shoot(tab, `signup-taken-${view.width}`);
         await dialog.locator('[data-k2-part="Row"] [aria-busy="true"]').waitFor({ state: "detached" });
+        await shoot(tab, `signup-taken-${view.width}`);
         state.mine.clear();
         await leave.click();
         await tab.getByRole("alertdialog").getByRole("button", { name: "Austreten" }).click();
         await lunchRow.getByRole("button", { name: "Übernehmen" }).waitFor();
+        await dialog.locator('[data-k2-part="Row"] [aria-busy="true"]').waitFor({ state: "detached" });
         expect(await dialogPlaces(dialog)).toEqual(before);
         // someone else takes the last place of the breakfast meanwhile
         await tab.route("**/templates/Temp04/signup", (route) => {
           state.full.add("Temp04:2026-11-27");
-          return route.fulfill({ status: 400, json: { message: "This shift is already full" } });
+          return route.fulfill({ status: 400, json: { code: SHIFT_FULL, message: "This shift is already full" } });
         });
         const breakfast = rows.filter({ hasText: "Frühstück" }).first();
         await breakfast.getByRole("button", { name: "Übernehmen" }).click();
@@ -860,6 +862,101 @@ describe("Venue on v2", () => {
       }
     }, 60_000);
 
+  test("a shift that cannot be taken says the server's reason, and its own words only for a full one", async () => {
+    const { context, tab, errors } = await open(desktop, schedule, { permission: "write" });
+    try {
+      await answerShifts(tab, { mine: new Set(), full: new Set() });
+      let answer: { status: number; json: { code: string; message: string } };
+      await tab.route("**/templates/Temp04/signup", (route) => route.fulfill(answer));
+      await tab.getByRole("button", { name: "Eintragen" }).first().click();
+      const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+      const breakfast = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Frühstück" }).first();
+      for (const [status, code, message, says] of [
+        [400, SHIFT_FULL, "This shift is already full", "„Frühstück“ wurde nicht übernommen, weil die Schicht inzwischen voll ist."],
+        [400, SHIFT_ENDED, "This shift has already ended", "This shift has already ended"],
+        [400, ALREADY_SIGNED_UP, "You are already signed up for this shift", "You are already signed up for this shift"],
+        [400, "BAD_INPUT", "Shift signup is disabled for this venue", "Shift signup is disabled for this venue"],
+        [403, "FORBIDDEN", "Kein Schreibrecht", "Kein Schreibrecht"],
+        [404, "NOT_FOUND", "Shift not found", "Shift not found"],
+        [500, "INTERNAL", "Interner Fehler", "Interner Fehler"],
+      ] as const) {
+        answer = { status, json: { code, message } };
+        await breakfast.getByRole("button", { name: "Übernehmen" }).click();
+        await dialog.getByRole("status").getByText(says).waitFor();
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  // The same button takes a shift and then leaves it, and the question before leaving closes over the rows.
+  for (const view of [desktop, phone])
+    test(`at ${view.width} px one press too many on a shift neither leaves it again nor takes another`, async () => {
+      const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
+      const state = { mine: new Set<string>(), full: new Set<string>() };
+      try {
+        await answerShifts(tab, state);
+        await tab.getByRole("button", { name: "Eintragen" }).first().click();
+        const dialog = tab.getByRole("dialog", { name: "Schicht übernehmen" });
+        const row = dialog.locator('[data-k2-part="Row"]').filter({ hasText: "Mittagstheke" }).first();
+        const [take, leave] = [row.getByRole("button", { name: "Übernehmen" }), row.getByRole("button", { name: "Austreten" })];
+        const question = tab.getByRole("alertdialog");
+        const settledRow = () => row.locator('[aria-busy="true"]').waitFor({ state: "detached" });
+        const middle = async (button: ReturnType<Page["locator"]>) => {
+          const box = (await button.boundingBox())!;
+          return [box.x + box.width / 2, box.y + box.height / 2] as const;
+        };
+        const pause = (ms: number) => tab.waitForTimeout(ms); // fixed wait: the pause between two presses of a person
+        const presses: (() => Promise<void>)[] = [
+          ...[120, 200, 300, 450].map((gap) => async () => {
+            const at = await middle(take);
+            await tab.mouse.click(...at);
+            await pause(gap);
+            // the browser counts the second click of a double click; the test driver has to be told
+            await tab.mouse.click(...at, { clickCount: 2 });
+          }),
+          async () => {
+            await take.press("Enter");
+            await pause(150);
+            await tab.keyboard.press("Enter");
+          },
+          async () => {
+            await take.focus();
+            await tab.keyboard.down("Enter");
+            await pause(400);
+            for (let waited = 400; waited < 2000; waited += 40) {
+              await tab.keyboard.down("Enter");
+              await pause(40);
+            }
+            await tab.keyboard.up("Enter");
+          },
+        ];
+        for (const press of presses) {
+          await take.waitFor();
+          state.mine.add(`Temp01:${SHIFT_DAY}`);
+          await press();
+          await leave.waitFor();
+          await settledRow();
+          expect(await question.count()).toBe(0);
+          // leaving it on purpose works, and a double click on the answer reaches no row below the question
+          state.mine.clear();
+          await leave.click();
+          await settled(tab);
+          const at = await middle(question.getByRole("button", { name: "Austreten" }));
+          await tab.mouse.click(...at);
+          await pause(120);
+          await tab.mouse.click(...at, { clickCount: 2 });
+          await take.waitFor();
+          await settledRow();
+        }
+        expect(writes(calls).map((call) => call.method)).toEqual(presses.flatMap(() => ["POST", "DELETE"]));
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
   for (const view of [desktop, phone])
     test(`at ${view.width} px nothing moves while a person enters a time of their own, and a refused time says so at its field`, async () => {
       const { context, tab, errors, calls } = await open(view, schedule, { permission: "write" });
@@ -872,7 +969,7 @@ describe("Venue on v2", () => {
         expect(await dialogPlaces(dialog)).toEqual(before);
         await shoot(tab, `signup-own-${view.width}`);
         const until = dialog.getByRole("group", { name: "Bis" });
-        const note = dialog.getByRole("textbox", { name: "Hinweis" });
+        const note = dialog.getByRole("textbox", { name: "Notiz" });
         const enter = dialog.getByRole("button", { name: "Eintragen" });
         await dialog.getByRole("group", { name: "Von" }).getByRole("textbox").first().fill("30.11.2026");
         await dialog.getByRole("group", { name: "Von" }).getByRole("textbox", { name: "Uhrzeit" }).fill("09:00");
@@ -884,16 +981,37 @@ describe("Venue on v2", () => {
         expect(writes(calls)).toEqual([]);
         expect(await dialogPlaces(dialog)).toEqual(before);
         await until.getByRole("textbox", { name: "Uhrzeit" }).fill("12:00");
-        let answer: { status: number; message: string } = { status: 400, message: "You are already signed up for this time range" };
-        await tab.route("**/free-signup", (route) => route.fulfill({ status: answer.status, json: { message: answer.message } }));
-        await enter.click();
-        await dialog.getByRole("alert").getByText("Diese Zeit hast du schon eingetragen.").waitFor();
-        expect(await dialogPlaces(dialog)).toEqual(before);
-        await shoot(tab, `signup-own-error-${view.width}`);
-        answer = { status: 403, message: "Kein Schreibrecht" };
-        await enter.click();
-        await dialog.getByRole("status").getByText("Kein Schreibrecht").waitFor();
-        expect(await dialogPlaces(dialog)).toEqual(before);
+        // every answer the server has for this: a reason about the time stands at its field, every other one in the foot;
+        // only a code picks a sentence of the dialog, everything else says what the server says
+        let answer: { status: number; json: { code: string; message: string } };
+        await tab.route("**/free-signup", (route) => route.fulfill(answer));
+        for (const [status, code, message, at, says] of [
+          [400, ALREADY_SIGNED_UP, "You are already signed up for this time range", "alert", "Diese Zeit hast du schon eingetragen."],
+          [400, SHIFT_ENDED, "This shift has already ended", "alert", "Diese Zeit ist schon vorbei."],
+          [
+            400,
+            FREE_SIGNUP_DISABLED,
+            "Free signup is disabled for this venue",
+            "status",
+            "Nicht eingetragen, weil dieser Standort nur noch Schichten aus dem Plan annimmt.",
+          ],
+          [400, "BAD_INPUT", "Start must be before end", "status", "Start must be before end"],
+          [403, "FORBIDDEN", "Kein Schreibrecht", "status", "Kein Schreibrecht"],
+          [404, "NOT_FOUND", "Venue not found", "status", "Venue not found"],
+          [500, "INTERNAL", "Interner Fehler", "status", "Interner Fehler"],
+        ] as const) {
+          answer = { status, json: { code, message } };
+          await enter.click();
+          await dialog.getByRole(at).getByText(says).waitFor();
+          expect(
+            await dialog
+              .getByRole(at === "alert" ? "status" : "alert")
+              .filter({ hasText: /\S/ })
+              .count(),
+          ).toBe(0);
+          expect(await dialogPlaces(dialog)).toEqual(before);
+          if (code === ALREADY_SIGNED_UP) await shoot(tab, `signup-own-error-${view.width}`);
+        }
         expect(await note.inputValue()).toBe("Inventur");
         await tab.unroute("**/free-signup");
         // the other way and back keeps all of it
