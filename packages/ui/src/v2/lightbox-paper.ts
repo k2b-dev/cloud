@@ -1,11 +1,13 @@
-// Only the active viewer participates in the browser's synchronous print events.
-export function printSurface(container: HTMLElement, signal: AbortSignal, fill?: (paper: HTMLElement) => void) {
+// Only the active viewer participates in the browser's synchronous print events. `turn` says whether this surface is the
+// one to print, where a viewer holds a second document for a moment.
+export function printSurface(container: HTMLElement, signal: AbortSignal, fill?: (paper: HTMLElement) => void, turn = () => true) {
   const output = document.createElement("section");
   output.className = "k2-lightbox-paper";
   output.hidden = true;
   const layout = document.createElement("style");
 
   const before = () => {
+    if (!turn()) return;
     const dialog = container.closest("dialog");
     if (!dialog?.matches(":modal") && !dialog?.contains(document.activeElement)) return;
     fill?.(output);

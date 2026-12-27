@@ -30,8 +30,11 @@ const entries = () => names.map((name) => ({ label: name, onSelect: (context) =>
   globalThis.assigned.push({ name, path: context.path.map((item) => item.label), text: context.text });
   if (report) context.success(name + " zugewiesen");
 } }));
-// "#slow" answers each search after a while, as a server would.
-const people = location.hash === "#slow" ? () => new Promise((resolve) => setTimeout(() => resolve(entries()), 400)) : entries();
+// "#slow" keeps each search waiting until the test answers it, as a slow server would.
+globalThis.searches = [];
+const people = location.hash === "#slow"
+  ? (context) => new Promise((resolve) => globalThis.searches.push({ query: context.query, answer: () => resolve(entries()) }))
+  : entries();
 const [textarea, setTextarea] = createSignal();
 render(
   () => [
@@ -74,6 +77,8 @@ if (!build.success) throw new AggregateError(build.logs, "Could not bundle the c
 const script = await build.outputs[0]!.text();
 const logo = (color: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" rx="4" fill="${color}"/></svg>`;
+
+type Searches = { searches: { query: string; answer: () => void }[] };
 
 let browser: Browser;
 beforeAll(async () => {
@@ -186,6 +191,12 @@ describe("keyboard flow: /zuw ⏎ val ⏎", () => {
     expect(await text.inputValue()).toBe("Guten Tag, ");
     await page.keyboard.type("val");
     await page.keyboard.press("Enter");
+    // The slow server answers only now, after the Enter.
+    if (new URL(page.url()).hash === "#slow") {
+      await page.waitForFunction(() => (globalThis as unknown as Searches).searches.some((search) => search.query === "val"));
+      expect(await page.evaluate(() => (globalThis as unknown as { assigned: unknown[] }).assigned)).toEqual([]);
+      await page.evaluate(() => (globalThis as unknown as Searches).searches.forEach((search) => search.answer()));
+    }
     await page.waitForFunction(() => (globalThis as unknown as { assigned: unknown[] }).assigned.length > 0);
     return {
       assigned: await page.evaluate(() => (globalThis as unknown as { assigned: unknown[] }).assigned),

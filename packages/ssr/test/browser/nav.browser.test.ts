@@ -507,11 +507,25 @@ describe("@k2b/ssr/nav browser behavior", () => {
       event.preventDefault();
     });
     const submit = () => form.dispatchEvent(new SubmitEvent("submit", { bubbles: true, cancelable: true }));
-    submit();
-    form.action = "/other";
-    submit();
-    form.action = "https://elsewhere.test/results";
-    submit();
+    // Collecting fields runs the page's `formdata` listeners, so a form that stays native must not get there.
+    const Fields = globalThis.FormData;
+    let collected = 0;
+    globalThis.FormData = class extends Fields {
+      constructor(...source: ConstructorParameters<typeof Fields>) {
+        super(...source);
+        collected++;
+      }
+    };
+    try {
+      submit();
+      form.action = "/other";
+      submit();
+      form.action = "https://elsewhere.test/results";
+      submit();
+    } finally {
+      globalThis.FormData = Fields;
+    }
+    expect(collected).toBe(1);
     expect(actions).toEqual(["/results", "/other"]);
     expect(urls).toEqual(["https://example.test/results?tag=a+b&tag=c#heading", undefined, undefined]);
   });

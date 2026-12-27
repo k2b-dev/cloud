@@ -8,7 +8,7 @@ Search, filters, order and grouping share one query. A link, reload or history s
 
 ## A table people filter
 
-The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table.
+The two starting filters match three of 34 orders. Remove both to see the full list, search for “Winter”, or select several rows to calculate their sum. Switch to Three columns and hide the active sort column to see how to bring it back. Pending adds work above the table: press a tile to filter by it, and press it again to clear the filter.
 
 <Example recipe="filtered-table" height="520" default="Filtered" />
 

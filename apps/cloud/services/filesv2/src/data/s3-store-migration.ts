@@ -51,6 +51,22 @@ export async function migrateS3Store() {
     { name: "filesv2_s3_deletions_due", definition: "(due_at)" },
     { name: "filesv2_s3_deletions_object", definition: "(object_key)" },
   ]);
+  // The one pass that applies changed version numbers to every file: whether it still runs, and the last file it did.
+  await sql`CREATE TABLE IF NOT EXISTS filesv2.version_pass (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    pending boolean NOT NULL DEFAULT false,
+    after_id uuid
+  )`.simple();
+  await sql`INSERT INTO filesv2.version_pass (singleton) VALUES (true) ON CONFLICT DO NOTHING`;
+  // Files whose versions maintenance looks at again: a try failed, somebody worked on the file, or more is left to do.
+  // Without a foreign key, because a deleted file then never waits for maintenance; its row goes with the next look.
+  await sql`CREATE TABLE IF NOT EXISTS filesv2.version_checks (
+    entry_id uuid PRIMARY KEY,
+    due_at timestamptz NOT NULL DEFAULT now(),
+    attempts int NOT NULL DEFAULT 0,
+    last_error text
+  )`.simple();
+  await createIndexes(sql, "filesv2.version_checks", [{ name: "filesv2_version_checks_due", definition: "(due_at)" }]);
   // A browser upload in parts: one S3 multipart upload per session, one row per received segment.
   await sql`CREATE TABLE IF NOT EXISTS filesv2.s3_upload_sessions (
     id uuid PRIMARY KEY,

@@ -281,6 +281,7 @@ const mountNoteEditor = async ({
       hasUnsentChanges: () => pending || (!ready && !!opts.undoManager?.undoStack.length),
       restoreRevision: () => (ready ? "0" : (opts.initialRestoreRevision ?? null)),
       canStructure: () => ready && !pending,
+      groupUndo: () => () => {},
       canUndo: () => !!opts.undoManager?.undoStack.length,
       canRedo: () => !!opts.undoManager?.redoStack.length,
       undo,
