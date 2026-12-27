@@ -50,7 +50,8 @@ import { v2Parts } from "./v2-parts";
 // compound there that asks a place under its class or tag, also inside `:where()` and `:not()`, and looks up only what a
 // new element has. `:where(:last-child)` and `W:first-child`, whose tags stand in a `:where()`, name neither, so it
 // asked them again for every new element of any page, and a match (every last child) restyled below each anchor. The
-// shipped sheet asks the same places by the tags of the wrappers (`TAGGED`), which match the same elements
+// shipped sheet asks the same places by the wrappers' tags and the element's own class (`TAGGED`), and ways through a wrapper beside the
+// anchor only when one stands there (`besideWrappers`). Both match the same elements as the forms of the model
 // (`src/v2/island-css-match.browser.test.ts`).
 // A form this cannot make transparent
 // (`:nth-*`, `:*-of-type`, `:empty`, a sibling relation inside `:has()` after its first step, also inside `:is()`,
@@ -70,14 +71,17 @@ const PLACE: Record<string, string> = {
   ":only-child": `:nth-child(1 of :not(${EMPTY})):where(:nth-last-child(1 of :not(${EMPTY})))`,
 };
 /** How a selector asks for places in a wrapper: that an element has a place in one, or that it stands in none or in one with a place. */
-type Places = { of: (place: string) => string; around: (place: string) => string };
+type Places = { of: (place: string, key: string) => string; around: (place: string) => string };
 const PLACES: Places = {
   of: (place) => `:where(${place})`,
   around: (place) => `:where(:not(${WRAPPER}>*),${WRAPPER}${place}>*)`,
 };
-/** The same, with each wrapper by its tag; `of` holds only for an element that the relation before it puts in a wrapper. */
+/**
+ * The same, with each wrapper by its tag. `of` holds only for an element that the relation before it puts in a wrapper,
+ * and names the element's own class again (`key`): WebKit files each compound in the `:where()` by itself.
+ */
 const TAGGED: Places = {
-  of: (place) => `:where(solid-island>${place},solid-client>${place})`,
+  of: (place, key) => `:where(solid-island>${key}${place},solid-client>${key}${place})`,
   around: (place) => `:where(:not(solid-island>*):not(solid-client>*),solid-island${place}>*,solid-client${place}>*)`,
 };
 const STRUCTURAL = new Set(Object.keys(PLACE));
@@ -98,7 +102,7 @@ type Context = {
 };
 const placesInHas = (context: Context): Places => (context.shipped ? TAGGED : PLACES);
 /** `part`: the compound names an inner part of a primitive (`parts`), which no wrapper ever holds. */
-type Compound = { body: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
+type Compound = { body: string; key: string; hasSubjects: string[]; pseudoElement: string; hasHas: boolean; part: boolean };
 type Relation = " " | ">" | "+" | "~";
 type Variant = "direct" | "wrapped" | "left" | "both";
 /** How one relation crosses wrappers; `gap`: the empty wrappers a `+` steps over. */
@@ -236,7 +240,8 @@ const compound = (nodes: Node[], context: Context, argument = false): Compound =
   // even when both siblings have alternatives. A suffix such as :hover must stay attached to the whole list.
   const choices = nodes.length === 1 ? classChoices(nodes[0]) : undefined;
   const hasSubjects = choices?.map((choice) => String(choice).trim()) ?? [body];
-  return { body, hasSubjects, pseudoElement, hasHas: body.includes(":has("), part };
+  const key = nodes.find((node) => node.type === "class") ?? nodes.find((node) => node.type === "attribute");
+  return { body, key: String(key ?? "").trim(), hasSubjects, pseudoElement, hasHas: body.includes(":has("), part };
 };
 
 type Parsed = { lead?: Relation; compounds: Node[][]; combinators: Relation[] };
@@ -336,11 +341,11 @@ const run = (compounds: Compound[], relations: Relation[], context: Context, lea
       }
       // a side that leaves its wrapper stands in the wrapper's own `:has()`
       const places = context.inHas || leaves ? placesInHas(context) : PLACES;
-      const first = before === "+" && entered ? places.of(":first-child") : "";
-      const last = after === "+" && leaves ? places.of(":last-child") : "";
+      const first = (key: string) => (before === "+" && entered ? places.of(":first-child", key) : "");
+      const last = (key: string) => (after === "+" && leaves ? places.of(":last-child", key) : "");
       chain += leaves
-        ? `${WRAPPER}:has(${part.hasSubjects.map((subject) => `>${subject}${first}${last}`).join(",")})`
-        : `${part.body}${first}`;
+        ? `${WRAPPER}:has(${part.hasSubjects.map((subject) => `>${subject}${first(part.key || subject)}${last(part.key || subject)}`).join(",")})`
+        : `${part.body}${first(part.key)}`;
     });
     return chain.trim();
   });

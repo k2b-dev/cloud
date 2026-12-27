@@ -7,15 +7,13 @@ import { v2Parts } from "./v2-parts";
 import { selectorNodes } from "./v2-unkeyed-has";
 
 const W = ":where(solid-island,solid-client)";
-const LAST = ":where(solid-island>:last-child,solid-client>:last-child)";
-const FIRST = ":where(solid-island>:first-child,solid-client>:first-child)";
 const none = new Set<string>();
 const source = readFileSync(resolve(import.meta.dir, "../src/v2/v2.css"), "utf8");
 const shipped = shippedV2Css(source);
 
-test("in the shipped sheet, a place in a wrapper names the wrapper's tag inside :has()", () => {
-  expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`${W}:has(>.a${LAST})+.c`);
-  expect(shippedV2Css(".a:has(+ .b){x:1}", none)).toContain(`+${W}>.b${FIRST}`);
+test("in the shipped sheet, a place in a wrapper names the wrapper's tag and the element's class inside :has()", () => {
+  expect(shippedV2Css(".a + .c{x:1}", none)).toContain(`${W}:has(>.a:where(solid-island>.a:last-child,solid-client>.a:last-child))+.c`);
+  expect(shippedV2Css(".a:has(+ .b){x:1}", none)).toContain(`+${W}>.b:where(solid-island>.b:first-child,solid-client>.b:first-child)`);
   const around = ":where(:not(solid-island>*):not(solid-client>*),solid-island:first-child>*,solid-client:first-child>*)";
   expect(shippedV2Css(".a:has(> .b:first-child){x:1}", none)).toBe(`.a:has(>.b:first-child${around},>${W}>.b:first-child${around}){x:1}`);
   // outside of `:has()` no new element asks for it
