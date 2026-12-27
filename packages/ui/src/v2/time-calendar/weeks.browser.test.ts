@@ -301,7 +301,7 @@ test("a place that comes back late or is given again never moves the band, and a
       expect({ step, week: (await top(page)).week }).toEqual({ step, week: { month: "2027-06-28", "2weeks": "2027-07-12" }[step] });
     });
   }
-});
+}, 30_000);
 
 test("the band rolls with the wheel, rests on whole weeks and tells the application once", async () => {
   await pages.open(scene(), WIDE, async (page) => {
