@@ -46,27 +46,71 @@ describe("calendar pointer session endings", () => {
   });
   const pointer = (type: string, clientX = 0, clientY = 0) =>
     new dom.window.PointerEvent(type, { pointerId: 7, isPrimary: true, button: 0, clientX, clientY }) as unknown as PointerEvent;
-
-  test.each([
-    ["from the middle", 200, [], true],
-    ["across the middle", 10, [200], true],
-    ["along the bottom row", 375, [], false],
-    ["from below", 480, [], false],
-  ] as const)("a drag %s reaches the edge before the first frame", async (_, start, via, scrolls) => {
+  const view = () => {
     const grid = document.createElement("div");
     Object.defineProperty(grid, "getBoundingClientRect", { value: () => new dom.window.DOMRect(0, 0, 400, 400) });
+    return { grid, frame: () => new Promise((done) => requestAnimationFrame(done)) };
+  };
+
+  // The view is 400 px high and wide and scrolls in its outer 56 px. `frames` paints after every event, as in a slow drag.
+  describe.each([
+    ["before the first frame", false],
+    ["with a frame after every event", true],
+  ] as const)("a drag to the edge %s", (_, frames) => {
+    test.each([
+      ["from the middle to the bottom", "100,200 > 150,396", "down"],
+      ["from the middle to the top", "100,200 > 150,4", "up"],
+      ["from the top through the middle to the bottom", "100,10 > 100,200 > 150,396", "down"],
+      ["from the top to the bottom in one move", "100,10 > 150,396", "down"],
+      ["from the bottom to the top in one move", "100,390 > 150,4", "up"],
+      ["from the middle out of the view and back", "100,200 > 100,480 > 150,396", "down"],
+      ["from below through the middle and back", "100,480 > 100,200 > 150,396", "down"],
+      ["along the last row", "100,375 > 300,396", "still"],
+      ["along the first row", "100,25 > 300,4", "still"],
+      ["from below", "100,480 > 150,396", "still"],
+      ["from the side along the last row", "480,375 > 150,396", "still"],
+      ["past the side of the view", "480,480 > 480,200 > 380,396", "still"],
+      ["from the middle and out of the view", "100,200 > 150,480", "still"],
+    ] as const)("%s", async (_, points, expected) => {
+      const [start, ...way] = points.split(" > ").map((point) => {
+        const [x, y] = point.split(",").map(Number);
+        return [x!, y!] as const;
+      });
+      const { grid, frame } = view();
+      cancel = startCalendarPointerSession({
+        event: pointer("pointerdown", ...start!),
+        scrollContainer: grid,
+        armAutoScroll: true,
+        resolve: (_, y) => y,
+        onPreview: () => {},
+        onCommit: () => {},
+      });
+      for (const point of way) {
+        // Only the last point counts: a slow drag may scroll on its way there.
+        grid.scrollTop = 1000;
+        window.dispatchEvent(pointer("pointermove", ...point));
+        if (frames) await frame();
+      }
+      if (!frames) await frame();
+      expect(grid.scrollTop > 1000 ? "down" : grid.scrollTop < 1000 ? "up" : "still").toBe(expected);
+    });
+  });
+
+  test("one move that the browser made of several scrolls when its way went through the middle", async () => {
+    const { grid, frame } = view();
     cancel = startCalendarPointerSession({
-      event: pointer("pointerdown", 100, start),
+      event: pointer("pointerdown", 100, 375),
       scrollContainer: grid,
       armAutoScroll: true,
       resolve: (_, y) => y,
       onPreview: () => {},
       onCommit: () => {},
     });
-    for (const y of via) window.dispatchEvent(pointer("pointermove", 100, y));
-    window.dispatchEvent(pointer("pointermove", 150, 396));
-    await new Promise(requestAnimationFrame);
-    expect(grid.scrollTop > 0).toBe(scrolls);
+    const move = pointer("pointermove", 300, 396);
+    Object.defineProperty(move, "getCoalescedEvents", { value: () => [pointer("pointermove", 200, 200), move] });
+    window.dispatchEvent(move);
+    await frame();
+    expect(grid.scrollTop).toBeGreaterThan(0);
   });
 
   test("an inactive release ends once without committing or cancelling", () => {

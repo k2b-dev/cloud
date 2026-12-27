@@ -15,11 +15,37 @@ export const calendarMinuteAtPoint = (clientY: number, top: number, height: numb
   return snapCalendarMinutes(startHour * 60 + ratio * totalMinutes);
 };
 
+/** How far from the top and the bottom of the view a drag scrolls it, in pixels. */
 const scrollEdge = 56;
+
 export const calendarAutoScrollSpeed = (clientY: number, top: number, bottom: number, edge = scrollEdge, maximum = 18): number => {
   if (clientY < top + edge) return -Math.ceil(maximum * Math.min(1, (top + edge - clientY) / edge));
   if (clientY > bottom - edge) return Math.ceil(maximum * Math.min(1, (clientY - (bottom - edge)) / edge));
   return 0;
+};
+
+type Point = { clientX: number; clientY: number };
+
+/** Whether the straight way between two points touches the middle of the view, where a drag does not scroll it. */
+const crossesMiddle = (from: Point, to: Point, view: DOMRect): boolean => {
+  // The part of the way, from 0 to 1, that lies within the middle's sides and between its top and bottom.
+  let enter = 0;
+  let leave = 1;
+  for (const [start, end, low, high] of [
+    [from.clientX, to.clientX, view.left, view.right],
+    [from.clientY, to.clientY, view.top + scrollEdge, view.bottom - scrollEdge],
+  ] as const) {
+    if (low > high) return false;
+    if (start === end) {
+      if (start < low || start > high) return false;
+      continue;
+    }
+    const atLow = (low - start) / (end - start);
+    const atHigh = (high - start) / (end - start);
+    enter = Math.max(enter, Math.min(atLow, atHigh));
+    leave = Math.min(leave, Math.max(atLow, atHigh));
+  }
+  return enter <= leave;
 };
 
 type CalendarPointerSessionOptions<T> = {
@@ -146,10 +172,14 @@ export const startCalendarPointerSession = <T>(options: CalendarPointerSessionOp
 
   function onMove(event: PointerEvent) {
     if (finished || event.pointerId !== pointerId) return;
-    // A drag can reach the edge before the first frame. Remember the point it came from, including pointerdown.
+    // The way decides, not the frames: a quick drag can reach the edge before the first frame, even in a single move.
     if (!armed && options.scrollContainer) {
-      const rect = options.scrollContainer.getBoundingClientRect();
-      armed = clientX >= rect.left && clientX <= rect.right && clientY > rect.top + scrollEdge && clientY < rect.bottom - scrollEdge;
+      const view = options.scrollContainer.getBoundingClientRect();
+      let from: Point = { clientX, clientY };
+      for (const to of [...(event.getCoalescedEvents?.() ?? []), event]) {
+        if (crossesMiddle(from, to, view)) armed = true;
+        from = to;
+      }
     }
     clientX = event.clientX;
     clientY = event.clientY;
