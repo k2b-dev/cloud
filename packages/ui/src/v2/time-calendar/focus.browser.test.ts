@@ -129,6 +129,14 @@ const THINGS = {
 } as const;
 const setPlace = (page: Page, step: "2weeks" | "month") =>
   page.evaluate((step) => window.calendarPage.setPlace({ step, date: "2027-03-10" }), step);
+/** The page can hear of its new size later. Weeks without room for them then make way for the month, which closes a window. */
+const resize = async (page: Page, size: { width: number; height: number }) => {
+  await page.setViewportSize(size);
+  await page.waitForFunction(({ width, height }) => {
+    const known = window.calendarPage.calendar!.size();
+    return known.width === width && known.height === height;
+  }, size);
+};
 /** What takes it away. The first ones are done at once, and the others set the weeks in motion. */
 const DATA = {
   "event gone": (page: Page) => setEvents(page, without),
@@ -149,8 +157,8 @@ const MOTION = {
   "another start of the week": (page: Page) => page.evaluate(() => window.calendarPage.setWeekStart(0)),
   "a place years away": (page: Page) =>
     page.evaluate(() => window.calendarPage.setPlace({ step: window.calendarPage.calendar!.chosen(), date: "2031-05-14" })),
-  "another width": (page: Page) => page.setViewportSize({ width: 700, height: 900 }),
-  "another height": (page: Page) => page.setViewportSize({ width: 1440, height: 470 }),
+  "another width": (page: Page) => resize(page, { width: 700, height: 900 }),
+  "another height": (page: Page) => resize(page, { width: 1440, height: 470 }),
   "hidden for a moment": async (page: Page) => {
     const show = (display: string) =>
       page.evaluate((display) => {
