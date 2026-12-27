@@ -161,7 +161,8 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
    * Fields that depend on a choice share one place: every version is laid out and the tallest gives the height, so a
    * dialog and its buttons stay where they are when the choice changes. Only the version shown is seen, reached by Tab,
    * heard and part of the form: a required field in another one holds nothing up, and its value is not sent. The others
-   * keep what was typed in them. Stands in a form or as a cell of a `Field.Row`.
+   * keep what was typed in them. Stands in a form or as a cell of a `Field.Row`. Not with `end`: put `Field.Swap` below
+   * that row, or the button in a row of its own.
    */
   Swap: <Version extends string>(props: {
     /** The version that shows, usually the value of the `Choice` above. */

@@ -1642,7 +1642,8 @@ Use `danger` for destructive buttons, `closes` for a detail's close button,
   `pair` keeps two fields with short values side by side on the phone too.
   `Field.Swap` (`shown`, `versions`) holds the fields that depend on a `Choice` in one place of one height: the
   dialog keeps its size when the choice changes. The hidden versions keep their text and are out of the form: a
-  required field in one holds nothing up, and its value is not sent.
+  required field in one holds nothing up, and its value is not sent. Never put it in a `Field.Row` with `end`: put it
+  below that row, or the button in a row of its own.
   `Field.Beside`
   holds the fields of a short form, such as a dialog's: their labels stand
   in one column of 132 px beside the controls, which start on one edge,
