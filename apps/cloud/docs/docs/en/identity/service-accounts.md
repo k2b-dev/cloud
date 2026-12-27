@@ -226,6 +226,9 @@ matter which code deletes it. Three limits apply:
 - What is kept grants nothing. `resolveDisplayNames` and every search for recipients
   leave deleted accounts out.
 
+With separate database roles, each application role needs
+[read access to the kept names](/en/docs/operations/deployment-upgrades#let-applications-read-the-names-of-deleted-accounts).
+
 ## Create the account
 
 Administrators create agents through Core's administrator API:

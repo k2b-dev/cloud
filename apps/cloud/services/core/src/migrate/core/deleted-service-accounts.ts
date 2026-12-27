@@ -11,14 +11,18 @@ import type { SQL } from "bun";
  *   Code keeps its technical name without the id of the object, which is enough for the general label.
  * - Its columns do not repeat the names of the facts in `auth.service_accounts`, which have to stay unique in the database.
  * - The accounts of a person leave together with the person: a name that somebody gave a key can say something about them.
+ * - The functions run with the rights of their owner, so whoever may delete an account or a person needs no right on this
+ *   table. Nobody else can put them on a table of their own and write names that way.
  */
 export const migrate = async (db: SQL = sql): Promise<void> => {
+  // `person_id` has no foreign key: its check would wait for the row of a person who is deleted at the same moment, while
+  // that deletion waits for the row of the account. The trigger on `auth.users` below removes the names instead.
   await db`
     CREATE TABLE IF NOT EXISTS auth.deleted_service_accounts (
       id UUID PRIMARY KEY,
       name TEXT NOT NULL,
       kind TEXT NOT NULL,
-      person_id UUID REFERENCES auth.users(id) ON DELETE CASCADE,
+      person_id UUID,
       access TEXT NOT NULL,
       deleted_at TIMESTAMPTZ NOT NULL DEFAULT now()
     )
@@ -35,11 +39,26 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
       ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, kind = EXCLUDED.kind, person_id = EXCLUDED.person_id,
         access = EXCLUDED.access, deleted_at = now();
       RETURN NULL;
-    END $$ LANGUAGE plpgsql`.simple();
+    END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION auth.keep_service_account_name() FROM PUBLIC;
+    CREATE OR REPLACE FUNCTION auth.drop_service_account_names() RETURNS trigger AS $$
+    BEGIN
+      DELETE FROM auth.deleted_service_accounts WHERE person_id = OLD.id;
+      RETURN NULL;
+    END $$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp;
+    REVOKE EXECUTE ON FUNCTION auth.drop_service_account_names() FROM PUBLIC`.simple();
   await replaceTrigger(
     db,
     "auth.service_accounts",
     "service_account_name_kept",
     "CREATE TRIGGER service_account_name_kept AFTER DELETE ON auth.service_accounts FOR EACH ROW EXECUTE FUNCTION auth.keep_service_account_name()",
+  );
+  // Postgres runs the triggers of a row in the order of their names, and the cascades (`RI_…`) come before a small letter.
+  // The cascade has waited for every deletion of an account by then, so this one sees all the names.
+  await replaceTrigger(
+    db,
+    "auth.users",
+    "service_account_names_dropped",
+    "CREATE TRIGGER service_account_names_dropped AFTER DELETE ON auth.users FOR EACH ROW EXECUTE FUNCTION auth.drop_service_account_names()",
   );
 };
