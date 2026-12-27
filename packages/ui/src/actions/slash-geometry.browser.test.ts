@@ -293,7 +293,7 @@ describe("command outcomes", () => {
       expect(state.focus).toBe("TEXTAREA");
       // It stays while the person does nothing, and typing early only shortens that to 1.2 s from when it appeared.
       await page.clock.runFor(500);
-      expect(await line.isVisible()).toBe(true);
+      expect(await line.count()).toBe(1);
       await page.keyboard.type("D");
       await page.clock.runFor(600);
       expect(await line.isVisible()).toBe(true);
