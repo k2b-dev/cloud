@@ -4,6 +4,7 @@ import { basename, resolve } from "node:path";
 import { describeV2Page, measureV2Layout } from "@k2b/ui/v2/testing";
 import type { Browser, Locator, Page } from "playwright";
 import { launchBrowser, pageErrors, settled, waitInPage } from "../../../../../../../packages/ui/test/browser";
+import type { VersionRetention } from "../../contracts";
 import {
   activityRange,
   adminRowId,
@@ -1482,6 +1483,118 @@ test.each([1440, 390])(
   },
   60_000,
 );
+
+/** The settings page against a server that has other numbers by now, as the route of the real server answers. */
+const openWithSavedNumbers = async (start: VersionRetention | null) => {
+  const page = await open("einstellungen");
+  const server = { saved: start, loseAnswer: false };
+  await page.route("**/api/filesv2/admin/configuration", async (route) => {
+    const { versions, versionsBefore } = route.request().postDataJSON();
+    if (versions && !Bun.deepEquals(versions, server.saved) && !Bun.deepEquals(versionsBefore, server.saved))
+      return route.fulfill({ status: 409, json: { code: "versions_changed", message: "Lies die Einstellungen neu." } });
+    if (versions) server.saved = versions;
+    return server.loseAnswer ? route.abort() : route.fulfill({ json: { saved: true } });
+  });
+  await page.route("**/api/filesv2/admin?*", (route) =>
+    route.fulfill({ json: { ...settingsStates.einstellungen!(), configuration: { ...configuration, versions: server.saved } } }),
+  );
+  const group = page.getByRole("region", { name: "Versionen", exact: true });
+  return {
+    page,
+    server,
+    group,
+    number: (name: string) => group.getByRole("spinbutton", { name, exact: true }),
+    /** The buttons of the bar: none of them may be missing where the page asks to save, or be there where it does not. */
+    saveButtons: page.getByRole("button", { name: /^(Speichern|Erneut versuchen)$/ }),
+    again: group.getByText("dann speichere noch einmal", { exact: false }),
+    nothingLeft: group.getByText("du musst nichts mehr speichern", { exact: false }),
+  };
+};
+
+test.each([1440, 390])(
+  "after a refused save with nothing left to save the page says so and does not ask to save again (%s)",
+  async (width) => {
+    // Somebody else saved the number typed here, and another one.
+    const { page, server, group, number, saveButtons, again, nothingLeft } = await openWithSavedNumbers({
+      last: 20,
+      days: 365,
+      weeks: 0,
+      months: 12,
+    });
+    try {
+      await page.setViewportSize({ width, height: 900 });
+      await number("Letzte Versionen").fill("20");
+      await saveButtons.click();
+      await nothingLeft.waitFor();
+      await saveButtons.waitFor({ state: "hidden" });
+      await settled(page);
+      expect(await number("Letzte Versionen").inputValue()).toBe("20");
+      expect(await number("Tage").inputValue()).toBe("365");
+      expect(await again.count()).toBe(0);
+      expect(await inView(nothingLeft)).toBe(true);
+      await shot(page, "version-numbers-already-saved", width);
+
+      // The next change is a new one: the notice goes, and the bar does not speak of a failure.
+      await number("Wochen").fill("4");
+      await page.getByRole("button", { name: "Speichern", exact: true }).waitFor();
+      expect(await nothingLeft.count()).toBe(0);
+      expect(await page.getByRole("alert").count()).toBe(0);
+
+      // With a change left it asks to save again, beside the button; without one the request goes with the bar.
+      server.saved = { last: 20, days: 100, weeks: 0, months: 12 };
+      await saveButtons.click();
+      await again.waitFor();
+      expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+      await page.getByRole("button", { name: "Verwerfen" }).click();
+      await saveButtons.waitFor({ state: "hidden" });
+      expect(await again.count()).toBe(0);
+      expect(await group.getByRole("status").textContent()).toContain("aus jedem der letzten 100 Tage");
+    } finally {
+      await page.close();
+    }
+  },
+  60_000,
+);
+
+test("a save whose answer got lost is not asked for again once somebody else has saved more", async () => {
+  const { page, server, number, saveButtons, again, nothingLeft } = await openWithSavedNumbers({
+    last: 10,
+    days: 30,
+    weeks: 0,
+    months: 12,
+  });
+  try {
+    server.loseAnswer = true;
+    await number("Letzte Versionen").fill("5");
+    await saveButtons.click();
+    const retry = page.getByRole("button", { name: "Erneut versuchen" });
+    await retry.waitFor();
+    server.loseAnswer = false;
+    server.saved = { last: 5, days: 365, weeks: 0, months: 12 };
+    await retry.click();
+    await nothingLeft.waitFor();
+    await saveButtons.waitFor({ state: "hidden" });
+    expect(await again.count()).toBe(0);
+    expect(await number("Tage").inputValue()).toBe("365");
+  } finally {
+    await page.close();
+  }
+}, 60_000);
+
+test("a save refused because the numbers cannot be read any more does not claim to show new ones", async () => {
+  const { page, group, number, saveButtons, again } = await openWithSavedNumbers(null);
+  try {
+    await number("Letzte Versionen").fill("20");
+    await saveButtons.click();
+    await group.getByText("Die gespeicherten Zahlen sind nicht lesbar", { exact: false }).waitFor();
+    expect(await again.count()).toBe(0);
+    expect(await number("Letzte Versionen").inputValue()).toBe("20");
+    expect(await number("Tage").inputValue()).toBe("");
+    expect(await page.getByRole("button", { name: "Erneut versuchen" }).count()).toBe(1);
+  } finally {
+    await page.close();
+  }
+}, 60_000);
 
 test("version numbers that cannot be read show empty, and saving without new ones keeps what is stored", async () => {
   const page = await open("einstellungen-unlesbar");

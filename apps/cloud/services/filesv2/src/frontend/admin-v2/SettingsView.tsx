@@ -113,10 +113,18 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     const saved = typedVersions(draft.stored().versions);
     return next !== null && (!saved || VERSION_RETENTION_FIELDS.some((field) => next[field] < saved[field]));
   };
-  const [versionsChanged, setVersionsChanged] = createSignal(false);
+  /** What a refused save left: changes to save again, or none, because what was typed here is already saved. */
+  const [versionsChanged, setVersionsChanged] = createSignal<"open" | "saved">();
   createEffect(() => {
-    if (!draft.dirty()) setVersionsChanged(false);
+    // Each notice speaks about one state of the form and goes with it.
+    if (versionsChanged() === (draft.dirty() ? "saved" : "open")) setVersionsChanged(undefined);
   });
+  const versionsChangedText = () =>
+    versionsChanged() === "saved"
+      ? t().versionsChangedSaved
+      : untouched(draft.stored().versions)
+        ? t().versionsUnreadable
+        : t().versionsChanged;
   let rule: HTMLDivElement | undefined;
   /**
    * Somebody saved other numbers after this page was read. It takes them over and keeps only what was typed here, so
@@ -135,7 +143,7 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
     draft.set("versions", merged);
     draft.saved({ ...shown, versions: current }, shown);
     // The bar has no room for the whole sentence. It stands beside the rule and its warning, where the next look belongs.
-    setVersionsChanged(true);
+    setVersionsChanged(draft.dirty() ? "open" : "saved");
     rule?.scrollIntoView({ block: "center" });
   };
   const save = async (next: Draft) => {
@@ -160,6 +168,8 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
       await takeOverVersions().catch(() => {
         throw error;
       });
+      // With nothing left to save the bar goes, so there is no failure to keep for the next change.
+      if (!draft.dirty()) return draft.stored();
       throw new Error(t().versionsChangedShort);
     }
     toast(t().saved2, { status: "ok" });
@@ -561,8 +571,8 @@ export default function SettingsView(props: SettingsData & { nav: NavProps }) {
               </For>
               <div class="fa-rule" role="status" ref={rule}>
                 <Show when={versionsChanged()}>
-                  <p class="fa-rule-warn">
-                    <Icon name="alert-triangle" /> {t().versionsChanged}
+                  <p class={versionsChanged() === "open" ? "fa-rule-warn" : undefined}>
+                    <Icon name={versionsChanged() === "open" ? "alert-triangle" : "info-circle"} /> {versionsChangedText()}
                   </p>
                 </Show>
                 <Show when={versions()} fallback={<p>{versionsKept() ? t().versionsUnreadable : t().versionsNoRule}</p>}>

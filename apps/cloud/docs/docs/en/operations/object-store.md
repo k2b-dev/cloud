@@ -134,7 +134,7 @@ again.
 
 If somebody else saves other numbers while you change them, Files saves nothing
 and shows the new numbers together with your changes. Check them, and save
-again.
+again. If your numbers are already saved by then, the page says so.
 
 With the CLI, change `versions` in the
 [Files configuration](/en/apps/filesv2/automation#configure-storage).
