@@ -2,6 +2,7 @@
 // right to manage an object, or the person's sign-in, ends what the account does with the next request and on open connections.
 
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import type { SQLQuery } from "bun";
 import { Hono } from "hono";
 import { websocket } from "hono/bun";
 import { z } from "zod";
@@ -43,10 +44,11 @@ await import("../../../scripts/fixtures/authorization-preload");
 const APP = "ownaccounttest";
 /** Objects of the test application: the entries that apply to each. */
 const things = new Map<string, string[]>();
+const scope = z.object({ key: z.string() }).strict();
 const channels = {
   thing: {
     eventOnly: true,
-    scope: z.object({ key: z.string() }).strict(),
+    scope,
     keys: async ({ key }: { key: string }) => [key],
     authorize: async (key, viewers) => {
       const levels = await getEffectivePermissions({
@@ -55,7 +57,7 @@ const channels = {
       });
       return new Set(viewers.filter((_, index) => levels[index] !== "none").map((viewer) => viewer.id));
     },
-  } satisfies LiveChannel<{ key: string }>,
+  } satisfies LiveChannel<typeof scope>,
 };
 const live = defineLive({ appId: APP, event: z.object({ n: z.number() }) });
 
@@ -273,7 +275,7 @@ suiteFor(
     }
   });
 
-  const setPerson = (set: ReturnType<typeof sql>) => (person: string) => sql`UPDATE auth.users SET ${set} WHERE id = ${person}::uuid`;
+  const setPerson = (set: SQLQuery) => (person: string) => sql`UPDATE auth.users SET ${set} WHERE id = ${person}::uuid`;
   const category = (enabled: boolean) => async () => settings.set("user.category.login.enabled", enabled);
   const states: Record<string, { end: (person: string) => Promise<unknown>; back?: (person: string) => Promise<unknown>; signsIn?: true }> =
     {

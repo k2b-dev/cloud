@@ -5,8 +5,8 @@ import type { SQL } from "bun";
 
 /**
  * A grant to an account of a person with rights of its own names the grant through which that person manages the object:
- * its basis. It goes with the basis. Whether it counts is decided at every check, in `buildAccessPrincipalCondition()`,
- * because a person can lose the level or a group without any change to this row.
+ * its basis. It goes with the basis. Whether it counts is decided at every check, by `auth.access_basis_counts()`, because
+ * a person can lose the level or a group without any change to this row.
  *
  * `auth.access` does not know objects. So the writer names the rows of the object for one statement, and a row without
  * that is refused: a grant written by hand cannot borrow the right of the person at another object.
@@ -17,7 +17,31 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
   await withTableLock(db, ["auth.access", "auth.service_accounts"], async (tx) => {
     await tx`SELECT pg_advisory_xact_lock(hashtextextended('auth.access.basis', 0))`;
     await tx
-      .unsafe(`CREATE OR REPLACE FUNCTION auth.check_access_basis() RETURNS trigger AS $$
+      .unsafe(`-- The person who owns the account manages the object through this grant today: it is still 'admin', and it
+      -- is theirs, one of a group they are in, also a nested one, or one for all signed-in people. A lower level never
+      -- counts, not even when it is as high as the grant that rests on it: an app can have shares of a part that
+      -- auth.access does not show.
+      CREATE OR REPLACE FUNCTION auth.access_basis_counts(basis uuid, account uuid) RETURNS boolean AS $$
+      DECLARE held record; person uuid;
+      BEGIN
+        SELECT user_id, group_id, authenticated_only INTO held FROM auth.access WHERE id = basis AND permission = 'admin';
+        IF NOT FOUND THEN RETURN false; END IF;
+        SELECT owned_by_user_id INTO person FROM auth.service_accounts WHERE id = account AND account_access = 'own';
+        IF person IS NULL THEN RETURN false; END IF;
+        IF held.authenticated_only OR held.user_id = person THEN RETURN true; END IF;
+        IF held.group_id IS NULL THEN RETURN false; END IF;
+        RETURN EXISTS (
+          WITH RECURSIVE person_groups AS (
+            SELECT ug.group_id, g.provider FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id
+            WHERE ug.user_id = person
+            UNION
+            SELECT gg.parent_group_id, parent.provider FROM auth.group_groups_v2 gg
+            JOIN auth.groups parent ON parent.id = gg.parent_group_id
+            JOIN person_groups child ON child.group_id = gg.child_group_id AND child.provider = parent.provider
+          ) SELECT 1 FROM person_groups WHERE group_id = held.group_id
+        );
+      END $$ LANGUAGE plpgsql STABLE;
+      CREATE OR REPLACE FUNCTION auth.check_access_basis() RETURNS trigger AS $$
       DECLARE person uuid; named text;
       BEGIN
         IF NEW.service_account_id IS NOT NULL THEN
@@ -46,21 +70,7 @@ export const migrate = async (db: SQL = sql): Promise<void> => {
         IF named = '' OR NOT (NEW.basis_id = ANY(named::uuid[])) THEN
           RAISE EXCEPTION 'The basis is not named as a grant of the same object' USING ERRCODE = '23514';
         END IF;
-        IF NOT EXISTS (
-          SELECT 1 FROM auth.access basis
-          WHERE basis.id = NEW.basis_id AND basis.permission = 'admin' AND (
-            basis.user_id = person OR basis.authenticated_only OR basis.group_id IN (
-              WITH RECURSIVE person_groups AS (
-                SELECT ug.group_id, g.provider FROM auth.user_groups_v2 ug JOIN auth.groups g ON g.id = ug.group_id
-                WHERE ug.user_id = person
-                UNION
-                SELECT gg.parent_group_id, parent.provider FROM auth.group_groups_v2 gg
-                JOIN auth.groups parent ON parent.id = gg.parent_group_id
-                JOIN person_groups child ON child.group_id = gg.child_group_id AND child.provider = parent.provider
-              ) SELECT group_id FROM person_groups
-            )
-          )
-        ) THEN
+        IF NOT auth.access_basis_counts(NEW.basis_id, NEW.service_account_id) THEN
           RAISE EXCEPTION 'The person does not manage the object through this basis' USING ERRCODE = '23514';
         END IF;
         RETURN NEW;

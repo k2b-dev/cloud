@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { SQL } from "bun";
+import type { SQL, SQLQuery } from "bun";
 import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
@@ -395,7 +395,7 @@ databaseSuite()("the basis of a grant to an account of a person", () => {
       const thing: Thing = { ids: [] };
       await share(thing, { userId: person }, "admin");
       const id = await added(thing, account);
-      const change = (set: ReturnType<typeof sql>) => sql`UPDATE auth.access SET ${set} WHERE id = ${id}::uuid`.execute();
+      const change = (set: SQLQuery) => sql`UPDATE auth.access SET ${set} WHERE id = ${id}::uuid`.execute();
       await refused(change(sql`basis_id = ${otherObject}::uuid`), "not named");
       await refused(change(sql`basis_id = ${rows["of another person"]}::uuid`), "not named");
       await refused(change(sql`basis_id = NULL`), "needs a basis");

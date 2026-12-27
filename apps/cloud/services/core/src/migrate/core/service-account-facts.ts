@@ -67,16 +67,17 @@ const factsCheck = () => {
 };
 
 /** Lets an account be without a `kind`, in that one form only. A start that finds it installed changes nothing. */
-const allowOwnAccountOfPerson = async (tx: SQL) => {
-  const [installed] = await tx`SELECT 1 FROM pg_constraint WHERE conrelid = 'auth.service_accounts'::regclass
-    AND conname = 'service_accounts_facts_check' AND pg_get_constraintdef(oid) LIKE '%kind IS NULL%'`;
-  if (installed) return;
-  await tx
-    .unsafe(`ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
-      DROP CONSTRAINT IF EXISTS service_accounts_facts_check,
-      ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()})`)
+const allowOwnAccountOfPerson = (tx: SQL) =>
+  tx
+    .unsafe(`DO $$ DECLARE installed text; BEGIN
+      SELECT pg_get_constraintdef(oid) INTO installed FROM pg_constraint
+        WHERE conrelid = 'auth.service_accounts'::regclass AND conname = 'service_accounts_facts_check';
+      IF installed LIKE '%kind IS NULL%' THEN RETURN; END IF;
+      IF installed IS NOT NULL THEN ALTER TABLE auth.service_accounts DROP CONSTRAINT service_accounts_facts_check; END IF;
+      ALTER TABLE auth.service_accounts ALTER COLUMN kind DROP NOT NULL,
+        ADD CONSTRAINT service_accounts_facts_check CHECK (${factsCheck()});
+    END $$`)
     .simple();
-};
 
 const FACT_COLUMNS = Object.keys(COLUMN_COMMENTS);
 const BEFORE_COLUMNS = ["kind", "name", "delegated_user_id", "app_id", "resource_type", "resource_id"];

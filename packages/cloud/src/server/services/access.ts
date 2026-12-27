@@ -4,7 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { type ManagerCandidate, removesLastManager } from "../../access/managers";
 import { accessMessages } from "../../access/messages";
 import { sql } from "../../runtime/clients";
-import { ACCESS_BASIS_ROWS_SETTING, basisCountsSql, basisFitsSql } from "../../services/access-basis";
+import { ACCESS_BASIS_ROWS_SETTING, basisCountsSql } from "../../services/access-basis";
 import { recursiveGroupIdsSubquery, recursiveServiceAccountGroupIdsSubquery } from "../../services/accounts/group-sql";
 import { toPgUuidArray } from "../../services/postgres";
 import type { ServiceAccountKind } from "../../services/service-accounts";
@@ -202,12 +202,11 @@ const accessIdArray = (accessIds: readonly string[] | SQLQuery): SQLQuery =>
  */
 const chosenBasis = (serviceAccountId: SQLQuery, resourceAccessIds: readonly string[] | SQLQuery) => sql`
   named AS MATERIALIZED (
-    SELECT set_config(${ACCESS_BASIS_ROWS_SETTING}, object_rows.ids::text, true) AS rows, object_rows.ids, account.owned_by_user_id AS person
+    SELECT set_config(${ACCESS_BASIS_ROWS_SETTING}, object_rows.ids::text, true) AS rows, object_rows.ids
     FROM (SELECT ${accessIdArray(resourceAccessIds)} AS ids) object_rows
-    JOIN auth.service_accounts account ON account.id = ${serviceAccountId}
   ), chosen AS (
     SELECT basis.id FROM named JOIN auth.access basis ON basis.id = ANY(named.ids)
-    WHERE ${basisFitsSql(sql`(SELECT person FROM named)`)}
+    WHERE basis.permission = 'admin'::auth.permission_level AND auth.access_basis_counts(basis.id, ${serviceAccountId})
     ORDER BY basis.user_id IS NULL, basis.group_id IS NULL, basis.created_at, basis.id
     LIMIT 1
     FOR SHARE OF basis
