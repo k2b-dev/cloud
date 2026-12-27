@@ -153,8 +153,9 @@ export const restoreTypedFields = (root: Element, carried: readonly Carried[]): 
  * does not scroll to the field: the person may read somewhere else by now.
  */
 export const focusTypedField = ({ field, selection: [start, end, direction], restored }: Focus) => {
-  field.focus({ preventScroll: true });
+  // Before the focus: WebKit scrolls to a selection that is set in a focused field.
   if (start !== null && end !== null) field.setSelectionRange(start, end, direction ?? undefined);
+  field.focus({ preventScroll: true });
   if (restored !== undefined)
     field.addEventListener(
       "blur",
