@@ -159,8 +159,9 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
   ),
   /**
    * Fields that depend on a choice share one place: every version is laid out and the tallest gives the height, so a
-   * dialog and its buttons stay where they are when the choice changes. Only the version shown is seen, reached by Tab
-   * and heard; the others keep what was typed in them. Stands in a form or as a cell of a `Field.Row`.
+   * dialog and its buttons stay where they are when the choice changes. Only the version shown is seen, reached by Tab,
+   * heard and part of the form: a required field in another one holds nothing up, and its value is not sent. The others
+   * keep what was typed in them. Stands in a form or as a cell of a `Field.Row`.
    */
   Swap: <Version extends string>(props: {
     /** The version that shows, usually the value of the `Choice` above. */
@@ -174,7 +175,10 @@ export const Field = /* @__PURE__ */ Object.assign((props: FieldProps) => <Field
         <For each={versions()}>
           {([version, content]) => (
             <div class="k2-fswap-version" inert={version === props.shown ? undefined : true}>
-              {content}
+              {/* a disabled group takes its fields out of the form, which `inert` does not; it means nothing by itself */}
+              <fieldset class="k2-fswap-fields" role="none" disabled={version !== props.shown}>
+                {content}
+              </fieldset>
             </div>
           )}
         </For>

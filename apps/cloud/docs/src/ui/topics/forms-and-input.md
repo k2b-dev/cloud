@@ -133,7 +133,7 @@ Put every control of a form in a field. It connects the label, the hint and the 
 
 **Side by side.** `Field.Row` keeps the controls on one line, also when only one label wraps. Below 1024 px the fields stand below each other. Use `end` for a button that belongs to the row, such as removing it. Two fields with short values, such as a name and an interval, stay side by side on the phone with `pair`.
 
-**Fields that depend on a choice.** `Field.Swap` puts them in one place, so the dialog keeps its height and its buttons stay where they are when the choice changes. Give it every version and name the one that shows. The others are out of reach, but keep what was typed in them. Give a field that can show an error a `hint`, because the error takes its room.
+**Fields that depend on a choice.** `Field.Swap` puts them in one place, so the dialog keeps its height and its buttons stay where they are when the choice changes. Give it every version and name the one that shows. The others keep what was typed in them, but they are out of reach and not part of the form: a required field in them does not stop the form, and their values are not sent. Give a field that can show an error a `hint`, because the error takes its room.
 
 ```tsx
 <Field.Swap

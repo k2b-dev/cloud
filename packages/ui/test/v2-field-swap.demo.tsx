@@ -4,6 +4,8 @@ import { Button, Choice, Field, Input, Pane, Section, Select, Text, Workspace } 
 export function Demo() {
   const [way, setWay] = createSignal<"send" | "fetch">("send");
   const [address, setAddress] = createSignal("");
+  const [target, setTarget] = createSignal("");
+  const [sent, setSent] = createSignal<string[]>([]);
   return (
     <Workspace>
       <Pane label="Source">
@@ -55,6 +57,33 @@ export function Demo() {
             }}
           />
           <Button>Add</Button>
+        </Section>
+        <Section title="A plain form">
+          <form
+            aria-label="Plain"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setSent([...sent(), JSON.stringify([...new FormData(event.currentTarget)])]);
+            }}
+          >
+            <Field.Swap
+              shown={way()}
+              versions={{
+                send: (
+                  <Field label="Group" name="group" required>
+                    <Input value="Hall 2" />
+                  </Field>
+                ),
+                fetch: (
+                  <Field label="Target" name="target" required>
+                    <Input value={target()} onInput={setTarget} />
+                  </Field>
+                ),
+              }}
+            />
+            <Button type="submit">Send the form</Button>
+          </form>
+          <output>{sent().join("\n")}</output>
         </Section>
       </Pane>
     </Workspace>

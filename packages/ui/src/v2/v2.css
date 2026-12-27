@@ -10872,19 +10872,23 @@
 .k2-ui .k2-fswap-version[inert] {
   visibility: hidden;
 }
-.k2-ui .k2-fswap-version > .k2-frow {
+/* the group that takes a hidden version out of the form draws nothing: its fields stand in the version itself */
+.k2-ui .k2-fswap-fields {
+  display: contents;
+}
+.k2-ui .k2-fswap-fields > .k2-frow {
   padding: 0;
 }
 /* as a cell of a row, each version's field stands on the row's lines: labels, controls and hints */
 .k2-ui .k2-frow > .k2-fswap,
 .k2-ui .k2-frow > .k2-fswap > .k2-fswap-version,
-.k2-ui .k2-frow > .k2-fswap > .k2-fswap-version > .k2-field {
+.k2-ui .k2-frow > .k2-fswap > .k2-fswap-version > .k2-fswap-fields > .k2-field {
   grid-row: 1 / -1;
   grid-template-rows: subgrid;
   row-gap: 4px;
 }
 /* a form reads down one column of a fixed width: its fields never run across a wide pane (settings stand as rows) */
-.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside) {
+.k2-ui :is(.k2-scroll, .k2-band, .k2-sec, .k2-sec-body, .k2-group, .k2-pane) > :is(.k2-field:not([data-setting]), .k2-frow, .k2-fbeside, .k2-fswap) {
   max-width: 600px;
 }
 /* a control in the flow of a column without a field, such as a reply box in a band or a colour in a popover, stands
@@ -21727,7 +21731,7 @@
     grid-row: auto;
     grid-template-rows: none;
   }
-  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > .k2-fswap-version > .k2-field {
+  .k2-ui .k2-frow:where(:not([data-pair])) > .k2-fswap > .k2-fswap-version > .k2-fswap-fields > .k2-field {
     grid-row: auto;
     grid-template-rows: minmax(20px, auto) auto auto;
   }
