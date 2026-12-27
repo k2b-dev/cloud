@@ -279,12 +279,18 @@ suite("a group record's statements per tab (integration)", () => {
   test("a change that a key made names the person as the other rows do, and the key", async () => {
     const adminId = await person("Nora", true);
     const teamId = await group("keys");
+    const gone = crypto.randomUUID();
     const [account] = await sql<{ id: string }[]>`
       INSERT INTO auth.service_accounts (name, kind, delegated_user_id)
       VALUES (${`Onboarding ${tag}`}, 'user_delegated', ${adminId}::uuid) RETURNING id`;
     for (const accountId of [null, account!.id])
       await sql`INSERT INTO audit.events (action, outcome, actor_user_id, actor_uid, actor_account_kind, actor_account_id, target_type, target_id)
         VALUES ('accounts.group.update', 'allowed', ${adminId}::uuid, 'nora-login', ${accountId && "service_account"}, ${accountId}::uuid,
+          'group', ${teamId})`;
+    // Somebody who is deleted, together with the account: the browser and the key read the same.
+    for (const accountId of [null, crypto.randomUUID()])
+      await sql`INSERT INTO audit.events (action, outcome, actor_user_id, actor_uid, actor_account_kind, actor_account_id, target_type, target_id)
+        VALUES ('accounts.group.update', 'allowed', ${gone}::uuid, 'mara.lind', ${accountId && "service_account"}, ${accountId}::uuid,
           'group', ${teamId})`;
     const rail = stubRailSnapshot();
     try {
@@ -303,7 +309,7 @@ suite("a group record's statements per tab (integration)", () => {
       const actors = [...html.matchAll(/class="k2-event-actor"[^>]*>(.*?)<time/gs)].map(([, actor]) =>
         actor!.replaceAll(/<!--.*?-->|<[^>]+>/g, "").replace(/ · $/, ""),
       );
-      expect(actors).toEqual([`Nora ${tag} · via Onboarding ${tag}`, `Nora ${tag}`]);
+      expect(actors).toEqual(["mara.lind", "mara.lind", `Nora ${tag} · via Onboarding ${tag}`, `Nora ${tag}`]);
     } finally {
       rail.mockRestore();
     }

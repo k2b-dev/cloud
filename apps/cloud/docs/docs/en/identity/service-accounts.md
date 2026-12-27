@@ -219,8 +219,10 @@ keeps the id, the name, the kind, and the owner when the row of an account goes,
 matter which code deletes it. Three limits apply:
 
 - An account of Code keeps only its kind and the type of its object, never the title.
-- When a person is deleted, the names of that person's accounts go too. The entry then
-  reads "Unknown person".
+- When a person is deleted, the names of that person's accounts go too. A history that
+  stores only ids then reads "Unknown person". The
+  [audit log](/en/docs/platform/audit-events#the-account-that-acted) also stores the
+  sign-in name of the person and keeps showing it.
 - What is kept grants nothing. `resolveDisplayNames` and every search for recipients
   leave deleted accounts out.
 

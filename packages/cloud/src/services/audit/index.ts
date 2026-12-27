@@ -239,11 +239,15 @@ const actingAccount = (entry: AuditRecordParams) => {
   return uid === account.id || uid.endsWith(`:${account.id}`) || account.names.includes(uid) ? account : null;
 };
 
-/** An entry stores ids. Where a writer calls the account by its name, the id takes its place, because the name goes with its person. */
+/**
+ * `actor_uid` is the sign-in name of the person, also when a service account uses that person's rights: writers often put
+ * the account there, and the entry must still name the person when both are gone. An account with rights of its own has
+ * no person; where a writer calls it by its name, the id takes the place, because an entry stores no name of an account.
+ */
 const actorUid = (entry: AuditRecordParams, account: ReturnType<typeof actingAccount>) => {
   const uid = asString(entry.actor?.uid);
-  const isAccountName = account?.kind === "service_account" && !entry.actor?.userId && uid !== null && account.names.includes(uid);
-  return isAccountName ? account.id : uid;
+  if (account?.kind !== "service_account") return uid;
+  return account.signInName ?? (uid !== null && account.names.includes(uid) ? account.id : uid);
 };
 
 /** Write a caller-bounded set of events atomically, with the same sanitization as a single event. */
@@ -371,8 +375,8 @@ const accountsNamed = (pattern: string) => sql`
   SELECT id FROM auth.deleted_service_accounts WHERE kind <> 'code' AND name ILIKE ${pattern} ESCAPE '\\'`;
 
 /**
- * Entries that a service account made with the rights of a person whose sign-in name matches. `actor_uid` does not help
- * there, because applications often write the account into it.
+ * Entries that a service account made with the rights of a person whose sign-in name matches. `actor_uid` keeps the name
+ * from the time of the entry, and the log shows the one of today.
  */
 const madeForPersonNamed = (pattern: string) => sql`(
   actor_account_kind = 'service_account'
@@ -393,6 +397,7 @@ const buildWhere = (filter: AuditListFilter = {}) => {
       action ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_user_id::text, '') ILIKE ${pattern} ESCAPE '\\'
       OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\'
+      OR COALESCE(actor_account_id::text, '') ILIKE ${pattern} ESCAPE '\\'
       OR actor_account_id IN (${accountsNamed(pattern)})
       OR ${madeForPersonNamed(pattern)}
       OR COALESCE(target_label, '') ILIKE ${pattern} ESCAPE '\\'
@@ -407,6 +412,7 @@ const buildWhere = (filter: AuditListFilter = {}) => {
     const pattern = `%${escapeLikePattern(actor)}%`;
     conditions.push(sql`(
       actor_user_id::text = ${actor}
+      OR actor_account_id::text = ${actor}
       OR COALESCE(actor_uid, '') ILIKE ${pattern} ESCAPE '\\'
       OR ${madeForPersonNamed(pattern)}
     )`);

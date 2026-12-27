@@ -1061,12 +1061,14 @@ export async function readCodeAdminPolicyHistory(context: CodeContext, limit = 1
 
 /** The sentence for each change that a service account made ("Anna via Backup script"); a person's own change has none. */
 async function policyAccounts(
-  changes: readonly { accountId: string | null | undefined; personId: string | null }[],
+  changes: readonly { accountId: string | null | undefined; personId: string | null; signInName: string | null }[],
   context: CodeContext,
 ): Promise<(string | null)[]> {
   if (!changes.some((change) => change.accountId)) return changes.map(() => null);
   const named = await resolveHistoryActors(
-    changes.map(({ accountId, personId }) => (accountId ? { account: { kind: "service_account", id: accountId }, personId } : {})),
+    changes.map(({ accountId, personId, signInName }) =>
+      accountId ? { account: { kind: "service_account", id: accountId }, personId, signInName } : {},
+    ),
     { locale: context.locale },
   );
   return named.map((actor) => actor && historyActorLabel(actor, context.locale));
@@ -1093,6 +1095,7 @@ export async function readCodeAdminPolicyHistoryPage(
     page.items.map(({ actor }) => ({
       accountId: actor.account?.kind === "service_account" ? actor.account.id : null,
       personId: actor.userId,
+      signInName: actor.uid,
     })),
     context,
   );
@@ -1155,10 +1158,11 @@ export async function readCodeAdminRecentPolicyChanges(context: CodeContext, lim
       metadata: unknown;
       by_name: string | null;
       actor_user_id: string | null;
+      actor_uid: string | null;
       service_account_id: string | null;
       group_names: Record<string, string> | null;
     }[]
-  >`SELECT e.created_at,e.metadata,COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,e.actor_user_id,
+  >`SELECT e.created_at,e.metadata,COALESCE(NULLIF(u.display_name,''),u.uid,e.actor_uid) AS by_name,e.actor_user_id,e.actor_uid,
       CASE WHEN e.actor_account_kind='service_account' THEN e.actor_account_id END AS service_account_id,
       (SELECT jsonb_object_agg(g.id::text,g.name) FROM auth.groups g
         WHERE g.id IN (SELECT k::uuid FROM jsonb_object_keys(CASE WHEN jsonb_typeof(e.metadata->'changes')='object'
@@ -1168,7 +1172,7 @@ export async function readCodeAdminRecentPolicyChanges(context: CodeContext, lim
     WHERE e.action='core.code.policy.updated'
     ORDER BY e.created_at DESC,e.id DESC LIMIT ${Math.max(1, Math.min(limit, 10))}`;
   const accounts = await policyAccounts(
-    rows.map((row) => ({ accountId: row.service_account_id, personId: row.actor_user_id })),
+    rows.map((row) => ({ accountId: row.service_account_id, personId: row.actor_user_id, signInName: row.actor_uid })),
     context,
   );
   return rows.map((row, index) =>

@@ -326,22 +326,29 @@ suiteFor(
     expect(await labels({})).toEqual([general, general, general, `Code of ${FIRST}`]);
   });
 
-  test("the audit log names the person of a key, whatever the application wrote into `uid`", async () => {
+  test.each([
+    ["the person goes", "mara.lind", []],
+    ["the key ends, then the person goes", "timo.falk", ["key"]],
+    ["the account goes, then the person", "rosa.klee", ["account"]],
+    ["the key ends, the account goes, then the person", "jonas.brand", ["key", "account"]],
+  ] as const)("the audit log names the person of a key, whatever the application wrote into `uid`: %s", async (_, signIn, endings) => {
     createAppEventTestHarness("chat", chatCapabilities);
     await migrateChat();
     const ada = await createPerson("Ada Admin");
     const mara = await createPerson("Mara Lind");
     await sql`UPDATE auth.users SET admin = true WHERE id = ${ada}::uuid`;
-    await sql`UPDATE auth.users SET uid = 'mara.lind' WHERE id = ${mara}::uuid`;
+    await sql`UPDATE auth.users SET uid = ${signIn} WHERE id = ${mara}::uuid`;
     const { accountId, headers } = await keyOf(mara);
     const provider = "service_account";
     const forms: Record<string, AuditActor> = {
-      "sign-in-name": { userId: mara, uid: "mara.lind", provider: "local" },
+      "sign-in-name": { userId: mara, uid: signIn, provider: "local" },
       dash: { uid: `service-account:${accountId}`, provider },
       underscore: { userId: mara, uid: `service_account:${accountId}` },
       "bare-id": { uid: accountId, provider },
       name: { uid: "Backup script", provider },
       "name-alone": { uid: "Backup script" },
+      "id-of-the-person": { userId: mara },
+      nobody: {},
     };
     const written = Object.keys(forms).map((form) => `test.history.uid.${form}`);
     work = async () => {
@@ -349,6 +356,12 @@ suiteFor(
       return null;
     };
     expect((await get(headers)).status).toBe(200);
+    // The same person in the browser, as the entry to compare with.
+    work = async () => {
+      await write("test.history.uid.browser", { userId: mara, uid: signIn, provider: "local" });
+      return null;
+    };
+    expect((await get(await browserOf(mara))).status).toBe(200);
     const chats = new Hono<AuthContext>().route("/", chatApi);
     const chat = async (path: string, method: string, body: unknown) => {
       const request = new Request(`http://chat.test/conversations${path}`, {
@@ -362,7 +375,8 @@ suiteFor(
     };
     const created = z.object({ conversation: z.object({ id: z.string() }) }).parse(await chat("", "POST", { name: "Garden", members: [] }));
     await chat(`/${created.conversation.id}`, "PATCH", { name: "Balcony" });
-    const expected = [...written, "chat.conversation.create", "chat.conversation.update"].sort();
+    const byKey = [...written, "chat.conversation.create", "chat.conversation.update"];
+    const expected = [...byKey, "test.history.uid.browser"].sort();
 
     const admin = await browserOf(ada);
     const accounts = new Hono().route("/api/accounts", accountsApi);
@@ -394,7 +408,9 @@ suiteFor(
       });
       return tables.flat();
     };
-    const EventsSchema = z.object({ events: z.array(z.object({ action: z.string(), actor: z.object({ label: z.string().optional() }) })) });
+    const EventsSchema = z.object({
+      events: z.array(z.object({ action: z.string(), actor: z.object({ label: z.string().optional(), uid: z.string().nullable() }) })),
+    });
     const isOurs = ({ action }: { action: string }) => expected.includes(action);
     const everywhere = async (filter: { search: string } | { actor: string }) => {
       const { items } = await audit.list({ filter, pagination: { page: 1, perPage: 100 } });
@@ -408,24 +424,40 @@ suiteFor(
         sorted(
           items.filter(isOurs).map((event) => {
             const named = shown.get(event.id);
-            return [event.action, named && historyActorLabel(named, "en")];
+            return [event.action, named ? historyActorLabel(named, "en") : event.actor.uid];
           }),
         ),
-        sorted(events.filter(isOurs).map(({ action, actor }) => [action, actor.label])),
+        sorted(events.filter(isOurs).map(({ action, actor }) => [action, actor.label ?? actor.uid])),
         sorted(rows.map(({ action, actor }): [string, unknown] => [String(action), actor]).filter(([action]) => expected.includes(action))),
       ];
     };
-    const all = (label: string) => Object.fromEntries(expected.map((action) => [action, label]));
-    // The search and the filter by the sign-in name find every one of them.
-    for (const filter of [{ search: "mara.lind" }, { actor: "mara.lind" }, { actor: mara }])
-      for (const labels of await everywhere(filter)) expect(labels).toEqual(all("mara.lind via Backup script"));
+    const names = (key: string) => Object.fromEntries(expected.map((action) => [action, byKey.includes(action) ? key : signIn]));
+    const filters = [{ search: signIn }, { actor: signIn }, { actor: mara }];
+    const check = async (key: string) => {
+      // The search and the filter by the sign-in name find every one of them.
+      for (const filter of filters) for (const labels of await everywhere(filter)) expect(labels).toEqual(names(key));
+    };
+    await check(`${signIn} via Backup script`);
+    if (endings.some((ending) => ending === "key")) {
+      await sql`UPDATE auth.service_account_credentials SET status = 'revoked', revoked_at = now() WHERE service_account_id = ${accountId}::uuid`;
+      await sql`UPDATE auth.service_accounts SET status = 'disabled' WHERE id = ${accountId}::uuid`;
+      await check(`${signIn} via Backup script`);
+    }
+    if (endings.some((ending) => ending === "account")) {
+      await sql`DELETE FROM auth.service_accounts WHERE id = ${accountId}::uuid`;
+      await check(`${signIn} via Backup script`);
+    }
 
-    // The person goes and takes the names of the keys along, also where an application wrote such a name into `uid`.
+    // The person takes the names of the keys along. Every entry then reads like the one from the browser.
     await sql`DELETE FROM auth.users WHERE id = ${mara}::uuid`;
-    for (const labels of await everywhere({ actor: mara })) expect(labels).toEqual(all("Unknown person"));
-    expect((await audit.list({ filter: { search: "Backup script" }, pagination: { page: 1, perPage: 100 } })).items.filter(isOurs)).toEqual(
-      [],
-    );
+    await check(signIn);
+    const { items } = await audit.list({ filter: { actor: mara }, pagination: { page: 1, perPage: 100 } });
+    expect(items.filter(isOurs).map(({ actor }) => actor.uid)).toEqual(expected.map(() => signIn));
+    // The id of the account still finds its entries, although `uid` no longer holds it.
+    for (const filter of [{ search: accountId }, { actor: accountId }]) {
+      const found = (await audit.list({ filter, pagination: { page: 1, perPage: 100 } })).items;
+      expect(found.map(({ action }) => action)).toEqual(expect.arrayContaining(byKey));
+    }
   });
 
   test("an entry that names somebody else stays as it was written", async () => {
@@ -612,6 +644,12 @@ suiteFor(
     expect(await labels()).toEqual(["Unknown person", "Unknown person"]);
     // As an entry from before, which knows only the person.
     expect(historyActorLabel((await resolveHistoryActors([{ personId: lea }]))[0]!, "en")).toBe("Unknown person");
+    // The audit log keeps the sign-in name. An account in its place never stands for the person.
+    const kept = async (signInName: string) =>
+      (await resolveHistoryActors([{ ...ids[0]!, signInName }])).map((named) => historyActorLabel(named!, "en"));
+    expect(await kept(uid)).toEqual([uid]);
+    for (const account of [early, `service-account:${early}`, `service_account:${early}`])
+      expect(await kept(account)).toEqual(["Unknown person"]);
     const left = await sql`SELECT to_jsonb(kept)::text AS row FROM auth.deleted_service_accounts kept`;
     expect(JSON.stringify(left)).not.toMatch(new RegExp(`Doctor|${lea}|${uid}`));
   });

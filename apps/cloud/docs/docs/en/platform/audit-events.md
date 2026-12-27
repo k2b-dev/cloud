@@ -83,9 +83,10 @@ An entry has no `actor.account` when:
 - it was written before Cloud recorded accounts. Cloud does not fill in old entries,
   and they look as before
 
-The log then reads "anna · via Backup script". The sign-in name comes from the stored
-id of the person, not from `actor.uid`, because applications often write the account
-there. If the person is gone, the entry reads "Unknown person".
+The log then reads "anna · via Backup script". When an account uses the rights of a
+person, Cloud stores the sign-in name of that person in `actor.uid`, whatever your
+application passes there. If the person is deleted, the name of the account goes, and
+the entry reads "anna", like an entry that the person made in the browser.
 
 Search finds the entries of an account by its name, also after the account was deleted,
 and by the sign-in name of the person whose rights it used. It does not find the title of an

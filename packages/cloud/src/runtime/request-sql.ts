@@ -13,6 +13,8 @@ export type RequestAccount = {
   id: string;
   /** The person whose rights apply. Null for an account with rights of its own. */
   personId: string | null;
+  /** The sign-in name of that person. */
+  signInName: string | null;
   /** What else a writer calls this account when it knows no person, such as the name of a service account. */
   names: readonly string[];
 };

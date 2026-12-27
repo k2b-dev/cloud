@@ -28,6 +28,7 @@ import {
   readCodeAdminEffective,
   readCodeAdminPolicy,
   readCodeAdminPolicyHistory,
+  readCodeAdminRecentPolicyChanges,
   readCodeAdminRunners,
   readCodeAdminSummary,
   readCodeAdminVersionSource,
@@ -310,6 +311,14 @@ databaseSuite()("C22 Administration › Code read model", () => {
         changes: [{ group: "Buchhaltung", row: "silent_shared", before: null, after: "automatic" }],
       },
     ]);
+    // A deleted person whose key changed the policy reads like one who did it in the browser.
+    const gone = crypto.randomUUID();
+    for (const accountId of [null, crypto.randomUUID()])
+      await sql`INSERT INTO audit.events (action, outcome, actor_user_id, actor_uid, actor_account_kind, actor_account_id)
+        VALUES ('core.code.policy.updated', 'allowed', ${gone}::uuid, 'mara.lind', ${accountId && "service_account"}, ${accountId}::uuid)`;
+    for (const changes of [await readCodeAdminPolicyHistory(reviewer), await readCodeAdminRecentPolicyChanges(reviewer)])
+      expect(changes.map(({ by }) => by)).toEqual(["mara.lind", "mara.lind", "Ben Schulz"]);
+    await sql`DELETE FROM audit.events WHERE actor_user_id = ${gone}::uuid`;
     const policy = await readCodeAdminPolicy(reviewer);
     expect(policy.groups).toEqual([{ id: groupId, name: "Buchhaltung", rules: 1, members: 1, parents: [] }]);
     expect(policy.policy.revision).toBeGreaterThan(0);

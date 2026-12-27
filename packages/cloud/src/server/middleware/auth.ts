@@ -181,6 +181,7 @@ export const noteRequestAccount = (authority: RequestAuthority): void => {
     kind: account.kind,
     id: account.id,
     personId: person?.id ?? null,
+    signInName: person?.uid ?? null,
     // The technical name, never the title of an object that `account.name` may carry.
     names: actor.kind === "service_account" ? [actor.serviceAccount.name] : [actor.user.uid],
   });

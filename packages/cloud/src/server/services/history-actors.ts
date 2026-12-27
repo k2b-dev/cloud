@@ -7,12 +7,17 @@ import type { HistoryAccount, HistoryActorNames } from "../../shared/history-act
 import { namedUsers } from "./access-display";
 import { codeAccountOwner, codeAccountPresenter } from "./code-account-display";
 
-/** What a history stores about who did something: ids, never a name. */
+/** What a history stores about who did something: ids, never a name. Only the audit log also keeps a sign-in name. */
 export type HistoryActorIds = {
   /** The account that acted, as `requestCaller` names it. An entry from before accounts were stored has none. */
   account?: { kind: "person" | "service_account"; id: string } | null;
   /** The person whose rights applied, if there is one. */
   personId?: string | null;
+  /**
+   * `actor.uid` of an entry of the audit log. It names the person once their account is gone, as in an entry that the
+   * person made in the browser. A value that holds the id of the account is not a sign-in name and is left out.
+   */
+  signInName?: string | null;
 };
 
 /** For whom the names are. */
@@ -107,10 +112,12 @@ export const resolveHistoryActors = async (
   return entries.map((entry) => {
     const id = personId(entry);
     const user = id ? people.get(id) : undefined;
+    const kept = entry.signInName && !entry.signInName.includes(accountId(entry) ?? "\0") ? entry.signInName : undefined;
+    const name = user ? (viewer.signInNames ? user.signInName : user.displayName) : kept;
     const person = id
       ? {
           id,
-          ...(user ? { name: viewer.signInNames ? user.signInName : user.displayName } : {}),
+          ...(name ? { name } : {}),
           ...(user?.avatarHash ? { avatarHash: user.avatarHash } : {}),
         }
       : null;
