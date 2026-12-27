@@ -25,7 +25,7 @@ import {
 } from "@k2b/ui/v2";
 import { batch, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { askBeforeLeaving } from "../../frame/leave-page";
-import { isPageKey } from "../../frame/page-keys";
+import { askFirst, isPageKey } from "../../frame/page-keys";
 import ToolScreen from "../../frame/ToolScreen";
 import type { Site } from "../../site";
 import {
@@ -168,10 +168,7 @@ export default function PdfEditor(props: { site: Site }) {
       const info = result.data;
       if (info.protection !== "none") return refuseFor(info.protection === "password" ? "PASSWORD_REQUIRED" : "RESTRICTED");
       if (info.dynamicForm) return refuseFor("UNSUPPORTED");
-      if (
-        unsaved() &&
-        !(await Dialog.confirm({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace, danger: true }))
-      )
+      if (unsaved() && !(await askFirst({ title: t().replaceTitle, description: t().changesLost, confirm: t().replace, danger: true })))
         return;
       if (signal.aborted) return;
       show({ id: `f${++nextId}`, name: file.name, bytes, pages: info.pages });
@@ -228,7 +225,7 @@ export default function PdfEditor(props: { site: Site }) {
   });
 
   const startOver = async () => {
-    const confirmed = await Dialog.confirm({
+    const confirmed = await askFirst({
       title: t().startOverTitle,
       description: t().startOverText,
       confirm: t().startOver,
@@ -286,7 +283,7 @@ export default function PdfEditor(props: { site: Site }) {
   let leaving = false;
   const unsaved = () => !leaving && history().before.length > 0 && history().now !== saved;
   askBeforeLeaving(unsaved, async () => {
-    leaving = await Dialog.confirm({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
+    leaving = await askFirst({ title: t().leaveTitle, description: t().changesLost, confirm: t().leave });
     return leaving;
   });
   onMount(() => {

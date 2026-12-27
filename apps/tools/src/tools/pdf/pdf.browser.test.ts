@@ -1286,9 +1286,22 @@ test("while something stands in front of the pages, no key changes them", async 
     const dialog = await save(page);
     await dialog.getByRole("button", { name: "Cancel" }).focus();
     await page.keyboard.press(key);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "hidden" });
     expect(await order(page)).toBe(moved);
+    expect(await chosen()).toBe(1);
+
+    // a question
+    await page.getByRole("button", { name: "Start over" }).focus();
+    await page.keyboard.press("Enter");
+    const question = page.getByRole("alertdialog", { name: "Start over" });
+    await question.waitFor();
+    await settled(page);
+    await page.keyboard.press(key);
+    await page.keyboard.press("Escape");
+    await question.waitFor({ state: "hidden" });
+    expect(await order(page)).toBe(moved);
+    expect(await chosen()).toBe(1);
 
     // a window that the tool does not know, which leaves the focus on the page: none of its keys reaches them
     for (const kind of ["popover", "modal"] as const) {
@@ -1438,3 +1451,80 @@ test("a notice about a file is seen far down in a long PDF, and the place there 
       expect(await order(page)).toBe("next1 next2 next3 next4 next5");
     });
 }, 180_000);
+
+/**
+ * Presses the undo key in the moment a question is asked, before it is drawn: right after the click that asks, or for
+ * the question about another file, which no press opens, when its reading has ended.
+ */
+const undoAsItAsks = (page: Page, when: "click" | "read", key: string) =>
+  page.evaluate(
+    ([when, mac]) => {
+      const press = () =>
+        document.body.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "z", metaKey: mac, ctrlKey: !mac, bubbles: true, cancelable: true }),
+        );
+      const note = () => {
+        Reflect.set(globalThis, "drawn", document.querySelector('[role="alertdialog"]') !== null);
+        press();
+      };
+      if (when === "click") return addEventListener("click", note, { once: true });
+      let reading = false;
+      const watch = new MutationObserver(() => {
+        const now = document.body.innerText.includes("Reading the file");
+        if (reading && !now) {
+          watch.disconnect();
+          note();
+        }
+        reading = now;
+      });
+      watch.observe(document.body, { childList: true, subtree: true });
+    },
+    [when, key.startsWith("Meta")] as const,
+  );
+
+for (const asks of ["start over", "leave", "replace"] as const)
+  test(`${asks}: the undo key changes nothing from the moment the question is asked, also before it is drawn`, async () => {
+    await visit({}, async ({ page, open }) => {
+      await openLetters(page, open);
+      const key = await undoKey(page);
+      await tile(page, "Page 1: page 1 of a.pdf").focus();
+      await page.keyboard.press("Alt+ArrowRight");
+      const moved = "a2 a1 a3 a4 a5";
+      const other = await fixtures.words(["B1"]);
+      await undoAsItAsks(page, asks === "replace" ? "read" : "click", key);
+      if (asks === "replace") await open("b.pdf", other);
+      else {
+        const asking =
+          asks === "leave" ? page.getByRole("link", { name: "Speed test" }).first() : page.getByRole("button", { name: "Start over" });
+        await asking.focus();
+        await page.keyboard.press("Enter");
+        await page.keyboard.press(key);
+      }
+      const question = page.getByRole("alertdialog");
+      await question.waitFor();
+      // the first question of a visit: it was not there yet when the key came
+      expect(await page.evaluate(() => Reflect.get(globalThis, "drawn")), asks).toBe(false);
+      await question.getByRole("button", { name: "Cancel" }).click();
+      await question.waitFor({ state: "hidden" });
+      expect(await order(page), asks).toBe(moved);
+      // answered, the key is the pages' again
+      await tile(page, "Page 2: page 1 of a.pdf").focus();
+      await page.keyboard.press(key);
+      expect(await order(page), asks).toBe("a1 a2 a3 a4 a5");
+    });
+  }, 90_000);
+
+test("a menu takes the keys from the press that opens it", async () => {
+  await visit({}, async ({ page, open }) => {
+    await openLetters(page, open);
+    const key = await undoKey(page);
+    await tile(page, "Page 1: page 1 of a.pdf").focus();
+    await page.keyboard.press("Space");
+    await page.keyboard.press("Alt+ArrowRight");
+    await page.getByRole("toolbar").getByRole("button", { name: "More" }).focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press(key);
+    await page.getByRole("menu").waitFor();
+    expect(await order(page)).toBe("a2 a1 a3 a4 a5");
+  });
+}, 90_000);
