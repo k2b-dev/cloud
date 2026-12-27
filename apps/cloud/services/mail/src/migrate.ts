@@ -1111,7 +1111,7 @@ const openConversationIndex: ConcurrentIndex = {
 const newestAttachmentIndex: ConcurrentIndex = {
   name: "attachment_files_newest_idx",
   table: "mail.attachment_files",
-  definition: "(mailbox_id, internal_date DESC, attachment_id DESC)",
+  definition: "(mailbox_id, internal_date DESC, attachment_id DESC) INCLUDE (message_id)",
 };
 
 type IndexConnection = Awaited<ReturnType<SqlClient["reserve"]>>;
