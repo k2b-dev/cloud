@@ -140,18 +140,33 @@ const intervalOk = (value: string) => {
 const isAddress = (value: string) => URL.canParse(normalizeEndpointInput(value));
 
 /** What went wrong: at the address, or for the whole dialog beside its buttons. */
-type Failure = { address?: string; words?: string; uncertain?: boolean };
+type Failure = { address?: string; words?: string; uncertain?: boolean; signedOut?: boolean };
+
+/** Signs in again beside the dialog, which keeps what was typed and works on as soon as the session is back. */
+function SignInAgain() {
+  const words = useScreenMessages();
+  const { pathname, search } = window.location;
+  return (
+    <Text href={`/auth/login?${new URLSearchParams({ redirectTo: pathname + search })}`} newTab>
+      {words().signInAgain}
+    </Text>
+  );
+}
 
 const failureOf = (error: unknown, words: Words): Failure => {
   if (!(error instanceof SourceCreateError) || error.kind === "uncertain") return { words: words.createUncertain, uncertain: true };
   if (error.code === "PULSE_SCRAPE_TARGET_BLOCKED") return { address: words.addressBlocked, words: words.addressBlockedHelp };
   // the validator and the service both name the endpoint they refuse, without a code of their own
   if (error.status === 400 && /endpoint/i.test(error.message)) return { address: words.addressInvalid };
+  if (error.status === 401) return { words: words.signedOut, signedOut: true };
   if (error.status === 403) return { words: words.createForbidden };
   if (error.status === 404) return { words: words.createBaseGone };
   if (error.status === 409) return { words: words.createBaseBusy };
+  if (error.status === 413) return { words: words.createTooLong };
   if (error.status === 429) return { words: words.createTooMany };
-  return { words: words.createFailed };
+  if (error.status === 503) return { words: words.createUnavailable };
+  // the same entries would be refused again
+  return { words: words.createRefused };
 };
 
 const newSourceForm = "pulse-new-source";
@@ -212,13 +227,17 @@ export function NewSourceDialog(props: {
     props.onOpenChange(open);
     if (!open) reset();
   };
+  // Safari scrolls a field that already has the focus once more
+  const toAddress = () => {
+    if (address !== document.activeElement) address?.focus();
+  };
   const submit = async () => {
     if (busy() || failure().uncertain) return;
     setFailure({});
     const metrics = kind() === "metrics";
     setTried(metrics);
     if (metrics && addressError()) {
-      address?.focus();
+      toAddress();
       return;
     }
     setBusy(true);
@@ -240,7 +259,7 @@ export function NewSourceDialog(props: {
     } catch (error) {
       setBusy(false);
       setFailure(failureOf(error, words()));
-      if (failure().address) address?.focus();
+      if (failure().address) toAddress();
     }
   };
   return (
@@ -256,6 +275,10 @@ export function NewSourceDialog(props: {
               <Text tone="bad" icon="alert-circle">
                 {message()}
               </Text>
+              <Show when={failure().signedOut}>
+                {" "}
+                <SignInAgain />
+              </Show>
               <Show when={failure().uncertain}>
                 {" "}
                 <Button
@@ -431,6 +454,7 @@ function EditSourceForm(props: {
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [blocked, setBlocked] = createSignal(false);
+  const [signedOut, setSignedOut] = createSignal(false);
   const expectation = createSourceExpectationForm(source);
   const filtersValid = () => MetricFiltersSchema.safeParse(parseMetricFilterInput(filters())).success;
   const valid = () =>
@@ -461,14 +485,17 @@ function EditSourceForm(props: {
       setBusy(false);
       const kind = failure instanceof SourceEditError ? failure.kind : "uncertain";
       setBlocked(kind !== "rejected");
+      setSignedOut(failure instanceof SourceEditError && failure.status === 401);
       setError(
-        kind === "conflict"
-          ? t().sourceEditConflict
-          : kind === "uncertain"
-            ? t().sourceEditUncertain
-            : failure instanceof Error
-              ? failure.message
-              : t().sourceUpdateFailed,
+        signedOut()
+          ? words().signedOut
+          : kind === "conflict"
+            ? t().sourceEditConflict
+            : kind === "uncertain"
+              ? t().sourceEditUncertain
+              : failure instanceof Error
+                ? failure.message
+                : t().sourceUpdateFailed,
       );
     }
   };
@@ -492,6 +519,10 @@ function EditSourceForm(props: {
         {(message) => (
           <Notice tone={blocked() ? "warn" : "bad"} icon="alert-circle">
             {message()}
+            <Show when={signedOut()}>
+              {" "}
+              <SignInAgain />
+            </Show>
           </Notice>
         )}
       </Show>

@@ -1,5 +1,6 @@
 import type { PulseSource } from "../../contracts";
-import { jsonFetch } from "../http";
+import { PULSE_NOT_CONFIGURED } from "../../store/gate";
+import { answeredInTime, jsonFetch, messageFromBody } from "../http";
 import { formatIngestCounts, normalizeEndpointInput, parseScrapeInterval } from "./source-helpers";
 import type { CreateSourceInput } from "./types";
 
@@ -76,32 +77,53 @@ export class SourceEditError extends Error {
   constructor(
     readonly kind: "conflict" | "uncertain" | "rejected",
     message: string,
+    readonly status?: number,
   ) {
     super(message);
   }
 }
 
+/**
+ * The answers with 503 that come before Pulse takes a request: in maintenance and without its store. An app that goes
+ * away (`app_unavailable`) may have taken it.
+ */
+const NOT_TAKEN = ["maintenance", PULSE_NOT_CONFIGURED.code];
+
+/** Whether an answer leaves open if the write happened: a failure on the way, but no refusal before it. */
+export const answerLost = (status: number, code: string | undefined): boolean =>
+  (status >= 500 || status === 408) && !(status === 503 && code !== undefined && NOT_TAKEN.includes(code));
+
+/** The code of a refused request, such as `FORBIDDEN`. */
+export const codeFromBody = (body: unknown): string | undefined =>
+  body && typeof body === "object" && "code" in body && typeof body.code === "string" ? body.code : undefined;
+
 export const createPulseSource = (baseId: string, input: CreateSourceInput, signal?: AbortSignal): Promise<PulseSource> =>
-  jsonFetch<PulseSource>(
-    `/api/pulse/bases/${baseId}/sources`,
-    {
-      method: "POST",
-      body: JSON.stringify(sourceCreateRequest(input)),
-      signal,
-    },
-    "REQUEST_FAILED",
-    (status, body) =>
-      new SourceCreateError(
-        status >= 500 || status === 408 ? "uncertain" : "rejected",
-        body && typeof body === "object" && "message" in body && typeof body.message === "string" ? body.message : "REQUEST_FAILED",
-        status,
-        body && typeof body === "object" && "code" in body && typeof body.code === "string" ? body.code : undefined,
-      ),
+  answeredInTime(signal, (signal) =>
+    jsonFetch<PulseSource>(
+      `/api/pulse/bases/${baseId}/sources`,
+      {
+        method: "POST",
+        body: JSON.stringify(sourceCreateRequest(input)),
+        signal,
+      },
+      "REQUEST_FAILED",
+      (status, body) => {
+        const code = codeFromBody(body);
+        return new SourceCreateError(
+          answerLost(status, code) ? "uncertain" : "rejected",
+          messageFromBody(body, "REQUEST_FAILED"),
+          status,
+          code,
+        );
+      },
+    ),
   );
 
 export const scrapePulseSourceOnce = (baseId: string, sourceId: string, signal?: AbortSignal): Promise<IngestCounts> =>
-  jsonFetch<IngestCounts>(`/api/pulse/bases/${baseId}/sources/${sourceId}/scrape`, {
-    method: "POST",
-    body: "{}",
-    signal,
-  });
+  answeredInTime(signal, (signal) =>
+    jsonFetch<IngestCounts>(`/api/pulse/bases/${baseId}/sources/${sourceId}/scrape`, {
+      method: "POST",
+      body: "{}",
+      signal,
+    }),
+  );

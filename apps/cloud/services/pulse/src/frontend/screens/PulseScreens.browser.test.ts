@@ -128,14 +128,15 @@ const pageTitle = (address: string): Crumb[] => {
   crumbs.push({ title: base.name, href: `/app/pulse/${base.id}` });
   return view === "settings" ? [...crumbs, { title: "Einstellungen" }] : crumbs;
 };
-const page = async (variant: string, address: string) => {
+const page = async (variant: string, address: string, lang: Lang) => {
   if (shell)
     return (await shell.page(address, pageTitle(address)))
       .replace("<html", `<html data-variant="${variant}"`)
+      .replace('lang="de"', `lang="${lang}"`)
       .replace("</head>", `${head()}</head>`)
       .replace("</body>", '<script src="/harness.js"></script></body>');
   return (
-    `<!doctype html><html lang="de" class="light" data-variant="${variant}"><head><meta charset="utf-8">` +
+    `<!doctype html><html lang="${lang}" class="light" data-variant="${variant}"><head><meta charset="utf-8">` +
     `<meta name="viewport" content="width=device-width, initial-scale=1">${head()}` +
     `<style>@layer properties, theme, base, components, utilities;</style>` +
     `<link rel="stylesheet" href="/public/pulse/app.css"><link rel="stylesheet" href="/public/global.css">` +
@@ -161,6 +162,7 @@ const pinPageClock = (at: number) => {
   globalThis.Date = PinnedDate as DateConstructor;
 };
 
+type Lang = "de" | "en";
 type View = { width: number; height: number; touch: boolean };
 const desktop: View = { width: 1440, height: 900, touch: false };
 const tablet: View = { width: 1024, height: 768, touch: true };
@@ -170,7 +172,11 @@ const wide: View = { width: 1920, height: 1080, touch: false };
 
 type Call = { method: string; path: string; body: unknown; query?: URLSearchParams };
 /** The Pulse API as the server answers it for the invented base; `override` answers one call differently. */
-const answer = async (route: Route, calls: Call[], override?: (call: Call) => { status: number; json?: unknown } | undefined) => {
+const answer = async (
+  route: Route,
+  calls: Call[],
+  override?: (call: Call) => { status: number; json?: unknown } | "no answer" | undefined,
+) => {
   const request = route.request();
   const url = new URL(request.url());
   const call: Call = {
@@ -182,6 +188,7 @@ const answer = async (route: Route, calls: Call[], override?: (call: Call) => { 
   };
   calls.push(call);
   const special = override?.(call);
+  if (special === "no answer") return route.abort("connectionreset");
   if (special) return route.fulfill({ status: special.status, json: special.json ?? {} });
   const base = `/api/pulse/bases/${baseId}`;
   if (call.method === "POST" && call.path === "/api/pulse/bases")
@@ -264,7 +271,11 @@ let variant = "normal";
 /** The server's time the figures answer with; a test moves it on to see what a later refresh shows. */
 let serverNow = FIXTURE_NOW;
 const allSources = () => sourcesForVariant(variant);
-const open = async (view: View, address: string, options: { variant?: string; override?: Parameters<typeof answer>[2] } = {}) => {
+const open = async (
+  view: View,
+  address: string,
+  options: { variant?: string; lang?: Lang; override?: Parameters<typeof answer>[2] } = {},
+) => {
   variant = options.variant ?? "normal";
   serverNow = FIXTURE_NOW;
   const context: BrowserContext = await browser.newContext({
@@ -287,7 +298,7 @@ const open = async (view: View, address: string, options: { variant?: string; ov
     if (/\.[a-z0-9]+$/.test(url.pathname)) return route.fulfill({ status: 404, body: "" });
     return route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: await page(options.variant ?? "normal", `${url.pathname}${url.search}`),
+      body: await page(options.variant ?? "normal", `${url.pathname}${url.search}`, options.lang ?? "de"),
     });
   });
   await tab.goto(`${origin}${address}`);
@@ -303,9 +314,10 @@ const shoot = async (tab: Page, name: string) => {
 };
 const writes = (calls: Call[]) => calls.filter((call) => call.method !== "GET");
 /** Opens "New source" from the open base. */
-const newSource = async (tab: Page) => {
-  await tab.getByRole("button", { name: "Neue Quelle" }).filter({ visible: true }).first().click();
-  const dialog = tab.getByRole("dialog", { name: /^Neue Quelle in / });
+const newSource = async (tab: Page, lang: Lang = "de") => {
+  const name = { de: "Neue Quelle", en: "New source" }[lang];
+  await tab.getByRole("button", { name }).filter({ visible: true }).first().click();
+  const dialog = tab.getByRole("dialog", { name: new RegExp(`^${name} in `) });
   await dialog.waitFor({ state: "visible" });
   await settled(tab);
   return dialog;
@@ -624,8 +636,32 @@ describe("Pulse on v2", () => {
     }
   }, 60_000);
 
-  // Every answer the server can refuse a new source with, and the words the dialog shows for it.
-  const refusals = [
+  /** Where the dialog, its cards, its fields and its two buttons stand, and how far its content is scrolled. */
+  const dialogPlaces = async (tab: Page, dialog: ReturnType<Page["getByRole"]>) => {
+    await settled(tab);
+    return dialog.evaluate((element) => {
+      const body = element.querySelector<HTMLElement>(".k2-dialog-body")!;
+      const parts = [element, body, ...element.querySelectorAll('.k2-tile-button, .k2-input, [data-slot="foot"] .k2-bar-end .k2-btn')];
+      return {
+        scrolled: Math.round(body.scrollTop),
+        parts: parts.map((part) => {
+          const box = part.getBoundingClientRect();
+          return [box.left, box.top, box.width, box.height].map(Math.round).join(" ");
+        }),
+      };
+    });
+  };
+  type Refusal = {
+    status: number;
+    json?: { code?: string; message?: string };
+    /** The words at the address. */
+    field?: string;
+    /** The words beside the buttons. */
+    words?: string;
+  };
+  // Every answer the server can refuse a new source with, and the words the dialog shows for it. "Try again" stands only
+  // where the same entries can work later.
+  const refusals: Refusal[] = [
     {
       status: 400,
       json: { code: "PULSE_SCRAPE_TARGET_BLOCKED", message: "10.0.0.5 ist ein interner Server und nicht freigegeben." },
@@ -634,49 +670,53 @@ describe("Pulse on v2", () => {
     },
     { status: 400, json: { code: "BAD_INPUT", message: "A valid metrics endpoint URL is required" }, field: "Keine gültige Adresse." },
     { status: 400, json: { message: "endpointUrl: Too big: expected string to have <=2000 characters" }, field: "Keine gültige Adresse." },
-    { status: 400, json: { message: "name: Invalid input" }, words: "Die Quelle wurde nicht angelegt. Versuche es noch einmal." },
+    { status: 400, json: { message: "name: Invalid input" }, words: "Pulse nimmt diese Angaben nicht an. Prüfe sie." },
+    { status: 401, json: { message: "Authentication required" }, words: "Du bist abgemeldet. Erneut anmelden" },
     { status: 403, json: { code: "FORBIDDEN" }, words: "Du darfst dieser Basis keine Quelle hinzufügen." },
     { status: 404, json: { code: "NOT_FOUND" }, words: "Diese Basis gibt es nicht mehr." },
     { status: 409, json: { code: "CONFLICT" }, words: "Diese Basis ist gerade gesperrt. Versuche es später." },
-    { status: 429, json: { code: "TOO_MANY_REQUESTS" }, words: "Zu viele Anfragen. Versuche es gleich noch einmal." },
-    { status: 503, json: { code: "STORE_UNAVAILABLE" }, words: "Vielleicht ist die Quelle schon angelegt." },
+    { status: 413, words: "Die Adresse oder der Schlüssel ist zu lang." },
+    { status: 422, json: { message: "Unprocessable" }, words: "Pulse nimmt diese Angaben nicht an. Prüfe sie." },
+    { status: 429, json: { message: "Rate limit exceeded" }, words: "Zu viele Anfragen. Versuche es gleich noch einmal." },
+    { status: 503, json: { code: "maintenance" }, words: "Pulse ist gerade nicht erreichbar. Versuche es später." },
+    { status: 503, json: { code: "PULSE_STORE_NOT_CONFIGURED" }, words: "Pulse ist gerade nicht erreichbar. Versuche es später." },
   ];
-  /** Where the dialog and its two buttons stand. */
-  const dialogPlaces = async (tab: Page, dialog: ReturnType<Page["getByRole"]>) => {
-    await settled(tab);
-    const boxes = await Promise.all(
-      [dialog, ...["Hinzufügen", "Abbrechen"].map((name) => dialog.getByRole("button", { name }))].map((part) => part.boundingBox()),
-    );
-    return boxes.map((box) => (box ? [box.x, box.y, box.width, box.height].map(Math.round) : null));
-  };
+  // After these the source may exist, so nothing is sent twice. An answer that never comes ends like the lost one
+  // (source-answers.test.ts).
+  const lost: (Refusal | "no answer")[] = [
+    { status: 408 },
+    { status: 500, json: { message: "Internal server error" } },
+    { status: 503, json: { code: "app_unavailable" } },
+    { status: 504, json: { code: "upstream_timeout" } },
+    "no answer",
+  ];
   for (const view of [desktop, phone]) {
     test(`at ${view.width} px nothing in "New source" moves while a person chooses and types`, async () => {
       const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`);
       try {
         const dialog = await newSource(tab);
         const add = dialog.getByRole("button", { name: "Hinzufügen" });
-        const places = () => dialogPlaces(tab, dialog);
         const send = dialog.getByRole("radio", { name: "Dein System schickt" });
         const fetches = dialog.getByRole("radio", { name: "Pulse holt" });
-        const before = await places();
+        const before = await dialogPlaces(tab, dialog);
         await shoot(tab, `new-source-send-${view.width}`);
         // arrow keys choose
         await send.focus();
         await tab.keyboard.press("ArrowRight");
         expect(await fetches.isChecked()).toBe(true);
-        expect(await places()).toEqual(before);
+        expect(await dialogPlaces(tab, dialog)).toEqual(before);
         await shoot(tab, `new-source-fetch-${view.width}`);
         await add.click();
         await dialog.getByText("Adresse fehlt noch.").waitFor({ state: "visible" });
         const address = dialog.getByRole("textbox", { name: "Adresse" });
         expect(await address.evaluate((input) => input === document.activeElement)).toBe(true);
-        expect(await places()).toEqual(before);
+        expect(await dialogPlaces(tab, dialog)).toEqual(before);
         await shoot(tab, `new-source-missing-${view.width}`);
         await address.fill("https://");
         await dialog.getByText("Keine gültige Adresse.").waitFor({ state: "visible" });
-        expect(await places()).toEqual(before);
+        expect(await dialogPlaces(tab, dialog)).toEqual(before);
         await send.check();
-        expect(await places()).toEqual(before);
+        expect(await dialogPlaces(tab, dialog)).toEqual(before);
         // what belongs to the other way is out of reach, but kept
         expect(await address.count()).toBe(0);
         await fetches.check();
@@ -688,61 +728,137 @@ describe("Pulse on v2", () => {
       }
     }, 60_000);
 
-    test(`at ${view.width} px a refused "New source" keeps its place and its input, and says why`, async () => {
-      let refusal = refusals[0]!;
+    // The words beside the buttons come with an answer and go with the next typed letter, over the field in use.
+    for (const lang of ["de", "en"] as const)
+      test(`at ${view.width} px, ${lang}: the words of a refused "New source" come and go, and no field moves`, async () => {
+        const words = {
+          de: { add: "Hinzufügen", fetches: "Pulse holt", address: "Adresse" },
+          en: { add: "Add", fetches: "Pulse fetches", address: "Address" },
+        }[lang];
+        const answers = [refusals[0]!, { status: 403 }, { status: 503, json: { code: "maintenance" } }];
+        let refusal: Refusal = answers[0]!;
+        const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`, {
+          lang,
+          override: (call) => (call.method === "POST" && call.path.endsWith("/sources") ? refusal : undefined),
+        });
+        try {
+          const dialog = await newSource(tab, lang);
+          await dialog.getByRole("radio", { name: words.fetches }).check();
+          const address = dialog.getByRole("textbox", { name: words.address });
+          const status = dialog.getByRole("status");
+          await address.fill("10.0.0.5:9100/metrics");
+          // in the low window the content scrolls, and the address stands at its end
+          for (const height of [view.height, 420]) {
+            await tab.setViewportSize({ width: view.width, height });
+            await address.focus();
+            // WebKit scrolls a focused field only partly into view
+            await dialog.locator(".k2-dialog-body").evaluate((body) => body.scrollTo(0, body.scrollHeight));
+            const before = await dialogPlaces(tab, dialog);
+            if (height === 420) expect(before.scrolled).toBeGreaterThan(0);
+            for (const next of answers) {
+              refusal = next;
+              const at = `${height} ${next.status}`;
+              // the key itself: `press` would focus the field again, and WebKit scroll it
+              await tab.keyboard.press("Enter");
+              await status.locator(".k2-text").waitFor({ state: "visible" });
+              expect({ at, ...(await dialogPlaces(tab, dialog)) }).toEqual({ at, ...before });
+              const said = await status.evaluate((element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                const box = range.getBoundingClientRect();
+                return { lines: Math.round(box.height / 20), top: box.top };
+              });
+              // the place that dialog-status.browser.test.ts keeps still holds them
+              expect(said.lines).toBeLessThanOrEqual(2);
+              const field = (await dialog
+                .locator(".k2-field")
+                .filter({ has: tab.getByRole("textbox", { name: words.address }) })
+                .boundingBox())!;
+              expect(field.y + field.height).toBeLessThanOrEqual(said.top);
+              await shoot(tab, `new-source-words-${lang}-${view.width}-${height}-${next.status}`);
+              await tab.keyboard.press("End");
+              await tab.keyboard.type("x");
+              await status.locator(".k2-text").waitFor({ state: "detached" });
+              expect({ at, ...(await dialogPlaces(tab, dialog)) }).toEqual({ at, ...before });
+            }
+          }
+          expect(errors).toEqual([]);
+        } finally {
+          await context.close();
+        }
+      }, 60_000);
+
+    test(`at ${view.width} px a refused "New source" keeps its input, and says why`, async () => {
+      let refusal: Refusal | "no answer" = refusals[0]!;
       const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`, {
         override: (call) => (call.method === "POST" && call.path.endsWith("/sources") ? refusal : undefined),
       });
       try {
-        const dialog = await newSource(tab);
+        const fill = async () => {
+          const dialog = await newSource(tab);
+          await dialog.getByRole("radio", { name: "Pulse holt" }).check();
+          await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
+          await dialog.getByRole("textbox", { name: "Adresse" }).fill("10.0.0.5:9100/metrics");
+          await dialog.getByLabel("Schlüssel").fill("geheim-7");
+          await choose(dialog, "Wie oft?", "Jede Stunde");
+          return dialog;
+        };
+        const dialog = await fill();
         const add = dialog.getByRole("button", { name: "Hinzufügen" });
-        const places = () => dialogPlaces(tab, dialog);
-        const before = await places();
-        await dialog.getByRole("radio", { name: "Pulse holt" }).check();
         const address = dialog.getByRole("textbox", { name: "Adresse" });
-        await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
-        await address.fill("10.0.0.5:9100/metrics");
-        await dialog.getByLabel("Schlüssel").fill("geheim-7");
-        await choose(dialog, "Wie oft?", "Jede Stunde");
-        expect(await places()).toEqual(before);
+        const status = dialog.getByRole("status");
+        const entries = async () => [
+          await dialog.getByRole("textbox", { name: "Name" }).inputValue(),
+          await address.inputValue(),
+          await dialog.getByLabel("Schlüssel").inputValue(),
+          await dialog.getByRole("combobox", { name: "Wie oft?" }).innerText(),
+        ];
+        const kept = ["Kühlung", "10.0.0.5:9100/metrics", "geheim-7", "Jede Stunde"];
+        const before = await dialogPlaces(tab, dialog);
         for (const [at, next] of refusals.entries()) {
           refusal = next;
           await add.click();
-          const status = dialog.getByRole("status");
-          if (next.words) await status.getByText(next.words).waitFor({ state: "visible" });
-          if (next.field) {
-            const alert = dialog.getByRole("alert").filter({ hasText: next.field });
-            await alert.waitFor({ state: "visible" });
-            // the words in the foot never cover the error at the field
-            await settled(tab);
-            const error = (await alert.boundingBox())!;
-            const foot = (await (next.words ? status : add).boundingBox())!;
-            expect(error.y + error.height).toBeLessThanOrEqual(foot.y);
-            expect(await address.getAttribute("aria-invalid")).toBe("true");
-          } else expect(await address.getAttribute("aria-invalid")).not.toBe("true");
-          expect({ answer: next.words ?? next.field, places: await places() }).toEqual({
-            answer: next.words ?? next.field,
-            places: before,
-          });
-          // the rules of the layout once for each kind of answer: at the field and in the foot, in one of them, and lost
-          const kind = (one: (typeof refusals)[number]) => `${!!one.field} ${!!one.words} ${one.status === 503}`;
+          if (next.words) await status.filter({ hasText: next.words }).waitFor({ state: "visible" });
+          if (next.field) await dialog.getByRole("alert").filter({ hasText: next.field }).waitFor({ state: "visible" });
+          expect({
+            answer: next.status,
+            words: (await status.innerText()).replace(/\s+/g, " "),
+            invalid: (await address.getAttribute("aria-invalid")) === "true",
+            entries: await entries(),
+            places: await dialogPlaces(tab, dialog),
+          }).toEqual({ answer: next.status, words: next.words ?? "", invalid: !!next.field, entries: kept, places: before });
+          // the rules of the layout once for each kind of answer: at the field and in the foot, or in one of them
+          const kind = (one: Refusal) => `${!!one.field} ${!!one.words}`;
           if (refusals.findIndex((one) => kind(one) === kind(next)) === at)
             expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
-          await shoot(tab, `new-source-refused-${at}-${view.width}`);
-          expect([
-            await dialog.getByRole("textbox", { name: "Name" }).inputValue(),
-            await address.inputValue(),
-            await dialog.getByLabel("Schlüssel").inputValue(),
-            await dialog.getByRole("combobox", { name: "Wie oft?" }).innerText(),
-          ]).toEqual(["Kühlung", "10.0.0.5:9100/metrics", "geheim-7", "Jede Stunde"]);
+          await shoot(tab, `new-source-refused-${next.status}-${at}-${view.width}`);
+          // the sign-in opens beside the dialog, which stays as it is
+          const signIn = status.getByRole("link", { name: "Erneut anmelden" });
+          expect(await signIn.count()).toBe(next.status === 401 ? 1 : 0);
+          if (next.status === 401)
+            expect(await signIn.evaluate((link) => [link.getAttribute("href"), link.getAttribute("target")])).toEqual([
+              `/auth/login?${new URLSearchParams({ redirectTo: `/app/pulse/${baseId}` })}`,
+              "_blank",
+            ]);
         }
-        // the last answer was lost: nothing is sent twice, and the way to the list stands beside the buttons
-        expect(await add.isDisabled()).toBe(true);
-        await dialog.getByRole("button", { name: "Quellen prüfen" }).waitFor({ state: "visible" });
-        await dialog.getByRole("radio", { name: "Dein System schickt" }).check();
-        expect(await places()).toEqual(before);
-        await dialog.getByRole("button", { name: "Quellen prüfen" }).click();
-        await dialog.waitFor({ state: "detached" });
+        for (const [at, next] of lost.entries()) {
+          refusal = next;
+          if (at) await fill();
+          await add.click();
+          await status.getByText("Vielleicht ist die Quelle schon angelegt.").waitFor({ state: "visible" });
+          expect({ at, off: await add.isDisabled(), entries: await entries(), places: await dialogPlaces(tab, dialog) }).toEqual({
+            at,
+            off: true,
+            entries: kept,
+            places: before,
+          });
+          if (!at) {
+            expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+            await shoot(tab, `new-source-lost-${view.width}`);
+          }
+          await dialog.getByRole("button", { name: "Quellen prüfen" }).click();
+          await dialog.waitFor({ state: "detached" });
+        }
         expect(errors).toEqual([]);
       } finally {
         await context.close();
@@ -799,8 +915,6 @@ describe("Pulse on v2", () => {
       await tab.getByRole("menuitem", { name: "Bearbeiten" }).click();
       const dialog = tab.getByRole("dialog");
       await dialog.getByRole("textbox", { name: "Name" }).fill("Drucker Halle 3");
-      // the filter and an interval of its own stand here, in the settings of the source
-      await dialog.getByRole("textbox", { name: /Nur diese Metriken/ }).waitFor({ state: "visible" });
       await dialog.getByRole("combobox", { name: "Abrufintervall" }).getByText("Jede Minute").waitFor({ state: "visible" });
       await dialog.getByRole("button", { name: "Speichern" }).click();
       await dialog.waitFor({ state: "detached" });
@@ -811,6 +925,57 @@ describe("Pulse on v2", () => {
       await tab.getByRole("alertdialog").getByRole("button", { name: "Quelle entfernen" }).click();
       await tab.waitForURL(`${origin}/app/pulse/${baseId}`);
       expect(writes(calls).map((call) => call.method)).toEqual(["PATCH", "DELETE"]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("the settings of a source show its filter and an interval of its own, and saving keeps both", async () => {
+    const { context, tab, errors, calls } = await open(desktop, `/app/pulse/${baseId}/sources/s9Nn0Pp1`);
+    try {
+      await tab.getByRole("button", { name: "Weitere Aktionen zur Quelle" }).click();
+      await tab.getByRole("menuitem", { name: "Bearbeiten" }).click();
+      const dialog = tab.getByRole("dialog");
+      const filter = dialog.getByRole("textbox", { name: /Nur diese Metriken/ });
+      expect(await filter.inputValue()).toBe("node_hwmon_temp_celsius, node_cooling_*");
+      await dialog.getByRole("combobox", { name: "Abrufintervall" }).getByText("Anderer Abstand").waitFor({ state: "visible" });
+      expect(await dialog.getByRole("spinbutton", { name: /Anderer Abstand/ }).inputValue()).toBe("120");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlraum");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.waitFor({ state: "detached" });
+      expect(writes(calls).map((call) => [call.method, call.body])).toEqual([
+        [
+          "PATCH",
+          {
+            name: "Kühlraum",
+            expectedRevision: 1,
+            endpointUrl: "http://10.0.0.31:9100/metrics",
+            scrapeIntervalSeconds: 120,
+            metricFilters: ["node_hwmon_temp_celsius", "node_cooling_*"],
+          },
+        ],
+      ]);
+      expect(errors).toEqual([]);
+    } finally {
+      await context.close();
+    }
+  }, 60_000);
+
+  test("a signed-out person reads it in the settings of a source and signs in beside them", async () => {
+    const { context, tab, errors } = await open(phone, `/app/pulse/${baseId}/sources/s9Nn0Pp1`, {
+      override: (call) => (call.method === "PATCH" ? { status: 401, json: { message: "Authentication required" } } : undefined),
+    });
+    try {
+      await tab.getByRole("button", { name: "Weitere Aktionen zur Quelle" }).click();
+      await tab.getByRole("menuitem", { name: "Bearbeiten" }).click();
+      const dialog = tab.getByRole("dialog");
+      await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlraum");
+      await dialog.getByRole("button", { name: "Speichern" }).click();
+      await dialog.getByText("Du bist abgemeldet.").waitFor({ state: "visible" });
+      expect(await dialog.getByRole("link", { name: "Erneut anmelden" }).getAttribute("target")).toBe("_blank");
+      expect(await dialog.getByRole("textbox", { name: "Name" }).inputValue()).toBe("Kühlraum");
+      expect(await dialog.getByRole("button", { name: "Speichern" }).isEnabled()).toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await context.close();
