@@ -48,6 +48,13 @@ const KNOWN: Record<string, string> = {
   URI: "Base",
   AcroForm: "Fields SigFlags",
 };
+/** Parts of an appended file that a notice names as a whole. Data of a program can name such an object as well. */
+const TOLD: Record<string, { types: string[]; lists: string[] }> = {
+  tags_removed: { types: ["StructTreeRoot", "StructElem"], lists: ["StructTreeRoot.ParentTree", "StructTreeRoot.IDTree"] },
+  Threads: { types: ["Thread", "Bead"], lists: ["Threads"] },
+  DPartRoot: { types: ["DPartRoot", "DPart"], lists: [] },
+  "Names.JavaScript": { types: [], lists: ["Names.JavaScript"] },
+};
 /** What a file and the result have in common, with the number of times and the way to it. */
 type Facts = Map<string, { count: number; ways: string[] }>;
 /** A missing thing under one of these belongs to a link, a bookmark or a place, and their notices give a number. */
@@ -95,6 +102,17 @@ class Walk {
     open.push(names?.get(name("Dests")), names?.get(name("EmbeddedFiles")));
     for (const part of [names, layers, this.dict(layers?.get(name("D"))), this.dict(catalog.get(name("AcroForm")))])
       if (part) this.parts.add(part);
+    for (const [notice, { types, lists }] of Object.entries(TOLD)) {
+      if (!this.later || !this.notices.has(notice)) continue;
+      for (const [, value] of this.document.context.enumerateIndirectObjects())
+        if (value instanceof PDFDict && types.some((type) => value.get(name("Type")) === name(type))) this.parts.add(value);
+      for (const list of lists) {
+        const [entry, key] = list.split(".");
+        const value = this.get(catalog.get(name(entry!)));
+        if (key) open.push(this.dict(value)?.get(name(key)));
+        else if (value) this.parts.add(value);
+      }
+    }
     while (open.length > 0) {
       const part = this.dict(open.pop());
       if (!part || this.parts.has(part) || this.positions.has(part)) continue;
@@ -369,14 +387,13 @@ class Walk {
       return;
     }
     if (found instanceof PDFArray) {
-      const items = found.asArray().filter((item) => {
-        const value = this.get(item);
-        // An older catalog becomes the new one, so the result can name it more often.
-        if (!value || value === this.document.catalog || this.parts.has(value)) return false;
-        return !(value instanceof PDFDict && (this.isPast(value) || this.isRemovedFile(value)));
-      });
-      // An empty list says nothing.
-      if (items.length > 0) this.fact(`${key} is a list of ${items.length}`, way);
+      const items = found.asArray().flatMap((item) => this.get(item) ?? []);
+      // The result writes parts of the document anew, so such an item can be there more or less often. An empty list says nothing.
+      const written = (value: PDFObject) =>
+        value === this.document.catalog ||
+        this.parts.has(value) ||
+        (value instanceof PDFDict && (this.isPast(value) || this.isRemovedFile(value)));
+      if (items.length > 0 && !items.some(written)) this.fact(`${key} is a list of ${items.length}`, way);
       if (this.seen.has(found)) return;
       this.seen.add(found);
       for (const item of found.asArray()) this.value(`${key}[]`, item, way);
