@@ -1,7 +1,6 @@
 import { sql } from "@k2b/cloud";
-import { buildAccessPrincipalCondition } from "@k2b/cloud/server";
 import { NAV_BASES, NAV_DELETING_BASES, type PulseBaseNav, type PulseNav } from "../contracts";
-import { type AccessScope, canRequestPermission, readableScopeFilter } from "./access-control";
+import { type AccessScope, canRequestPermission, grantOf, readableScopeFilter } from "./access-control";
 
 type Row = { id: string; name: string; icon: string; color: string; store_failed: boolean; deleting: boolean; current: boolean };
 
@@ -24,22 +23,14 @@ const entry = (row: Row): PulseBaseNav => ({
 export const baseNav = async (scope: AccessScope, params: { currentId?: string | null } = {}): Promise<PulseNav> => {
   const visibility = readableScopeFilter(scope);
   if (!visibility) return { bases: [], deleting: [] };
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: visibility.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const { matches, level } = grantOf(visibility.subject);
   const rows = await sql<Row[]>`
     WITH visible AS (
-      SELECT ba.base_id, bool_or(a.permission = 'admin') AS admin
+      SELECT ba.base_id, bool_or(${level} = 'admin') AS admin
       FROM pulse.base_access ba
       JOIN auth.access a ON a.id = ba.access_id
       JOIN pulse.bases b ON b.id = ba.base_id
-      WHERE ${principalMatch}
+      WHERE ${matches}
         AND a.permission <> 'none'
         AND (${visibility.boundBaseShortId}::text IS NULL OR b.short_id = ${visibility.boundBaseShortId})
       GROUP BY ba.base_id

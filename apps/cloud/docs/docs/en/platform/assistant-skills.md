@@ -5,7 +5,7 @@ section: Platform services
 order: 585
 description: Ship app-owned Assistant Skills as Markdown files that Cloud installs, updates, and shows only to people who may open the app.
 tags: [ai, assistant, skills, markdown, agents]
-updated: 2026-10-31
+updated: 2026-12-27
 ---
 
 # Ship Assistant Skills
@@ -215,10 +215,13 @@ with kind `standalone` or `agent` counts as signed in but has no roles: it can
 use the Skills of apps without either declaration, and other app Skills only through a direct grant. Its
 credential must allow at least `read`; write and administration also require
 the corresponding scope and grant. App-prefixed scopes also permit app Skill
-reads. Resource-bound credentials can read Skills of their bound app. Both
-require app access and a Skill grant; broker access allows reads only and does
-not extend to Projects or user-owned Skills. Skill HTTP management requires a
-user-backed actor and Core app access; see
+reads. Resource-bound credentials, such as the API key of a Space, can read the
+Skills of every app they may enter, not only of the app that owns the object. With
+an app-prefixed scope, such as `spaces:read`, a key enters only that app. Each read
+requires app access and a Skill grant: one with the account of the key, or the
+audience of an app that is open to every signed-in caller. Broker access allows
+reads only and does not extend to Projects or user-owned Skills. Skill HTTP
+management requires a user-backed actor and Core app access; see
 [Skill access](/en/docs/ai/files-projects-and-personalization#reuse-shared-skills).
 
 When the app is stopped or removed, Cloud keeps its Skills but no longer offers

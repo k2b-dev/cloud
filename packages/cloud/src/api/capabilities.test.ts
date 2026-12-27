@@ -1569,7 +1569,7 @@ test("Command resolution uses APP_URL and the live owning route without invoking
 test("Command links enforce the current target rule before loading its manifest", async () => {
   const capability = entry();
   let manifestReads = 0;
-  const target: AppRegistryEntry = { ...summary(capability), routes: ["/app/demo"], access: { kind: "signedIn" } };
+  const target: AppRegistryEntry = { ...summary(capability), routes: ["/app/demo"], access: { kind: "roles", roles: ["admin"] } };
   const app = buildCapabilityRoutes({
     authenticate,
     listApps: async () => [target],
@@ -1579,7 +1579,7 @@ test("Command links enforce the current target rule before loading its manifest"
     },
     appUrl: async () => "https://public.example.test",
   });
-  // This resolved resource credential belongs to Core, not demo.
+  // The key of an object is never an administrator.
   const denied = await app.request("/capabilities/v1/commands/demo/compose", {
     method: "POST",
     body: JSON.stringify({ input: {} }),

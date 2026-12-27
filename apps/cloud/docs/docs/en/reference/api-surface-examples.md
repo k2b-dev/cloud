@@ -102,3 +102,10 @@ directory authority for normal share mutations. `AccessMutationBusyError`
 reports retryable lock contention. Use the helper before the target lock and
 recheck target management on the same transaction, as described in
 [Resource authorization](/en/docs/identity/authorization#retain-manager-authority-while-changing-a-grant).
+
+`buildAccessPrincipalPermission` from `@k2b/cloud/server` is the level that a
+matching access entry gives, for a query that reads levels itself. It caps Code
+at `read` on a public entry. `canBecomeFirstManager` answers whether a caller
+may create a resource at the top level of an application. See
+[Filter lists in SQL](/en/docs/identity/authorization#filter-lists-in-sql) and
+[Keep at least one manager](/en/docs/identity/authorization#keep-at-least-one-manager).

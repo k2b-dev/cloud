@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../scripts/fixtures/sql-meter";
 import { databaseSuite } from "../../../../../scripts/fixtures/test-infra";
 import "../../../../../scripts/fixtures/authorization-preload";
@@ -26,9 +27,12 @@ databaseSuite()("Batched access grants", () => {
       const subjects: (AccessSubject | null)[] = [{ type: "user", userId: user.id }, null];
       let codeSubject: AccessSubject | null = null;
       for (const kind of ["agent", "standalone", "code", "resource_bound", "user_delegated"] as const) {
-        const [account] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
+        const [account] =
+          kind === "code"
+            ? [await insertCodeAccount("demo.item:batched-grant")]
+            : await sql<{ id: string }[]>`INSERT INTO auth.service_accounts
           (name, kind, app_id, resource_type, resource_id, delegated_user_id)
-          VALUES (${kind === "code" ? "code:demo.item:batched-grant" : `batched-grant-${kind}`}, ${kind}, ${kind === "resource_bound" ? "fixture" : null},
+          VALUES (${`batched-grant-${kind}`}, ${kind}, ${kind === "resource_bound" ? "fixture" : null},
             ${kind === "resource_bound" ? "document" : null}, ${kind === "resource_bound" ? "one" : null},
             ${kind === "user_delegated" ? user.id : null}::uuid) RETURNING id`;
         if (!account) throw new Error("Missing fixture account");
@@ -76,7 +80,7 @@ databaseSuite()("Batched access grants", () => {
               { subject, accessIds: [groupGrant.id] },
             ],
           }),
-        ).toEqual(["read", "none", "read", "none", "write"]);
+        ).toEqual(["read", "read", "read", "none", "write"]);
       });
       expect(mixedStatements).toHaveLength(1);
       await sql`DELETE FROM auth.access WHERE id=${groupGrant.id}::uuid`;

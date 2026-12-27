@@ -1,6 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { reservedEmergencyIdentitySql } from "@k2b/cloud/services/accounts/identity";
-import { addColumns, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, replaceTrigger, withTableLock } from "@k2b/cloud/services/migration-ddl";
 import { migrateAccountAdminSchema } from "./account-admins";
 import { migrateAccountSources } from "./account-sources";
 import { migrateAppBootstrap } from "./app-bootstrap";
@@ -1064,12 +1064,13 @@ export const migrate = async (): Promise<void> => {
     ON auth.access(id) WHERE user_id IS NULL AND group_id IS NULL AND service_account_id IS NULL AND authenticated_only = true
   `.simple();
   await sql`
+    -- An app looks after a managed account, also after the account of a Code, and may remove it at any time.
     CREATE OR REPLACE FUNCTION auth.check_code_access_permission() RETURNS trigger AS $$
-    DECLARE account_kind TEXT;
+    DECLARE manager TEXT;
     BEGIN
-      SELECT kind INTO account_kind FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
-      IF account_kind = 'code' AND NEW.permission = 'admin' THEN
-        RAISE EXCEPTION 'Code accounts cannot receive admin access' USING ERRCODE = '23514';
+      SELECT managed_by_app INTO manager FROM auth.service_accounts WHERE id = NEW.service_account_id FOR SHARE;
+      IF manager IS NOT NULL AND NEW.permission = 'admin' THEN
+        RAISE EXCEPTION 'An account that an app looks after cannot receive admin access' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
     END;
@@ -1079,18 +1080,22 @@ export const migrate = async (): Promise<void> => {
       FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_permission();
     CREATE OR REPLACE FUNCTION auth.check_code_access_transition() RETURNS trigger AS $$
     BEGIN
-      IF NEW.kind = 'code' AND EXISTS (
+      IF NEW.managed_by_app IS NOT NULL AND EXISTS (
         SELECT 1 FROM auth.access WHERE service_account_id = NEW.id AND permission = 'admin'
       ) THEN
-        RAISE EXCEPTION 'Code accounts cannot retain admin access' USING ERRCODE = '23514';
+        RAISE EXCEPTION 'An account that an app looks after cannot keep admin access' USING ERRCODE = '23514';
       END IF;
       RETURN NEW;
     END;
     $$ LANGUAGE plpgsql;
-    CREATE OR REPLACE TRIGGER code_access_transition
-      BEFORE UPDATE OF kind ON auth.service_accounts
-      FOR EACH ROW EXECUTE FUNCTION auth.check_code_access_transition();
   `.simple();
+  // Runs after the update, because another trigger of the table may fill managed_by_app before it.
+  await replaceTrigger(
+    sql,
+    "auth.service_accounts",
+    "code_access_transition",
+    "CREATE TRIGGER code_access_transition AFTER UPDATE ON auth.service_accounts FOR EACH ROW WHEN (((new.managed_by_app IS NOT NULL) AND (new.managed_by_app IS DISTINCT FROM old.managed_by_app))) EXECUTE FUNCTION auth.check_code_access_transition()",
+  );
   console.log("  ✓ auth.access table");
 
   await sql`

@@ -159,16 +159,16 @@ suiteFor(
   });
 
   /** Signs in directly, then through Core at the first application, then from there at the second one. */
-  const follow = async (credential: Parameters<typeof headersOf>[0], options: { secondStatus?: number } = {}) => {
+  const follow = async (credential: Parameters<typeof headersOf>[0]) => {
     expect((await signIn(credential)).status).toBe(204);
     const start = seen.direct!;
     expect((await dispatch({ authority: start.authority })).status).toBe(200);
-    expect(seen.secondStatus).toBe(options.secondStatus ?? 200);
-    for (const step of [start, seen.first!, ...(seen.second ? [seen.second] : [])]) expectSameRights(step);
+    expect(seen.secondStatus).toBe(200);
+    for (const step of [start, seen.first!, seen.second!]) expectSameRights(step);
     // One hop, then the next: only who passed the request on differs.
     expect(start.caller).toMatchObject({ relayedBy: null, mandate: null });
     expect(sorted(seen.first!.caller)).toEqual({ ...sorted(start.caller), relayedBy: "core" });
-    if (seen.second) expect(sorted(seen.second.caller)).toEqual({ ...sorted(start.caller), relayedBy: FIRST });
+    expect(sorted(seen.second!.caller)).toEqual({ ...sorted(start.caller), relayedBy: FIRST });
     return start;
   };
 
@@ -352,7 +352,7 @@ suiteFor(
     });
   });
 
-  test("an API key of an object reaches only the application of that object", async () => {
+  test("an API key of an object, also at an application that does not own the object", async () => {
     const id = await createAccount("resource_bound", "Box import");
     const created = await serviceAccountCredentials.createResourceApiToken({
       serviceAccountId: id,
@@ -361,8 +361,7 @@ suiteFor(
       scopes: ["read"],
     });
     if (!created.ok) throw new Error(created.error.message);
-    const start = await follow({ bearer: created.data.token }, { secondStatus: 403 });
-    expect(seen.second).toBeUndefined();
+    const start = await follow({ bearer: created.data.token });
     expect(start.caller).toEqual({
       account: { kind: "service_account", id, name: "Box import", avatarHash: picture, ownerName: null },
       person: null,
@@ -370,7 +369,7 @@ suiteFor(
       relayedBy: null,
       mandate: null,
     });
-    expectNoPerson(start);
+    for (const step of [start, seen.first!, seen.second!]) expectNoPerson(step);
   });
 
   test("an API key of the organization", async () => {

@@ -1,0 +1,29 @@
+import type { ServiceAccountAccess, ServiceAccountKind, ServiceAccountManager, ServiceAccountOwner } from "../contracts/shared";
+
+/**
+ * What the rules for access ask about a service account: who owns it, whose rights it uses, and which app looks after
+ * it. Every account that Cloud loads has these facts. For an account that code built without them, the older `kind`
+ * gives the same answers.
+ */
+type AccountFacts = {
+  kind?: ServiceAccountKind | null;
+  owner?: ServiceAccountOwner;
+  access?: ServiceAccountAccess;
+  managedBy?: ServiceAccountManager | null;
+};
+
+/** The account of a Code. It acts only through the mandate of its Code. */
+export const isCodeAccount = (account: AccountFacts): boolean =>
+  account.managedBy === undefined
+    ? account.kind === "code"
+    : account.managedBy?.appId === "core" && account.managedBy.for?.type === "core.code";
+
+/** The account has no rights of its own and uses all current rights of the person who owns it. */
+export const usesOwnerRights = (account: AccountFacts): boolean =>
+  account.access === undefined ? account.kind === "user_delegated" : account.access === "owner";
+
+/** Created by hand and owned by the organization: it disappears neither with a person nor with an object or an app. */
+export const isOrganizationAccount = (account: AccountFacts): boolean =>
+  account.owner === undefined || account.managedBy === undefined
+    ? account.kind === "standalone" || account.kind === "agent"
+    : account.owner.kind === "organization" && account.managedBy === null;

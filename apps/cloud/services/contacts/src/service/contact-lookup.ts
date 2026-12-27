@@ -54,6 +54,7 @@ export const resolveContactsByEmail = async (params: {
       groupId: sql`a.group_id`,
       serviceAccountId: sql`a.service_account_id`,
       authenticatedOnly: sql`a.authenticated_only`,
+      permission: sql`a.permission`,
     },
   });
   const boundBookMatch = params.boundBookId ? sql`c.book_id = ${params.boundBookId}::uuid` : sql`true`;

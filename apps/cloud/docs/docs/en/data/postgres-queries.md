@@ -233,7 +233,8 @@ pagination.
 
 Use `buildAccessPrincipalCondition()` instead of loading every row and checking
 it in JavaScript. Reject a resource-bound credential or restrict the query to
-its exact resource. See
+its exact resource. When the query also returns the level of the caller, read it
+with `buildAccessPrincipalPermission()`. See
 [Resource authorization](/en/docs/identity/authorization#filter-lists-in-sql).
 
 Use [Pagination and filtering](/en/docs/server/pagination-and-filtering) for

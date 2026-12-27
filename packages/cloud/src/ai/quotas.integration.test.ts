@@ -93,7 +93,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     await sql`CREATE TABLE auth.users(id UUID PRIMARY KEY,uid TEXT,display_name TEXT)`;
     await sql`CREATE TABLE auth.groups(id UUID PRIMARY KEY,name TEXT,provider TEXT)`;
     await migrateGroupLabels();
-    await sql`CREATE TABLE auth.service_accounts(id UUID PRIMARY KEY,name TEXT,kind TEXT,title TEXT,handle TEXT,status TEXT NOT NULL DEFAULT 'active')`;
+    await sql`CREATE TABLE auth.service_accounts(id UUID PRIMARY KEY,name TEXT,kind TEXT,title TEXT,handle TEXT,status TEXT NOT NULL DEFAULT 'active',
+      owned_by_user_id UUID,owned_by_type TEXT,managed_by_app TEXT,managed_for_type TEXT)`;
     // Match Core's auth/service-account-groups migration for machine quota checks.
     await sql`CREATE TABLE auth.service_account_groups(
       service_account_id UUID NOT NULL REFERENCES auth.service_accounts(id) ON DELETE CASCADE,
@@ -106,7 +107,8 @@ suite("Assistant quota PostgreSQL boundaries", () => {
     // The queue owner's table migration, not a hand-kept copy (its live triggers need the full AI schema).
     await migrateAiQueuedMessagesTable();
     await sql`INSERT INTO auth.users VALUES(${user}::uuid,'one','One'),(${other}::uuid,'two','Two')`;
-    await sql`INSERT INTO auth.service_accounts(id,name,kind) VALUES(${service}::uuid,'Service','agent'),(${codeService}::uuid,'Build service','code')`;
+    await sql`INSERT INTO auth.service_accounts(id,name,kind,owned_by_type,managed_by_app,managed_for_type) VALUES
+      (${service}::uuid,'Service','agent',NULL,NULL,NULL),(${codeService}::uuid,'Build service','code','demo.item','core','core.code')`;
     await sql`INSERT INTO auth.groups VALUES(${group}::uuid,'Parent','local'),(${child}::uuid,'Child','local')`;
     await sql`INSERT INTO auth.user_groups_v2 VALUES(${user}::uuid,${child}::uuid)`;
     await sql`INSERT INTO auth.group_groups_v2 VALUES(${group}::uuid,${child}::uuid)`;

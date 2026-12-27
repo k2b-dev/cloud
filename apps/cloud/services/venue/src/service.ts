@@ -3,6 +3,7 @@ import {
   type AccessEntry,
   authorizedId,
   buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
   createAccess,
   deleteAccess,
   ensureManagerRemains,
@@ -520,15 +521,15 @@ const readAccessibleVenues = async (
   const cap = subject.credentialCeiling ?? (subject.subject.type === "service_account" ? "none" : "admin");
   if (cap === "none" || !(await mayReadAcrossVenues(subject))) return [];
 
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: subject.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const columns = {
+    userId: sql`a.user_id`,
+    groupId: sql`a.group_id`,
+    serviceAccountId: sql`a.service_account_id`,
+    authenticatedOnly: sql`a.authenticated_only`,
+    permission: sql`a.permission`,
+  };
+  const principalMatch = buildAccessPrincipalCondition({ subject: subject.subject, columns });
+  const level = buildAccessPrincipalPermission({ subject: subject.subject, columns });
   const bindingMatch =
     subject.subject.type === "service_account" && subject.serviceAccountResourceId
       ? sql`v.id = ${subject.serviceAccountResourceId}::uuid`
@@ -537,7 +538,7 @@ const readAccessibleVenues = async (
   const images = page.summary ? sql`NULL::text AS logo_base64, NULL::text AS banner_base64` : sql`v.logo_base64, v.banner_base64`;
   const rows = await sql<(DbVenue & { permission: PermissionLevel })[]>`
     WITH granted AS (
-      SELECT va.venue_id, max(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 END) AS rank
+      SELECT va.venue_id, max(CASE ${level} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 WHEN 'read' THEN 1 END) AS rank
       FROM venue.venue_access va
       JOIN auth.access a ON a.id = va.access_id
       WHERE a.permission <> 'none' AND ${principalMatch}

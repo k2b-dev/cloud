@@ -41,6 +41,22 @@ export const app = defineApp({
 | `appAccess.resources({ adapters })` | Accounts with an effective resource right in at least one selected adapter |
 | `appAccess.grants()` | Identities with `read` or `admin` on the application's access list |
 
+For a service account, its access and its owner decide:
+
+| Account | `signedIn()`, `noGuests()` | `roles()` | `resources()` | `grants()` |
+| --- | --- | --- | --- | --- |
+| Uses the rights of a person, such as a personal API key | Like the person | Like the person | Like the person | Like the person |
+| Account of the organization, such as an agent | Yes | No | With a right of its own or of its group | With an entry for the account or its group |
+| Account of an object or an app, such as an API key at a Space | Yes, also in other applications | No | With a right of its own | With an entry for exactly this account |
+| Account of Code | Only through its mandate | No | Only through its mandate | Only through its mandate |
+
+The API key of an object can therefore call an application such as PDF tools,
+not only the application that owns the object. Inside another application the key
+has no rights at the start: it gets what is public or shared with its account. So
+a signed-in caller is not always a person. Protect everything personal, and
+everything that stores data for its caller, with `auth.requireUser()` or a
+resource permission.
+
 `roles()` accepts Cloud roles, not application-defined roles. Use a group grant
 for an application-specific audience. A standalone service account has no user
 roles; it can use `signedIn`, `noGuests`, or an explicit grant. A Cloud app
@@ -49,11 +65,12 @@ session never regains the Cloud administrator role through this check.
 Spaces, Grids, Contacts, Mail, Pulse, and Venue use `noGuests()`. Guests and
 credentials delegated by them cannot use these apps through pages, API, CLI,
 capabilities, widgets, or search, even with an object grant. Public-route
-exemptions and independent resource-bound keys retain their contracts.
+exemptions keep their contracts, and independent resource-bound keys can use these
+apps like other accounts without a person.
 Operators should [check affected guests before upgrading](/en/docs/operations/app-access-upgrade#check-guest-access-before-upgrading).
 
 Credentials retain their scopes and resource binding. App access opens the
-application; it does not widen a key or replace route and resource checks.
+application. It does not widen a key or replace route and resource checks.
 
 ## Derive entry from existing resource permissions
 
@@ -88,8 +105,9 @@ const workspace = {
   ...workspaceAccess,
   async hasAnyRight(subject, { authority, db, signal }) {
     signal.throwIfAborted();
+    // The key of a workspace stays at its workspace. An account of another app has no binding here.
     const bound = authority.actor.kind === "service_account"
-      && authority.actor.serviceAccount.kind === "resource_bound"
+      && authority.actor.serviceAccount.appId === "inventory"
       ? authority.actor.serviceAccount.resourceId : null;
     const principal = buildAccessPrincipalCondition({
       subject,
@@ -132,9 +150,11 @@ export const access = appAccess.resources({
 Use an indexed existence query and the same effective-right semantics as the
 resource service, including inherited rights, domain eligibility and nested
 groups. A positive grant on an archived or otherwise inaccessible resource
-must not admit the caller. For a bound service account, inspect only its bound
-resource ID. Cloud also restricts it to its app and the matching adapter key;
-standalone and agent accounts use their own grants. Delegated credentials use
+must not admit the caller. For a service account bound to a resource of your
+app, inspect only that resource ID. Cloud also asks only the adapter of its
+resource type. A service account bound to a resource of another app has no
+binding in yours: Cloud asks every adapter, and its own grants decide, as for
+standalone and agent accounts. Delegated credentials use
 their resolved access subject. Guests receive no implicit right and can enter
 only when the resource service grants them a right. Credential scopes remain
 in force.

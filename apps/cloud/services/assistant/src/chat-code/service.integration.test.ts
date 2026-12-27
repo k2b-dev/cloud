@@ -61,7 +61,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TYPE auth.permission_level AS ENUM ('none','read','write','admin');
       CREATE TABLE auth.users(id uuid PRIMARY KEY,display_name text DEFAULT 'Test',uid text DEFAULT 'test',avatar_hash text,auth_epoch bigint NOT NULL DEFAULT 0,account_expires timestamptz,provider text DEFAULT 'local',profile text DEFAULT 'user',status text NOT NULL DEFAULT 'active',is_admin boolean DEFAULT false);
       CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text);
-      CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,kind text,status text);
+      CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,kind text,status text,owned_by_user_id uuid,owned_by_type text,managed_by_app text,managed_for_type text);
       CREATE TABLE auth.service_account_groups(service_account_id uuid,group_id uuid);
       CREATE TABLE auth.user_groups_v2(user_id uuid,group_id uuid);
       CREATE TABLE auth.ipa_user_effective_groups(user_id uuid,group_name text);

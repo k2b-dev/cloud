@@ -5,7 +5,7 @@ section: Guides
 order: 50
 description: Who Code runs as, what the checker records, what an administrator approves, what Cloud checks on every call, and how pages and secrets stay protected.
 tags: [code, security, approval, policy, secrets]
-updated: 2026-11-09
+updated: 2026-12-27
 ---
 
 # Control and security
@@ -33,11 +33,12 @@ request, every tool call in a model loop and every page request uses it.
 | a resource, such as a mailbox | the resource's service account | shares with that account |
 | an application | the application's service account | shares with that account |
 
-A service account starts with no rights. Whoever manages a target shares View
+A service account starts with no shares. Whoever manages a target shares View
 or Edit with the account's handle in the normal share dialog, and can remove
-it again. Manage is never possible. Groups, "all signed-in people" and public
-links grant a Code account nothing; only its own direct shares count. The
-account never receives an API key, an OAuth client or an app key.
+it again. Manage is never possible. Groups and "all signed-in people" grant a Code
+account nothing. It can read what is public, but never change it, also when the
+public share allows Edit. The account never receives an API key, an OAuth client
+or an app key.
 
 Switching Code on grants nothing either. The account pays for AI from its own
 allowance.

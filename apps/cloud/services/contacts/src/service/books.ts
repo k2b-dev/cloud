@@ -1,5 +1,11 @@
 import { sql } from "@k2b/cloud";
-import { type AccessSubject, buildAccessPrincipalCondition, type PermissionLevel } from "@k2b/cloud/server";
+import {
+  type AccessPrincipalColumns,
+  type AccessSubject,
+  buildAccessPrincipalCondition,
+  buildAccessPrincipalPermission,
+  type PermissionLevel,
+} from "@k2b/cloud/server";
 import { escapeLikePattern, serviceAccounts } from "@k2b/cloud/services";
 import { err, fail, ok, type PageParams, type Paginated, paginate, type Result } from "@k2b/stdlib";
 import { withShortId } from "../lib/short-id";
@@ -56,25 +62,26 @@ const mapAdminBook = (row: DbAdminBook): ContactBookAdminListItem => ({
   contactCount: row.contact_count,
 });
 
+/** The columns of a joined `auth.access a` row. */
+const accessRow = (): Required<AccessPrincipalColumns> => ({
+  userId: sql`a.user_id`,
+  groupId: sql`a.group_id`,
+  serviceAccountId: sql`a.service_account_id`,
+  authenticatedOnly: sql`a.authenticated_only`,
+  permission: sql`a.permission`,
+});
+
 /**
  * Lists manual books readable by one authoritative access subject.
  * The facade supplies the credential binding; permissions stay in this query.
  */
 export const list = async (config: { subject: AccessSubject; boundBookId: string | null }) => {
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: config.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const principalMatch = buildAccessPrincipalCondition({ subject: config.subject, columns: accessRow() });
   const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
 
   const rows = await sql<(DbBook & { permission_rank: number; member: boolean })[]>`
     SELECT b.id, b.name, b.description, b.created_at, b.updated_at,
-      MAX(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END)::int AS permission_rank,
+      MAX(CASE ${buildAccessPrincipalPermission({ subject: config.subject, columns: accessRow() })} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END)::int AS permission_rank,
       BOOL_OR(a.user_id IS NOT NULL OR a.group_id IS NOT NULL OR a.service_account_id IS NOT NULL OR a.authenticated_only) AS member
     FROM contacts.books b
     JOIN contacts.book_access ba ON ba.book_id = b.id
@@ -104,15 +111,7 @@ export const findReadableByName = async (config: {
   name: string;
   limit: number;
 }): Promise<ContactBook[]> => {
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: config.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const principalMatch = buildAccessPrincipalCondition({ subject: config.subject, columns: accessRow() });
   const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
 
   const rows = await sql<DbBook[]>`
@@ -148,15 +147,7 @@ export const listPage = async (config: {
   const { page, perPage, offset: pageOffset } = paginate(config.pagination);
   const offset = config.offset ?? pageOffset;
 
-  const principalMatch = buildAccessPrincipalCondition({
-    subject: config.subject,
-    columns: {
-      userId: sql`a.user_id`,
-      groupId: sql`a.group_id`,
-      serviceAccountId: sql`a.service_account_id`,
-      authenticatedOnly: sql`a.authenticated_only`,
-    },
-  });
+  const principalMatch = buildAccessPrincipalCondition({ subject: config.subject, columns: accessRow() });
   const bindingMatch = config.boundBookId ? sql`b.id = ${config.boundBookId}::uuid` : sql`true`;
   const query = config.filter?.query?.trim().toLowerCase() ?? "";
   const queryMatch =
@@ -166,11 +157,12 @@ export const listPage = async (config: {
           OR POSITION(${query} IN LOWER(COALESCE(b.description, ''))) > 0
         )`
       : sql`true`;
+  const level = buildAccessPrincipalPermission({ subject: config.subject, columns: accessRow() });
   const permissionMatch =
     config.filter?.minimumPermission === "admin"
-      ? sql`a.permission = 'admin'::auth.permission_level`
+      ? sql`${level} = 'admin'::auth.permission_level`
       : config.filter?.minimumPermission === "write"
-        ? sql`a.permission IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
+        ? sql`${level} IN ('write'::auth.permission_level, 'admin'::auth.permission_level)`
         : sql`a.permission IN ('read'::auth.permission_level, 'write'::auth.permission_level, 'admin'::auth.permission_level)`;
 
   const [countRow] = await sql<{ count: number }[]>`
@@ -191,7 +183,7 @@ export const listPage = async (config: {
       b.description,
       b.created_at,
       b.updated_at,
-      MAX(CASE a.permission
+      MAX(CASE ${level}
         WHEN 'admin'::auth.permission_level THEN 3
         WHEN 'write'::auth.permission_level THEN 2
         WHEN 'read'::auth.permission_level THEN 1

@@ -23,7 +23,16 @@ import { continueAuditAfter, RESTORE_HEAD_SQL, recordRestore, retire, schemaVers
 import { type BaseStore, GridsDbError } from "../engine/store";
 import type { DeletionStamp } from "../engine/trash";
 import { displayOf } from "../frontend/v2/views/view-model";
-import { type BaseCaller, basePrincipalCondition, boundToOneBase, includingTrash, listBaseAccess, requireBase, scopeCap } from "./access";
+import {
+  type BaseCaller,
+  baseGrantLevel,
+  basePrincipalCondition,
+  boundToOneBase,
+  includingTrash,
+  listBaseAccess,
+  requireBase,
+  scopeCap,
+} from "./access";
 import {
   acknowledgeChanges,
   type ChangeBatch,
@@ -668,7 +677,7 @@ export const listTrashedBases = async (caller: BaseCaller, input: TrashPageInput
   const cap = scopeCap(caller.actor);
   if (cap === "none") return ok({ entries: [], next: null });
   const rows = await sql<(TrashBaseRow & { permission: Exclude<PermissionLevel, "none"> })[]>`
-    SELECT b.*, CASE max(CASE a.permission WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END)
+    SELECT b.*, CASE max(CASE ${baseGrantLevel(caller.accessSubject)} WHEN 'admin' THEN 3 WHEN 'write' THEN 2 ELSE 1 END)
       WHEN 3 THEN 'admin' WHEN 2 THEN 'write' ELSE 'read' END AS permission
     FROM grids.bases b JOIN grids.base_access ba ON ba.base_id = b.id JOIN auth.access a ON a.id = ba.access_id
     WHERE b.deleted_at IS NOT NULL AND (${after ?? null}::uuid IS NULL OR b.id > ${after ?? null}::uuid)

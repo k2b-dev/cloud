@@ -5,7 +5,7 @@ section: Identity and access
 order: 358
 description: Let durable app work call another application without storing a user's session or API key.
 tags: [identity, background, capabilities, mandates]
-updated: 2026-12-09
+updated: 2026-12-27
 ---
 
 # Background authority mandates
@@ -181,8 +181,9 @@ All entry points share that entry. Pending entries cannot issue; the existing
 15-minute confirmation window and 100-pending-per-person limit still apply.
 Only the authenticated runner bridge can issue Code invocations, bound to the
 run, version, subject and current entry revision. Target applications check
-current rights. Code service accounts use only their own resource grants;
-signed-in, public and group grants supply no access.
+current rights. Code service accounts use their own resource grants
+and can read what is public. A public grant never lets them change anything.
+Signed-in and group grants supply no access.
 
 Existing `core` Code mandates keep their saved policies and never become
 policy-free through update, resume or same-version reactivation. Explicit

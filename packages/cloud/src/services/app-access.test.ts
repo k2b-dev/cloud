@@ -110,7 +110,7 @@ describe("application entry rules", () => {
     expect(evaluateAppAccess(person({ roles: ["admin"] }), app, { app_id: app.id, configured: true, permission: null })).toBe(false);
     expect(evaluateAppAccess(person(), { id: "new", access: appAccess.grants() })).toBe(false);
   });
-  test("credential scope, resource binding and expiry cap all rules", () => {
+  test("credential scope and expiry cap all rules; the key of another app's object enters like any other account", () => {
     setSystemTime(new Date("2026-10-22T12:00:00Z"));
     const authority = service();
     const app = { id: "invoices", access: appAccess.signedIn() };
@@ -118,7 +118,9 @@ describe("application entry rules", () => {
     expect(evaluateAppAccess({ ...authority, scopes: ["ai:inference"] }, app)).toBe(false);
     if (authority.actor.kind !== "service_account") throw new Error("fixture");
     authority.actor.serviceAccount = { ...authority.actor.serviceAccount, kind: "resource_bound", appId: "files" };
-    expect(evaluateAppAccess(authority, app)).toBe(false);
+    expect(evaluateAppAccess(authority, app)).toBe(true);
+    expect(evaluateAppAccess(authority, { id: "ops", access: appAccess.roles(["admin"]) })).toBe(false);
+    expect(evaluateAppAccess(authority, { id: "listed", access: appAccess.grants() })).toBe(false);
     authority.actor.serviceAccount.appId = "invoices";
     expect(evaluateAppAccess(authority, app)).toBe(true);
     authority.actor.credentialExpiresAt = "2026-10-22T12:00:00Z";
@@ -190,7 +192,7 @@ describe("resource-derived app access", () => {
     }
   });
 
-  test("credential ceilings are checked before the adapter; a bound account selects only its resource type", async () => {
+  test("credential ceilings are checked before the adapter; a bound account of this app selects only its resource type", async () => {
     setSystemTime(new Date("2026-10-28T12:00:00Z"));
     const workspace = mock(async () => true);
     const project = mock(async () => true);
@@ -209,10 +211,14 @@ describe("resource-derived app access", () => {
         resourceType: "project",
         resourceId: "one",
       };
-      expect(await canUseApp(authority, app)).toBe(false);
       authority.actor.serviceAccount.appId = app.id;
       expect(await canUseApp(authority, app)).toBe(true);
       expect(workspace).not.toHaveBeenCalled();
+      expect(project).toHaveBeenCalledTimes(1);
+      // The account of another app's object has no type here, so what was shared with it decides, whatever its type is called.
+      authority.actor.serviceAccount.appId = "other";
+      expect(await canUseApp({ ...authority }, app)).toBe(true);
+      expect(workspace).toHaveBeenCalledTimes(1);
       expect(project).toHaveBeenCalledTimes(1);
       authority.actor.credentialExpiresAt = "2026-10-28T12:00:00Z";
       expect(await canUseApp(authority, app)).toBe(false);

@@ -486,7 +486,7 @@ describe("CodeProject overview (code-ueberall v4)", () => {
   test("the side column says what it runs as, its quota and how to edit it locally", () => {
     const side = markup.slice(markup.indexOf('<aside class="cp-ctx"'));
     expect(words(side)).toContain(
-      "Läuft als Rechte › Der Code läuft als eigenes Dienstkonto „Code von info@moebel-beispiel.de“. Es darf nur, was man mit ihm teilt.",
+      "Läuft als Rechte › Der Code läuft als eigenes Dienstkonto „Code von info@moebel-beispiel.de“. Es darf, was man mit ihm teilt, und lesen, was öffentlich ist.",
     );
     expect(side).toContain('href="/app/mail/Mb4kd2/code?tab=rights"');
     expect(words(side)).toContain(`Kennung ${state.code.serviceAccountHandle}`);

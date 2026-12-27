@@ -1,6 +1,7 @@
 import { afterAll, expect, test } from "bun:test";
 import { sql } from "@k2b/cloud";
 import type { ResourcePrincipal } from "@k2b/cloud/contracts";
+import { insertCodeAccount } from "../../../../../scripts/fixtures/code-account";
 import { databaseSuite, testInfra, useMigratedDatabase } from "../../../../../scripts/fixtures/test-infra";
 
 const database = testInfra.database ? await useMigratedDatabase("spaces_readers") : undefined;
@@ -30,12 +31,13 @@ suite("spaces current resource readers", () => {
     const parentGroupId = crypto.randomUUID();
     const user = { type: "user", userId } as const;
     const account = { type: "service_account", serviceAccountId: accountId } as const;
+    const code = { type: "service_account", serviceAccountId: codeId } as const;
     const bound = { type: "service_account", serviceAccountId: boundId } as const;
     const delegated = { type: "service_account", serviceAccountId: delegatedId } as const;
     const candidates: ResourcePrincipal[] = [
       user,
       account,
-      { type: "service_account", serviceAccountId: codeId },
+      code,
       bound,
       delegated,
       { type: "user", userId: expiredId },
@@ -60,8 +62,8 @@ suite("spaces current resource readers", () => {
         (${expiredId}::uuid, ${expiredId}, 'local', 'user', 'Expired', 'User', 'Expired User')`;
       await sql`UPDATE auth.users SET account_expires = '2000-01-01T00:00:00Z' WHERE id = ${expiredId}::uuid`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, status) VALUES
-        (${accountId}::uuid, ${accountId}, 'agent', 'active'), (${disabledId}::uuid, ${disabledId}, 'standalone', 'disabled'),
-        (${codeId}::uuid, ${`code:demo.item:${codeId}`}, 'code', 'active')`;
+        (${accountId}::uuid, ${accountId}, 'agent', 'active'), (${disabledId}::uuid, ${disabledId}, 'standalone', 'disabled')`;
+      await insertCodeAccount(`demo.item:${codeId}`, { id: codeId });
       await sql`INSERT INTO auth.service_accounts (id, name, kind, app_id, resource_type, resource_id)
         VALUES (${boundId}::uuid, ${boundId}, 'resource_bound', 'spaces', 'space', ${containerId})`;
       await sql`INSERT INTO auth.service_accounts (id, name, kind, delegated_user_id)
@@ -141,15 +143,13 @@ suite("spaces current resource readers", () => {
         grants.push(grant.id);
         await sql`INSERT INTO spaces.space_access (space_id, access_id) VALUES (${containerId}::uuid, ${grant.id}::uuid)`;
         // Expired, disabled and deleted principals stay excluded even for public grants. All signed-in people
-        // are people: a personal key counts as its person, an agent needs its own right.
-        const readers = authenticated ? [user, delegated] : [user, account, delegated];
+        // are people: a personal key counts as its person, an agent needs its own right. Code reads what is public.
+        const readers = authenticated ? [user, delegated] : [user, account, code, delegated];
         expect(await check()).toEqual(readers);
         expect(await checkContainer()).toEqual(readers);
         await sql`DELETE FROM auth.access WHERE id = ${grant.id}::uuid`;
       }
-      // Code was excluded from both the group and signed-in/public grants above.
-      // Its own grant is the only path through the same public readable contract.
-      const code = { type: "service_account", serviceAccountId: codeId } as const;
+      // Code was excluded from the group and the signed-in grants above. Its own grant counts like any other.
       const [codeGrant] = await sql<{ id: string }[]>`INSERT INTO auth.access(service_account_id, permission)
         VALUES (${codeId}::uuid, 'write') RETURNING id`;
       if (!codeGrant) throw new Error("Expected code grant");

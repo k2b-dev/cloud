@@ -5,7 +5,7 @@ section: Identity and access
 order: 350
 description: Create API keys for one application resource without bypassing resource authorization.
 tags: [identity, service-accounts, api-keys]
-updated: 2026-12-16
+updated: 2026-12-27
 ---
 
 # Resource API keys
@@ -25,9 +25,9 @@ The API stores every account without a person under the technical name
 | Kind | What it is | Grants |
 | --- | --- | --- |
 | `user_delegated` | A person's API key | The person's live grants |
-| `resource_bound` | An API key at one app resource | Explicit grants on that resource |
+| `resource_bound` | An API key at one app resource | Explicit grants to the key's account, and public grants |
 | `agent`, `standalone` | An agent; `standalone` for accounts created before agents existed | Explicit grants to the agent |
-| `code` | A service account, the account that Code runs as | Explicit grants to that account |
+| `code` | A service account, the account that Code runs as | Explicit grants to that account, and reading what is public |
 
 Personal API keys use the `user_delegated` kind and resource API keys the
 `resource_bound` kind. Agents are created by an administrator; see
@@ -176,6 +176,11 @@ resource grant.
 Every request made with the key must match its exact `appId`, `resourceType`,
 and `resourceId`. Resolve the service-account grant and cap it with the
 credential scope. Scopes never create access.
+
+Your application can also receive the key of a resource of another application,
+because [app access](/en/docs/identity/app-access) does not depend on the
+binding. Compare `appId` before you use `resourceId`, and require a person with
+`auth.requireUser()` for personal data.
 
 Use the canonical
 [resource-credential authorization recipe](/en/docs/identity/authorization#limit-resource-bound-credentials)

@@ -5,7 +5,7 @@ section: Work
 order: 142
 description: Use supplied Code, record CLI commands, capabilities, and resource events with explicit base access.
 tags: [grids, automation, code, cli, capabilities]
-updated: 2026-12-24
+updated: 2026-12-27
 ---
 
 # Automate Grids
@@ -80,7 +80,8 @@ handler's behavior. Submit and activate only after reviewing the calls and resul
 
 Code owned by a base runs as its dedicated account. It starts without access.
 Grant View for reads or Edit for writes by its exact handle; Code accounts
-cannot receive Manage or inherit group/public access. Revocation applies on
+cannot receive Manage or inherit group access. If a base is public, Code can
+read it without a share, but never change it. Revocation applies on
 subsequent checks. Reactivation does not restore a grant.
 
 Renaming the base updates its Code account's title, keeping handle and grants.

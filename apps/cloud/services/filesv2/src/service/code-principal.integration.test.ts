@@ -3,6 +3,7 @@ import { sql } from "@k2b/cloud";
 import type { RequestActor } from "@k2b/cloud/server";
 import { accounts, serviceAccounts } from "@k2b/cloud/services";
 import { Hono } from "hono";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor } from "../../../../../../scripts/fixtures/test-infra";
 import "../../../../../../scripts/fixtures/authorization-preload";
@@ -18,9 +19,8 @@ suite("Files Code principals use normal storage grants", () => {
     const suffix = crypto.randomUUID();
     const [person] = await sql<{ id: string }[]>`INSERT INTO auth.users (uid, provider, profile, display_name, admin)
       VALUES (${`files-code-admin-${suffix}`}, 'local', 'user', 'Storage manager', true) RETURNING id`;
-    const [machine] = await sql<{ id: string }[]>`INSERT INTO auth.service_accounts (name, kind)
-      VALUES (${`code:demo.item:${suffix}`}, 'code') RETURNING id`;
-    if (!person || !machine) throw new Error("Missing identity fixture");
+    const machine = await insertCodeAccount(`demo.item:${suffix}`);
+    if (!person) throw new Error("Missing identity fixture");
     const user = await accounts.users.get({ id: person.id });
     const serviceAccount = await serviceAccounts.get({ id: machine.id });
     if (!user || !serviceAccount) throw new Error("Missing identity");
@@ -58,7 +58,8 @@ suite("Files Code principals use normal storage grants", () => {
         const reads = await meter.during(async () => {
           expect(await storagePermission(actor, binding, "")).toBe("read");
         });
-        expect(reads.filter((query) => query.includes("auth.access"))).toHaveLength(1);
+        // The meter keeps only the start of a statement, which names the level before the table.
+        expect(reads.filter((query) => /auth\.access|a\.permission/.test(query))).toHaveLength(1);
       } finally {
         await meter.close();
       }

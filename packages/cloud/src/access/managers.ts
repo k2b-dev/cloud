@@ -1,17 +1,22 @@
-import type { PermissionLevel, Principal, ServiceAccountKind } from "../contracts/shared";
+import type { PermissionLevel, Principal, ServiceAccount, ServiceAccountKind } from "../contracts/shared";
+import { isOrganizationAccount, usesOwnerRights } from "./service-account-facts";
 
 /** The fields of an access entry that decide whether it manages its resource. */
 export type ManagerCandidate = {
   principal: Principal;
   permission: PermissionLevel;
+  /** Enough for an app that still reads the kind. */
   serviceAccountKind?: ServiceAccountKind | null;
+  /** Who owns the account and who looks after it. Decides before `serviceAccountKind`; both give the same answer. */
+  serviceAccountFacts?: Required<Pick<ServiceAccount, "owner" | "managedBy">>;
 };
 
 /**
  * Whether an entry keeps its resource manageable: `admin` for a user, a group,
- * all signed-in people, or a standalone or agent service account. Public access
- * never counts, and neither do resource-bound or user-delegated keys: they
- * disappear with their key or their user without passing the resource's rules.
+ * all signed-in people, or a service account of the organization that was created
+ * by hand. Public access never counts, and neither do accounts of a person, an
+ * object, an app or a Code: they disappear with their owner without passing the
+ * resource's rules.
  */
 export const isManagerEntry = (entry: ManagerCandidate): boolean => {
   if (entry.permission !== "admin") return false;
@@ -21,7 +26,7 @@ export const isManagerEntry = (entry: ManagerCandidate): boolean => {
     case "authenticated":
       return true;
     case "service_account":
-      return entry.serviceAccountKind === "standalone" || entry.serviceAccountKind === "agent";
+      return isOrganizationAccount({ kind: entry.serviceAccountKind, ...entry.serviceAccountFacts });
     case "public":
       return false;
   }
@@ -30,3 +35,11 @@ export const isManagerEntry = (entry: ManagerCandidate): boolean => {
 /** Whether a change from `before` to `after` takes a resource from at least one manager to none. */
 export const removesLastManager = (before: readonly ManagerCandidate[], after: readonly ManagerCandidate[]): boolean =>
   before.some(isManagerEntry) && !after.some(isManagerEntry);
+
+/**
+ * Whether the caller may create something at the top of an app and so become its first manager: people, also through a
+ * key with all their rights, and accounts of the organization that were created by hand. The account of an object, an
+ * app or a Code may not, because it cannot stay a manager.
+ */
+export const canBecomeFirstManager = (actor: { kind: "user" } | { kind: "service_account"; serviceAccount: ServiceAccount }): boolean =>
+  actor.kind === "user" || usesOwnerRights(actor.serviceAccount) || isOrganizationAccount(actor.serviceAccount);

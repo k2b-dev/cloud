@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type ResourcePrincipal, ResourcePrincipalSchema } from "../../contracts/capabilities";
-import type { AccessSubject } from "../../contracts/shared";
+import type { AccessSubject, ServiceAccountAccess } from "../../contracts/shared";
 import { sql } from "../../runtime/clients";
 import { decodeAccountCategoryEnabled } from "../account-category-policy";
 import { accountLockedSql } from "../account-lock";
@@ -17,14 +17,14 @@ export type ResourceReader = {
 type UserRow = { id: string; category_enabled: string | null };
 type AccountRow = {
   id: string;
-  kind: ServiceAccount["kind"];
-  delegated_user_id: string | null;
+  account_access: ServiceAccountAccess;
+  owned_by_user_id: string | null;
   app_id: string | null;
   resource_type: string | null;
   resource_id: string | null;
 };
 
-/** Resolve at most 500 current accounts, including delegated users, account-category policy, expiry, and FreeIPA locks.
+/** Resolve at most 500 current accounts, including the person whose rights an account uses, account-category policy, expiry, and FreeIPA locks.
  * Grants and resource bindings remain the resource provider's responsibility.
  */
 export const resolveResourceReaders = async (principals: readonly ResourcePrincipal[]): Promise<ResourceReader[]> => {
@@ -33,14 +33,14 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
   const userIds = input.flatMap((principal) => (principal.type === "user" ? [principal.userId] : []));
   const accountIds = input.flatMap((principal) => (principal.type === "service_account" ? [principal.serviceAccountId] : []));
   const accounts = await sql<AccountRow[]>`
-    SELECT id, kind, delegated_user_id, app_id, resource_type, resource_id
+    SELECT id, account_access, owned_by_user_id, app_id, resource_type, resource_id
     FROM auth.service_accounts WHERE id = ANY(${toPgUuidArray(accountIds)}::uuid[]) AND status = 'active'
   `;
   const users = await sql<UserRow[]>`
     SELECT u.id, category.value AS category_enabled FROM auth.users u
     LEFT JOIN settings.entries category ON category.key = 'user.category.' ||
       CASE WHEN u.provider = 'ipa' THEN 'freeipa' WHEN u.profile = 'guest' THEN 'guest' ELSE 'login' END || '.enabled'
-    WHERE u.id = ANY(${toPgUuidArray([...userIds, ...accounts.flatMap((account) => (account.delegated_user_id ? [account.delegated_user_id] : []))])}::uuid[])
+    WHERE u.id = ANY(${toPgUuidArray([...userIds, ...accounts.flatMap((account) => (account.account_access === "owner" && account.owned_by_user_id ? [account.owned_by_user_id] : []))])}::uuid[])
       AND (u.account_expires IS NULL OR u.account_expires > clock_timestamp())
       AND NOT ${accountLockedSql(sql`u.id`)}
   `;
@@ -58,12 +58,12 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
     }
     const account = accountsById.get(principal.serviceAccountId.toLowerCase());
     if (!account) return [];
-    if (account.kind === "user_delegated")
-      return account.delegated_user_id && allowedUsers.has(account.delegated_user_id)
+    if (account.account_access === "owner")
+      return account.owned_by_user_id && allowedUsers.has(account.owned_by_user_id)
         ? [
             {
               principal,
-              subject: { type: "user", userId: account.delegated_user_id, delegatedByServiceAccountId: account.id },
+              subject: { type: "user", userId: account.owned_by_user_id, delegatedByServiceAccountId: account.id },
               binding: null,
             },
           ]
@@ -73,9 +73,7 @@ export const resolveResourceReaders = async (principals: readonly ResourcePrinci
         principal,
         subject: { type: "service_account", serviceAccountId: account.id },
         binding:
-          account.kind === "resource_bound"
-            ? { appId: account.app_id, resourceType: account.resource_type, resourceId: account.resource_id }
-            : null,
+          account.app_id !== null ? { appId: account.app_id, resourceType: account.resource_type, resourceId: account.resource_id } : null,
       },
     ];
   });

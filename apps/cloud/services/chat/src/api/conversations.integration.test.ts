@@ -8,6 +8,7 @@ import { serviceAccountCredentials, toPgTextArray, toPgUuidArray } from "@k2b/cl
 import { createTestSession } from "@k2b/cloud/services/session/session.test-fixture";
 import { Hono } from "hono";
 import { uniqueCallerAddress } from "../../../../../../scripts/fixtures/caller-address";
+import { insertCodeAccount } from "../../../../../../scripts/fixtures/code-account";
 import { inLockOrder } from "../../../../../../scripts/fixtures/lock-order";
 import { meterSql } from "../../../../../../scripts/fixtures/sql-meter";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
@@ -2057,10 +2058,7 @@ suite("chat conversations, people, and directory groups", () => {
     const owner = await user(),
       headers = await cookie(owner),
       chat = await fixture(owner);
-    const [account] = await sql<
-      { id: string }[]
-    >`INSERT INTO auth.service_accounts(name,kind) VALUES('code:demo.item:chat-member','code') RETURNING id`;
-    if (!account) throw new Error("Missing Code account");
+    const account = await insertCodeAccount("demo.item:chat-member");
     trackedAccounts.push(account.id);
     const response = await request(headers, `/${chat.shortId}/members`, "POST", {
       members: [{ type: "service_account", serviceAccountId: account.id }],
