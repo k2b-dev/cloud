@@ -103,7 +103,7 @@ render(
                           onClick: () => {
                             window.calls.refresh++;
                             setRefreshing(true);
-                            setTimeout(() => setRefreshing(false), 300);
+                            window.finishRefresh = () => setRefreshing(false);
                           },
                           children: icon("ti-refresh") }),
                       ),
@@ -142,6 +142,7 @@ type Fixture = {
   setContext: (value: number) => void;
 };
 declare const fixture: Fixture;
+declare const finishRefresh: () => void;
 declare const calls: { compact: number; refresh: number; retry: number };
 
 let browser: Browser;
@@ -307,6 +308,7 @@ test("the details hold the old context window and the budget, and the summary ic
     expect(await page.evaluate(() => calls.refresh)).toBe(1);
     const refreshing = '.k2b-chat-context-popup button[aria-label="Aktualisieren"]';
     expect(await page.locator(refreshing).isDisabled()).toBe(true);
+    await page.evaluate(() => finishRefresh());
     await page.waitForFunction((selector) => !document.querySelector<HTMLButtonElement>(selector)?.disabled, refreshing);
     await expect(trigger.getAttribute("aria-expanded")).resolves.toBe("true");
     expect(await page.evaluate(() => Boolean(document.activeElement?.closest(".k2b-chat-context-popup")))).toBe(true);
