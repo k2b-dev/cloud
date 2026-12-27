@@ -17,7 +17,8 @@ let islandId: string;
 
 // The island's server markup, as the page sends it before the island's script runs.
 const link = `<a href="?section=history"><span>History</span></a>`;
-const markup = `<section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target">Values</div><button id="other">Other</button></section>`;
+const below = `<input name="note" value=""><div style="height:3000px">More</div>`;
+const markup = `<section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target">Values</div><button id="other">Other</button>${below}</section>`;
 
 beforeAll(async () => {
   root = makeTempRoot(".ssr-focus-engine-");
@@ -28,7 +29,7 @@ beforeAll(async () => {
     export default function Focus() {
       onMount(() => { document.documentElement.dataset.mounted = "yes"; });
       const count = () => { document.documentElement.dataset.focusins = String(Number(document.documentElement.dataset.focusins ?? 0) + 1); };
-      return <section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target" data-client="yes" onFocusIn={count}>Values</div><button id="other">Other</button></section>;
+      return <section>${link}<h2>Chart</h2><div class="chart" tabindex="0" id="target" data-client="yes" onFocusIn={count}>Values</div><button id="other">Other</button><input name="note" value="" /><div style="height:3000px">More</div></section>;
     }`,
   );
   islandId = islandIdFromFile(island, root);
@@ -90,6 +91,28 @@ test("focus taken on the server markup moves to the same element when the island
     await page.close();
   }
 });
+
+for (const field of ["#target", "input"])
+  test(`focus that moves to the island's own element leaves the page where the person scrolled it: ${field}`, async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`${origin}/`);
+      await page.waitForFunction(() => typeof (window as unknown as { mountIsland?: unknown }).mountIsland === "function");
+      await page.focus(field);
+      if (field === "input") await page.keyboard.type("typed");
+      await page.evaluate(async () => {
+        window.scrollTo(0, 1500);
+        await (window as unknown as { mountIsland: () => Promise<unknown> }).mountIsland();
+      });
+      await page.waitForFunction(() => document.documentElement.dataset.mounted === "yes");
+      expect(await page.evaluate((field) => [document.activeElement === document.querySelector(field), scrollY], field)).toEqual([
+        true,
+        1500,
+      ]);
+    } finally {
+      await page.close();
+    }
+  });
 
 test("a heading focused by page navigation keeps focus when the island replaces the server markup", async () => {
   const page = await browser.newPage();

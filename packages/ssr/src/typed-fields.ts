@@ -149,10 +149,11 @@ export const restoreTypedFields = (root: Element, carried: readonly Carried[]): 
 
 /**
  * Focus the counterpart of the focused field with the person's selection. Its value was set before the focus, so the
- * browser would not report a change on leaving it: if the person leaves it unchanged, `change` follows then.
+ * browser would not report a change on leaving it: if the person leaves it unchanged, `change` follows then. The page
+ * does not scroll to the field: the person may read somewhere else by now.
  */
 export const focusTypedField = ({ field, selection: [start, end, direction], restored }: Focus) => {
-  field.focus();
+  field.focus({ preventScroll: true });
   if (start !== null && end !== null) field.setSelectionRange(start, end, direction ?? undefined);
   if (restored !== undefined)
     field.addEventListener(

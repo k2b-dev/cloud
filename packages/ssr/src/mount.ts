@@ -178,8 +178,9 @@ const mountElement = <Props extends object>(
           const typedFocus = restoreTypedFields(element, typed);
           if (typedFocus) focusTypedField(typedFocus);
           else if (node instanceof HTMLElement) {
-            if (restoreHeading(active, node)) node.focus({ preventScroll: true });
-            else node.focus();
+            restoreHeading(active, node);
+            // The person may have scrolled on since they pressed or focused it.
+            node.focus({ preventScroll: true });
           }
         };
       }
