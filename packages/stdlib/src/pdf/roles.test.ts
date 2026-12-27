@@ -201,38 +201,30 @@ describe("what a program adds to any object stays, or a notice names it", () => 
 });
 
 describe("a link stays a link, whatever else names it", () => {
-  /** Each names the link once more, as something that has no meaning for links. */
-  const PLACES: Record<string, (link: string) => { page?: string; resources?: string; catalog?: string; trailer?: string }> = {
-    nothing: () => ({}),
-    ...Object.fromEntries(
-      ["Properties", "ColorSpace", "Font", "XObject", "Pattern", "ExtGState", "Shading"].flatMap((list) => [
-        [`the list ${list}`, (link: string) => ({ resources: `/${list} ${link}` })],
-        [`an item of ${list}`, (link: string) => ({ resources: `/${list} << /Mine ${link} >>` })],
-      ]),
-    ),
-    ...Object.fromEntries(
-      [
-        "/PieceInfo LINK",
-        "/PieceInfo << /Mine << /Private LINK >> >>",
-        "/Group << /S /Transparency /I LINK >>",
-        "/ACME_Data LINK",
-        "/ACME_Data [LINK]",
-        "/Metadata LINK",
-        "/Thumb LINK",
-      ].map((entry) => [`the page with ${entry}`, (link: string) => ({ page: entry.replace("LINK", link) })]),
-    ),
-    ...Object.fromEntries(
-      [
+  /**
+   * Each entry names one link once more, as something that has no meaning for links. A page or a document can have an entry
+   * only once, so there are several sets.
+   */
+  const LISTS = ["Properties", "ColorSpace", "Font", "XObject", "Pattern", "ExtGState", "Shading"];
+  const PLACES: { page?: string[]; resources?: string[]; catalog?: string[]; trailer?: string[] }[] = [
+    {
+      page: ["/PieceInfo LINK", "/Group << /S /Transparency /I LINK >>", "/ACME_Data LINK", "/Metadata LINK", "/Thumb LINK"],
+      resources: LISTS.map((list) => `/${list} LINK`),
+      catalog: [
         ...["Dests", "PieceInfo", "Extensions", "MarkInfo", "Legal", "Collection", "SpiderInfo", "ACME_Data"].map((key) => `/${key} LINK`),
         "/StructTreeRoot << /Type /StructTreeRoot /ClassMap LINK >>",
-        "/StructTreeRoot << /Type /StructTreeRoot /RoleMap LINK >>",
-        "/StructTreeRoot << /Type /StructTreeRoot /K << /S /P /A LINK >> >>",
         "/Threads [<< /Type /Thread /I LINK >>]",
         "/DPartRoot << /Type /DPartRoot /DPartRootNode << /Type /DPart /DPM LINK >> >>",
-      ].map((entry) => [`the document with ${entry}`, (link: string) => ({ catalog: entry.replace("LINK", link) })]),
-    ),
-    "the trailer as Info": (link) => ({ trailer: `/Info ${link}` }),
-  };
+      ],
+      trailer: ["/Info LINK"],
+    },
+    {
+      page: ["/PieceInfo << /Mine << /Private LINK >> >>", "/ACME_Data [LINK]"],
+      resources: LISTS.map((list) => `/${list} << /Mine LINK >>`),
+      catalog: ["/StructTreeRoot << /Type /StructTreeRoot /RoleMap LINK >>"],
+    },
+    { catalog: ["/StructTreeRoot << /Type /StructTreeRoot /K << /S /P /A LINK >> >>"] },
+  ];
   /** What a link does, with further entries that make it look like something else. */
   const LINKS: Record<string, { entries: string; target: (page: number) => number | string }> = {
     "a view": { entries: "/Dest [1 /Fit]", target: (page) => page },
@@ -242,29 +234,40 @@ describe("a link stays a link, whatever else names it", () => {
     "a jump of another type": { entries: "/A << /Type /StructElem /S /GoTo /D [1 /Fit] >>", target: (page) => page },
     "an address": { entries: "/S /D /A << /S /URI /URI (page.html) >>", target: () => "https://example.com/docs/page.html" },
   };
-  for (const [place, write] of Object.entries(PLACES))
-    for (const [kind, { entries, target }] of Object.entries(LINKS)) {
-      // A picture that names a page is damage, and the file is refused.
-      test(`${kind}, and ${place}`, async () => {
+  // A picture that names a page is damage, and the file is refused.
+  for (const [set, { page: own = [], resources = [], catalog = [], trailer = [] }] of PLACES.entries())
+    for (const [kind, { entries, target }] of Object.entries(LINKS))
+      test(`${kind}, set ${set + 1} of the places`, async () => {
         const draft = new Draft("link");
-        const [page, link] = [draft.pdf.reserve(), draft.pdf.reserve()];
-        const { page: own = "", resources = "", catalog = "", trailer } = write(`${link} 0 R`);
-        draft.pdf.set(link, `<< /Subtype /Link /Rect [0 0 90 90] ${entries.replace("PAGE", `${page} 0 R`)} >>`);
-        draft.page({ annotations: [`${link} 0 R`], entries: own }, page);
+        const page = draft.pdf.reserve();
+        const link = () => draft.pdf.add(`<< /Subtype /Link /Rect [0 0 90 90] ${entries.replace("PAGE", `${page} 0 R`)} >>`);
+        // The first link has no other place. Each place has a link of its own.
+        const annotations = [`${link()} 0 R`];
+        const places = ["nothing"];
+        const write = (list: readonly string[]) =>
+          list
+            .map((entry) => {
+              const one = `${link()} 0 R`;
+              annotations.push(one);
+              places.push(entry);
+              return entry.replace("LINK", one);
+            })
+            .join(" ");
+        const [onPage, inResources, inCatalog, inTrailer] = [own, resources, catalog, trailer].map(write);
+        draft.page({ annotations, entries: onPage }, page);
         const object = draft.pdf.objects[page]!;
-        const list = resources.startsWith("/Font ") ? object.body.replace(/\/Font << .*? >>/, "") : object.body;
-        object.body = list.replace("/Resources <<", `/Resources << ${resources}`);
+        const body = resources.length ? object.body.replace(/\/Font << .*? >>/, "") : object.body;
+        object.body = body.replace("/Resources <<", `/Resources << ${inResources}`);
         draft.page();
-        const file = draft.build(`/URI << /Base (https://example.com/docs/) >> ${catalog}`, { trailer });
+        const file = draft.build(`/URI << /Base (https://example.com/docs/) >> ${inCatalog}`, { trailer: inTrailer });
         for (const [where, result] of Object.entries(await results(file))) {
           const { pages } = await readPdfjs(result.bytes);
           const [at, goal] = { second: [4, 5], moved: [2, 1] }[where] ?? [1, 2];
-          const found = pages[at! - 1]!.annotations.map((annotation) => annotation.target);
-          expect({ where, found }).toEqual({ where, found: [target(goal!)] });
+          const found = pages[at! - 1]!.annotations.map((annotation, index) => [places[index], annotation.target]);
+          expect({ where, found }).toEqual({ where, found: places.map((place) => [place, target(goal!)]) });
           expect(result.notices.map(({ code }) => code)).not.toContain("links_removed");
         }
       });
-    }
   test("the script of a link that looks like a tag is reported", async () => {
     const draft = new Draft("script");
     draft.page({ annotations: [`<< /Subtype /Link /Rect [0 0 9 9] /P 0 /S /D /A << /S /JavaScript /JS (go\\(\\)) >> >>`] });

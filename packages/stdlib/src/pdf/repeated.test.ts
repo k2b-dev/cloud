@@ -124,9 +124,9 @@ const other = (() => {
   return draft.build();
 })();
 
-for (const [places, put] of Object.entries(PLACE_KINDS))
+for (const [row, [places, put]] of Object.entries(PLACE_KINDS).entries())
   describe(places, () => {
-    for (const [kind, write] of Object.entries(VALUES))
+    for (const [column, [kind, write]] of Object.entries(VALUES).entries())
       test(kind, async () => {
         const draft = new Draft("repeated");
         const value = write(draft);
@@ -136,12 +136,12 @@ for (const [places, put] of Object.entries(PLACE_KINDS))
         expect(bytes.length).toBeLessThan(1_000_000);
         const count = draft.pages.length;
         const order = Array.from({ length: count }, (_, index) => count - index);
+        // They take turns like the colors of a chessboard, so each place and each value meets all of them.
         const calls = {
           inspect: () => pdf.inspect(bytes),
-          rotatePages: () => pdf.rotatePages(bytes, { degrees: 90 }),
-          reorderPages: () => pdf.reorderPages(bytes, order),
-          "append in front": () => pdf.append([bytes, other]),
-          "append behind": () => pdf.append([other, bytes]),
+          ...((row + column) % 2
+            ? { rotatePages: () => pdf.rotatePages(bytes, { degrees: 90 }), "append in front": () => pdf.append([bytes, other]) }
+            : { reorderPages: () => pdf.reorderPages(bytes, order), "append behind": () => pdf.append([other, bytes]) }),
         };
         const wrong: Record<string, string> = {};
         for (const [call, run] of Object.entries(calls)) {

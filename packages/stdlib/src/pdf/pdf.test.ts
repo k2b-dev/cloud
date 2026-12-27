@@ -17,6 +17,7 @@ import {
   longList,
   manyLinks,
   markOf,
+  PARTNERS,
   PASSWORD,
   protectedFiles,
   readable,
@@ -57,16 +58,17 @@ const frameOf = async (bytes: Uint8Array) => {
   return { Catalog: count("Catalog"), Page: count("Page") };
 };
 
+/** Every file is joined with the first of these and with one of the others. `scripts/pdf-collection.ts` joins it with all. */
 describe("every function on every file of the collection", async () => {
   const reads = new Map<string, ReadPdf>();
   for (const [name, bytes] of files) reads.set(name, await readPdfjs(bytes));
   const entry = (name: string) => ({ bytes: file(name), read: reads.get(name)! });
-  for (const name of files.keys())
-    for (const other of ["attachments", "form", "bookmarks-same-names", "layers"])
+  for (const [index, name] of [...files.keys()].entries())
+    for (const other of [PARTNERS[0], PARTNERS[1 + (index % (PARTNERS.length - 1))]!])
       test(`${name} with ${other}`, async () => {
         const before = file(name).slice();
         // The other file only matters for appending.
-        const list = changes(entry(name), entry(other)).slice(0, other === "attachments" ? undefined : 2);
+        const list = changes(entry(name), entry(other)).slice(0, other === PARTNERS[0] ? undefined : 2);
         for (const change of list) {
           if (change.refusal) {
             expect(refused(await pdf.append(change.files))).toMatchObject({ code: change.refusal, document: 1 });

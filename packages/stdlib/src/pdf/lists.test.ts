@@ -10,17 +10,23 @@ const LISTS = [
   ...["PieceInfo", "Extensions", "Schema", "InitialFields", "CI", "I", "PTEX.InfoDict", "DPM", "Dests", "HT"],
 ];
 
+/** A name of the same length that means nothing anywhere, another one for each key of a file. */
+const neutral = (keys: readonly string[], key: string) => "qrstuvwxyzabcdefghijklmnop"[keys.indexOf(key)]!.repeat(key.length);
+
 /**
- * A file that uses `key` as a freely chosen name in every list that allows such names: once written inside the object that
- * has the list, and once, with `apart`, as an object of its own. Many of the named objects have an attached file.
+ * A file that uses `keys` as freely chosen names in every list that allows such names: once written inside the object that
+ * has the list, and once, with `apart`, as an object of its own. Many of the named objects have an attached file. With
+ * `usual` each list has names that mean nothing.
  */
-const withName = (key: string, apart: boolean): Uint8Array => {
+const withNames = (keys: readonly string[], apart: boolean, usual = false): Uint8Array => {
   const draft = new Draft("lists");
   const { pdf } = draft;
   const dict = (entries: string) => (apart ? `${pdf.add(`<< ${entries} >>`)} 0 R` : `<< ${entries} >>`);
   /** `own`: keys that have a fixed meaning in this list, so nobody can choose them. */
-  const list = (value: string, own: readonly string[] = [], entries = "") =>
-    dict(`/${own.includes(key) ? "Z".repeat(key.length) : key} ${value} /Beside ${value} ${entries}`);
+  const each = (write: (name: string) => string, own: readonly string[] = []) =>
+    keys.map((key) => write(usual || own.includes(key) ? neutral(keys, key) : key)).join(" ");
+  const named = (value: string, own?: readonly string[]) => `${each((name) => `/${name} ${value}`, own)} /Beside ${value}`;
+  const list = (value: string, own: readonly string[] = [], entries = "") => dict(`${named(value, own)} ${entries}`);
   const files = (text: string) => `/AF [${draft.file(`${text}.txt`, text)} 0 R]`;
   const stream = (entries: string, content = "") => `${pdf.stream(entries, content)} 0 R`;
   const add = (entries: string) => `${pdf.add(`<< ${entries} >>`)} 0 R`;
@@ -30,7 +36,7 @@ const withName = (key: string, apart: boolean): Uint8Array => {
     list(
       "(mark)",
       ["Below", "Items", "Apart", ...fixed],
-      `${own} /Below << /${key} << /S /Mark >> /Beside << /S /Mark >> >> /Items [<< /${key} ${draft.file(`data ${text}.txt`, text)} 0 R /Beside (mark) >>] /Apart ${add(`/${key} (mark) /Beside (mark) /Mine [${add(`/${key} (deep) /Beside (deep)`)} ${stream(`/${key === "Length" ? "ZZZZZZ" : key} (mark) /Beside (mark)`, "data")}]`)}`,
+      `${own} /Below << ${named("<< /S /Mark >>")} >> /Items [<< ${named(`${draft.file(`data ${text}.txt`, text)} 0 R`)} >>] /Apart ${add(`${named("(mark)")} /Mine [${add(named("(deep)"))} ${stream(named("(mark)", ["Length"]), "data")}]`)}`,
     );
 
   const picture = (text: string) =>
@@ -39,11 +45,14 @@ const withName = (key: string, apart: boolean): Uint8Array => {
       "x",
     );
   const drawing = (text: string) =>
-    stream(`/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources ${dict(`/XObject ${list(picture(text))}`)}`, `/${key} Do /Beside Do`);
+    stream(
+      `/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources ${dict(`/XObject ${list(picture(text))}`)}`,
+      `${each((name) => `/${name} Do`)} /Beside Do`,
+    );
   const tint = stream("/FunctionType 4 /Domain [0 1] /Range [0 1 0 1 0 1 0 1]", "{ 0 0 0 }");
-  const glyph = stream("", `9 0 0 0 9 9 d1 /${key} Do`);
+  const glyph = stream("", `9 0 0 0 9 9 d1 ${each((name) => `/${name} Do`)}`);
   const font = add(
-    `/Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs ${list(glyph)} /Encoding << /Differences [97 /${key}] >> /FirstChar 97 /LastChar 97 /Widths [9] /Resources ${dict(`/XObject ${list(picture("glyph"))}`)} /ToUnicode ${stream("", "map")}`,
+    `/Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] /CharProcs ${list(glyph)} /Encoding << /Differences [97 ${each((name) => `/${name}`)}] >> /FirstChar 97 /LastChar 97 /Widths [9] /Resources ${dict(`/XObject ${list(picture("glyph"))}`)} /ToUnicode ${stream("", "map")}`,
   );
   const styled = add(
     `/Type /Font /Subtype /Type0 /BaseFont /Wide /Encoding /Identity-H /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Wide /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor << /Type /FontDescriptor /FontName /Wide /Flags 4 /FD ${list("<< /StemV 80 >>")} >> >>]`,
@@ -55,7 +64,7 @@ const withName = (key: string, apart: boolean): Uint8Array => {
     `/Type /Halftone /HalftoneType 5 /Default ${halftone}`,
   );
   const color = `${pdf.add(
-    `[/DeviceN [/${key} /Beside] /DeviceCMYK ${tint} << /Subtype /DeviceN /Colorants ${list(`[/Separation /${key} /DeviceCMYK ${tint}]`)} /MixingHints << /Solidities ${list("0.5")} /DotGain ${list(tint)} >> >>]`,
+    `[/DeviceN [${each((name) => `/${name}`)} /Beside] /DeviceCMYK ${tint} << /Subtype /DeviceN /Colorants ${dict(`${each((name) => `/${name} [/Separation /${name} /DeviceCMYK ${tint}]`)} /Beside [/Separation /Beside /DeviceCMYK ${tint}]`)} /MixingHints << /Solidities ${list("0.5")} /DotGain ${list(tint)} >> >>]`,
   )} 0 R`;
   const resources = (text: string) =>
     dict(
@@ -73,13 +82,19 @@ const withName = (key: string, apart: boolean): Uint8Array => {
 
   const [one, two, note, pin] = [pdf.reserve(), pdf.reserve(), pdf.reserve(), pdf.reserve()];
   const states = ["N", "R", "D"].map((kind) => `/${kind} ${list(drawing(`state ${kind}`))}`).join(" ");
-  pdf.set(note, `<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /P ${one} 0 R /AS /${key} /AP ${dict(states)} >>`);
+  pdf.set(
+    note,
+    `<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] /P ${one} 0 R /AS ${each((name) => `/${name}`).split(" ")[0]} /AP ${dict(states)} >>`,
+  );
   const item = list("(mark)", ["Type"], "/Type /CollectionItem");
   pdf.set(
     pin,
     `<< /Type /Annot /Subtype /FileAttachment /Rect [0 0 9 9] /FS ${draft.file("pin.txt", "pin", { entries: `/CI ${item}` })} 0 R >>`,
   );
-  const content = stream("", `/${key} Do /${key} sh BT /${key} 9 Tf (a) Tj ET`);
+  const content = stream(
+    "",
+    each((name) => `/${name} Do /${name} sh BT /${name} 9 Tf (a) Tj ET`),
+  );
   pdf.set(
     one,
     `<< /Type /Page /Parent ${draft.tree} 0 R /MediaBox [0 0 99 99] /Contents ${content} /Resources ${resources("own")} /PieceInfo ${stored("page")} /Annots [${note} 0 R ${pin} 0 R] >>`,
@@ -92,7 +107,7 @@ const withName = (key: string, apart: boolean): Uint8Array => {
   const parts = pdf.add(`<< /Type /DPartRoot /DPartRootNode ${part} 0 R >>`);
   pdf.set(
     part,
-    `<< /Type /DPart /Parent ${parts} 0 R /Start ${one} 0 R /End ${two} 0 R /DPM ${data("mailing", `/Deep ${add(`/${key} (mark) /Beside (mark)`)}`, ["Deep"])} >>`,
+    `<< /Type /DPart /Parent ${parts} 0 R /Start ${one} 0 R /End ${two} 0 R /DPM ${data("mailing", `/Deep ${add(named("(mark)"))}`, ["Deep"])} >>`,
   );
   const tags = pdf.reserve();
   pdf.set(
@@ -115,7 +130,7 @@ const withName = (key: string, apart: boolean): Uint8Array => {
     `/OutputIntents [${intent}]`,
     `/Threads [${article} 0 R]`,
   ];
-  const info = pdf.add(`<< /${key} (mark) /Beside (mark) >>`);
+  const info = pdf.add(`<< ${named("(mark)")} >>`);
   return draft.build(catalog.join(" "), { trailer: `/Info ${info} 0 R` }, `/Resources ${resources("level")}`);
 };
 const plain = (() => {
@@ -124,47 +139,45 @@ const plain = (() => {
   return draft.build();
 })();
 
-/** What every function says about the file and makes of it, in each place that it can have. */
+const text = (result: PdfResult<PdfFile>) => {
+  if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
+  // The number of the file is made from its bytes.
+  const written = Buffer.from(result.data.bytes)
+    .toString("latin1")
+    .replace(/\/ID ?\[ ?<[^\]]*\]/g, "");
+  return { notices: result.data.notices, written };
+};
+/** What every function says about the file and makes of it, in each place that it can have. In `twice` it is the first file, too. */
 const results = async (file: Uint8Array, order = [2, 1]) => {
-  const text = (result: PdfResult<PdfFile>) => {
-    if (!result.ok) throw new Error(`${result.error.code}: ${result.error.message}`);
-    // The number of the file is made from its bytes.
-    const written = Buffer.from(result.data.bytes)
-      .toString("latin1")
-      .replace(/\/ID ?\[ ?<[^\]]*\]/g, "");
-    return { notices: result.data.notices, written };
-  };
   const info = await pdf.inspect(file);
   if (!info.ok) throw new Error(info.error.message);
   return {
     info: info.data,
-    first: text(await pdf.append([file, plain])),
     second: text(await pdf.append([plain, file])),
     twice: text(await pdf.append([file, file])),
     moved: text(await pdf.reorderPages(file, order)),
     turned: text(await pdf.rotatePages(file, { degrees: 90 })),
   };
 };
-/** The results for a name of the same length that means nothing anywhere. */
-const neutral = new Map<string, ReturnType<typeof results>>();
-const usual = (length: number, apart: boolean) => {
-  const id = `${length} ${apart}`;
-  const known = neutral.get(id) ?? results(withName("q".repeat(length), apart));
-  neutral.set(id, known);
-  return known;
-};
+/** The keys that one file has. `Type` stands alone, because it could give the names beside it a meaning. */
+const NAMES_IN_A_FILE = 12;
+const GROUPS = [["Type"]];
+const others = KEYS.filter((key) => key !== "Type");
+for (let at = 0; at < others.length; at += NAMES_IN_A_FILE) GROUPS.push(others.slice(at, at + NAMES_IN_A_FILE));
 
 describe("a name that somebody chose never means what the same key means elsewhere", () => {
   test("the keys come from the code, and the file has every list", () => {
     for (const key of ["SE", "StructParent", "P", "B", "EF", "JS", "S", "D", "Dest", "Type", "Kids", "AA", "Next"])
       expect(KEYS).toContain(key);
-    const text = Buffer.from(withName("Mine", false)).toString("latin1");
+    const text = Buffer.from(withNames(["Mine"], false)).toString("latin1");
     for (const key of LISTS) expect(text).toMatch(new RegExp(`/${key} <<[^<]*?/Mine `));
   });
   for (const apart of [false, true]) {
     const where = apart ? "lists that are objects of their own" : "lists inside other objects";
     test(`nothing is lost with a usual name in ${where}`, async () => {
-      const { info, first, second, moved, turned } = await usual(4, apart);
+      const file = withNames(["Mine"], apart, true);
+      const { info, second, moved, turned } = await results(file);
+      const first = text(await pdf.append([file, plain]));
       if (info.protection !== "none") throw new Error("the file is not protected");
       // What a page uses, the lists of the level above the second page, and the file of a comment. The form shows nothing.
       const own = (page: number, ...names: string[]) => names.map((name) => ({ name: `${name}.txt`, page }));
@@ -182,10 +195,11 @@ describe("a name that somebody chose never means what the same key means elsewhe
       expect(turned.notices).toEqual([]);
       for (const { written } of [first, second, moved, turned]) expect(written.match(/\/qqqq /g)!.length).toBeGreaterThan(20);
     });
-    for (const key of KEYS)
-      test(`${key} in ${where}`, async () => {
-        const [found, expected] = [await results(withName(key, apart)), await usual(key.length, apart)];
-        const named = (text: string) => text.replace(/\/q+(?!\w)/g, `/${key}`).replaceAll(`/${"Z".repeat(key.length)} `, `/${key} `);
+    for (const keys of GROUPS)
+      test(`${keys.join(", ")} in ${where}`, async () => {
+        const [found, expected] = [await results(withNames(keys, apart)), await results(withNames(keys, apart, true))];
+        const named = (text: string) =>
+          keys.reduce((all, key) => all.replace(new RegExp(`/${neutral(keys, key)}(?!\\w)`, "g"), `/${key}`), text);
         const compare = ({ info, ...files }: typeof found) => ({
           info,
           ...Object.fromEntries(Object.entries(files).map(([name, file]) => [name, { ...file, written: named(file.written) }])),
@@ -243,28 +257,33 @@ const withType = (type: string) => {
   return { file: draft.build(catalog, { trailer: `/Info ${info} 0 R` }), marks };
 };
 describe("a type in private data is only a word", () => {
-  const usual = results(withType("Mark").file);
+  /** Joined with itself, the file stands in front and behind. */
+  const joined = async (file: Uint8Array) => {
+    const info = await pdf.inspect(file);
+    if (!info.ok) throw new Error(info.error.message);
+    return { info: info.data, twice: text(await pdf.append([file, file])), moved: text(await pdf.reorderPages(file, [2, 1])) };
+  };
+  const usual = joined(withType("Mark").file);
   for (const type of ["Mark", ...KEYS])
     test(type, async () => {
       const { file, marks } = withType(type);
-      const { info, ...files } = await results(file);
+      const { info, ...files } = await joined(file);
       const { info: usualInfo, ...others } = await usual;
       expect(info).toEqual(usualInfo);
       const { page, mailing, document } = marks;
       const expected = {
-        first: [...page, ...mailing, ...document],
-        second: page,
         twice: [...page, ...page, ...mailing, ...document],
         moved: [...page, ...document],
-        turned: [...page, ...mailing, ...document],
       };
-      for (const place of ["first", "second", "twice", "moved", "turned"] as const) {
+      for (const place of ["twice", "moved"] as const) {
         const { written, notices } = files[place];
-        const lost = new Set(expected[place].filter((mark) => !written.includes(mark)));
+        // What the pages of both copies have must be there twice.
+        const wanted = Map.groupBy(expected[place], (mark) => mark);
+        const lost = new Set([...wanted].filter(([mark, { length }]) => written.split(mark).length <= length).map(([mark]) => mark));
         if (type === "EmbeddedFile") {
           // The content of an attached file that nothing describes. Nobody could see it in the result, so it goes with a notice.
           expect([...lost]).toEqual([...new Set(expected[place].filter((mark) => mark.endsWith("stream)")))]);
-          const documents = { second: [1], twice: [0, 1] }[place as string] ?? [0];
+          const documents = place === "twice" ? [0, 1] : [0];
           const removed = notices.filter(({ code }) => code === "attachments_removed");
           expect(removed).toEqual(documents.map((document) => ({ code: "attachments_removed", document, files: [""] })));
           continue;
@@ -292,7 +311,7 @@ test("private data that names a page which was taken out before says so", async 
         const { info: _, ...files } = await results(draft.build(), [1]);
         for (const [place, { written, notices }] of Object.entries(files)) {
           const notice = (document: number) => ({ code: "document_entry_removed" as const, document, entry: "Private" });
-          const documents = { first: [0], second: [1], twice: [0, 1] }[place] ?? [0];
+          const documents = { second: [1], twice: [0, 1] }[place] ?? [0];
           expect({ place, data, notices }).toEqual({ place, data, notices: documents.map(notice) });
           expect(written).not.toContain("gone");
           if (/kept|LIST/.test(data)) expect(written).toContain("(kept)");

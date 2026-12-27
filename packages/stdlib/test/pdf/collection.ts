@@ -1112,6 +1112,8 @@ export const manyLinks = (count: number): Uint8Array => {
   return draft.build("", { compressed: true });
 };
 
+/** The files that every other file is joined with. */
+export const PARTNERS = ["attachments", "form", "bookmarks-same-names", "layers"] as const;
 /** Files that can be read without a password. Every function must pass all of them or refuse with a named error. */
 export const readable = (): Sample[] => [
   { name: "plain", bytes: plain("plain", 5) },

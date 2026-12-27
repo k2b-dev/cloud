@@ -17,7 +17,7 @@ import { isDeepStrictEqual } from "node:util";
 import { invoice as invoiceInput } from "../examples/einvoice";
 import { einvoice } from "../src/finance";
 import { type PdfNotice, pdf } from "../src/pdf";
-import { comments, invoice, large, readable, type Sample } from "../test/pdf/collection";
+import { comments, invoice, large, PARTNERS, readable, type Sample } from "../test/pdf/collection";
 import { appending, type Change, changes, expected, mayLookDifferent, remainingFiles } from "../test/pdf/compare";
 import { distance, type PopplerPdf, readPoppler, turned } from "../test/pdf/poppler";
 import { type ReadPdf, readPdfjs } from "../test/pdf/readers";
@@ -90,7 +90,8 @@ const problemsOf = async (change: Change, bytes: Uint8Array, notices: PdfNotice[
     for (const [at, annotation] of page.annotations.entries())
       compare(`page ${index + 1} annotation ${at + 1}`, annotation, found?.annotations[at]);
   }
-  if (change.files.length > 1 && !MISREAD.has(row.name))
+  const names = [row.name, ...change.name.split(" + ")];
+  if (change.files.length > 1 && !names.some((name) => MISREAD.has(name)))
     problems.push(...(await missing(change.files, { bytes, notices })).map((part) => `gone without a notice: ${part}`));
   if (!seen) return problems;
   const drawn = await readPoppler(bytes);
@@ -212,22 +213,24 @@ const check = async ({ name, bytes }: Sample, refusal?: string) => {
   if (own.length && performance.now() - start > 10_000) row.result += `, slow: ${Math.round((performance.now() - start) / 1000)} s`;
 };
 
-/** Appends every pair of files in both orders. */
-const checkPairs = async (name: string, samples: readonly Sample[]) => {
+/** Appends every file to every partner, and every partner to every file. */
+const checkPairs = async (name: string, samples: readonly Sample[], partners = samples, poppler = !quick) => {
   const row: Row = { name, pages: 0, result: "", problems: [], notices: [], distance: 0 };
   rows.push(row);
-  const entries = await Promise.all(
-    samples.map(async ({ name, bytes }) => ({
+  const all = await Promise.all(
+    [...new Set([...samples, ...partners])].map(async ({ name, bytes }) => ({
       name,
       bytes,
       read: await readPdfjs(bytes),
-      seen: quick ? undefined : await readPoppler(bytes),
+      seen: poppler ? await readPoppler(bytes) : undefined,
     })),
   );
   const codes = new Set<string>();
   let results = 0;
-  for (const one of entries)
-    for (const two of entries) {
+  for (const one of all)
+    for (const two of all) {
+      const known = [one, two].map(({ name }) => partners.some((partner) => partner.name === name));
+      if (!known.includes(true)) continue;
       const change = appending(`${one.name} + ${two.name}`, one, two);
       if (one === two || change.refusal) continue;
       const { bytes, notices } = await change.run();
@@ -236,7 +239,7 @@ const checkPairs = async (name: string, samples: readonly Sample[]) => {
       row.problems.push(...(await problemsOf(change, bytes, notices, seen, row)).map((problem) => `${change.name}: ${problem}`));
       results++;
     }
-  row.pages = entries.reduce((sum, { read }) => sum + read.pages.length, 0);
+  row.pages = all.reduce((sum, { read }) => sum + read.pages.length, 0);
   row.notices = [...codes].sort();
   row.result = `${results} results`;
 };
@@ -253,6 +256,16 @@ if (shard) {
         () => check({ name: "invoice", bytes: invoice("invoice", xml.data.xml) }),
         ...readable().map((sample) => () => check(sample)),
         () => checkPairs("pairs: comments and a form", comments()),
+        // Without Poppler, which has drawn each of these files in its own row.
+        ...PARTNERS.map((partner) => () => {
+          const samples = readable();
+          return checkPairs(
+            `pairs: every file and ${partner}`,
+            samples,
+            samples.filter(({ name }) => name === partner),
+            false,
+          );
+        }),
       ];
   for (const [position, job] of jobs.entries()) if (position % count === index) await job();
   console.log(`\nROWS ${JSON.stringify(rows)}`);

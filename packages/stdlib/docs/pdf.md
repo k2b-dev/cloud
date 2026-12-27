@@ -404,7 +404,8 @@ Results and errors are plain data, so they pass between threads unchanged.
 The tests build difficult files in code: forms, attached files, signatures, rotated and
 mixed pages, page boxes, bookmarks, layers, tags, shared lists, texts in different
 encodings, passwords, objects that name the whole document, damaged files and 500 pages.
-Every function runs on every file, and `pdfjs-dist` reads each result. Text, page size,
+Every function runs on every file, and `pdfjs-dist` reads each result. Each file is joined
+with two others in front and behind. Text, page size,
 rotation, fields, attached files, bookmarks, links, labels and layers must match the
 input, and every page must draw the same as before. In Chromium and WebKit the
 functions must give the same bytes as in Bun.
@@ -413,8 +414,9 @@ One test makes long lists of eight kinds in two sizes. Another one puts long row
 digits, spaces and open brackets into different places of a file. The time may only grow
 with the size, and an `AbortSignal` must stop the work in between. Small files that use one
 long text in thousands of places must end with `TOO_LARGE`. A table puts twelve kinds of long
-values into eleven kinds of places and runs every function on each file. The result must stay
-small, and each value may be decoded only a few times. For long lists and dictionaries that
+values into eleven kinds of places. The functions take turns on these files, so every value
+and every place meets all of them. The result must stay small, and each value may be decoded
+only a few times. For long lists and dictionaries that
 many links, files, pages or fields share, a test counts how many parts the functions look at.
 
 Small files that were built to do harm belong to the collection as well: thousands of old states,
@@ -448,8 +450,8 @@ Another test puts each kind of action that can name a page, or something on it, 
 where an action can stand, and appends the file. An action that lost its target must be
 reported.
 
-`bun run test:pdf-collection` adds 44 public files and Poppler as a second reader. It
-compares a picture of every page at 96 dpi:
+`bun run test:pdf-collection` adds 44 public files and Poppler as a second reader. It joins
+every file with four others in front and behind, not only with two. It compares a picture of every page at 96 dpi:
 
 - A page that did not turn must be the same in every pixel.
 - A page that turned is drawn anew, and the edges of small letters differ. The mean
