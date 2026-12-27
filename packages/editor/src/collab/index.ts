@@ -5,7 +5,7 @@ import type * as Y from "yjs";
 import { isolateYjsHistory } from "./history";
 import { remoteCursors } from "./remote-cursors";
 
-export { isolateYjsHistory } from "./history";
+export { groupUndoSteps, isolateYjsHistory } from "./history";
 export { resolveTextCursor } from "./relative-cursor";
 export { REMOTE_CARET_IDLE_CLASS, REMOTE_CARET_LABEL_IDLE_MS, remoteCursors } from "./remote-cursors";
 
