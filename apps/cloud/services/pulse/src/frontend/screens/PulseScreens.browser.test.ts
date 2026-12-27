@@ -641,22 +641,21 @@ describe("Pulse on v2", () => {
     { status: 429, json: { code: "TOO_MANY_REQUESTS" }, words: "Zu viele Anfragen. Versuche es gleich noch einmal." },
     { status: 503, json: { code: "STORE_UNAVAILABLE" }, words: "Vielleicht ist die Quelle schon angelegt." },
   ];
+  /** Where the dialog and its two buttons stand. */
+  const dialogPlaces = async (tab: Page, dialog: ReturnType<Page["getByRole"]>) => {
+    await settled(tab);
+    const boxes = await Promise.all(
+      [dialog, ...["Hinzufügen", "Abbrechen"].map((name) => dialog.getByRole("button", { name }))].map((part) => part.boundingBox()),
+    );
+    return boxes.map((box) => (box ? [box.x, box.y, box.width, box.height].map(Math.round) : null));
+  };
   for (const view of [desktop, phone]) {
-    test(`at ${view.width} px nothing in "New source" moves while a person chooses, types or gets an error`, async () => {
-      let refusal = refusals[0]!;
-      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`, {
-        override: (call) => (call.method === "POST" && call.path.endsWith("/sources") ? refusal : undefined),
-      });
+    test(`at ${view.width} px nothing in "New source" moves while a person chooses and types`, async () => {
+      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`);
       try {
         const dialog = await newSource(tab);
         const add = dialog.getByRole("button", { name: "Hinzufügen" });
-        const places = async () => {
-          await settled(tab);
-          const boxes = await Promise.all(
-            [dialog, add, dialog.getByRole("button", { name: "Abbrechen" })].map((part) => part.boundingBox()),
-          );
-          return boxes.map((box) => (box ? [box.x, box.y, box.width, box.height].map(Math.round) : null));
-        };
+        const places = () => dialogPlaces(tab, dialog);
         const send = dialog.getByRole("radio", { name: "Dein System schickt" });
         const fetches = dialog.getByRole("radio", { name: "Pulse holt" });
         const before = await places();
@@ -676,6 +675,31 @@ describe("Pulse on v2", () => {
         await address.fill("https://");
         await dialog.getByText("Keine gültige Adresse.").waitFor({ state: "visible" });
         expect(await places()).toEqual(before);
+        await send.check();
+        expect(await places()).toEqual(before);
+        // what belongs to the other way is out of reach, but kept
+        expect(await address.count()).toBe(0);
+        await fetches.check();
+        expect(await address.inputValue()).toBe("https://");
+        expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    }, 60_000);
+
+    test(`at ${view.width} px a refused "New source" keeps its place and its input, and says why`, async () => {
+      let refusal = refusals[0]!;
+      const { context, tab, errors } = await open(view, `/app/pulse/${baseId}`, {
+        override: (call) => (call.method === "POST" && call.path.endsWith("/sources") ? refusal : undefined),
+      });
+      try {
+        const dialog = await newSource(tab);
+        const add = dialog.getByRole("button", { name: "Hinzufügen" });
+        const places = () => dialogPlaces(tab, dialog);
+        const before = await places();
+        await dialog.getByRole("radio", { name: "Pulse holt" }).check();
+        const address = dialog.getByRole("textbox", { name: "Adresse" });
         await dialog.getByRole("textbox", { name: "Name" }).fill("Kühlung");
         await address.fill("10.0.0.5:9100/metrics");
         await dialog.getByLabel("Schlüssel").fill("geheim-7");
@@ -687,14 +711,23 @@ describe("Pulse on v2", () => {
           const status = dialog.getByRole("status");
           if (next.words) await status.getByText(next.words).waitFor({ state: "visible" });
           if (next.field) {
-            await dialog.getByRole("alert").filter({ hasText: next.field }).waitFor({ state: "visible" });
+            const alert = dialog.getByRole("alert").filter({ hasText: next.field });
+            await alert.waitFor({ state: "visible" });
+            // the words in the foot never cover the error at the field
+            await settled(tab);
+            const error = (await alert.boundingBox())!;
+            const foot = (await (next.words ? status : add).boundingBox())!;
+            expect(error.y + error.height).toBeLessThanOrEqual(foot.y);
             expect(await address.getAttribute("aria-invalid")).toBe("true");
           } else expect(await address.getAttribute("aria-invalid")).not.toBe("true");
           expect({ answer: next.words ?? next.field, places: await places() }).toEqual({
             answer: next.words ?? next.field,
             places: before,
           });
-          expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
+          // the rules of the layout once for each kind of answer: at the field and in the foot, in one of them, and lost
+          const kind = (one: (typeof refusals)[number]) => `${!!one.field} ${!!one.words} ${one.status === 503}`;
+          if (refusals.findIndex((one) => kind(one) === kind(next)) === at)
+            expect((await measureV2Layout(tab, { root: "#root" })).problems).toEqual([]);
           await shoot(tab, `new-source-refused-${at}-${view.width}`);
           expect([
             await dialog.getByRole("textbox", { name: "Name" }).inputValue(),
@@ -706,12 +739,8 @@ describe("Pulse on v2", () => {
         // the last answer was lost: nothing is sent twice, and the way to the list stands beside the buttons
         expect(await add.isDisabled()).toBe(true);
         await dialog.getByRole("button", { name: "Quellen prüfen" }).waitFor({ state: "visible" });
-        await send.check();
+        await dialog.getByRole("radio", { name: "Dein System schickt" }).check();
         expect(await places()).toEqual(before);
-        // what belongs to the other way is out of reach, but kept
-        expect(await dialog.getByRole("textbox", { name: "Adresse" }).count()).toBe(0);
-        await fetches.check();
-        expect(await address.inputValue()).toBe("10.0.0.5:9100/metrics");
         await dialog.getByRole("button", { name: "Quellen prüfen" }).click();
         await dialog.waitFor({ state: "detached" });
         expect(errors).toEqual([]);
