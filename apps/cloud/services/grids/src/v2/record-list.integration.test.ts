@@ -12,7 +12,7 @@ import { bindProcessApplicationId, clearProcessApplicationId } from "../../../..
 import { requireInfraUrl, testFor, testInfra, useMigratedDatabase } from "../../../../../../scripts/fixtures/test-infra";
 import { gridsCapabilities } from "../capabilities";
 import type { GridsBase, Row } from "../engine/base";
-import { invoicesSchema } from "../engine/engine.test-fixture";
+import { invoicesSchema, rng } from "../engine/engine.test-fixture";
 import type { Field, Formula, Table } from "../engine/model";
 import { applySchema } from "../engine/schema-change";
 import { testUuid } from "../integration-test-utils";
@@ -123,13 +123,13 @@ describe("reading a whole table with records.list", () => {
       return { ...list.data.parse(result.data.data), page: result.data.page };
     };
     /** Reads on until the end as a script does, with `between` after the first page. */
-    const readAll = async (input: Input, between?: () => Promise<unknown>) => {
+    const readAll = async (input: Input, between?: () => Promise<unknown>, most = 100) => {
       const ids: number[] = [];
       const tooLarge: string[] = [];
       let cursor: string | undefined;
       let calls = 0;
       do {
-        if (++calls > 100) throw new Error("the reader does not end");
+        if (++calls > most) throw new Error("the reader does not end");
         const read = await page({ ...input, ...(cursor ? { cursor } : {}) });
         ids.push(...read.rows.map((row) => Number(row.id)));
         if (read.tooLarge) tooLarge.push(read.tooLarge);
@@ -183,6 +183,213 @@ describe("reading a whole table with records.list", () => {
       (await page({ table: "items", sort: { field: "amount", direction: "desc" }, limit: 200 })).rows.map((row) => Number(row.id)),
     );
     expect([first.matching, first.total, second.page]).toEqual([23, 23, { hasMore: false }]);
+  });
+
+  /** Many records at once: a statement per record would take minutes. */
+  const insertAll = async (engine: GridsBase, name: string, rows: Row[]) => {
+    const fields = Object.keys(rows[0]!);
+    const stamp = "(SELECT now FROM grids_context), (SELECT actor FROM grids_context)";
+    for (let from = 0; from < rows.length; from += 100) {
+      const part = rows.slice(from, from + 100);
+      await engine.tx(writer, [
+        {
+          sql: `INSERT INTO ${name} (${fields.join(", ")}, created_at, created_by, updated_at, updated_by) VALUES ${part.map(() => `(${fields.map(() => "?").join(", ")}, ${stamp}, ${stamp})`).join(", ")}`,
+          params: part.flatMap((row) => fields.map((field) => row[field] as string | number | null)),
+        },
+      ]);
+    }
+  };
+  const accounts = (scale: number): Table[] => [
+    table("accounts", [
+      { name: "label", type: "text" },
+      { name: "total", type: "refsum", table: "bookings", ref: "account", of: "amount", scale },
+      { name: "half", type: "decimal", scale, formula: { op: "mul", args: [{ ref: "total" }, { const: "0.5" }] } },
+    ]),
+    table("bookings", [
+      { name: "account", type: "reference", table: "accounts" },
+      { name: "amount", type: "decimal", scale },
+    ]),
+  ];
+
+  listTest(
+    "sums over a reference that JavaScript cannot hold exactly are read once, as are formulas on them",
+    async () => {
+      const random = rng(7042);
+      const between = (low: number, high: number) => low + Math.floor(random() * (high - low));
+      const cases = [
+        // totals of about 5,000 to 45,000 with 12 decimals, all of them past 2^53 as the whole numbers they are stored as
+        { scale: 12, count: 300, bookings: () => Array.from({ length: 5 }, () => between(1_000 * 1e12, 9_000 * 1e12)) },
+        // totals one apart near 2^54, where a JavaScript number holds only every second one
+        { scale: 0, count: 6, bookings: (i: number) => [Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER, [4, 1, 6, 3, 2, 5][i]!] },
+      ];
+      for (const { scale, count, bookings } of cases) {
+        const { engine, page, readAll } = await baseWith(accounts(scale));
+        await insertAll(
+          engine,
+          "accounts",
+          Array.from({ length: count }, (_, i) => ({ label: `A${i}` })),
+        );
+        await insertAll(
+          engine,
+          "bookings",
+          Array.from({ length: count }, (_, i) => bookings(i).map((amount) => ({ account: i + 1, amount }))).flat(),
+        );
+        for (const field of ["total", "half"])
+          for (const direction of ["asc", "desc"]) {
+            const input = { table: "accounts", sort: { field, direction } };
+            const [exact] = await engine.store.query(
+              `SELECT json_group_array(id) AS ids FROM (SELECT id FROM (${engine.selectSql("accounts")}) ORDER BY ${field} ${direction}, id ${direction})`,
+            );
+            const order: number[] = JSON.parse(String(exact!.ids));
+            expect(order).toHaveLength(count);
+            // one record at a time only once over the long table: a page more for every record
+            for (const limit of count > 200 && field === "half" ? [20, 200] : [1, 20, 200])
+              expect({ scale, field, direction, limit, ids: (await readAll({ ...input, limit }, undefined, count + 1)).ids }).toEqual({
+                scale,
+                field,
+                direction,
+                limit,
+                ids: order,
+              });
+            expect((await page({ ...input, limit: 200 })).matching).toBe(count);
+          }
+      }
+    },
+    120_000,
+  );
+
+  listTest(
+    "every kind of value a table can be sorted by goes into the cursor and back unchanged",
+    async () => {
+      const random = rng(20_261_227);
+      const pick = <T>(values: readonly T[]): T => values[Math.floor(random() * values.length)]!;
+      const MAX = Number.MAX_SAFE_INTEGER;
+      const digits = 10 ** 15 - 1;
+      const whole = (most: number) => () =>
+        pick([0, 1, -1, most, -most, most - 1, 1 - most, Math.floor((random() * 2 - 1) * most), Math.floor(random() * 5)]);
+      // what a text can hold on its way through JSON, SQL and base64, at its beginning, its end and past the 200th character
+      const odd = [
+        "\u0000",
+        "\u0001",
+        "\ufeff",
+        "\u2028",
+        "\uffff",
+        '"',
+        "\\",
+        "<&>",
+        "é",
+        "e\u0301",
+        "😀",
+        "\ud800",
+        "%",
+        "1e5",
+        "007",
+        " ",
+        "\n",
+        "Z",
+        "z",
+      ];
+      const words = (most: number) => () =>
+        pick([
+          "",
+          "-0",
+          "null",
+          `${pick(odd)}a`,
+          `a${pick(odd)}`,
+          "x".repeat(199) + pick(odd) + pick(odd),
+          pick(odd).repeat(most),
+          pick(odd),
+        ]);
+      const kinds: [Field, () => unknown][] = [
+        [{ name: "whole", type: "integer" }, whole(MAX)],
+        [{ name: "fine", type: "decimal", scale: 12 }, whole(MAX)],
+        [{ name: "price", type: "money", currency: "EUR" }, whole(digits)],
+        [{ name: "word", type: "text" }, words(120)],
+        [{ name: "story", type: "longtext" }, words(400)],
+        [{ name: "day", type: "date" }, () => pick(["0001-01-01", "9999-12-31", "1969-12-31", "2024-02-29", "2026-12-27", "2026-12-28"])],
+        [
+          { name: "moment", type: "date", time: true },
+          () => pick(["2026-12-27T00:00:00Z", "2026-12-27T23:59:59Z", "1970-01-01T00:00:00Z"]),
+        ],
+        [{ name: "done", type: "boolean" }, () => random() < 0.5],
+        [{ name: "stage", type: "select", options: ["10", "9", "Ä", "a"] }, () => pick(["10", "9", "Ä", "a"])],
+        [{ name: "partner", type: "reference", table: "partners" }, () => pick([1, 2, 3])],
+        [{ name: "owner", type: "person" }, () => pick([`account:${anna.id}`, `account:${ben.id}`])],
+      ];
+      const ofSum: Field[] = [
+        { name: "total", type: "refsum", table: "parts", ref: "item", of: "amount" },
+        { name: "twice", type: "decimal", scale: 0, formula: { op: "add", args: [{ ref: "total" }, { ref: "total" }] } },
+        // past 2^63 on the way for large totals: SQLite goes on with a fraction, or the value is empty
+        {
+          name: "share",
+          type: "decimal",
+          scale: 0,
+          formula: { op: "div", args: [{ op: "mul", args: [{ ref: "total" }, { const: "1000" }] }, { const: "999999999999999" }] },
+        },
+      ];
+      const { engine, page, readAll } = await baseWith(
+        [
+          table("partners", [{ name: "name", type: "text" }]),
+          table("items", [...kinds.map(([field]) => field), ...ofSum]),
+          table("parts", [
+            { name: "item", type: "reference", table: "items" },
+            { name: "amount", type: "integer" },
+          ]),
+        ],
+        {
+          partners: [{ name: "Mia" }, { name: "Tom" }, { name: "Mia" }],
+          items: Array.from({ length: 30 }, () =>
+            Object.fromEntries(kinds.map(([field, value]) => [field.name, random() < 0.15 ? null : value()])),
+          ),
+        },
+      );
+      await insertAll(
+        engine,
+        "parts",
+        Array.from({ length: 30 }, (_, i) =>
+          Array.from({ length: Math.floor(random() * 4) }, () => ({
+            item: i + 1,
+            amount: pick([MAX, -MAX, 1, 2, 7_000_000_000_000_001, whole(MAX)()]),
+          })),
+        ).flat(),
+      );
+      const [types] = await engine.store.query(
+        `SELECT json_group_array(DISTINCT typeof(share)) AS share FROM (${engine.selectSql("items")})`,
+      );
+      expect(JSON.parse(String(types!.share)).sort()).toEqual(["integer", "null", "real"]);
+      const own = ["id", "revision", "created_at", "updated_at", "created_by", "updated_by"];
+      for (const field of [...own, ...kinds.map(([kind]) => kind.name), ...ofSum.map(({ name }) => name)])
+        for (const direction of ["asc", "desc"]) {
+          const input = { table: "items", sort: { field, direction } };
+          const once = (await page({ ...input, limit: 200 })).rows.map((row) => Number(row.id));
+          expect(new Set(once).size).toBe(30);
+          for (const limit of ofSum.some(({ name }) => name === field) ? [1, 4] : [4])
+            expect({ field, direction, limit, ids: (await readAll({ ...input, limit })).ids }).toEqual({
+              field,
+              direction,
+              limit,
+              ids: once,
+            });
+        }
+    },
+    60_000,
+  );
+
+  listTest("a page that would begin with the record its cursor names is an error, not a circle", async () => {
+    const { engine, page, call } = await baseWith([table("items", ITEM)], { items: [{ title: "A" }, { title: "B" }, { title: "C" }] });
+    const input = { table: "items", limit: 2, sort: { field: "title", direction: "asc" } };
+    const first = await page(input);
+    if (!first.page.hasMore) throw new Error("the first page is the last");
+    // the database answers the next page as if the cursor had named a place in front of its own record: it starts over
+    const store = Object.getPrototypeOf(engine.store);
+    const query: GridsBase["store"]["query"] = store.query;
+    const statements = spyOn(store, "query").mockImplementation(function (this: GridsBase["store"], text: string, params) {
+      const over = text.startsWith("WITH b AS") ? text.replace(/ FROM f WHERE .* ORDER BY /, " FROM f ORDER BY ") : text;
+      return query.call(this, over, over === text ? params : params!.slice(-3));
+    } as typeof query);
+    const second = await call({ ...input, cursor: first.page.nextCursor }).finally(() => statements.mockRestore());
+    expect(refusal(second)).toBe("CURSOR_REPEATS");
+    expect(refusal(await call({ ...input, cursor: first.page.nextCursor }))).toBe("OK");
   });
 
   listTest(

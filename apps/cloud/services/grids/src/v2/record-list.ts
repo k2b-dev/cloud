@@ -68,6 +68,13 @@ const refusedMark = () =>
     status: 400,
   });
 
+const repeats = (id: number) =>
+  fail({
+    code: "CURSOR_REPEATS",
+    message: `The list cannot go on: the page after record ${id} would begin with it again. Start again without a cursor and sort by id or created_at.`,
+    status: 409,
+  });
+
 const readMark = (baseId: string, table: Table, query: RecordListQuery, cursor: string): z.infer<typeof Mark> | null => {
   const [body, signed, ...rest] = cursor.split(".");
   if (!body || !signed || rest.length) return null;
@@ -109,6 +116,8 @@ export const listRecords = async (
     });
     const reading = page.reading as PageReading;
     if (mark && mark[0] !== reading.tableId) return refusedMark();
+    // Every page lies behind its mark. If a value ever sorted beside the place it gave, a script would read in a circle.
+    if (mark && reading.places.some(({ id, sort }) => id === mark[2] && sort === mark[1])) return repeats(mark[2]);
     const names = await people(personIds(table, page.rows));
     const references = table.fields.filter((f) => f.type === "reference").map((f) => f.name);
 

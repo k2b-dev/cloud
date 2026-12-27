@@ -114,7 +114,7 @@ export type PageReading = {
   /** Records the page found within its limit, also those that did not fit in `room`, and whether others follow them. */
   found: number;
   follows: boolean;
-  /** The place of every record in `rows`; of the first record found when not even that one fits. */
+  /** The place of every record in `rows`; of the first record found when not even that one fits. A number is text, so it stays exact. */
   places: { id: number; sort: string | number | null }[];
 };
 
@@ -278,10 +278,15 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const reading = query.reading;
   if (reading && group) refuse("a table is read without a grouping");
   const seeks = reading !== undefined && NEVER_EMPTY.has(sortColumn.name);
+  // What a page is ordered by is what its places hold: a whole number or a text. A formula on a sum can leave the range
+  // of whole numbers on its way (SQLite then goes on with a fraction), so such a value counts by its whole part.
+  const sortField = t.fields.find((f) => f.name === sortColumn.name);
   const sortKey =
-    reading && (sortColumn.kind === "text" || sortColumn.kind === "choice")
-      ? `CASE WHEN typeof(${q(sortColumn.name)}) = 'text' THEN substr(${q(sortColumn.name)}, 1, ${PLACE_CHARS}) ELSE ${q(sortColumn.name)} END`
-      : q(sortColumn.name);
+    reading && sortField && readTime(t, sortField)
+      ? `CAST(${q(sortColumn.name)} AS INTEGER)`
+      : reading && (sortColumn.kind === "text" || sortColumn.kind === "choice")
+        ? `CASE WHEN typeof(${q(sortColumn.name)}) = 'text' THEN substr(${q(sortColumn.name)}, 1, ${PLACE_CHARS}) ELSE ${q(sortColumn.name)} END`
+        : q(sortColumn.name);
 
   const limit = Math.min(Math.max(1, Math.trunc(query.limit ?? PAGE)), PAGE_MAX);
   const offset = Math.trunc(query.offset ?? 0);
@@ -293,8 +298,19 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     if (query.offset) refuse("a page of groups continues after a record, not at an offset");
   }
 
+  /**
+   * The sort value a cursor continues after. A sum over a reference, and a formula on one, can pass what a JavaScript
+   * number holds exactly, and a rounded place lies beside its record: the page would repeat or skip records. A page
+   * that is read on gives such a place as text. A cursor made from a row (`cursorOf`) has the rounded number, so the
+   * record it names tells its value, as long as it exists.
+   */
+  const placeSql = ({ sort, id }: PageCursor) => {
+    if (sortColumn.kind !== "number") return bind(sort);
+    if (typeof sort !== "number" || Number.isSafeInteger(sort)) return `CAST(${bind(sort)} AS INTEGER)`;
+    return `coalesce((SELECT ${q(sortColumn.name)} FROM b WHERE id = ${bind(id)}), CAST(${bind(sort)} AS INTEGER))`;
+  };
   // Empty values stand last in either direction, in groups as in the order, so a cursor's place is always defined.
-  const keys: { expr: string; asc: boolean; value: Scalar }[] = [];
+  const keys: { expr: string; asc: boolean; at: () => string }[] = [];
   const after = query.after;
   if (after !== undefined) {
     if (query.offset) refuse("a page continues after a record or at an offset, not both");
@@ -302,13 +318,13 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
     if (after.field !== sortColumn.name || after.direction !== sort.direction || after.groupField !== group?.name)
       refuse("a cursor continues the order it came from");
     if (!!group !== (after.group !== undefined)) refuse("a cursor names its group exactly when the page is grouped");
-    const key = (column: string, asc: boolean, value: Scalar, expr = q(column)) => {
-      keys.push({ expr: `(${q(column)} IS NULL)`, asc: true, value: value === null ? 1 : 0 });
-      if (value !== null) keys.push({ expr, asc, value });
+    const key = (column: string, asc: boolean, value: Scalar, expr = q(column), at = () => bind(value)) => {
+      keys.push({ expr: `(${q(column)} IS NULL)`, asc: true, at: () => bind(value === null ? 1 : 0) });
+      if (value !== null) keys.push({ expr, asc, at });
     };
     if (group) key(group.name, true, after.group ?? null);
-    key(sortColumn.name, direction === "ASC", after.sort, sortKey);
-    keys.push({ expr: "id", asc: direction === "ASC", value: after.id });
+    key(sortColumn.name, direction === "ASC", after.sort, sortKey, () => placeSql(after));
+    keys.push({ expr: "id", asc: direction === "ASC", at: () => bind(after.id) });
   }
   // a page of groups after a record continues that record's group only
   if (perGroup !== undefined && after !== undefined && group) where.push(`${q(group.name)} IS ${bind(after.group ?? null)}`);
@@ -322,11 +338,9 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   const continues = !keys.length
     ? ""
     : seeks && after
-      ? `(${sortKey}, id) ${direction === "ASC" ? ">" : "<"} (${bind(after.sort)}, ${bind(after.id)})`
+      ? `(${sortKey}, id) ${direction === "ASC" ? ">" : "<"} (${placeSql(after)}, ${bind(after.id)})`
       : either(
-          keys.map((k, i) =>
-            allSql([...keys.slice(0, i).map((e) => `${e.expr} = ${bind(e.value)}`), `${k.expr} ${k.asc ? ">" : "<"} ${bind(k.value)}`]),
-          ),
+          keys.map((k, i) => allSql([...keys.slice(0, i).map((e) => `${e.expr} = ${e.at()}`), `${k.expr} ${k.asc ? ">" : "<"} ${k.at()}`])),
         );
 
   const numbers = [...cols.values()].filter((c) => c.kind === "number" && c.name !== "revision");
@@ -404,11 +418,12 @@ export async function tablePage(base: GridsBase, table: string, query: PageQuery
   // The filtered records are used in place, so an index or the record ids lead the page to its records.
   const readSql = ({ room, counted }: NonNullable<PageQuery["reading"]>) => {
     const fits = `nth <= ${limit}${room === undefined ? "" : ` AND bytes <= ${Math.trunc(room)} AND wired <= ${READING_ROOM}`}`;
+    const place = sortColumn.kind === "number" ? `CAST(${sortKey} AS TEXT)` : sortKey;
     const upTo = "OVER (ORDER BY ro.nth ROWS UNBOUNDED PRECEDING)";
     const named = titled.length ? "coalesce(rn.names, '[]')" : "'[]'";
     return `WITH b AS NOT MATERIALIZED (${base.selectSql(table)}), f AS NOT MATERIALIZED (SELECT * FROM b${where.length ? ` WHERE ${allSql(where)}` : ""}),
     pn AS (SELECT * FROM ${source} ORDER BY ${order} LIMIT ${bind(limit + 1)} OFFSET ${bind(offset)}),
-    ro AS MATERIALIZED (SELECT row_number() OVER (ORDER BY ${order}) AS nth, id, ${sortKey} AS place, json_object(${rowObject}) AS o,
+    ro AS MATERIALIZED (SELECT row_number() OVER (ORDER BY ${order}) AS nth, id, ${place} AS place, json_object(${rowObject}) AS o,
       json_array(${titled.map(({ field }) => q(field)).join(", ")}) AS refs FROM pn),${
         titled.length
           ? `
