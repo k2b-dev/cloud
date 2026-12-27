@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { dirname, join } from "path";
 import { islandIdFromFile, toStableKey } from "../../src/island-id";
@@ -50,5 +50,14 @@ describe("islandIdFromFile()", () => {
 
     expect(toStableKey(islandA, rootA)).toBe(toStableKey(islandB, rootB));
     expect(islandIdFromFile(islandA, rootA)).toBe(islandIdFromFile(islandB, rootB));
+  });
+
+  test("stays the same when the root is given through a symlink", () => {
+    const root = makeTempRoot();
+    const island = join(root, "real", "Status.island.tsx");
+    writeTempFile(island);
+    symlinkSync(join(root, "real"), join(root, "link"));
+
+    expect(toStableKey(island, join(root, "link"))).toBe("Status.island.tsx");
   });
 });
