@@ -451,32 +451,45 @@ export const missing = async (
   const documents = await Promise.all(files.map(open));
   const after = new Walk(await open(result.bytes), 0);
   after.run();
-  const left = new Map([...after.facts].map(([text, { count }]) => [text, count]));
   const problems: string[] = [];
+  /** What the files have together. The result cannot tell from which of them a thing came. */
+  const all = new Map<string, { count: number; ways: string[]; holders: (Holder & { document: number })[] }>();
+  const told = (document: number, kind: Holder["kind"]) =>
+    result.notices.flatMap((notice) =>
+      notice.document === document && "count" in notice && codesOf(kind).includes(notice.code) ? [notice.count] : [],
+    );
   let offset = 0;
   for (const [index, document] of documents.entries()) {
     const walk = new Walk(document, offset, { index, notices: result.notices, first: documents[0]! });
     walk.run();
     offset += document.getPageCount();
-    const lost = new Map<Holder["kind"], Set<object>>();
     for (const [text, { count, ways }] of walk.facts) {
-      const found = left.get(text) ?? 0;
-      left.set(text, found - Math.min(found, count));
-      if (found >= count) continue;
-      // The same text can hang on a link and on a named place, and only one of them is gone.
-      const holders = (walk.holders.get(text) ?? []).filter(({ kind }) =>
-        result.notices.some(({ code, document }) => document === index && codesOf(kind).includes(code)),
-      );
-      if (holders.length < count - found)
-        problems.push(`file ${index}: ${text.slice(0, 200)} (${ways.join(", ")}): ${count}, now ${found}`);
-      else if (holders.length === count - found) for (const { kind, of } of holders) lost.set(kind, (lost.get(kind) ?? new Set()).add(of));
+      const known = all.get(text) ?? { count: 0, ways: [], holders: [] };
+      all.set(text, known);
+      known.count += count;
+      known.ways.push(...ways.map((way) => `file ${index}: ${way}`));
+      for (const holder of walk.holders.get(text) ?? [])
+        if (told(index, holder.kind).length > 0) known.holders.push({ ...holder, document: index });
     }
-    for (const [kind, of] of lost) {
-      const counted = result.notices.reduce((sum, notice) => {
-        return notice.document === index && "count" in notice && codesOf(kind).includes(notice.code) ? sum + notice.count : sum;
-      }, 0);
-      if (of.size > counted) problems.push(`file ${index}: ${kind} says ${counted}, but ${of.size} are gone`);
-    }
+  }
+  /** Links, bookmarks and places that are gone, for each file and kind. */
+  const lost = new Map<string, Holder & { document: number; all: Set<object> }>();
+  for (const [text, { count, ways, holders }] of all) {
+    const gone = count - (after.facts.get(text)?.count ?? 0);
+    if (gone <= 0) continue;
+    // The same text can hang on a link and on a named place, and only one of them is gone.
+    if (holders.length < gone) problems.push(`${text.slice(0, 200)}: ${count}, now ${count - gone} (${ways.join(", ")})`);
+    else if (holders.length === gone)
+      for (const holder of holders) {
+        const key = `${holder.document} ${holder.kind}`;
+        const known = lost.get(key) ?? { ...holder, all: new Set() };
+        lost.set(key, known);
+        known.all.add(holder.of);
+      }
+  }
+  for (const { document, kind, all } of lost.values()) {
+    const counted = told(document, kind).reduce((sum, count) => sum + count, 0);
+    if (all.size > counted) problems.push(`file ${document}: ${kind} says ${counted}, but ${all.size} are gone`);
   }
   return problems;
 };
