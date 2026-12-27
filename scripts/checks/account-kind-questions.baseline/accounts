@@ -29,4 +29,4 @@ apps/cloud/services/accounts/src/frontend/users/detail/page.tsx | 1
 apps/cloud/services/accounts/src/frontend/users/detail/resource-record.tsx | 1
 apps/cloud/services/accounts/src/frontend/users/new/page.tsx | 1
 apps/cloud/services/accounts/src/frontend/users/page.tsx | 1
-apps/cloud/services/accounts/src/search.ts | 5
+apps/cloud/services/accounts/src/search.ts | 2

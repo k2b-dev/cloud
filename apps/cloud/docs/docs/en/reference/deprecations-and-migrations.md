@@ -26,6 +26,12 @@ from before keep their scopes and their rights, and there is no manual step.
 - **Your application looks up the account of a person's API keys.** A person now
   has one account for each new key. `serviceAccounts.getUserDelegated()` and
   `serviceAccountCredentials.getOrCreateUserDelegatedServiceAccount()` are gone.
+  `serviceAccounts.delete()` refuses such an account.
+- **Your application searches for accounts.** `GET /api/accounts/entities` and
+  `accountsAppService.entity.list()` no longer return the accounts of personal
+  keys, because their names are private. Only administrators get them, when they
+  ask for the kind `user_delegated`. See
+  [Discover principals safely](/en/docs/identity/authorization#discover-principals-safely).
 - **Your application stores which account made something.** Personal keys of the
   same person have different accounts now. Compare with
   `serviceAccounts.ownIds()` or `serviceAccounts.ownIdsSql()`, so that a second key
@@ -45,7 +51,9 @@ from before keep their scopes and their rights, and there is no manual step.
   Pulse it cannot create a base. Use an OAuth client or an existing key there.
 - **You replace a personal key.** The new key reaches what the old one made, with
   two exceptions in Grids: only the key that confirmed a permanent removal can
-  retry it, and only the key that began a file upload can finish it.
+  retry it, and only the key that began a file upload can finish it. An older key
+  with fewer rights does not get the stored result of a request that a stronger
+  key made.
 
 See [Agents](/en/docs/identity/service-accounts#keys-have-no-scopes-of-their-own).
 

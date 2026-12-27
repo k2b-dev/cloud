@@ -350,10 +350,14 @@ export const setStatus = async (params: { id: string; status: ServiceAccountStat
   return ok();
 };
 
+/**
+ * Deletes an account with rights of its own. One that acts with all rights of a person stays until the person goes, even
+ * after its key has ended: a history shows its name, and what the keys of the person share can be stored under its id.
+ */
 export const delete_ = async (params: { id: string }): Promise<Result<void>> => {
   const result = await sql`
     DELETE FROM auth.service_accounts
-    WHERE id = ${params.id}::uuid
+    WHERE id = ${params.id}::uuid AND account_access <> 'owner'
   `;
   if (result.count === 0) return fail(err.notFound("Service account"));
   wakeIdentityAccessChanged();

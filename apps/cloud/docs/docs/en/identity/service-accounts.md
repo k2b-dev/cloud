@@ -111,7 +111,14 @@ in an application:
   `expiresAt`, the new key ends when the old one would have ended.
 
 When a person ends one of their keys, Cloud also disables its account, so that
-older history entries still show its name.
+older history entries still show its name. `serviceAccounts.delete()` refuses such
+an account; it goes together with the person.
+
+Nobody finds the keys of another person. The
+[directory search](/en/docs/identity/authorization#discover-principals-safely)
+leaves out every account that acts with all rights of a person, also after its
+key has ended. Only administrators can ask for them. A history still names the
+key that acted.
 
 ### What the keys of one person share
 
@@ -122,6 +129,9 @@ Grids, comments and Undo in Mail, comments on notes, claimed tasks in Spaces, an
 repeated requests with the same idempotency key. The history still names the key
 that acted. An account with rights of its own, such as an agent, keeps its things
 to itself.
+
+An older key with fewer rights does not get the stored result of a request that a
+stronger key of the same person made.
 
 Two things stay with the single key. Only the key that confirmed a permanent
 removal in Grids can retry it, and only the key that began a file upload in Grids

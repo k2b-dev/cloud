@@ -1,10 +1,14 @@
 import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { fail, ok, type Result } from "@k2b/stdlib";
 import type { SQL } from "bun";
+import { z } from "zod";
 import { suiteFor, testInfra, useMigratedDatabase } from "../../../../scripts/fixtures/test-infra";
-import { AI_INFERENCE_SCOPE, type User } from "../contracts/shared";
+import { createAccountsEntitiesRoutes } from "../api/accounts-entities";
+import { AI_INFERENCE_SCOPE, EntityListItemSchema, type User } from "../contracts/shared";
 import { sql } from "../runtime/clients";
 import { getEffectivePermission } from "../server/services/access";
+import { accountsAppService } from "./accounts/app";
+import * as entities from "./accounts/entities";
 import { audit } from "./audit";
 import { type NewServiceAccountOwner, type ServiceAccountKeyOwner, serviceAccountCredentials } from "./service-account-credentials";
 import { type ServiceAccount, serviceAccounts } from "./service-accounts";
@@ -17,6 +21,7 @@ if (testInfra.database && testInfra.valkey && testInfra.nats) {
 }
 await import("../../../../scripts/fixtures/authorization-preload");
 
+const PageSchema = z.object({ items: z.array(EntityListItemSchema), pagination: z.object({ total: z.number() }) });
 const { authenticateApiToken, createApiToken, createServiceAccountWithKey, createUserApiToken, replaceApiKey } = serviceAccountCredentials;
 const APP = "boxes";
 const forbidden = () => fail({ code: "FORBIDDEN", status: 403, message: "You cannot manage this box" });
@@ -457,6 +462,78 @@ suiteFor(
     valueOf(await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: older.credential.id, user }));
     expect(await statusOf(shared.id)).toBe("disabled");
     expect(await names()).toEqual(["Server"]);
+  });
+
+  test("the directory never shows a personal key, except to an administrator who asks for this kind", async () => {
+    const [mia, jonas, admin] = [await person(), await person(), await person(true)];
+    const shared = valueOf(await serviceAccounts.createUserDelegated({ name: "Personal API keys", delegatedUserId: mia.id }));
+    const { browserSignIn } = await ofPerson(mia);
+    const create = async (name: string) => valueOf(await createUserApiToken({ user: mia, browserSignIn, name })).credential;
+    const [backup, monthly] = [await create("Backup script"), await create("Monthly report")];
+    valueOf(await serviceAccountCredentials.revokeForDelegatedUser({ credentialId: monthly.id, user: mia }));
+    const agent = valueOf(await createServiceAccountWithKey({ owner: ofOrganization(admin), name: "Backup agent" })).credential;
+    const ids = [shared.id, backup.serviceAccountId, monthly.serviceAccountId];
+
+    const search = async (user: User, query: string) => {
+      const routes = createAccountsEntitiesRoutes({
+        authenticate: async (c, next) => {
+          c.set("actor", { kind: "user", user });
+          c.set("accessSubject", { type: "user", userId: user.id });
+          c.set("user", user);
+          c.set("credentialKind", "session");
+          await next();
+        },
+      });
+      const response = await routes.request(`/entities?${query}`);
+      expect(response.status).toBe(200);
+      return PageSchema.parse(await response.json());
+    };
+    const byKind = "kinds=service_account&service_account_kinds=user_delegated";
+    const everything = [
+      "per_page=100",
+      "kinds=service_account&per_page=100",
+      ...["backup", "monthly", "personal", mia.uid, mia.id].map((text) => `kinds=user,group,service_account&search=${text}`),
+    ];
+    const onlyKeys = [
+      `service_account_ids=${ids}`,
+      `${byKind}&service_account_ids=${ids}`,
+      byKind,
+      `${byKind}&service_account_status=disabled`,
+      `${byKind}&search=backup`,
+    ];
+    // The person does not find their own keys either: they stand on the page for API keys.
+    for (const viewer of [mia, jonas]) {
+      for (const query of [...everything, ...onlyKeys]) {
+        const found = JSON.stringify(await search(viewer, query));
+        for (const secret of [...ids, shared.name, backup.name, monthly.name]) expect(found, query).not.toContain(secret);
+      }
+      for (const query of onlyKeys) expect((await search(viewer, query)).pagination.total, query).toBe(0);
+    }
+    for (const query of everything) {
+      const found = JSON.stringify(await search(admin, query));
+      for (const id of ids) expect(found, query).not.toContain(id);
+    }
+    const accountIds = async (user: User, query: string) =>
+      (await search(user, query)).items.flatMap((item) => (item.kind === "service_account" ? [item.serviceAccount.id] : []));
+    expect(await accountIds(jonas, "kinds=service_account&search=backup")).toEqual([agent.serviceAccountId]);
+    expect((await accountIds(admin, `${byKind}&service_account_ids=${ids}`)).toSorted()).toEqual(ids.toSorted());
+    expect(await accountIds(admin, `${byKind}&search=monthly`)).toEqual([monthly.serviceAccountId]);
+
+    // The shared function leaves them out for every caller that does not ask, and only the role of an administrator can ask.
+    const direct = await entities.list({
+      visibility: { type: "directory" },
+      serviceAccountKinds: ["user_delegated"],
+      serviceAccountIds: ids,
+    });
+    expect(direct).toMatchObject({ items: [], total: 0 });
+    for (const [user, total] of [
+      [jonas, 0],
+      [admin, 3],
+    ] as const) {
+      const actor = { userId: user.id, uid: user.uid, roles: user.roles, provider: user.provider };
+      const page = await accountsAppService.entity.list({ actor, serviceAccountKinds: ["user_delegated"], serviceAccountIds: ids });
+      expect(page.total).toBe(total);
+    }
   });
 
   test("a version of Cloud that does not know keys without scopes refuses them", async () => {

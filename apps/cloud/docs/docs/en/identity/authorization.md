@@ -105,12 +105,20 @@ not a public grant. Other Venues still require the Code account's own row.
 Cloud's entity search is caller-scoped before it applies text, kind, provider,
 or relation filters:
 
-- full user accounts can search the account directory;
+- full user accounts can search the account directory, except for accounts that
+  act with all rights of a person;
 - guest accounts can find only themselves and their direct or recursively
   inherited groups;
 - standalone and agent accounts with a `read` scope find only exact entries
   an administrator has shared through [Directory access](/en/docs/identity/directory-shares);
 - anonymous and resource-bound callers cannot search identities.
+
+An account that acts with all rights of a person, such as the account of a
+personal API key, carries a name that the person typed. The search leaves it out
+for active and ended keys, for every filter and in the total. People do not find
+their own keys here either; those stand under **My account → API keys**. Only
+administrators get these accounts, when they ask for them with
+`service_account_kinds=user_delegated`.
 
 Exact lookups accept `user_ids`, `group_ids`, and `service_account_ids`;
 all remain within the caller's directory visibility. Group relation queries
@@ -123,7 +131,7 @@ queries retain disabled members so a group manager can remove them.
 
 | Query parameter | Values | Default |
 | --- | --- | --- |
-| `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds; an empty list also allows all |
+| `service_account_kinds` | Comma-separated `user_delegated`, `resource_bound`, `standalone`, `agent` | All kinds except `user_delegated`; an empty list means the same. Only administrators get `user_delegated` |
 | `service_account_status` | `active` or `disabled` | Both statuses |
 
 These filters apply only to service-account rows, before totals and pagination;
@@ -145,7 +153,9 @@ accounts.
 `GET /api/accounts/entities` accepts `service_account_kinds` (comma-separated
 `standalone`, `agent`, `resource_bound`, or `user_delegated`) and
 `service_account_status` (`active` or `disabled`). Omitting either filter
-leaves that field unrestricted; an empty kind list is also unrestricted. Invalid
+leaves that field unrestricted; an empty kind list is also unrestricted. Accounts
+of personal API keys (`user_delegated`) appear only for an administrator who asks
+for this kind. For everybody else, asking for it returns nothing. Invalid
 values return `400`. These filters apply only to service accounts, before totals and
 pagination; user and group results keep their existing visibility.
 

@@ -336,8 +336,8 @@ suite("service-account directory eligibility filters", () => {
           if (kind === "standalone" && status === "disabled") disabledId = account!.id;
         }
       }
-      // Ten ineligible name matches sort before either eligible recipient.
-      for (let index = 0; index < 4; index++) {
+      // The two personal accounts never match. Ten other ineligible name matches sort before either eligible recipient.
+      for (let index = 0; index < 6; index++) {
         const [account] = await sql<{ id: string }[]>`
           INSERT INTO auth.service_accounts (name, kind, app_id, resource_type, resource_id)
           VALUES (${`00 Member bound ${index} ${suffix}`}, 'resource_bound', 'entity-test', 'fixture', ${`${suffix}-${index}`})
@@ -350,7 +350,7 @@ suite("service-account directory eligibility filters", () => {
       const defaults = await accountsAppService.entity.list({ ...query, pagination: { page: 1, perPage: 10 } });
       expect(defaults.total).toBe(12);
       expect(defaults.items).toHaveLength(10);
-      expect(defaults.items.filter((item) => item.kind === "service_account" && item.serviceAccount.status === "disabled")).toHaveLength(4);
+      expect(defaults.items.filter((item) => item.kind === "service_account" && item.serviceAccount.status === "disabled")).toHaveLength(3);
       expect(defaults.items.every((item) => item.kind === "service_account" && !eligibleIds.includes(item.serviceAccount.id))).toBe(true);
 
       const first = await accountsAppService.entity.list({ ...query, ...eligibility, pagination: { page: 1, perPage: 1 } });
@@ -363,7 +363,7 @@ suite("service-account directory eligibility filters", () => {
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, serviceAccountIds: [disabledId] })).items).toEqual([]);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, serviceAccountIds: eligibleIds })).total).toBe(2);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, excludeServiceAccountIds: eligibleIds })).items).toEqual([]);
-      expect((await accountsAppService.entity.list({ ...query, serviceAccountStatus: "disabled" })).total).toBe(4);
+      expect((await accountsAppService.entity.list({ ...query, serviceAccountStatus: "disabled" })).total).toBe(3);
       expect((await accountsAppService.entity.list({ ...query, serviceAccountKinds: [] })).total).toBe(12);
       expect((await accountsAppService.entity.list({ ...query, ...eligibility, provider: "ipa" })).items).toEqual([]);
 
