@@ -798,6 +798,13 @@ export class S3RootClient {
     });
   }
 
+  /** A part of the current bytes, read from the object store. */
+  async contentRange(path: string, range: { start: number; endExclusive: number }, signal?: AbortSignal): Promise<Response> {
+    const { revision } = await this.#current(path);
+    const length = range.endExclusive - range.start;
+    return new Response(this.objects.file(revision.object_key).stream({ maxBytes: Math.max(1, length), range, signal }));
+  }
+
   /** A signed S3 GET for the current bytes; like a Filegate lease, it expires and names the file. */
   async directDownload(path: string, options: DownloadOptions = {}): Promise<DirectURL> {
     const { revision } = await this.#current(path);
@@ -947,9 +954,9 @@ export class S3RootClient {
     await writeS3Segment(this.name, id, index, bytes, this.objects, signal);
   }
 
-  async commitSession(id: string): Promise<Node> {
+  async commitSession(id: string, snapshot?: "always"): Promise<Node> {
     return commitS3Session(this.name, id, this.objects, await s3FileLimit(), (path, object, options, published) =>
-      this.publish(path, object, options, published),
+      this.publish(path, object, { ...options, snapshot }, published),
     );
   }
 

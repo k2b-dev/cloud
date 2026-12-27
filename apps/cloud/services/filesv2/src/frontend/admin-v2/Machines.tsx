@@ -46,7 +46,8 @@ export const createMachines = (props: {
   const toast = useToast();
   const open = () => (props.location().open ? props.storages().items.find((storage) => storage.id === props.location().open) : undefined);
   const levelWord = (level: string) => (level === "admin" ? t().levelAdmin : level === "write" ? t().levelWrite : t().levelRead);
-  const stateWord = (state: string) => (state === "active" ? t().machineReady : t().machineSettingUp);
+  const stateWord = (state: string) =>
+    state === "active" ? t().machineReady : state === "retired" ? t().stateRetired : t().machineSettingUp;
   const createRevocation = () =>
     mutation.create({
       onError: (error, _context, run) => toast(error.message, { status: "bad", retry: run.retry }),

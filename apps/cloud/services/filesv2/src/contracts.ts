@@ -167,9 +167,44 @@ export type UploadSession = {
 };
 export type UploadLease = { url: string; expires: string };
 const PathSchema = z.string().min(1).max(4096);
+/** The storage an administrator uploads into, as `cloud:users:<id>`. */
+const StorageIdSchema = z.string().min(1).max(256);
+export const PrepareStorageSchema = z.object({ area: AreaSchema, kind: KindSchema, name: z.string().min(1).max(255) });
+export type PreparedStorage = { base: BaseSummary; backend: "s3" | "filegate"; created: boolean; machine: boolean };
+export const AdminUploadInputSchema = UploadInputSchema.extend({ baseId: StorageIdSchema });
+export const AdminUploadTargetSchema = z.object({ baseId: StorageIdSchema });
+export const AdminUploadPartSchema = AdminUploadTargetSchema.extend({
+  segment: z.coerce.number().int().min(0).max(9_999),
+});
+export const AdminUploadStatusSchema = AdminUploadTargetSchema.extend({
+  segments: z.literal("1").optional(),
+  after: z.coerce.number().int().min(-1).max(9_999).default(-1),
+  limit: z.coerce.number().int().min(1).max(1_000).default(100),
+});
+/** One request reads at most this much stored content, so it ends well within a request's time. */
+export const CHECKSUM_BYTES_LIMIT = 256 * 1024 * 1024;
 /** A selection never exceeds two listing pages. */
 export const BATCH_LIMIT = 100;
 const PathsSchema = z.array(PathSchema).min(1).max(BATCH_LIMIT);
+export const AdminFoldersSchema = z.object({ baseId: StorageIdSchema, paths: PathsSchema });
+export const ChecksumInputSchema = z.object({
+  baseId: StorageIdSchema,
+  items: z
+    .array(
+      z.object({
+        path: PathSchema,
+        offset: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        length: z.number().int().min(0).max(CHECKSUM_BYTES_LIMIT),
+      }),
+    )
+    .min(1)
+    .max(BATCH_LIMIT)
+    .refine((items) => items.reduce((sum, item) => sum + item.length, 0) <= CHECKSUM_BYTES_LIMIT, "Too much content in one request"),
+});
+/** What the storage holds at a path. `sha256` covers the `length` bytes from the asked offset on. */
+export type StoredChecksum =
+  | { path: string; kind: "missing" | "directory" }
+  | { path: string; kind: "file"; size: number; revision: string; length: number; sha256: string };
 export const FolderBatchInputSchema = z.object({ paths: PathsSchema, dryRun: z.boolean().default(false) });
 export type FolderState = "existing" | "created" | "planned" | "failed" | "skipped";
 export type FolderResult = { path: string; state: FolderState; entry?: FileEntry; error?: string; message?: string };

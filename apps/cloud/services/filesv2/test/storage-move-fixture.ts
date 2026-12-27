@@ -1,0 +1,215 @@
+import { createHash } from "node:crypto";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { sql } from "@k2b/cloud";
+import type { RequestActor } from "@k2b/cloud/server";
+import { accounts, coreSettings, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
+import { Filegate, type RootClient } from "@k2b/filegate";
+import { Hono } from "hono";
+import { installFirstPartyModules } from "../../../cli/test/fixtures/first-party";
+import api from "../src/api";
+import { migrate } from "../src/migrate";
+import { publicApi } from "../src/public";
+import { filesService as service } from "../src/service";
+import { activityFilegate } from "./activity-filegate";
+import { testCall } from "./files-call";
+import { assertPrivateDatabase } from "./private-database";
+
+const repoRoot = resolve(import.meta.dir, "../../../../..");
+const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+type Person = Extract<RequestActor, { kind: "user" }>;
+type Intercept = (request: Request, url: URL) => Response | undefined | Promise<Response | undefined>;
+export type CommandResult = { exitCode: number; stdout: string; stderr: string };
+
+/**
+ * A Cloud with both stores and the real `cld` command beside it: Files answers over HTTP with its own accounts, keys,
+ * database, file server and bucket, and a test can step in front of single requests.
+ */
+export async function storageMove() {
+  await assertPrivateDatabase();
+  await migrate();
+  const prefix = `storage-move-${Bun.randomUUIDv7()}`;
+  const directory = await mkdtemp(join(tmpdir(), "files-storage-move-"));
+  const plugins = join(directory, "plugins");
+  await installFirstPartyModules(plugins, ["filesv2"]);
+  const gateway = await activityFilegate();
+  const root: RootClient = new Filegate({ baseUrl: gateway.url, token: gateway.token, transferBaseUrl: gateway.url }).root("cloud");
+  await root.mkdir(prefix, { ownership: { dirMode: "0700" } });
+  let nextUnixId = 200_100;
+  const person = async (uid: string, admin = false): Promise<Person> => {
+    const number = nextUnixId++;
+    const [user] = await sql<{ id: string }[]>`INSERT INTO auth.users(uid,provider,profile,admin,display_name)
+      VALUES(${uid},'local','user',${admin},${uid}) RETURNING id`;
+    const [group] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,name,provider,gid_number)
+      VALUES(${`local:${uid}-private`},${`${uid}-private`},'local',${number}) RETURNING id`;
+    await sql`INSERT INTO auth.personal_groups(group_id,owner_id,group_name,gid_number)
+      VALUES(${group!.id}::uuid,${user!.id}::uuid,${`${uid}-private`},${number})`;
+    await sql`INSERT INTO auth.user_posix(user_id,managed_by,uid_number,primary_gid_number,primary_group_id,home_directory,login_shell)
+      VALUES(${user!.id}::uuid,'local',${number},${number},${group!.id}::uuid,${`/home/${uid}`},'/bin/bash')`;
+    const stored = await accounts.users.get({ id: user!.id });
+    if (!stored) throw new Error("Missing person fixture");
+    return { kind: "user", user: stored };
+  };
+  const group = async (name: string, members: Person[]) => {
+    const [row] = await sql<{ id: string }[]>`INSERT INTO auth.groups(cn,name,provider,gid_number)
+      VALUES(${`local:${name}`},${name},'local',${nextUnixId++}) RETURNING id`;
+    for (const member of members)
+      await sql`INSERT INTO auth.user_groups_v2(user_id,group_id) VALUES(${member.user.id}::uuid,${row!.id}::uuid)`;
+    return { id: row!.id, name };
+  };
+  const keyHolders = new Map<string, string>();
+  const key = async (owner: Person, scopes: string[]) => {
+    let holder = keyHolders.get(owner.user.id);
+    if (!holder) {
+      const account = await serviceAccounts.createUserDelegated({ name: `Keys of ${owner.user.uid}`, delegatedUserId: owner.user.id });
+      if (!account.ok) throw new Error(account.error.code);
+      holder = account.data.id;
+      keyHolders.set(owner.user.id, holder);
+    }
+    const created = await serviceAccountCredentials.createApiToken({ serviceAccountId: holder, name: "Fixture", scopes });
+    if (!created.ok) throw new Error(created.error.message);
+    return created.data.token;
+  };
+  await coreSettings.set(
+    "linux.identity_config",
+    JSON.stringify({ enabled: true, rangeStart: 200_000, rangeEnd: 201_000, homeTemplate: "/home/{username}", loginShell: "/bin/bash" }),
+  );
+  const admin = await person("move-admin", true);
+  const adminKey = await key(admin, ["admin"]);
+
+  let intercept: Intercept | undefined;
+  const requests: string[] = [];
+  const routes = new Hono().route("/api/filesv2", api).route("/share/filesv2", publicApi);
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    idleTimeout: 60,
+    maxRequestBodySize: 64 * 1024 * 1024,
+    async fetch(request, bun) {
+      const url = new URL(request.url);
+      requests.push(`${request.method} ${url.pathname}`);
+      return (await intercept?.(request, url)) ?? routes.fetch(request, bun);
+    },
+  });
+  await coreSettings.set("app.url", server.url.origin);
+  const call = () => testCall(admin);
+  const area = { enabled: true, prefix, homes: "users", groups: "groups", archive: "archive", autoCreate: false };
+  /** The operator's choice of where new storage goes. */
+  const newStorage = (target: "filegate" | "s3") =>
+    service.saveConfiguration(call(), {
+      url: gateway.url,
+      token: gateway.token,
+      activityRetentionDays: 365,
+      cloud: { ...area, root: "cloud", autoArchive: false, newStorage: target },
+      freeipa: { ...area, enabled: false, root: "freeipa" },
+      collabora: { url: "", internalUrl: "", wopiOrigin: "", documentFormat: "odf" },
+    });
+  await newStorage("filegate");
+
+  const start = (args: string[], options: { token?: string; locale?: string } = {}) => {
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      CLD_CONFIG: join(directory, `config-${Bun.randomUUIDv7()}.json`),
+      CLD_LOCALE: options.locale ?? "en",
+      XDG_CONFIG_HOME: plugins,
+    };
+    delete env.CLD_TOKEN;
+    delete env.CLD_SERVER;
+    const child = Bun.spawn({
+      cmd: [
+        process.execPath,
+        "--no-env-file",
+        "run",
+        "apps/cloud/cli/src/index.ts",
+        "--server",
+        server.url.origin,
+        "--token",
+        options.token ?? adminKey,
+        "filesv2",
+        ...args,
+      ],
+      cwd: repoRoot,
+      env,
+      stdin: "ignore",
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const finished: Promise<CommandResult> = Promise.all([
+      child.exited,
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+    ]).then(([exitCode, stdout, stderr]) => ({ exitCode, stdout, stderr }));
+    return { child, finished };
+  };
+  const cld = (args: string[], options?: { token?: string; locale?: string }) => start(args, options).finished;
+  return {
+    admin,
+    adminKey,
+    call,
+    cld,
+    directory,
+    group,
+    key,
+    newStorage,
+    person,
+    prefix,
+    requests,
+    root,
+    server,
+    start,
+    /** Runs `during` while `handler` sees every request first. */
+    async intercepting<T>(handler: Intercept, during: () => Promise<T>): Promise<T> {
+      intercept = handler;
+      try {
+        return await during();
+      } finally {
+        intercept = undefined;
+      }
+    },
+    async stop() {
+      await server.stop(true);
+      await root.remove(prefix, true).catch(() => undefined);
+      await gateway.stop(20_000);
+      await rm(directory, { recursive: true, force: true });
+    },
+  };
+}
+export type StorageMove = Awaited<ReturnType<typeof storageMove>>;
+
+/** A tree by path: the SHA-256 of a file, null for a folder. */
+export type Tree = Map<string, string | null>;
+export const contentHash = (content: string | Uint8Array) => sha256(typeof content === "string" ? Buffer.from(content) : content);
+
+export async function localTree(folder: string): Promise<Tree> {
+  const tree: Tree = new Map();
+  const walk = async (path: string) => {
+    for (const entry of await readdir(join(folder, path), { withFileTypes: true })) {
+      const child = path ? `${path}/${entry.name}` : entry.name;
+      tree.set(child, entry.isDirectory() ? null : sha256(await readFile(join(folder, child))));
+      if (entry.isDirectory()) await walk(child);
+    }
+  };
+  await walk("");
+  return tree;
+}
+/** The list of a save, read without the command's own reader. */
+export async function listedTree(folder: string): Promise<{ tree: Tree; missing: string[] }> {
+  const lines = (await readFile(join(folder, "list.jsonl"), "utf8")).trimEnd().split("\n").slice(1);
+  const tree: Tree = new Map();
+  const missing: string[] = [];
+  for (const line of lines) {
+    const entry: { type: string; path: string; sha256?: string } = JSON.parse(line);
+    if (entry.type === "missing") missing.push(entry.path);
+    else tree.set(entry.path, entry.sha256 ?? null);
+  }
+  return { tree, missing };
+}
+export const sorted = (tree: Tree) => [...tree].sort(([a], [b]) => (a < b ? -1 : 1));
+
+/** Names that no compression shortens, so an index entry is as long as the path. The seed fixes them. */
+export function longName(seed: string, length = 250): string {
+  let name = "";
+  for (let block = 0; name.length < length; block++) name += createHash("sha512").update(`${seed}:${block}`).digest("base64url");
+  return name.slice(0, length).replace(/^[-_]/, "x");
+}

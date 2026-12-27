@@ -661,6 +661,9 @@ const machine = (name: string, kind: "agent" | "standalone", state: string) => (
   owner: { id: crypto.randomUUID(), name, kind },
   area: "cloud" as const,
   state,
+  path: `users/${name}`,
+  backend: "s3" as const,
+  superseded: false,
 });
 export const machineStorages = [
   machine("Rechnungs-Agent", "agent", "active"),

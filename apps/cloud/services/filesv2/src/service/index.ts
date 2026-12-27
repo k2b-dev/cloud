@@ -45,10 +45,12 @@ import type {
   InventoryState,
   MaintenanceResult,
   MarkedEntry,
+  PreparedStorage,
   QuickPlace,
   SearchHit,
   SearchQuery,
   SearchResult,
+  StoredChecksum,
   UploadLease,
   UploadSession,
 } from "../contracts";
@@ -67,7 +69,7 @@ import {
 import { activityRecoveryRecord } from "../data/activity-recovery";
 import { type Binding, type BindingInspection, bindings, type NewBinding } from "../data/bases";
 import { homeProvisioning } from "../data/home-provisioning";
-import { machineStorage } from "../data/machine-storage";
+import { machineStorage, machineStorageName, machineStorageOwnerId } from "../data/machine-storage";
 import { favorites, type RecentKind, recent } from "../data/marks";
 import { operations, rootLockWait, withRootLock, withUploadLock } from "../data/operations";
 import { entryRef, persistedEntryRefId, resolveEntryRefId, resolveEntryRefIds } from "../data/references";
@@ -133,6 +135,7 @@ import { enqueueFilePreview, filePreviewSource } from "./previews";
 import { rootSummary } from "./root-summary";
 import { S3_ARCHIVE_TICKET, s3ArchiveLease, s3ArchiveTransfer } from "./s3-archive";
 import { newLocalRoot, resolveS3Nodes, S3_ROOT, s3FileLimit, storageLocationKey, storageServer } from "./s3-root";
+import { withSegmentBody } from "./s3-sessions";
 import { highlight, searchPage, trashHits } from "./search";
 import { createSharingService } from "./sharing";
 import { uploadStreamChunks } from "./stream-chunks";
@@ -1479,18 +1482,59 @@ export function createFilesService(
     if (root.s3 && row.size > (await s3FileLimit())) throw new FilesError("file_too_large", 409);
     signal?.throwIfAborted();
     await uploads.bindEventScope(row.id, await uploadEventScope(current.inspection.summary, current.node, current.relative));
-    const node = await uploadAction(row.id, () => root.commitSession(sessionId));
+    // An administrator replaces the file of somebody else, so its content always stays as a version.
+    const replaced =
+      row.administrative && row.write_options?.precondition?.ifMatch && current.info.versioning.enabled
+        ? joinPath(current.target, current.name)
+        : undefined;
+    const node = await uploadAction(row.id, () => root.commitSession(sessionId, replaced));
     const result = uploadResult(current, row, node);
     await uploads.finish(row.id, "committed", node);
     await enqueueFilePreview(current.inspection.summary, result.path, node);
     return result;
   }
-  /** Sessions are bound to the user that opened them; commit re-checks the target before Filegate publishes. */
-  async function uploadRow(actor: RequestActor, baseId: string, id: string) {
-    const state = await context(actor);
+  /**
+   * The storage of a local account, a local group or a machine account as the administration writes into it: the role
+   * instead of a permission on the storage, checked again by every request. FreeIPA storage belongs to Linux identities
+   * and is refused. The result works like a person's own storage, so the same functions open and publish an upload.
+   */
+  async function administeredBase(actor: RequestActor, baseId: string, signal?: AbortSignal) {
+    const self = await requireAdmin(actor);
+    const [area, kind, identityId] = baseId.split(":");
+    if (area === "freeipa") throw new FilesError("admin_upload_linux", 400);
+    if (area !== "cloud" || (kind !== "users" && kind !== "groups") || !z.uuid().safeParse(identityId).success)
+      throw new FilesError("not_found", 404);
+    const config = await deps.readConfiguration();
+    const binding = await deps.bindings.current("cloud", kind, identityId!);
+    if (!binding) throw new FilesError("not_found", 404);
+    const owner = await machineOwner(binding.id);
+    // Machine storage needs no Linux accounts, as for the machine accounts themselves.
+    const issue = issueFor(config, "cloud", owner ? { ...self.availability, localLinuxEnabled: true } : self.availability, binding.root);
+    if (issue) throw new FilesError(issue, 403);
+    if (
+      (binding.root !== S3_ROOT && binding.root !== config.cloud.root) ||
+      binding.path !== joinPath(config.cloud.prefix, kind === "users" ? config.cloud.homes : config.cloud.groups, binding.identity_name) ||
+      (owner && binding.root !== S3_ROOT && (await machineStorage.server(binding.id)) !== config.url)
+    )
+      throw new FilesError("configuration_changed", 409);
+    const item: Candidate = { ...binding, name: binding.identity_name, ...(owner ? { owner } : {}) };
+    const service = deps.connect(config, signal).root(item.root);
+    const info = await service.info();
+    const inspection = await inspect(service, item, info, config.url, actor, false, undefined, true);
+    if (inspection.summary.status !== "existing") throw new FilesError(inspection.summary.reason ?? "forbidden", 403);
+    const state = { actor, self, config, unix: null, candidates: [item], personalGroupIds: new Set<string>(), machine: null };
+    return { state, item, info, inspection, service, root: service };
+  }
+  /**
+   * Sessions are bound to the user that opened them; commit re-checks the target before Filegate publishes. An upload of
+   * the administration (`administrative`) continues only through the administration, and one of a person never does.
+   */
+  async function uploadRow(actor: RequestActor, baseId: string, id: string, administrative = false) {
+    const base = administrative ? await administeredBase(actor, baseId) : undefined;
+    const state = base?.state ?? (await context(actor));
     let row = await uploads.get(id, state.self.user.id);
-    if (!row || row.share_id) throw new FilesError("not_found", 404);
-    const current = await writableParent(actor, baseId, row.path);
+    if (!row || row.share_id || row.administrative !== administrative) throw new FilesError("not_found", 404);
+    const current = await writableParent(actor, baseId, row.path, base);
     if (current.inspection.binding?.id !== row.base_id || current.root.name !== row.root) throw new FilesError("not_found", 404);
     if (row.server_url !== storageServer(current.state.config, row.root)) throw new FilesError("configuration_changed", 409);
     if (!sameUploadExecution(row.execution, executionFor(current))) throw new FilesError("upload_changed", 409);
@@ -1570,6 +1614,264 @@ export function createFilesService(
     if (existing?.directory) throw new FilesError("not_file", 409);
     if (existing && current.inspection.candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 2);
   }
+  type UploadRequest = {
+    path: string;
+    size: number;
+    onConflict: "error" | "overwrite";
+    idempotencyKey: string;
+    expectedRevision?: string;
+  };
+  function checkUploadRequest(input: UploadRequest) {
+    if (!Number.isSafeInteger(input.size) || input.size < 0) throw new FilesError("invalid_size");
+    if (!z.string().uuid().safeParse(input.idempotencyKey).success) throw new FilesError("upload_changed", 409);
+  }
+  /** Reserves an upload in an authorized storage and opens its session, or continues the one with this key. */
+  async function reserveUpload(
+    call: UserFilesCall,
+    input: UploadRequest,
+    current: Awaited<ReturnType<typeof writableParent>>,
+    administrative: boolean,
+  ): Promise<UploadSession> {
+    const target = joinPath(current.target, current.name);
+    // Compare external changes before the open upload journal suppresses contact observation.
+    await observeContact(current, target);
+    const previous = await uploads.get(input.idempotencyKey, current.state.self.user.id);
+    if (previous) {
+      // A managed absent target is always create-only. Both conflict choices have the same effective intent.
+      const onConflict = previous.write_options?.precondition?.ifNoneMatch ? "error" : input.onConflict;
+      if (
+        previous.expected_revision !== (input.expectedRevision ?? null) ||
+        previous.share_id ||
+        previous.administrative !== administrative ||
+        previous.base_id !== current.inspection.binding!.id ||
+        previous.root !== current.root.name ||
+        previous.server_url !== storageServer(current.state.config, previous.root) ||
+        previous.path !== current.relative ||
+        previous.size !== input.size ||
+        previous.write_options?.onConflict !== onConflict ||
+        !sameUploadExecution(previous.execution, executionFor(current))
+      )
+        throw new FilesError("upload_changed", 409);
+      await checkUploadTarget(current);
+      return openUpload(current, previous);
+    }
+    // Filegate only detects name conflicts at commit; checking now avoids transferring bytes that cannot be published.
+    let existing: Node | null = null;
+    try {
+      existing = await current.root.stat(target);
+    } catch (error) {
+      if (!(error instanceof FilegateError && error.status === 404)) throw error;
+    }
+    if (input.expectedRevision && (!existing || markdownRevision(existing) !== input.expectedRevision))
+      throw new FilesError("write_conflict", 409);
+    if (existing && input.onConflict === "error") throw new FilesError("path_conflict", 409);
+    if (existing?.directory) throw new FilesError("not_file", 409);
+    if (existing && current.inspection.candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 2);
+    await checkFileSize(current, input.size);
+    if (current.info.managed && existing && !existing.revision) throw new FilesError("upload_changed", 409);
+    const writeOptions = {
+      onConflict: current.info.managed && !existing ? ("error" as const) : input.onConflict,
+      // Replacing keeps the file's owner and mode; only new files take the uploader's ownership.
+      ownership: existing ? undefined : ownershipFor(current, false),
+      precondition: current.info.managed ? (existing ? { ifMatch: existing.revision! } : { ifNoneMatch: true as const }) : undefined,
+    };
+    const row = await uploads.reservePrivate(
+      {
+        id: input.idempotencyKey,
+        base_id: current.inspection.binding!.id,
+        user_id: current.state.self.user.id,
+        root: current.inspection.candidate.root,
+        server_url: storageServer(current.state.config, current.inspection.candidate.root),
+        path: current.relative,
+        size: input.size,
+        write_options: writeOptions,
+        expected_revision: input.expectedRevision ?? null,
+        administrative,
+        execution: executionFor(current),
+      },
+      {
+        call,
+        target,
+        previous: existing,
+        eventScope: await uploadEventScope(current.inspection.summary, current.node, current.relative),
+      },
+    );
+    return openUpload(current, row);
+  }
+  async function commitUploadRow(
+    call: UserFilesCall,
+    input: { baseId: string; id: string },
+    administrative: boolean,
+  ): Promise<EntryResult> {
+    const actor = call.actor;
+    const { current } = await uploadRow(actor, input.baseId, input.id, administrative);
+    return publish(current.root.name, async () => {
+      const fresh = await uploadRow(actor, input.baseId, input.id, administrative);
+      return { base: fresh.current.inspection.summary, entry: await commitSession(fresh.current, fresh.row) };
+    });
+  }
+  async function abortUploadRow(call: UserFilesCall, input: { baseId: string; id: string }, administrative: boolean): Promise<void> {
+    const actor = call.actor;
+    const { row, current } = await uploadRow(actor, input.baseId, input.id, administrative);
+    if (row.state !== "open") return;
+    const sessionId = uploadSessionId(row);
+    if (!sessionId) throw new FilesError("receipt_unknown", 409);
+    const before = await privateReceipt(current.root, row, sessionId);
+    checkUploadSession(current, row, before);
+    if (before.state !== "open") {
+      if (before.state === "committed" && !before.result) throw new FilesError("upload_changed", 409);
+      await uploads.finish(row.id, before.state, before.result ?? null);
+      if (before.state === "committed") throw new FilesError("upload_closed", 409);
+      return;
+    }
+    try {
+      await uploadAction(row.id, () => current.root.abortSession(sessionId));
+    } catch (error) {
+      // An abort may race a commit. Only a retained terminal receipt proves the outcome.
+      const receipt = await privateReceipt(current.root, row, sessionId);
+      checkUploadSession(current, row, receipt);
+      if (receipt.state === "committed" && receipt.result) {
+        await uploads.finish(row.id, "committed", receipt.result);
+        throw new FilesError("upload_closed", 409);
+      }
+      if (receipt.state !== "aborted" && receipt.state !== "expired") throw error;
+      await uploads.finish(row.id, receipt.state, null);
+      return;
+    }
+    await uploads.finish(row.id, "aborted", null);
+  }
+  async function createFolders(
+    call: UserFilesCall,
+    input: { paths: string[]; dryRun: boolean },
+    authorize: () => ReturnType<typeof authorizedBase>,
+  ): Promise<FolderBatchResult> {
+    const batchId = Bun.randomUUIDv7();
+    const actor = call.actor;
+    if (!input.paths.length || input.paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
+    const paths = [
+      ...new Set(
+        input.paths.map((path) => {
+          const value = userPath(path);
+          if (!value || value.length > 4096 || value.split("/").some((segment) => new TextEncoder().encode(segment).length > 255))
+            throw new FilesError("invalid_path");
+          return value;
+        }),
+      ),
+    ].sort((a, b) => a.split("/").length - b.split("/").length);
+    const resolvedBase = await authorize();
+    const base = resolvedBase.inspection.summary;
+    const errorCode = (error: unknown) =>
+      error instanceof FilesError ? error.code : error instanceof FilegateError ? filegateErrorCode(error) : "operation_unresolved";
+    const results: FolderResult[] = [];
+    let failed = false;
+    for (const path of paths) {
+      const parent = results.find((result) => result.path === path.split("/").slice(0, -1).join("/"));
+      if (input.dryRun && parent && ["planned", "failed", "skipped"].includes(parent.state)) {
+        results.push({ path, state: parent.state === "planned" ? "planned" : "skipped" });
+        continue;
+      }
+      if (!input.dryRun && failed) {
+        results.push({ path, state: "skipped" });
+        continue;
+      }
+      try {
+        const existing = await authorizedPath(resolvedBase, path).catch((error: unknown) => {
+          if (errorCode(error) === "not_found") return null;
+          throw error;
+        });
+        if (existing) {
+          if (!existing.node.directory) throw new FilesError("path_conflict", 409);
+          results.push({ path, state: "existing", entry: fileEntry(base, path, existing.node) });
+          continue;
+        }
+        const current = await writableParent(actor, base.id, path, resolvedBase, "create_forbidden");
+        if (input.dryRun) {
+          results.push({ path, state: "planned" });
+          continue;
+        }
+        try {
+          const node = await createFolder(call, current, batchId);
+          results.push({ path, state: "created", entry: fileEntry(base, path, node) });
+        } catch (error) {
+          if (errorCode(error) !== "path_conflict") throw error;
+          const concurrent = await authorizedPath(resolvedBase, path);
+          if (!concurrent.node.directory) throw error;
+          results.push({ path, state: "existing", entry: fileEntry(base, path, concurrent.node) });
+        }
+      } catch (error) {
+        results.push({ path, state: "failed", error: errorCode(error) });
+        failed = true;
+      }
+    }
+    return { base, results };
+  }
+  /** The stored bytes of one part of a file, read back from the storage that holds them. */
+  async function storedRange(
+    current: Awaited<ReturnType<typeof administeredBase>>,
+    target: string,
+    range: { start: number; endExclusive: number },
+    signal: AbortSignal,
+  ): Promise<{ body: ReadableStream<Uint8Array> | null; skip: number }> {
+    if (current.root.s3) return { body: (await current.root.contentRange(target, range, signal)).body, skip: 0 };
+    const lease = await current.root.directDownload(target, { expiresIn: 60 });
+    const response = await deps.transfer(deps.connect(current.state.config).leaseTransportUrl(lease.url), {
+      headers: { range: `bytes=${range.start}-${range.endExclusive - 1}` },
+      redirect: "error",
+      signal,
+    });
+    if (!response.ok) {
+      await response.body?.cancel();
+      throw new FilesError("unavailable", 503);
+    }
+    // A server that ignores the range sends the file from its start.
+    return { body: response.body, skip: response.status === 206 ? 0 : range.start };
+  }
+  async function storedChecksum(
+    current: Awaited<ReturnType<typeof administeredBase>>,
+    input: { path: string; offset: number; length: number },
+    signal: AbortSignal,
+  ): Promise<StoredChecksum> {
+    const path = userPath(input.path);
+    if (!path) throw new FilesError("invalid_path");
+    const target = joinPath(current.item.path, path);
+    const node = await current.root.stat(target).catch((error: unknown) => {
+      if (error instanceof FilegateError && error.status === 404) return null;
+      throw error;
+    });
+    if (!node) return { path: input.path, kind: "missing" };
+    if (node.directory) return { path: input.path, kind: "directory" };
+    const revision = markdownRevision(node);
+    const start = Math.min(input.offset, node.size);
+    const endExclusive = Math.min(node.size, start + input.length);
+    const hash = new Bun.CryptoHasher("sha256");
+    let left = endExclusive - start;
+    if (left > 0) {
+      const { body, skip } = await storedRange(current, target, { start, endExclusive }, signal);
+      let ignore = skip;
+      if (body)
+        for await (const chunk of body) {
+          const bytes = chunk.subarray(Math.min(ignore, chunk.length));
+          ignore -= chunk.length - bytes.length;
+          const part = bytes.subarray(0, Math.min(left, bytes.length));
+          hash.update(part);
+          left -= part.length;
+          if (left === 0) break;
+        }
+      if (left > 0) throw new FilesError("unavailable", 503);
+      // The bytes above belong to this revision only if it is still the current one.
+      if (markdownRevision(await current.root.stat(target)) !== revision) throw new FilesError("source_changed", 409);
+    }
+    return { path: input.path, kind: "file", size: node.size, revision, length: endExclusive - start, sha256: hash.digest("hex") };
+  }
+  /** A lease is a credential that works without the role, so an upload of the administration never hands one out. */
+  const withoutLease = ({ url: _url, ...session }: UploadSession): UploadSession => session;
+  const segmentStatus = (session: Awaited<ReturnType<FilesRoot["session"]>>) => ({
+    state: session.state,
+    size: session.size,
+    chunkSize: session.chunkSize,
+    received: session.received,
+    expires: session.expires,
+  });
   async function requireAdmin(actor: RequestActor) {
     // The public inventory contract performs the canonical admin check.
     await deps.identities.inventory(actor, { kind: "groups", provider: "local" });
@@ -2129,8 +2431,21 @@ export function createFilesService(
       const config = await deps.readConfiguration();
       const issue = issueFor(config, "cloud", { localLinuxEnabled: true, freeipaEnabled: false });
       if (issue) throw new FilesError(issue, 403);
-      const item = candidate(config, "cloud", "users", { id: owner.id, name: `machine-${owner.id}`, uid: null, gid: null });
-      const claimed = await deps.bindings.claim(item);
+      const item = candidate(config, "cloud", "users", { id: owner.id, name: machineStorageName(owner.id), uid: null, gid: null });
+      const retired = await deps.bindings.current("cloud", "users", owner.id);
+      const supersedes = retired?.lifecycle === "retired" ? retired.id : undefined;
+      if (supersedes) {
+        const occupied = await deps
+          .connect(config)
+          .root(item.root)
+          .stat(item.path)
+          .catch((error: unknown) => {
+            if (error instanceof FilegateError && error.status === 404) return null;
+            throw error;
+          });
+        if (occupied) throw new FilesError("retired_in_place", 409);
+      }
+      const claimed = await deps.bindings.claim(item, undefined, supersedes);
       const binding = claimed.find((row) => sameBinding(row, item));
       if (!binding || claimed.some((row) => !sameBinding(row, item))) throw new FilesError("binding_conflict", 409);
       await sql`INSERT INTO filesv2.machine_storage(base_id,owner_id,owner_kind,owner_name,server_url) VALUES(${binding.id}::uuid,${owner.id}::uuid,${owner.kind},${owner.name},${config.url}) ON CONFLICT DO NOTHING`;
@@ -2151,6 +2466,9 @@ export function createFilesService(
         owner: { id: owner.id, name: owner.name, kind: owner.kind },
         area: "cloud" as const,
         state: "active",
+        path: binding.path,
+        backend: binding.root === S3_ROOT ? ("s3" as const) : ("filegate" as const),
+        superseded: false,
       };
     },
     async storageGrants(call: UserFilesCall, baseId: string, after?: string, accounts?: StorageGrantAccounts) {
@@ -2522,151 +2840,17 @@ export function createFilesService(
       const node = await createFolder(call, current);
       return { base: current.inspection.summary, entry: fileEntry(current.inspection.summary, current.relative, node) };
     },
-    async mkdirs(call: UserFilesCall, input: { baseId: string; paths: string[]; dryRun: boolean }): Promise<FolderBatchResult> {
-      const batchId = Bun.randomUUIDv7();
-      const actor = call.actor;
-      if (!input.paths.length || input.paths.length > BATCH_LIMIT) throw new FilesError("invalid_selection");
-      const paths = [
-        ...new Set(
-          input.paths.map((path) => {
-            const value = userPath(path);
-            if (!value || value.length > 4096 || value.split("/").some((segment) => new TextEncoder().encode(segment).length > 255))
-              throw new FilesError("invalid_path");
-            return value;
-          }),
-        ),
-      ].sort((a, b) => a.split("/").length - b.split("/").length);
-      const resolvedBase = await authorizedBase(actor, input.baseId);
-      const base = resolvedBase.inspection.summary;
-      const errorCode = (error: unknown) =>
-        error instanceof FilesError ? error.code : error instanceof FilegateError ? filegateErrorCode(error) : "operation_unresolved";
-      const results: FolderResult[] = [];
-      let failed = false;
-      for (const path of paths) {
-        const parent = results.find((result) => result.path === path.split("/").slice(0, -1).join("/"));
-        if (input.dryRun && parent && ["planned", "failed", "skipped"].includes(parent.state)) {
-          results.push({ path, state: parent.state === "planned" ? "planned" : "skipped" });
-          continue;
-        }
-        if (!input.dryRun && failed) {
-          results.push({ path, state: "skipped" });
-          continue;
-        }
-        try {
-          const existing = await authorizedPath(resolvedBase, path).catch((error: unknown) => {
-            if (errorCode(error) === "not_found") return null;
-            throw error;
-          });
-          if (existing) {
-            if (!existing.node.directory) throw new FilesError("path_conflict", 409);
-            results.push({ path, state: "existing", entry: fileEntry(base, path, existing.node) });
-            continue;
-          }
-          const current = await writableParent(actor, input.baseId, path, resolvedBase, "create_forbidden");
-          if (input.dryRun) {
-            results.push({ path, state: "planned" });
-            continue;
-          }
-          try {
-            const node = await createFolder(call, current, batchId);
-            results.push({ path, state: "created", entry: fileEntry(base, path, node) });
-          } catch (error) {
-            if (errorCode(error) !== "path_conflict") throw error;
-            const concurrent = await authorizedPath(resolvedBase, path);
-            if (!concurrent.node.directory) throw error;
-            results.push({ path, state: "existing", entry: fileEntry(base, path, concurrent.node) });
-          }
-        } catch (error) {
-          results.push({ path, state: "failed", error: errorCode(error) });
-          failed = true;
-        }
-      }
-      return { base, results };
-    },
+    mkdirs: (call: UserFilesCall, input: { baseId: string; paths: string[]; dryRun: boolean }) =>
+      createFolders(call, input, () => authorizedBase(call.actor, input.baseId)),
     /** Read-only validation for an upload approval; opening a session remains a separate effect. */
     async uploadTarget(call: UserFilesCall, input: { baseId: string; path: string }) {
       const current = await writableParent(call.actor, input.baseId, input.path);
       await checkUploadTarget(current);
       return current.inspection.summary;
     },
-    async upload(
-      call: UserFilesCall,
-      input: {
-        baseId: string;
-        path: string;
-        size: number;
-        onConflict: "error" | "overwrite";
-        idempotencyKey: string;
-        expectedRevision?: string;
-      },
-    ): Promise<UploadSession> {
-      const actor = call.actor;
-      if (!Number.isSafeInteger(input.size) || input.size < 0) throw new FilesError("invalid_size");
-      if (!z.string().uuid().safeParse(input.idempotencyKey).success) throw new FilesError("upload_changed", 409);
-      const current = await writableParent(actor, input.baseId, input.path);
-      const target = joinPath(current.target, current.name);
-      // Compare external changes before the open upload journal suppresses contact observation.
-      await observeContact(current, target);
-      const previous = await uploads.get(input.idempotencyKey, current.state.self.user.id);
-      if (previous) {
-        // A managed absent target is always create-only. Both conflict choices have the same effective intent.
-        const onConflict = previous.write_options?.precondition?.ifNoneMatch ? "error" : input.onConflict;
-        if (
-          previous.expected_revision !== (input.expectedRevision ?? null) ||
-          previous.share_id ||
-          previous.base_id !== current.inspection.binding!.id ||
-          previous.root !== current.root.name ||
-          previous.server_url !== storageServer(current.state.config, previous.root) ||
-          previous.path !== current.relative ||
-          previous.size !== input.size ||
-          previous.write_options?.onConflict !== onConflict ||
-          !sameUploadExecution(previous.execution, executionFor(current))
-        )
-          throw new FilesError("upload_changed", 409);
-        await checkUploadTarget(current);
-        return openUpload(current, previous);
-      }
-      // Filegate only detects name conflicts at commit; checking now avoids transferring bytes that cannot be published.
-      let existing: Node | null = null;
-      try {
-        existing = await current.root.stat(target);
-      } catch (error) {
-        if (!(error instanceof FilegateError && error.status === 404)) throw error;
-      }
-      if (input.expectedRevision && (!existing || markdownRevision(existing) !== input.expectedRevision))
-        throw new FilesError("write_conflict", 409);
-      if (existing && input.onConflict === "error") throw new FilesError("path_conflict", 409);
-      if (existing?.directory) throw new FilesError("not_file", 409);
-      if (existing && current.inspection.candidate.area === "freeipa") await checkUnix(current.root, target, current.state.unix, 2);
-      await checkFileSize(current, input.size);
-      if (current.info.managed && existing && !existing.revision) throw new FilesError("upload_changed", 409);
-      const writeOptions = {
-        onConflict: current.info.managed && !existing ? ("error" as const) : input.onConflict,
-        // Replacing keeps the file's owner and mode; only new files take the uploader's ownership.
-        ownership: existing ? undefined : ownershipFor(current, false),
-        precondition: current.info.managed ? (existing ? { ifMatch: existing.revision! } : { ifNoneMatch: true as const }) : undefined,
-      };
-      const row = await uploads.reservePrivate(
-        {
-          id: input.idempotencyKey,
-          base_id: current.inspection.binding!.id,
-          user_id: current.state.self.user.id,
-          root: current.inspection.candidate.root,
-          server_url: storageServer(current.state.config, current.inspection.candidate.root),
-          path: current.relative,
-          size: input.size,
-          write_options: writeOptions,
-          expected_revision: input.expectedRevision ?? null,
-          execution: executionFor(current),
-        },
-        {
-          call,
-          target,
-          previous: existing,
-          eventScope: await uploadEventScope(current.inspection.summary, current.node, current.relative),
-        },
-      );
-      return openUpload(current, row);
+    async upload(call: UserFilesCall, input: UploadRequest & { baseId: string }): Promise<UploadSession> {
+      checkUploadRequest(input);
+      return reserveUpload(call, input, await writableParent(call.actor, input.baseId, input.path), false);
     },
     async uploadLease(call: UserFilesCall, input: { baseId: string; id: string }): Promise<UploadLease> {
       const actor = call.actor;
@@ -2676,14 +2860,7 @@ export function createFilesService(
       if (!session.url || session.state !== "open") throw new FilesError("upload_closed", 409);
       return { url: session.url, expires: session.expires };
     },
-    async commitUpload(call: UserFilesCall, input: { baseId: string; id: string }): Promise<EntryResult> {
-      const actor = call.actor;
-      const { current } = await uploadRow(actor, input.baseId, input.id);
-      return publish(current.root.name, async () => {
-        const fresh = await uploadRow(actor, input.baseId, input.id);
-        return { base: fresh.current.inspection.summary, entry: await commitSession(fresh.current, fresh.row) };
-      });
-    },
+    commitUpload: (call: UserFilesCall, input: { baseId: string; id: string }) => commitUploadRow(call, input, false),
     async rename(call: UserFilesCall, input: { baseId: string; path: string; name: string }): Promise<EntryResult> {
       const actor = call.actor;
       const prepared = await movable(actor, input.baseId, input.path);
@@ -3225,36 +3402,7 @@ export function createFilesService(
         }
       });
     },
-    async abortUpload(call: UserFilesCall, input: { baseId: string; id: string }): Promise<void> {
-      const actor = call.actor;
-      const { row, current } = await uploadRow(actor, input.baseId, input.id);
-      if (row.state !== "open") return;
-      const sessionId = uploadSessionId(row);
-      if (!sessionId) throw new FilesError("receipt_unknown", 409);
-      const before = await privateReceipt(current.root, row, sessionId);
-      checkUploadSession(current, row, before);
-      if (before.state !== "open") {
-        if (before.state === "committed" && !before.result) throw new FilesError("upload_changed", 409);
-        await uploads.finish(row.id, before.state, before.result ?? null);
-        if (before.state === "committed") throw new FilesError("upload_closed", 409);
-        return;
-      }
-      try {
-        await uploadAction(row.id, () => current.root.abortSession(sessionId));
-      } catch (error) {
-        // An abort may race a commit. Only a retained terminal receipt proves the outcome.
-        const receipt = await privateReceipt(current.root, row, sessionId);
-        checkUploadSession(current, row, receipt);
-        if (receipt.state === "committed" && receipt.result) {
-          await uploads.finish(row.id, "committed", receipt.result);
-          throw new FilesError("upload_closed", 409);
-        }
-        if (receipt.state !== "aborted" && receipt.state !== "expired") throw error;
-        await uploads.finish(row.id, receipt.state, null);
-        return;
-      }
-      await uploads.finish(row.id, "aborted", null);
-    },
+    abortUpload: (call: UserFilesCall, input: { baseId: string; id: string }) => abortUploadRow(call, input, false),
     entry: (call: UserFilesCall, input: { baseId: string; path: string }) => entry(call.actor, input),
     lookupEntries: (call: UserFilesCall, ids: string[], signal?: AbortSignal) => lookupEntries(call, ids, signal),
     async setTag(
@@ -3784,7 +3932,7 @@ export function createFilesService(
         const candidates = knownCandidate
           ? await deps.bindings.find(knownCandidate)
           : await sql<Binding[]>`SELECT * FROM filesv2.bases
-              WHERE area=${input.area} AND kind=${input.kind} AND identity_name=${name} LIMIT 2`;
+              WHERE superseded_at IS NULL AND area=${input.area} AND kind=${input.kind} AND identity_name=${name} LIMIT 2`;
         const bound =
           candidates.find((binding) => (filesystemRoot ? binding.root === filesystemRoot.name : binding.identity_id === identityId)) ??
           candidates[0];
@@ -4022,6 +4170,31 @@ export function createFilesService(
               cursor = nextCursor;
               continue;
             }
+            // A retired storage that was created again elsewhere leaves its directory here, for the operator to keep or remove.
+            const former = bound ? null : await deps.bindings.retiredHere(scanRoot.name, node.path);
+            if (former) {
+              if (expired()) break;
+              await resolveNames([former.identity_id]);
+              if (!(await machineStorage.owner(former.id)))
+                include({
+                  backend: scanRoot.s3 ? "s3" : "filegate",
+                  area: input.area,
+                  kind: input.kind,
+                  identityId: former.identity_id,
+                  name,
+                  displayName: null,
+                  path: node.path,
+                  status: "retired",
+                  reason: "superseded",
+                  baseId: former.id,
+                  operationId: null,
+                  uid: node.uid ?? null,
+                  gid: node.gid ?? null,
+                  actions: { create: false, adopt: false, archive: false, browse: false, delete: false, retire: false },
+                });
+              cursor = nextCursor;
+              continue;
+            }
             if (expired()) break;
             if (!matchesSearch(name, node.path, null)) {
               cursor = nextCursor;
@@ -4091,6 +4264,106 @@ export function createFilesService(
       for (const item of output.items) item.displayName = (item.identityId && names.get(item.identityId)) || null;
       return output;
     },
+    /**
+     * The storage of a local account, a local group or a machine account that an administrator is about to fill. It is
+     * created where new storage goes when it does not exist, also after the earlier one was retired.
+     */
+    async prepareStorage(call: UserFilesCall, input: { area: Area; kind: BaseKind; name: string }): Promise<PreparedStorage> {
+      const actor = call.actor;
+      await requireAdmin(actor);
+      if (input.area !== "cloud") throw new FilesError("admin_upload_linux", 400);
+      const machineId = input.kind === "users" ? machineStorageOwnerId(input.name) : null;
+      let identityId = machineId;
+      if (!identityId) {
+        const page =
+          input.kind === "users"
+            ? await deps.identities.inventory(actor, { kind: "users", provider: "local", name: input.name })
+            : await deps.identities.inventory(actor, { kind: "groups", provider: "local", name: input.name });
+        identityId = page.items[0]?.id ?? null;
+      }
+      if (!identityId) throw new FilesError("identity_not_found", 404);
+      const baseId = `cloud:${input.kind}:${identityId}`;
+      const before = await deps.bindings.current("cloud", input.kind, identityId);
+      const existing =
+        before?.lifecycle === "active"
+          ? await administeredBase(actor, baseId).catch((error: unknown) => {
+              // An interrupted creation left the claim without its directory; creating it again finishes that.
+              if (error instanceof FilesError && error.code === "not_found") return null;
+              throw error;
+            })
+          : null;
+      if (!existing) {
+        if (machineId) await this.createMachineStorage(call, { ownerId: machineId, area: "cloud" });
+        else {
+          const operation = await lifecycle.provision(call, { area: "cloud", kind: input.kind, identityId }, { again: true });
+          if (operation.state !== "complete") throw new FilesError("operation_pending", 409);
+        }
+      }
+      const { inspection, root } = existing ?? (await administeredBase(actor, baseId));
+      return {
+        base: inspection.summary,
+        backend: root.s3 ? "s3" : "filegate",
+        created: !existing,
+        machine: machineId !== null,
+      };
+    },
+    adminFolders: (call: UserFilesCall, input: { baseId: string; paths: string[] }) =>
+      createFolders(call, { paths: input.paths, dryRun: false }, () => administeredBase(call.actor, input.baseId)),
+    /** SHA-256 of stored content, read back from the storage, so a client can prove that both sides hold the same bytes. */
+    async storedChecksums(
+      call: UserFilesCall,
+      input: { baseId: string; items: { path: string; offset: number; length: number }[] },
+      signal: AbortSignal,
+    ): Promise<{ items: StoredChecksum[] }> {
+      const base = await administeredBase(call.actor, input.baseId);
+      const items: StoredChecksum[] = [];
+      for (let index = 0; index < input.items.length; index += 4)
+        items.push(...(await Promise.all(input.items.slice(index, index + 4).map((item) => storedChecksum(base, item, signal)))));
+      return { items };
+    },
+    async adminUpload(call: UserFilesCall, input: UploadRequest & { baseId: string }): Promise<UploadSession> {
+      checkUploadRequest(input);
+      const base = await administeredBase(call.actor, input.baseId);
+      const current = await writableParent(call.actor, input.baseId, input.path, base);
+      return withoutLease(await reserveUpload(call, input, current, true));
+    },
+    async adminUploadLease(call: UserFilesCall, input: { baseId: string; id: string }): Promise<UploadSession> {
+      const { row, current } = await uploadRow(call.actor, input.baseId, input.id, true);
+      const session = await openUpload(current, row);
+      if (session.state !== "open") throw new FilesError("upload_closed", 409);
+      return withoutLease(session);
+    },
+    async adminUploadStatus(call: UserFilesCall, input: { baseId: string; id: string }) {
+      const { row, current } = await uploadRow(call.actor, input.baseId, input.id, true);
+      const session = await privateReceipt(current.root, row, uploadSessionId(row)!);
+      checkUploadSession(current, row, session);
+      return segmentStatus(session);
+    },
+    async adminUploadSegments(call: UserFilesCall, input: { baseId: string; id: string; after: number; limit: number }) {
+      const { row, current } = await uploadRow(call.actor, input.baseId, input.id, true);
+      return current.root.sessionSegments(uploadSessionId(row)!, input.after, input.limit);
+    },
+    /** One part of an upload of the administration. The bytes pass through Cloud, which checks the role before it takes them. */
+    async adminUploadSegment(call: UserFilesCall, input: { baseId: string; id: string; index: number }, request: Request) {
+      const { row, current } = await uploadRow(call.actor, input.baseId, input.id, true);
+      const session = await openUpload(current, row);
+      const sessionId = uploadSessionId(row);
+      if (session.state !== "open" || !session.url || !sessionId) throw new FilesError("upload_closed", 409);
+      const start = input.index * session.chunkSize;
+      if (start >= row.size) throw new FilesError("invalid_size");
+      const lease = { url: session.url, expires: session.expires, operations: ["write" as const] };
+      await withSegmentBody(request, input.index, Math.min(session.chunkSize, row.size - start), async (bytes) => {
+        if (current.root.s3) await current.root.writeSegment(sessionId, input.index, bytes, request.signal);
+        else
+          await deps
+            .connect(current.state.config)
+            .directSession(lease)
+            .put(input.index, new Blob([bytes]), request.signal);
+      });
+      return segmentStatus(await privateReceipt(current.root, row, sessionId));
+    },
+    adminCommitUpload: (call: UserFilesCall, input: { baseId: string; id: string }) => commitUploadRow(call, input, true),
+    adminAbortUpload: (call: UserFilesCall, input: { baseId: string; id: string }) => abortUploadRow(call, input, true),
     async adopt(call: UserFilesCall, input: { area: Area; kind: BaseKind; identityId: string }) {
       const actor = call.actor;
       const self = await requireAdmin(actor);

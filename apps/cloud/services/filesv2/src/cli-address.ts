@@ -16,7 +16,8 @@ const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
 const AREA_ID = new RegExp(`^((?:cloud|freeipa):(?:users|groups):${UUID})(?::(.*))?$`, "i");
 /** Long paths get a durable server-side ID instead of an inline one. */
 const PERSISTED_FILE_ID = /^p:[a-f0-9]{64}$/;
-const ADMIN_DIRECTORY = /^(cloud|freeipa)\/(users|groups|archive)\/([^:/]+)(?::(.*))?$/;
+const ADMIN_DIRECTORY = /^(cloud|freeipa)\/(users|groups|machines|archive)\/([^:/]+)(?::(.*))?$/s;
+const MACHINE_ID = new RegExp(`^${UUID}$`, "i");
 
 export type AreaRef = { kind: "id"; id: string } | { kind: "me" } | { kind: "ref"; value: string };
 
@@ -116,15 +117,32 @@ export type AdminLocator =
   | { area: "cloud" | "freeipa"; kind: "users" | "groups"; name: string }
   | { area: "cloud" | "freeipa"; archiveId: string };
 
-/** `<storage>/<users|groups>/<name>` or `<storage>/archive/<archive-id>`, optionally followed by `:/path`. */
+/**
+ * `<storage>/<users|groups>/<name>`, `cloud/machines/<account-id>` or `<storage>/archive/<archive-id>`, optionally
+ * followed by `:/path`. The storage of a machine account lies beside the personal ones under a name made from its ID.
+ */
 export function parseAdminAddress(raw: string): { locator: AdminLocator; path: string } {
   const match = ADMIN_DIRECTORY.exec(raw);
   if (!match)
     throw new CliAddressError({
-      en: `"${raw}" is not a directory address. Use <cloud|freeipa>/<users|groups>/<name> or <cloud|freeipa>/archive/<archive-id>, optionally followed by :/path.`,
-      de: `„${raw}“ ist keine Verzeichnisadresse. Verwende <cloud|freeipa>/<users|groups>/<name> oder <cloud|freeipa>/archive/<archiv-id>, optional gefolgt von :/pfad.`,
+      en: `"${raw}" is not a directory address. Use <cloud|freeipa>/<users|groups>/<name>, cloud/machines/<account-id> or <cloud|freeipa>/archive/<archive-id>, optionally followed by :/path.`,
+      de: `„${raw}“ ist keine Verzeichnisadresse. Verwende <cloud|freeipa>/<users|groups>/<name>, cloud/machines/<konto-id> oder <cloud|freeipa>/archive/<archiv-id>, optional gefolgt von :/pfad.`,
     });
-  const [, area, kind, name, path] = match as unknown as [string, "cloud" | "freeipa", "users" | "groups" | "archive", string, string?];
+  const [, area, kind, name, path] = match as unknown as [
+    string,
+    "cloud" | "freeipa",
+    "users" | "groups" | "machines" | "archive",
+    string,
+    string?,
+  ];
+  if (kind === "machines") {
+    if (area !== "cloud" || !MACHINE_ID.test(name))
+      throw new CliAddressError({
+        en: `"${raw}" is not the storage of a machine account. Use cloud/machines/<account-id>; "admin inventory --kind machines" lists the IDs.`,
+        de: `„${raw}“ ist keine Ablage eines Maschinenkontos. Verwende cloud/machines/<konto-id>; „admin inventory --kind machines“ zeigt die IDs.`,
+      });
+    return { locator: { area, kind: "users", name: `machine-${name.toLowerCase()}` }, path: normalizePath(path ?? "").path };
+  }
   return {
     locator: kind === "archive" ? { area, archiveId: name } : { area, kind, name },
     path: normalizePath(path ?? "").path,

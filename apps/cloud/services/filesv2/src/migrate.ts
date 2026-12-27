@@ -1,5 +1,6 @@
 import { sql } from "@k2b/cloud";
 import { addColumns, createIndexes, withTableLock } from "@k2b/cloud/services/migration-ddl";
+import type { SQL } from "bun";
 import { migrateActivity } from "./data/activity-migration";
 import { migrateActivityObservations } from "./data/activity-observations-migration";
 import { migrateHomeProvisioning } from "./data/home-provisioning";
@@ -10,6 +11,27 @@ import { migrateSharing } from "./data/sharing-migration";
 import { migrateTemplates } from "./data/templates";
 import { migrateTrash } from "./migrate-trash";
 import { S3_ROOT } from "./service/s3-root";
+
+/**
+ * One current claim per place and per account. A retired storage that an administrator creates again keeps its row, with
+ * `superseded_at` set, so both constraints become unique indexes over the current rows. No row changes. The indexes
+ * exist before the constraints go, in one transaction, so no moment allows a second claim.
+ */
+async function migrateSupersededBases(): Promise<void> {
+  await addColumns(sql, "filesv2.bases", { superseded_at: "TIMESTAMPTZ" });
+  const constraints = (db: SQL) => db<{ name: string }[]>`SELECT conname AS name FROM pg_constraint
+    WHERE conrelid = 'filesv2.bases'::regclass AND contype = 'u' ORDER BY conname`;
+  const present = await sql<{ present: boolean }[]>`SELECT to_regclass('filesv2.filesv2_bases_current_place') IS NOT NULL
+    AND to_regclass('filesv2.filesv2_bases_current_identity') IS NOT NULL AS present`;
+  if (present[0]?.present && (await constraints(sql)).length === 0) return;
+  await withTableLock(sql, "filesv2.bases", async (tx) => {
+    await createIndexes(tx, "filesv2.bases", [
+      { name: "filesv2_bases_current_place", definition: "(root, path) WHERE superseded_at IS NULL", unique: true },
+      { name: "filesv2_bases_current_identity", definition: "(area, kind, identity_id) WHERE superseded_at IS NULL", unique: true },
+    ]);
+    for (const { name } of await constraints(tx)) await tx.unsafe(`ALTER TABLE filesv2.bases DROP CONSTRAINT "${name}"`).simple();
+  });
+}
 
 export async function migrate(): Promise<void> {
   await sql`CREATE SCHEMA IF NOT EXISTS filesv2`.simple();
@@ -24,13 +46,12 @@ export async function migrate(): Promise<void> {
     path TEXT NOT NULL,
     uid_number BIGINT,
     gid_number BIGINT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    UNIQUE(root,path),
-    UNIQUE(area,kind,identity_id)
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
   )`.simple();
   await sql`ALTER TABLE filesv2.bases ADD COLUMN IF NOT EXISTS lifecycle TEXT NOT NULL DEFAULT 'active'`.simple();
   // A name keeps its claim across roots and paths; creation, adoption and administration look for it.
   await createIndexes(sql, "filesv2.bases", [{ name: "filesv2_bases_by_name", definition: "(area, kind, identity_name)" }]);
+  await migrateSupersededBases();
   // Only Cloud accounts' bases may live in S3; FreeIPA bases stay on Filegate. A start that finds the check takes no lock.
   const [s3Check] = await sql<{ present: boolean }[]>`SELECT EXISTS(SELECT 1 FROM pg_constraint
     WHERE conrelid = 'filesv2.bases'::regclass AND conname = 'bases_s3_cloud_only') AS present`;
@@ -143,6 +164,7 @@ export async function migrate(): Promise<void> {
   // What the person last did with a recent entry; entries from before it read as opened. Locks only while missing.
   await addColumns(sql, "filesv2.recent", { kind: "TEXT NOT NULL DEFAULT 'opened' CHECK (kind IN ('opened','downloaded'))" });
   await sql`ALTER TABLE filesv2.uploads ADD COLUMN IF NOT EXISTS expected_revision TEXT`.simple();
+  await addColumns(sql, "filesv2.uploads", { administrative: "BOOLEAN NOT NULL DEFAULT false" });
   await migrateTemplates();
   await migrateTrash();
   await migrateSharing();

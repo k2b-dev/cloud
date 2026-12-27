@@ -103,6 +103,7 @@ side effects as the UI run:
 | Log retention | `admin logs retention show\|set` |
 | Weather | `admin weather config set\|reset` |
 | Files | `filesv2 admin configuration get\|set\|reset` |
+| Files save and upload of a whole storage | `filesv2 admin files get\|put --recursive` |
 | Files machine storage and grants | `admin files machines list\|create`, `machines grants list\|grant\|revoke` |
 | Contacts administration and recovery | `admin contacts list`, `contacts access list\|grant\|set\|revoke` |
 | Spaces administration and recovery | `admin spaces list`, `spaces access list\|grant\|set\|revoke`, `spaces delete` |

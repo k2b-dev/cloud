@@ -73,6 +73,7 @@ import { SEARCH_REQUEST_SECONDS } from "../service/search";
 import { activityApi } from "./activity";
 import { createActivityActionsApi } from "./activity-actions";
 import { createActivityExportApi } from "./activity-export";
+import { adminFilesApi } from "./admin-files";
 import { apiError, describeError } from "./api-error";
 import { contentApi } from "./content";
 import { inlinePdfApi } from "./inline-pdf";
@@ -116,6 +117,7 @@ const api = new Hono<AuthContext>()
   .route("/", createActivityExportApi({ export: filesService.exportActivity, preview: filesService.previewActivityExport }))
   .route("/", activityApi)
   .route("/admin/machine-storage", machineStorageApi)
+  .route("/admin/files", adminFilesApi)
   .route("/templates", templateApi)
   .route("/", contentApi)
   .route("/", inlinePdfApi)

@@ -163,6 +163,14 @@ export class FilesRoot {
   contentRaw(...args: Parameters<RootClient["contentRaw"]>) {
     return this.#read(args[0], () => this.#client.contentRaw(...args));
   }
+  contentRange(...args: Parameters<S3RootClient["contentRange"]>) {
+    const client = this.#client;
+    if (!(client instanceof S3RootClient)) throw new Error("Only S3 storage reads a range in this process.");
+    return this.#read(args[0], () => client.contentRange(...args));
+  }
+  sessionSegments(...args: Parameters<RootClient["sessionSegments"]>) {
+    return this.#client.sessionSegments(...args);
+  }
   async directDownload(...args: Parameters<RootClient["directDownload"]>) {
     await this.guard?.check("read", args[0]);
     const lease = await this.#client.directDownload(...args);
@@ -225,8 +233,16 @@ export class FilesRoot {
     if (!(this.#client instanceof S3RootClient)) throw new Error("Only S3 storage takes segments in this process.");
     return this.#client.writeSegment(...args);
   }
-  commitSession(...args: Parameters<RootClient["commitSession"]>) {
-    return this.#mutate("commitSession", args[0], () => this.#client.commitSession(...args));
+  /**
+   * `replaced` names the file whose present content has to stay as a version. A replacement on its own keeps none while
+   * another version is younger than the root's cooldown.
+   */
+  commitSession(id: string, replaced?: string) {
+    return this.#mutate("commitSession", id, async () => {
+      if (this.#client instanceof S3RootClient) return this.#client.commitSession(id, replaced === undefined ? undefined : "always");
+      if (replaced !== undefined) await this.#client.snapshot(replaced);
+      return this.#client.commitSession(id);
+    });
   }
   abortSession(...args: Parameters<RootClient["abortSession"]>) {
     return this.#mutate("abortSession", args[0], () => this.#client.abortSession(...args));

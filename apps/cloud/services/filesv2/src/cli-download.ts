@@ -1,7 +1,7 @@
 import { createWriteStream } from "node:fs";
 import { link, lstat, mkdtemp, rm, stat } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { Writable } from "node:stream";
+import { Transform, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { type CloudCliContext, cliText } from "@k2b/cloud/cli";
 import type { ArchiveDownload, DownloadLease } from "./contracts";
@@ -92,6 +92,28 @@ async function transfer(
   }
 }
 
+/** Streams a leased download into the new file `part`. The hash is the one of the bytes that were written. */
+export async function downloadPart(
+  ctx: Pick<CloudCliContext, "options">,
+  part: string,
+  requestLease: RequestLease,
+): Promise<{ bytes: number; sha256: string }> {
+  let sha256 = "";
+  const bytes = await transfer(ctx, requestLease, async (body, signal) => {
+    const hash = new Bun.CryptoHasher("sha256");
+    const hashed = new Transform({
+      transform(chunk: Uint8Array, _encoding, done) {
+        hash.update(chunk);
+        done(null, chunk);
+      },
+    });
+    await pipeline(body, hashed, createWriteStream(part, { flags: "wx", mode: 0o600 }), { signal });
+    sha256 = hash.digest("hex");
+    return (await stat(part)).size;
+  });
+  return { bytes, sha256 };
+}
+
 /** Streams a leased download into a new local file; existing paths and symlinks are never overwritten. */
 export async function downloadFile(ctx: Pick<CloudCliContext, "options">, output: string, requestLease: RequestLease) {
   const path = resolve(output);
@@ -104,10 +126,7 @@ export async function downloadFile(ctx: Pick<CloudCliContext, "options">, output
   const temporary = await mkdtemp(join(dirname(path), ".filesv2-download-"));
   const part = join(temporary, "content");
   try {
-    const bytes = await transfer(ctx, requestLease, async (body, signal) => {
-      await pipeline(body, createWriteStream(part, { flags: "wx", mode: 0o600 }), { signal });
-      return (await stat(part)).size;
-    });
+    const { bytes } = await downloadPart(ctx, part, requestLease);
     // Unlike rename(), link() cannot overwrite a target created during the transfer.
     await link(part, path).catch((error: NodeJS.ErrnoException) => {
       if (error.code === "EEXIST") throw exists();

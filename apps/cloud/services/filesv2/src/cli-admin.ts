@@ -14,6 +14,8 @@ import { z } from "zod";
 import type { ApiType } from "./api";
 import { CliAddressError, parseAdminAddress } from "./cli-address";
 import { downloadFile } from "./cli-download";
+import { saveTree } from "./cli-tree-get";
+import { restoreTree, TreeCheckError } from "./cli-tree-put";
 import {
   type AdminBrowseResult,
   type AdminResult,
@@ -27,6 +29,23 @@ import {
   type SharePage,
   type ShareView,
 } from "./contracts";
+import type { MachineStorage } from "./machine-contracts";
+
+const MACHINE_STATES: Record<string, InventoryState> = { active: "existing", retired: "retired" };
+/** Machine storage in the shape of an inventory row, with the address that the other commands take. */
+const machineRow = (item: MachineStorage) => ({
+  kind: "machines" as const,
+  area: item.area,
+  identityId: item.owner.id,
+  name: item.owner.name,
+  path: item.path,
+  backend: item.backend,
+  status: MACHINE_STATES[item.state] ?? ("unknown" as const),
+  baseId: item.id,
+  /** Null for a retired storage that was created again: the address then names the new one. */
+  address: item.superseded ? null : `${item.area}/machines/${item.owner.id}`,
+  actions: { browse: !item.superseded, retire: item.state === "active" },
+});
 
 export function adminCommands(locale?: string) {
   const t = (text: CloudCliText) => localizeCloudCliText(locale, text);
@@ -71,8 +90,8 @@ export function adminCommands(locale?: string) {
     }),
   });
   const directoryText = t({
-    en: "<storage>/<users|groups>/<name> or <storage>/archive/<archive-id>",
-    de: "<ablage>/<users|groups>/<name> oder <ablage>/archive/<archiv-id>",
+    en: "<storage>/<users|groups>/<name>, cloud/machines/<account-id> or <storage>/archive/<archive-id>",
+    de: "<ablage>/<users|groups>/<name>, cloud/machines/<konto-id> oder <ablage>/archive/<archiv-id>",
   });
   const directory = arg.required({ valueLabel: "directory", description: directoryText });
   const entry = arg.required({
@@ -129,12 +148,62 @@ export function adminCommands(locale?: string) {
       throw new Error(t({ en: "Use the identity UUID from admin inventory.", de: "Verwende die Identitäts-UUID aus admin inventory." }));
     return parsed.data;
   };
+  const actionNames = (actions: Record<string, boolean>) =>
+    Object.entries(actions)
+      .filter(([, enabled]) => enabled)
+      .map(([action]) => action)
+      .join(", ");
+  const machines = async (
+    ctx: CloudCliContext,
+    flags: { storage?: "cloud" | "freeipa"; after?: string; search?: string; status?: InventoryState },
+  ) => {
+    const page = await ctx.readJson<{ items: MachineStorage[]; next: string | null }>(
+      await api(ctx).admin["machine-storage"].$get({ query: { after: flags.after } }),
+    );
+    const search = flags.search?.toLocaleLowerCase();
+    const items = page.items
+      .map(machineRow)
+      .filter(
+        (item) =>
+          item.area === (flags.storage ?? "cloud") &&
+          (!flags.status || item.status === flags.status) &&
+          (!search || `${item.name} ${item.identityId} ${item.path}`.toLocaleLowerCase().includes(search)),
+      );
+    printRows(ctx, ctx.options.output === "jsonl" ? items : { items, next: page.next }, items, [
+      { key: "address", label: t({ en: "Address", de: "Adresse" }), value: (item) => item.address ?? "" },
+      { key: "name", label: "Name" },
+      { key: "path", label: t({ en: "Path", de: "Pfad" }) },
+      { key: "backend", label: t({ en: "Stored in", de: "Speicherort" }) },
+      { key: "status", label: "Status" },
+      { key: "actions", label: t({ en: "Actions", de: "Aktionen" }), value: (item) => actionNames(item.actions) },
+    ]);
+    next(ctx, page.next);
+  };
+  const grantsNote = (ctx: CloudCliContext) =>
+    ctx.error(
+      t({
+        en: "Permissions on paths of a machine storage are not part of a save. Grant them again.",
+        de: "Berechtigungen auf Pfade einer Maschinenablage gehören nicht zur Sicherung. Vergib sie neu.",
+      }),
+    );
+  const listProblems = (ctx: CloudCliContext, title: CloudCliText, problems: { path: string; reason: string }[]) => {
+    if (problems.length === 0 || ctx.options.output !== "text") return;
+    ctx.error(`${t(title)} (${problems.length}):`);
+    for (const { path, reason } of problems) ctx.error(`  ${path}: ${reason}`);
+  };
+  const mebibytes = (bytes: number) => `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
   return [
     command("admin inventory", {
       summary: t({ en: "Inspect filesystem inventory and root statistics", de: "Dateisystembestand und Root-Statistiken prüfen" }),
       flags: {
         storage,
-        kind,
+        kind: flag.enum(["users", "groups", "machines"], {
+          default: "users",
+          description: t({
+            en: "Whose storage: users, groups or machine accounts",
+            de: "Wessen Ablage: Konten, Gruppen oder Maschinenkonten",
+          }),
+        }),
         after,
         search,
         status: flag.enum(InventoryStateSchema.options, {
@@ -142,6 +211,7 @@ export function adminCommands(locale?: string) {
         }),
       },
       async run({ ctx, flags }) {
+        if (flags.kind === "machines") return machines(ctx, flags);
         const value = await admin(ctx, {
           area: flags.storage,
           kind: flags.kind,
@@ -170,11 +240,7 @@ export function adminCommands(locale?: string) {
           {
             key: "actions",
             label: t({ en: "Actions", de: "Aktionen" }),
-            value: (item) =>
-              Object.entries(item.actions)
-                .filter(([, enabled]) => enabled)
-                .map(([action]) => action)
-                .join(", "),
+            value: (item) => actionNames(item.actions),
           },
         ]);
         if (ctx.options.output === "text") {
@@ -529,20 +595,161 @@ export function adminCommands(locale?: string) {
       },
     }),
     command("admin files get", {
-      summary: t({ en: "Download a current or archived file directly", de: "Aktuelle oder archivierte Datei direkt herunterladen" }),
+      summary: t({
+        en: "Save a file, or a whole storage with --recursive",
+        de: "Eine Datei oder mit --recursive eine ganze Ablage sichern",
+      }),
+      description: t({
+        en: "With --recursive the folder receives the tree in files/ and list.jsonl with path, size and SHA-256 of every file and with every folder. Nothing is overwritten. Entries that could not be saved are named at the end and the command fails; run it again to save only what is missing. The trash, earlier versions, favorites, shares, public links and permissions are not saved.",
+        de: "Mit --recursive erhält der Ordner den Baum in files/ und list.jsonl mit Pfad, Größe und SHA-256 jeder Datei und mit jedem Ordner. Nichts wird überschrieben. Was sich nicht sichern ließ, wird am Ende genannt und der Befehl schlägt fehl; ein neuer Lauf sichert nur, was fehlt. Papierkorb, frühere Versionen, Favoriten, Freigaben, öffentliche Links und Berechtigungen werden nicht gesichert.",
+      }),
       args: {
         file: entry,
         local: arg.required({
           valueLabel: "local",
-          description: t({ en: "New local file; never overwritten", de: "Neue lokale Datei; wird nie überschrieben" }),
+          description: t({
+            en: "New local file, or the folder for --recursive; nothing is overwritten",
+            de: "Neue lokale Datei oder der Ordner für --recursive; nichts wird überschrieben",
+          }),
         }),
       },
-      async run({ ctx, args }) {
+      flags: {
+        recursive: flag.boolean({
+          aliases: ["r"],
+          description: t({ en: "Save a folder with everything in it", de: "Einen Ordner mit allem darin sichern" }),
+        }),
+      },
+      examples: [
+        "cld filesv2 admin files get cloud/users/alex:/report.pdf ./report.pdf",
+        "cld filesv2 admin files get cloud/users/alex:/ ./save/alex --recursive",
+        "cld filesv2 admin files get cloud/archive/<archive-id>:/ ./save/archive --recursive",
+      ],
+      async run({ ctx, args, flags }) {
         const { locator, path } = address(args.file);
-        const value = await downloadFile(ctx, args.local, async (signal) =>
-          ctx.readJson<DownloadLease>(await api(ctx).admin.download.$post({ json: { ...locator, path } }, { init: { signal } })),
+        if (!flags.recursive) {
+          const value = await downloadFile(ctx, args.local, async (signal) =>
+            ctx.readJson<DownloadLease>(await api(ctx).admin.download.$post({ json: { ...locator, path } }, { init: { signal } })),
+          );
+          if (!printStructured(ctx, value)) ctx.print(`${t({ en: "Saved", de: "Gespeichert" })}: ${value.path} (${value.bytes} bytes)`);
+          return;
+        }
+        const source = `${args.file.replace(/:.*$/s, "")}:/${path}`;
+        const saved = await saveTree(ctx, { locator, path, source, output: args.local });
+        listProblems(ctx, { en: "Missing", de: "Fehlt" }, saved.missing);
+        if (!printStructured(ctx, saved))
+          ctx.print(
+            t({
+              en: `Saved ${saved.files} files (${mebibytes(saved.bytes)}) and ${saved.folders} folders to ${saved.folder}; ${saved.kept} files were there already.\nList: ${saved.list}`,
+              de: `${saved.files} Dateien (${mebibytes(saved.bytes)}) und ${saved.folders} Ordner in ${saved.folder} gesichert; ${saved.kept} Dateien waren schon da.\nListe: ${saved.list}`,
+            }),
+          );
+        if (source.includes("/machines/")) grantsNote(ctx);
+        if (saved.missing.length)
+          throw new Error(
+            t({
+              en: `The save is incomplete: ${saved.missing.length} entries are missing.`,
+              de: `Die Sicherung ist unvollständig: ${saved.missing.length} Einträge fehlen.`,
+            }),
+          );
+      },
+    }),
+    command("admin files put", {
+      summary: t({
+        en: "Upload a saved storage and prove that both sides are the same",
+        de: "Eine gesicherte Ablage hochladen und beweisen, dass beide Seiten gleich sind",
+      }),
+      description: t({
+        en: "Takes a folder that admin files get --recursive wrote. First the folder is checked against its list, then the storage of the account, group or machine account is created if it does not exist, also after the earlier one was retired. Files with the same content are skipped. A different file is named and stays unless --replace is given; its old content then becomes a version. After the upload Cloud reads the stored content back and compares it with the list. Run the same command again after an interruption.",
+        de: "Nimmt einen Ordner, den admin files get --recursive geschrieben hat. Zuerst wird der Ordner mit seiner Liste verglichen, dann die Ablage des Kontos, der Gruppe oder des Maschinenkontos angelegt, falls sie fehlt, auch nachdem die frühere stillgelegt wurde. Dateien mit gleichem Inhalt werden übersprungen. Eine andere Datei wird genannt und bleibt, außer mit --replace; ihr alter Inhalt wird dann eine Version. Nach dem Hochladen liest Cloud den gespeicherten Inhalt zurück und vergleicht ihn mit der Liste. Nach einer Unterbrechung denselben Befehl erneut ausführen.",
+      }),
+      args: {
+        folder: arg.required({
+          valueLabel: "folder",
+          description: t({ en: "Folder with files/ and list.jsonl", de: "Ordner mit files/ und list.jsonl" }),
+        }),
+        target: arg.required({
+          valueLabel: "target",
+          description: t({
+            en: "cloud/<users|groups>/<name> or cloud/machines/<account-id>, then :/path",
+            de: "cloud/<users|groups>/<name> oder cloud/machines/<konto-id>, dann :/pfad",
+          }),
+        }),
+      },
+      flags: {
+        recursive: flag.boolean({
+          aliases: ["r"],
+          description: t({
+            en: "Upload the folder with everything in it (required)",
+            de: "Den Ordner mit allem darin hochladen (erforderlich)",
+          }),
+        }),
+        replace: flag.boolean({
+          description: t({
+            en: "Replace different files; the old content becomes a version if the storage keeps versions",
+            de: "Andere Dateien ersetzen; der alte Inhalt wird eine Version, wenn die Ablage Versionen führt",
+          }),
+        }),
+      },
+      examples: [
+        "cld filesv2 admin files put ./save/alex cloud/users/alex:/ --recursive",
+        "cld filesv2 admin files put ./save/team cloud/groups/team:/ --recursive --replace",
+      ],
+      async run({ ctx, args, flags }) {
+        const { locator, path } = address(args.target);
+        if (!flags.recursive)
+          throw new Error(
+            t({
+              en: "This command uploads a saved folder. Add --recursive.",
+              de: "Dieser Befehl lädt einen gesicherten Ordner hoch. Ergänze --recursive.",
+            }),
+          );
+        const target = `${args.target.replace(/:.*$/s, "")}:/${path}`;
+        const result = await restoreTree(ctx, { locator, path, target, folder: args.folder, replace: flags.replace }).catch(
+          (error: unknown) => {
+            if (!(error instanceof TreeCheckError)) throw error;
+            listProblems(ctx, { en: "Not as the list says", de: "Nicht wie in der Liste" }, error.problems);
+            printStructured(ctx, { folder: args.folder, target, uploaded: 0, problems: error.problems });
+            throw new Error(error.message);
+          },
         );
-        if (!printStructured(ctx, value)) ctx.print(`${t({ en: "Saved", de: "Gespeichert" })}: ${value.path} (${value.bytes} bytes)`);
+        listProblems(ctx, { en: "Not uploaded", de: "Nicht hochgeladen" }, result.problems);
+        if (!printStructured(ctx, result)) {
+          if (result.created) ctx.print(`${t({ en: "Created the storage", de: "Ablage angelegt" })}: ${target.replace(/:.*$/s, "")}`);
+          ctx.print(
+            t({
+              en: `${result.files} files (${mebibytes(result.bytes)}) and ${result.folders} folders in the list: ${result.uploaded} uploaded, ${result.replaced} replaced, ${result.same} there already.`,
+              de: `${result.files} Dateien (${mebibytes(result.bytes)}) und ${result.folders} Ordner in der Liste: ${result.uploaded} hochgeladen, ${result.replaced} ersetzt, ${result.same} schon da.`,
+            }),
+          );
+          if (result.extra.length) {
+            const shown = result.extra.slice(0, 20).map((extra) => `  ${extra}`);
+            ctx.print(
+              `${t({ en: "Only in the storage, not in the list", de: "Nur in der Ablage, nicht in der Liste" })} (${result.extra.length}):\n${shown.join("\n")}${result.extra.length > 20 ? "\n  …" : ""}`,
+            );
+          }
+          if (!result.problems.length)
+            ctx.print(
+              t({
+                en: "Every file and folder of the list is in the storage with the same content.",
+                de: "Jede Datei und jeder Ordner der Liste liegt mit gleichem Inhalt in der Ablage.",
+              }),
+            );
+        }
+        if (result.replaced && !result.base.versioningEnabled)
+          ctx.error(
+            t({
+              en: "This storage keeps no versions. The replaced content is gone.",
+              de: "Diese Ablage führt keine Versionen. Der ersetzte Inhalt ist verloren.",
+            }),
+          );
+        if (result.machine) grantsNote(ctx);
+        if (result.problems.length)
+          throw new Error(
+            t({
+              en: `Both sides are not the same: ${result.problems.length} entries need attention.`,
+              de: `Beide Seiten sind nicht gleich: ${result.problems.length} Einträge brauchen Aufmerksamkeit.`,
+            }),
+          );
       },
     }),
     command("admin files rm", {
