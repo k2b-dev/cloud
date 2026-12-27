@@ -1692,6 +1692,39 @@ suite("Spaces series removal", () => {
     expect(await commentDates(id)).toEqual([at("2027-03-29")]);
   });
 
+  // An event that was changed and then taken out through the list of removed dates keeps its row.
+  test.each(
+    (["service", "route", "capability"] as const).flatMap((way) =>
+      ["FREQ=WEEKLY;COUNT=5", "FREQ=WEEKLY"].flatMap((rrule) => [9, 10].map((hour) => ({ way, rrule, hour }))),
+    ),
+  )(
+    "$rrule cut at its second event, moved to $hour:00: the first one, changed and then removed by the $way, stays away",
+    async ({ way, rrule, hour }) => {
+      const dateConfig = { timeZone: installationZone };
+      const space = await board();
+      const id = await series(space, { rrule, dateConfig });
+      const own = await change(space, id, week(1), week(1, 11), dateConfig);
+      const recurrence = { rrule, dtstart: week(1), exdate: [week(1)] };
+      if (way === "service") expect((await items.update({ id, data: { recurrence }, dateConfig })).ok).toBe(true);
+      else if (way === "route") await patch(space, id, installationZone, { recurrence });
+      else {
+        const action = spacesCapabilities.actions["event.update"];
+        const input = action.input.parse({ itemId: await shortId(id), recurrence });
+        expect((await action.run(input, await capabilityContext(space))).ok).toBe(true);
+      }
+      const shown = () => calendar(space, dateConfig, week(5, 12));
+      const left = (at: number) => [2, 3, 4, 5].map((number) => `Standup ${week(number, at)}`);
+      expect(await shown()).toEqual(left(9));
+
+      const data = { recurrenceId: week(2), startsAt: week(2, hour), endsAt: week(2, hour + 1), allDay: false };
+      expect((await items.splitRecurring({ id, data, createdBy: space.user.id, dateConfig })).ok).toBe(true);
+
+      expect(await shown()).toEqual(left(hour));
+      // The series moved whole, and the removed date went along with the row it hides.
+      expect(await exclusions(id)).toEqual([(await items.get({ id: own }))!.recurrenceId!]);
+    },
+  );
+
   test("a new repetition keeps the removed dates unless it names others", async () => {
     installationZone = "Europe/Berlin";
     const dateConfig = { timeZone: installationZone };

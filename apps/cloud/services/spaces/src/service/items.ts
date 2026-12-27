@@ -2693,7 +2693,10 @@ export const splitRecurring = async (params: {
         from: recurrenceId,
         nextStart: params.data.startsAt,
         distance: Date.parse(params.data.startsAt) - Date.parse(recurrenceId),
-        excluded: (source.recurrence_exdate ?? []).map((date) => date.toISOString()).filter((date) => date >= recurrenceId),
+        // A series that moves whole takes the rows before the cut along, so the dates that hide them have to go as well.
+        excluded: (source.recurrence_exdate ?? [])
+          .map((date) => date.toISOString())
+          .filter((date) => nothingBefore || date >= recurrenceId),
         zones,
       });
       const nextExdate = plan.exdate.length > 0 ? toPgTimestampArray(plan.exdate) : null;
