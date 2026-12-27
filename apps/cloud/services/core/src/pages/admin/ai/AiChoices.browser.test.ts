@@ -387,6 +387,7 @@ for (const size of sizes) {
         const frame = async () => {
           const { parts } = await dialogPlaces(dialog);
           // and the height of the rows, whose hints make room for the words
+          await settled(page);
           const heights = await dialog
             .locator(".k2-frow", { has: page.locator('input[placeholder="Name"]') })
             .evaluateAll((rows) => rows.map((row) => Math.round(row.getBoundingClientRect().height)));
