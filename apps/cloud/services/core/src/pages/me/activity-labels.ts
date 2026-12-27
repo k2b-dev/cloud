@@ -1,4 +1,5 @@
 import type { AccountActivity } from "@k2b/cloud/contracts";
+import type { HistoryActorNames } from "@k2b/cloud/shared";
 import { ACCOUNT_KINDS } from "./kinds";
 import type { AccountMessages } from "./messages";
 
@@ -75,6 +76,8 @@ export type ActivityRow = {
   href?: string | null;
   detail?: string | null;
   outcome: { label: string; tone?: "ok" | "warn" | "bad" } | null;
+  /** Who acted, when it was not the person alone but a service account, such as an API key of theirs. */
+  via?: HistoryActorNames;
 };
 
 export const accountEvent = (entry: AccountActivity, t: AccountMessages): Omit<ActivityRow, "time"> => ({

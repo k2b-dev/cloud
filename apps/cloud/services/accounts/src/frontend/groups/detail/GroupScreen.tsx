@@ -1,4 +1,5 @@
 import type { GroupRelations } from "@k2b/cloud/contracts";
+import { historyActivity } from "@k2b/cloud/history/v2";
 import { useLocale } from "@k2b/ui";
 import {
   Avatar,
@@ -733,8 +734,7 @@ export default function GroupScreen(props: GroupScreenProps) {
                               label={t().activity}
                               activity={entries().map((entry) => ({
                                 id: entry.id,
-                                person: entry.actor,
-                                actor: entry.actor.name,
+                                ...(entry.via ? historyActivity(entry.via, locale()) : { person: entry.actor, actor: entry.actor.name }),
                                 text: sentence(entry),
                                 at: entry.at,
                                 time: entry.time,

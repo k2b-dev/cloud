@@ -78,7 +78,7 @@ databaseSuite()("Assistant chat runner persistence", () => {
       CREATE TABLE ai.tool_calls(request_id text,conversation_id uuid,turn_id uuid,location text,call_id text,tool_name text,status text,started_at timestamptz,UNIQUE(turn_id,call_id));
       CREATE SCHEMA audit;
       CREATE TABLE audit.events(id bigserial PRIMARY KEY,created_at timestamptz DEFAULT now(),action text,outcome text,
-        actor_user_id uuid,actor_uid text,actor_provider text,actor_roles text[],target_type text,target_id text,target_label text,
+        actor_user_id uuid,actor_uid text,actor_provider text,actor_account_kind text,actor_account_id uuid,actor_roles text[],target_type text,target_id text,target_label text,
         target_provider text,reason text,error_code text,error_message text,request_id text,metadata jsonb)`.simple();
     await migrateGroupLabels();
     await sql`INSERT INTO auth.users(id) VALUES(${owner.user.id}::uuid),(${stranger.user.id}::uuid)`;

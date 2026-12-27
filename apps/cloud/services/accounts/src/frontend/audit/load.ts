@@ -1,9 +1,10 @@
-import { resolveDisplayNames } from "@k2b/cloud/server";
+import { resolveDisplayNames, resolveHistoryActors } from "@k2b/cloud/server";
 import { audit } from "@k2b/cloud/services";
-import { principalLabel } from "@k2b/cloud/shared";
+import { historyActorLabel, principalLabel } from "@k2b/cloud/shared";
 import { listMessages } from "../list-messages";
 import { accountsMessages } from "../messages";
 import type { AuditScreenProps } from "./AuditScreen";
+import { auditActors } from "./actors";
 import { actionLabel } from "./audit-labels";
 import { auditMessages } from "./messages";
 import { AUDIT_PAGE_PATH, AUDIT_PER_PAGE, auditFilterOf, auditHref, auditQuery, parseAuditAddress } from "./query";
@@ -43,12 +44,18 @@ export const loadAudit = async (
   const unnamed = [
     ...new Set((eventsPage?.items ?? []).flatMap((event) => (event.actor.userId && !event.actor.uid ? [event.actor.userId] : []))),
   ];
-  const resolved = await resolveDisplayNames([
-    ...[...new Set([...unnamed, ...(actor && UUID.test(actor) ? [actor] : []), ...(target && UUID.test(target) ? [target] : [])])].map(
-      (userId) => ({ principal: { type: "user" as const, userId } }),
-    ),
-    ...(target && UUID.test(target) ? [{ principal: { type: "group" as const, groupId: target } }] : []),
-    ...(serviceAccountId && UUID.test(serviceAccountId) ? [{ principal: { type: "service_account" as const, serviceAccountId } }] : []),
+  const [actors, filteredAccount, resolved] = await Promise.all([
+    auditActors(eventsPage?.items ?? [], locale),
+    // A deleted account still has entries to filter, so it is named as a history names it.
+    serviceAccountId && UUID.test(serviceAccountId)
+      ? resolveHistoryActors([{ account: { kind: "service_account", id: serviceAccountId } }], { locale })
+      : [],
+    resolveDisplayNames([
+      ...[...new Set([...unnamed, ...(actor && UUID.test(actor) ? [actor] : []), ...(target && UUID.test(target) ? [target] : [])])].map(
+        (userId) => ({ principal: { type: "user" as const, userId } }),
+      ),
+      ...(target && UUID.test(target) ? [{ principal: { type: "group" as const, groupId: target } }] : []),
+    ]),
   ]);
   // Only an identity that still exists has a name; the rest keep the localized fallback.
   const named = resolved.filter((entry) => entry.displayName !== undefined);
@@ -57,31 +64,22 @@ export const loadAudit = async (
       const principal = candidate.principal;
       return (
         kinds.includes(principal.type) &&
-        ((principal.type === "user" && principal.userId === value) ||
-          (principal.type === "group" && principal.groupId === value) ||
-          (principal.type === "service_account" && principal.serviceAccountId === value))
+        ((principal.type === "user" && principal.userId === value) || (principal.type === "group" && principal.groupId === value))
       );
     });
     return entry ? principalLabel(entry, locale) : undefined;
   };
-  const fallback = (value: string, type: "user" | "service_account") =>
-    UUID.test(value)
-      ? principalLabel(
-          type === "user"
-            ? { principal: { type: "user", userId: value } }
-            : { principal: { type: "service_account", serviceAccountId: value } },
-          locale,
-        )
-      : value;
+  const fallback = (value: string) => (UUID.test(value) ? principalLabel({ principal: { type: "user", userId: value } }, locale) : value);
+  const account = filteredAccount[0]?.account;
   // a target the page shows names itself the way its row does
   const targetRow = target
     ? eventsPage?.items.find((event) => event.target.id === target || event.target.label === target)?.target.label
     : undefined;
   const names = {
-    actor: actor ? [{ value: actor, label: nameOf(actor, ["user"]) ?? fallback(actor, "user") }] : [],
-    target: target ? [{ value: target, label: nameOf(target, ["user", "group"]) ?? targetRow ?? fallback(target, "user") }] : [],
+    actor: actor ? [{ value: actor, label: nameOf(actor, ["user"]) ?? fallback(actor) }] : [],
+    target: target ? [{ value: target, label: nameOf(target, ["user", "group"]) ?? targetRow ?? fallback(target) }] : [],
     serviceAccountId: serviceAccountId
-      ? [{ value: serviceAccountId, label: nameOf(serviceAccountId, ["service_account"]) ?? fallback(serviceAccountId, "service_account") }]
+      ? [{ value: serviceAccountId, label: account ? historyActorLabel({ person: null, account }, locale) : serviceAccountId }]
       : [],
     action: action ? [{ value: action, label: actionLabel(action, t) }] : [],
   };
@@ -94,6 +92,7 @@ export const loadAudit = async (
         now: context.now ?? new Date(),
         today: auditWords.today,
         yesterday: auditWords.yesterday,
+        actors,
         names: named.flatMap((entry) =>
           entry.principal.type === "user" && entry.displayName !== undefined
             ? [{ userId: entry.principal.userId, name: entry.displayName }]

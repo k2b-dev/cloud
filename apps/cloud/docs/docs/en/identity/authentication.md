@@ -5,7 +5,7 @@ section: Identity and access
 order: 310
 description: Resolve Cloud credentials into the actor and access subject used by an application.
 tags: [identity, authentication, sessions, middleware]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # Request identity
@@ -189,6 +189,7 @@ const { account, person, credential } = auth.getCaller(c);
 await saveHistory({
   accountKind: account.kind,
   accountId: account.id,
+  personId: person?.id ?? null,
   signedInWith: credential?.kind ?? null,
 });
 if (!person) return c.json({ message: "Drafts belong to a person" }, 400);
@@ -203,8 +204,13 @@ import { err, fail, ok, requestCaller } from "@k2b/cloud/server";
 
 const historyEntry = (context: CapabilityExecutionContext) => {
   if (!context.authority) return fail(err.forbidden("Request authority required"));
-  const { account, credential } = requestCaller(context.authority);
-  return ok({ accountKind: account.kind, accountId: account.id, signedInWith: credential?.kind ?? null });
+  const { account, person, credential } = requestCaller(context.authority);
+  return ok({
+    accountKind: account.kind,
+    accountId: account.id,
+    personId: person?.id ?? null,
+    signedInWith: credential?.kind ?? null,
+  });
 };
 ```
 
@@ -213,28 +219,12 @@ handler that serves a person or a service account. It is missing only when your
 own code calls the handler with a context that it built without one. Refuse
 such a call.
 
-Save the kind and the id of the account, never its `name`. For Code of a
-resource, `name` is the title of that resource, such as the name of a mailbox,
-and only people who manage the resource may see it. Look the names up when you
-show the history:
-
-```ts
-import { resolveDisplayNames } from "@k2b/cloud/server";
-
-const nameHistory = async (entries: { accountKind: "person" | "service_account"; accountId: string }[], locale: string) => {
-  const principals = entries.map(({ accountKind, accountId }) => ({
-    principal:
-      accountKind === "person"
-        ? { type: "user" as const, userId: accountId }
-        : { type: "service_account" as const, serviceAccountId: accountId },
-  }));
-  const named = await resolveDisplayNames(principals, { locale });
-  return entries.map((entry, index) => ({ ...entry, name: named[index]?.displayName ?? null }));
-};
-```
-
-Code of a resource is then called by its type, such as "Code of a mailbox".
-`name` is null for an account that no longer exists.
+Save ids, never a `name`: the kind and the id of the account, and the id of the
+person if there is one. For Code of a resource, `name` is the title of that
+resource, such as the name of a mailbox, and only people who manage the resource
+may see it. Look the names up when you show the history. Cloud has one display
+for this, see
+[Show who acted in a history](/en/docs/identity/service-accounts#show-who-acted-in-a-history).
 
 | Fact | Answers |
 | --- | --- |

@@ -14,6 +14,7 @@ import {
   type UserProvider,
 } from "../../contracts/shared";
 import { connections } from "../../runtime/connections";
+import { setRequestAccount } from "../../runtime/request-sql";
 import { isAccountExpired } from "../../services/account-model";
 import { isReservedWorkloadApiCredential } from "../../services/identity/workload-auth";
 import { oauthTokens } from "../../services/oauth-tokens";
@@ -172,6 +173,20 @@ type AuthenticatedActorResult = {
 
 const actorResolutionByRequest = new WeakMap<Context, Promise<AuthenticatedActorResult>>();
 
+/** Tells work that writes on its own, such as the audit log, which account acts in this request. */
+export const noteRequestAccount = (authority: RequestAuthority): void => {
+  const { account, person } = requestCaller(authority);
+  const { actor } = authority;
+  setRequestAccount({
+    kind: account.kind,
+    id: account.id,
+    personId: person?.id ?? null,
+    signInName: person?.uid ?? null,
+    // The technical name, never the title of an object that `account.name` may carry.
+    names: actor.kind === "service_account" ? [actor.serviceAccount.name] : [actor.user.uid],
+  });
+};
+
 const loadAuthenticatedActorUncached = async (
   c: Context<AuthContext>,
   options: Pick<RoleOptions, "oauthAudience"> = {},
@@ -304,14 +319,20 @@ const loadAuthenticatedActorUncached = async (
   return { token: null, user: null, actor: null };
 };
 
+const resolveActor = async (c: Context<AuthContext>, options: Pick<RoleOptions, "oauthAudience">): Promise<AuthenticatedActorResult> => {
+  const result = await measureServerPhase(c, "auth", () => loadAuthenticatedActorUncached(c, options));
+  if (result.actor) noteRequestAccount(getAuthority(c));
+  return result;
+};
+
 export const loadAuthenticatedActor = (
   c: Context<AuthContext>,
   options: Pick<RoleOptions, "oauthAudience"> = {},
 ): Promise<AuthenticatedActorResult> => {
-  if (options.oauthAudience) return measureServerPhase(c, "auth", () => loadAuthenticatedActorUncached(c, options));
+  if (options.oauthAudience) return resolveActor(c, options);
   const existing = actorResolutionByRequest.get(c);
   if (existing) return existing;
-  const pending = measureServerPhase(c, "auth", () => loadAuthenticatedActorUncached(c, options));
+  const pending = resolveActor(c, options);
   actorResolutionByRequest.set(c, pending);
   return pending;
 };

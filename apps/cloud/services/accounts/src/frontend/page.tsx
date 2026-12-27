@@ -7,6 +7,7 @@ import { dates } from "@k2b/stdlib";
 import { ssr } from "../config";
 import AccountsNavigation from "./AccountsNavigation.island";
 import { accountsNavigationItems } from "./accounts-nav";
+import { auditActors } from "./audit/actors";
 import { auditMessages } from "./audit/messages";
 import { auditRows } from "./audit/rows";
 import { buildGroupDetailUrl, buildGroupsUrl } from "./lib/url-state";
@@ -53,6 +54,7 @@ export default ssr<AuthContext>(async (c) => {
   ]);
 
   const now = new Date();
+  const actors = await auditActors(activity ?? [], locale);
   const auditWords = auditMessages.resolve([locale]).t;
   // the person's own groups: the managed ones first, then the others they belong to, a handful in all
   const listState = { search: "", page: 1, provider: "" as const, scope: "member" as const };
@@ -86,9 +88,9 @@ export default ssr<AuthContext>(async (c) => {
       { run: "reminders" as const, runs: summary.recentReminderRuns, failed: summary.recentReminderRunsWithFailures },
     ],
     window: summary.runHealthWindow,
-    // worded as the audit log words them; an actor recorded by ID alone keeps its fallback name (no extra read)
+    // worded as the audit log words them; a person recorded by ID alone keeps the fallback name (no extra read)
     activity: activity
-      ? auditRows(activity, { t, locale, timeZone, names: [], now, today: auditWords.today, yesterday: auditWords.yesterday })
+      ? auditRows(activity, { t, locale, timeZone, names: [], actors, now, today: auditWords.today, yesterday: auditWords.yesterday })
       : null,
     logs: freeIpaEnabled ? LOG_LINKS : LOG_LINKS.filter((link) => !link.href.includes("auth:ipa:")),
   };

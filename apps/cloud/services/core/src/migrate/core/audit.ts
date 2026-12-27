@@ -1,5 +1,5 @@
 import { sql } from "@k2b/cloud";
-import { createIndexes } from "@k2b/cloud/services/migration-ddl";
+import { addColumns, createIndexes } from "@k2b/cloud/services/migration-ddl";
 import { repairEncodedMetadata } from "./jsonb-metadata";
 
 export const migrate = async (): Promise<void> => {
@@ -28,6 +28,10 @@ export const migrate = async (): Promise<void> => {
       CONSTRAINT audit_events_outcome_check CHECK (outcome IN ('allowed', 'denied', 'failed'))
     )
   `.simple();
+
+  // The account that acted. Both columns allow NULL and have no default, so Postgres changes only its catalog: the rows of
+  // a large table, or of the chunks of a hypertable, stay as they are. An entry from before has no account.
+  await addColumns(sql, "audit.events", { actor_account_kind: "TEXT", actor_account_id: "UUID" });
 
   await createIndexes(sql, "audit.events", [
     { name: "idx_audit_events_created_at", definition: "(created_at DESC)" },

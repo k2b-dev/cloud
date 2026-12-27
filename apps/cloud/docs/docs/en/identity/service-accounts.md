@@ -132,6 +132,103 @@ Deleting the person recorded as creator clears the account's `createdBy` and
 the mandate's `createdByUserId`; it does not delete either record. This is
 separate from deleting the resource or application that owns the Code.
 
+## Show who acted in a history
+
+A history says who did something and with what:
+
+| Who acted | The history shows |
+| --- | --- |
+| A person in the browser or in an app | **Anna** |
+| An API key of a person | **Anna** · via Backup script |
+| An API key of an object, or an agent | Invoices |
+| Code of an object | Code of a mailbox |
+
+An account with rights of its own stands alone, also when a person created it.
+Two keys of one person may have the same name.
+
+An entry stores ids and never a name: the kind and the id of the account, and the
+id of the person whose rights applied. Take both from
+[`requestCaller`](/en/docs/identity/authentication#ask-who-calls). Name them when
+you show the history:
+
+```tsx
+import { historyActivity } from "@k2b/cloud/history/v2";
+import { type HistoryViewer, resolveHistoryActors } from "@k2b/cloud/server";
+import { type HistoryActorNames, historyActorLabel } from "@k2b/cloud/shared";
+import { Digest } from "@k2b/ui/v2";
+
+// On the server, after your application decided that this viewer may read the history.
+export const nameChanges = async (changes: StoredChange[], viewer: HistoryViewer) => {
+  const actors = await resolveHistoryActors(
+    changes.map(({ accountKind, accountId, personId }) => ({ account: { kind: accountKind, id: accountId }, personId })),
+    viewer,
+  );
+  return changes.map(({ id, text, at }, index) => ({ id, text, at, actor: actors[index] ?? null }));
+};
+
+// On the page.
+export function Changes(props: { changes: NamedChange[]; locale: string }) {
+  return (
+    <Digest
+      timeline
+      label="Changes"
+      activity={props.changes.map(({ id, text, at, actor }) => ({
+        id,
+        text,
+        at,
+        time: new Date(at).toLocaleString(props.locale),
+        ...historyActivity(actor, props.locale),
+      }))}
+    />
+  );
+}
+
+// The same as one plain sentence, for `cld`, a tooltip or an export.
+export const madeBy = (actor: HistoryActorNames, locale: string) => historyActorLabel(actor, locale);
+```
+
+`resolveHistoryActors` takes one query for the accounts and one for the people,
+however long the list is. It answers in the order of the entries, with null for an
+entry that names nobody. An entry that has only a `personId` shows that person.
+
+The title of an object that owns Code is only for people who manage that object. When
+your application has checked that the viewer manages the object of this history, name
+the object in `managedObject`, as a
+[resource reference](/en/docs/platform/resource-references) with its type and id:
+
+```ts
+const viewer = { locale, managedObject: manages ? { type: "inventory.item", id: item.id } : undefined };
+```
+
+Code of this item then reads "Code of Orders". Code of any other object can appear in
+the same history, because an item can be shared with it. It keeps the general label,
+such as "Code of a mailbox". Never search or export such a title by another way.
+
+The name of an account appears in every history and stays after the account is deleted.
+Never put the title of an object into it. An account at an object carries the name of
+its key.
+
+`HistoryActor` shows the same outside a list, with the picture, and
+`HistoryActorName` without it. A screen reader reads the person and the account as
+one text.
+
+### After an account is deleted
+
+An account that was deleted or disabled keeps its name in a history. The database
+keeps the id, the name, the kind, and the owner when the row of an account goes, no
+matter which code deletes it. Three limits apply:
+
+- An account of Code keeps only its kind and the type of its object, never the title.
+- When a person is deleted, the names of that person's accounts go too. A history that
+  stores only ids then reads "Unknown person". The
+  [audit log](/en/docs/platform/audit-events#the-account-that-acted) also stores the
+  sign-in name of the person and keeps showing it.
+- What is kept grants nothing. `resolveDisplayNames` and every search for recipients
+  leave deleted accounts out.
+
+With separate database roles, each application role needs
+[read access to the kept names](/en/docs/operations/deployment-upgrades#let-applications-read-the-names-of-deleted-accounts).
+
 ## Create the account
 
 Administrators create agents through Core's administrator API:

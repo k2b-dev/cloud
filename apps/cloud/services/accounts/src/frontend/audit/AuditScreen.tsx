@@ -78,6 +78,10 @@ export default function AuditScreen(props: AuditScreenProps) {
     const next = query().set(state(), "actor", userId);
     return next ? href(next) : undefined;
   };
+  const byAccount = (serviceAccountId: string) => {
+    const next = query().set(state(), "serviceAccountId", serviceAccountId);
+    return next ? href(next) : undefined;
+  };
   /** The address of the log narrowed to one more filter, for the chip that says what needs a look. */
   const narrowed = (key: "outcome", value: "failed") => {
     const next = query().set(state(), key, value);
@@ -206,7 +210,7 @@ export default function AuditScreen(props: AuditScreenProps) {
                       <h3 class="acp-day">
                         {group.day} <em>· {number(group.rows.length)}</em>
                       </h3>
-                      <AuditHistory view="day" label={group.day} rows={group.rows} byActor={byActor} />
+                      <AuditHistory view="day" label={group.day} rows={group.rows} byActor={byActor} byAccount={byAccount} />
                     </section>
                   )}
                 </For>

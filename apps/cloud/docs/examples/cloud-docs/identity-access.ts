@@ -18,7 +18,6 @@ import {
   type Result,
   readCodeOwnerAccount,
   requestCaller,
-  resolveDisplayNames,
 } from "@k2b/cloud/server";
 import { type ServiceAccountCredential, serviceAccountCredentials, serviceAccounts } from "@k2b/cloud/services";
 import { type Context, Hono } from "hono";
@@ -35,19 +34,13 @@ export function ownerCodeAccount(c: Context, owner: CloudResourceRef) {
 
 export const historyEntry = (context: CapabilityExecutionContext) => {
   if (!context.authority) return fail(err.forbidden("Request authority required"));
-  const { account, credential } = requestCaller(context.authority);
-  return ok({ accountKind: account.kind, accountId: account.id, signedInWith: credential?.kind ?? null });
-};
-
-export const nameHistory = async (entries: { accountKind: "person" | "service_account"; accountId: string }[], locale: string) => {
-  const principals = entries.map(({ accountKind, accountId }) => ({
-    principal:
-      accountKind === "person"
-        ? { type: "user" as const, userId: accountId }
-        : { type: "service_account" as const, serviceAccountId: accountId },
-  }));
-  const named = await resolveDisplayNames(principals, { locale });
-  return entries.map((entry, index) => ({ ...entry, name: named[index]?.displayName ?? null }));
+  const { account, person, credential } = requestCaller(context.authority);
+  return ok({
+    accountKind: account.kind,
+    accountId: account.id,
+    personId: person?.id ?? null,
+    signedInWith: credential?.kind ?? null,
+  });
 };
 
 export function proposeCodeEdit(account: CodeOwnerAccount | null): PendingAccessEntry[] {
@@ -84,7 +77,6 @@ const permissionFromScopes = (scopes: readonly string[]): PermissionLevel => {
 // Call this from the application's serialized resource lifecycle.
 export const provisionItemServiceAccount = async (input: {
   itemId: string;
-  itemName: string;
   actor: User;
   ensureServiceAccountAccess(serviceAccountId: string, permission: PermissionLevel): Promise<Result<void>>;
 }) => {
@@ -96,7 +88,7 @@ export const provisionItemServiceAccount = async (input: {
   const serviceAccount = existing
     ? ok(existing)
     : await serviceAccounts.createResourceBound({
-        name: `${input.itemName} API access`,
+        name: "Item API keys",
         appId: "inventory",
         resourceType: "item",
         resourceId: input.itemId,

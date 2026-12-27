@@ -8,7 +8,7 @@ import { recordAppAccessDenied } from "../../services/app-access-metrics";
 import { type ResolvedInvocationAuthority, resolveInvocationAuthority } from "../../services/identity/invocation-actor";
 import { type CloudInvocationClaims, isInvocationJwtCandidate, verifyInvocationToken } from "../../services/identity/invocation-token";
 import { appAccessDeniedBody } from "./app-access";
-import { type AuthContext, requireOAuthMutationScope } from "./auth";
+import { type AuthContext, noteRequestAccount, requireOAuthMutationScope } from "./auth";
 
 export type InvocationExpectation = {
   targetAppId: string;
@@ -39,6 +39,7 @@ const installAuthority = (c: Context<AuthContext>, claims: CloudInvocationClaims
   if (authority.actor.kind === "user") c.set("user", authority.actor.user);
   else if (authority.actor.delegatedUser) c.set("user", authority.actor.delegatedUser);
   if (claims.credential_kind === "oauth") c.set("oauthScopes", authority.scopes);
+  noteRequestAccount(authority);
 };
 
 export const requireInvocation = (

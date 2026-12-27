@@ -5,7 +5,7 @@ section: Reference
 order: 1205
 description: Choose a supported Cloud import and check its runtime and stability.
 tags: [api, imports, boundaries, compatibility]
-updated: 2026-12-26
+updated: 2026-12-27
 ---
 
 # API surface
@@ -26,7 +26,7 @@ and such changes are not treated as breaking until then.
 | --- | --- | --- |
 | `@k2b/cloud` | Supported, server-only | Application declarations, notifications, native `sql` and `redis`, `createSql`, `createRedis`, `connections`, `lazySync`, and `storage` with `parseStorageBucketId`, `DEFAULT_STORAGE_BUCKET_ID` and the `StorageBucketId`, `StorageBucketSummary` and `ObjectStoreErrorCode` types |
 | `@k2b/cloud/start` | Supported, server-only | `startPlatform`, `initializePlatform`, and `PlatformStartOptions`; [startup contract](/en/docs/build/platform-start) |
-| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, [`requestCaller` and `RequestCaller`](/en/docs/identity/authentication#ask-who-calls), results, and access, including `createPermissionContext`, `defineFactLoader`, `defineRule`, `grantRule`, `defineFamily`, `authorizedId`, `Authorized`, `PermissionContext`, `PermissionRule`, and `FactLoader`; see [Permission contexts](/en/docs/identity/permission-context) |
+| `@k2b/cloud/server` | Supported, server-only | Hono middleware, validation, actors, [`requestCaller` and `RequestCaller`](/en/docs/identity/authentication#ask-who-calls), [`resolveHistoryActors`, `HistoryActorIds`, and `HistoryViewer`](/en/docs/identity/service-accounts#show-who-acted-in-a-history), results, and access, including `createPermissionContext`, `defineFactLoader`, `defineRule`, `grantRule`, `defineFamily`, `authorizedId`, `Authorized`, `PermissionContext`, `PermissionRule`, and `FactLoader`; see [Permission contexts](/en/docs/identity/permission-context) |
 | `@k2b/cloud/services` | Supported, server-only | Feature services named by a capability guide |
 | `@k2b/cloud/services/settings` | Supported, server-only | After a transaction that writes [settings](/en/docs/platform/settings#access-settings-outside-a-request) commits, call `invalidateSettingsCache(keys)` for the changed keys |
 | `@k2b/cloud/services/rsql` | Supported, server-only | App-scoped SQLite databases over the installation's shared connection; see [Application databases](/en/docs/platform/application-databases) |
@@ -34,6 +34,7 @@ and such changes are not treated as breaking until then.
 | `@k2b/cloud/shared/account-display` | Supported, portable | `groupDisplayName` and the other account names of `@k2b/cloud/shared`, alone: an island carries only them |
 | `@k2b/cloud/shared/format` | Supported, portable | `formatNumber`, `formatDateTime` and the other formatters of `@k2b/cloud/shared`, alone |
 | `@k2b/cloud/shared/principal-label` | Supported, portable | `principalLabel` and its messages, alone; the `@k2b/cloud/shared` barrel brings every helper and its libraries |
+| `@k2b/cloud/shared/history-actor` | Supported, portable | `historyActorLabel` and `HistoryActorNames` of `@k2b/cloud/shared`, with `historyActorFace`, `historyMessages` and the names of a person and an account, alone; see [Show who acted in a history](/en/docs/identity/service-accounts#show-who-acted-in-a-history) |
 | `@k2b/cloud/contracts` | Supported | Browser-safe schemas and shared data contracts, including [`AssistantPlaceSchema`](/en/docs/ai/assistant-places) and [`RequestIdentitySchema`](/en/docs/identity/authentication#read-your-current-identity) |
 | `@k2b/cloud/browser` | Supported, browser | Typed Hono browser clients |
 | `@k2b/cloud/app-key` | Supported, portable | [Ed25519 app-key generation, validation, formatting, and fingerprints](/en/docs/operations/app-keys#use-the-portable-key-format-helpers) |
@@ -606,6 +607,7 @@ for execution, model access, and usage accounting.
 | `@k2b/cloud/access/members` | Supported | `accessMemberEntries` turns a resource's `AccessMember` list into `DetailAccess` rows in the words of the access dialog, without loading the access dialog's controls | [Detail panels](/en/docs/frontend/detail-panels) |
 | `@k2b/cloud/access/ui` | Supported, SolidJS | Cloud permission and resource-key controls; `principalLabel` for localized principal names (also in `@k2b/cloud/shared`); `isManagerEntry` and `ManagerCandidate` for paged grant lists; `codeSharing` for a Code's editors and readers; `ServiceAccountSection` with `AccessRowFrame`, `AccessRowControls`, `AccessLevelMenu`, `serviceAccountLine` and `serviceAccountLevels` for the access dialog's Service accounts section beside additional grant fields; `ServiceAccountLookup` for the add button and handle field alone | [Resource API keys](/en/docs/identity/resource-api-keys), [Last manager](/en/docs/identity/authorization#show-the-last-manager), [Code with access](/en/docs/identity/authorization#code-with-access) |
 | `@k2b/cloud/access/v2` | Provisional, SolidJS | `AccessEditor`, `createAccessEditor`, `openAccessDialog` with `AccessDialogProps`, `ResourceApiKeys` with `ResourceApiKeysProps`, `AccessSummary` with `AccessSummaryProps`, `AccessList` (the same props and `label`), `PermissionEditor` with `PermissionEditorProps` and `PrincipalPicker` with `PrincipalPickerProps` and `PickedPrincipal` for pages built with `@k2b/ui/v2` | [Edit access in a dialog](/en/docs/identity/authorization#edit-access-in-a-dialog) |
+| `@k2b/cloud/history/v2` | Provisional, SolidJS | `historyActivity` for the entries of a `Digest`, `HistoryActor` with the picture and `HistoryActorName` without it, for pages built with `@k2b/ui/v2` | [Show who acted in a history](/en/docs/identity/service-accounts#show-who-acted-in-a-history) |
 | `@k2b/cloud/browser/live` | Supported, browser | `live.create` to follow a channel from a Solid island; `liveConnection` for an application's live channels; `createLiveWebSocket` transport for other sockets | [Realtime UI](/en/docs/frontend/realtime-ui) |
 | `@k2b/cloud/browser/code-secrets` | Supported, browser | `writeSecret`, `secretCheck`, `valueAllowed`, `SecretListSchema`, `SecretSetSchema`: private editor writes and metadata, shared with the Code page | [Code secrets](/en/docs/platform/code-secrets#ask-for-private-entry-in-gustav) |
 | `@k2b/cloud/browser/code-runs` | Supported, browser | `readCodeRunEntries`, `followCodeRun`: authorized entries and live updates for one Code run, separate from its display | [Run entries](/en/docs/platform/code-runs#read-one-run-and-its-entries) |

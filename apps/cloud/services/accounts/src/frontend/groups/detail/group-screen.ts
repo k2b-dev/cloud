@@ -1,3 +1,4 @@
+import type { HistoryActorNames } from "@k2b/cloud/shared";
 import type { LookupItem, LookupLoadResult } from "@k2b/ui/v2/list-query";
 import { z } from "zod";
 
@@ -32,6 +33,8 @@ export type GroupActivity = {
   id: string;
   action: "create" | "update" | "posix" | "member.add" | "member.remove" | "manager.add" | "manager.remove";
   actor: GroupPerson;
+  /** Set when a service account made the change, alone or for a person. */
+  via?: HistoryActorNames;
   subject: { kind: "user" | "group" | "agent"; name: string } | null;
   at: string;
   /** Formatted on the server, relative to the time of the answer. */

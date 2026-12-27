@@ -1550,8 +1550,13 @@ export type ActivityEntry = {
   /** A dot by default. Choose a symbol for different kinds of events, or a face for a person. */
   icon?: string;
   person?: Person;
-  /** Name before the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no actor. */
-  actor?: string | null;
+  /** A symbol on the corner of the person's picture, as `Avatar badge`, such as `key` when a key of the person acted. */
+  badge?: string;
+  /**
+   * Name before the time in a timeline, otherwise before the sentence. Use null for an automatic event and omit to show no
+   * actor. It can hold emphasis, such as a person who stands out before the key that acted.
+   */
+  actor?: JSX.Element;
   /** A spoken label for a meaningful symbol, for example a failed operation. */
   iconLabel?: string;
   tone?: Status;
@@ -1756,7 +1761,7 @@ const DigestEvent = (props: { entry: ActivityEntry; connected?: boolean; timelin
               </Show>
             }
           >
-            {(person) => <Avatar {...person()} decorative={event().actor !== undefined} />}
+            {(person) => <Avatar {...person()} badge={event().badge} decorative={event().actor !== undefined} />}
           </Show>
         </span>
         <div class="k2-row-l1" id={titleId}>

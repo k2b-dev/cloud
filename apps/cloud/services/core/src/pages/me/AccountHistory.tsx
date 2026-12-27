@@ -1,3 +1,4 @@
+import { HistoryActorName } from "@k2b/cloud/history/v2";
 import { Chip, Digest, Text } from "@k2b/ui/v2";
 import type { ActivityRow } from "./activity-labels";
 
@@ -36,6 +37,8 @@ export default function AccountHistory(props: {
         current: props.current === row.id,
         at: row.at,
         time: row.time,
+        // the kind of the event keeps its icon; the person is known, so only a key that acted is named
+        ...(row.via ? { actor: <HistoryActorName actor={row.via} /> } : {}),
         tag: outcomeChip(row),
       }))}
     />
