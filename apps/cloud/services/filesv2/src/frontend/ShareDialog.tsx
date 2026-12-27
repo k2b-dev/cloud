@@ -122,7 +122,8 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
       setBusy(false);
       // what had the focus is gone with the form: the last button copies the link, or closes when there is none
       queueMicrotask(() => [...(dialog?.querySelectorAll<HTMLElement>('[data-slot="foot"] button') ?? [])].at(-1)?.focus());
-      if (share.url) toast.success((await copy(share.url)) ? t().copied : t().created);
+      // without the clipboard the dialog says enough: a toast would cover the button that copies on a phone
+      if (share.url && (await copy(share.url))) toast.success(t().copied);
     } catch (error) {
       setBusy(false);
       refuse(refusal(error));
