@@ -1540,16 +1540,6 @@
 .k2-ui .k2-tcal-entry[data-carried="size"] {
   visibility: hidden;
 }
-.k2-ui .k2-tcal[data-carrying="move"],
-.k2-ui .k2-tcal[data-carrying="move"] .k2-tcal-entry {
-  cursor: grabbing;
-}
-.k2-ui .k2-tcal[data-carrying="width"] {
-  cursor: ew-resize;
-}
-.k2-ui .k2-tcal[data-carrying="height"] {
-  cursor: ns-resize;
-}
 .k2-ui .k2-tcal-mark {
   position: absolute;
   z-index: 1;

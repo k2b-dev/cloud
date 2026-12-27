@@ -22,6 +22,8 @@ const BELOW_MOUSE = 16;
 /** The views where something can be picked up and put down. */
 const CARRIES = new Set(["weeks", "hours", "phone"]);
 
+const CURSORS: Readonly<Record<string, string>> = { move: "grabbing", width: "ew-resize", height: "ns-resize" };
+
 type Box = { left: number; top: number; right: number; bottom: number };
 
 /** Something small that hangs at the pointer, above everything on the page. */
@@ -137,7 +139,18 @@ export const createCarry = (options: CarryOptions) => {
     let note: HTMLElement | undefined;
     let saidLast = "";
 
-    root.dataset.carrying = moving ? "move" : hold.kind === "new" ? "new" : byMinutes ? "height" : "width";
+    const does = moving ? "move" : hold.kind === "new" ? "new" : byMinutes ? "height" : "width";
+    root.dataset.carrying = does;
+    let below: HTMLElement | undefined;
+    /** Only what lies below the pointer gets its cursor. On the calendar it would be a new style for everything inside of it. */
+    const showCursor = (at?: Point) => {
+      const found = at && CURSORS[does] && !finger ? document.elementFromPoint(at.x, at.y) : undefined;
+      const next = found instanceof HTMLElement && root.contains(found) ? found : undefined;
+      if (next === below) return;
+      below?.style.removeProperty("cursor");
+      next?.style.setProperty("cursor", CURSORS[does]!);
+      below = next;
+    };
     getSelection()?.removeAllRanges();
     calendar.closeWindow();
     const showOld = () => {
@@ -260,6 +273,7 @@ export const createCarry = (options: CarryOptions) => {
       release();
       marks.clear();
       note?.remove();
+      showCursor();
       delete root.dataset.carrying;
     };
     const putBack = () => {
@@ -291,6 +305,7 @@ export const createCarry = (options: CarryOptions) => {
       move(to, { time, ms }) {
         if (!stillHeld()) return options.stop();
         const at = aimed(to);
+        showCursor(to);
         if (!still || hold.kind !== "new") roll(at, byMinutes, moving, { time, ms });
         target = targetAt(at);
         if (target) {

@@ -373,6 +373,18 @@ test("a movement touches the same few elements whatever the calendar holds", asy
       const start = boxes.find(({ left, top, bottom }) => left > 200 && top > 250 && bottom < 600)!;
       const at = { x: start.left + 20, y: start.top + 10 };
       await pull(page, at, { x: at.x + 10, y: at.y + 10 });
+      // A style that everything in the calendar inherits would cost a long picture on picking up and on letting go.
+      const grabbing = () =>
+        page.evaluate(
+          ({ x, y }) => {
+            const styled = [...document.querySelectorAll(".k2-tcal, .k2-tcal *")].filter(
+              (one) => getComputedStyle(one).cursor === "grabbing",
+            );
+            return { below: styled.includes(document.elementFromPoint(x, y)!), few: styled.length <= 60 };
+          },
+          { x: at.x + 10, y: at.y + 10 },
+        );
+      expect(await grabbing()).toEqual({ below: true, few: true });
       await page.evaluate(() => {
         const seen = { added: 0, changed: 0 };
         Reflect.set(window, "work", seen);
@@ -390,13 +402,14 @@ test("a movement touches the same few elements whatever the calendar holds", asy
       found = await page.evaluate(() => Reflect.get(window, "work"));
       await page.keyboard.press("Escape");
       await page.mouse.up();
+      expect(await page.locator(".k2-tcal [style*='cursor']").count()).toBe(0);
     });
     return found;
   };
   for (const step of ["month", "week"] as const) {
     const [few, many] = [await work(300, step), await work(3000, step)];
-    // per step at most the picture at the pointer, its text, and one or two areas that mark where it lands
-    for (const { added, changed } of [few, many]) expect([step, added <= 60, changed <= 60]).toEqual([step, true, true]);
+    // per step at most the picture at the pointer, its text, one or two areas that mark where it lands, and the cursor
+    for (const { added, changed } of [few, many]) expect([step, added <= 60, changed <= 100]).toEqual([step, true, true]);
     expect(Math.abs(many.added - few.added)).toBeLessThanOrEqual(4);
   }
 }, 60_000);
