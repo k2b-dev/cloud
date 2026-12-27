@@ -9,7 +9,7 @@ const PHONE = { width: 390, height: 700 };
 
 /** The width is not known yet and a phone shows something else, so the first picture holds both and CSS shows one. */
 export const drawsBoth = (calendar: Calendar): boolean =>
-  !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours");
+  calendar.draws("phone") && !calendar.measured() && (calendar.view() === "weeks" || calendar.view() === "hours");
 
 /**
  * The same calendar as a phone shows it, for the first picture of a server that does not know the width. It goes away as
