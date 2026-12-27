@@ -416,10 +416,10 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await name.fill("Wareneingang prüfen");
       await pickIcon(page, dialog, /^Symbol/, "package");
       await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
-      await dialog.getByText("Die Vorlage konnte nicht gespeichert werden. Deine Eingaben bleiben.").waitFor();
+      await dialog.getByText("Vorlage speichern fehlgeschlagen. Deine Eingaben bleiben. Versuche es erneut.").waitFor();
       expect(await name.inputValue()).toBe("Wareneingang prüfen");
       await shoot(page, "desktop-08-save-failed");
-      await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+      await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
       await dialog.waitFor({ state: "detached" });
       expect(createdTemplates.at(-1)).toMatchObject({ kind: "task", name: "Wareneingang prüfen", icon: "ti ti-package" });
       await page.getByText("Vorlage „Wareneingang prüfen“ gespeichert · steht jetzt unter „+“").waitFor();
@@ -509,9 +509,9 @@ describe(`Spaces templates in the new item dialog in ${browserName}`, () => {
       await dialog.waitFor();
       await dialog.getByRole("textbox", { name: /^Name/ }).fill("Inventur");
       await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
-      await dialog.getByText("Die Vorlage konnte nicht gespeichert werden. Deine Eingaben bleiben.").waitFor();
+      await dialog.getByText("Vorlage speichern fehlgeschlagen. Deine Eingaben bleiben. Versuche es erneut.").waitFor();
       await dialog.getByRole("textbox", { name: /^Titel/ }).fill("Inventur Regal {{week}}");
-      await dialog.getByRole("button", { name: "Erneut versuchen" }).click();
+      await dialog.getByRole("button", { name: "Vorlage speichern" }).click();
       await dialog.waitFor({ state: "detached" });
       expect(createdTemplates.length).toBe(before);
       expect(patchedTemplates.at(-1)).toMatchObject({ name: "Inventur", title: "Inventur Regal {{week}}" });

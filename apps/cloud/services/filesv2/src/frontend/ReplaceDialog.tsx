@@ -1,5 +1,5 @@
 import { useLocale } from "@k2b/ui";
-import { Button, Choice, Dialog, openDialog, Picture, Text } from "@k2b/ui/v2";
+import { Button, Choice, Dialog, Field, openDialog, Picture, Text } from "@k2b/ui/v2";
 import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { useReplaceMessages } from "./replace-messages";
 
@@ -45,7 +45,6 @@ function ReplaceDialog(props: ReplaceQuestion & { close: (answer: ReplaceAnswer 
     props.signal.addEventListener("abort", stop, { once: true });
     onCleanup(() => props.signal.removeEventListener("abort", stop));
   });
-  const uploads = (value: ReplaceAnswer) => t().uploadCount(value === "skip" ? fresh() : props.total);
   /** At most three files, which say what kinds there are and not how many. */
   const files = (state?: "replaced") => (
     <Picture.Row>
@@ -75,8 +74,8 @@ function ReplaceDialog(props: ReplaceQuestion & { close: (answer: ReplaceAnswer 
           }
         >
           <Button onClick={stop}>{t().cancel}</Button>
-          <Button variant="primary" icon="upload" type="submit" form="filesv2-replace" reserve={[uploads("skip"), uploads("overwrite")]}>
-            {uploads(answer())}
+          <Button variant="primary" icon="upload" type="submit" form="filesv2-replace">
+            {t().upload}
           </Button>
         </Show>
       }
@@ -89,22 +88,25 @@ function ReplaceDialog(props: ReplaceQuestion & { close: (answer: ReplaceAnswer 
             props.close(answer());
           }}
         >
-          <Choice
-            name="replace-files"
-            label={t().question}
-            cards
-            value={answer()}
-            onChange={(value) => setAnswer(value === "overwrite" ? "overwrite" : "skip")}
-            options={[
-              { value: "skip", label: t().onlyNew(fresh()), meta: t().kept(there()), picture: files() },
-              {
-                value: "overwrite",
-                label: t().all(props.total),
-                meta: t().replaced({ count: there(), versioned: props.versioned }),
-                picture: files("replaced"),
-              },
-            ]}
-          />
+          {/* the title says it already, so the question is only heard */}
+          <Field>
+            <Choice
+              name="replace-files"
+              label={t().question}
+              cards
+              value={answer()}
+              onChange={(value) => setAnswer(value === "overwrite" ? "overwrite" : "skip")}
+              options={[
+                { value: "skip", label: t().onlyNew(fresh()), meta: t().kept(there()), picture: files() },
+                {
+                  value: "overwrite",
+                  label: t().all(props.total),
+                  meta: t().replaced({ count: there(), versioned: props.versioned }),
+                  picture: files("replaced"),
+                },
+              ]}
+            />
+          </Field>
         </form>
       </Show>
     </Dialog>

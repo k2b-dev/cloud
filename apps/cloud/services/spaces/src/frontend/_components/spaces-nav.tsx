@@ -4,6 +4,7 @@ import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
 import { type Action, type MenuEntry, Nav, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
 import { createMemo, createSignal, lazy, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 import { spaceCommandMessages } from "../../commands";
 import { setPinnedSpaceIds, type ViewType } from "../[id]/_components/settings/SpaceSettingsStore";
 import {
@@ -147,7 +148,16 @@ export default function SpacesNav(props: {
         groups={props.nav.groups()}
       />
       <Show when={props.nav.creating()}>
-        <CreateSpaceDialog open onClose={() => props.nav.setCreating(false)} />
+        {/* on the page, not in the sidebar: the phone hides the sidebar, and a dialog in it would never show */}
+        <Portal
+          mount={document.body}
+          ref={(host) => {
+            host.className = "k2-ui";
+            host.style.display = "contents";
+          }}
+        >
+          <CreateSpaceDialog open onClose={() => props.nav.setCreating(false)} />
+        </Portal>
       </Show>
     </>
   );

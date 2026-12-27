@@ -75,7 +75,7 @@ export const shareMessages = i18n.define({
       sevenDays: "7 Tage",
       thirtyDays: "30 Tage",
       ninetyDays: "90 Tage",
-      noExpiry: "Ohne Ablaufdatum",
+      noExpiry: "Unbegrenzt",
       optional: "optional",
       password: "Passwort",
       passwordHint: "Mindestens 8 Zeichen. Schick es nicht mit dem Link.",

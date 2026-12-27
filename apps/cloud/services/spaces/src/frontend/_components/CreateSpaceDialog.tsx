@@ -102,15 +102,18 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
           nameField?.focus();
         }}
       >
-        <Choice
-          name="starter"
-          label={t().starterQuestion}
-          cards
-          value={starter().id}
-          options={cards()}
-          disabled={busy()}
-          onChange={chooseStarter}
-        />
+        {/* the title says it already, so the question is only heard */}
+        <Field>
+          <Choice
+            name="starter"
+            label={t().starterQuestion}
+            cards
+            value={starter().id}
+            options={cards()}
+            disabled={busy()}
+            onChange={chooseStarter}
+          />
+        </Field>
         <Field.Row>
           <Field label={t().name} name="name" hint={t().nameDescription} error={missing() ? t().nameRequired : undefined} required>
             <Input
@@ -128,7 +131,7 @@ export default function CreateSpaceDialog(props: { open: boolean; onClose: () =>
             />
           </Field>
           <Field label={t().description} name="description" hint={t().descriptionDescription} optional={t().optional}>
-            <Input multiline rows={1} still value={description()} maxLength={500} disabled={busy()} onInput={setDescription} />
+            <Input multiline rows={2} still value={description()} maxLength={500} disabled={busy()} onInput={setDescription} />
           </Field>
         </Field.Row>
         <Field label={t().color} name="color" hint={t().colorDescription}>

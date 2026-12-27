@@ -4,7 +4,6 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
-  For,
   getOwner,
   type JSX,
   onCleanup,
@@ -108,12 +107,6 @@ type ButtonBase = {
    * app says what came of the deed (a toast, a notice, the next page).
    */
   busy?: boolean;
-  /**
-   * The other words the button shows while it stands, such as "Reject" beside "Send back" where it names what a choice
-   * above does: it is as wide as the longest from the first paint, so new words move nothing beside it. Only the words
-   * shown are its name.
-   */
-  reserve?: readonly string[];
   /**
    * A toggle and whether it is on, such as a favourite star or "reply to all": `true` shows its symbol and words in
    * the colour of pressed and says "pressed" to assistive technology; `false` is a toggle that is off. Without it the
@@ -335,16 +328,6 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
   // its form with `form=`, after an enabled submit button inside it), Enter goes to that one. While a reason holds, the
   // button is no submitter (`requestSubmit(button)` and `new FormData(form, button)` throw).
   const standIn = () => hasReason() && nativeButton()?.type === "submit";
-  // the words in reserve are drawn by the stylesheet, so no text of the page holds them (as in a menu named by a value)
-  const words = () =>
-    props.reserve ? (
-      <>
-        <span>{label()}</span>
-        <For each={props.reserve}>{(other) => <span aria-hidden="true" data-value={other} />}</For>
-      </>
-    ) : (
-      label()
-    );
   const main = (
     <Dynamic
       component={linkOr(liveHref(), isLink() ? "a" : "button")}
@@ -415,9 +398,7 @@ export const ButtonPart = (props: ButtonProps & { fab?: boolean; tile?: { curren
           {avatar()}
         </Show>
         <Show when={!iconOnly()}>
-          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"} data-reserve={props.reserve ? "center" : undefined}>
-            {words()}
-          </span>
+          <span class={props.tile ? "k2-tile-button-body" : "k2-btn-label"}>{label()}</span>
         </Show>
         <Show when={props.menu}>
           <Icon name="chevron-down" />

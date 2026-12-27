@@ -50,9 +50,8 @@ for (const width of widths)
       ]);
       const main = () => dialog.locator('button[type="submit"]');
       const before = await dialogPlaces(dialog);
-      expect(await main().innerText()).toContain("1 Datei hochladen");
+      expect(await main().innerText()).toContain("Hochladen");
       await dialog.getByRole("radio", { name: /^Alle drei/ }).check();
-      expect(await main().innerText()).toContain("3 Dateien hochladen");
       expect(await dialogPlaces(dialog)).toEqual(before);
       expect(await inSmallWindow(dialog, 300)).toEqual({ buttons: true, end: true });
       await main().click();
@@ -108,7 +107,7 @@ test("with no new file, or only one file, a short question offers only what make
 test("the words follow the counts, and a storage without versions says that the old content is gone", async () => {
   const { page } = await openFilesDialogs(browser, harness, {});
   try {
-    for (const [there, total, title, list, first, second, button] of [
+    for (const [there, total, title, list, first, second] of [
       [
         1,
         2,
@@ -116,7 +115,6 @@ test("the words follow the counts, and a storage without versions says that the 
         "file-1.jpg",
         ["Only the new one", "The existing one stays as it is."],
         ["Both", "The existing one is replaced. Its old content is gone afterwards."],
-        "Upload 1 file",
       ],
       [
         4,
@@ -125,7 +123,6 @@ test("the words follow the counts, and a storage without versions says that the 
         "file-1.jpg, file-2.jpg, file-3.jpg, and file-4.jpg",
         ["Only the 9 new ones", "The 4 existing ones stay as they are."],
         ["All 13", "The 4 existing ones are replaced. Their old content is gone afterwards."],
-        "Upload 9 files",
       ],
       [
         40,
@@ -134,15 +131,13 @@ test("the words follow the counts, and a storage without versions says that the 
         "file-1.jpg, file-2.jpg, file-3.jpg, and 37 others",
         ["Only the 12 new ones", "The 40 existing ones stay as they are."],
         ["All 52", "The 40 existing ones are replaced. Their old content is gone afterwards."],
-        "Upload 12 files",
       ],
     ] as const) {
       const dialog = await ask(page, { names: names(there), total, versioned: false });
       expect(await heading(dialog)).toBe(title);
       expect(await dialog.getByText(list, { exact: true }).count()).toBe(1);
       expect(await cards(dialog)).toEqual([[...first], [...second]]);
-      expect((await foot(dialog))[0]).toBe("Cancel");
-      expect(await dialog.locator('button[type="submit"]').innerText()).toContain(button);
+      expect(await foot(dialog)).toEqual(["Cancel", "Upload"]);
       await page.keyboard.press("Escape");
       expect(await said(page, dialog)).toBeNull();
     }

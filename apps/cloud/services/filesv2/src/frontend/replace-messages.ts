@@ -36,7 +36,7 @@ export const replaceMessages = i18n.define({
       all: (n: number) => (n === 2 ? "Both" : `All ${enWords[n - 3] ?? n}`),
       replaced: ({ count, versioned }: { count: number; versioned: boolean }) =>
         `${enReplaced(count)} ${count === 1 ? "Its" : "Their"} old content ${versioned ? "usually stays as a version" : "is gone afterwards"}.`,
-      uploadCount: (n: number) => (n === 1 ? "Upload 1 file" : `Upload ${n} files`),
+      upload: "Upload",
       cancel: "Cancel",
       skip: "Skip",
       replace: "Replace",
@@ -54,7 +54,7 @@ export const replaceMessages = i18n.define({
       all: (n: number) => (n === 2 ? "Beide" : `Alle ${deWords[n - 3] ?? n}`),
       replaced: ({ count, versioned }: { count: number; versioned: boolean }) =>
         `${deReplaced(count)} Ihr alter Stand ${versioned ? "bleibt meist als Version" : "ist danach weg"}.`,
-      uploadCount: (n: number) => (n === 1 ? "1 Datei hochladen" : `${n} Dateien hochladen`),
+      upload: "Hochladen",
       cancel: "Abbrechen",
       skip: "Überspringen",
       replace: "Ersetzen",

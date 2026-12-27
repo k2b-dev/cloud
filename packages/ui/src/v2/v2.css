@@ -9202,10 +9202,6 @@
   align-items: baseline;
   text-align: start;
 }
-/* a deed's own words (Button reserve) stand in the middle of that place, as they do in every other button */
-.k2-ui .k2-btn-label[data-reserve="center"] {
-  justify-items: center;
-}
 .k2-ui .k2-btn-label[data-reserve]::after {
   grid-area: 1 / 1;
 }

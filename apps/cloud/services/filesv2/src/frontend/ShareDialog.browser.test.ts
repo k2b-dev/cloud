@@ -54,7 +54,7 @@ const whole = (place: Locator) =>
 // of the five values may be cut on a phone.
 for (const [lang, name, values] of [
   ["en", "Valid for", ["1 day", "7 days", "30 days", "90 days", "No expiry"]],
-  ["de", "Gültig", ["1 Tag", "7 Tage", "30 Tage", "90 Tage", "Ohne Ablaufdatum"]],
+  ["de", "Gültig", ["1 Tag", "7 Tage", "30 Tage", "90 Tage", "Unbegrenzt"]],
 ] as const)
   for (const width of widths)
     test(`${lang}, ${width} px: every validity of a link can be read in full, open and chosen`, async () => {

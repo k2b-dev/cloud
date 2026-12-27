@@ -94,7 +94,7 @@ export function TemplateForm(props: {
   timeZone: string;
   loading: boolean;
   mutation?: import("@k2b/ui/v2").ButtonMutation;
-  /** A save error that keeps the input, such as a lost connection; the button then offers to try again. */
+  /** A save error that keeps the input, such as a lost connection; it stands in the foot. */
   saveError?: string;
   /** The name is taken; the field says so and stays editable. */
   nameTaken?: boolean;
@@ -276,7 +276,7 @@ export function TemplateForm(props: {
             failed={false}
             action={submit}
           >
-            {props.saveError ? t.retry : props.initial ? t.save : props.variant === "dialog" ? t.saveTemplate : t.createTemplate}
+            {props.initial ? t.save : props.variant === "dialog" ? t.saveTemplate : t.createTemplate}
           </Button>
         </>
       }
@@ -469,7 +469,7 @@ export function TemplateForm(props: {
           <Field label={t.location} name="template-location" optional={t.optional}>
             <Input value={location()} onInput={setLocation} />
           </Field>
-          <Field label={t.url} name="template-url" optional={t.optional} error={errorAt("url")}>
+          <Field label={t.url} name="template-url" hint={t.urlDescription} optional={t.optional} error={errorAt("url")}>
             <Input
               type="url"
               ref={(element) => {

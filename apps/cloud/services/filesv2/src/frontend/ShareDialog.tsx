@@ -171,43 +171,46 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
       }}
     >
       <Show when={uploads}>
-        <Choice
-          name="share-kind"
-          label={t().question}
-          cards
-          value={kind()}
-          onChange={edit((value: string) => setKind(value === "inbox" ? "inbox" : "download"))}
-          options={[
-            {
-              value: "download",
-              label: t().download,
-              meta: t().downloadMeta,
-              picture: (
-                <>
-                  <Picture.Sign icon="folder" color="var(--k2-app)" />
-                  <Picture.Arrow from="left">
-                    <Picture.Sheet />
-                  </Picture.Arrow>
-                  <Picture.Faces />
-                </>
-              ),
-            },
-            {
-              value: "inbox",
-              label: t().upload,
-              meta: showNames() ? t().uploadNamesMeta : t().uploadMeta,
-              picture: (
-                <>
-                  <Picture.Sign icon="folder" color="var(--k2-app)" />
-                  <Picture.Arrow from="right">
-                    <Picture.Sheet />
-                  </Picture.Arrow>
-                  <Picture.Faces />
-                </>
-              ),
-            },
-          ]}
-        />
+        {/* the title says it already, so the question is only heard */}
+        <Field>
+          <Choice
+            name="share-kind"
+            label={t().question}
+            cards
+            value={kind()}
+            onChange={edit((value: string) => setKind(value === "inbox" ? "inbox" : "download"))}
+            options={[
+              {
+                value: "download",
+                label: t().download,
+                meta: t().downloadMeta,
+                picture: (
+                  <>
+                    <Picture.Sign icon="folder" color="var(--k2-app)" />
+                    <Picture.Arrow from="left">
+                      <Picture.Sheet />
+                    </Picture.Arrow>
+                    <Picture.Faces />
+                  </>
+                ),
+              },
+              {
+                value: "inbox",
+                label: t().upload,
+                meta: showNames() ? t().uploadNamesMeta : t().uploadMeta,
+                picture: (
+                  <>
+                    <Picture.Sign icon="folder" color="var(--k2-app)" />
+                    <Picture.Arrow from="right">
+                      <Picture.Sheet />
+                    </Picture.Arrow>
+                    <Picture.Faces />
+                  </>
+                ),
+              },
+            ]}
+          />
+        </Field>
       </Show>
       <Field.Row>
         <Field label={t().name} hint={t().seenByAll} required>
