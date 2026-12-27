@@ -32,6 +32,9 @@ const allowed: Record<string, number> = {
   "inputs/qr-messages.ts": 884, // 707 B shared with the original scanner.
   "motion.ts": 263, // 210 B for the shared reduced-motion preference.
   "inputs/signature.ts": 5_335, // 4,268 B for the shared signature format, parser and PNG export.
+  // How a tile of `Pending` stays the same one, with its focus, when the list is made again.
+  "internal/focus-return.ts": 728, // 582 B: whether a control that gets the focus back shows its ring, measured 27.12.2026
+  "internal/keyed-for.tsx": 787, // 629 B: a list that keeps the element of an equal item, measured 27.12.2026
   // Both entry points draw the same illustrations and inline actions without importing one another's surfaces.
   "internal/illustration.tsx": 7_708, // 6,285 B
   "internal/menu-groups.ts": 560, // 448 B, the hint to group a long menu, shared with the original Dropdown
