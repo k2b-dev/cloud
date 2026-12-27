@@ -209,7 +209,8 @@ exceptions, each with a notice:
 These things differ in the result, but a person who reads it misses nothing:
 
 - The lists of pages, bookmarks, names and page numbers have a new order inside.
-- An empty list or an empty setting can be missing.
+- An empty list or an empty setting can be missing. So can a page label for a page that the file
+  does not have.
 - A reference that only leads back to a page which another program took out is empty.
 - When you append, a relative link gets its full address, and a link names the new key of an
   attached file or the new number of a page.

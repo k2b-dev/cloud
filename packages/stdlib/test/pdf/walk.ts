@@ -61,6 +61,8 @@ class Walk {
   readonly holders = new Map<string, Holder[]>();
   private readonly seen = new Set<PDFObject>();
   private readonly positions = new Map<PDFObject, number>();
+  /** Lists of the document that every result writes anew. The walk goes through each of them on its own. */
+  private readonly parts = new Set<PDFObject>();
   private readonly notices: ReadonlySet<string>;
   constructor(
     private readonly document: PDFDocument,
@@ -74,6 +76,20 @@ class Walk {
         notice.document === side.index ? [notice.code === "document_entry_removed" ? notice.entry : notice.code] : [],
       ),
     );
+  }
+  private findParts() {
+    const { catalog } = this.document;
+    const [names, layers] = [this.dict(catalog.get(name("Names"))), this.dict(catalog.get(name("OCProperties")))];
+    const open: (PDFObject | undefined)[] = ["Pages", "PageLabels", "Dests", "Outlines"].map((key) => catalog.get(name(key)));
+    open.push(names?.get(name("Dests")), names?.get(name("EmbeddedFiles")));
+    for (const part of [names, layers, this.dict(layers?.get(name("D"))), this.dict(catalog.get(name("AcroForm")))])
+      if (part) this.parts.add(part);
+    while (open.length > 0) {
+      const part = this.dict(open.pop());
+      if (!part || this.parts.has(part) || this.positions.has(part)) continue;
+      this.parts.add(part);
+      open.push(...this.list(part.get(name("Kids"))), part.get(name("First")), part.get(name("Next")));
+    }
   }
   private get later() {
     return this.side !== undefined && this.side.index > 0;
@@ -110,6 +126,7 @@ class Walk {
 
   run() {
     const { catalog, context } = this.document;
+    this.findParts();
     for (const page of this.document.getPages()) this.page(page.node);
     const outlines = this.dict(catalog.get(name("Outlines")));
     this.others(outlines, "Outlines");
@@ -283,10 +300,10 @@ class Walk {
     const tag = page instanceof PDFDict && !this.positions.has(page) && page.has(name("S"));
     if (tag && this.later && this.notices.has("tags_removed")) page = this.pageOfTag(page as PDFDict);
     const position = page && this.positions.get(page);
-    this.fact(
-      `${key} leads to ${position ?? (tag ? "a tag" : "no page")} with ${view.map((part) => textOf(this.get(part) ?? PDFNull)).join(" ")}`,
-      way,
-    );
+    const values = view.map((part) => this.get(part) ?? PDFNull);
+    const texts = values.map((part) => (part instanceof PDFDict || part instanceof PDFArray ? "" : textOf(part)));
+    this.fact(`${key} leads to ${position ?? (tag ? "a tag" : "no page")} with ${texts.join(" ")}`, way);
+    for (const part of values) if (part instanceof PDFDict || part instanceof PDFArray) this.value(`${key} view`, part, way);
   }
   /** The page that a jump into an attached file names. */
   private pageNumber(value: PDFObject, way: Way) {
@@ -307,14 +324,22 @@ class Walk {
     }
     return undefined;
   }
+  /** A page or a catalog that another program took out or replaced. */
+  private isPast(found: PDFDict) {
+    const type = found.get(name("Type"));
+    return type === name("Catalog") || ((type === name("Page") || found.has(name("MediaBox"))) && found.has(name("Parent")));
+  }
   private value(key: string, value: PDFObject | undefined, way: Way) {
     const found = this.get(value);
     if (!found) return;
     if (found === this.document.catalog) return this.fact(`${key} is the catalog`, way);
+    if (this.parts.has(found)) return;
     const position = this.positions.get(found);
     if (position !== undefined) return this.fact(`${key} is page ${position}`, way);
-    if (found instanceof PDFDict && found.get(name("Type")) === name("Page") && found.has(name("Parent")) && !this.notices.has("Private"))
-      return BACK.has(key) ? undefined : this.fact(`${key} is a page that is not in the document`, way);
+    if (found instanceof PDFDict && this.isPast(found)) {
+      if (!BACK.has(key) && !this.notices.has("Private")) this.fact(`${key} is a part of an older state`, way);
+      return;
+    }
     if (found instanceof PDFArray) {
       this.fact(`${key} is a list of ${this.later ? found.asArray().filter((item) => this.get(item)).length : found.size()}`, { ...way });
       if (this.seen.has(found)) return;
@@ -352,7 +377,8 @@ class Walk {
       if (key === "Dest" && (kind === "bookmark" || this.get(dict.get(PDFName.of("Subtype"))) === PDFName.of("Link")))
         this.target("Dest", value, { ...next, holder: way.holder ?? { kind: "links_removed", of: dict } });
       else if (key === "D" && isAction && action === PDFName.of("GoTo")) this.target("GoTo", value, next);
-      else if (key === "P" && isAction && path.endsWith(".T.P")) this.pageNumber(value, next);
+      else if (key === "P" && path.endsWith(".T.P") && this.get(dict.get(PDFName.of("R"))) === PDFName.of("C"))
+        this.pageNumber(value, next);
       else if (key === "URI" && isAction && this.document.catalog.has(PDFName.of("URI"))) continue;
       else this.value(key, value, next);
     }

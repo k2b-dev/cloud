@@ -295,7 +295,8 @@ class Comparison {
       this.dictionary(a.holder, b.holder, what, new Set([D]));
     }
     const [want, got] = [source.get(a.view), this.result.get(b.view)];
-    if (!(want instanceof PDFArray) || want.size() === 0) return this.value(a.named ? before : a.view, a.named ? after : b.view, what);
+    if (!(want instanceof PDFArray) || want.size() === 0)
+      return a.named || !a.holder ? this.value(before, after, what) : this.value(a.view, b.view, what);
     if (!(got instanceof PDFArray)) this.lost(what);
     const [first, ...rest] = source.array(want);
     const [page, ...view] = got.asArray();
