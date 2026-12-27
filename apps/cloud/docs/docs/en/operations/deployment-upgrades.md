@@ -5,7 +5,7 @@ section: Operations
 order: 1133
 description: Coordinate identity, Sync, search, and Filegate upgrades across existing services.
 tags: [deployment, dependencies, infrastructure, configuration, bootstrap]
-updated: 2026-12-25
+updated: 2026-12-27
 ---
 
 # Coordinate deployment upgrades
@@ -146,6 +146,81 @@ release, move `.env`, `secrets/` and your own Compose files back to the top
 folder, and start there. `COMPOSE_PROJECT_NAME` can stay in `.env`. Whether the
 previous release can run with the database of the new one depends on the release;
 see [Roll back](/en/docs/contributing/release-process#roll-back).
+
+## Give your own app another ID
+
+Two apps cannot share an ID. If a release adds a built-in app with the ID of an
+app that you built, give yours another ID **before** you install that release.
+Cloud stores many things under the app ID, and none of them move by themselves.
+
+The steps use the old ID `files` and the new ID `my-files`. Choose an ID that no
+other app has as its ID or package name.
+
+1. Write down what is set for the app: who can use it and who manages access
+   (**Administration → Apps**, the app, **Access**), its settings, its domains,
+   and the mail senders that it may use.
+2. Stop every instance of the app. Back up the database and the object store.
+3. If the app keeps its data in a schema named after the ID, rename the schema:
+
+   ```sql
+   ALTER SCHEMA files RENAME TO my_files;
+   ```
+
+4. If the app stores objects and declares no `package` of its own, copy
+   `private/files/` to `private/my-files/` and `public/files/` to
+   `public/my-files/` in every bucket that it uses. Do this before the first
+   start with the new ID. An app looks for its objects under its package name,
+   which is the app ID unless it declares another one. Without the copies it
+   starts normally but no longer finds its documents and images.
+5. If the app keeps databases on the rsql server, assign them to the new ID:
+
+   ```sql
+   UPDATE rsql.namespaces SET app_id = 'my-files' WHERE app_id = 'files';
+   ```
+
+6. In the app, change the ID, the schema name, and the addresses that contain the
+   old ID, such as `/app/files`, `/api/files`, and `/public/files`. If its setting
+   keys start with the old ID, rename them too. Also update public object URLs
+   that the app has stored, because they contain the package name.
+7. [Create an app key](/en/docs/operations/app-keys) for `my-files` and start the
+   app with it. A key belongs to one ID, so the old key does not work.
+8. Set again what you wrote down in step 1. Everything else that belongs to the
+   ID starts empty, for example background permissions, notification choices,
+   shortcuts, workflows, and event subscriptions. One-time links that the app
+   already sent stop working.
+9. Open the app and check that its data, an older private document, and a public
+   image are there.
+10. Revoke the app keys of `files`, and the API keys and tokens with a scope such
+    as `files:read`. They would count for the new built-in app. Then delete the
+    objects that you copied from `private/files/` and `public/files/`, and the
+    reservation of the old ID. If your app declared a `package`, this row would
+    keep the built-in app from starting:
+
+    ```sql
+    DELETE FROM platform.application_packages WHERE app_id = 'files';
+    ```
+
+Now install the release and check who can use each of the two apps, in
+**Administration → Apps**, the app, **Access**:
+
+- **The built-in app** takes over the access list that was saved for the old ID.
+  If only some people could use your app, only they can open the built-in app, and
+  whoever managed your list now manages this one. Change the list to the people
+  you want. To let everyone in, give **All signed-in people** the permission
+  **Use**.
+- **Your app** starts without a list. Until you save one, the rule in its code
+  applies. That rule can let in more people than your old list did, or nobody. See
+  [Use a configurable list](/en/docs/identity/app-access#use-a-configurable-list).
+
+### If only the package name is taken
+
+An app with another ID can also declare the ID of the new built-in app as its
+`package`. It then keeps its own ID, access list, and keys. Only its objects move:
+choose another package name and follow the steps for existing objects in
+[Application registration prerequisite](/en/docs/operations/object-store#application-registration-prerequisite),
+with `files` as the old package. Here you do change the row in
+`platform.application_packages`. While it still names `files`, neither your app
+with its new package name nor the built-in app can start.
 
 ## Upgrade Assistant Action policies
 
