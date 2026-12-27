@@ -2,9 +2,8 @@ import { openCommand } from "@k2b/cloud/browser/commands";
 import { openGlobalSearch } from "@k2b/cloud/browser/search";
 import { V2WorkspaceNavigation } from "@k2b/cloud/ssr/islands";
 import { useLocale } from "@k2b/ui";
-import { type Action, type MenuEntry, Nav, type NavGroup, type NavItem, useToast } from "@k2b/ui/v2";
-import { createMemo, createSignal, lazy, Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { type Action, type MenuEntry, Nav, type NavGroup, type NavItem, openDialog, useToast } from "@k2b/ui/v2";
+import { createMemo, lazy, onCleanup } from "solid-js";
 import { spaceCommandMessages } from "../../commands";
 import { setPinnedSpaceIds, type ViewType } from "../[id]/_components/settings/SpaceSettingsStore";
 import {
@@ -33,7 +32,18 @@ export function useSpacesNav(props: SpacesNavProps) {
   const toast = useToast();
   const [pinned, setPinned] = createPinnedSpaces(props.pinnedSpaceIds);
   const sidebar = createSidebarRead(props);
-  const [creating, setCreating] = createSignal(false);
+  // The dialog stands on the page, not in the sidebar: a narrow window hides the sidebar, and the dialog with it. It
+  // still ends with its page, as when the person goes back.
+  let closeNewSpace: (() => void) | undefined;
+  onCleanup(() => closeNewSpace?.());
+  const newSpace = async () => {
+    if (closeNewSpace) return;
+    await openDialog<void>((close) => {
+      closeNewSpace = close;
+      return <CreateSpaceDialog open onClose={close} />;
+    }, locale());
+    closeNewSpace = undefined;
+  };
   const pin = (next: string[]) => {
     setPinnedSpaceIds(next);
     setPinned(next);
@@ -86,7 +96,7 @@ export function useSpacesNav(props: SpacesNavProps) {
       },
       {
         label: "Spaces",
-        action: props.canCreate ? { label: t().newSpace, icon: "plus", onClick: () => setCreating(true) } : undefined,
+        action: props.canCreate ? { label: t().newSpace, icon: "plus", onClick: () => void newSpace() } : undefined,
         // Each Space carries one mark, the same in the head of the Space: the symbol of a Space on its colour. Pinned
         // Spaces come first, then the ones opened last; the pin is a deed in the entry's menu, not a second kind of mark.
         // The rest stay one search away: "+10 more" opens the search of Spaces, which the phone menu reaches too.
@@ -120,15 +130,15 @@ export function useSpacesNav(props: SpacesNavProps) {
         });
       });
   const newTask = (): Action => ({ label: t().newTask, icon: "plus", onClick: () => void composeTask() });
-  return { groups, search, creating, setCreating, newTask, rereadCounts: sidebar.reread };
+  return { groups, search, newTask, rereadCounts: sidebar.reread };
 }
 
 /** Loaded only when someone starts a new Space, so the page script stays small. */
 const CreateSpaceDialog = lazy(() => import("./CreateSpaceDialog"));
 
 /**
- * The sidebar of every Spaces page, the same entries in the shell's phone menu, and the "New space" dialog. Its main
- * action stands beside its name: the page's own (`primary`, such as a Space's New event), else New task; `null` for none.
+ * The sidebar of every Spaces page, and the same entries in the shell's phone menu. Its main action
+ * stands beside its name: the page's own (`primary`, such as a Space's New event), else New task; `null` for none.
  */
 export default function SpacesNav(props: {
   nav: ReturnType<typeof useSpacesNav>;
@@ -147,18 +157,6 @@ export default function SpacesNav(props: {
         primary={props.primary === null ? undefined : (props.primary ?? props.nav.newTask())}
         groups={props.nav.groups()}
       />
-      <Show when={props.nav.creating()}>
-        {/* on the page, not in the sidebar: the phone hides the sidebar, and a dialog in it would never show */}
-        <Portal
-          mount={document.body}
-          ref={(host) => {
-            host.className = "k2-ui";
-            host.style.display = "contents";
-          }}
-        >
-          <CreateSpaceDialog open onClose={() => props.nav.setCreating(false)} />
-        </Portal>
-      </Show>
     </>
   );
 }

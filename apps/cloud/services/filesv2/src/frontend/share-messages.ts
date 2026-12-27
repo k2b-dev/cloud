@@ -55,7 +55,8 @@ export const shareMessages = i18n.define({
       open: "Open link",
       copy: "Copy link",
       copied: "Link copied",
-      copyFailed: "Copying failed. Select the link and copy it yourself.",
+      copyFailedTitle: "Copying failed",
+      copyFailed: "Select the link and copy it yourself.",
     },
     de: {
       folderTitle: "Ordner teilen",
@@ -107,7 +108,8 @@ export const shareMessages = i18n.define({
       open: "Link öffnen",
       copy: "Link kopieren",
       copied: "Link kopiert",
-      copyFailed: "Kopieren fehlgeschlagen. Markiere den Link und kopiere ihn selbst.",
+      copyFailedTitle: "Kopieren fehlgeschlagen",
+      copyFailed: "Markiere den Link und kopiere ihn selbst.",
     },
   },
 });

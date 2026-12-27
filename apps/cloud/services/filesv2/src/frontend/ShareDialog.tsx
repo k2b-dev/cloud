@@ -1,3 +1,4 @@
+import { mutation } from "@k2b/stdlib/solid";
 import { toast } from "@k2b/ui";
 import { Button, Check, Choice, Dialog, Facts, Field, Input, openDialog, Picture, Select, Text } from "@k2b/ui/v2";
 import { createSignal, Show } from "solid-js";
@@ -39,7 +40,6 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
   const [fileLimit, setFileLimit] = createSignal("100");
   const [totalLimit, setTotalLimit] = createSignal("1024");
   const [showNames, setShowNames] = createSignal(false);
-  const [busy, setBusy] = createSignal(false);
   const [problem, setProblem] = createSignal<Problem>();
   const [created, setCreated] = createSignal<ShareView>();
   const fields: Partial<Record<Problem["at"] | "title", HTMLElement>> = {};
@@ -90,14 +90,9 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
       return false;
     }
   };
-  const submit = async () => {
-    if (!title().trim() || busy() || created()) return;
-    const wrong = mistake();
-    if (wrong) return refuse(wrong);
-    setProblem(undefined);
-    setBusy(true);
-    const inbox = kind() === "inbox";
-    try {
+  const creation = mutation.create({
+    mutation: async () => {
+      const inbox = kind() === "inbox";
       const response = await apiClient.bases[":baseId"].shares.$post({
         param: { baseId: props.baseId },
         json: {
@@ -115,23 +110,30 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
         },
       });
       if (!response.ok) await apiFailure(response, t().failed);
-      const share = await response.json();
+      return response.json();
+    },
+    onSuccess: async (share) => {
       const dialog = fields.title?.closest('[role="dialog"]');
       setCreated(share);
       setPassword("");
-      setBusy(false);
       // what had the focus is gone with the form: the last button copies the link, or closes when there is none
       queueMicrotask(() => [...(dialog?.querySelectorAll<HTMLElement>('[data-slot="foot"] button') ?? [])].at(-1)?.focus());
       // without the clipboard the dialog says enough: a toast would cover the button that copies on a phone
       if (share.url && (await copy(share.url))) toast.success(t().copied);
-    } catch (error) {
-      setBusy(false);
-      refuse(refusal(error));
-    }
+    },
+    onError: (error) => refuse(refusal(error)),
+  });
+  const busy = creation.loading;
+  const submit = () => {
+    if (!title().trim() || busy() || created()) return;
+    const wrong = mistake();
+    if (wrong) return refuse(wrong);
+    setProblem(undefined);
+    void creation.mutate(undefined);
   };
   const copyAgain = async (url: string) => {
     if (await copy(url)) toast.success(t().copied);
-    else toast.error(t().copyFailed);
+    else toast.error(t().copyFailed, { title: t().copyFailedTitle });
   };
   const close = () => {
     if (!busy()) props.close(created() ?? null);
@@ -162,7 +164,7 @@ function ShareDialog(props: ShareRequest & { close: (value: ShareView | null) =>
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        void submit();
+        submit();
       }}
       onKeyDown={(event) => {
         // Enter on a card goes on to the form; in a field it creates the link, as it did before

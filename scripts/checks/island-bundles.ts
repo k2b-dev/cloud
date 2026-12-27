@@ -92,7 +92,10 @@ const budgets = [
   // The Spaces part: "My tasks", a Space as a list per status, one task with its pickers (status, due date, people),
   // and the shared "+" menu of Spaces with its catalog; the quick add field loads when it opens.
   // Measured 2026-11-05: 1,079,170 B.
-  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1152 },
+  // Measured 2026-12-27 in CI (#7001): 1,179,796 B, about 1,150 B more than branches of the same main. The shared parts
+  // grew: an input that keeps its height, a card with room for its other sentence, and the texts of the date cards.
+  // Two more KiB, 1,900 B headroom.
+  { file: "apps/cloud/services/spaces/src/pwa/SpacesPwa.island.tsx", kib: 1154 },
 ];
 const manifestSchema = z.object({ entries: z.record(z.string(), z.array(z.string())) });
 
