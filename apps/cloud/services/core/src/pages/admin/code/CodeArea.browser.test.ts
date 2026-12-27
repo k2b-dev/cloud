@@ -15,7 +15,7 @@ let fixture: Awaited<ReturnType<typeof codeAreaBrowserFixture>>;
 let page: Page;
 let errors: string[] = [];
 const goto = async (query: string, viewport = { width: 1440, height: 900 }, locale = "de", hasTouch = false) => {
-  if (page) {
+  if (page && !page.isClosed()) {
     expect(errors).toEqual([]);
     await page.close();
   }
@@ -55,41 +55,45 @@ beforeAll(async () => {
   browser = await launchBrowser();
 }, 120_000);
 beforeEach(() => fixture.reset());
-afterEach(() => expect(errors).toEqual([]));
-afterAll(async () => {
+// Each test's page closes with it. A test that ran into its limit keeps running: its next step then fails on the closed
+// page, so it goes no further and never closes the page of the test after it (#6799).
+afterEach(async () => {
   await page?.close();
+  expect(errors).toEqual([]);
+});
+afterAll(async () => {
   await browser?.close();
   fixture?.close();
 });
 
-test("every section keeps the v2 rules at every width, the worst case included, with no loader in the first picture", async () => {
-  const paths = [
-    "sec=approvals",
-    review,
-    `${review}&tab=code`,
-    "sec=approvals&tab=decided",
-    "sec=code",
-    "sec=code&id=c_rechn",
-    "sec=code&id=c_portal",
-    "sec=policy",
-    "sec=groups",
-    "sec=groups&id=66666666-6666-4666-8666-666666666666",
-    "sec=effective&id=33333333-3333-4333-8333-333333333333",
-    "sec=history",
-    "sec=cleanup",
-    "sec=databases",
-    "sec=limits",
-    "sec=runners",
-    "sec=approvals&state=worst",
-    `${review}&state=worst`,
-    "sec=code&state=worst",
-    "sec=code&id=c_anfrag&state=worst",
-    "sec=groups&state=worst",
-    "sec=databases&state=worst",
-    "sec=runners&state=worst",
-    "sec=code&state=huge",
-  ];
-  for (const path of paths)
+// One case for each section, so a slow one names itself and runs into a limit of its own.
+for (const path of [
+  "sec=approvals",
+  review,
+  `${review}&tab=code`,
+  "sec=approvals&tab=decided",
+  "sec=code",
+  "sec=code&id=c_rechn",
+  "sec=code&id=c_portal",
+  "sec=policy",
+  "sec=groups",
+  "sec=groups&id=66666666-6666-4666-8666-666666666666",
+  "sec=effective&id=33333333-3333-4333-8333-333333333333",
+  "sec=history",
+  "sec=cleanup",
+  "sec=databases",
+  "sec=limits",
+  "sec=runners",
+  "sec=approvals&state=worst",
+  `${review}&state=worst`,
+  "sec=code&state=worst",
+  "sec=code&id=c_anfrag&state=worst",
+  "sec=groups&state=worst",
+  "sec=databases&state=worst",
+  "sec=runners&state=worst",
+  "sec=code&state=huge",
+])
+  test(`${path}: keeps the v2 rules at every width, with no loader in the first picture`, async () => {
     for (const width of [1440, 1024, 390]) {
       await goto(path, { width, height: 900 });
       // The code field, the line threads and the Code page's refusal notice are @k2b/ui v1 inside a Canvas (k2b-ui gaps).
@@ -101,7 +105,7 @@ test("every section keeps the v2 rules at every width, the worst case included, 
       if (/sec=(code|approvals|cleanup|databases|runners|limits|effective|history)/.test(path))
         expect({ path, width, top: await paneStartsAtTop(page) }).toEqual({ path, width, top: true });
     }
-}, 240_000);
+  });
 
 test("one automation list searches, sorts, filters reports and opens the right version", async () => {
   await goto("sec=code");

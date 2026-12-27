@@ -272,7 +272,9 @@ function measureInPage(options: InPage): DomResult {
   const insert = (plan: (typeof planned)[number]) => {
     const { owner, which, values, text } = plan;
     const standIn = document.createElement("k2-stand-in");
-    for (const [property, value] of values) (standIn as HTMLElement).style.setProperty(property, value);
+    // All properties in one write: with its custom properties a computed style has over a thousand, and WebKit takes
+    // longer for each one the inline style already holds, about 200 ms for one stand-in set property by property (#6799).
+    (standIn as HTMLElement).style.cssText = values.map(([property, value]) => `${property}:${value}`).join(";");
     standIn.textContent = text;
     standIn.setAttribute("data-k2-stand-in", `${name(owner)}::${which}`);
     owner.setAttribute(`data-k2-hide-${which}`, "");
