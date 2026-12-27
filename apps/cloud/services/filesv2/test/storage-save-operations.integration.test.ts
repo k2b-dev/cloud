@@ -83,6 +83,14 @@ suiteFor(
     const numbered = (folder: string, count: number) =>
       Object.fromEntries(Array.from({ length: count }, (_, index) => [`${folder}${String(index).padStart(3, "0")}.txt`, `${index}`]));
     const tree = await fillStore(cloud.stores.filegate, place("users", "busy"), { ...numbered("", 130), ...numbered("Ordner/", 400) });
+    // Without a number a page has 50 entries, as before; nobody gets more than 1,000.
+    const page = async (limit: string) => {
+      const query = new URLSearchParams({ area: "cloud", kind: "users", name: "busy", path: "Ordner", ...(limit ? { limit } : {}) });
+      const headers = { authorization: `Bearer ${cloud.adminKey}` };
+      const response = await fetch(`${cloud.server.url.origin}/api/filesv2/admin/entries?${query}`, { headers });
+      return response.ok ? (await response.json()).items.length : response.status;
+    };
+    expect(await Promise.all(["", "7", "1000", "1001", "0"].map(page))).toEqual([50, 7, 400, 400, 400]);
     let writes = 0;
     const write = () => cloud.stores.filegate.put(`${place("users", "other")}/${++writes}.txt`, new Blob(["x"]));
     /** Pages of 50, so that these folders have several; `during` runs after each page that has a next one. */

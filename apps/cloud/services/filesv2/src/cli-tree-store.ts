@@ -24,7 +24,13 @@ export type TreeLayout = ReturnType<typeof treeLayout>;
 
 export const LIST_FORMAT = "cloud-files-save";
 /** What the file server leaves out of every listing without a word, so no save can hold it or name it. */
-export const NEVER_LISTED = ["symbolic links", "names with a backslash", "names that begin with .fg-", "the name .filegate"];
+export const NEVER_LISTED = [
+  "symbolic links",
+  "names with a backslash",
+  "names that begin with .fg-",
+  "the name .filegate",
+  "on a file server with an index: files that were put there without Cloud after the index was built",
+];
 const HeaderSchema = z.object({
   format: z.literal(LIST_FORMAT),
   version: z.literal(1),

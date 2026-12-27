@@ -38,13 +38,15 @@ command cannot save them, and it cannot name them:
 - symbolic links
 - names with a backslash
 - names that begin with `.fg-`, and the name `.filegate`
+- on a file server with an index: files that somebody put there without Cloud after
+  the index was built
 
 Every save says this at its end. The list repeats it in its first line, as
 `neverListed`.
 
-These entries exist only where people also work on the file server without Cloud,
-for example in FreeIPA home directories. To find them, run this command **on the
-file server**, with the folder of the storage:
+Such entries exist only where people also work on the file server without Cloud,
+for example in FreeIPA home directories. To find the first three kinds, run this
+command **on the file server**, with the folder of the storage:
 
 ```bash
 find /path/to/storage \( -type l -o -name '*\\*' -o -name '.fg-*' -o -name .filegate \)
@@ -52,8 +54,7 @@ find /path/to/storage \( -type l -o -name '*\\*' -o -name '.fg-*' -o -name .file
 
 It prints one path for each entry. Copy these entries yourself.
 
-A file server that keeps an index also does not list files that somebody put there
-without Cloud after the index was built. Rebuild the index before the save:
+For the last kind, rebuild the index before the save. The new index has these files:
 
 ```bash
 cld --profile work filesv2 admin root rebuild --storage cloud --yes
