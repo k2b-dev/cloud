@@ -153,7 +153,7 @@ suite("Template administration security audit", () => {
     await sql`CREATE TABLE auth.groups(id uuid PRIMARY KEY,name text,provider text,gid_number integer)`.simple();
     await migrateGroupLabels();
     // The grant path looks up a named service account; a missing one is refused before any write.
-    await sql`CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text,delegated_user_id uuid,app_id text,resource_type text,resource_id text,created_by uuid,created_at timestamptz,owned_by_user_id uuid,owned_by_type text,managed_by_app text,managed_for_type text)`.simple();
+    await sql`CREATE TABLE auth.service_accounts(id uuid PRIMARY KEY,name text,kind text,status text,delegated_user_id uuid,app_id text,resource_type text,resource_id text,created_by uuid,created_at timestamptz)`.simple();
     await migrateServiceAccountFacts();
     await migrateCodeAccountHandles();
     await migratePosix();

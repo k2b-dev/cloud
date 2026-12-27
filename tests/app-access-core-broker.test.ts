@@ -162,7 +162,7 @@ const broker = () => {
     .route(
       "/api",
       createCapabilityRoutes({
-        listApps: async () => entries,
+        listApps: () => registry.listApps(),
         getCapability: async (id) => (entries.some((app) => app.id === id) ? capability(id) : null),
         appUrl: async () => "https://cloud.test",
         withActiveSigner,
