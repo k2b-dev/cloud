@@ -3,6 +3,8 @@ import { CODE_REQUEST_LIMITS } from "./request-limits";
 
 /** The supervisor sends these beside the script's calls: a piece is neither a call of the run nor input of one. */
 export const CODE_FILE_PIECES_OPERATION = "runtime.file";
+/** So many chunks leave the sandbox as one stream. A call for each chunk would cost its process far more memory. */
+export const CODE_FILE_STREAM_CHUNKS = 4;
 
 /** SDK methods that write their file in pieces, with the argument that supplies them. */
 export const CODE_FILE_PIECES_SOURCES = Object.freeze({

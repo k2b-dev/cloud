@@ -59,6 +59,7 @@ export {
   CODE_FILE_PIECE_REQUEST_BYTES,
   CODE_FILE_PIECES_OPERATION,
   CODE_FILE_PIECES_SOURCES,
+  CODE_FILE_STREAM_CHUNKS,
   type CodeFileOpened,
   type CodeFilePieces,
   CodeFilePiecesSchema,

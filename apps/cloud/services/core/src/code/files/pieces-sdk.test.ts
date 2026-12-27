@@ -1,6 +1,12 @@
 import { beforeAll, expect, test } from "bun:test";
 import { compileCapabilityManifest } from "@k2b/cloud/capabilities/testing";
-import { CODE_FILE_PIECES_OPERATION, type CodeFilePieces, CodeFilePiecesSchema, generateCodeSdk } from "@k2b/cloud/code";
+import {
+  CODE_FILE_PIECES_OPERATION,
+  CODE_FILE_STREAM_CHUNKS,
+  type CodeFilePieces,
+  CodeFilePiecesSchema,
+  generateCodeSdk,
+} from "@k2b/cloud/code";
 import { z } from "zod";
 import { csvDecimal, generatedFileQueries, renderCsv } from "./capabilities";
 import { filePiecesMessages } from "./pieces-messages";
@@ -14,7 +20,7 @@ const sandboxTexts = (language: string) => {
   const { source, piece, row, column, columns } = filePiecesMessages.resolve([language]).t;
   return { source, piece, row, column, columns };
 };
-const StreamSchema = z.object({ op: z.literal("stream"), id: z.uuid() }).strict();
+const StreamSchema = z.object({ op: z.literal("stream"), id: z.uuid(), piece: z.number() }).strict();
 type Row = Record<string, string | number | boolean | null | undefined>;
 
 let steps: CodeFilePieces[] = [];
@@ -38,23 +44,9 @@ beforeAll(async () => {
         return ref;
       }
       if (body) {
-        const { id } = StreamSchema.parse(input);
-        let pieces = 0;
-        // workerd ends the request body of a stream that broke, instead of failing the request.
-        const received = async function* () {
-          const reader = body.getReader();
-          try {
-            while (true) {
-              const part = await reader.read().catch(() => ({ done: true as const, value: undefined }));
-              if (part.done) return;
-              yield part.value;
-            }
-          } finally {
-            await reader.cancel().catch(() => undefined);
-          }
-        };
-        for await (const bytes of received())
-          await take({ op: "append", id, piece: pieces++, chunk: Buffer.from(bytes).toString("base64") });
+        const { id, piece } = StreamSchema.parse(input);
+        let pieces = piece;
+        for await (const bytes of body) await take({ op: "append", id, piece: pieces++, chunk: Buffer.from(bytes).toString("base64") });
         return { pieces };
       }
       return take(CodeFilePiecesSchema.parse(input));
@@ -200,7 +192,7 @@ test("the generator waits for the store and never runs ahead of it", async () =>
     })(),
   );
   expect(stored).toBe(4_000_000);
-  expect(ahead).toBeLessThan(80_000);
+  expect(ahead).toBeLessThanOrEqual(CODE_FILE_STREAM_CHUNKS * 65_536 + 10_000);
 });
 
 test("a file can be written while the source of another one runs", async () => {
@@ -215,8 +207,15 @@ test("a file can be written while the source of another one runs", async () => {
   expect([...files.values()].map((chunks) => Buffer.concat(chunks).toString())).toEqual(["a".repeat(140_000), "b".repeat(70_000)]);
 });
 
-test("files written at the same time stay apart", async () => {
-  reset({ answer: () => Bun.sleep(1) });
+test("files written at the same time send one step at a time and stay apart", async () => {
+  let underWay = 0;
+  reset({
+    answer: async () => {
+      expect(++underWay).toBe(1);
+      await Bun.sleep(1);
+      underWay--;
+    },
+  });
   await Promise.all(["a", "b", "c"].map((letter) => text([letter.repeat(100_000), letter.repeat(100_000)])));
   expect([...files.values()].map((chunks) => Buffer.concat(chunks).toString())).toEqual(["a", "b", "c"].map((l) => l.repeat(200_000)));
 });
@@ -283,7 +282,8 @@ test("a refused piece stops the generator, runs its cleanup and reports the refu
   ).catch((error: unknown) => error);
   expect(failure).toMatchObject({ name: "CodeError", code: "code_file_size_limit", status: 413, message: "Die Datei ist zu groß." });
   expect(closed).toBe(true);
-  expect(produced).toBe(2);
+  // Whole parts leave together, and nothing more is asked for after the refusal.
+  expect(produced).toBe(CODE_FILE_STREAM_CHUNKS);
   expect(steps.at(-1)?.op).toBe("abort");
 });
 test("writing in pieces is not offered as an AI tool", () => {

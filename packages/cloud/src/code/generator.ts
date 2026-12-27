@@ -13,7 +13,7 @@ import * as authoringTypes from "./authoring-types.ts" with { type: "text" };
 import { CODE_BOUND_CHAT_ID } from "./bound-chat";
 import { csvWriter } from "./csv";
 import { CODE_DATABASE_MESSAGES, CODE_KV_LIMITS } from "./database-contract";
-import { CODE_FILE_PIECES_OPERATION, CODE_FILE_PIECES_SOURCES } from "./file-pieces";
+import { CODE_FILE_PIECES_OPERATION, CODE_FILE_PIECES_SOURCES, CODE_FILE_STREAM_CHUNKS } from "./file-pieces";
 import { hasFileInput } from "./file-ref";
 import { CodeChartDescriptionSchema } from "./page-contract";
 import { CODE_REQUEST_LIMITS } from "./request-limits";
@@ -450,7 +450,7 @@ export type CodeRouteOptions = { public?: boolean; layout?: "plain"; audience?: 
   };
   return {
     declarations: `${declarations.join("\n")}\n`,
-    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\nconst CODE_FILE_PIECES_OPERATION = ${JSON.stringify(CODE_FILE_PIECES_OPERATION)};\n${formatterSource("csvWriter", csvWriter).replace(/^export /, "")}\n${codeSdkRuntime(manifest.events.length > 0)}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
+    runtime: `// Generated from Cloud capability manifests. Do not edit.\nconst __codeSdk = (() => {\nconst manifest = ${JSON.stringify(stableJsonValue(runtimeManifest))};\nconst RESOURCE_ID_MAX = ${CLOUD_RESOURCE_ID_MAX_LENGTH};\nconst CODE_BOUND_CHAT_ID = ${JSON.stringify(CODE_BOUND_CHAT_ID)};\nconst CODE_FILE_PIECES_OPERATION = ${JSON.stringify(CODE_FILE_PIECES_OPERATION)};\nconst CODE_FILE_STREAM_CHUNKS = ${CODE_FILE_STREAM_CHUNKS};\n${formatterSource("csvWriter", csvWriter).replace(/^export /, "")}\n${codeSdkRuntime(manifest.events.length > 0)}\nreturn __codeSdk;\n})();\n${runtimeExports.join("\n")}\n`,
     manifest,
   };
 }

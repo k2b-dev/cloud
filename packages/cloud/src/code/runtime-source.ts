@@ -92,10 +92,10 @@ const logger = Object.freeze(Object.fromEntries(["info", "warn", "error", "step"
   if (!bridge?.logger) throw new CodeError("code_sdk_bridge_unbound");
   return bridge.logger[method](...args);
 }])));
-// The steps of all files in pieces go out one after the other. Only the content of a file streams beside them.
+// Files in pieces: one step of the run is on its way at a time, and a source continues only after its answer.
 let fileTurn = Promise.resolve();
-const fileStep = step => {
-  const answer = fileTurn.then(() => invoke(CODE_FILE_PIECES_OPERATION, step));
+const fileStep = (step, body) => {
+  const answer = fileTurn.then(() => invoke(CODE_FILE_PIECES_OPERATION, step, body));
   fileTurn = answer.catch(() => {});
   return answer;
 };
@@ -148,26 +148,24 @@ async function writeFile(capability, field, { [field]: given, columns, ...input 
     const source = field === "pieces" && typeof given === "string" ? [given] : given;
     if (!source || typeof source !== "object" || (typeof source[Symbol.asyncIterator] !== "function" && typeof source[Symbol.iterator] !== "function"))
       throw refuse("source");
-    let bytes = 0, failure;
-    const content = (async function* () {
-      try {
-        for await (const chunk of fileChunks(field === "rows" ? csvPieces(source, { ...input, columns }, file.decimal, refuse) : textPieces(source, refuse))) {
-          bytes += chunk.length;
-          yield chunk;
-        }
-      } catch (error) { failure = { error }; throw error; }
-    })();
-    let pieces;
-    try {
-      // The source continues only when the other side has taken the last chunk.
-      pieces = (await invoke(CODE_FILE_PIECES_OPERATION, { op: "stream", id: file.id }, chunkStream(content))).pieces;
-    } catch (error) {
-      // A source that is still waiting for something must not hold back the refusal.
-      void content.return().catch(() => {});
-      throw failure ? failure.error : error;
+    // Whole parts of the file leave as one stream each. The part is free again after its answer, so it is used for the
+    // whole file: new memory for every part would stay until the next full collection.
+    const part = new Uint8Array(CODE_FILE_STREAM_CHUNKS * manifest.fileChunkBytes);
+    const chunks = function* (length) {
+      for (let start = 0; start < length; start += manifest.fileChunkBytes) yield part.subarray(start, Math.min(start + manifest.fileChunkBytes, length));
+    };
+    let pieces = 0, bytes = 0, used = 0;
+    const send = async () => {
+      ({ pieces } = await fileStep({ op: "stream", id: file.id, piece: pieces }, chunkStream(chunks(used))));
+      used = 0;
+    };
+    for await (const chunk of fileChunks(field === "rows" ? csvPieces(source, { ...input, columns }, file.decimal, refuse) : textPieces(source, refuse))) {
+      part.set(chunk, used);
+      used += chunk.length;
+      bytes += chunk.length;
+      if (used === part.length) await send();
     }
-    // On the way out of the sandbox a broken stream can look like one that ended.
-    if (failure) throw failure.error;
+    if (used) await send();
     const { ticket } = await fileStep({ op: "finish", id: file.id, pieces, bytes });
     return await invoke(capability, { call: { capability, target: null, refs: {}, input: { ...input, [field]: ticket } }, metadata: {} });
   } catch (error) {

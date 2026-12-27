@@ -1,5 +1,5 @@
 import { registerSettings, toLegacySettingDefs } from "@k2b/cloud/services/settings/defaults";
-import { initializePlatform } from "../../../../../../../packages/cloud/src/start";
+import { initializePlatform } from "@k2b/cloud/start";
 import { reconcileCodeJobs } from "../runner-jobs";
 import { createCodeRunnerRoutes } from "../runner-routes";
 import { CODE_SETTINGS } from "../settings";

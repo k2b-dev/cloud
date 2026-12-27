@@ -237,7 +237,7 @@ export async function main(input, cloud) {
   const endless = async function* () {
     try {
       for (let index = 1; ; index++) {
-        if (index % 8 === 0) await cloud.call("produced", index * 65536);
+        if (index % 4 === 0) await cloud.call("produced", index * 65536);
         yield "x".repeat(65536);
       }
     } finally { await cloud.call("closed", null); }
@@ -266,8 +266,7 @@ export async function main(input, cloud) {
       if (opened === 1) {
         await Bun.sleep(5);
         stored += size;
-        if (stored > 10 * MiB)
-          return { ok: false, error: { code: "code_file_size_limit", status: 413, message: "Die Datei ist zu groß." } };
+        if (stored > 6 * MiB) return { ok: false, error: { code: "code_file_size_limit", status: 413, message: "Die Datei ist zu groß." } };
       }
       files.set(input.id, (files.get(input.id) ?? 0) + size);
     }
@@ -309,8 +308,8 @@ export async function main(input, cloud) {
     expect([...files.values()].sort((a, b) => a - b)).toEqual([1, 100_001, 100_001, 100_001]);
     expect(steps.filter((op) => op === "abort")).toHaveLength(2);
     console.log(`The generator was at most ${Math.round(ahead / 1024)} KiB ahead of Core`);
-    // Only the buffers of the connection lie between the generator and Core. Measured: 2.5 MiB, for a file of any size.
-    expect(ahead).toBeLessThan(4 * MiB);
+    // A part of four chunks leaves together, and the generator reports before it gives the next chunk.
+    expect(ahead).toBeLessThanOrEqual(5 * 65_536);
   } finally {
     stop.abort();
     await engine.close();

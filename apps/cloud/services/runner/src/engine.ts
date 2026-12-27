@@ -1,8 +1,8 @@
 import { chmod, chown, lstat, mkdtemp, readFile, rmdir, unlink } from "node:fs/promises";
 import { join } from "node:path";
 import {
-  CODE_FILE_LIMITS,
   CODE_FILE_PIECES_OPERATION,
+  CODE_FILE_STREAM_CHUNKS,
   CODE_OUTPUT_OPERATION,
   CODE_REQUEST_LIMITS,
   type CodeRouteResponse,
@@ -42,12 +42,8 @@ type Loaded = {
   call: SandboxCall;
   signal: AbortSignal;
   calls: number;
-  /** An output batch has one place beside the script's calls. */
-  output: boolean;
-  /** Files in pieces: every open file may stream beside the script's calls, and one step may be on its way. */
-  files: number;
-  /** Core receives the pieces of a run one after the other. */
-  piece: Promise<unknown>;
+  /** Output batches and file pieces each have one place beside the script's calls. */
+  pending: Set<string>;
   modules?: Record<string, string>;
   group?: Group;
 };
@@ -81,18 +77,7 @@ export class WorkerdEngine implements RunnerEngine {
   ) {
     signal.throwIfAborted();
     if (this.#loaded.has(lease.runId)) throw new Error("runner_already_loaded");
-    this.#loaded.set(lease.runId, {
-      lease,
-      source,
-      config,
-      call,
-      signal,
-      calls: 0,
-      output: false,
-      files: 0,
-      piece: Promise.resolve(),
-      modules,
-    });
+    this.#loaded.set(lease.runId, { lease, source, config, call, signal, calls: 0, pending: new Set(), modules });
   }
   async #spawn(config: RunnerConfig, retire: () => void): Promise<Group> {
     if (process.platform !== "linux" || process.getuid?.() !== 0) throw new Error("runner_isolation_requires_root");
@@ -110,8 +95,7 @@ export class WorkerdEngine implements RunnerEngine {
     try {
       server = Bun.serve({
         unix: bridgeSocket,
-        // Calls are read up to bridgeBytes. Core refuses a file that becomes too large long before this end.
-        maxRequestBodySize: 2 * CODE_FILE_LIMITS.fileBytes,
+        maxRequestBodySize: Math.max(config.bridgeBytes, CODE_FILE_STREAM_CHUNKS * CODE_REQUEST_LIMITS.fileChunkBytes),
         fetch: async (request, server) => {
           server.timeout(request, 0);
           if (request.method !== "POST" || new URL(request.url).pathname !== "/call" || request.headers.get("Authorization") !== capability)
@@ -123,31 +107,22 @@ export class WorkerdEngine implements RunnerEngine {
             const content = head === null ? null : (request.body ?? new Blob().stream());
             const loaded = this.#loaded.get(call.runId);
             if (!members.has(call.runId) || !loaded || loaded.signal.aborted) return new Response(null, { status: 409 });
-            const files = call.operation === CODE_FILE_PIECES_OPERATION;
-            const output = call.operation === CODE_OUTPUT_OPERATION;
-            if (content && !files) return new Response(null, { status: 400 });
+            if (content && call.operation !== CODE_FILE_PIECES_OPERATION) return new Response(null, { status: 400 });
             // Reject overload immediately; there is no unbounded per-worker queue of HTTP calls.
-            if (files ? loaded.files > CODE_FILE_LIMITS.files : output ? loaded.output : loaded.calls >= config.bridgeConcurrency)
+            const aside = call.operation === CODE_OUTPUT_OPERATION || call.operation === CODE_FILE_PIECES_OPERATION;
+            if (aside ? loaded.pending.has(call.operation) : loaded.calls >= config.bridgeConcurrency)
               return Response.json({ ok: false, error: { code: "runner_bridge_busy" } });
-            if (files) loaded.files++;
-            else if (output) loaded.output = true;
+            if (aside) loaded.pending.add(call.operation);
             else loaded.calls++;
-            const piece = (operation: string, input: RunnerJsonValue) => {
-              const answer = loaded.piece.then(() => {
-                loaded.signal.throwIfAborted();
-                return loaded.call(operation, input);
-              });
-              loaded.piece = answer.catch(() => undefined);
-              return answer;
-            };
             let result: RunnerJsonValue;
             try {
-              result = content
-                ? await streamPieces(call.input, content, piece)
-                : await (files ? piece : loaded.call)(call.operation, call.input);
+              const send: SandboxCall = (operation, input) => {
+                loaded.signal.throwIfAborted();
+                return loaded.call(operation, input);
+              };
+              result = await (content ? streamPieces(call.input, content, send) : send(call.operation, call.input));
             } finally {
-              if (files) loaded.files--;
-              else if (output) loaded.output = false;
+              if (aside) loaded.pending.delete(call.operation);
               else loaded.calls--;
             }
             const body = JSON.stringify({ ok: true, data: result });

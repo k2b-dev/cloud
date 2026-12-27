@@ -87,18 +87,18 @@ test("the content of a file is cut into full pieces, and the next bytes wait unt
     },
     { highWaterMark: 0 },
   );
-  const answer = await streamPieces({ op: "stream", id }, body, async (operation, input) => {
+  const answer = await streamPieces({ op: "stream", id, piece: 8 }, body, async (operation, input) => {
     expect(operation).toBe(CODE_FILE_PIECES_OPERATION);
     const step = CodeFilePiecesSchema.parse(input);
     if (step.op !== "append") throw new Error("unexpected step");
-    expect(step).toMatchObject({ id, piece: sizes.length });
+    expect(step).toMatchObject({ id, piece: 8 + sizes.length });
     await Bun.sleep(1);
     const bytes = Buffer.from(step.chunk, "base64");
     sizes.push(bytes.byteLength);
     stored = Buffer.concat([stored, bytes]);
     return null;
   });
-  expect(answer).toEqual({ pieces: sizes.length });
+  expect(answer).toEqual({ pieces: 8 + sizes.length });
   expect(sizes.slice(0, -1).every((size) => size === 65_536)).toBe(true);
   expect(stored.equals(content)).toBe(true);
 });
@@ -115,14 +115,14 @@ test("a refused piece and a broken stream end the file, and an empty file has no
     { highWaterMark: 0 },
   );
   await expect(
-    streamPieces({ op: "stream", id }, endless, async () => {
+    streamPieces({ op: "stream", id, piece: 0 }, endless, async () => {
       throw new Error("refused");
     }),
   ).rejects.toThrow("refused");
   expect(cancelled).toBe(true);
   const broken = new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(new Error("connection lost")) });
-  await expect(streamPieces({ op: "stream", id }, broken, async () => null)).rejects.toThrow("connection lost");
-  expect(await streamPieces({ op: "stream", id }, new Blob().stream(), async () => null)).toEqual({ pieces: 0 });
+  await expect(streamPieces({ op: "stream", id, piece: 0 }, broken, async () => null)).rejects.toThrow("connection lost");
+  expect(await streamPieces({ op: "stream", id, piece: 0 }, new Blob().stream(), async () => null)).toEqual({ pieces: 0 });
   await expect(streamPieces({ op: "open", id }, new Blob(["x"]).stream(), async () => null)).rejects.toMatchObject({
     code: "code_invalid_call",
   });

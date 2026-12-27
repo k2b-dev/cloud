@@ -9,8 +9,8 @@ import {
 } from "@k2b/cloud/code/runner";
 import { z } from "zod";
 
-const StreamSchema = z.object({ op: z.literal("stream"), id: z.uuid() }).strict();
-/** Cuts the content of one file into the pieces that Core stores. The next bytes are read only after Core has the last piece. */
+const StreamSchema = z.object({ op: z.literal("stream"), id: z.uuid(), piece: z.number().int().nonnegative().safe() }).strict();
+/** Cuts a part of one file into the pieces that Core stores, and answers with the number of the next piece. */
 export async function streamPieces(
   input: RunnerJsonValue,
   body: ReadableStream<Uint8Array>,
@@ -20,7 +20,7 @@ export async function streamPieces(
   if (!step.success) throw new RunnerCallError("code_invalid_call");
   const piece = Buffer.alloc(CODE_REQUEST_LIMITS.fileChunkBytes);
   let used = 0;
-  let pieces = 0;
+  let pieces = step.data.piece;
   const send = async () => {
     const chunk = piece.toString("base64", 0, used);
     await call(CODE_FILE_PIECES_OPERATION, { op: "append", id: step.data.id, piece: pieces, chunk });

@@ -224,9 +224,9 @@ app.schedule({ cron: "0 8 * * 1", timeZone: "Europe/Berlin", name: "stock-file",
 export default app;
 ```
 
-The rows are never in memory all at once. The generator continues only after
-Cloud has stored what it gave so far, so it can also read page after page from
-an app between two rows.
+The rows are never in memory all at once. The generator waits when Cloud is
+slower at storing them. It can also read page after page from an app between two
+rows.
 
 - **Header.** The header must be known before the first row is written. From a
   generator it comes from the first row, so name all columns in `columns` when
