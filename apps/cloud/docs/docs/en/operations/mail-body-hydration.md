@@ -188,13 +188,14 @@ that makes it next wakes it. A woken folder keeps the free lease for its job for
 up to two minutes, and each scheduler run renews that while the job has not
 started. A provider that answers again after its breaker opened wakes the line
 too. While the breaker is open or remembers its window, folder syncs ask again
-instead of parking. When no release wakes a parked folder, for example because a Mail
-process stopped or the waiter ahead of it never came back, the scheduler wakes
-the line when it next reaches the mailbox, usually within a minute; on an
+instead of parking. When no release wakes a parked folder, for example because a
+Mail process stopped or the waiter ahead of it never came back, the scheduler
+wakes the line when it next reaches the mailbox, usually within a minute; on an
 installation with more than 500 eligible folders that can take a few runs. A
 waiter that is not woken within five minutes leaves the line, and its folder
-returns with its next scheduled sync. In the folder sync activity log, `busy` counts the turns that
-found the lease held, about once per waiting folder, and `woken` counts the wakes that started a job.
+returns with its next scheduled sync. In the folder sync activity log, `busy`
+counts the turns that found the lease held, about once per waiting folder, and
+`woken` counts the wakes that started a job.
 
 Inspect `cld mail sync runs --mailbox <mailbox> --state failed` and the mailbox
 sync status. A long batch may perform flag or UID reconciliation before its
